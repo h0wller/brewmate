@@ -2,6 +2,7 @@ import type { BeanProfile, BrewStep, GrinderProfile, Recipe } from '../types'
 import { METHODS, recommend, recipeFromBean } from '../beans/engine'
 import type { MethodKey, RoastLevel, WaterKey } from '../beans/engine'
 import { grindFor } from '../grinders/profile'
+import type { WaterTdsBand } from '../water/tds'
 
 /* Шаги из ответа модели: мусор отбрасываем, пустое заменяем двумя простыми шагами */
 export const sanitizeSteps = (raw: unknown): BrewStep[] => {
@@ -28,16 +29,16 @@ export const pickBean = (b: any, base: BeanProfile): BeanProfile => ({
 /* Ответ модели → распознанное зерно и готовый рецепт под выбранные метод, дозу и воду */
 export function buildAIResult(
   out: any,
-  ctx: { bean: BeanProfile; method: MethodKey; doseG: number; water: WaterKey; profile: GrinderProfile },
+  ctx: { bean: BeanProfile; method: MethodKey; doseG: number; water: WaterKey; waterTdsBand?: WaterTdsBand; profile: GrinderProfile },
 ): { bean: BeanProfile; recipe: Recipe } {
-  const { method, doseG, water, profile } = ctx
+  const { method, doseG, water, waterTdsBand, profile } = ctx
   const bean = pickBean(out?.bean, ctx.bean)
   const r = out?.recipe ?? {}
   const rec = recommend(bean, method, water, doseG)
   /* AI распознаёт пачку, но расчёт рецепта остаётся у локального движка:
      метод/устройство, обжарка, дата, обработка, вода и доза дают одинаковый результат
      в AI- и обычном сценариях. Не доверяем модели произвольные ratio/temp/grindSize. */
-  const recipe = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), doseG)
+  const recipe = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), doseG, waterTdsBand)
   return {
     bean,
     recipe: {
