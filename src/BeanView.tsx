@@ -21,7 +21,7 @@ import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
 import type { BeanRecipeSelection } from './companion/types'
-import { waterTdsBandFromKey } from './water/tds'
+import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
 const PROCESS_LABEL: Record<string, string> = {
@@ -328,7 +328,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
             <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
               <b>Сохранённый профиль · {METHODS[method!].label}</b>
               <div className="small">
-                {savedDialIn.positiveTrials}/{savedDialIn.totalTrials} положительных проб · зерно: {savedDialIn.beanName ?? savedDialIn.beanId ?? 'не указано'} · обжарка: {savedDialIn.roastDate ?? 'не указана'}.
+                {savedDialIn.positiveTrials}/{savedDialIn.totalTrials} положительных проб · зерно: {savedDialIn.beanName ?? savedDialIn.beanId ?? 'не указано'} · обжарка: {savedDialIn.roastDate ?? 'не указана'} · вода: {savedDialIn.waterTdsBand ? WATER_TDS_BAND_LABEL[savedDialIn.waterTdsBand] : 'категория TDS не выбрана'}.
               </div>
               <div>
                 {savedDialIn.doseG} г / {savedDialIn.waterG} г · {savedDialIn.tempC} °C
@@ -371,7 +371,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
               <div className="small">
                 Сопоставимых чашек: {historyEvidence.brews}
                 {historyEvidence.roastDate ? ` · обжарка ${historyEvidence.roastDate}` : ' · дата обжарки не указана'}.
-                Учитываются только то же зерно, метод, кофемолка и совпадающая дата обжарки.
+                Учитываются только то же зерно, метод, кофемолка, дата обжарки и выбранная категория TDS (либо отсутствие выбора).
               </div>
               <div>
                 {historyEvidence.meanRatio !== undefined ? `Среднее соотношение: 1:${historyEvidence.meanRatio}` : ''}
