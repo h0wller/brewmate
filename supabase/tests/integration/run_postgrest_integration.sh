@@ -56,6 +56,9 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261123213157_sync_rls_by_code.sql
 
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/postgrest_schema_privileges.test.sql
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261130165000_enforce_sync_cas_write.sql
 
 # A separate table permits HTTP verification of authenticated-role enforcement

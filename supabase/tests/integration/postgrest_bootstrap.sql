@@ -6,4 +6,4 @@ CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD 'ci-only-authenticator-password';
 GRANT anon, authenticated, service_role TO authenticator;
 
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role, authenticator;
+GRANT USAGE ON SCHEMA public TO authenticator;
