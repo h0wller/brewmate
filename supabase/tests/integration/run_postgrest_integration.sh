@@ -30,16 +30,20 @@ docker run --detach --name "$DB_CONTAINER" --network "$NETWORK" \
   --env POSTGRES_DB=brewmate \
   postgres:17.6-alpine >/dev/null
 
+# The official image briefly starts a socket-only server while initializing
+# the data directory. Wait for the final TCP listener and the actual DB query,
+# not the transient Unix-socket server reported by a default pg_isready call.
 ready=0
-for _ in $(seq 1 45); do
-  if docker exec "$DB_CONTAINER" pg_isready -U postgres -d brewmate >/dev/null 2>&1; then
+for _ in $(seq 1 60); do
+  if docker exec "$DB_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d brewmate >/dev/null 2>&1 \
+    && docker exec "$DB_CONTAINER" psql -h 127.0.0.1 -q -tAc 'SELECT 1' -U postgres -d brewmate >/dev/null 2>&1; then
     ready=1
     break
   fi
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then
-  echo 'PostgreSQL did not become ready' >&2
+  echo 'PostgreSQL TCP listener/database did not become ready' >&2
   docker logs "$DB_CONTAINER" >&2 || true
   exit 1
 fi
