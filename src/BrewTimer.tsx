@@ -21,6 +21,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       reference: recipe.reference,
       beanId: recipe.beanId,
       beanRoastDate: recipe.beanRoastDate,
+      waterTdsBand: recipe.waterTdsBand,
       title: recipe.title,
       method: recipe.method,
       doseG: recipe.doseG,
