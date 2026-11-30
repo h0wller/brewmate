@@ -264,15 +264,15 @@ describe('assessTrialRepeatability', () => {
     expect(result.trials).toBe(2)
   })
 
-  it('confirms repeated positive sensory results without recorded deterioration', () => {
+  it('labels repeated positive sensory results as a heuristic signal without recorded deterioration', () => {
     const result = assessTrialRepeatability(source, [
       trial('t1', 4, 'balanced'),
       trial('t2', 4, 'balanced'),
       trial('t3', 5, 'balanced'),
     ])
-    expect(result.status).toBe('confirmed')
+    expect(result.status).toBe('repeatable-signal')
     expect(result.positive).toBe(3)
-    expect(result.summary).toContain('не универсальность')
+    expect(result.summary).toContain('не доказывает причинность')
   })
 
   it('does not combine different experimental settings into one repeatability claim', () => {
@@ -281,7 +281,7 @@ describe('assessTrialRepeatability', () => {
     const matching = { ...target, id: 'matching' }
     const otherSetting = { ...trial('other-setting', 5, 'balanced'), grind: { ...target.grind!, setting: '28 clicks' } }
     const result = assessTrialRepeatability(source, [matching, otherSetting, { ...matching, id: 'matching-2' }, { ...matching, id: 'matching-3' }], target)
-    expect(result.status).toBe('confirmed')
+    expect(result.status).toBe('repeatable-signal')
     expect(result.trials).toBe(3)
     expect(result.positive).toBe(3)
   })

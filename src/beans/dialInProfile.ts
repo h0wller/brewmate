@@ -1,10 +1,12 @@
 import type { BrewLog, BrewStep } from '../types'
+import type { TrialEvidenceConfidence } from './dialIn'
 import type { GrindSize } from '../grinders/size'
 import { safeWrite } from '../storageError'
 
 /**
- * An explicitly promoted, repeatable dial-in snapshot. It is not the manual
- * grinder calibration and is never silently applied to another bean/roast.
+ * A dial-in snapshot promoted only by the stricter repeatability heuristic.
+ * This is a practical signal, not a causal or statistical proof. It is not the
+ * manual grinder calibration and is never silently applied to another bean/roast.
  */
 export interface DialInProfile {
   id: string
@@ -51,14 +53,22 @@ export function upsertDialInProfile(list: DialInProfile[], profile: DialInProfil
   return [...list.filter(p => !(p.grinderId === profile.grinderId && p.method === profile.method && p.beanId === profile.beanId && p.roastDate === profile.roastDate)), profile].slice(-100)
 }
 
-export function profileFromConfirmedLog(
+export function profileFromRepeatableEvidence(
   log: BrewLog,
-  assessment: { status: string; positive: number; trials: number },
+  assessment: TrialEvidenceConfidence,
   now = Date.now(),
 ): DialInProfile | undefined {
   const grinderId = log.grind?.grinder?.id
-  if (assessment.status !== 'confirmed' || !grinderId || !log.trial) return undefined
-  if (!log.beanId || !log.beanRoastDate || !log.rating || log.taste !== 'balanced') return undefined
+  const ratingRange = assessment.ratingRange
+  const validRatingRange = Boolean(ratingRange &&
+    Number.isFinite(ratingRange[0]) && Number.isFinite(ratingRange[1]) &&
+    ratingRange[0] >= 1 && ratingRange[1] <= 5 && ratingRange[0] <= ratingRange[1] &&
+    ratingRange[1] - ratingRange[0] <= 1)
+  if (assessment.status !== 'repeatable' || !Number.isInteger(assessment.ratedTrials) || assessment.ratedTrials < 3 ||
+    !Number.isInteger(assessment.balancedTrials) || assessment.balancedTrials !== assessment.ratedTrials ||
+    !validRatingRange || !grinderId || !log.trial) return undefined
+  if (!log.beanId || !log.beanRoastDate || typeof log.rating !== 'number' || !Number.isFinite(log.rating) ||
+    log.rating < 1 || log.rating > 5 || log.taste !== 'balanced') return undefined
   return {
     id: `${grinderId}:${log.method}:${log.id}`,
     grinderId,
@@ -73,8 +83,8 @@ export function profileFromConfirmedLog(
     grindSize: log.grind?.size,
     grinderSetting: log.grind?.setting,
     steps: log.steps.map(step => ({ ...step })),
-    positiveTrials: assessment.positive,
-    totalTrials: assessment.trials,
+    positiveTrials: assessment.balancedTrials,
+    totalTrials: assessment.ratedTrials,
     savedAt: now,
   }
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { assessTrialRepeatability, planNextExperiment } from './dialIn'
-import { findDialInProfile, loadDialInProfiles, profileFromConfirmedLog, saveDialInProfile } from './dialInProfile'
+import { assessTrialEvidenceConfidence, assessTrialRepeatability, planNextExperiment } from './dialIn'
+import { findDialInProfile, loadDialInProfiles, profileFromRepeatableEvidence, saveDialInProfile } from './dialInProfile'
 
 const makeLog = (id: string, patch: Partial<BrewLog> = {}): BrewLog => ({
   id, title: 'Эфиопия · Moccamaster', method: 'moccamaster',
@@ -37,9 +37,11 @@ describe('dial-in workflow integration', () => {
       grind: plan.recipe!.grind, steps: plan.recipe!.steps,
     }))
     const assessment = assessTrialRepeatability(source, cups, cups[2])
-    expect(assessment.status).toBe('confirmed')
+    expect(assessment.status).toBe('repeatable-signal')
     expect(assessment.trials).toBe(3)
-    const profile = profileFromConfirmedLog(cups[2], assessment, 100)
+    const evidence = assessTrialEvidenceConfidence(source, cups, cups[2])
+    expect(evidence.status).toBe('repeatable')
+    const profile = profileFromRepeatableEvidence(cups[2], evidence, 100)
     expect(profile).toBeDefined()
     const memory: Record<string, string> = {}
     vi.stubGlobal('localStorage', {
@@ -53,8 +55,25 @@ describe('dial-in workflow integration', () => {
     })).toEqual(profile)
   })
 
+  it('does not promote a profile from the weaker repeatability heuristic when strict evidence remains a hypothesis', () => {
+    const sourTrials = [
+      trial('t1', { taste: 'balanced', rating: 4 }),
+      trial('t2', { taste: 'sour', rating: 4 }),
+      trial('t3', { taste: 'sour', rating: 4 }),
+    ]
+    const repeatability = assessTrialRepeatability(source, sourTrials, sourTrials[2])
+    const confidence = assessTrialEvidenceConfidence(source, sourTrials, sourTrials[2])
+
+    expect(repeatability.status).toBe('repeatable-signal')
+    expect(confidence.status).toBe('hypothesis')
+    expect(profileFromRepeatableEvidence(sourTrials[0], confidence)).toBeUndefined()
+  })
+
   it('does not offer the saved profile for another grinder, bean, or roast date', () => {
-    const profile = profileFromConfirmedLog(trial('t3'), { status: 'confirmed', positive: 3, trials: 3 }, 100)!
+    const finalTrial = trial('t3')
+    const series = [trial('t1'), trial('t2'), finalTrial]
+    const evidence = assessTrialEvidenceConfidence(source, series, finalTrial)
+    const profile = profileFromRepeatableEvidence(finalTrial, evidence, 100)!
     const saved = [profile]
     expect(findDialInProfile(saved, 'other-grinder', 'moccamaster', { matchBean: true, beanId: 'bean-1', matchRoastDate: true, roastDate: '2026-10-01' })).toBeUndefined()
     expect(findDialInProfile(saved, 'comandante-c40', 'moccamaster', { matchBean: true, beanId: 'bean-2', matchRoastDate: true, roastDate: '2026-10-01' })).toBeUndefined()

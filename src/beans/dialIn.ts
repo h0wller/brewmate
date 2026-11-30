@@ -356,7 +356,7 @@ export function recipeFromBestHistoricalBrew(
 
 
 export interface RepeatabilityAssessment {
-  status: 'confirmed' | 'promising' | 'inconsistent' | 'insufficient'
+  status: 'repeatable-signal' | 'promising' | 'inconsistent' | 'insufficient'
   trials: number
   positive: number
   worse: number
@@ -365,9 +365,9 @@ export interface RepeatabilityAssessment {
 }
 
 /**
- * Assess repeatability across independent recorded trials of the same hypothesis.
- * A single cup cannot confirm a setting; require at least three sensory-rated trials,
- * and a two-thirds positive share, before calling the result repeatable.
+ * Assess repeated sensory signals across independent recorded trials of one hypothesis.
+ * This is a BrewMate product heuristic (at least 3 rated trials and a 2/3 positive share
+ * with no recorded deterioration), not a statistical test or a causal experiment.
  */
 function trialSignature(log: BrewLog): string {
   return JSON.stringify({
@@ -427,20 +427,20 @@ export function assessTrialRepeatability(
 
   const positiveShare = positive / trials.length
   if (positiveShare >= 2 / 3 && worse === 0) return {
-    status: 'confirmed', trials: trials.length, positive, worse, unchanged,
-    summary: 'Результат повторяется в большинстве записанных проб без отмеченного ухудшения. Это подтверждает практическую воспроизводимость в этих условиях, но не универсальность настройки.',
+    status: 'repeatable-signal', trials: trials.length, positive, worse, unchanged,
+    summary: 'Внутренняя эвристика BrewMate (минимум 3 оценённые пробы, не менее 2/3 положительных и без отмеченного ухудшения) показывает повторяемый практический сигнал в этих условиях. Это не статистическая проверка и не доказывает причинность или универсальность настройки.',
   }
   if (positiveShare >= 2 / 3) return {
     status: 'promising', trials: trials.length, positive, worse, unchanged,
-    summary: 'Большинство проб положительные, но есть и ухудшение. Результат перспективный, однако настройку пока рано считать устойчивой.',
+    summary: 'По внутренней эвристике BrewMate большинство проб положительные, но есть отмеченное ухудшение. Это предварительный практический сигнал, а не статистический вывод; настройку пока рано считать устойчивой.',
   }
   if (worse > positive) return {
     status: 'inconsistent', trials: trials.length, positive, worse, unchanged,
-    summary: 'Результаты не подтверждают устойчивое улучшение. Проверь повторяемость дозы, воды, зерна и техники перед дальнейшими изменениями.',
+    summary: 'Записанные результаты не показывают устойчивого улучшения по эвристике BrewMate. Проверь сопоставимость дозы, воды, зерна и техники перед дальнейшими изменениями; это не причинный вывод.',
   }
   return {
     status: 'inconsistent', trials: trials.length, positive, worse, unchanged,
-    summary: 'Результаты смешанные: пока недостаточно оснований считать настройку воспроизводимо лучшей.',
+    summary: 'Результаты смешанные: эвристика BrewMate пока не показывает устойчивого положительного сигнала. Это не статистическая оценка и не доказательство причинности.',
   }
 }
 
@@ -490,17 +490,17 @@ export function assessTrialEvidenceConfidence(
 
   if (rated.length >= 3 && balancedTrials === rated.length && ratingRange![1] - ratingRange![0] <= 1) return {
     status: 'repeatable', ratedTrials: rated.length, balancedTrials, meanRating, ratingRange,
-    summary: 'Предварительный практический результат воспроизведён минимум в трёх чашках с балансом и близкими оценками. Это поддерживает повторяемость в записанных условиях, но не доказывает, что именно изменение вызвало улучшение.',
+    summary: 'Внутренняя эвристика BrewMate: минимум 3 чашки одной точной настройки, все отмечены как сбалансированные, диапазон оценок не более 1 балла. Это поддерживает практическую повторяемость в записанных условиях, но не является статистическим подтверждением и не доказывает причинность.',
   }
   if (rated.length >= 2 && balancedTrials >= 2 && (ratingRange![1] - ratingRange![0] <= 1)) return {
     status: 'preliminary', ratedTrials: rated.length, balancedTrials, meanRating, ratingRange,
-    summary: 'Есть предварительный положительный сигнал: несколько чашек оценены как сбалансированные, оценки близки. Нужны дополнительные повторы.',
+    summary: 'По предварительной эвристике BrewMate есть положительный сигнал: несколько чашек отмечены как сбалансированные, оценки близки. Нужны дополнительные повторы; причинность не установлена.',
   }
   return {
     status: 'hypothesis', ratedTrials: rated.length, balancedTrials, meanRating, ratingRange,
     summary: rated.length === 0
-      ? 'Пока нет чашек с одновременно записанными вкусом и оценкой для этой точной настройки.'
-      : 'Данных пока недостаточно для устойчивого вывода. Продолжай фиксировать и вкус, и оценку, не смешивая разные настройки.',
+      ? 'Пока нет чашек с одновременно записанными вкусом и оценкой для этой точной настройки. Текущая классификация остаётся гипотезой.'
+      : 'По внутренней эвристике BrewMate данных пока недостаточно для повторяемого сигнала. Продолжай фиксировать и вкус, и оценку, не смешивая разные настройки; причинность не установлена.',
   }
 }
 
@@ -545,9 +545,9 @@ export function summarizeBeanHistory(
     rated.length >= 3 && balancedRated / rated.length >= 2 / 3 ? 'repeatable'
       : rated.length >= 2 ? 'early-signal' : 'insufficient'
   const confidenceNote = confidence === 'repeatable'
-    ? 'Есть повторяющийся положительный сигнал минимум в трёх оценённых чашках. Это применимо только к сопоставимым условиям и не доказывает причинность.'
+    ? 'Внутренняя эвристика BrewMate (минимум 3 оценённые чашки и не менее 2/3 с отметкой balanced и рейтингом ≥4/5) показывает повторяющийся положительный сигнал только для сопоставимых условий. Это не статистическое подтверждение и не доказывает причинность.'
     : confidence === 'early-signal'
-      ? 'Есть первые данные, но их недостаточно для уверенного вывода. Используй как ориентир, а не как подтверждённый профиль.'
+      ? 'Есть первые данные по эвристике BrewMate, но их недостаточно для повторяемого сигнала. Используй их как ориентир, а не как подтверждённый профиль; причинность не установлена.'
       : 'Пока недостаточно оценённых чашек, чтобы судить о повторяемости. Рецепт остаётся стартовой гипотезой.'
   return {
     brews: comparable.length,
