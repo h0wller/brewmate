@@ -152,7 +152,16 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
       query = expectedUpdatedAt === null
         ? query.is('updated_at', null)
         : query.eq('updated_at', expectedUpdatedAt)
-      const { data, error } = await query.select('id').maybeSingle()
+      /*
+       * The database compatibility trigger verifies this token against OLD.updated_at.
+       * Keep it on this PATCH only; GET and first-time INSERT do not carry a CAS token.
+       * The sentinel represents legacy rows whose updated_at is NULL.
+       */
+      const expectedVersion = expectedUpdatedAt ?? '__NULL__'
+      const { data, error } = await query
+        .setHeader('x-sync-expected-updated-at', expectedVersion)
+        .select('id')
+        .maybeSingle()
       if (error) return { updated: false, error: { code: error.code, message: error.message } }
       return { updated: Boolean(data) }
     },
