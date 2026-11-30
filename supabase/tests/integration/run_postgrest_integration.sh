@@ -68,6 +68,25 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_client_privileges.test.sql
 
+# Negative control: the ACL audit must reject even a non-destructive direct
+# table grant to PUBLIC. The psql connection is enclosed in a transaction;
+# closing after the expected assertion failure automatically rolls it back.
+if negative_output="$(
+  {
+    printf 'BEGIN;\nGRANT SELECT ON TABLE public.sync TO PUBLIC;\n'
+    cat supabase/tests/integration/sync_client_privileges.test.sql
+    printf '\nROLLBACK;\n'
+  } | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate 2>&1
+)"; then
+  echo 'ACL audit failed to reject a direct PUBLIC SELECT grant on public.sync' >&2
+  exit 1
+fi
+if ! grep -q 'public.sync ACL' <<<"$negative_output"; then
+  printf '%s\n' "$negative_output" >&2
+  echo 'ACL negative control failed for an unexpected reason' >&2
+  exit 1
+fi
+
 # A separate table permits HTTP verification of authenticated-role enforcement
 # without adding an authenticated policy to the production-shaped public.sync table.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
