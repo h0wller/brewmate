@@ -21,6 +21,7 @@ import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
 import type { BeanRecipeSelection } from './companion/types'
+import { waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
 const PROCESS_LABEL: Record<string, string> = {
@@ -61,13 +62,20 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const photoProfiles = loadPhotoProfiles()
   const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
   const historicalRecipe = method !== null && doseOk && dose !== null
-    ? recipeFromBestHistoricalBrew(bean, method, dose, history, { grinderId: profile.grinder?.id, roastDate: bean.roastDate })
+    ? recipeFromBestHistoricalBrew(bean, method, dose, history, {
+      grinderId: profile.grinder?.id,
+      roastDate: bean.roastDate,
+      waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
+    })
     : undefined
   const historyEvidence = method !== null
-    ? summarizeBeanHistory(bean, method, profile.grinder?.id, history)
+    ? summarizeBeanHistory(bean, method, profile.grinder?.id, history, water ? waterTdsBandFromKey(water) : undefined)
     : null
   const savedDialIn = method !== null
-    ? findDialInProfile(dialInProfiles, profile.grinder?.id, method, { matchBean: true, beanId: bean.id, matchRoastDate: true, roastDate: bean.roastDate })
+    ? findDialInProfile(dialInProfiles, profile.grinder?.id, method, {
+      matchBean: true, beanId: bean.id, matchRoastDate: true, roastDate: bean.roastDate,
+      matchWaterTdsBand: true, waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
+    })
     : undefined
   const applicableDialIn = savedDialIn && savedDialIn.beanId === bean.id && savedDialIn.roastDate === bean.roastDate
     ? savedDialIn
@@ -113,7 +121,11 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           ...(bean.roastDate ? { roastDate: bean.roastDate } : {}),
         },
       })
-      const res = buildAIResult(out, { bean, method, doseG: dose, water: water ?? 'balanced', profile })
+      const res = buildAIResult(out, {
+        bean, method, doseG: dose, water: water ?? 'balanced',
+        waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
+        profile,
+      })
       onChange(res.bean)
       setAiResult(res)
     } catch (e) {
@@ -306,7 +318,10 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           <div className="tip">
             Не уверен в помоле? <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить по фото</button>
           </div>
-          <button className="btn" onClick={() => onMakeRecipe(recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose))}>
+          <button className="btn" onClick={() => onMakeRecipe(recipeFromBean(
+            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
+            water ? waterTdsBandFromKey(water) : undefined,
+          ))}>
             Сделать рецепт → в таймер
           </button>
           {savedDialIn && (
@@ -329,6 +344,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
                     method: applicableDialIn.method,
                     beanId: bean.id,
                     beanRoastDate: bean.roastDate,
+                    waterTdsBand: applicableDialIn.waterTdsBand,
                     doseG: doseOk && dose !== null ? dose : applicableDialIn.doseG,
                     waterG: Math.round(applicableDialIn.waterG * scale),
                     tempC: applicableDialIn.tempC,
