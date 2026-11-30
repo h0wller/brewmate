@@ -13,7 +13,7 @@ describe('buildContext',()=>{
  })
  it('includes selected bean method dose and water',()=>{
   const selected:BeanRecipeSelection={beanId:'b1',method:'v60',dose:30,water:'soft'},c=buildContext({name:'bean',id:'b1'},[],[bean()],[],selected)
-  expect(c).toContain('метод V60');expect(c).toContain('доза 30 г');expect(c).toContain('профиль воды: Мягкая')
+  expect(c).toContain('метод V60');expect(c).toContain('доза 30 г');expect(c).toContain('профиль воды: Низкий TDS')
  })
  it('does not describe unselected water as chosen',()=>{
   const selected:BeanRecipeSelection={beanId:'b1',method:'v60',dose:30,water:null},c=buildContext({name:'bean',id:'b1'},[],[bean()],[],selected)
