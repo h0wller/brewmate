@@ -1,4 +1,5 @@
 import type { GrindSize } from './grinders/size'
+import type { WaterTdsBand } from './water/tds'
 
 /* Как на вкус результат (отметка пользователя в журнале; необязательна) */
 export type BrewTaste = 'sour' | 'bitter' | 'weak' | 'balanced'
@@ -38,6 +39,8 @@ export interface Recipe {
   id: string; title: string; method: string;
   beanId?: string
   beanRoastDate?: string
+  /** User-selected coarse TDS category only; not a measured value or GH/KH result. */
+  waterTdsBand?: WaterTdsBand
   doseG: number; waterG: number; tempC: number; grind?: Grind;
   steps: BrewStep[]; favorite?: boolean; createdAt: number;
   updatedAt?: number; // время последней правки (для слияния при синхронизации)
@@ -63,6 +66,8 @@ export interface BrewLog {
   beanId?: string
   beanName?: string
   beanRoastDate?: string
+  /** Snapshot of the user's selected TDS category; absent means no category was selected. */
+  waterTdsBand?: WaterTdsBand
   startedAt: number
   durationS: number
   finalG?: number         // фактический вес в конце (с весов)
@@ -76,7 +81,7 @@ export interface BrewLog {
 
 /* Что таймер передаёт приложению при «Записать в журнал»; остальное (id, даты) добавляет App */
 export type LogDraft = Pick<BrewLog,
-  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' |
+  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' |
   'durationS' | 'finalG' | 'curve' | 'trial' | 'reference'>
 
 export interface BeanProfile {
