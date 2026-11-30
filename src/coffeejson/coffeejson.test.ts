@@ -87,6 +87,12 @@ describe('экспорт', () => {
     expect(r.method).toBe('other')
     expect(r.grind.grinder.label).toBe('Своя кофемолка')
   })
+  it('exports selected water TDS context under the reserved BrewMate extension namespace', () => {
+    const exported = recipeToCoffeeJSON({ ...mine, waterTdsBand: 'low' }) as Record<string, any>
+    expect(exported.ext).toEqual({ 'org.brewmate': { water_tds_band: 'low' } })
+    expect(exported.water_tds_band).toBeUndefined()
+  })
+
   it('модель не из реестра уходит как custom с названием, алиас реестра — каноническим id, неизвестный id не трогаем', () => {
     const out = (id: string) => (recipeToCoffeeJSON({ ...mine, grind: { grinder: { id } } }) as Record<string, any>).grind.grinder
     expect(out('comandante-c60')).toEqual({ id: 'custom', label: 'Comandante C60 Baracuda' })
@@ -109,6 +115,24 @@ describe('импорт', () => {
       { duration: 70, pourTo: 250 },
     ])
   })
+  it('imports only valid water TDS bands from the BrewMate extension', () => {
+    const valid = parseCoffeeJSON(JSON.stringify({
+      coffeejson: '1.0',
+      recipes: [{ ...NON_METRIC.recipes[0], ext: { 'org.brewmate': { water_tds_band: 'high' } } }],
+    })).recipes[0]
+    const invalid = parseCoffeeJSON(JSON.stringify({
+      coffeejson: '1.0',
+      recipes: [{ ...NON_METRIC.recipes[0], ext: { 'org.brewmate': { water_tds_band: 'hard' } } }],
+    })).recipes[0]
+    const otherNamespace = parseCoffeeJSON(JSON.stringify({
+      coffeejson: '1.0',
+      recipes: [{ ...NON_METRIC.recipes[0], ext: { 'org.other': { water_tds_band: 'low' } } }],
+    })).recipes[0]
+    expect(valid.waterTdsBand).toBe('high')
+    expect(invalid.waterTdsBand).toBeUndefined()
+    expect(otherNamespace.waterTdsBand).toBeUndefined()
+  })
+
   it('унции и °F переводятся; без шагов получается один шаг на всю воду', () => {
     const r = parseCoffeeJSON(JSON.stringify(NON_METRIC)).recipes[0]
     expect(r.doseG).toBeCloseTo(17, 0)
