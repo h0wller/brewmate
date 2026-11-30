@@ -10,6 +10,7 @@ import { fmt } from './useBrewTimer'
 import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
+import { WATER_TDS_BAND_LABEL } from './water/tds'
 
 export function LogView({ log, sourceLog, history, beans, canRepeat, check, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
@@ -31,7 +32,11 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   const trial = nextExperiment.recipe
   const trialAssessment = log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const referenceAssessment = log.reference ? assessTrialOutcome(sourceLog, log) : undefined
-  const comparable = findBestComparableBrew(log, history, { grinderId: log.grind?.grinder?.id, roastDate: log.beanRoastDate })
+  const comparable = findBestComparableBrew(log, history, {
+    grinderId: log.grind?.grinder?.id,
+    roastDate: log.beanRoastDate,
+    waterTdsBand: log.waterTdsBand,
+  })
   const repeatabilitySource = log.trial && sourceLog ? sourceLog : log
   const repeatability = assessTrialRepeatability(repeatabilitySource, history)
   const evidenceConfidence = log.trial && sourceLog
@@ -40,7 +45,10 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   const candidateProfile = evidenceConfidence ? profileFromRepeatableEvidence(log, evidenceConfidence) : undefined
   const [profiles, setProfiles] = useState(loadDialInProfiles)
   const [profileSaveError, setProfileSaveError] = useState('')
-  const savedProfile = findDialInProfile(profiles, log.grind?.grinder?.id, log.method, { matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate })
+  const savedProfile = findDialInProfile(profiles, log.grind?.grinder?.id, log.method, {
+    matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate,
+    matchWaterTdsBand: true, waterTdsBand: log.waterTdsBand,
+  })
   const relatedTrials = history.filter(item => item.trial?.sourceLogId === log.id && item.method === log.method)
 
   const pickBean = (id: string) => {
@@ -68,6 +76,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       <div className="small" style={{ marginTop: 0 }}>
         {log.doseG} г кофе{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
       </div>
+      {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!log.trial && !log.reference && relatedTrials.length > 0 && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
