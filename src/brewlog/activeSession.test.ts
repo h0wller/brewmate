@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeBrewSessionKey,
+  beginActiveBrewSession,
   clearActiveBrewSession,
   getActiveBrewSessionStatus,
   hasActiveBrewSession,
@@ -128,6 +129,42 @@ describe('active brew session persistence', () => {
     expect(saved.samples.at(-1)).toEqual({ t: 499, g: 998 })
   })
 
+
+
+  it('removes a previous draft before attempting to save a new brew', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, { recipeId, status: 'done', elapsed: 180, savedAt: 1, samples: curve })
+    const failingStorage = {
+      ...storage,
+      setItem: () => { throw new Error('QuotaExceededError') },
+    }
+    const warnings: string[] = []
+    const unsubscribe = subscribeStorageError(error => warnings.push(error.key))
+
+    const result = beginActiveBrewSession(failingStorage, {
+      recipeId, status: 'run', elapsed: 0, savedAt: 2, samples: [],
+    })
+
+    expect(result).toEqual({ cleared: true, saved: false })
+    expect(storage.getItem(activeBrewSessionKey(recipeId))).toBeNull()
+    expect(warnings).toEqual([activeBrewSessionKey(recipeId)])
+    unsubscribe()
+  })
+
+  it('does not overwrite a draft when the previous draft cannot be removed', () => {
+    const original = JSON.stringify({ version: 1, recipeId, status: 'pause', elapsed: 30, savedAt: 1, samples: curve })
+    let writes = 0
+    const storage = {
+      getItem: () => original,
+      setItem: () => { writes += 1 },
+      removeItem: () => { throw new Error('StorageUnavailable') },
+    }
+
+    expect(beginActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 0, savedAt: 2, samples: [],
+    })).toEqual({ cleared: false, saved: false })
+    expect(writes).toBe(0)
+  })
 
   it('distinguishes a completed unlogged brew from a resumable session', () => {
     const storage = memoryStorage()
