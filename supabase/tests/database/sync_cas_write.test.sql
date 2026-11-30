@@ -14,8 +14,12 @@ CREATE POLICY sync_cas_probe_by_code ON sync_cas_probe
   FOR ALL TO anon
   USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
   WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
+CREATE POLICY sync_cas_probe_by_code_auth ON sync_cas_probe
+  FOR ALL TO authenticated
+  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
+  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
 
-GRANT SELECT, INSERT, UPDATE ON sync_cas_probe TO anon;
+GRANT SELECT, INSERT, UPDATE ON sync_cas_probe TO anon, authenticated;
 CREATE TRIGGER sync_cas_probe_guard
   BEFORE UPDATE ON sync_cas_probe
   FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
@@ -207,7 +211,35 @@ BEGIN
 END;
 $$;
 
+-- The authenticated Data API role is guarded too if it gains a row policy later.
 RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.method', 'POST', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":90}')
+    ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=clock_timestamp();
+    RAISE EXCEPTION 'TEST_FAILED: authenticated legacy upsert unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CLIENT_UPGRADE_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$;
+
+-- Trusted database maintenance is not blocked by the Data API barrier.
+RESET ROLE;
+UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
+WHERE id='QA-SYNTHETIC';
+DO $
+BEGIN
+  IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> '10' THEN
+    RAISE EXCEPTION 'TEST_FAILED: trusted maintenance update did not succeed';
+  END IF;
+END;
+$;
+
 ROLLBACK;
 
 SELECT 'sync CAS barrier SQL assertions passed; transaction rolled back' AS result;
