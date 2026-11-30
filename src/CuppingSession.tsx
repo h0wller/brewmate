@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { CuppingLot, CuppingSession, Defect } from './types'
 import {
   COE_ATTRS, CUP_ATTRS, QUALITY_ATTRS,
-  confirmLegacyLot, defectPoints, q, scoreFor,
+  confirmLegacyLot, defectPoints, q, removeLotDefect, scoreFor, updateLotDefect,
 } from './cupping/sca'
 import { uid } from './storage'
 
@@ -45,8 +45,8 @@ export function CuppingSessionView({ session, onChange, onBack }: {
     update({ cups: { ...lot.cups, [k]: arr } })
   }
 
-  const setDef = (id: string, patch: Partial<Defect>) =>
-    update({ defects: lot.defects.map(d => d.id === id ? { ...d, ...patch } : d) })
+  const setDef = (id: string, patch: Partial<Omit<Defect, 'id'>>) =>
+    onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? updateLotDefect(lot, id, patch) : item) })
 
   return (
     <div>
@@ -142,7 +142,7 @@ export function CuppingSessionView({ session, onChange, onBack }: {
           </div>
           <span className="lbl" style={{ textAlign: 'right' }}>−{q(defectPoints(d))}</span>
           <button className="x" aria-label="Удалить дефект"
-            onClick={() => update({ defects: lot.defects.filter(x => x.id !== d.id) })}>×</button>
+            onClick={() => onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? removeLotDefect(lot, d.id) : item) })}>×</button>
         </div>
       ))}
       <button className="btn secondary"
