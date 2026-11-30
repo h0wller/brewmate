@@ -86,3 +86,12 @@ docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
 
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/sync_cas_postgrest.mjs
+
+# Verify both migrations can be rolled back on this disposable database. The
+# rollback test runs inside a transaction and restores the migrated state.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/sync_cas_least_privilege_rollback.test.sql
+
+# Ensure the rollback verification left the effective client ACL contract intact.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/sync_client_privileges.test.sql
