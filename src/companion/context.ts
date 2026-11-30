@@ -18,8 +18,8 @@ export function buildContext(route:Route,recipes:Recipe[],beans:BeanProfile[],lo
   if(!r)return ''
   const grind=formatGrind(r.grind)
   return boundedContext([
-   'Активный рецепт (план): '+r.title+', метод '+r.method+', '+r.doseG+' г кофе, '+r.waterG+' г воды, '+r.tempC+' °C'+(grind?', помол '+grind:', помол не указан'),
    waterContext(r.waterTdsBand),
+   'Активный рецепт (план): '+r.title+', метод '+r.method+', '+r.doseG+' г кофе, '+r.waterG+' г воды, '+r.tempC+' °C'+(grind?', помол '+grind:', помол не указан'),
   ])
  }
  if(route.name==='bean'){const b=route.id?beans.find(x=>x.id===route.id):undefined;if(!b)return '';const parts=['Зерно: '+(b.name||'без названия')];if(b.origin)parts.push('регион '+b.origin);if(b.process)parts.push('обработка '+b.process);if(b.roastLevel)parts.push('обжарка '+b.roastLevel)
@@ -31,8 +31,7 @@ export function buildContext(route:Route,recipes:Recipe[],beans:BeanProfile[],lo
   const plan=[l.method?'метод '+l.method:'метод не указан',Number.isFinite(l.doseG)?l.doseG+' г кофе':'доза не указана',Number.isFinite(l.waterG)?l.waterG+' г воды':'количество воды не указано',Number.isFinite(l.tempC)?'температура '+l.tempC+' °C':'температура не указана',grind?'помол '+grind:'помол не указан']
   if(l.grind?.grinder?.label)plan.push('кофемолка '+l.grind.grinder.label)
   const count=Array.isArray(l.steps)?l.steps.length:null
-  const parts=['Запись BrewLog: '+(l.title||'без названия')+'.','План рецепта: '+plan.join('; ')+(count===null?'; число шагов не сохранено.':'; запланировано шагов: '+count+'.')]
-  parts.push(waterContext(l.waterTdsBand))
+  const parts=[waterContext(l.waterTdsBand),'Запись BrewLog: '+(l.title||'без названия')+'.','План рецепта: '+plan.join('; ')+(count===null?'; число шагов не сохранено.':'; запланировано шагов: '+count+'.')]
   if(Number.isFinite(l.durationS))parts.push('Факт заваривания: записанная длительность таймера '+l.durationS+' с.');else parts.push('Факт заваривания: длительность таймера не сохранена.')
   if(l.beanName)parts.push('Зерно в этой записи: '+l.beanName+(l.beanRoastDate?', обжарка '+l.beanRoastDate:'')+'.')
   if(Number.isFinite(l.finalG))parts.push('Фактический выход напитка по показанию весов: '+l.finalG+' г.')
