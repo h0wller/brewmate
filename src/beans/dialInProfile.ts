@@ -34,12 +34,22 @@ export const DIAL_IN_PROFILES_KEY = 'brewmate.dial-in-profiles.v1'
 
 export function sanitizeDialInProfiles(raw: unknown): DialInProfile[] {
   if (!Array.isArray(raw)) return []
-  return raw.filter((v): v is DialInProfile => {
-    if (!v || typeof v !== 'object') return false
-    const p = v as Record<string, unknown>
+
+  // Invalid optional metadata must not discard an otherwise valid learned profile.
+  const candidates = raw.flatMap(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+    const profile = value as Record<string, unknown>
+    if (profile.waterTdsBand === undefined || isWaterTdsBand(profile.waterTdsBand)) {
+      return [profile as unknown as DialInProfile]
+    }
+    const { waterTdsBand: _invalidBand, ...legacyProfile } = profile
+    return [legacyProfile as unknown as DialInProfile]
+  })
+
+  return candidates.filter((profile): profile is DialInProfile => {
+    const p = profile as unknown as Record<string, unknown>
     return typeof p.id === 'string' && typeof p.grinderId === 'string' && p.grinderId.length > 0
       && typeof p.method === 'string' && p.method.length > 0
-      && (p.waterTdsBand === undefined || isWaterTdsBand(p.waterTdsBand))
       && (p.grindSize === undefined || ['extra_fine', 'fine', 'medium_fine', 'medium', 'medium_coarse', 'coarse', 'extra_coarse'].includes(String(p.grindSize)))
       && typeof p.sourceLogId === 'string'
       && typeof p.doseG === 'number' && Number.isFinite(p.doseG) && p.doseG > 0
@@ -51,7 +61,6 @@ export function sanitizeDialInProfiles(raw: unknown): DialInProfile[] {
       && typeof p.savedAt === 'number' && Number.isFinite(p.savedAt)
   }).slice(-100)
 }
-
 export function upsertDialInProfile(list: DialInProfile[], profile: DialInProfile): DialInProfile[] {
   // Keep separate snapshots for different beans, roast dates and selected TDS bands on one setup.
   return [...list.filter(p => !(
