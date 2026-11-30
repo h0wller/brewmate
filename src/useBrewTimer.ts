@@ -82,7 +82,7 @@ export function useBrewTimer(recipe: Recipe) {
       savedAt,
       samples: downsample(samples.current),
     })
-    if (saved) lastPersistAt.current = savedAt
+    lastPersistAt.current = savedAt
     return saved
   }, [recipe.id, storage])
 
