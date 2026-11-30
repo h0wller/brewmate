@@ -1,5 +1,5 @@
 import type { BeanProfile, BrewLog, Recipe } from './types'
-import { loadDialInProfiles, saveDialInProfile, profileFromConfirmedLog, findDialInProfile } from './beans/dialInProfile'
+import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
 import type { GrindCheck } from './grind/store'
 import { BREW_TASTES, TASTE_LABEL } from './brewlog/taste'
 import { CurveChart } from './CurveChart'
@@ -34,11 +34,10 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   const comparable = findBestComparableBrew(log, history, { grinderId: log.grind?.grinder?.id, roastDate: log.beanRoastDate })
   const repeatabilitySource = log.trial && sourceLog ? sourceLog : log
   const repeatability = assessTrialRepeatability(repeatabilitySource, history)
-  const profileAssessment = assessTrialRepeatability(repeatabilitySource, history, log.trial ? log : undefined)
   const evidenceConfidence = log.trial && sourceLog
     ? assessTrialEvidenceConfidence(sourceLog, history, log)
     : undefined
-  const candidateProfile = profileFromConfirmedLog(log, profileAssessment)
+  const candidateProfile = evidenceConfidence ? profileFromRepeatableEvidence(log, evidenceConfidence) : undefined
   const [profiles, setProfiles] = useState(loadDialInProfiles)
   const [profileSaveError, setProfileSaveError] = useState('')
   const savedProfile = findDialInProfile(profiles, log.grind?.grinder?.id, log.method, { matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate })
@@ -76,7 +75,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
           <div className="small">
             {repeatability.trials} проб с сенсорными отметками · положительных {repeatability.positive} · ухудшений {repeatability.worse} · без ясного сигнала {repeatability.unchanged}.
           </div>
-          <div><b>{repeatability.status === 'confirmed' ? 'Воспроизводимый результат' : repeatability.status === 'promising' ? 'Перспективный, но не окончательный' : repeatability.status === 'inconsistent' ? 'Результат пока нестабилен' : 'Недостаточно проб'}</b></div>
+          <div><b>{repeatability.status === 'repeatable-signal' ? 'Повторяемый практический сигнал (эвристика BrewMate)' : repeatability.status === 'promising' ? 'Перспективный, но не окончательный' : repeatability.status === 'inconsistent' ? 'Результат пока нестабилен' : 'Недостаточно проб'}</b></div>
           <div>{repeatability.summary}</div>
         </div>
       )}
@@ -149,9 +148,9 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
 
       {candidateProfile && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Повторяемая настройка подтверждена для этой пробы</b>
+          <b>Практический повторяемый сигнал: профиль можно сохранить</b>
           <div className="small">
-            Подтверждение основано на {candidateProfile.positiveTrials} положительных пробах из {candidateProfile.totalTrials}.
+            Сохранение допускается строгой эвристикой BrewMate: {candidateProfile.positiveTrials} сбалансированных проб из {candidateProfile.totalTrials}, с близкими оценками.
             Профиль сохраняется отдельно от ручной калибровки и привязан к зерну «{candidateProfile.beanName ?? candidateProfile.beanId}» и дате обжарки {candidateProfile.roastDate}.
           </div>
           <div>
@@ -170,7 +169,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
             {savedProfile?.sourceLogId === log.id ? 'Обновить сохранённый профиль' : 'Сохранить как профиль кофемолка × метод'}
           </button>
           {profileSaveError && <div className="small" role="alert">{profileSaveError}</div>}
-          <div className="small">Это подтверждённый снимок конкретной чашки, а не универсальный рецепт для любого зерна. Он не изменяет ручную калибровку кофемолки и не применяется автоматически к другим партиям.</div>
+          <div className="small">Это эвристический снимок конкретной серии проб, а не статистическое или причинное доказательство и не универсальный рецепт. Он не изменяет ручную калибровку кофемолки и не применяется автоматически к другим партиям.</div>
         </div>
       )}
 

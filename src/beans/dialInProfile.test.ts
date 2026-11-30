@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { subscribeStorageError } from '../storageError'
 import type { BrewLog } from '../types'
 import {
-  findDialInProfile, profileFromConfirmedLog, sanitizeDialInProfiles, upsertDialInProfile, saveDialInProfile,
+  findDialInProfile, profileFromRepeatableEvidence, sanitizeDialInProfiles, upsertDialInProfile, saveDialInProfile,
 } from './dialInProfile'
 
 const log = (p: Partial<BrewLog> = {}): BrewLog => ({
@@ -28,10 +28,18 @@ const log = (p: Partial<BrewLog> = {}): BrewLog => ({
 
 afterEach(() => vi.unstubAllGlobals())
 
+const repeatableEvidence = {
+  status: 'repeatable',
+  ratedTrials: 3,
+  balancedTrials: 3,
+  meanRating: 4.5,
+  ratingRange: [4, 5] as [number, number],
+  summary: 'repeatable test evidence',
+} as const
+
 describe('dial-in profile promotion', () => {
-  it('only promotes a confirmed, rated, balanced trial with bean and roast provenance', () => {
-    const assessment = { status: 'confirmed', positive: 3, trials: 3 }
-    expect(profileFromConfirmedLog(log(), assessment, 100)).toMatchObject({
+  it('only promotes a strictly repeatable, rated, balanced trial with bean and roast provenance', () => {
+    expect(profileFromRepeatableEvidence(log(), repeatableEvidence, 100)).toMatchObject({
       grinderId: 'comandante-c40',
       method: 'moccamaster',
       beanId: 'bean-1',
@@ -41,15 +49,18 @@ describe('dial-in profile promotion', () => {
       totalTrials: 3,
       savedAt: 100,
     })
-    expect(profileFromConfirmedLog(log({ beanRoastDate: undefined }), assessment)).toBeUndefined()
-    expect(profileFromConfirmedLog(log({ rating: undefined }), assessment)).toBeUndefined()
-    expect(profileFromConfirmedLog(log({ taste: 'sour' }), assessment)).toBeUndefined()
-    expect(profileFromConfirmedLog(log({ grind: undefined }), assessment)).toBeUndefined()
-    expect(profileFromConfirmedLog(log(), { status: 'promising', positive: 3, trials: 3 })).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log({ beanRoastDate: undefined }), repeatableEvidence)).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log({ rating: undefined }), repeatableEvidence)).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log({ taste: 'sour' }), repeatableEvidence)).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log({ grind: undefined }), repeatableEvidence)).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, status: 'preliminary' })).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, balancedTrials: 2 })).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [3, 5] })).toBeUndefined()
+    expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [Number.NaN, Number.NaN] })).toBeUndefined()
   })
 
   it('keeps one active snapshot per grinder and method without changing other combinations', () => {
-    const first = profileFromConfirmedLog(log(), { status: 'confirmed', positive: 3, trials: 3 }, 100)!
+    const first = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
     const replacement = { ...first, id: 'new', sourceLogId: 'trial-4', savedAt: 200 }
     const otherMethod = { ...first, id: 'v60', method: 'v60' }
     const result = upsertDialInProfile([first, otherMethod], replacement)
@@ -60,7 +71,7 @@ describe('dial-in profile promotion', () => {
   })
 
   it('preserves separate profiles for different beans and roast dates on one setup', () => {
-    const first = profileFromConfirmedLog(log(), { status: 'confirmed', positive: 3, trials: 3 }, 100)!
+    const first = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
     const anotherBean = { ...first, id: 'bean-2', beanId: 'bean-2', beanName: 'Kenya', sourceLogId: 'trial-kenya' }
     const anotherRoast = { ...first, id: 'roast-2', roastDate: '2026-10-05', sourceLogId: 'trial-roast-2' }
     const result = upsertDialInProfile([first], anotherBean)
@@ -73,7 +84,7 @@ describe('dial-in profile promotion', () => {
 
 
   it('notifies storage-error subscribers when profile persistence fails', () => {
-    const candidate = profileFromConfirmedLog(log(), { status: 'confirmed', positive: 3, trials: 3 }, 100)!
+    const candidate = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
     vi.stubGlobal('localStorage', {
       getItem: () => '[]',
       setItem: () => { throw new Error('QuotaExceededError') },
@@ -86,7 +97,7 @@ describe('dial-in profile promotion', () => {
   })
 
   it('sanitizes malformed imported profile data', () => {
-    const valid = profileFromConfirmedLog(log(), { status: 'confirmed', positive: 3, trials: 3 }, 100)!
+    const valid = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
     expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }])).toEqual([valid])
   })
 })
