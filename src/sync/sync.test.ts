@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from './merge'
-import { syncAll } from './sync'
+import { syncAll, syncWithStore } from './sync'
+import type { Recipe } from '../types'
+
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,12 +17,15 @@ describe('syncAll request authorization header', () => {
         body: String(init?.body ?? ''),
       })
       if (init?.method === 'GET') {
-        return new Response(JSON.stringify({ data: null }), {
+        return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
       }
-      return new Response(null, { status: 201 })
+      return new Response(JSON.stringify([{ id: cfg.code }]), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }))
 
     const cfg = {
@@ -39,5 +44,202 @@ describe('syncAll request authorization header', () => {
     }
     expect(requests[0].url).toContain('id=eq.BM-ABCD-EFGH-JKLM')
     expect(requests[1].body).toContain('"id":"BM-ABCD-EFGH-JKLM"')
+  })
+})
+
+
+const syncRecipe = (id: string): Recipe => ({
+  id, title: id, method: 'v60', doseG: 15, waterG: 250, tempC: 92,
+  steps: [], createdAt: 1, updatedAt: 1,
+})
+
+const syncDataWith = (...ids: string[]) => ({
+  ...emptyData(),
+  recipes: ids.map(syncRecipe),
+})
+
+describe('syncWithStore optimistic concurrency', () => {
+  const baseTime = Date.parse('2026-11-30T10:00:00.000Z')
+
+  it('re-reads and re-merges a concurrent update instead of overwriting it', async () => {
+    let current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    let updates = 0
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async (next: { data: Record<string, unknown>; updated_at: string }, expected: string | null) => {
+        updates += 1
+        if (updates === 1) {
+          current = { data: syncDataWith('base', 'other-device'), updatedAt: '2026-11-30T10:00:00.001Z' }
+          return { updated: false }
+        }
+        if (current.updatedAt !== expected) return { updated: false }
+        current = { data: next.data as ReturnType<typeof syncDataWith>, updatedAt: next.updated_at }
+        return { updated: true }
+      },
+    }
+
+    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime)
+
+    expect(result.recipes.map(item => item.id).sort()).toEqual(['base', 'other-device', 'this-device'])
+    expect((current.data as ReturnType<typeof syncDataWith>).recipes.map(item => item.id).sort())
+      .toEqual(['base', 'other-device', 'this-device'])
+    expect(updates).toBe(2)
+  })
+
+  it('recovers from two devices racing to create the first sync row', async () => {
+    let current: { data: unknown; updatedAt: string | null } | null = null
+    let inserts = 0
+    let updates = 0
+    const store = {
+      read: async () => current,
+      insert: async (next: { data: Record<string, unknown>; updated_at: string }) => {
+        inserts += 1
+        if (inserts === 1) {
+          current = { data: syncDataWith('other-device'), updatedAt: '2026-11-30T10:00:00.001Z' }
+          return { inserted: false, error: { code: '23505', message: 'duplicate key' } }
+        }
+        current = { data: next.data, updatedAt: next.updated_at }
+        return { inserted: true }
+      },
+      update: async (next: { data: Record<string, unknown>; updated_at: string }, expected: string | null) => {
+        updates += 1
+        if (!current || current.updatedAt !== expected) return { updated: false }
+        current = { data: next.data, updatedAt: next.updated_at }
+        return { updated: true }
+      },
+    }
+
+    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime)
+
+    expect(result.recipes.map(item => item.id).sort()).toEqual(['other-device', 'this-device'])
+    expect(inserts).toBe(1)
+    expect(updates).toBe(1)
+  })
+
+  it('stops after bounded conflicts instead of claiming a successful sync', async () => {
+    let current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    let updates = 0
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async () => {
+        updates += 1
+        current = { data: syncDataWith('base'), updatedAt: new Date(baseTime + updates).toISOString() }
+        return { updated: false }
+      },
+    }
+
+    await expect(syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime))
+      .rejects.toThrow('конфликт синхронизации')
+    expect(updates).toBe(5)
+  })
+
+  it('reports an unchanged row when the conditional update cannot write it', async () => {
+    const current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async () => ({ updated: false }),
+    }
+
+    await expect(syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime))
+      .rejects.toThrow(/проверьте права UPDATE/i)
+  })
+
+  it('handles a legacy row with a null updated_at token', async () => {
+    let current: { data: unknown; updatedAt: string | null } = { data: syncDataWith('base'), updatedAt: null }
+    let expectedToken: string | null | undefined
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async (next: { data: Record<string, unknown>; updated_at: string }, expected: string | null) => {
+        expectedToken = expected
+        if (current.updatedAt !== expected) return { updated: false }
+        current = { data: next.data, updatedAt: next.updated_at }
+        return { updated: true }
+      },
+    }
+
+    await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+
+    expect(expectedToken).toBeNull()
+    expect(Date.parse(current.updatedAt!)).toBeGreaterThan(baseTime - 1)
+  })
+})
+
+
+describe('syncAll compare-and-swap requests', () => {
+  it('uses PATCH constrained by the version read from the server', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: string }[] = []
+    const version = '2026-11-30T10:00:00.000Z'
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: String(init?.body ?? ''),
+      })
+      if (init?.method === 'GET') {
+        return new Response(JSON.stringify([{ data: emptyData(), updated_at: version }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([{ id: 'BM-ABCD-EFGH-JKLM' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const cfg = {
+      url: 'https://brewmate-test.supabase.co',
+      anonKey: 'public-test-key',
+      code: 'BM-ABCD-EFGH-JKLM',
+    }
+
+    await syncAll(cfg, emptyData())
+
+    expect(requests.map(request => request.method)).toEqual(['GET', 'PATCH'])
+    expect(requests[0].headers.get('x-sync-code')).toBe(cfg.code)
+    expect(requests[1].headers.get('x-sync-code')).toBe(cfg.code)
+    expect(requests[0].headers.get('x-sync-expected-updated-at')).toBeNull()
+    expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe(version)
+    expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('eq.' + version)
+    expect(requests[1].body).toContain('updated_at')
+  })
+
+  it('uses IS NULL to compare-and-swap a legacy row without updated_at', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: string }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: String(init?.body ?? ''),
+      })
+      if (init?.method === 'GET') {
+        return new Response(JSON.stringify([{ data: emptyData(), updated_at: null }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([{ id: 'BM-ABCD-EFGH-JKLM' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const cfg = {
+      url: 'https://brewmate-test.supabase.co',
+      anonKey: 'public-test-key',
+      code: 'BM-ABCD-EFGH-JKLM',
+    }
+
+    await syncAll(cfg, emptyData())
+
+    expect(requests[1].method).toBe('PATCH')
+    expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe('__NULL__')
+    expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
 })
