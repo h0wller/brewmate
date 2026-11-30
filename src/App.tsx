@@ -36,6 +36,7 @@ import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, hasActiveBrewSession } from './brewlog/activeSession'
+import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
 function NotFound({ to, label }: { to: Route; label: string }) {
@@ -83,7 +84,8 @@ export default function App() {
     navigate({ name: 'brew' }, { replace: true })
   }
   const delRecipe = (id: string) => {
-    try { clearActiveBrewSession(window.localStorage, id) } catch { /* StorageWarning reports actual write failures elsewhere. */ }
+    try { clearActiveBrewSession(window.localStorage, id) }
+    catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
     setRecipes(rs => rs.filter(x => x.id !== id))
     navigate({ name: 'brew' }, { replace: true })
