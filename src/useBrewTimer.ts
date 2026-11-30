@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
 import {
+  beginActiveBrewSession,
   clearActiveBrewSession,
   restoreActiveBrewSession,
   saveActiveBrewSession,
@@ -172,16 +173,29 @@ export function useBrewTimer(recipe: Recipe) {
   }, [stepIndex, status])
 
   const start = () => {
-    // Remove any previous draft before beginning a new brew; otherwise a failed
-    // write could leave an older session available for accidental recovery.
-    if (storage && !clearSession()) return
     base.current = 0
     samples.current = []
     setElapsed(0)
     setRestored(false)
     prevStep.current = -1
     startAt.current = Date.now()
-    persistSession('run', 0)
+    if (storage) {
+      const savedAt = Date.now()
+      const result = beginActiveBrewSession(storage, {
+        recipeId: recipe.id,
+        status: 'run',
+        elapsed: 0,
+        savedAt,
+        samples: [],
+      })
+      lastPersistAt.current = savedAt
+      // If removal failed, preserve the old draft and don't start a session
+      // that could later be mistaken for it. A failed new write is safe here:
+      // the previous draft has already been removed and StorageWarning is shown.
+      if (!result.cleared) return
+    } else {
+      reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
+    }
     transitionStatus('run')
     beep(1)
   }
