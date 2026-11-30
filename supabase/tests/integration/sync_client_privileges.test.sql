@@ -58,7 +58,11 @@ BEGIN
     CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
     WHERE c.oid = 'public.sync'::regclass
       AND a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)
-      AND (a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE') OR a.is_grantable)
+      AND (
+        a.grantee = 0
+        OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE')
+        OR a.is_grantable
+      )
   ) THEN
     RAISE EXCEPTION 'public.sync ACL contains an unexpected PUBLIC/client privilege or grant option';
   END IF;
