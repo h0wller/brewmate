@@ -1,23 +1,29 @@
 DO $test$
 DECLARE
-  client_role text;
   privilege_name text;
   sync_owner name;
 BEGIN
-  -- Keep the supported browser table contract explicit.
+  -- The browser sync client uses the public anon key only. authenticated
+  -- sync is intentionally unsupported until a user-scoped RLS contract exists.
+  FOREACH privilege_name IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE'] LOOP
+    IF NOT has_table_privilege('anon', 'public.sync', privilege_name) THEN
+      RAISE EXCEPTION 'anon must retain % on public.sync', privilege_name;
+    END IF;
+  END LOOP;
+
+  FOREACH privilege_name IN ARRAY ARRAY['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'] LOOP
+    IF has_table_privilege('anon', 'public.sync', privilege_name) THEN
+      RAISE EXCEPTION 'anon must not have effective % on public.sync', privilege_name;
+    END IF;
+  END LOOP;
+
+  FOREACH privilege_name IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'] LOOP
+    IF has_table_privilege('authenticated', 'public.sync', privilege_name) THEN
+      RAISE EXCEPTION 'authenticated must not have % on public.sync; authenticated sync is unsupported', privilege_name;
+    END IF;
+  END LOOP;
+
   FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-    FOREACH privilege_name IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE'] LOOP
-      IF NOT has_table_privilege(client_role, 'public.sync', privilege_name) THEN
-        RAISE EXCEPTION '% must retain % on public.sync', client_role, privilege_name;
-      END IF;
-    END LOOP;
-
-    FOREACH privilege_name IN ARRAY ARRAY['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'] LOOP
-      IF has_table_privilege(client_role, 'public.sync', privilege_name) THEN
-        RAISE EXCEPTION '% must not have effective % on public.sync', client_role, privilege_name;
-      END IF;
-    END LOOP;
-
     IF NOT has_schema_privilege(client_role, 'public', 'USAGE') THEN
       RAISE EXCEPTION '% must retain USAGE on schema public', client_role;
     END IF;
@@ -60,7 +66,8 @@ BEGIN
       AND a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)
       AND (
         a.grantee = 0
-        OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE')
+        OR a.grantee = 'authenticated'::regrole::oid
+        OR (a.grantee = 'anon'::regrole::oid AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))
         OR a.is_grantable
       )
   ) THEN
