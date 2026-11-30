@@ -112,6 +112,21 @@ describe('active brew session persistence', () => {
     expect(storage.getItem('brewmate.recipes.v1')).toBe('[{"id":"keep"}]')
   })
 
+
+  it('bounds the stored curve to 240 points while keeping its endpoints', () => {
+    const storage = memoryStorage()
+    const samples = Array.from({ length: 500 }, (_, index) => ({ t: index, g: index * 2 }))
+
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 499, savedAt: 10_000, samples,
+    })
+
+    const saved = JSON.parse(storage.raw(activeBrewSessionKey(recipeId)) ?? '{}')
+    expect(saved.samples).toHaveLength(240)
+    expect(saved.samples[0]).toEqual({ t: 0, g: 0 })
+    expect(saved.samples.at(-1)).toEqual({ t: 499, g: 998 })
+  })
+
   it('clears a draft only for the selected recipe', () => {
     const storage = memoryStorage()
     saveActiveBrewSession(storage, { recipeId, status: 'pause', elapsed: 10, savedAt: 1, samples: [] })
@@ -143,7 +158,11 @@ describe('active brew session persistence', () => {
       setItem: () => {},
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
+    const warnings: string[] = []
+    const unsubscribe = subscribeStorageError(error => warnings.push(error.key))
 
     expect(clearActiveBrewSession(storage, recipeId)).toBe(false)
+    expect(warnings).toEqual([activeBrewSessionKey(recipeId)])
+    unsubscribe()
   })
 })
