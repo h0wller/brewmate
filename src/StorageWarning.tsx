@@ -22,23 +22,15 @@ export function StorageWarning({ backup, profile }: { backup: () => AppData; pro
 
   return (
     <div className="storageWarn" role="alert">
-      {failure.operation === 'remove' ? (
-        <div>
-          Не удалось удалить настройку из хранилища. Удаление не подтверждено; прежнее значение может оставаться на устройстве.
-          Проверьте доступ к хранилищу и повторите операцию.
-        </div>
-      ) : (
-        <>
-          <div>
-            Не удалось сохранить данные на этом устройстве: возможно, память браузера заполнена или запись запрещена.
-            Последние изменения могут пропасть после перезагрузки.
-          </div>
-          <div className="storageWarnBtns">
-            <button className="btn" onClick={save}>Скачать копию данных</button>
-          </div>
-        </>
-      )}
+      <div>
+        {failure.operation === 'remove'
+          ? 'Не удалось удалить настройку из хранилища. Удаление не подтверждено; прежнее значение может оставаться на устройстве. Проверьте доступ к хранилищу и повторите операцию.'
+          : 'Не удалось сохранить данные на этом устройстве: возможно, память браузера заполнена или запись запрещена. Последние изменения могут пропасть после перезагрузки.'}
+      </div>
       <div className="storageWarnBtns">
+        {failure.operation !== 'remove' && (
+          <button className="btn" onClick={save}>Скачать копию данных</button>
+        )}
         <button className="btn secondary" onClick={() => setHidden(true)}>Закрыть</button>
       </div>
     </div>
