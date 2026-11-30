@@ -205,6 +205,36 @@ describe('профили кофемолки в синхронизации', () =
   })
 })
 
+describe('cupping assessment data compatibility', () => {
+  const session = {
+    id: 'session-1', title: 'Test cupping', form: 'sca' as const, createdAt: 1, updatedAt: 2,
+    lots: [{
+      id: 'lot-1', name: 'Lot 1', assessmentVersion: 2 as const, defectsReviewed: false,
+      quality: { aroma: null, flavor: 7 },
+      cups: { sweetness: [null, true], uniformity: [null], clean: [false] },
+      defects: [], notes: '',
+    }],
+  }
+
+  it('sanitizeData and mergeData preserve not-evaluated values and assessment version', () => {
+    const sanitized = sanitizeData({ sessions: [session] })
+    const merged = mergeData(data({ sessions: sanitized.sessions }), emptyData())
+
+    expect(merged.sessions[0].lots[0]).toMatchObject({
+      assessmentVersion: 2,
+      defectsReviewed: false,
+      quality: { aroma: null, flavor: 7 },
+      cups: { sweetness: [null, true], uniformity: [null], clean: [false] },
+    })
+  })
+
+  it('buildPayload keeps the cupping assessment markers for sync', () => {
+    const payload = buildPayload({}, data({ sessions: [session] }))
+
+    expect(payload.sessions).toEqual([session])
+  })
+})
+
 describe('buildPayload', () => {
   it('сохраняет поля, которых эта версия не знает', () => {
     const p = buildPayload({ recipes: [], futureThing: { x: 1 } }, data({ recipes: [recipe('a')] }))
