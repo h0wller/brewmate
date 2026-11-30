@@ -55,5 +55,14 @@ describe('buildContext',()=>{
   const legacy={id:'legacy',title:'Старая запись',createdAt:1} as unknown as BrewLog,c=buildContext({name:'entry',id:'legacy'},[],[],[legacy])
   expect(c).toContain('метод не указан');expect(c).toContain('доза не указана');expect(c).toContain('длительность таймера не сохранена');expect(c).not.toContain('undefined')
  })
+ it('keeps the selected water context ahead of oversized recipe and journal text within the context limit',()=>{
+  const recipeContext=buildContext({name:'timer',id:'r1'},[recipe({title:'x'.repeat(5000),waterTdsBand:'low'})],[],[])
+  expect(recipeContext.length).toBeLessThanOrEqual(4000)
+  expect(recipeContext).toContain('Низкий TDS')
+  const journalContext=buildContext({name:'entry',id:'l1'},[],[],[log({title:'x'.repeat(5000),waterTdsBand:'high'})])
+  expect(journalContext.length).toBeLessThanOrEqual(4000)
+  expect(journalContext).toContain('Высокий TDS')
+ })
+
  it('returns empty context for missing ids',()=>{expect(buildContext({name:'edit'},[recipe()],[],[])).toBe('');expect(buildContext({name:'entry',id:'none'},[],[],[])).toBe('')})
 })
