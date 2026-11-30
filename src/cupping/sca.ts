@@ -12,9 +12,7 @@ export const QUALITY_ATTRS: { key: string; label: string }[] = [
   { key: 'overall', label: 'Общее впечатление' },
 ]
 
-/* ---------- CoE (как в Beansy: 9 атрибутов) ----------
-   Официальная форма CoE считает иначе (8 атрибутов + 36):
-   если нужно — поменяй формулу в coeScore() */
+/* ---------- CoE (локальная форма; формула не заявляется официальной) ---------- */
 export const COE_ATTRS: { key: string; label: string }[] = [
   { key: 'aroma', label: 'Аромат' },
   { key: 'clean', label: 'Чистота чашки' },
@@ -33,24 +31,46 @@ export const CUP_ATTRS = [
   { key: 'clean', label: 'Чистота чашки' },
 ] as const
 
+export type CuppingForm = 'sca' | 'coe'
+export type CuppingScoreStatus = 'incomplete' | 'complete' | 'legacy-review'
+
+export interface CuppingScore {
+  quality: number | null
+  cups: number | null
+  defects: number
+  defectsReviewed: boolean
+  total: number | null
+  status: CuppingScoreStatus
+  qualityDone: number | null
+  qualityRequired: number
+  cupsDone: number | null
+  cupsRequired: number
+}
+
 export const q = (v: number) => String(+v.toFixed(2))
 
-/* дефолт оценки атрибута, если в лоте его нет — один источник правды для emptyLot и скоринга */
 const ATTR_DEFAULT = 7
+const CUP_COUNT = 5
+const CUP_KEYS: Record<CuppingForm, readonly ('sweetness' | 'uniformity' | 'clean')[]> = {
+  sca: ['sweetness', 'uniformity', 'clean'],
+  coe: ['uniformity'],
+}
 
 export const emptyLot = (name: string): CuppingLot => {
-  const quality: Record<string, number> = {}
-  for (const a of [...QUALITY_ATTRS, ...COE_ATTRS]) quality[a.key] ??= ATTR_DEFAULT
+  const quality: Record<string, number | null> = {}
+  for (const a of [...QUALITY_ATTRS, ...COE_ATTRS]) quality[a.key] ??= null
   return {
     id: uid(),
     name,
+    assessmentVersion: 2,
     quality,
     cups: {
-      sweetness: Array(5).fill(true),
-      uniformity: Array(5).fill(true),
-      clean: Array(5).fill(true),
+      sweetness: Array(CUP_COUNT).fill(null),
+      uniformity: Array(CUP_COUNT).fill(null),
+      clean: Array(CUP_COUNT).fill(null),
     },
     defects: [],
+    defectsReviewed: false,
     notes: '',
   }
 }
@@ -58,20 +78,97 @@ export const emptyLot = (name: string): CuppingLot => {
 export const defectPoints = (d: Defect) =>
   d.intensity * d.cups * (d.type === 'fault' ? 2 : 1)
 
-export function scaScore(l: CuppingLot) {
-  const quality = QUALITY_ATTRS.reduce((s, a) => s + (l.quality[a.key] ?? ATTR_DEFAULT), 0) // /70
-  const cups = (['sweetness', 'uniformity', 'clean'] as const)
-    .reduce((s, k) => s + l.cups[k].filter(Boolean).length * 2, 0)              // /30
-  const defects = l.defects.reduce((s, d) => s + defectPoints(d), 0)
-  return { quality, cups, defects, total: quality + cups - defects }
+/**
+ * Legacy sessions were saved without any marker distinguishing auto-defaults from user input.
+ * Preserve their data, but require a deliberate review before calculating or showing their score.
+ */
+export function confirmLegacyLot(lot: CuppingLot): CuppingLot {
+  if (lot.assessmentVersion === 2) return lot
+  const quality = { ...lot.quality }
+  for (const a of [...QUALITY_ATTRS, ...COE_ATTRS]) {
+    if (typeof quality[a.key] !== 'number' || !Number.isFinite(quality[a.key])) quality[a.key] = ATTR_DEFAULT
+  }
+  return { ...lot, quality, legacyConfirmed: true, defectsReviewed: true }
 }
 
-export function coeScore(l: CuppingLot) {
-  const quality = COE_ATTRS.reduce((s, a) => s + (l.quality[a.key] ?? ATTR_DEFAULT), 0)    // /90
-  const cups = l.cups.uniformity.filter(Boolean).length * 2                    // /10
-  const defects = l.defects.reduce((s, d) => s + defectPoints(d), 0)
-  return { quality, cups, defects, total: quality + cups - defects }
+function score(form: CuppingForm, lot: CuppingLot): CuppingScore {
+  const defects = lot.defects.reduce((sum, d) => sum + defectPoints(d), 0)
+  const defectsReviewed = lot.defectsReviewed === true
+  const attrs = form === 'coe' ? COE_ATTRS : QUALITY_ATTRS
+  const cupKeys = CUP_KEYS[form]
+  const cupsRequired = cupKeys.length * CUP_COUNT
+
+  if (lot.assessmentVersion !== 2 && lot.legacyConfirmed !== true) {
+    return {
+      quality: null,
+      cups: null,
+      defects,
+      defectsReviewed,
+      total: null,
+      status: 'legacy-review',
+      qualityDone: null,
+      qualityRequired: attrs.length,
+      cupsDone: null,
+      cupsRequired,
+    }
+  }
+
+  const qualityValues = attrs.map(a => {
+    const value = lot.quality?.[a.key]
+    if (value === null || value === undefined) {
+      return lot.assessmentVersion !== 2 && lot.legacyConfirmed ? ATTR_DEFAULT : null
+    }
+    return typeof value === 'number' && Number.isFinite(value) ? value : null
+  })
+  const qualityValuesComplete = qualityValues.every((value): value is number => value !== null)
+  const qualityDone = qualityValues.filter((value): value is number => value !== null).length
+
+  const cupValues = cupKeys.flatMap(key => {
+    const values = lot.cups?.[key]
+    return Array.isArray(values) && values.length === CUP_COUNT ? values : []
+  })
+  const cupsDone = cupValues.filter((value): value is boolean => typeof value === 'boolean').length
+  const qualityComplete = qualityValuesComplete
+  const cupsComplete = cupValues.length === cupsRequired && cupsDone === cupsRequired
+
+  if (!qualityComplete || !cupsComplete || !defectsReviewed) {
+    return {
+      quality: null,
+      cups: null,
+      defects,
+      defectsReviewed,
+      total: null,
+      status: 'incomplete',
+      qualityDone,
+      qualityRequired: attrs.length,
+      cupsDone,
+      cupsRequired,
+    }
+  }
+
+  const quality = qualityValues.reduce((sum, value) => sum + value, 0)
+  const cups = cupValues.reduce((sum, value) => sum + (value === true ? 2 : 0), 0)
+  return {
+    quality,
+    cups,
+    defects,
+    defectsReviewed,
+    total: quality + cups - defects,
+    status: 'complete',
+    qualityDone,
+    qualityRequired: attrs.length,
+    cupsDone,
+    cupsRequired,
+  }
 }
 
-export const scoreFor = (form: 'sca' | 'coe', l: CuppingLot) =>
-  form === 'coe' ? coeScore(l) : scaScore(l)
+export function scaScore(lot: CuppingLot): CuppingScore {
+  return score('sca', lot)
+}
+
+export function coeScore(lot: CuppingLot): CuppingScore {
+  return score('coe', lot)
+}
+
+export const scoreFor = (form: CuppingForm, lot: CuppingLot): CuppingScore =>
+  score(form, lot)
