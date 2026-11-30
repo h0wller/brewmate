@@ -104,6 +104,17 @@ describe('sanitizeData', () => {
     expect(d.deleted).toEqual({ a: 1 })
   })
 
+  it('preserves valid water TDS bands and drops invalid imported values', () => {
+    const d = sanitizeData({
+      recipes: [{ id: 'valid-recipe', waterTdsBand: 'low' }, { id: 'invalid-recipe', waterTdsBand: '120 ppm' }],
+      logs: [{ id: 'valid-log', waterTdsBand: 'high' }, { id: 'invalid-log', waterTdsBand: 'hard' }],
+    })
+    expect(d.recipes[0].waterTdsBand).toBe('low')
+    expect(d.recipes[1].waterTdsBand).toBeUndefined()
+    expect(d.logs[0].waterTdsBand).toBe('high')
+    expect(d.logs[1].waterTdsBand).toBeUndefined()
+  })
+
   it('старый помол-строка с сервера приводится к объекту', () => {
     const d = sanitizeData({ recipes: [{ id: 'x', grind: 'Comandante 24 клика' }], logs: [{ id: 'l', grind: 'мелко' }] })
     expect(d.recipes[0].grind).toEqual({ setting: 'Comandante 24 клика' })
