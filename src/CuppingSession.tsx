@@ -52,6 +52,11 @@ export function CuppingSessionView({ session, onChange, onBack }: {
     <div>
       <button className="back" onClick={onBack}>← Каппинги</button>
       <h1>{session.title} <span className="meta">· {session.form.toUpperCase()}</span></h1>
+      {isCoe && (
+        <div className="small" role="note" style={{ margin: '0 0 12px' }}>
+          Локальная форма BrewMate: итоговый балл рассчитывается по внутренней модели и не является официальной оценкой Cup of Excellence.
+        </div>
+      )}
 
       <div className="lotChips">
         {session.lots.map(l => {
