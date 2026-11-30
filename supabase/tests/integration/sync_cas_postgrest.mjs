@@ -150,6 +150,15 @@ async function main() {
   })
   await expectDatabaseError(put, 'SYNC_CAS_METHOD_REQUIRED:')
 
+  // Client roles must not have destructive DELETE access to the sync row.
+  const deleteAttempt = await request('/sync?id=eq.' + rowId, {
+    method: 'DELETE',
+    headers: { ...jsonHeaders, Prefer: 'return=representation' },
+  })
+  assert.equal(deleteAttempt.status, 403, 'client DELETE must be denied: ' + JSON.stringify(deleteAttempt.body))
+  assert.equal(deleteAttempt.body?.code, '42501', 'DELETE should fail on SQL privilege, not delete the row')
+  assert.equal((await readRow())?.data?.value, 2, 'denied DELETE must leave the sync row unchanged')
+
   // RLS continues to isolate rows by x-sync-code.
   const hidden = await readRow({ ...jsonHeaders, 'x-sync-code': 'WRONG-SYNC-CODE' })
   assert.equal(hidden, null, 'a wrong sync code must not read the row')

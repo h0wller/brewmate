@@ -61,6 +61,10 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261130165000_enforce_sync_cas_write.sql
 
+# Verify the client roles have only non-destructive table privileges.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/sync_client_privileges.test.sql
+
 # A separate table permits HTTP verification of authenticated-role enforcement
 # without adding an authenticated policy to the production-shaped public.sync table.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
