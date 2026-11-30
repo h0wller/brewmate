@@ -3,6 +3,7 @@ import { uid } from '../storage'
 import { GRIND_SIZES, describeCoarseness } from '../grinders/size'
 import type { GrindSize } from '../grinders/size'
 import { BREW_KNOWLEDGE } from './knowledge'
+import type { WaterTdsBand } from '../water/tds'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
 export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
@@ -154,6 +155,7 @@ export function recipeFromBean(
   rec: Recommendation,
   grind: Grind,
   dose = 15,
+  waterTdsBand?: WaterTdsBand,
 ): Recipe {
   const water = Math.round(dose * rec.ratio)
   let steps: BrewStep[]
@@ -191,6 +193,7 @@ export function recipeFromBean(
     method,
     beanId: bean.id,
     beanRoastDate: bean.roastDate,
+    ...(waterTdsBand ? { waterTdsBand } : {}),
     doseG: dose,
     waterG: water,
     tempC: rec.temp,
