@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   activeBrewSessionKey,
   clearActiveBrewSession,
@@ -7,6 +7,7 @@ import {
   saveActiveBrewSession,
 } from './activeSession'
 import type { WeightSample } from '../types'
+import { subscribeStorageError } from '../storageError'
 
 function memoryStorage() {
   const entries = new Map<string, string>()
@@ -127,13 +128,13 @@ describe('active brew session persistence', () => {
       setItem: () => { throw new Error('QuotaExceededError') },
       removeItem: () => {},
     }
-    const warning = vi.fn()
-    const unsubscribe = (globalThis as typeof globalThis & { __unused?: unknown }).__unused
-    void unsubscribe
+    const warnings: string[] = []
+    const unsubscribe = subscribeStorageError(error => warnings.push(error.key))
     expect(saveActiveBrewSession(storage, {
       recipeId, status: 'run', elapsed: 1, savedAt: 1, samples: [],
     })).toBe(false)
-    expect(warning).not.toHaveBeenCalled()
+    expect(warnings).toEqual([activeBrewSessionKey(recipeId)])
+    unsubscribe()
   })
 
   it('reports failures when a saved draft cannot be cleared', () => {
