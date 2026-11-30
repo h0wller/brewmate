@@ -172,3 +172,25 @@ export function coeScore(lot: CuppingLot): CuppingScore {
 
 export const scoreFor = (form: CuppingForm, lot: CuppingLot): CuppingScore =>
   score(form, lot)
+
+
+/** Any mutation to an existing defect invalidates the user's previous review. */
+export function updateLotDefect(
+  lot: CuppingLot,
+  id: string,
+  patch: Partial<Omit<Defect, 'id'>>,
+): CuppingLot {
+  if (!lot.defects.some(defect => defect.id === id)) return lot
+  return {
+    ...lot,
+    defects: lot.defects.map(defect => defect.id === id ? { ...defect, ...patch } : defect),
+    defectsReviewed: false,
+  }
+}
+
+/** Removing a defect changes the reviewed list and requires confirmation again. */
+export function removeLotDefect(lot: CuppingLot, id: string): CuppingLot {
+  const defects = lot.defects.filter(defect => defect.id !== id)
+  if (defects.length === lot.defects.length) return lot
+  return { ...lot, defects, defectsReviewed: false }
+}
