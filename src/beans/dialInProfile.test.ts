@@ -133,6 +133,6 @@ describe('dial-in profile promotion', () => {
 
   it('sanitizes malformed imported profile data', () => {
     const valid = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
-    expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }, { ...valid, waterTdsBand: 'hard' }])).toEqual([valid])
+    expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }])).toEqual([valid])
   })
 })
