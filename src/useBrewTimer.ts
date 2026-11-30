@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
+import {
+  clearActiveBrewSession,
+  restoreActiveBrewSession,
+  saveActiveBrewSession,
+} from './brewlog/activeSession'
 import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
+import { reportStorageError } from './storageError'
 
 export const fmt = (s: number) =>
   `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -27,29 +33,71 @@ export function beep(times = 1) {
 }
 
 export function useBrewTimer(recipe: Recipe) {
-  const [status, setStatus] = useState<TimerStatus>('idle')
+  const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
+  const [storage] = useState<Storage | null>(() => {
+    try { return typeof window === 'undefined' ? null : window.localStorage }
+    catch { return null }
+  })
+  const [restoredSession] = useState(() =>
+    storage ? restoreActiveBrewSession(storage, recipe.id, total) : null,
+  )
+  const [restored, setRestored] = useState(!!restoredSession)
+  const [status, setStatus] = useState<TimerStatus>(restoredSession?.status ?? 'idle')
+  const [elapsed, setElapsed] = useState(restoredSession?.elapsed ?? 0)
   const timerActivityOwner = useRef<object>({})
   const transitionStatus = useCallback((next: TimerStatus) => {
     setStatus(next)
     setBrewTimerActivity(timerActivityOwner.current, protectsBrewTimerSession(next))
   }, [])
 
+  useEffect(() => {
+    setBrewTimerActivity(timerActivityOwner.current, protectsBrewTimerSession(status))
+  }, [status])
   useEffect(() => () => setBrewTimerActivity(timerActivityOwner.current, false), [])
-  const [elapsed, setElapsed] = useState(0)
+
   const [liveG, setLiveGState] = useState<number | null>(null)
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
   /* актуальный вес для таймера: интервал читает его из ref, а не из замыкания */
   const liveRef = useRef<number | null>(null)
-  const samples = useRef<WeightSample[]>([])
+  const samples = useRef<WeightSample[]>(restoredSession?.samples ?? [])
   const setLiveG = useCallback((g: number | null) => {
     liveRef.current = g
     setLiveGState(g)
   }, [])
-  const base = useRef(0)
+  const base = useRef(restoredSession?.elapsed ?? 0)
   const startAt = useRef(0)
+  const lastPersistAt = useRef(0)
   const prevStep = useRef(-1)
 
-  const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
+  const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number) => {
+    const savedAt = Date.now()
+    if (!storage) {
+      reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
+      return false
+    }
+    const saved = saveActiveBrewSession(storage, {
+      recipeId: recipe.id,
+      status: nextStatus,
+      elapsed: Math.max(0, nextElapsed),
+      savedAt,
+      samples: downsample(samples.current),
+    })
+    if (saved) lastPersistAt.current = savedAt
+    return saved
+  }, [recipe.id, storage])
+
+  const clearSession = useCallback(() => {
+    if (!storage) {
+      reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
+      return false
+    }
+    return clearActiveBrewSession(storage, recipe.id)
+  }, [recipe.id, storage])
+
+  /* Обновляем timestamp после восстановления: running-сессия уже переведена на паузу. */
+  useEffect(() => {
+    if (restoredSession) persistSession(restoredSession.status, restoredSession.elapsed)
+  }, [persistSession, restoredSession])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
@@ -62,7 +110,8 @@ export function useBrewTimer(recipe: Recipe) {
   useEffect(() => {
     if (status !== 'run') return
     const id = setInterval(() => {
-      const e = base.current + (Date.now() - startAt.current) / 1000
+      const now = Date.now()
+      const e = base.current + (now - startAt.current) / 1000
       if (liveRef.current !== null) {
         recordSample(samples.current, Math.min(e, total), liveRef.current)
         setFlow(flowRateAt(samples.current, Math.min(e, total)))
@@ -71,18 +120,20 @@ export function useBrewTimer(recipe: Recipe) {
       }
       if (e >= total) {
         setElapsed(total)
+        base.current = total
+        persistSession('done', total)
         transitionStatus('done')
         beep(3)
       } else {
         setElapsed(e)
+        if (now - lastPersistAt.current >= 1000) persistSession('run', e)
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, transitionStatus])
+  }, [status, total, persistSession, transitionStatus])
 
-  /* Экран не гаснет, пока таймер идёт. Блокировка живёт ровно столько, сколько эффект:
-     пауза, завершение, сброс и уход с экрана снимают её через cleanup. Браузер сам
-     отпускает её, когда вкладка скрыта, поэтому берём заново на visibilitychange. */
+  /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
+     когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
   useEffect(() => {
     if (!('wakeLock' in navigator)) return
     let sentinel: WakeLockSentinel | null = null
@@ -124,19 +175,23 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = 0
     samples.current = []
     setElapsed(0)
+    setRestored(false)
     prevStep.current = -1
     startAt.current = Date.now()
+    persistSession('run', 0)
     transitionStatus('run')
     beep(1)
   }
 
   const pause = () => {
     base.current = elapsed
+    persistSession('pause', elapsed)
     transitionStatus('pause')
   }
 
   const resume = () => {
     startAt.current = Date.now()
+    persistSession('run', base.current)
     transitionStatus('run')
   }
 
@@ -144,12 +199,14 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = 0
     samples.current = []
     setElapsed(0)
+    setRestored(false)
+    clearSession()
     transitionStatus('idle')
   }
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveG, flow,
+    liveG, setLiveG, flow, restored,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getCurve: () => downsample(samples.current),
     start, pause, resume, reset,
