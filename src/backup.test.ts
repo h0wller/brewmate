@@ -44,6 +44,18 @@ describe('резервная копия', () => {
     expect(sanitizeData({ recipes: [] }).photoProfiles).toEqual([])
   })
 
+  it('preserves selected water TDS bands in backup and restore data', () => {
+    const data = {
+      ...emptyData(),
+      recipes: [{ id: 'r', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 1, waterTdsBand: 'low' as const }],
+      logs: [{ id: 'l', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [], startedAt: 1, durationS: 150, createdAt: 1, waterTdsBand: 'high' as const }],
+    }
+    const backup = makeBackup(data, mine)
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(backup)))
+    expect(restored.recipes[0].waterTdsBand).toBe('low')
+    expect(restored.logs[0].waterTdsBand).toBe('high')
+  })
+
   it('rejects malformed backup JSON for the import error handler', () => {
     expect(() => parseBackupJson('{broken json')).toThrow()
   })
