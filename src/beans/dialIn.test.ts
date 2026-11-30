@@ -188,6 +188,17 @@ describe('findBestComparableBrew', () => {
     })).toBe(match)
   })
 
+  it('does not compare a historical cup from a different selected TDS band', () => {
+    const current = log({ id: 'current', beanId: 'bean-1', waterTdsBand: 'low' })
+    const otherBand = log({ id: 'other-band', beanId: 'bean-1', waterTdsBand: 'high', rating: 5, taste: 'balanced', startedAt: 50 })
+    const matchingBand = log({ id: 'matching-band', beanId: 'bean-1', waterTdsBand: 'low', rating: 4, taste: 'balanced', startedAt: 40 })
+    expect(findBestComparableBrew(current, [otherBand, matchingBand], {
+      grinderId: 'comandante-c40',
+      roastDate: undefined,
+      waterTdsBand: 'low',
+    })).toBe(matchingBand)
+  })
+
   it('does not infer a historical reference without a bean identity', () => {
     const current = log({ beanId: undefined, beanName: undefined })
     const candidate = log({ id: 'candidate', rating: 5, taste: 'balanced' })
@@ -226,6 +237,19 @@ describe('recipeFromBestHistoricalBrew', () => {
     expect(recipe.tempC).toBe(93)
     expect(recipe.steps.map(s => s.pourTo)).toEqual([75, 501])
     expect(recipe.title).toContain('5/5')
+  })
+
+  it('preserves water TDS context from the selected historical reference', () => {
+    const reference = log({ beanId: 'bean-1', rating: 5, taste: 'balanced', waterTdsBand: 'high' })
+    const recipe = recipeFromBestHistoricalBrew(
+      { id: 'bean-1', name: 'Эфиопия' }, 'moccamaster', 20, [reference],
+      { waterTdsBand: 'high' },
+    )
+    expect(recipe?.waterTdsBand).toBe('high')
+    expect(recipeFromBestHistoricalBrew(
+      { id: 'bean-1', name: 'Эфиопия' }, 'moccamaster', 20, [reference],
+      { waterTdsBand: 'low' },
+    )).toBeUndefined()
   })
 
   it('does not reuse unrelated beans, methods, or cups without balanced sensory notes', () => {
