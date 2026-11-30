@@ -1,0 +1,169 @@
+import type { WeightSample } from '../types'
+import { downsample } from './curve'
+import { reportStorageError, safeWrite } from '../storageError'
+
+export type ActiveBrewStatus = 'run' | 'pause' | 'done'
+
+export interface ActiveBrewSession {
+  recipeId: string
+  status: ActiveBrewStatus
+  elapsed: number
+  savedAt: number
+  samples: WeightSample[]
+}
+
+export interface RestoredActiveBrewSession {
+  status: 'pause' | 'done'
+  elapsed: number
+  samples: WeightSample[]
+  restored: true
+}
+
+interface StoredActiveBrewSession extends ActiveBrewSession {
+  version: 1
+}
+
+type StorageReader = Pick<Storage, 'getItem' | 'removeItem'>
+type StorageWriter = Pick<Storage, 'setItem'>
+
+const VERSION = 1
+const MAX_CURVE_POINTS = 240
+const KEY_PREFIX = 'brewmate.active-brew.v1:'
+
+export const activeBrewSessionKey = (recipeId: string): string =>
+  KEY_PREFIX + encodeURIComponent(recipeId)
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validStatus(value: unknown): value is ActiveBrewStatus {
+  return value === 'run' || value === 'pause' || value === 'done'
+}
+
+function sanitizeSamples(value: unknown): WeightSample[] {
+  if (!Array.isArray(value)) return []
+  const samples = value.filter((item): item is WeightSample =>
+    isRecord(item)
+    && typeof item.t === 'number' && Number.isFinite(item.t) && item.t >= 0
+    && typeof item.g === 'number' && Number.isFinite(item.g),
+  )
+  return downsample(samples, MAX_CURVE_POINTS)
+}
+
+function removeCorruptSession(storage: StorageReader, key: string): void {
+  try {
+    storage.removeItem(key)
+  } catch (error) {
+    reportStorageError(key, error)
+  }
+}
+
+function readSession(storage: StorageReader, recipeId: string): ActiveBrewSession | null {
+  const key = activeBrewSessionKey(recipeId)
+  let raw: string | null
+
+  try {
+    raw = storage.getItem(key)
+  } catch (error) {
+    reportStorageError(key, error)
+    return null
+  }
+  if (raw === null) return null
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed)
+      || parsed.version !== VERSION
+      || parsed.recipeId !== recipeId
+      || !validStatus(parsed.status)
+      || typeof parsed.elapsed !== 'number'
+      || !Number.isFinite(parsed.elapsed)
+      || parsed.elapsed < 0
+      || typeof parsed.savedAt !== 'number'
+      || !Number.isFinite(parsed.savedAt)
+      || parsed.savedAt < 0) {
+      removeCorruptSession(storage, key)
+      return null
+    }
+
+    return {
+      recipeId,
+      status: parsed.status,
+      elapsed: parsed.elapsed,
+      savedAt: parsed.savedAt,
+      samples: sanitizeSamples(parsed.samples),
+    }
+  } catch {
+    removeCorruptSession(storage, key)
+    return null
+  }
+}
+
+/** Persist one unfinished session separately from BrewLog and AppData. */
+export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBrewSession): boolean {
+  if (!session.recipeId
+    || !validStatus(session.status)
+    || !Number.isFinite(session.elapsed) || session.elapsed < 0
+    || !Number.isFinite(session.savedAt) || session.savedAt < 0) {
+    reportStorageError(activeBrewSessionKey(session.recipeId), new Error('Некорректная сессия заваривания'))
+    return false
+  }
+
+  const stored: StoredActiveBrewSession = {
+    version: VERSION,
+    recipeId: session.recipeId,
+    status: session.status,
+    elapsed: session.elapsed,
+    savedAt: session.savedAt,
+    samples: sanitizeSamples(session.samples),
+  }
+  return safeWrite(storage, activeBrewSessionKey(session.recipeId), stored)
+}
+
+/**
+ * Read a draft for one recipe. A running session is never resumed automatically:
+ * elapsed wall-clock time is projected, then the restored session is paused.
+ */
+export function restoreActiveBrewSession(
+  storage: StorageReader,
+  recipeId: string,
+  totalSeconds: number,
+  now = Date.now(),
+): RestoredActiveBrewSession | null {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0 || !Number.isFinite(now)) return null
+  const saved = readSession(storage, recipeId)
+  if (!saved) return null
+
+  const projectedElapsed = saved.status === 'run'
+    ? saved.elapsed + Math.max(0, now - saved.savedAt) / 1000
+    : saved.elapsed
+  const elapsed = Math.min(totalSeconds, projectedElapsed)
+  const status = saved.status === 'done' || elapsed >= totalSeconds ? 'done' : 'pause'
+
+  return {
+    status,
+    elapsed,
+    samples: saved.samples,
+    restored: true,
+  }
+}
+
+export function hasActiveBrewSession(storage: StorageReader, recipeId: string): boolean {
+  return readSession(storage, recipeId) !== null
+}
+
+/** Clear only after the brew is logged, explicitly reset, or its recipe is deleted. */
+export function clearActiveBrewSession(
+  storage: Pick<Storage, 'removeItem'>,
+  recipeId: string,
+): boolean {
+  const key = activeBrewSessionKey(recipeId)
+  try {
+    storage.removeItem(key)
+    return true
+  } catch (error) {
+    reportStorageError(key, error)
+    return false
+  }
+}
