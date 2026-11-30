@@ -1,19 +1,21 @@
+import { useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 
-export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => void }) {
+export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveG, flow, getCurve,
+    liveG, setLiveG, flow, getCurve, restored, lockState, canControl,
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
+  const [actionError, setActionError] = useState('')
 
-  /* запись в журнал: рецепт копируется «снимком», кривая — только если были весы */
+  /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     const curve = getCurve()
-    onLog?.({
+    const saved = onLog?.({
       recipeId: recipe.id,
       trial: recipe.trial,
       reference: recipe.reference,
@@ -30,6 +32,25 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
     })
+
+    if (!saved) {
+      setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
+      return
+    }
+
+    if (!reset()) {
+      setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
+      return
+    }
+    setActionError('')
+  }
+
+  const resetTimer = () => {
+    if (!reset()) {
+      setActionError('Не удалось удалить черновик заваривания. Таймер не сброшен, чтобы не потерять данные.')
+      return
+    }
+    setActionError('')
   }
 
   const ends = recipe.steps.reduce<number[]>((acc, s) => [...acc, (acc.at(-1) ?? 0) + s.duration], [])
@@ -47,11 +68,39 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
 
   return (
     <div>
+      {lockState === 'pending' && (
+        <div className="small" role="status" aria-live="polite">
+          Проверяем, не открыто ли это заваривание в другой вкладке…
+        </div>
+      )}
+      {lockState === 'busy' && (
+        <div className="small" role="alert">
+          Этот рецепт уже открыт в другой вкладке. Закройте второй таймер и откройте этот экран снова.
+        </div>
+      )}
+      {lockState === 'error' && (
+        <div className="small" role="alert">
+          Не удалось проверить владение таймером. Чтобы не перезаписать чужой черновик, запуск заблокирован.
+        </div>
+      )}
+      {lockState === 'unsupported' && (
+        <div className="small" role="alert">
+          Браузер не поддерживает межвкладочную блокировку. Таймер работает, но не запускайте один рецепт в нескольких вкладках.
+        </div>
+      )}
+      {restored && (
+        <div className="small" role="status" aria-live="polite">
+          {status === 'done'
+            ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
+            : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
+        </div>
+      )}
+      {actionError && <div className="small" role="alert">{actionError}</div>}
       <div className="time">{fmt(elapsed)}</div>
 
       <div className="bar"><div className="fill" style={{ width: `${progressPct}%` }} /></div>
 
-      <ScaleChip onWeight={setLiveG} />
+      {canControl && <ScaleChip onWeight={setLiveG} />}
 
       {status !== 'idle' && cur && (
         <div className="now">
@@ -82,17 +131,17 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         ))}
       </ul>
 
-      {status === 'idle' && <button className="btn" onClick={start}>Старт</button>}
-      {status === 'run' && <button className="btn secondary" onClick={pause}>Пауза</button>}
-      {status === 'pause' && <>
+      {canControl && status === 'idle' && <button className="btn" onClick={start}>Старт</button>}
+      {canControl && status === 'run' && <button className="btn secondary" onClick={pause}>Пауза</button>}
+      {canControl && status === 'pause' && <>
         <button className="btn" onClick={resume}>Продолжить</button>
         {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
-        <button className="btn secondary" onClick={reset}>Сброс</button>
+        <button className="btn secondary" onClick={resetTimer}>Сброс</button>
       </>}
-      {status === 'done' && <>
+      {canControl && status === 'done' && <>
         <div className="now"><div className="note">Готово ☕️</div></div>
         {onLog && <button className="btn" onClick={logBrew}>📓 Записать в журнал</button>}
-        <button className="btn secondary" onClick={reset}>Ещё раз</button>
+        <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
       </>}
     </div>
   )

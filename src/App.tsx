@@ -35,6 +35,8 @@ import { VisionBench } from './VisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
+import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
+import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
 function NotFound({ to, label }: { to: Route; label: string }) {
@@ -82,17 +84,22 @@ export default function App() {
     navigate({ name: 'brew' }, { replace: true })
   }
   const delRecipe = (id: string) => {
+    try { clearActiveBrewSession(window.localStorage, id) }
+    catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
     setRecipes(rs => rs.filter(x => x.id !== id))
     navigate({ name: 'brew' }, { replace: true })
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
-  const addLog = (d: LogDraft) => {
+  const addLog = (d: LogDraft): boolean => {
     const now = Date.now()
     const l: BrewLog = stamp({ ...d, id: uid(), startedAt: now - d.durationS * 1000, createdAt: now })
-    setLogs(ls => [l, ...ls])
+    const nextLogs = [l, ...logs]
+    if (!saveLogs(nextLogs)) return false
+    setLogs(nextLogs)
     navigate({ name: 'entry', id: l.id })
+    return true
   }
   const delLog = (id: string) => {
     markDeleted(id)
@@ -283,11 +290,19 @@ export default function App() {
             </div>
           </div>
           {recipes.length === 0 && <div className="small">Пока пусто — создай первый рецепт ☕️</div>}
-          {recipes.map(r => (
+          {recipes.map(r => {
+            let draftStatus: 'run' | 'pause' | 'done' | null = null
+            try { draftStatus = getActiveBrewSessionStatus(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
+            return (
             <div className="card" key={r.id} {...clickableProps(() => navigate({ name: 'timer', id: r.id }))}>
               <div className="grow">
                 <div>{r.title}</div>
                 <div className="meta">{r.doseG} г · {r.waterG} г воды · {r.tempC}°C{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
+                {draftStatus && <div className="small">
+                  {draftStatus === 'done'
+                    ? 'Чашка готова · Записать в журнал'
+                    : 'Незавершённое заваривание · Продолжить'}
+                </div>}
               </div>
               <button className={'heart' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
@@ -298,7 +313,8 @@ export default function App() {
                 {r.favorite ? '♥' : '♡'}
               </button>
             </div>
-          ))}
+            )
+          })}
         </div>
       )
     }
