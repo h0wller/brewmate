@@ -159,6 +159,20 @@ describe('planNextExperiment', () => {
     expect(makeTrialRecipe(source)?.waterTdsBand).toBe('high')
   })
 
+  it('stops a trial when its selected water TDS band differs from the source cup', () => {
+    const source = log({ id: 'water-source', taste: 'sour', beanId: 'bean-1', waterTdsBand: 'low' })
+    const changedWater = log({
+      id: 'changed-water',
+      taste: 'sour',
+      beanId: 'bean-1',
+      waterTdsBand: 'high',
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    const plan = planNextExperiment(changedWater, [source, changedWater])
+    expect(plan.kind).toBe('stop')
+    expect(plan.reason).toContain('TDS')
+  })
+
   it('does not present an already-tested adjustment as new', () => {
     const source = log({ id: 'source', taste: 'sour', beanId: 'bean-1' })
     const attempted = log({
