@@ -29,6 +29,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres
   GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
 
 DROP TRIGGER IF EXISTS sync_enforce_cas_write ON public.sync;
+-- The PostgREST fixture has a second trigger using the same function.
+DROP TRIGGER IF EXISTS sync_auth_probe_guard ON public.sync_auth_probe;
 DROP FUNCTION IF EXISTS public.enforce_sync_cas_write();
 
 DO $rollback_assertions$
