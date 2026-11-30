@@ -160,6 +160,17 @@ export function hasActiveBrewSession(storage: StorageReader, recipeId: string): 
   return getActiveBrewSessionStatus(storage, recipeId) !== null
 }
 
+
+export function beginActiveBrewSession(
+  storage: StorageReader & StorageWriter,
+  session: ActiveBrewSession,
+): { cleared: boolean; saved: boolean } {
+  if (!clearActiveBrewSession(storage, session.recipeId)) {
+    return { cleared: false, saved: false }
+  }
+  return { cleared: true, saved: saveActiveBrewSession(storage, session) }
+}
+
 /** Clear only after the brew is logged, explicitly reset, or its recipe is deleted. */
 export function clearActiveBrewSession(
   storage: Pick<Storage, 'removeItem'>,
