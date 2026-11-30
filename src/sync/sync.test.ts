@@ -17,12 +17,15 @@ describe('syncAll request authorization header', () => {
         body: String(init?.body ?? ''),
       })
       if (init?.method === 'GET') {
-        return new Response(JSON.stringify({ data: null }), {
+        return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
       }
-      return new Response(null, { status: 201 })
+      return new Response(JSON.stringify([{ id: cfg.code }]), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }))
 
     const cfg = {
@@ -141,7 +144,7 @@ describe('syncWithStore optimistic concurrency', () => {
     }
 
     await expect(syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime))
-      .rejects.toThrow('проверьте права UPDATE')
+      .rejects.toThrow(/проверьте права UPDATE/i)
   })
 
   it('handles a legacy row with a null updated_at token', async () => {
@@ -162,5 +165,78 @@ describe('syncWithStore optimistic concurrency', () => {
 
     expect(expectedToken).toBeNull()
     expect(Date.parse(current.updatedAt!)).toBeGreaterThan(baseTime - 1)
+  })
+})
+
+
+describe('syncAll compare-and-swap requests', () => {
+  it('uses PATCH constrained by the version read from the server', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: string }[] = []
+    const version = '2026-11-30T10:00:00.000Z'
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: String(init?.body ?? ''),
+      })
+      if (init?.method === 'GET') {
+        return new Response(JSON.stringify([{ data: emptyData(), updated_at: version }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([{ id: 'BM-ABCD-EFGH-JKLM' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const cfg = {
+      url: 'https://brewmate-test.supabase.co',
+      anonKey: 'public-test-key',
+      code: 'BM-ABCD-EFGH-JKLM',
+    }
+
+    await syncAll(cfg, emptyData())
+
+    expect(requests.map(request => request.method)).toEqual(['GET', 'PATCH'])
+    expect(requests[0].headers.get('x-sync-code')).toBe(cfg.code)
+    expect(requests[1].headers.get('x-sync-code')).toBe(cfg.code)
+    expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('eq.' + version)
+    expect(requests[1].body).toContain('updated_at')
+  })
+
+  it('uses IS NULL to compare-and-swap a legacy row without updated_at', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: string }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: String(init?.body ?? ''),
+      })
+      if (init?.method === 'GET') {
+        return new Response(JSON.stringify([{ data: emptyData(), updated_at: null }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([{ id: 'BM-ABCD-EFGH-JKLM' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+
+    const cfg = {
+      url: 'https://brewmate-test.supabase.co',
+      anonKey: 'public-test-key',
+      code: 'BM-ABCD-EFGH-JKLM',
+    }
+
+    await syncAll(cfg, emptyData())
+
+    expect(requests[1].method).toBe('PATCH')
+    expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
 })
