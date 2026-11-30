@@ -351,7 +351,8 @@ describe('assessTrialRepeatability', () => {
       trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
       rating: 5, taste: 'balanced',
     })
-    const result = assessTrialRepeatability(source, [
+    const sourceHigh = { ...source, waterTdsBand: 'high' as const }
+    const result = assessTrialRepeatability(sourceHigh, [
       highBand, lowBand,
       { ...highBand, id: 'high-2' },
       { ...highBand, id: 'high-3' },
