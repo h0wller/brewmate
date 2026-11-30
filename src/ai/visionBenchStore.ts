@@ -67,19 +67,40 @@ export async function listVisionBenchRecords(): Promise<VisionBenchRecord[]> {
   }
 }
 
-export async function saveVisionBenchRecord(record: VisionBenchRecord): Promise<void> {
+/**
+ * Persist a reference-set batch atomically. IndexedDB commits or aborts the
+ * entire readwrite transaction; resolving only on oncomplete avoids claiming
+ * success while requests are merely queued.
+ */
+export async function saveVisionBenchRecords(records: VisionBenchRecord[]): Promise<void> {
+  if (!records.length) return
+
   const db = await openDb()
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      tx.objectStore(STORE_NAME).put(record)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error ?? new Error('Не удалось сохранить тестовую запись.'))
-      tx.onabort = () => reject(tx.error ?? new Error('Сохранение тестовой записи отменено.'))
+      let tx: IDBTransaction | undefined
+      try {
+        tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx?.error ?? new Error('Не удалось сохранить тестовый набор.'))
+        tx.onabort = () => reject(tx?.error ?? new Error('Сохранение тестового набора отменено.'))
+
+        const store = tx.objectStore(STORE_NAME)
+        for (const record of records) store.put(record)
+      } catch (error) {
+        /* A synchronous DataCloneError/transaction error must not commit earlier queued puts. */
+        try { tx?.abort() } catch { /* the transaction may already be inactive or aborted */ }
+        reject(error instanceof Error ? error : new Error('Не удалось поставить записи в транзакцию.'))
+      }
     })
   } finally {
     db.close()
   }
+}
+
+/** Backward-compatible single-record API backed by the same transaction contract. */
+export function saveVisionBenchRecord(record: VisionBenchRecord): Promise<void> {
+  return saveVisionBenchRecords([record])
 }
 
 export async function deleteVisionBenchRecord(id: string): Promise<void> {
