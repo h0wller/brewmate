@@ -60,13 +60,16 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       )}
 
       {sessions.map(s => {
-        const best = Math.max(...s.lots.map(l => scoreFor(s.form, l).total))
+        const scores = s.lots.map(l => scoreFor(s.form, l))
+        const completed = scores.map(x => x.total).filter((value): value is number => value !== null)
+        const best = completed.length ? Math.max(...completed) : null
+        const pending = scores.length - completed.length
         return (
           <div className="card" key={s.id} {...clickableProps(() => onOpen(s.id))}>
             <div className="grow">
               <div>{s.title}</div>
               <div className="meta">
-                {s.form.toUpperCase()} · {s.lots.length} лот. · лучший балл {q(best)}
+                {s.form.toUpperCase()} · {s.lots.length} лот. · {best === null ? 'нет оценённых лотов' : `лучший балл ${q(best)}`} · не оценено {pending}
               </div>
             </div>
             <button className="x" aria-label={`Удалить: ${s.title}`}
