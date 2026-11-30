@@ -172,6 +172,9 @@ export function useBrewTimer(recipe: Recipe) {
   }, [stepIndex, status])
 
   const start = () => {
+    // Remove any previous draft before beginning a new brew; otherwise a failed
+    // write could leave an older session available for accidental recovery.
+    if (storage && !clearSession()) return
     base.current = 0
     samples.current = []
     setElapsed(0)
@@ -184,8 +187,14 @@ export function useBrewTimer(recipe: Recipe) {
   }
 
   const pause = () => {
-    base.current = elapsed
-    persistSession('pause', elapsed)
+    const pausedAt = Date.now()
+    const pausedElapsed = Math.min(
+      total,
+      base.current + Math.max(0, pausedAt - startAt.current) / 1000,
+    )
+    base.current = pausedElapsed
+    setElapsed(pausedElapsed)
+    persistSession('pause', pausedElapsed)
     transitionStatus('pause')
   }
 
