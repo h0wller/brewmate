@@ -4,6 +4,23 @@ DECLARE
   privilege_name text;
   sync_owner name;
 BEGIN
+  -- Inspect direct ACL entries and reject grant options for client roles/PUBLIC.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+    WHERE c.oid = 'public.sync'::regclass
+      AND a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)
+      AND (
+        a.grantee = 0
+        OR a.grantee = 'authenticated'::regrole::oid
+        OR (a.grantee = 'anon'::regrole::oid AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))
+        OR a.is_grantable
+      )
+  ) THEN
+    RAISE EXCEPTION 'public.sync ACL contains an unexpected PUBLIC/client privilege or grant option';
+  END IF;
+
   -- The browser sync client uses the public anon key only. authenticated
   -- sync is intentionally unsupported until a user-scoped RLS contract exists.
   FOREACH privilege_name IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE'] LOOP
@@ -56,23 +73,6 @@ BEGIN
      OR pg_has_role('authenticator', 'anon', 'USAGE')
      OR pg_has_role('authenticator', 'authenticated', 'USAGE') THEN
     RAISE EXCEPTION 'PostgREST authenticator role switching must remain SET-only';
-  END IF;
-
-  -- Inspect direct ACL entries and reject grant options for client roles/PUBLIC.
-  IF EXISTS (
-    SELECT 1
-    FROM pg_class c
-    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
-    WHERE c.oid = 'public.sync'::regclass
-      AND a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)
-      AND (
-        a.grantee = 0
-        OR a.grantee = 'authenticated'::regrole::oid
-        OR (a.grantee = 'anon'::regrole::oid AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))
-        OR a.is_grantable
-      )
-  ) THEN
-    RAISE EXCEPTION 'public.sync ACL contains an unexpected PUBLIC/client privilege or grant option';
   END IF;
 
   IF EXISTS (
