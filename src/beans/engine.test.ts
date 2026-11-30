@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { METHODS, daysSince, levelFromAgtron, recipeFromBean, recommend } from './engine'
+import { METHODS, WATER_PROFILES, daysSince, levelFromAgtron, recipeFromBean, recommend } from './engine'
 import type { MethodKey } from './engine'
 import type { BeanProfile } from '../types'
 
@@ -28,6 +28,17 @@ describe('daysSince', () => {
     expect(daysSince(undefined)).toBeNull()
     expect(daysSince('не дата')).toBeNull()
     expect(daysSince('2026-12-01')).toBe(0)
+  })
+})
+
+describe('water profile labels', () => {
+  it('uses TDS buckets and does not label them as soft, hard or SCA-balanced water', () => {
+    expect(WATER_PROFILES.soft.label).toContain('TDS')
+    expect(WATER_PROFILES.balanced.label).toContain('TDS')
+    expect(WATER_PROFILES.hard.label).toContain('TDS')
+    expect(WATER_PROFILES.soft.label).not.toContain('Мягкая')
+    expect(WATER_PROFILES.hard.label).not.toContain('Жёсткая')
+    expect(WATER_PROFILES.balanced.label).not.toContain('SCA')
   })
 })
 
@@ -96,17 +107,17 @@ describe('recommend', () => {
     expect(r.tips.some(t => t.includes('Анаэробная'))).toBe(true)
   })
 
-  it('мягкая вода: тоньше помол, горячее, плотнее пропорция', () => {
-    const r = recommend(bean(), 'v60', 'soft')
-    expect(r.temp).toBe(94)
-    expect(r.ratio).toBe(15.5)
-    expect(r.tips.some(t => t.includes('Мягкая вода'))).toBe(true)
-  })
+  it('TDS buckets не меняют рецепт без измерений GH и KH', () => {
+    const baseline = recommend(bean(), 'v60', 'balanced')
 
-  it('жёсткая вода: прохладнее и помол крупнее', () => {
-    const r = recommend(bean(), 'v60', 'hard')
-    expect(r.temp).toBe(91)
-    expect(r.tips.some(t => t.includes('Жёсткая вода'))).toBe(true)
+    for (const profile of ['soft', 'hard'] as const) {
+      const result = recommend(bean(), 'v60', profile)
+      expect({ coarseness: result.coarseness, size: result.size, nudge: result.nudge, temp: result.temp, ratio: result.ratio })
+        .toEqual({ coarseness: baseline.coarseness, size: baseline.size, nudge: baseline.nudge, temp: baseline.temp, ratio: baseline.ratio })
+      expect(result.tips.join(' ')).toContain('TDS')
+      expect(result.tips.join(' ')).toContain('GH')
+      expect(result.tips.join(' ')).toContain('KH')
+    }
   })
 
   it('крупная доза (>= 40 г): помол чуть крупнее', () => {
