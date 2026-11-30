@@ -53,7 +53,7 @@ export function sanitizeDialInProfiles(raw: unknown): DialInProfile[] {
 }
 
 export function upsertDialInProfile(list: DialInProfile[], profile: DialInProfile): DialInProfile[] {
-  // Keep separate snapshots for different beans/roast dates on the same grinder and brewer.
+  // Keep separate snapshots for different beans, roast dates and selected TDS bands on one setup.
   return [...list.filter(p => !(
     p.grinderId === profile.grinderId &&
     p.method === profile.method &&
