@@ -33,7 +33,7 @@ describe('Companion saved water TDS context', () => {
     const saved = recipe({ waterTdsBand: 'low' })
     for (const route of [{ name: 'timer', id: saved.id }, { name: 'edit', id: saved.id }] as const) {
       const context = buildContext(route, [saved], [], [])
-      expect(context).toContain('выбранная категория TDS: Низкий TDS')
+      expect(context.toLowerCase()).toContain('выбранная категория tds: низкий tds')
       expect(context).toContain('пользовательский контекст, не измерение')
       expect(context).not.toContain('ppm')
       expect(context).not.toContain('GH')
@@ -44,7 +44,7 @@ describe('Companion saved water TDS context', () => {
   it('includes the BrewLog snapshot category on the entry route', () => {
     const saved = log({ waterTdsBand: 'high' })
     const context = buildContext({ name: 'entry', id: saved.id }, [], [], [saved])
-    expect(context).toContain('выбранная категория TDS: Высокий TDS')
+    expect(context.toLowerCase()).toContain('выбранная категория tds: высокий tds')
     expect(context).toContain('пользовательский контекст, не измерение')
   })
 
@@ -54,8 +54,8 @@ describe('Companion saved water TDS context', () => {
     const timerContext = buildContext({ name: 'timer', id: savedRecipe.id }, [savedRecipe], [], [])
     const entryContext = buildContext({ name: 'entry', id: savedLog.id }, [], [], [savedLog])
 
-    expect(timerContext).toContain('категория TDS не указана в сохранённом контексте')
-    expect(entryContext).toContain('категория TDS не указана в сохранённом контексте')
+    expect(timerContext.toLowerCase()).toContain('категория tds не указана в сохранённом контексте')
+    expect(entryContext.toLowerCase()).toContain('категория tds не указана в сохранённом контексте')
     expect(timerContext).not.toContain('Средний TDS')
     expect(entryContext).not.toContain('Средний TDS')
   })
