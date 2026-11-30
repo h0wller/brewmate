@@ -121,6 +121,16 @@ describe('dial-in profile promotion', () => {
     expect(errors).toEqual([{ key: 'brewmate.dial-in-profiles.v1', message: 'QuotaExceededError' }])
   })
 
+  it('drops only an invalid optional TDS band and preserves the rest of the dial-in profile', () => {
+    const valid = profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 100)!
+    const invalidBand = { ...valid, id: 'legacy-profile', waterTdsBand: 'hard' as unknown as 'low' }
+    expect(sanitizeDialInProfiles([invalidBand])).toEqual([{
+      ...valid,
+      id: 'legacy-profile',
+      waterTdsBand: undefined,
+    }].map(({ waterTdsBand: _band, ...profile }) => profile))
+  })
+
   it('sanitizes malformed imported profile data', () => {
     const valid = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
     expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }, { ...valid, waterTdsBand: 'hard' }])).toEqual([valid])
