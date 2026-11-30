@@ -1,0 +1,148 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  activeBrewSessionKey,
+  clearActiveBrewSession,
+  hasActiveBrewSession,
+  restoreActiveBrewSession,
+  saveActiveBrewSession,
+} from './activeSession'
+import type { WeightSample } from '../types'
+
+function memoryStorage() {
+  const entries = new Map<string, string>()
+  return {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => { entries.set(key, value) },
+    removeItem: (key: string) => { entries.delete(key) },
+    raw: (key: string) => entries.get(key),
+  }
+}
+
+const recipeId = 'recipe:ethiopia/washed'
+const curve: WeightSample[] = [{ t: 0, g: 0 }, { t: 1, g: 15 }, { t: 2, g: 30 }]
+
+describe('active brew session persistence', () => {
+  it('stores a local session under a recipe-specific versioned key', () => {
+    const storage = memoryStorage()
+
+    expect(saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 2, savedAt: 1000, samples: curve,
+    })).toBe(true)
+
+    expect(storage.getItem(activeBrewSessionKey(recipeId))).toContain('"version":1')
+    expect(hasActiveBrewSession(storage, recipeId)).toBe(true)
+    expect(hasActiveBrewSession(storage, 'another-recipe')).toBe(false)
+  })
+
+  it('restores a running session as paused and projects elapsed wall-clock time', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 12.5, savedAt: 10_000, samples: curve,
+    })
+
+    const restored = restoreActiveBrewSession(storage, recipeId, 180, 15_000)
+
+    expect(restored).toEqual({
+      status: 'pause', elapsed: 17.5, samples: curve, restored: true,
+    })
+  })
+
+  it('keeps paused elapsed time frozen while preserving the weight curve', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'pause', elapsed: 42, savedAt: 10_000, samples: curve,
+    })
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)).toEqual({
+      status: 'pause', elapsed: 42, samples: curve, restored: true,
+    })
+  })
+
+  it('keeps a completed unlogged brew and its curve available', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'done', elapsed: 180, savedAt: 10_000, samples: curve,
+    })
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)).toEqual({
+      status: 'done', elapsed: 180, samples: curve, restored: true,
+    })
+  })
+
+  it('marks a running session done when projected elapsed time reaches the recipe duration', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 178, savedAt: 10_000, samples: curve,
+    })
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 13_000)).toEqual({
+      status: 'done', elapsed: 180, samples: curve, restored: true,
+    })
+  })
+
+  it('does not project a negative duration when the device clock moved backwards', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 12, savedAt: 10_000, samples: curve,
+    })
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 5_000)?.elapsed).toBe(12)
+  })
+
+  it('clamps elapsed and drops malformed weight samples without breaking recovery', () => {
+    const storage = memoryStorage()
+    storage.setItem(activeBrewSessionKey(recipeId), JSON.stringify({
+      version: 1, recipeId, status: 'pause', elapsed: 500, savedAt: 10_000,
+      samples: [{ t: 0, g: 0 }, { t: 'bad', g: 20 }, { t: 3, g: 40 }],
+    }))
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 20_000)).toEqual({
+      status: 'done', elapsed: 180, samples: [{ t: 0, g: 0 }, { t: 3, g: 40 }], restored: true,
+    })
+  })
+
+  it('clears corrupt session JSON without breaking other local storage keys', () => {
+    const storage = memoryStorage()
+    storage.setItem(activeBrewSessionKey(recipeId), '{broken')
+    storage.setItem('brewmate.recipes.v1', '[{"id":"keep"}]')
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 20_000)).toBeNull()
+    expect(storage.getItem(activeBrewSessionKey(recipeId))).toBeNull()
+    expect(storage.getItem('brewmate.recipes.v1')).toBe('[{"id":"keep"}]')
+  })
+
+  it('clears a draft only for the selected recipe', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, { recipeId, status: 'pause', elapsed: 10, savedAt: 1, samples: [] })
+    saveActiveBrewSession(storage, { recipeId: 'other', status: 'pause', elapsed: 20, savedAt: 1, samples: [] })
+
+    expect(clearActiveBrewSession(storage, recipeId)).toBe(true)
+    expect(hasActiveBrewSession(storage, recipeId)).toBe(false)
+    expect(hasActiveBrewSession(storage, 'other')).toBe(true)
+  })
+
+  it('reports quota errors instead of claiming that a session was persisted', () => {
+    const storage = {
+      getItem: () => null,
+      setItem: () => { throw new Error('QuotaExceededError') },
+      removeItem: () => {},
+    }
+    const warning = vi.fn()
+    const unsubscribe = (globalThis as typeof globalThis & { __unused?: unknown }).__unused
+    void unsubscribe
+    expect(saveActiveBrewSession(storage, {
+      recipeId, status: 'run', elapsed: 1, savedAt: 1, samples: [],
+    })).toBe(false)
+    expect(warning).not.toHaveBeenCalled()
+  })
+
+  it('reports failures when a saved draft cannot be cleared', () => {
+    const storage = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => { throw new Error('StorageUnavailable') },
+    }
+
+    expect(clearActiveBrewSession(storage, recipeId)).toBe(false)
+  })
+})
