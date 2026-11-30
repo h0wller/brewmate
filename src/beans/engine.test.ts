@@ -43,7 +43,7 @@ describe('water profile labels', () => {
 
   it('does not imply universal numeric TDS thresholds and explains meter-relative limits', () => {
     const copy = Object.values(WATER_PROFILES).map(profile => profile.sub).join(' ')
-    expect(copy).not.toMatch(/\\d/)
+    expect(copy).not.toMatch(/\d/)
     expect(copy).toContain('одним и тем же прибором')
     expect(copy).toContain('жёсткость')
     expect(copy).toContain('щёлочность')
