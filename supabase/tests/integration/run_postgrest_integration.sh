@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-RUN_SUFFIX="$GITHUB_RUN_ID"
+RUN_SUFFIX="$(printenv GITHUB_RUN_ID || true)"
 if [[ -z "$RUN_SUFFIX" ]]; then
   RUN_SUFFIX="local-$$"
 fi
@@ -47,10 +47,19 @@ fi
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/postgrest_bootstrap.sql
 
+# Replay the checked-in database history from an empty local database.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/migrations/20261123213157_sync_rls_by_code.sql
+
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261130165000_enforce_sync_cas_write.sql
 
-# Keep the existing transaction-scoped SQL regression suite in the same local DB.
+# A separate table permits HTTP verification of authenticated-role enforcement
+# without adding an authenticated policy to the production-shaped public.sync table.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/postgrest_auth_probe.sql
+
+# Keep the transaction-scoped SQL regression suite in the same local DB.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/database/sync_cas_write.test.sql
 

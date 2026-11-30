@@ -154,15 +154,26 @@ async function main() {
   const hidden = await readRow({ ...jsonHeaders, 'x-sync-code': 'WRONG-SYNC-CODE' })
   assert.equal(hidden, null, 'a wrong sync code must not read the row')
 
-  // The same server barrier applies to authenticated Data API requests.
+  // The authenticated role is guarded too, using a separate test-only table
+  // because the live public.sync policy is intentionally anon-only.
   const authenticatedHeaders = {
     ...jsonHeaders,
     authorization: 'Bearer ' + signedJwt('authenticated'),
-    Prefer: 'resolution=merge-duplicates,return=representation',
+    Prefer: 'return=representation',
   }
-  const authenticatedLegacyUpsert = await request('/sync?on_conflict=id', {
+  const authInserted = await request('/sync_auth_probe', {
     method: 'POST',
     headers: authenticatedHeaders,
+    body: JSON.stringify({ id: syncCode, data: { value: 1 } }),
+  })
+  assert.equal(authInserted.status, 201, 'authenticated test fixture insert failed: ' + JSON.stringify(authInserted.body))
+
+  const authenticatedLegacyUpsert = await request('/sync_auth_probe?on_conflict=id', {
+    method: 'POST',
+    headers: {
+      ...authenticatedHeaders,
+      Prefer: 'resolution=merge-duplicates,return=representation',
+    },
     body: JSON.stringify({ id: syncCode, data: { value: 90 } }),
   })
   await expectDatabaseError(authenticatedLegacyUpsert, 'SYNC_CLIENT_UPGRADE_REQUIRED:')
@@ -183,7 +194,7 @@ async function main() {
   const afterRace = await readRow()
   assert.ok([101, 202].includes(afterRace?.data?.value), 'final row must contain exactly one competing write')
 
-  console.log('PASS: real PostgREST HTTP CAS, RLS, JWT role and two-client concurrency checks')
+  console.log('PASS: real PostgREST HTTP CAS, RLS, authenticated role and two-client concurrency checks')
 }
 
 main().catch((error) => {
