@@ -10,6 +10,7 @@ import {
 import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
 import { reportStorageError } from './storageError'
+import { holdBrewSessionLock } from './brewlog/activeSessionLock'
 
 export const fmt = (s: number) =>
   `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -39,12 +40,10 @@ export function useBrewTimer(recipe: Recipe) {
     try { return typeof window === 'undefined' ? null : window.localStorage }
     catch { return null }
   })
-  const [restoredSession] = useState(() =>
-    storage ? restoreActiveBrewSession(storage, recipe.id, total) : null,
-  )
-  const [restored, setRestored] = useState(!!restoredSession)
-  const [status, setStatus] = useState<TimerStatus>(restoredSession?.status ?? 'idle')
-  const [elapsed, setElapsed] = useState(restoredSession?.elapsed ?? 0)
+  const [lockState, setLockState] = useState<'pending' | 'acquired' | 'busy' | 'unsupported' | 'error'>('pending')
+  const [restored, setRestored] = useState(false)
+  const [status, setStatus] = useState<TimerStatus>('idle')
+  const [elapsed, setElapsed] = useState(0)
   const timerActivityOwner = useRef<object>({})
   const transitionStatus = useCallback((next: TimerStatus) => {
     setStatus(next)
@@ -60,12 +59,12 @@ export function useBrewTimer(recipe: Recipe) {
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
   /* актуальный вес для таймера: интервал читает его из ref, а не из замыкания */
   const liveRef = useRef<number | null>(null)
-  const samples = useRef<WeightSample[]>(restoredSession?.samples ?? [])
+  const samples = useRef<WeightSample[]>([])
   const setLiveG = useCallback((g: number | null) => {
     liveRef.current = g
     setLiveGState(g)
   }, [])
-  const base = useRef(restoredSession?.elapsed ?? 0)
+  const base = useRef(0)
   const startAt = useRef(0)
   const lastPersistAt = useRef(0)
   const prevStep = useRef(-1)
@@ -95,16 +94,43 @@ export function useBrewTimer(recipe: Recipe) {
     return clearActiveBrewSession(storage, recipe.id)
   }, [recipe.id, storage])
 
-  /* Обновляем timestamp после восстановления: running-сессия уже переведена на паузу. */
+  /* A recipe draft is read only after this tab owns the recipe's cross-tab lock. */
   useEffect(() => {
-    if (restoredSession) persistSession(restoredSession.status, restoredSession.elapsed)
-  }, [persistSession, restoredSession])
+    const restore = () => {
+      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total) : null
+      if (!session) return
+      samples.current = session.samples
+      base.current = session.elapsed
+      setRestored(true)
+      setStatus(session.status)
+      setElapsed(session.elapsed)
+      // A formerly running session has already been projected and paused.
+      persistSession(session.status, session.elapsed)
+    }
+
+    if (typeof navigator === 'undefined' || !('locks' in navigator) || !navigator.locks) {
+      setLockState('unsupported')
+      restore()
+      return
+    }
+
+    return holdBrewSessionLock(
+      navigator.locks,
+      recipe.id,
+      state => {
+        setLockState(state)
+        if (state === 'acquired') restore()
+      },
+      () => setLockState('error'),
+    )
+  }, [persistSession, recipe.id, storage, total])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
     [recipe],
   )
 
+  const canControl = lockState === 'acquired' || lockState === 'unsupported'
   const idx = bounds.findIndex(b => elapsed < b)
   const stepIndex = idx === -1 ? bounds.length - 1 : idx
 
@@ -173,6 +199,7 @@ export function useBrewTimer(recipe: Recipe) {
   }, [stepIndex, status])
 
   const start = () => {
+    if (!canControl) return
     base.current = 0
     samples.current = []
     setElapsed(0)
@@ -201,6 +228,7 @@ export function useBrewTimer(recipe: Recipe) {
   }
 
   const pause = () => {
+    if (!canControl) return
     const pausedAt = Date.now()
     const pausedElapsed = Math.min(
       total,
@@ -213,13 +241,14 @@ export function useBrewTimer(recipe: Recipe) {
   }
 
   const resume = () => {
+    if (!canControl) return
     startAt.current = Date.now()
     persistSession('run', base.current)
     transitionStatus('run')
   }
 
   const reset = () => {
-    if (!clearSession()) return false
+    if (!canControl || !clearSession()) return false
     base.current = 0
     samples.current = []
     setElapsed(0)
@@ -230,7 +259,7 @@ export function useBrewTimer(recipe: Recipe) {
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveG, flow, restored,
+    liveG, setLiveG, flow, restored, lockState, canControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getCurve: () => downsample(samples.current),
     start, pause, resume, reset,
