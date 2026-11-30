@@ -216,7 +216,7 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.method', 'POST', true);
 SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
-DO $
+DO $$
 BEGIN
   BEGIN
     INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":90}')
@@ -226,19 +226,19 @@ BEGIN
     IF SQLERRM NOT LIKE 'SYNC_CLIENT_UPGRADE_REQUIRED:%' THEN RAISE; END IF;
   END;
 END;
-$;
+$$;
 
 -- Trusted database maintenance is not blocked by the Data API barrier.
 RESET ROLE;
 UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
 WHERE id='QA-SYNTHETIC';
-DO $
+DO $$
 BEGIN
   IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> '10' THEN
     RAISE EXCEPTION 'TEST_FAILED: trusted maintenance update did not succeed';
   END IF;
 END;
-$;
+$$;
 
 ROLLBACK;
 
