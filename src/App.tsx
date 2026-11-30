@@ -35,7 +35,7 @@ import { VisionBench } from './VisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
-import { clearActiveBrewSession, hasActiveBrewSession } from './brewlog/activeSession'
+import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
@@ -291,14 +291,18 @@ export default function App() {
           </div>
           {recipes.length === 0 && <div className="small">Пока пусто — создай первый рецепт ☕️</div>}
           {recipes.map(r => {
-            let resumable = false
-            try { resumable = hasActiveBrewSession(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
+            let draftStatus: 'run' | 'pause' | 'done' | null = null
+            try { draftStatus = getActiveBrewSessionStatus(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
             return (
             <div className="card" key={r.id} {...clickableProps(() => navigate({ name: 'timer', id: r.id }))}>
               <div className="grow">
                 <div>{r.title}</div>
                 <div className="meta">{r.doseG} г · {r.waterG} г воды · {r.tempC}°C{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
-                {resumable && <div className="small">Незавершённое заваривание · Продолжить</div>}
+                {draftStatus && <div className="small">
+                  {draftStatus === 'done'
+                    ? 'Чашка готова · Записать в журнал'
+                    : 'Незавершённое заваривание · Продолжить'}
+                </div>}
               </div>
               <button className={'heart' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
