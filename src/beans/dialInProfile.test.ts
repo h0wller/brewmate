@@ -12,6 +12,7 @@ const log = (p: Partial<BrewLog> = {}): BrewLog => ({
   beanId: 'bean-1',
   beanName: 'Ethiopia washed',
   beanRoastDate: '2026-10-01',
+  waterTdsBand: 'medium',
   doseG: 20,
   waterG: 320,
   tempC: 93,
@@ -58,6 +59,14 @@ describe('dial-in profile promotion', () => {
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, balancedTrials: 2 })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [3, 5] })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [Number.NaN, Number.NaN] })).toBeUndefined()
+  })
+
+  it('keeps otherwise identical dial-in snapshots separate by selected TDS band', () => {
+    const low = profileFromRepeatableEvidence(log({ waterTdsBand: 'low' }), repeatableEvidence, 100)!
+    const high = profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 200)!
+    const result = upsertDialInProfile(upsertDialInProfile([], low), high)
+    expect(result).toHaveLength(2)
+    expect(result.map(item => item.waterTdsBand).sort()).toEqual(['high', 'low'])
   })
 
   it('finds dial-in profiles only when the selected TDS band matches exactly', () => {
@@ -114,6 +123,6 @@ describe('dial-in profile promotion', () => {
 
   it('sanitizes malformed imported profile data', () => {
     const valid = profileFromRepeatableEvidence(log(), repeatableEvidence, 100)!
-    expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }])).toEqual([valid])
+    expect(sanitizeDialInProfiles([valid, null, { ...valid, doseG: -1 }, { ...valid, grinderId: '' }, { ...valid, waterTdsBand: 'hard' }])).toEqual([valid])
   })
 })
