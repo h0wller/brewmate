@@ -20,7 +20,9 @@
 BEGIN;
 
 REVOKE ALL PRIVILEGES ON TABLE public.sync FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.sync TO anon, authenticated;
+-- The current browser client uses the public anon key. Authenticated-user
+-- sync is not a supported flow and receives no table privileges or RLS policy.
+GRANT SELECT, INSERT, UPDATE ON TABLE public.sync TO anon;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON TABLES FROM anon, authenticated;
