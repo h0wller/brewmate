@@ -181,6 +181,15 @@ describe('профили кофемолки в синхронизации', () =
     expect(merged.dialInProfiles[0].id).toBe('remote-new')
   })
 
+  it('keeps dial-in profiles with different selected TDS bands separate during sync', () => {
+    const merged = mergeData(
+      data({ dialInProfiles: [dialIn('local-low', 10, { waterTdsBand: 'low' })] }),
+      data({ dialInProfiles: [dialIn('remote-high', 20, { waterTdsBand: 'high' })] }),
+    )
+    expect(merged.dialInProfiles).toHaveLength(2)
+    expect(merged.dialInProfiles.map(profile => profile.waterTdsBand).sort()).toEqual(['high', 'low'])
+  })
+
   it('учитывает tombstone для dial-in профиля', () => {
     const merged = mergeData(
       data({ dialInProfiles: [dialIn('removed', 10)], deleted: { removed: 15 } }),
