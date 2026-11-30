@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
 import { needsWakeLock, type TimerStatus } from './wakeLock'
+import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
 
 export const fmt = (s: number) =>
   `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -27,6 +28,13 @@ export function beep(times = 1) {
 
 export function useBrewTimer(recipe: Recipe) {
   const [status, setStatus] = useState<TimerStatus>('idle')
+  const timerActivityOwner = useRef<object>({})
+  const transitionStatus = useCallback((next: TimerStatus) => {
+    setStatus(next)
+    setBrewTimerActivity(timerActivityOwner.current, protectsBrewTimerSession(next))
+  }, [])
+
+  useEffect(() => () => setBrewTimerActivity(timerActivityOwner.current, false), [])
   const [elapsed, setElapsed] = useState(0)
   const [liveG, setLiveGState] = useState<number | null>(null)
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
@@ -63,14 +71,14 @@ export function useBrewTimer(recipe: Recipe) {
       }
       if (e >= total) {
         setElapsed(total)
-        setStatus('done')
+        transitionStatus('done')
         beep(3)
       } else {
         setElapsed(e)
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total])
+  }, [status, total, transitionStatus])
 
   /* Экран не гаснет, пока таймер идёт. Блокировка живёт ровно столько, сколько эффект:
      пауза, завершение, сброс и уход с экрана снимают её через cleanup. Браузер сам
@@ -118,25 +126,25 @@ export function useBrewTimer(recipe: Recipe) {
     setElapsed(0)
     prevStep.current = -1
     startAt.current = Date.now()
-    setStatus('run')
+    transitionStatus('run')
     beep(1)
   }
 
   const pause = () => {
     base.current = elapsed
-    setStatus('pause')
+    transitionStatus('pause')
   }
 
   const resume = () => {
     startAt.current = Date.now()
-    setStatus('run')
+    transitionStatus('run')
   }
 
   const reset = () => {
     base.current = 0
     samples.current = []
     setElapsed(0)
-    setStatus('idle')
+    transitionStatus('idle')
   }
 
   return {
