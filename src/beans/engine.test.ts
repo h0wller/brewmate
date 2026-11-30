@@ -166,4 +166,18 @@ describe('recipeFromBean', () => {
     const r = recipeFromBean(bean(), 'cupping', rec, { size: rec.size })
     expect(r.steps[0].duration).toBe(240)
   })
+
+  it('copies the explicitly selected water TDS band without changing recipe calculations', () => {
+    const rec = recommend(bean(), 'v60', 'hard', 15)
+    const recipe = recipeFromBean(bean(), 'v60', rec, { size: rec.size }, 15, 'high')
+    expect(recipe.waterTdsBand).toBe('high')
+    expect(recipe.waterG).toBe(240)
+    expect(recipe.tempC).toBe(93)
+  })
+
+  it('does not infer a medium TDS band when the user made no selection', () => {
+    const rec = recommend(bean(), 'v60')
+    const recipe = recipeFromBean(bean(), 'v60', rec, { size: rec.size })
+    expect(recipe.waterTdsBand).toBeUndefined()
+  })
 })
