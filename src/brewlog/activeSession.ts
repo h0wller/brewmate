@@ -149,8 +149,15 @@ export function restoreActiveBrewSession(
   }
 }
 
+export function getActiveBrewSessionStatus(
+  storage: StorageReader,
+  recipeId: string,
+): ActiveBrewStatus | null {
+  return readSession(storage, recipeId)?.status ?? null
+}
+
 export function hasActiveBrewSession(storage: StorageReader, recipeId: string): boolean {
-  return readSession(storage, recipeId) !== null
+  return getActiveBrewSessionStatus(storage, recipeId) !== null
 }
 
 /** Clear only after the brew is logged, explicitly reset, or its recipe is deleted. */
