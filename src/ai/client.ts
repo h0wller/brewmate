@@ -1,6 +1,6 @@
 import { buildPackagePrompt } from './prompt'
 import type { PromptOptions } from './prompt'
-import { safeWrite } from '../storageError'
+import { reportStorageError, safeRemove, safeWrite } from '../storageError'
 export { buildPackagePrompt }
 
 export interface AIConfig {
@@ -24,7 +24,15 @@ export const loadAIConfig = (): AIConfig | null => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
 export const saveAIConfig = (c: AIConfig): boolean => safeWrite(localStorage, KEY, c)
-export const clearAIConfig = () => localStorage.removeItem(KEY)
+export const clearAIConfig = (): boolean => {
+  /* Accessing the localStorage getter itself can also throw in restricted contexts. */
+  try {
+    return safeRemove(localStorage, KEY)
+  } catch (error) {
+    reportStorageError(KEY, error, 'remove')
+    return false
+  }
+}
 
 export function fileToBase64(f: File): Promise<string> {
   return new Promise((res, rej) => {

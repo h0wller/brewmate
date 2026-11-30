@@ -109,13 +109,29 @@ describe('конфигурационные writers возвращают резу
   it('ошибка удаления AI-ключа возвращает false и сохраняет старое значение', () => {
     store['brewmate.ai.v1'] = JSON.stringify(ai)
     ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(undefined, 'brewmate.ai.v1')
-    const events: Array<{ key: string; message: string }> = []
+    const events: Array<{ key: string; message: string; operation?: 'remove' }> = []
     const unsubscribe = subscribeStorageError(event => events.push(event))
 
     try {
       expect(clearAIConfig()).toBe(false)
       expect(store['brewmate.ai.v1']).toBe(JSON.stringify(ai))
-      expect(events).toEqual([{ key: 'brewmate.ai.v1', message: 'SecurityError' }])
+      expect(events).toEqual([{ key: 'brewmate.ai.v1', message: 'SecurityError', operation: 'remove' }])
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('ошибка доступа к localStorage при удалении тоже становится контролируемым результатом', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() { throw new Error('SecurityError') },
+    })
+    const events: Array<{ key: string; message: string; operation?: 'remove' }> = []
+    const unsubscribe = subscribeStorageError(event => events.push(event))
+
+    try {
+      expect(clearAIConfig()).toBe(false)
+      expect(events).toEqual([{ key: 'brewmate.ai.v1', message: 'SecurityError', operation: 'remove' }])
     } finally {
       unsubscribe()
     }

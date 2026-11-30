@@ -43,7 +43,7 @@ export function AISettings({ initial, onDone, onCancel }: {
       <div className="row"><label>Модель</label>
         <input value={c.model} onChange={e => setC({ ...c, model: e.target.value })} /></div>
 
-      {msg && <div className="small" style={{ wordBreak: 'break-word' }}>{msg}</div>}
+      {msg && <div className="small" role="status" aria-live="polite" style={{ wordBreak: 'break-word' }}>{msg}</div>}
 
       <button className="btn" disabled={!c.apiKey || !c.baseUrl || !c.model}
         onClick={() => {
@@ -57,7 +57,13 @@ export function AISettings({ initial, onDone, onCancel }: {
         {busy ? 'Проверяю…' : 'Проверить'}
       </button>
       {initial && (
-        <button className="btn secondary" onClick={() => { clearAIConfig(); onCancel() }}>
+        <button className="btn secondary" onClick={() => {
+          if (!clearAIConfig()) {
+            setMsg('Не удалось подтвердить удаление настроек AI. Проверьте доступ к хранилищу и повторите попытку.')
+            return
+          }
+          onCancel()
+        }}>
           Убрать свой ключ (вернуться к бесплатному AI)
         </button>
       )}
