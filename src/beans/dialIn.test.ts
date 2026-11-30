@@ -453,6 +453,16 @@ describe('summarizeBeanHistory', () => {
     expect(result.meanRating).toBe(5)
   })
 
+  it('keeps legacy cups without a TDS selection separate from selected bands', () => {
+    const result = summarizeBeanHistory(bean, 'moccamaster', 'comandante-c40', [
+      sameSetup({ id: 'legacy', waterTdsBand: undefined, rating: 3 }),
+      sameSetup({ id: 'low', waterTdsBand: 'low', rating: 5 }),
+      sameSetup({ id: 'high', waterTdsBand: 'high', rating: 5 }),
+    ])
+    expect(result.brews).toBe(1)
+    expect(result.meanRating).toBe(3)
+  })
+
   it('summarizes only matching bean, method, grinder and roast-date snapshot', () => {
     const result = summarizeBeanHistory(bean, 'moccamaster', 'comandante-c40', [
       sameSetup({ id: 'a', rating: 4, waterG: 320, tempC: 92 }),
