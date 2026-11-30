@@ -10,6 +10,7 @@ function renderBean(bean: BeanProfile): string {
     <BeanView
       bean={bean}
       profile={profile}
+      history={[]}
       onChange={() => undefined}
       onBack={() => undefined}
       onMakeRecipe={() => undefined}
