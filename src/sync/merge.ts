@@ -87,7 +87,7 @@ function mergeList<T extends Item>(local: T[], remote: T[], dead: Tombstones): T
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
 }
 
-/* Dial-in snapshots are keyed by grinder + method + bean + roast date; latest savedAt wins. */
+/* Dial-in snapshots are keyed by grinder + method + bean + roast date + selected TDS band. */
 function mergeDialInProfiles(local: DialInProfile[], remote: DialInProfile[], dead: Tombstones): DialInProfile[] {
   const map = new Map<string, DialInProfile>()
   const keyOf = (p: DialInProfile) => JSON.stringify([
