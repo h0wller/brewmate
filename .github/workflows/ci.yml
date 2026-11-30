@@ -39,3 +39,8 @@ jobs:
           node-version: 22
       - name: Run SQL and real PostgREST HTTP integration tests
         run: bash supabase/tests/integration/run_postgrest_integration.sh
+      - name: Verify Supabase REST CORS preflight (read-only)
+        env:
+          SUPABASE_URL: https://atdesokgnkobwwbkmthi.supabase.co
+          SUPABASE_ORIGIN: https://brewmate-ashen.vercel.app
+        run: node supabase/tests/integration/sync_cas_supabase_preflight.mjs
