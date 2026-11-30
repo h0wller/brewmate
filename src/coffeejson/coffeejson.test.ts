@@ -188,14 +188,16 @@ describe('импорт', () => {
 })
 
 describe('круг: экспорт → импорт', () => {
-  it('рецепт возвращается теми же числами, шагами и помолом', () => {
-    const back = parseCoffeeJSON(toCoffeeJSON([mine])).recipes[0]
+  it('рецепт возвращается теми же числами, шагами, помолом и выбранной категорией TDS', () => {
+    const source = { ...mine, waterTdsBand: 'medium' as const }
+    const back = parseCoffeeJSON(toCoffeeJSON([source])).recipes[0]
     expect(back.title).toBe(mine.title)
     expect(back.method).toBe('v60')
     expect([back.doseG, back.waterG, back.tempC]).toEqual([15, 250, 93])
     expect(back.steps.map(s => [s.duration, s.pourTo])).toEqual(mine.steps.map(s => [s.duration, s.pourTo]))
     expect(back.steps[0].note).toBe('блюм')
     expect(back.grind).toEqual(mine.grind)
+    expect(back.waterTdsBand).toBe('medium')
   })
 })
 
