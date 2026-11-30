@@ -190,6 +190,15 @@ describe('профили кофемолки в синхронизации', () =
     expect(merged.dialInProfiles.map(profile => profile.waterTdsBand).sort()).toEqual(['high', 'low'])
   })
 
+  it('drops only invalid optional TDS metadata while keeping the synced dial-in profile', () => {
+    const imported = { ...dialIn('legacy-invalid-band', 10), waterTdsBand: 'hard' }
+    const sanitized = sanitizeData({ dialInProfiles: [imported] })
+    expect(sanitized.dialInProfiles).toHaveLength(1)
+    expect(sanitized.dialInProfiles[0].waterTdsBand).toBeUndefined()
+    expect(sanitized.dialInProfiles[0].doseG).toBe(20)
+    expect(sanitized.dialInProfiles[0].steps).toEqual([{ duration: 240, pourTo: 320 }])
+  })
+
   it('учитывает tombstone для dial-in профиля', () => {
     const merged = mergeData(
       data({ dialInProfiles: [dialIn('removed', 10)], deleted: { removed: 15 } }),
