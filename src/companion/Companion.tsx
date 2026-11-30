@@ -5,6 +5,7 @@ import { loadAIConfig, askChat, askCompanion } from '../ai/client'
    без ключа подсказывает, как его добавить. */
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
+import { buildCompanionMessages } from './chat'
 import type { BeanRecipeSelection } from './types'
 import { recipeAdvice } from './scenarios/recipeFromBean'
 import { extractionAdvice } from './scenarios/extractionAdvice'
@@ -66,8 +67,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     setBusy(true)
     try {
       const history = msgs.map(m => ({ role: m.role, content: m.text }))
-      const system = context ? `Контекст пользователя: ${context}. Отвечай на русском, кратко и по делу.` : 'Отвечай на русском, кратко и по делу.'
-      const reply = await askChat(cfg, [{ role: 'system', content: system }, ...history, { role: 'user', content: q }])
+      const reply = await askChat(cfg, buildCompanionMessages(context, history, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])
