@@ -342,12 +342,12 @@ describe('assessTrialRepeatability', () => {
 
   it('excludes trials from another water TDS category from repeatability evidence', () => {
     const highBand = log({
-      id: 'high-band', waterTdsBand: 'high',
+      id: 'high-band', beanId: 'bean-1', beanName: 'Ethiopia', waterTdsBand: 'high',
       trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
       rating: 5, taste: 'balanced',
     })
     const lowBand = log({
-      id: 'low-band', waterTdsBand: 'low',
+      id: 'low-band', beanId: 'bean-1', beanName: 'Ethiopia', waterTdsBand: 'low',
       trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
       rating: 5, taste: 'balanced',
     })
