@@ -1,20 +1,27 @@
 import { useState } from 'react'
-import { loadAIConfig, askChat, askCompanion } from '../ai/client'
+import { loadAIConfig } from '../ai/client'
 
 /* Плавающий «компаньон»: чат с AI по контексту. Работает со своим ключом;
    без ключа подсказывает, как его добавить. */
-import type { BeanProfile, BrewLog, GrinderProfile } from '../types'
+import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
+import { loadSkillLevel } from './level'
+import { buildCompanionMessages } from './chat'
+import { askCompanionBYOK, askCompanionFree } from './chatClient'
+import { isValidBeanRecipeSelection } from './selection'
+import type { BeanRecipeSelection } from './types'
 import { recipeAdvice } from './scenarios/recipeFromBean'
 import { extractionAdvice } from './scenarios/extractionAdvice'
 import { explainTerm } from './scenarios/termExplain'
 import { waterAdvice } from './scenarios/waterSettings'
 import { grinderCalibrationAdvice } from './scenarios/grinderCalibration'
 
-export function Companion({ context = '', bean, log, profile }: {
+export function Companion({ context = '', bean, log, profile, recipe, recipeSelection }: {
   context?: string
   bean?: BeanProfile
   log?: BrewLog
   profile?: GrinderProfile
+  recipe?: Recipe
+  recipeSelection?: BeanRecipeSelection
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -25,7 +32,18 @@ export function Companion({ context = '', bean, log, profile }: {
   const say = (text: string) => setMsgs(m => [...m, { role: 'assistant', text }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {
     setScenario(sc)
-    if (sc === 'recipe') say(bean ? recipeAdvice(bean) : 'Откройте зерно в профиле — соберу рецепт по нему.')
+    if (sc === 'recipe') {
+      if (!bean) {
+        say('Откройте карточку зерна, выберите метод, дозу и воду — соберу рецепт с учётом этих параметров.')
+        return
+      }
+      const selection = recipeSelection?.beanId === bean.id ? recipeSelection : undefined
+      if (!isValidBeanRecipeSelection(selection)) {
+        say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
+        return
+      }
+      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel()))
+    }
     else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else say(explainTerm('dose'))
   }
@@ -39,7 +57,8 @@ export function Companion({ context = '', bean, log, profile }: {
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
       try {
-        const reply = await askCompanion(q, context)
+        const history = msgs.map(m => ({ role: m.role, content: m.text }))
+        const reply = await askCompanionFree(q, context, history)
         setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       } catch (e) {
         setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
@@ -51,8 +70,7 @@ export function Companion({ context = '', bean, log, profile }: {
     setBusy(true)
     try {
       const history = msgs.map(m => ({ role: m.role, content: m.text }))
-      const system = context ? `Контекст пользователя: ${context}. Отвечай на русском, кратко и по делу.` : 'Отвечай на русском, кратко и по делу.'
-      const reply = await askChat(cfg, [{ role: 'system', content: system }, ...history, { role: 'user', content: q }])
+      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, history, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])
@@ -78,7 +96,7 @@ export function Companion({ context = '', bean, log, profile }: {
               </button>
             ))}
           </div>
-          <div className="companion-msgs">
+          <div className="companion-msgs" role="log" aria-label="Сообщения компаньона" aria-live="polite" aria-relevant="additions text">
             {context && <div className="companion-context">Я вижу: {context}</div>}
             {msgs.length === 0 && <div className="small">Спроси что-нибудь про кофе, рецепт или зерно.</div>}
             {msgs.map((m, i) => (
@@ -88,12 +106,12 @@ export function Companion({ context = '', bean, log, profile }: {
           </div>
           <div className="companion-actions">
             <button className="chip" onClick={() => say(waterAdvice('balanced') + '\n\n' + waterAdvice('soft') + '\n\n' + waterAdvice('hard'))}>Настройка воды</button>
-            <button className="chip" onClick={() => say(grinderCalibrationAdvice(profile ?? { calibration: {} }, 'medium', 3))}>Калибровка кофемолки</button>
+            <button className="chip" onClick={() => say(grinderCalibrationAdvice(profile ?? { calibration: {} }, recipe))}>Калибровка кофемолки</button>
           </div>
           <div className="companion-input">
             <input value={input} onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') send() }}
-              placeholder="Вопрос…" aria-label="Вопрос компаньону" />
+              onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); void send() } }}
+              placeholder="Вопрос…" aria-label="Вопрос компаньону" maxLength={500} />
             <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '8px 12px' }} onClick={send} disabled={busy}>→</button>
           </div>
         </div>
