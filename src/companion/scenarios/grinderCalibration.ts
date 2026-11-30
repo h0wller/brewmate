@@ -20,17 +20,22 @@ export function grinderCalibrationAdvice(profile: GrinderProfile, recipe?: Recip
   ]
   const recipeGrinderId = grind.grinder?.id
   const activeGrinderId = profile.grinder?.id
-  const sameGrinder = !recipeGrinderId || recipeGrinderId === activeGrinderId
-
+  const sameGrinder = !!recipeGrinderId && !!activeGrinderId && recipeGrinderId === activeGrinderId
+  const differentGrinder = !!recipeGrinderId && !!activeGrinderId && recipeGrinderId !== activeGrinderId
   if (grind.setting && sameGrinder) {
     lines.push(`В рецепте сохранена настройка: ${grind.setting}.`)
-  } else if (grind.setting && recipeGrinderId && activeGrinderId && recipeGrinderId !== activeGrinderId) {
-    const activeGrinder = profile.grinder
-    if (activeGrinder) {
-      lines.push(`В рецепте сохранена настройка для ${grind.grinder?.label ?? recipeGrinderId}: ${grind.setting}. Её не переносим на ${activeGrinder.label ?? activeGrinder.id}.`)
+  } else if (grind.setting && differentGrinder) {
+    const activeGrinder = profile.grinder!
+    lines.push(`В рецепте сохранена настройка для ${grind.grinder?.label ?? recipeGrinderId}: ${grind.setting}. Её не переносим на ${activeGrinder.label ?? activeGrinder.id}.`)
+    const calibrated = smartSettingFor(profile, size, coarseness)
+    if (calibrated) lines.push(`Ориентир по калибровке ${activeGrinder.label ?? activeGrinder.id}: ${calibrated} (проверьте по вкусу и протоку).`)
+  } else if (grind.setting && !recipeGrinderId) {
+    lines.push(`В рецепте сохранена настройка ${grind.setting}, но кофемолка в рецепте не указана: неизвестно, для какой модели она подходит. Не применяю её как настройку текущей кофемолки.`)
+    if (profile.grinder) {
       const calibrated = smartSettingFor(profile, size, coarseness)
-      if (calibrated) lines.push(`Ориентир по калибровке ${activeGrinder.label ?? activeGrinder.id}: ${calibrated} (проверьте по вкусу и протоку).`)
-    }
+      if (calibrated) lines.push(`Отдельный ориентир по калибровке ${profile.grinder.label ?? profile.grinder.id}: ${calibrated} (не связан с сохранённой настройкой рецепта).`)
+      else lines.push(`Для ${profile.grinder.label ?? profile.grinder.id} нет калибровки на выбранный уровень помола.`)
+    } else lines.push('Укажите кофемолку в настройках, чтобы получить её собственный калиброванный ориентир.')
   } else if (profile.grinder) {
     const setting = smartSettingFor(profile, size, coarseness)
     if (setting) lines.push(`Ориентир для ${profile.grinder.label ?? profile.grinder.id}: ${setting}.`)
@@ -39,7 +44,6 @@ export function grinderCalibrationAdvice(profile: GrinderProfile, recipe?: Recip
     if (grind.setting) lines.push(`В рецепте сохранена настройка ${grind.setting} для ${grind.grinder?.label ?? grind.grinder?.id ?? 'неуказанной кофемолки'}.`)
     lines.push('Кофемолка не выбрана — укажите её в настройках, чтобы получить калиброванный ориентир.')
   }
-
   lines.push('Не переносите количество кликов между разными кофемолками. Итоговый помол проверяйте по вкусу и времени пролива.')
-  return lines.join('\\n')
+  return lines.join('\n')
 }

@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { loadAIConfig, askChat, askCompanion } from '../ai/client'
+import { loadAIConfig } from '../ai/client'
 
 /* Плавающий «компаньон»: чат с AI по контексту. Работает со своим ключом;
    без ключа подсказывает, как его добавить. */
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
 import { buildCompanionMessages } from './chat'
+import { askCompanionBYOK, askCompanionFree } from './chatClient'
+import { isValidBeanRecipeSelection } from './selection'
 import type { BeanRecipeSelection } from './types'
 import { recipeAdvice } from './scenarios/recipeFromBean'
 import { extractionAdvice } from './scenarios/extractionAdvice'
@@ -36,11 +38,11 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         return
       }
       const selection = recipeSelection?.beanId === bean.id ? recipeSelection : undefined
-      if (!selection?.method || !selection.dose) {
-        say('В карточке зерна выберите метод заваривания и дозу — тогда рекомендация будет рассчитана под ваш выбор.')
+      if (!isValidBeanRecipeSelection(selection)) {
+        say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
         return
       }
-      say(recipeAdvice(bean, selection.method, selection.dose, selection.water ?? 'balanced', loadSkillLevel()))
+      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel()))
     }
     else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else say(explainTerm('dose'))
@@ -55,7 +57,8 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
       try {
-        const reply = await askCompanion(q, context)
+        const history = msgs.map(m => ({ role: m.role, content: m.text }))
+        const reply = await askCompanionFree(q, context, history)
         setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       } catch (e) {
         setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
@@ -67,7 +70,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     setBusy(true)
     try {
       const history = msgs.map(m => ({ role: m.role, content: m.text }))
-      const reply = await askChat(cfg, buildCompanionMessages(context, history, q))
+      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, history, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])

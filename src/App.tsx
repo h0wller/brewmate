@@ -304,12 +304,12 @@ export default function App() {
     }
   }
 
-  const companionContext = buildContext(route, recipes, beans, logs)
-  const companionRecipe = route.name === 'timer'
-    ? recipes.find(x => x.id === route.id)
-    : undefined
   const activeBeanSelection = route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
+    : undefined
+  const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)
+  const companionRecipe = route.name === 'timer'
+    ? recipes.find(x => x.id === route.id)
     : undefined
 
   return (

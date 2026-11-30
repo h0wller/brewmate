@@ -9,15 +9,19 @@ export function recipeAdvice(
   bean: BeanProfile,
   method: MethodKey = 'v60',
   dose = 15,
-  waterProfile: WaterKey = 'balanced',
+  waterProfile: WaterKey | null = null,
   level: SkillLevel = 'enthusiast',
 ): string {
-  const rec = recommend(bean, method, waterProfile, dose)
+  if (!Number.isFinite(dose) || dose < 1 || dose > 500) return 'Доза для рекомендации должна быть от 1 до 500 г.'
+  const effectiveWaterProfile = waterProfile ?? 'balanced'
+  const rec = recommend(bean, method, effectiveWaterProfile, dose)
   const water = Math.round(dose * rec.ratio)
   const lines = [
     `Метод: ${METHODS[method].label}.`,
     `Доза ${dose} г, вода ${water} г (пропорция 1:${rec.ratio}).`,
-    `Профиль воды: ${WATER_PROFILES[waterProfile].label.replace(/^\\S+\\s/, '')}.`,
+    waterProfile
+      ? `Профиль воды: ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`
+      : `Базовое допущение (вода не выбрана): ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`,
     `Температура ${rec.temp} °C.`,
     `Помол: ${rec.size}${rec.nudge === -1 ? ' (чуть мельче)' : rec.nudge === 1 ? ' (чуть крупнее)' : ''}.`,
     `Блюм: ${rec.bloom} с.`,
@@ -31,5 +35,5 @@ export function recipeAdvice(
     lines.push('Используй это как стартовую точку и корректируй по вкусу и времени пролива.')
   }
   if (rec.tips.length) lines.push('Советы: ' + rec.tips.join(' '))
-  return lines.join('\\n')
+  return lines.join('\n')
 }
