@@ -56,6 +56,18 @@ describe('buildAIResult', () => {
     expect(expected.grind?.size).toBe('medium_fine')
   })
 
+  it('keeps the selected water TDS band in AI-generated recipes', () => {
+    const { recipe } = buildAIResult(OUT, { ...ctx, waterTdsBand: 'high' })
+    expect(recipe.waterTdsBand).toBe('high')
+    expect(recipe.waterG).toBe(240)
+    expect(recipe.tempC).toBe(95)
+  })
+
+  it('does not infer a medium TDS band in AI mode when the user made no selection', () => {
+    const { recipe } = buildAIResult(OUT, ctx)
+    expect(recipe.waterTdsBand).toBeUndefined()
+  })
+
   it('Moccamaster: AI и локальный режим дают одинаковый расчёт и предсмачивание', () => {
     const { recipe } = buildAIResult(OUT, { ...ctx, method: 'moccamaster' })
     expect(recipe.method).toBe('moccamaster')
