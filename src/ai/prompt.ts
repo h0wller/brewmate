@@ -7,9 +7,9 @@ import { TARGET_UM } from '../grind/target.js'
 
 export type PromptWater = 'soft' | 'balanced' | 'hard'
 export const PROMPT_WATER: Record<PromptWater, string> = {
-  soft: 'мягкая (TDS < 60 мг/л)',
-  balanced: 'средняя (TDS 70–120 мг/л, баланс SCA)',
-  hard: 'жёсткая (TDS > 150 мг/л)',
+  soft: 'низкий TDS (< 60 мг/л; это не классификация жёсткости)',
+  balanced: 'средний TDS (70–120 мг/л; это не оценка химического баланса воды)',
+  hard: 'высокий TDS (> 150 мг/л; это не классификация жёсткости)',
 }
 export const isPromptWater = (x: unknown): x is PromptWater =>
   typeof x === 'string' && Object.prototype.hasOwnProperty.call(PROMPT_WATER, x)
@@ -24,7 +24,7 @@ export interface PromptOptions { water?: PromptWater; doseG?: number; bean?: Pro
 
 export function buildPackagePrompt(methodLabel: string, opts: PromptOptions = {}) {
   const dose = opts.doseG && opts.doseG > 0 ? opts.doseG : 15
-  const waterHint = opts.water ? ` Вода пользователя: ${PROMPT_WATER[opts.water]} — учти это в температуре и экстракции.` : ''
+  const waterHint = opts.water ? ` Выбран диапазон TDS: ${PROMPT_WATER[opts.water]}. TDS показывает суммарное содержание растворённых веществ, но не определяет отдельно жёсткость GH (кальций/магний), щёлочность или конкретный ионный состав; KH-тест является лишь бытовым ориентиром для оценки карбонатной части. Не выводи из этого значения кислотность чашки и не предлагай менять температуру, помол или пропорцию только по TDS; для оценки состава воды нужны отдельные измерения.` : ''
   const bean = opts.bean
   const known = bean ? [bean.process && `обработка: ${bean.process}`, bean.roastLevel && `обжарка: ${bean.roastLevel}`, bean.roastDate && `дата обжарки: ${bean.roastDate}`].filter(Boolean) : []
   const beanHint = known.length ? ` Контекст карточки зерна (если подтверждается пачкой): ${known.join('; ')}.` : ''
@@ -38,7 +38,7 @@ export function buildPackagePrompt(methodLabel: string, opts: PromptOptions = {}
   "bean": { "name": "строка", "origin": "строка", "process": "washed|natural|honey|anaerobic|other", "roastLevel": "light|medium|dark", "roastDate": "YYYY-MM-DD или null", "notes": "дескрипторы с пачки" },
   "recipe": { "title": "короткое русское название рецепта" }
 }
-Не рассчитывай температуру, пропорцию, настройку кофемолки или этапы заваривания: приложение рассчитывает их отдельно по выбранному устройству, дате и уровню обжарки, обработке, дозе и воде. Не придумывай дату обжарки, если её нет на пачке. Определяй процесс и уровень обжарки только если это подтверждается надписью на пачке; если не уверен, не указывай их.`
+Не рассчитывай температуру, пропорцию, настройку кофемолки или этапы заваривания: приложение рассчитывает их отдельно по методу, устройству, дате и уровню обжарки, обработке и дозе. Не придумывай дату обжарки, если её нет на пачке. Определяй процесс и уровень обжарки только если это подтверждается надписью на пачке; если не уверен, не указывай их.`
 }
 
 /* ---------- второе мнение по помолу ---------- */

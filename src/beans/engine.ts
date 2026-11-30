@@ -6,6 +6,7 @@ import { BREW_KNOWLEDGE } from './knowledge'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
 export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
+// Legacy identifiers are kept for compatibility; they represent TDS buckets, not water hardness.
 export type WaterKey = 'balanced' | 'soft' | 'hard'
 
 export const LEVEL_LABEL: Record<RoastLevel, string> = {
@@ -13,9 +14,9 @@ export const LEVEL_LABEL: Record<RoastLevel, string> = {
 }
 
 export const WATER_PROFILES: Record<WaterKey, { label: string; sub: string }> = {
-  soft:     { label: '💧 Мягкая', sub: 'TDS < 60 мг/л (Пилигрим, Святой Источник, осмос)' },
-  balanced: { label: '⚖️ Баланс (SCA)', sub: 'TDS 70–120 мг/л (фильтр / бутилированная)' },
-  hard:     { label: '🪨 Жёсткая', sub: 'TDS > 150 мг/л (водопровод / минеральная)' },
+  soft:     { label: '💧 Низкий TDS', sub: 'TDS < 60 мг/л · не определяет жёсткость и щёлочность' },
+  balanced: { label: '⚖️ Средний TDS', sub: 'TDS 70–120 мг/л · не подтверждает сбалансированный состав' },
+  hard:     { label: '🪨 Высокий TDS', sub: 'TDS > 150 мг/л · не определяет жёсткость и щёлочность' },
 }
 
 /* Базовые настройки под среднюю обжарку. Помол — уровень общей шкалы крупности,
@@ -116,12 +117,8 @@ export function recommend(
     tips.push(`${bean.process === 'honey' ? 'Honey' : bean.process === 'natural' ? 'Натуральная' : 'Анаэробная'} обработка: не меняй помол или температуру автоматически только по названию процесса; начни с профиля устройства и корректируй по вкусу/протоку.`)
   }
 
-  if (water === 'soft') {
-    coarse -= 0.2; temp += 1; ratio = Math.max(12, ratio - 0.5)
-    tips.push('Мягкая вода подчёркивает кислотность — чуть плотнее пропорция и тоньше помол для сладости.')
-  } else if (water === 'hard') {
-    coarse += 0.25; temp -= 2
-    tips.push('Жёсткая вода гасит кислотность и усиливает горечь — вода прохладнее (−2°C) и помол чуть крупнее.')
+  if (water !== 'balanced') {
+    tips.push('Выбран диапазон TDS. Сам по себе TDS не показывает жёсткость (GH: кальций и магний), щёлочность или ионный состав воды, поэтому рецепт автоматически не меняется. Для оценки состава нужны отдельные измерения GH и щёлочности; KH-тест — только бытовой ориентир.')
   }
 
   if (dose >= 40) {
