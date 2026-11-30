@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   activeBrewSessionKey,
   clearActiveBrewSession,
+  getActiveBrewSessionStatus,
   hasActiveBrewSession,
   restoreActiveBrewSession,
   saveActiveBrewSession,
@@ -125,6 +126,17 @@ describe('active brew session persistence', () => {
     expect(saved.samples).toHaveLength(240)
     expect(saved.samples[0]).toEqual({ t: 0, g: 0 })
     expect(saved.samples.at(-1)).toEqual({ t: 499, g: 998 })
+  })
+
+
+  it('distinguishes a completed unlogged brew from a resumable session', () => {
+    const storage = memoryStorage()
+    saveActiveBrewSession(storage, { recipeId, status: 'done', elapsed: 180, savedAt: 1, samples: curve })
+
+    expect(getActiveBrewSessionStatus(storage, recipeId)).toBe('done')
+
+    saveActiveBrewSession(storage, { recipeId, status: 'pause', elapsed: 20, savedAt: 2, samples: curve })
+    expect(getActiveBrewSessionStatus(storage, recipeId)).toBe('pause')
   })
 
   it('clears a draft only for the selected recipe', () => {
