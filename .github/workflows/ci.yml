@@ -29,3 +29,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+
+  sync-cas-postgrest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run SQL and real PostgREST HTTP integration tests
+        run: bash supabase/tests/integration/run_postgrest_integration.sh

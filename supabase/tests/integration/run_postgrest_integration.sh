@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RUN_SUFFIX="$GITHUB_RUN_ID"
+if [[ -z "$RUN_SUFFIX" ]]; then
+  RUN_SUFFIX="local-$$"
+fi
+NETWORK="brewmate-sync-cas-$RUN_SUFFIX"
+DB_CONTAINER="brewmate-sync-cas-db-$RUN_SUFFIX"
+API_CONTAINER="brewmate-sync-cas-api-$RUN_SUFFIX"
+JWT_SECRET='ci-only-postgrest-jwt-secret-long-enough-1234567890'
+
+cleanup() {
+  local exit_code=$?
+  if [[ "$exit_code" -ne 0 ]]; then
+    docker logs "$API_CONTAINER" >&2 2>/dev/null || true
+    docker logs "$DB_CONTAINER" >&2 2>/dev/null || true
+  fi
+  docker rm -f "$API_CONTAINER" "$DB_CONTAINER" >/dev/null 2>&1 || true
+  docker network rm "$NETWORK" >/dev/null 2>&1 || true
+  return "$exit_code"
+}
+trap cleanup EXIT
+
+docker network create "$NETWORK" >/dev/null
+
+docker run --detach --name "$DB_CONTAINER" --network "$NETWORK" \
+  --env POSTGRES_USER=postgres \
+  --env POSTGRES_PASSWORD=postgres \
+  --env POSTGRES_DB=brewmate \
+  postgres:17.6-alpine >/dev/null
+
+ready=0
+for _ in $(seq 1 45); do
+  if docker exec "$DB_CONTAINER" pg_isready -U postgres -d brewmate >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then
+  echo 'PostgreSQL did not become ready' >&2
+  docker logs "$DB_CONTAINER" >&2 || true
+  exit 1
+fi
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/postgrest_bootstrap.sql
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/migrations/20261130165000_enforce_sync_cas_write.sql
+
+# Keep the existing transaction-scoped SQL regression suite in the same local DB.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/database/sync_cas_write.test.sql
+
+docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
+  --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
+  --env PGRST_DB_SCHEMAS=public \
+  --env PGRST_DB_ANON_ROLE=anon \
+  --env PGRST_JWT_SECRET="$JWT_SECRET" \
+  postgrest/postgrest:v14.17 >/dev/null
+
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/sync_cas_postgrest.mjs

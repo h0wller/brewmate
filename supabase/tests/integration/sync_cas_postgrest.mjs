@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+
+const baseUrl = process.env.POSTGREST_URL ?? 'http://127.0.0.1:3000'
+const jwtSecret = process.env.PGRST_JWT_SECRET ?? 'ci-only-postgrest-jwt-secret-long-enough-1234567890'
+const syncCode = 'QA-SYNTHETIC-CAS'
+const rowId = encodeURIComponent(syncCode)
+
+const jsonHeaders = {
+  'content-type': 'application/json',
+  'x-sync-code': syncCode,
+}
+
+function signedJwt(role) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const head = encode({ alg: 'HS256', typ: 'JWT' })
+  const payload = encode({ role, aud: role, exp: Math.floor(Date.now() / 1000) + 3600 })
+  const input = head + '.' + payload
+  const signature = createHmac('sha256', jwtSecret).update(input).digest('base64url')
+  return input + '.' + signature
+}
+
+async function request(path, options = {}) {
+  const response = await fetch(baseUrl + path, options)
+  const raw = await response.text()
+  let body = null
+  if (raw) {
+    try {
+      body = JSON.parse(raw)
+    } catch {
+      body = raw
+    }
+  }
+  return { status: response.status, body }
+}
+
+async function expectDatabaseError(result, expectedMessage) {
+  assert.equal(result.status, 400, 'expected HTTP 400, got ' + result.status + ': ' + JSON.stringify(result.body))
+  assert.equal(result.body?.code, 'P0001', 'unexpected PostgREST error: ' + JSON.stringify(result.body))
+  assert.ok(
+    String(result.body?.message ?? '').startsWith(expectedMessage),
+    'expected ' + expectedMessage + ', got ' + result.body?.message,
+  )
+}
+
+function timestampAfter(value, extraMs = 2_000) {
+  const current = Date.parse(value)
+  assert.ok(Number.isFinite(current), 'invalid server updated_at: ' + value)
+  return new Date(Math.max(Date.now(), current) + extraMs).toISOString()
+}
+
+async function readRow(headers = jsonHeaders) {
+  const result = await request('/sync?id=eq.' + rowId + '&select=id,data,updated_at', { headers })
+  assert.equal(result.status, 200, 'read failed: ' + JSON.stringify(result.body))
+  assert.ok(Array.isArray(result.body), 'PostgREST read response must be an array')
+  return result.body[0] ?? null
+}
+
+async function patch({ token, value, updatedAt, headers = jsonHeaders }) {
+  const requestHeaders = {
+    ...headers,
+    'content-type': 'application/json',
+    Prefer: 'return=representation',
+  }
+  if (token !== undefined) requestHeaders['x-sync-expected-updated-at'] = token
+  return request('/sync?id=eq.' + rowId, {
+    method: 'PATCH',
+    headers: requestHeaders,
+    body: JSON.stringify({ data: { value }, updated_at: updatedAt }),
+  })
+}
+
+async function main() {
+  // Wait for the real PostgREST HTTP endpoint and schema cache.
+  let ready = false
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    try {
+      const response = await request('/sync?select=id&limit=1', { headers: jsonHeaders })
+      if (response.status === 200) {
+        ready = true
+        break
+      }
+    } catch {
+      // The server may still be starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+  }
+  assert.ok(ready, 'PostgREST did not become ready within 45 seconds')
+
+  // First POST/INSERT must remain available for a new sync code.
+  const inserted = await request('/sync', {
+    method: 'POST',
+    headers: { ...jsonHeaders, Prefer: 'return=representation' },
+    body: JSON.stringify({ id: syncCode, data: { value: 1 } }),
+  })
+  assert.equal(inserted.status, 201, 'initial insert failed: ' + JSON.stringify(inserted.body))
+  assert.equal(inserted.body?.[0]?.data?.value, 1)
+
+  const firstVersion = await readRow()
+  assert.ok(firstVersion?.updated_at, 'initial INSERT must receive updated_at from the database')
+
+  // Old supabase-js POST/upsert must fail at the HTTP/Data API boundary.
+  const legacyUpsert = await request('/sync?on_conflict=id', {
+    method: 'POST',
+    headers: { ...jsonHeaders, Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify({ id: syncCode, data: { value: 99 } }),
+  })
+  await expectDatabaseError(legacyUpsert, 'SYNC_CLIENT_UPGRADE_REQUIRED:')
+  assert.equal((await readRow())?.data?.value, 1, 'rejected legacy upsert must not overwrite data')
+
+  // A PATCH with the actual version header succeeds even without a version filter.
+  const validPatch = await patch({
+    token: firstVersion.updated_at,
+    value: 2,
+    updatedAt: timestampAfter(firstVersion.updated_at),
+  })
+  assert.equal(validPatch.status, 200, 'valid CAS PATCH failed: ' + JSON.stringify(validPatch.body))
+  assert.equal(validPatch.body?.[0]?.data?.value, 2)
+  const current = await readRow()
+  assert.ok(current.updated_at !== firstVersion.updated_at, 'successful CAS must advance updated_at')
+
+  // The trigger, not only the client's query filter, enforces CAS.
+  await expectDatabaseError(
+    await patch({ token: undefined, value: 3, updatedAt: timestampAfter(current.updated_at) }),
+    'SYNC_CAS_TOKEN_REQUIRED:',
+  )
+  await expectDatabaseError(
+    await patch({ token: 'not-a-timestamp', value: 4, updatedAt: timestampAfter(current.updated_at) }),
+    'SYNC_CAS_TOKEN_INVALID:',
+  )
+  await expectDatabaseError(
+    await patch({ token: firstVersion.updated_at, value: 5, updatedAt: timestampAfter(current.updated_at) }),
+    'SYNC_CAS_CONFLICT:',
+  )
+  await expectDatabaseError(
+    await patch({ token: current.updated_at, value: 6, updatedAt: current.updated_at }),
+    'SYNC_CAS_VERSION_NOT_ADVANCED:',
+  )
+
+  // PUT is not an allowed write method for an existing sync row.
+  const put = await request('/sync?id=eq.' + rowId, {
+    method: 'PUT',
+    headers: {
+      ...jsonHeaders,
+      'content-type': 'application/json',
+      'x-sync-expected-updated-at': current.updated_at,
+      Prefer: 'return=representation',
+    },
+    body: JSON.stringify({ id: syncCode, data: { value: 7 }, updated_at: timestampAfter(current.updated_at) }),
+  })
+  await expectDatabaseError(put, 'SYNC_CAS_METHOD_REQUIRED:')
+
+  // RLS continues to isolate rows by x-sync-code.
+  const hidden = await readRow({ ...jsonHeaders, 'x-sync-code': 'WRONG-SYNC-CODE' })
+  assert.equal(hidden, null, 'a wrong sync code must not read the row')
+
+  // The same server barrier applies to authenticated Data API requests.
+  const authenticatedHeaders = {
+    ...jsonHeaders,
+    authorization: 'Bearer ' + signedJwt('authenticated'),
+    Prefer: 'resolution=merge-duplicates,return=representation',
+  }
+  const authenticatedLegacyUpsert = await request('/sync?on_conflict=id', {
+    method: 'POST',
+    headers: authenticatedHeaders,
+    body: JSON.stringify({ id: syncCode, data: { value: 90 } }),
+  })
+  await expectDatabaseError(authenticatedLegacyUpsert, 'SYNC_CLIENT_UPGRADE_REQUIRED:')
+
+  // Two independent HTTP requests with the same version: exactly one may win.
+  const beforeRace = await readRow()
+  const competing = await Promise.all([
+    patch({ token: beforeRace.updated_at, value: 101, updatedAt: timestampAfter(beforeRace.updated_at, 3_000) }),
+    patch({ token: beforeRace.updated_at, value: 202, updatedAt: timestampAfter(beforeRace.updated_at, 4_000) }),
+  ])
+  const successful = competing.filter((item) => item.status === 200)
+  const rejected = competing.filter((item) => item.status === 400)
+  assert.equal(successful.length, 1, 'exactly one concurrent writer must succeed: ' + JSON.stringify(competing))
+  assert.equal(rejected.length, 1, 'one stale writer must fail: ' + JSON.stringify(competing))
+  assert.equal(rejected[0].body?.code, 'P0001')
+  assert.ok(String(rejected[0].body?.message ?? '').startsWith('SYNC_CAS_CONFLICT:'))
+
+  const afterRace = await readRow()
+  assert.ok([101, 202].includes(afterRace?.data?.value), 'final row must contain exactly one competing write')
+
+  console.log('PASS: real PostgREST HTTP CAS, RLS, JWT role and two-client concurrency checks')
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
