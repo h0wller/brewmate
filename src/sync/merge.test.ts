@@ -104,6 +104,17 @@ describe('sanitizeData', () => {
     expect(d.deleted).toEqual({ a: 1 })
   })
 
+  it('preserves valid water TDS bands and drops invalid imported values', () => {
+    const d = sanitizeData({
+      recipes: [{ id: 'valid-recipe', waterTdsBand: 'low' }, { id: 'invalid-recipe', waterTdsBand: '120 ppm' }],
+      logs: [{ id: 'valid-log', waterTdsBand: 'high' }, { id: 'invalid-log', waterTdsBand: 'hard' }],
+    })
+    expect(d.recipes[0].waterTdsBand).toBe('low')
+    expect(d.recipes[1].waterTdsBand).toBeUndefined()
+    expect(d.logs[0].waterTdsBand).toBe('high')
+    expect(d.logs[1].waterTdsBand).toBeUndefined()
+  })
+
   it('старый помол-строка с сервера приводится к объекту', () => {
     const d = sanitizeData({ recipes: [{ id: 'x', grind: 'Comandante 24 клика' }], logs: [{ id: 'l', grind: 'мелко' }] })
     expect(d.recipes[0].grind).toEqual({ setting: 'Comandante 24 клика' })
@@ -168,6 +179,24 @@ describe('профили кофемолки в синхронизации', () =
     )
     expect(merged.dialInProfiles).toHaveLength(1)
     expect(merged.dialInProfiles[0].id).toBe('remote-new')
+  })
+
+  it('keeps dial-in profiles with different selected TDS bands separate during sync', () => {
+    const merged = mergeData(
+      data({ dialInProfiles: [dialIn('local-low', 10, { waterTdsBand: 'low' })] }),
+      data({ dialInProfiles: [dialIn('remote-high', 20, { waterTdsBand: 'high' })] }),
+    )
+    expect(merged.dialInProfiles).toHaveLength(2)
+    expect(merged.dialInProfiles.map(profile => profile.waterTdsBand).sort()).toEqual(['high', 'low'])
+  })
+
+  it('drops only invalid optional TDS metadata while keeping the synced dial-in profile', () => {
+    const imported = { ...dialIn('legacy-invalid-band', 10), waterTdsBand: 'hard' }
+    const sanitized = sanitizeData({ dialInProfiles: [imported] })
+    expect(sanitized.dialInProfiles).toHaveLength(1)
+    expect(sanitized.dialInProfiles[0].waterTdsBand).toBeUndefined()
+    expect(sanitized.dialInProfiles[0].doseG).toBe(20)
+    expect(sanitized.dialInProfiles[0].steps).toEqual([{ duration: 240, pourTo: 320 }])
   })
 
   it('учитывает tombstone для dial-in профиля', () => {

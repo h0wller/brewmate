@@ -12,6 +12,7 @@ const log = (p: Partial<BrewLog> = {}): BrewLog => ({
   beanId: 'bean-1',
   beanName: 'Ethiopia washed',
   beanRoastDate: '2026-10-01',
+  waterTdsBand: 'medium',
   doseG: 20,
   waterG: 320,
   tempC: 93,
@@ -44,6 +45,7 @@ describe('dial-in profile promotion', () => {
       method: 'moccamaster',
       beanId: 'bean-1',
       roastDate: '2026-10-01',
+      waterTdsBand: 'medium',
       sourceLogId: 'trial-3',
       positiveTrials: 3,
       totalTrials: 3,
@@ -57,6 +59,29 @@ describe('dial-in profile promotion', () => {
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, balancedTrials: 2 })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [3, 5] })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [Number.NaN, Number.NaN] })).toBeUndefined()
+  })
+
+  it('keeps otherwise identical dial-in snapshots separate by selected TDS band', () => {
+    const low = profileFromRepeatableEvidence(log({ waterTdsBand: 'low' }), repeatableEvidence, 100)!
+    const high = profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 200)!
+    const result = upsertDialInProfile(upsertDialInProfile([], low), high)
+    expect(result).toHaveLength(2)
+    expect(result.map(item => item.waterTdsBand).sort()).toEqual(['high', 'low'])
+  })
+
+  it('finds dial-in profiles only when the selected TDS band matches exactly', () => {
+    const low = { ...profileFromRepeatableEvidence(log({ waterTdsBand: 'low' }), repeatableEvidence, 100)!, id: 'low' }
+    const high = { ...profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 200)!, id: 'high' }
+    const profiles = [low, high]
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: 'low',
+    })?.id).toBe('low')
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: 'medium',
+    })).toBeUndefined()
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: undefined,
+    })).toBeUndefined()
   })
 
   it('keeps one active snapshot per grinder and method without changing other combinations', () => {
@@ -94,6 +119,16 @@ describe('dial-in profile promotion', () => {
     expect(saveDialInProfile(candidate)).toBe(false)
     unsubscribe()
     expect(errors).toEqual([{ key: 'brewmate.dial-in-profiles.v1', message: 'QuotaExceededError' }])
+  })
+
+  it('drops only an invalid optional TDS band and preserves the rest of the dial-in profile', () => {
+    const valid = profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 100)!
+    const invalidBand = { ...valid, id: 'legacy-profile', waterTdsBand: 'hard' as unknown as 'low' }
+    expect(sanitizeDialInProfiles([invalidBand])).toEqual([{
+      ...valid,
+      id: 'legacy-profile',
+      waterTdsBand: undefined,
+    }].map(({ waterTdsBand: _band, ...profile }) => profile))
   })
 
   it('sanitizes malformed imported profile data', () => {

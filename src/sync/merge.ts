@@ -5,6 +5,7 @@ import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import { sanitizePhotoProfiles } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
 import { sanitizeDialInProfiles } from '../beans/dialInProfile'
+import { isWaterTdsBand } from '../water/tds'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -44,13 +45,19 @@ const cleanDeleted = (v: unknown): Tombstones => {
   return out
 }
 
+function sanitizeWaterTdsBand<T extends { waterTdsBand?: unknown }>(item: T): T {
+  if (item.waterTdsBand === undefined || isWaterTdsBand(item.waterTdsBand)) return item
+  const { waterTdsBand: _invalid, ...clean } = item
+  return clean as T
+}
+
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
-    recipes: cleanList<Recipe>(r.recipes).map(migrateGrind),
+    recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(migrateGrind),
+    logs: cleanList<BrewLog>(r.logs).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),
@@ -80,10 +87,12 @@ function mergeList<T extends Item>(local: T[], remote: T[], dead: Tombstones): T
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
 }
 
-/* Dial-in snapshots are keyed by grinder + method + bean + roast date; latest savedAt wins. */
+/* Dial-in snapshots are keyed by grinder + method + bean + roast date + selected TDS band. */
 function mergeDialInProfiles(local: DialInProfile[], remote: DialInProfile[], dead: Tombstones): DialInProfile[] {
   const map = new Map<string, DialInProfile>()
-  const keyOf = (p: DialInProfile) => JSON.stringify([p.grinderId, p.method, p.beanId ?? null, p.roastDate ?? null])
+  const keyOf = (p: DialInProfile) => JSON.stringify([
+    p.grinderId, p.method, p.beanId ?? null, p.roastDate ?? null, p.waterTdsBand ?? null,
+  ])
   for (const p of [...remote, ...local]) {
     const key = keyOf(p)
     const current = map.get(key)

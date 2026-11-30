@@ -3,6 +3,7 @@ import { uid } from '../storage'
 import { GRIND_SIZES, describeCoarseness } from '../grinders/size'
 import type { GrindSize } from '../grinders/size'
 import { BREW_KNOWLEDGE } from './knowledge'
+import type { WaterTdsBand } from '../water/tds'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
 export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
@@ -14,9 +15,18 @@ export const LEVEL_LABEL: Record<RoastLevel, string> = {
 }
 
 export const WATER_PROFILES: Record<WaterKey, { label: string; sub: string }> = {
-  soft:     { label: '💧 Низкий TDS', sub: 'TDS < 60 мг/л · не определяет жёсткость и щёлочность' },
-  balanced: { label: '⚖️ Средний TDS', sub: 'TDS 70–120 мг/л · не подтверждает сбалансированный состав' },
-  hard:     { label: '🪨 Высокий TDS', sub: 'TDS > 150 мг/л · не определяет жёсткость и щёлочность' },
+  soft: {
+    label: '💧 Низкий TDS',
+    sub: 'Относительная отметка по твоему TDS-метру. Сравнивай показания одним и тем же прибором: коэффициенты пересчёта у приборов различаются.',
+  },
+  balanced: {
+    label: '⚖️ Средний TDS',
+    sub: 'Категория для контекста заваривания, а не оценка сбалансированности воды. TDS сам по себе не показывает её минеральный состав.',
+  },
+  hard: {
+    label: '🪨 Высокий TDS',
+    sub: 'Относительная отметка по твоему TDS-метру. TDS не определяет жёсткость (GH) или щёлочность (KH); для них нужны отдельные измерения.',
+  },
 }
 
 /* Базовые настройки под среднюю обжарку. Помол — уровень общей шкалы крупности,
@@ -154,6 +164,7 @@ export function recipeFromBean(
   rec: Recommendation,
   grind: Grind,
   dose = 15,
+  waterTdsBand?: WaterTdsBand,
 ): Recipe {
   const water = Math.round(dose * rec.ratio)
   let steps: BrewStep[]
@@ -191,6 +202,7 @@ export function recipeFromBean(
     method,
     beanId: bean.id,
     beanRoastDate: bean.roastDate,
+    ...(waterTdsBand ? { waterTdsBand } : {}),
     doseG: dose,
     waterG: water,
     tempC: rec.temp,

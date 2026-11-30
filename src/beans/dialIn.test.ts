@@ -115,6 +115,12 @@ describe('assessTrialOutcome', () => {
     expect(assessTrialOutcome(source, log({ beanId: 'bean-a', beanRoastDate: '2026-10-01', grind: { grinder: { id: 'other-grinder' }, size: 'medium_coarse' }, rating: 4, taste: 'balanced' })).verdict).toBe('inconclusive')
   })
 
+  it('refuses to compare cups recorded under different selected water TDS bands', () => {
+    const source = log({ beanId: 'bean-a', waterTdsBand: 'low', rating: 3, taste: 'sour' })
+    const changedWater = log({ beanId: 'bean-a', waterTdsBand: 'high', rating: 5, taste: 'balanced' })
+    expect(assessTrialOutcome(source, changedWater).verdict).toBe('inconclusive')
+  })
+
   it('handles deleted source logs explicitly', () => {
     expect(assessTrialOutcome(undefined, log()).verdict).toBe('inconclusive')
   })
@@ -146,6 +152,25 @@ describe('planNextExperiment', () => {
     expect(plan.recipe?.doseG).toBe(source.doseG)
     expect(plan.recipe?.waterG).toBe(source.waterG)
     expect(plan.recipe?.tempC).toBe(source.tempC)
+  })
+
+  it('copies the water TDS category to an adjusted trial recipe', () => {
+    const source = log({ taste: 'sour', waterTdsBand: 'high' })
+    expect(makeTrialRecipe(source)?.waterTdsBand).toBe('high')
+  })
+
+  it('stops a trial when its selected water TDS band differs from the source cup', () => {
+    const source = log({ id: 'water-source', taste: 'sour', beanId: 'bean-1', waterTdsBand: 'low' })
+    const changedWater = log({
+      id: 'changed-water',
+      taste: 'sour',
+      beanId: 'bean-1',
+      waterTdsBand: 'high',
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    const plan = planNextExperiment(changedWater, [source, changedWater])
+    expect(plan.kind).toBe('stop')
+    expect(plan.reason).toContain('TDS')
   })
 
   it('does not present an already-tested adjustment as new', () => {
@@ -188,6 +213,17 @@ describe('findBestComparableBrew', () => {
     })).toBe(match)
   })
 
+  it('does not compare a historical cup from a different selected TDS band', () => {
+    const current = log({ id: 'current', beanId: 'bean-1', waterTdsBand: 'low' })
+    const otherBand = log({ id: 'other-band', beanId: 'bean-1', waterTdsBand: 'high', rating: 5, taste: 'balanced', startedAt: 50 })
+    const matchingBand = log({ id: 'matching-band', beanId: 'bean-1', waterTdsBand: 'low', rating: 4, taste: 'balanced', startedAt: 40 })
+    expect(findBestComparableBrew(current, [otherBand, matchingBand], {
+      grinderId: 'comandante-c40',
+      roastDate: undefined,
+      waterTdsBand: 'low',
+    })).toBe(matchingBand)
+  })
+
   it('does not infer a historical reference without a bean identity', () => {
     const current = log({ beanId: undefined, beanName: undefined })
     const candidate = log({ id: 'candidate', rating: 5, taste: 'balanced' })
@@ -226,6 +262,19 @@ describe('recipeFromBestHistoricalBrew', () => {
     expect(recipe.tempC).toBe(93)
     expect(recipe.steps.map(s => s.pourTo)).toEqual([75, 501])
     expect(recipe.title).toContain('5/5')
+  })
+
+  it('preserves water TDS context from the selected historical reference', () => {
+    const reference = log({ beanId: 'bean-1', rating: 5, taste: 'balanced', waterTdsBand: 'high' })
+    const recipe = recipeFromBestHistoricalBrew(
+      { id: 'bean-1', name: 'Эфиопия' }, 'moccamaster', 20, [reference],
+      { waterTdsBand: 'high' },
+    )
+    expect(recipe?.waterTdsBand).toBe('high')
+    expect(recipeFromBestHistoricalBrew(
+      { id: 'bean-1', name: 'Эфиопия' }, 'moccamaster', 20, [reference],
+      { waterTdsBand: 'low' },
+    )).toBeUndefined()
   })
 
   it('does not reuse unrelated beans, methods, or cups without balanced sensory notes', () => {
@@ -303,6 +352,27 @@ describe('assessTrialRepeatability', () => {
     ])
     expect(result.status).toBe('promising')
     expect(result.worse).toBe(1)
+  })
+
+  it('excludes trials from another water TDS category from repeatability evidence', () => {
+    const highBand = log({
+      id: 'high-band', beanId: 'bean-1', beanName: 'Ethiopia', waterTdsBand: 'high',
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+      rating: 5, taste: 'balanced',
+    })
+    const lowBand = log({
+      id: 'low-band', beanId: 'bean-1', beanName: 'Ethiopia', waterTdsBand: 'low',
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+      rating: 5, taste: 'balanced',
+    })
+    const sourceHigh = { ...source, waterTdsBand: 'high' as const }
+    const result = assessTrialRepeatability(sourceHigh, [
+      highBand, lowBand,
+      { ...highBand, id: 'high-2' },
+      { ...highBand, id: 'high-3' },
+    ], highBand)
+    expect(result.trials).toBe(3)
+    expect(result.status).toBe('repeatable-signal')
   })
 
   it('ignores trials from another source, bean, or brewing method', () => {
@@ -385,6 +455,26 @@ describe('summarizeBeanHistory', () => {
     rating: 4,
     taste: 'balanced',
     ...p,
+  })
+
+  it('keeps bean-history summaries within one selected TDS category', () => {
+    const result = summarizeBeanHistory(bean, 'moccamaster', 'comandante-c40', [
+      sameSetup({ id: 'low', waterTdsBand: 'low', rating: 5 }),
+      sameSetup({ id: 'high', waterTdsBand: 'high', rating: 5 }),
+      sameSetup({ id: 'unset', waterTdsBand: undefined, rating: 3 }),
+    ], 'low')
+    expect(result.brews).toBe(1)
+    expect(result.meanRating).toBe(5)
+  })
+
+  it('keeps legacy cups without a TDS selection separate from selected bands', () => {
+    const result = summarizeBeanHistory(bean, 'moccamaster', 'comandante-c40', [
+      sameSetup({ id: 'legacy', waterTdsBand: undefined, rating: 3 }),
+      sameSetup({ id: 'low', waterTdsBand: 'low', rating: 5 }),
+      sameSetup({ id: 'high', waterTdsBand: 'high', rating: 5 }),
+    ])
+    expect(result.brews).toBe(1)
+    expect(result.meanRating).toBe(3)
   })
 
   it('summarizes only matching bean, method, grinder and roast-date snapshot', () => {

@@ -10,6 +10,8 @@ import type { Base } from './recipeScale'
 import { GrinderConverter } from './GrinderConverter'
 import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
+import { WATER_TDS_BAND_LABEL } from './water/tds'
+import type { WaterTdsBand } from './water/tds'
 
 export function RecipeEditor({
   initial,
@@ -138,6 +140,25 @@ export function RecipeEditor({
           {locked ? '🔗 связаны' : '🔓 независимо'}
         </button>
       </div>
+
+      <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
+      <div className="lotChips">
+        {(['low', 'medium', 'high'] as const).map(band => (
+          <button key={band} type="button"
+            className={'chip' + (r.waterTdsBand === band ? ' on' : '')}
+            aria-pressed={r.waterTdsBand === band}
+            onClick={() => set({ waterTdsBand: band as WaterTdsBand })}>
+            {WATER_TDS_BAND_LABEL[band]}
+          </button>
+        ))}
+        <button type="button"
+          className={'chip' + (!r.waterTdsBand ? ' on' : '')}
+          aria-pressed={!r.waterTdsBand}
+          onClick={() => set({ waterTdsBand: undefined })}>
+          Не выбрано
+        </button>
+      </div>
+      <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
 
       <div className="small">Помол <HelpTip termId="grind" /></div>
       <div className="lotChips">

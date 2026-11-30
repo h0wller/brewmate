@@ -11,6 +11,7 @@ import { normalizeGrind } from '../grinders/grind'
 import { findGrinder, isRegistryGrinder } from '../grinders/catalog'
 import { stamp } from '../sync/merge'
 import { uid } from '../storage'
+import { isWaterTdsBand } from '../water/tds'
 
 export const COFFEEJSON_VERSION = '1.0'
 export const COFFEEJSON_MEDIA_TYPE = 'application/vnd.coffeejson+json'
@@ -64,6 +65,9 @@ export function recipeToCoffeeJSON(r: Recipe): Record<string, unknown> {
   out.water = grams(r.waterG)
   if (r.doseG > 0 && r.waterG > 0) out.ratio = Math.round((r.waterG / r.doseG) * 10) / 10
   out.water_temp = { value: r.tempC, unit: 'celsius' }
+  if (isWaterTdsBand(r.waterTdsBand)) {
+    out.ext = { 'org.brewmate': { water_tds_band: r.waterTdsBand } }
+  }
 
   if (r.grind) {
     const g: Record<string, unknown> = {}
@@ -176,6 +180,11 @@ function importRecipe(raw: unknown, notes: string[]): { recipe?: Recipe; skip?: 
   }
   if (!water || water.value <= 0) return skip('нет воды (ни количества, ни пропорции)')
   const temp = measure(raw.water_temp, TEMP)
+  const extensions = isObj(raw.ext) ? raw.ext : {}
+  const brewMateExtension = isObj(extensions['org.brewmate']) ? extensions['org.brewmate'] : {}
+  const waterTdsBand = isWaterTdsBand(brewMateExtension.water_tds_band)
+    ? brewMateExtension.water_tds_band
+    : undefined
   if (coffee.approx || water.approx || temp?.approx) notes.push(`«${title}»: доза, вода или температура были заданы диапазоном — взята середина`)
 
   /* шаги: только «водные» — у которых есть и время, и вес (правило данных); порядок не меняем */
@@ -212,6 +221,7 @@ function importRecipe(raw: unknown, notes: string[]): { recipe?: Recipe; skip?: 
     doseG: round1(coffee.value),
     waterG: round1(water.value),
     tempC: temp ? Math.round(temp.value) : DEFAULT_TEMP,
+    ...(waterTdsBand ? { waterTdsBand } : {}),
     grind: importGrind(raw.grind),
     steps,
     createdAt: Date.now(),

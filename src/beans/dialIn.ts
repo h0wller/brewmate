@@ -3,6 +3,7 @@ import { GRIND_SIZES } from '../grinders/size'
 import { TASTE_LABEL } from '../brewlog/taste'
 import type { GrindSize } from '../grinders/size'
 import { uid } from '../storage'
+import type { WaterTdsBand } from '../water/tds'
 
 export interface DialInAdvice {
   title: string
@@ -38,11 +39,12 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     source.method !== trial.method ||
     (source.beanId && source.beanId !== trial.beanId) ||
     (source.beanRoastDate && source.beanRoastDate !== trial.beanRoastDate) ||
-    (sourceGrinder && sourceGrinder !== trialGrinder)
+    (sourceGrinder && sourceGrinder !== trialGrinder) ||
+    source.waterTdsBand !== trial.waterTdsBand
   if (mismatch) return {
     verdict: 'inconclusive',
-    summary: 'Эти чашки различаются по зерну, методу, дате обжарки или модели кофемолки. Их нельзя считать чистым сравнением эксперимента.',
-    evidence: ['Сначала выровняй контекст: зерно, метод, обжарка и кофемолка.'],
+    summary: 'Эти чашки различаются по зерну, методу, дате обжарки, кофемолке или выбранной категории TDS. Их нельзя считать чистым сравнением эксперимента.',
+    evidence: ['Сначала выровняй контекст: зерно, метод, обжарка, кофемолка и категория TDS.'],
   }
 
   const ratingDelta = source.rating !== undefined && trial.rating !== undefined
@@ -142,6 +144,7 @@ export function makeTrialRecipe(log: BrewLog): Recipe | undefined {
     method: log.method,
     beanId: log.beanId,
     beanRoastDate: log.beanRoastDate,
+    waterTdsBand: log.waterTdsBand,
     doseG: log.doseG,
     waterG: log.waterG,
     tempC: log.tempC,
@@ -194,6 +197,11 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
 
   const rootId = log.trial?.sourceLogId ?? log.id
   const root = history.find(item => item.id === rootId) ?? log
+  if (log.waterTdsBand !== root.waterTdsBand) return {
+    kind: 'stop',
+    title: 'Сначала выровнять контекст воды',
+    reason: 'Категория TDS отличается от исходной чашки. Не объединяй эти результаты в одну экспериментальную серию.',
+  }
   if (log.taste === 'balanced') {
     const recipe: Recipe = {
       id: uid(),
@@ -201,6 +209,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
       method: log.method,
       beanId: log.beanId,
       beanRoastDate: log.beanRoastDate,
+      waterTdsBand: log.waterTdsBand,
       doseG: log.doseG,
       waterG: log.waterG,
       tempC: log.tempC,
@@ -284,7 +293,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
 export function findBestComparableBrew(
   current: BrewLog,
   history: BrewLog[],
-  context: { grinderId?: string; roastDate?: string } = {},
+  context: { grinderId?: string; roastDate?: string; waterTdsBand?: WaterTdsBand } = {},
 ): BrewLog | undefined {
   const hasBeanIdentity = Boolean(current.beanId || current.beanName)
   if (!hasBeanIdentity) return undefined
@@ -298,7 +307,9 @@ export function findBestComparableBrew(
         (candidate.grind?.grinder?.id ?? undefined) === context.grinderId
       const sameRoast = !Object.prototype.hasOwnProperty.call(context, 'roastDate') ||
         candidate.beanRoastDate === context.roastDate
-      return sameBean && sameGrinder && sameRoast &&
+      const sameWaterTdsBand = !Object.prototype.hasOwnProperty.call(context, 'waterTdsBand') ||
+        candidate.waterTdsBand === context.waterTdsBand
+      return sameBean && sameGrinder && sameRoast && sameWaterTdsBand &&
         candidate.rating !== undefined && candidate.rating >= 4 && candidate.taste === 'balanced'
     })
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.startedAt - a.startedAt)[0]
@@ -315,7 +326,7 @@ export function recipeFromBestHistoricalBrew(
   method: string,
   doseG: number,
   history: BrewLog[],
-  context: { grinderId?: string; roastDate?: string } = {},
+  context: { grinderId?: string; roastDate?: string; waterTdsBand?: WaterTdsBand } = {},
 ): Recipe | undefined {
   const name = bean.name.trim().toLocaleLowerCase()
   if (!name || !Number.isFinite(doseG) || doseG <= 0) return undefined
@@ -324,6 +335,7 @@ export function recipeFromBestHistoricalBrew(
       log.method === method &&
       (!Object.prototype.hasOwnProperty.call(context, 'grinderId') || (log.grind?.grinder?.id ?? undefined) === context.grinderId) &&
       (!Object.prototype.hasOwnProperty.call(context, 'roastDate') || log.beanRoastDate === context.roastDate) &&
+      (!Object.prototype.hasOwnProperty.call(context, 'waterTdsBand') || log.waterTdsBand === context.waterTdsBand) &&
       log.rating !== undefined && log.rating >= 4 &&
       log.taste === 'balanced' &&
       (log.beanId === bean.id || (!log.beanId && log.beanName?.trim().toLocaleLowerCase() === name)),
@@ -341,6 +353,7 @@ export function recipeFromBestHistoricalBrew(
     method: reference.method,
     beanId: bean.id,
     beanRoastDate: context.roastDate,
+    waterTdsBand: reference.waterTdsBand,
     doseG,
     waterG,
     tempC: reference.tempC,
@@ -378,6 +391,7 @@ function trialSignature(log: BrewLog): string {
     grindSize: log.grind?.size,
     grinderId: log.grind?.grinder?.id,
     grinderSetting: log.grind?.setting,
+    waterTdsBand: log.waterTdsBand,
     steps: log.steps.map(step => ({ duration: step.duration, pourTo: step.pourTo })),
   })
 }
@@ -395,6 +409,8 @@ export function assessTrialRepeatability(
     log.trial?.sourceLogId === source.id &&
     (!targetSignature || trialSignature(log) === targetSignature) &&
     (!referenceTrial?.trial || log.trial?.variable === referenceTrial.trial.variable) &&
+    log.waterTdsBand === source.waterTdsBand &&
+    (!referenceTrial?.trial || referenceTrial.waterTdsBand === source.waterTdsBand) &&
     log.method === source.method &&
     log.id !== source.id &&
     (source.beanId ? log.beanId === source.beanId : log.beanName === source.beanName) &&
@@ -472,6 +488,7 @@ export function assessTrialEvidenceConfidence(
     log.trial?.sourceLogId === source.id &&
     log.trial.variable === targetTrial.trial!.variable &&
     trialSignature(log) === signature &&
+    log.waterTdsBand === source.waterTdsBand &&
     log.method === source.method &&
     (source.beanId ? log.beanId === source.beanId : log.beanName === source.beanName) &&
     (source.beanRoastDate ? log.beanRoastDate === source.beanRoastDate : !log.beanRoastDate) &&
@@ -529,12 +546,14 @@ export function summarizeBeanHistory(
   method: string,
   grinderId: string | undefined,
   history: BrewLog[],
+  waterTdsBand: WaterTdsBand | undefined = undefined,
 ): BeanHistoryEvidence {
   const comparable = history.filter(log =>
     log.beanId === bean.id &&
     log.method === method &&
     (log.grind?.grinder?.id ?? undefined) === grinderId &&
-    (bean.roastDate ? log.beanRoastDate === bean.roastDate : !log.beanRoastDate),
+    (bean.roastDate ? log.beanRoastDate === bean.roastDate : !log.beanRoastDate) &&
+    log.waterTdsBand === waterTdsBand,
   )
   const rated = comparable.filter(log => log.rating !== undefined && Number.isFinite(log.rating))
   const temps = comparable.map(log => log.tempC).filter(Number.isFinite).sort((a, b) => a - b)

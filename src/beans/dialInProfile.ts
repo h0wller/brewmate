@@ -2,6 +2,8 @@ import type { BrewLog, BrewStep } from '../types'
 import type { TrialEvidenceConfidence } from './dialIn'
 import type { GrindSize } from '../grinders/size'
 import { safeWrite } from '../storageError'
+import { isWaterTdsBand } from '../water/tds'
+import type { WaterTdsBand } from '../water/tds'
 
 /**
  * A dial-in snapshot promoted only by the stricter repeatability heuristic.
@@ -15,6 +17,7 @@ export interface DialInProfile {
   beanId?: string
   beanName?: string
   roastDate?: string
+  waterTdsBand?: WaterTdsBand
   sourceLogId: string
   doseG: number
   waterG: number
@@ -31,9 +34,20 @@ export const DIAL_IN_PROFILES_KEY = 'brewmate.dial-in-profiles.v1'
 
 export function sanitizeDialInProfiles(raw: unknown): DialInProfile[] {
   if (!Array.isArray(raw)) return []
-  return raw.filter((v): v is DialInProfile => {
-    if (!v || typeof v !== 'object') return false
-    const p = v as Record<string, unknown>
+
+  // Invalid optional metadata must not discard an otherwise valid learned profile.
+  const candidates = raw.flatMap(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+    const profile = value as Record<string, unknown>
+    if (profile.waterTdsBand === undefined || isWaterTdsBand(profile.waterTdsBand)) {
+      return [profile as unknown as DialInProfile]
+    }
+    const { waterTdsBand: _invalidBand, ...legacyProfile } = profile
+    return [legacyProfile as unknown as DialInProfile]
+  })
+
+  return candidates.filter((profile): profile is DialInProfile => {
+    const p = profile as unknown as Record<string, unknown>
     return typeof p.id === 'string' && typeof p.grinderId === 'string' && p.grinderId.length > 0
       && typeof p.method === 'string' && p.method.length > 0
       && (p.grindSize === undefined || ['extra_fine', 'fine', 'medium_fine', 'medium', 'medium_coarse', 'coarse', 'extra_coarse'].includes(String(p.grindSize)))
@@ -47,10 +61,15 @@ export function sanitizeDialInProfiles(raw: unknown): DialInProfile[] {
       && typeof p.savedAt === 'number' && Number.isFinite(p.savedAt)
   }).slice(-100)
 }
-
 export function upsertDialInProfile(list: DialInProfile[], profile: DialInProfile): DialInProfile[] {
-  // Keep separate snapshots for different beans/roast dates on the same grinder and brewer.
-  return [...list.filter(p => !(p.grinderId === profile.grinderId && p.method === profile.method && p.beanId === profile.beanId && p.roastDate === profile.roastDate)), profile].slice(-100)
+  // Keep separate snapshots for different beans, roast dates and selected TDS bands on one setup.
+  return [...list.filter(p => !(
+    p.grinderId === profile.grinderId &&
+    p.method === profile.method &&
+    p.beanId === profile.beanId &&
+    p.roastDate === profile.roastDate &&
+    p.waterTdsBand === profile.waterTdsBand
+  )), profile].slice(-100)
 }
 
 export function profileFromRepeatableEvidence(
@@ -76,6 +95,7 @@ export function profileFromRepeatableEvidence(
     beanId: log.beanId,
     beanName: log.beanName,
     roastDate: log.beanRoastDate,
+    waterTdsBand: log.waterTdsBand,
     sourceLogId: log.id,
     doseG: log.doseG,
     waterG: log.waterG,
@@ -109,14 +129,26 @@ export function findDialInProfile(
   list: DialInProfile[],
   grinderId: string | undefined,
   method: string,
-  options: { matchBean?: boolean; beanId?: string; matchRoastDate?: boolean; roastDate?: string } = {},
+  options: {
+    matchBean?: boolean
+    beanId?: string
+    matchRoastDate?: boolean
+    roastDate?: string
+    matchWaterTdsBand?: boolean
+    waterTdsBand?: WaterTdsBand
+  } = {},
 ): DialInProfile | undefined {
   if (!grinderId) return undefined
-  const { matchBean = false, beanId, matchRoastDate = false, roastDate } = options
+  const {
+    matchBean = false, beanId,
+    matchRoastDate = false, roastDate,
+    matchWaterTdsBand = false, waterTdsBand,
+  } = options
   return list.find(p =>
     p.grinderId === grinderId &&
     p.method === method &&
     (!matchBean || p.beanId === beanId) &&
-    (!matchRoastDate || p.roastDate === roastDate),
+    (!matchRoastDate || p.roastDate === roastDate) &&
+    (!matchWaterTdsBand || p.waterTdsBand === waterTdsBand),
   )
 }
