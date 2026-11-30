@@ -156,7 +156,7 @@ describe('active brew session persistence', () => {
     const original = JSON.stringify({ version: 1, recipeId, status: 'pause', elapsed: 30, savedAt: 1, samples: curve })
     let writes = 0
     const storage = {
-      getItem: () => original,
+      getItem: (_key: string) => original,
       setItem: () => { writes += 1 },
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
@@ -217,7 +217,7 @@ describe('active brew session persistence', () => {
   it('reports failures when a saved draft cannot be cleared as removal failures', () => {
     const original = JSON.stringify({ version: 1, recipeId, status: 'pause', elapsed: 20, savedAt: 1, samples: curve })
     const storage = {
-      getItem: () => original,
+      getItem: (_key: string) => original,
       setItem: () => {},
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
@@ -240,7 +240,7 @@ describe('active brew session persistence', () => {
   it('classifies a failed cleanup of corrupt draft JSON as a removal failure', () => {
     const corrupt = '{broken'
     const storage = {
-      getItem: () => corrupt,
+      getItem: (_key: string) => corrupt,
       setItem: () => {},
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
