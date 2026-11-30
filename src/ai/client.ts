@@ -3,7 +3,6 @@ import type { PromptOptions } from './prompt'
 import { safeWrite } from '../storageError'
 export { buildPackagePrompt }
 
-
 export interface AIConfig {
   provider: string
   baseUrl: string
