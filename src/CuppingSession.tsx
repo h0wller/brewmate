@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { CuppingLot, CuppingSession, Defect } from './types'
 import {
   COE_ATTRS, CUP_ATTRS, QUALITY_ATTRS,
-  defectPoints, q, scoreFor,
+  confirmLegacyLot, defectPoints, q, removeLotDefect, scoreFor, updateLotDefect,
 } from './cupping/sca'
 import { uid } from './storage'
 
@@ -31,14 +31,22 @@ export function CuppingSessionView({ session, onChange, onBack }: {
   const setQ = (k: string, v: number) =>
     update({ quality: { ...lot.quality, [k]: Math.min(10, Math.max(minQ, v)) } })
 
+  const adjustQ = (k: string, direction: -1 | 1) => {
+    const current = lot.quality[k]
+    const next = current === null || current === undefined
+      ? (direction < 0 ? minQ : minQ + step)
+      : current + direction * step
+    setQ(k, next)
+  }
+
   const toggleCup = (k: 'sweetness' | 'uniformity' | 'clean', i: number) => {
     const arr = [...lot.cups[k]]
-    arr[i] = !arr[i]
+    arr[i] = arr[i] === null ? true : arr[i] === true ? false : null
     update({ cups: { ...lot.cups, [k]: arr } })
   }
 
-  const setDef = (id: string, patch: Partial<Defect>) =>
-    update({ defects: lot.defects.map(d => d.id === id ? { ...d, ...patch } : d) })
+  const setDef = (id: string, patch: Partial<Omit<Defect, 'id'>>) =>
+    onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? updateLotDefect(lot, id, patch) : item) })
 
   return (
     <div>
@@ -46,28 +54,50 @@ export function CuppingSessionView({ session, onChange, onBack }: {
       <h1>{session.title} <span className="meta">· {session.form.toUpperCase()}</span></h1>
 
       <div className="lotChips">
-        {session.lots.map(l => (
-          <button key={l.id} className={'chip' + (l.id === lot.id ? ' on' : '')} onClick={() => setLotId(l.id)}>
-            {l.name} · {q(scoreFor(session.form, l).total)}
+        {session.lots.map(l => {
+          const lotScore = scoreFor(session.form, l)
+          const label = lotScore.total !== null
+            ? q(lotScore.total)
+            : lotScore.status === 'legacy-review' ? 'проверить старую оценку' : 'не оценён'
+          return (
+            <button key={l.id} className={'chip' + (l.id === lot.id ? ' on' : '')} onClick={() => setLotId(l.id)}>
+              {l.name} · {label}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="scoreBig">{s.total === null ? '—' : q(s.total)}</div>
+      {s.status === 'legacy-review' ? (
+        <div className="card" style={{ display: 'block', cursor: 'default', marginBottom: 12 }}>
+          <strong>Старая сессия — нужна проверка</strong>
+          <p className="small">Старая форма не сохраняла, какие оценки и чашки вы проверили. Значения 7 и отмеченные чашки могли быть подставлены автоматически. Просмотрите оценки, статус каждой чашки и список дефектов ниже. Подтверждение отмечает старую оценку и проверку дефектов как просмотренные; отсутствующие оценки сохранят прежний fallback 7.</p>
+          <button className="btn secondary" onClick={() => update(confirmLegacyLot(lot))}>
+            Подтвердить, что лот проверен
           </button>
-        ))}
-      </div>
-
-      <div className="scoreBig">{q(s.total)}</div>
-      <div className="small" style={{ textAlign: 'center', margin: '0 0 12px' }}>
-        качество {q(s.quality)}/{maxQ} · чашки {q(s.cups)}/{maxCups} · дефекты −{q(s.defects)}
-      </div>
-
-      {attrs.map(a => (
-        <div className="attrRow" key={a.key}>
-          <span className="lbl">{a.label}</span>
-          <div className="stepper">
-            <button aria-label={`${a.label}: меньше`} onClick={() => setQ(a.key, (lot.quality[a.key] ?? minQ) - step)}>−</button>
-            <span className="val">{q(lot.quality[a.key] ?? minQ)}</span>
-            <button aria-label={`${a.label}: больше`} onClick={() => setQ(a.key, (lot.quality[a.key] ?? minQ) + step)}>+</button>
-          </div>
         </div>
-      ))}
+      ) : s.status === 'incomplete' ? (
+        <div className="small" style={{ textAlign: 'center', margin: '0 0 12px' }}>
+          Заполнено: оценки {s.qualityDone}/{s.qualityRequired} · проверки чашек {s.cupsDone}/{s.cupsRequired} · дефекты {s.defectsReviewed ? 'проверены' : 'не проверены'}. Итог появится после заполнения всех полей.
+        </div>
+      ) : null}
+      <div className="small" style={{ textAlign: 'center', margin: '0 0 12px' }}>
+        качество {s.quality === null ? '—' : q(s.quality)}/{maxQ} · чашки {s.cups === null ? '—' : q(s.cups)}/{maxCups} · дефекты −{q(s.defects)}
+      </div>
+
+      {attrs.map(a => {
+        const value = lot.quality[a.key]
+        return (
+          <div className="attrRow" key={a.key}>
+            <span className="lbl">{a.label}</span>
+            <div className="stepper">
+              <button aria-label={`${a.label}: меньше`} onClick={() => adjustQ(a.key, -1)}>−</button>
+              <span className="val">{value === null || value === undefined ? '—' : q(value)}</span>
+              <button aria-label={`${a.label}: больше`} onClick={() => adjustQ(a.key, 1)}>+</button>
+            </div>
+          </div>
+        )
+      })}
 
       <div className="small">По чашкам · 2 балла за чашку</div>
       {cupAttrs.map(c => (
@@ -75,8 +105,11 @@ export function CuppingSessionView({ session, onChange, onBack }: {
           <span className="lbl">{c.label}</span>
           <div className="cups">
             {lot.cups[c.key].map((on, i) => (
-              <button key={i} className={'cupBtn' + (on ? ' on' : '')} aria-pressed={on}
-                aria-label={`${c.label}: чашка ${i + 1}`} onClick={() => toggleCup(c.key, i)}>
+              <button key={i} className={'cupBtn' + (on === true ? ' on' : on === false ? ' off' : '')}
+                style={on === null ? { outline: '1px dashed currentColor' } : on === false ? { opacity: 0.55, textDecoration: 'line-through' } : undefined}
+                aria-pressed={on === true}
+                aria-label={`${c.label}: чашка ${i + 1}, ${on === null ? 'не оценена' : on ? 'зачёт' : 'не зачёт'}`}
+                onClick={() => toggleCup(c.key, i)}>
                 {i + 1}
               </button>
             ))}
@@ -85,6 +118,12 @@ export function CuppingSessionView({ session, onChange, onBack }: {
       ))}
 
       <div className="small">Дефекты · интенсивность (1–3) × чашки × тип (taint ×1, fault ×2)</div>
+      <button className={'chip' + (lot.defectsReviewed ? ' on' : '')} aria-pressed={lot.defectsReviewed === true}
+        onClick={() => update({ defectsReviewed: !lot.defectsReviewed })}>
+        {lot.defectsReviewed
+          ? 'Дефекты проверены'
+          : lot.defects.length ? 'Подтвердить список дефектов' : 'Подтвердить: дефектов нет'}
+      </button>
       {lot.defects.map(d => (
         <div className="attrRow" key={d.id}>
           <button className={'chip' + (d.type === 'fault' ? ' fault' : '')}
@@ -103,11 +142,11 @@ export function CuppingSessionView({ session, onChange, onBack }: {
           </div>
           <span className="lbl" style={{ textAlign: 'right' }}>−{q(defectPoints(d))}</span>
           <button className="x" aria-label="Удалить дефект"
-            onClick={() => update({ defects: lot.defects.filter(x => x.id !== d.id) })}>×</button>
+            onClick={() => onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? removeLotDefect(lot, d.id) : item) })}>×</button>
         </div>
       ))}
       <button className="btn secondary"
-        onClick={() => update({ defects: [...lot.defects, { id: uid(), type: 'taint', intensity: 2, cups: 1 }] })}>
+        onClick={() => update({ defects: [...lot.defects, { id: uid(), type: 'taint', intensity: 2, cups: 1 }], defectsReviewed: false })}>
         + Дефект
       </button>
 
