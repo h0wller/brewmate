@@ -54,8 +54,8 @@ describe('Companion saved water TDS context', () => {
     const timerContext = buildContext({ name: 'timer', id: savedRecipe.id }, [savedRecipe], [], [])
     const entryContext = buildContext({ name: 'entry', id: savedLog.id }, [], [], [savedLog])
 
-    expect(timerContext).toContain('категория TDS не выбрана')
-    expect(entryContext).toContain('категория TDS не выбрана')
+    expect(timerContext).toContain('категория TDS не указана в сохранённом контексте')
+    expect(entryContext).toContain('категория TDS не указана в сохранённом контексте')
     expect(timerContext).not.toContain('Средний TDS')
     expect(entryContext).not.toContain('Средний TDS')
   })
