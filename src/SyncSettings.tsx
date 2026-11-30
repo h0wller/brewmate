@@ -9,6 +9,7 @@ import { backupFileName, dialInProfilesToRestore, makeBackup, parseBackupJson, p
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
+import { syncConfigSaveWarning } from './sync/uiMessages'
 import { applyLocalData } from './sync/applyLocal'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
@@ -39,8 +40,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
            и тогда данные на диске новее состояния экрана */
         onMerged(merged)
-        let cfgWarning = ''
-        try { saveSyncConfig(c) } catch { cfgWarning = ' Настройки подключения на устройстве не сохранились.' }
+        const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
         setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
       }
     } catch (e) { setMsg('❌ ' + (e as Error).message) }
