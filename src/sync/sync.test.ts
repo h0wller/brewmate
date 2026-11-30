@@ -203,6 +203,8 @@ describe('syncAll compare-and-swap requests', () => {
     expect(requests.map(request => request.method)).toEqual(['GET', 'PATCH'])
     expect(requests[0].headers.get('x-sync-code')).toBe(cfg.code)
     expect(requests[1].headers.get('x-sync-code')).toBe(cfg.code)
+    expect(requests[0].headers.get('x-sync-expected-updated-at')).toBeNull()
+    expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe(version)
     expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('eq.' + version)
     expect(requests[1].body).toContain('updated_at')
   })
@@ -237,6 +239,7 @@ describe('syncAll compare-and-swap requests', () => {
     await syncAll(cfg, emptyData())
 
     expect(requests[1].method).toBe('PATCH')
+    expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe('__NULL__')
     expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
 })
