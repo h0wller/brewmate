@@ -196,12 +196,13 @@ export function useBrewTimer(recipe: Recipe) {
   }
 
   const reset = () => {
+    if (!clearSession()) return false
     base.current = 0
     samples.current = []
     setElapsed(0)
     setRestored(false)
-    clearSession()
     transitionStatus('idle')
+    return true
   }
 
   return {
