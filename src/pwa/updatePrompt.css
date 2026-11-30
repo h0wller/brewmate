@@ -1,0 +1,61 @@
+.pwa-update {
+  position: fixed;
+  z-index: 10000;
+  inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(100% - 24px, 536px);
+  margin-inline: auto;
+  padding: 14px;
+  border: 1px solid #44444b;
+  border-radius: 16px;
+  background: #242428;
+  color: #f2f2f7;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 35%);
+}
+
+.pwa-update p {
+  margin: 7px 0 0;
+  color: #c4c4cc;
+  font-size: 14px;
+}
+
+.pwa-update .pwa-update-error {
+  color: #ff8b84;
+}
+
+.pwa-update-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pwa-update-actions button {
+  min-height: 44px;
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pwa-update-primary {
+  background: #0a3d91;
+  color: #fff;
+}
+
+.pwa-update-secondary {
+  background: #36363d;
+  color: #f2f2f7;
+}
+
+.pwa-update-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.pwa-update-actions button:focus-visible {
+  outline: 2px solid #7eb2ff;
+  outline-offset: 2px;
+}
