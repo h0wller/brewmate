@@ -155,8 +155,12 @@ async function main() {
     method: 'DELETE',
     headers: { ...jsonHeaders, Prefer: 'return=representation' },
   })
-  assert.equal(deleteAttempt.status, 403, 'client DELETE must be denied: ' + JSON.stringify(deleteAttempt.body))
-  assert.equal(deleteAttempt.body?.code, '42501', 'DELETE should fail on SQL privilege, not delete the row')
+  assert.ok(
+    [401, 403].includes(deleteAttempt.status),
+    'client DELETE must be denied: ' + JSON.stringify(deleteAttempt.body),
+  )
+  assert.equal(deleteAttempt.body?.code, '42501', 'DELETE should fail on SQL privilege, not RLS filtering')
+  assert.match(String(deleteAttempt.body?.message ?? ''), /permission denied/i)
   assert.equal((await readRow())?.data?.value, 2, 'denied DELETE must leave the sync row unchanged')
 
   // RLS continues to isolate rows by x-sync-code.
