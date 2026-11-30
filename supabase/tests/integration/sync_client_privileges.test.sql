@@ -1,5 +1,6 @@
 DO $test$
 DECLARE
+  client_role text;
   privilege_name text;
   sync_owner name;
 BEGIN
