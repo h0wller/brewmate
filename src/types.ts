@@ -104,8 +104,14 @@ export interface Defect {
 export interface CuppingLot {
   id: string
   name: string
-  quality: Record<string, number>
-  cups: { sweetness: boolean[]; uniformity: boolean[]; clean: boolean[] }
+  /** Version 2 distinguishes not-yet-rated attributes/cups (null) from an explicit score/pass. */
+  assessmentVersion?: 2
+  /** Old sessions need an explicit user review before their legacy score is shown. */
+  legacyConfirmed?: boolean
+  /** Explicitly confirms that cups were checked for defects, including none found. */
+  defectsReviewed?: boolean
+  quality: Record<string, number | null>
+  cups: { sweetness: (boolean | null)[]; uniformity: (boolean | null)[]; clean: (boolean | null)[] }
   defects: Defect[]
   notes?: string
 }
