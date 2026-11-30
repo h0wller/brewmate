@@ -49,7 +49,11 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
     matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate,
     matchWaterTdsBand: true, waterTdsBand: log.waterTdsBand,
   })
-  const relatedTrials = history.filter(item => item.trial?.sourceLogId === log.id && item.method === log.method)
+  const relatedTrials = history.filter(item =>
+    item.trial?.sourceLogId === log.id &&
+    item.method === log.method &&
+    item.waterTdsBand === log.waterTdsBand
+  )
 
   const pickBean = (id: string) => {
     const b = beans.find(x => x.id === id)
