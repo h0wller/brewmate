@@ -44,6 +44,7 @@ describe('dial-in profile promotion', () => {
       method: 'moccamaster',
       beanId: 'bean-1',
       roastDate: '2026-10-01',
+      waterTdsBand: 'medium',
       sourceLogId: 'trial-3',
       positiveTrials: 3,
       totalTrials: 3,
@@ -57,6 +58,21 @@ describe('dial-in profile promotion', () => {
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, balancedTrials: 2 })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [3, 5] })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [Number.NaN, Number.NaN] })).toBeUndefined()
+  })
+
+  it('finds dial-in profiles only when the selected TDS band matches exactly', () => {
+    const low = { ...profileFromRepeatableEvidence(log({ waterTdsBand: 'low' }), repeatableEvidence, 100)!, id: 'low' }
+    const high = { ...profileFromRepeatableEvidence(log({ waterTdsBand: 'high' }), repeatableEvidence, 200)!, id: 'high' }
+    const profiles = [low, high]
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: 'low',
+    })?.id).toBe('low')
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: 'medium',
+    })).toBeUndefined()
+    expect(findDialInProfile(profiles, 'comandante-c40', 'moccamaster', {
+      matchWaterTdsBand: true, waterTdsBand: undefined,
+    })).toBeUndefined()
   })
 
   it('keeps one active snapshot per grinder and method without changing other combinations', () => {
