@@ -32,14 +32,20 @@ async function request(path, { role = 'anon', ...options } = {}) {
 }
 
 function assertPermissionDenied(result, label) {
-  assert.ok(
-    [401, 403].includes(result.status),
-    label + ' must be denied, got HTTP ' + result.status + ': ' + JSON.stringify(result.body),
+  assert.equal(
+    result.status,
+    403,
+    label + ' must be denied with HTTP 403, got ' + result.status + ': ' + JSON.stringify(result.body),
   )
   assert.equal(
     result.body?.code,
     '42501',
-    label + ' must fail at PostgreSQL privilege/RLS enforcement: ' + JSON.stringify(result.body),
+    label + ' must fail at PostgreSQL privilege enforcement: ' + JSON.stringify(result.body),
+  )
+  assert.match(
+    result.body?.message ?? '',
+    /permission denied for (schema|table)/i,
+    label + ' must fail because the caller lacks access to the private source: ' + JSON.stringify(result.body),
   )
 }
 
@@ -89,11 +95,13 @@ async function main() {
     'SECURITY INVOKER RPC',
   )
 
-  // RLS is an independent row gate: grants alone do not reveal rows where
-  // RLS is enabled and no policy permits the API role.
-  const rlsRead = await request('/platform_acl_probe_rls?select=id,payload')
-  assert.equal(rlsRead.status, 200, JSON.stringify(rlsRead.body))
-  assert.deepEqual(rlsRead.body, [])
+  // RLS is an independent row gate for both API roles. With RLS enabled and
+  // no policies, neither role can see the inserted sentinel row.
+  for (const role of ['anon', 'authenticated']) {
+    const rlsRead = await request('/platform_acl_probe_rls?select=id,payload', { role })
+    assert.equal(rlsRead.status, 200, role + ': ' + JSON.stringify(rlsRead.body))
+    assert.deepEqual(rlsRead.body, [], role + ' must see no rows without an RLS policy')
+  }
 
   // Both API roles inherit the same platform-owned public defaults.
   const authenticatedRead = await request('/platform_acl_probe_table?select=id,payload', {
