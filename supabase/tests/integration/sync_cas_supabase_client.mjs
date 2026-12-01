@@ -101,11 +101,13 @@ async function main() {
   assert.equal((await readVersion()).data.value, 2, 'rejected legacy upsert changed the row')
 
   // A stale version token is rejected; the client must not treat it as success.
+  // The row filter uses the current version so the UPDATE reaches the trigger,
+  // while the CAS token is stale and must be rejected by the server.
   const stale = await sb
     .from('sync')
     .update({ data: { value: 5 } })
     .eq('id', syncCode)
-    .eq('updated_at', firstVersion)
+    .eq('updated_at', second.updated_at)
     .setHeader('x-sync-expected-updated-at', firstVersion)
     .select('id')
     .maybeSingle()
