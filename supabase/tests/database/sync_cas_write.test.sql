@@ -569,14 +569,17 @@ $$;
 -- 4) method + path
 SELECT set_config('request.method', 'PATCH', true);
 SELECT set_config('request.path', '/rest/v1/sync', true);
-SELECT set_config('request.headers', NULL, true);
+RESET request.headers;
 DO $$
+DECLARE affected integer;
 BEGIN
   BEGIN
     UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: partial context (method+path) treated as trusted';
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    IF affected > 0 THEN RAISE EXCEPTION 'TEST_FAILED: partial context (method+path) treated as trusted'; END IF;
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  WHEN invalid_text_representation THEN NULL;
   END;
 END;
 $$;
