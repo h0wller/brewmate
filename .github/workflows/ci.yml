@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Run SQL and real PostgREST HTTP integration tests
         run: bash supabase/tests/integration/run_postgrest_integration.sh
       - name: Verify Supabase REST CORS preflight (read-only)

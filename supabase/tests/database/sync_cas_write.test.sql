@@ -1,5 +1,7 @@
--- Run after the sync CAS barrier migration in an isolated Supabase test database.
+-- Run after the sync CAS hardening migration in an isolated Supabase test database.
 -- The whole script rolls back. It uses synthetic temporary tables and no user data.
+
+CREATE ROLE sync_untrusted_probe NOLOGIN;
 
 BEGIN;
 
@@ -8,6 +10,9 @@ CREATE TEMP TABLE sync_cas_probe (
   data jsonb NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE sync_cas_probe
+  ADD CONSTRAINT sync_cas_probe_finite
+  CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
 
 ALTER TABLE sync_cas_probe ENABLE ROW LEVEL SECURITY;
 CREATE POLICY sync_cas_probe_by_code ON sync_cas_probe
@@ -18,10 +23,14 @@ CREATE POLICY sync_cas_probe_by_code_auth ON sync_cas_probe
   FOR ALL TO authenticated
   USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
   WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
+CREATE POLICY sync_cas_probe_untrusted ON sync_cas_probe
+  FOR ALL TO sync_untrusted_probe
+  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
+  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
 
-GRANT SELECT, INSERT, UPDATE ON sync_cas_probe TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON sync_cas_probe TO anon, authenticated, sync_untrusted_probe, service_role;
 CREATE TRIGGER sync_cas_probe_guard
-  BEFORE UPDATE ON sync_cas_probe
+  BEFORE INSERT OR UPDATE ON sync_cas_probe
   FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
 
 CREATE TEMP TABLE sync_cas_probe_nullable (
@@ -35,18 +44,58 @@ CREATE POLICY sync_cas_probe_nullable_by_code ON sync_cas_probe_nullable
   FOR ALL TO anon
   USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
   WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
-
 GRANT SELECT, INSERT, UPDATE ON sync_cas_probe_nullable TO anon;
 CREATE TRIGGER sync_cas_probe_nullable_guard
-  BEFORE UPDATE ON sync_cas_probe_nullable
+  BEFORE INSERT OR UPDATE ON sync_cas_probe_nullable
   FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
+
+-- Trusted direct SQL context: seed the row and prove the CHECK bound still
+-- applies without any PostgREST request GUCs.
+INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":1}');
+
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET updated_at = 'infinity' WHERE id = 'QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: direct infinity update unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO sync_cas_probe(id, data, updated_at)
+    VALUES ('QA-DIRECT-INFINITY', '{"value":0}', '-infinity');
+    RAISE EXCEPTION 'TEST_FAILED: direct -infinity insert unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END;
+$$;
+
+-- Historical nullable legacy row, written on the trusted path before the
+-- Data API barrier existed.
+INSERT INTO sync_cas_probe_nullable(id, data, updated_at)
+VALUES ('QA-SYNTHETIC', '{"value":1}', NULL);
 
 SET LOCAL ROLE anon;
 SELECT set_config('request.method', 'POST', true);
-SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-INFINITY"}', true);
 
--- First-time POST/INSERT remains available.
-INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":1}');
+-- A Data API INSERT ignores a client-supplied infinity and stores server time.
+INSERT INTO sync_cas_probe(id, data, updated_at)
+VALUES ('QA-INFINITY', '{"value":1}', 'infinity');
+
+DO $$
+BEGIN
+  IF NOT (
+    SELECT updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz
+      AND abs(extract(epoch FROM (updated_at - clock_timestamp()))) < 300
+    FROM sync_cas_probe WHERE id = 'QA-INFINITY'
+  ) THEN
+    RAISE EXCEPTION 'TEST_FAILED: Data API INSERT did not receive finite server time';
+  END IF;
+END;
+$$;
+
+SELECT set_config('request.method', 'POST', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
 
 -- The old POST/upsert conflict-update path is rejected and leaves the row intact.
 DO $$
@@ -65,12 +114,16 @@ BEGIN
 END;
 $$;
 
--- A valid PATCH token succeeds and updated_at advances.
+-- A valid PATCH token succeeds; the client's -infinity candidate is replaced
+-- by a finite, strictly advancing server version.
 DO $$
 DECLARE
   token text;
+  previous timestamptz;
+  stored timestamptz;
 BEGIN
-  SELECT updated_at::text INTO token FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  SELECT updated_at::text, updated_at INTO token, previous
+  FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
   PERFORM set_config('request.method', 'PATCH', true);
   PERFORM set_config('request.headers', jsonb_build_object(
     'x-sync-code', 'QA-SYNTHETIC',
@@ -78,10 +131,18 @@ BEGIN
   )::text, true);
 
   UPDATE sync_cas_probe
-  SET data='{"value":2}', updated_at=clock_timestamp()
+  SET data='{"value":2}', updated_at='-infinity'
   WHERE id='QA-SYNTHETIC' AND updated_at=token::timestamptz;
 
   IF NOT FOUND THEN RAISE EXCEPTION 'TEST_FAILED: valid CAS PATCH did not update'; END IF;
+
+  SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  IF stored <= previous THEN
+    RAISE EXCEPTION 'TEST_FAILED: server version did not advance';
+  END IF;
+  IF NOT (stored > '-infinity'::timestamptz AND stored < 'infinity'::timestamptz) THEN
+    RAISE EXCEPTION 'TEST_FAILED: server stored a non-finite version';
+  END IF;
 END;
 $$;
 
@@ -95,6 +156,20 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: PATCH without token unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_TOKEN_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- Malformed request headers are rejected as a barrier error, not a cast crash.
+DO $$
+BEGIN
+  PERFORM set_config('request.headers', 'not-json', true);
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":3}', updated_at=clock_timestamp()
+    WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: malformed headers unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
   END;
 END;
 $$;
@@ -138,10 +213,38 @@ BEGIN
 END;
 $$;
 
--- A correct token cannot be reused without advancing updated_at.
+-- A non-advancing client value is now ignored: the server advances the version
+-- itself and the write succeeds.
 DO $$
 DECLARE
   token text;
+  previous timestamptz;
+  stored timestamptz;
+BEGIN
+  SELECT updated_at::text, updated_at INTO token, previous
+  FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  PERFORM set_config('request.headers', jsonb_build_object(
+    'x-sync-code', 'QA-SYNTHETIC',
+    'x-sync-expected-updated-at', token
+  )::text, true);
+
+  UPDATE sync_cas_probe SET data='{"value":6}', updated_at=token::timestamptz
+  WHERE id='QA-SYNTHETIC' AND updated_at=token::timestamptz;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'TEST_FAILED: server-owned version did not allow the write'; END IF;
+
+  SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  IF stored <= previous THEN
+    RAISE EXCEPTION 'TEST_FAILED: server-owned version did not advance';
+  END IF;
+END;
+$$;
+
+-- A far-future client candidate does not block sync and is not stored.
+DO $$
+DECLARE
+  token text;
+  stored timestamptz;
 BEGIN
   SELECT updated_at::text INTO token FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
   PERFORM set_config('request.headers', jsonb_build_object(
@@ -149,13 +252,15 @@ BEGIN
     'x-sync-expected-updated-at', token
   )::text, true);
 
-  BEGIN
-    UPDATE sync_cas_probe SET data='{"value":6}', updated_at=token::timestamptz
-    WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: non-advancing updated_at unexpectedly succeeded';
-  EXCEPTION WHEN SQLSTATE 'P0001' THEN
-    IF SQLERRM NOT LIKE 'SYNC_CAS_VERSION_NOT_ADVANCED:%' THEN RAISE; END IF;
-  END;
+  UPDATE sync_cas_probe SET data='{"value":7}', updated_at='2999-01-01T00:00:00Z'
+  WHERE id='QA-SYNTHETIC' AND updated_at=token::timestamptz;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'TEST_FAILED: far-future candidate blocked a valid PATCH'; END IF;
+
+  SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  IF stored >= '2999-01-01T00:00:00Z'::timestamptz THEN
+    RAISE EXCEPTION 'TEST_FAILED: client far-future value was stored';
+  END IF;
 END;
 $$;
 
@@ -172,7 +277,7 @@ BEGIN
   )::text, true);
 
   BEGIN
-    UPDATE sync_cas_probe SET data='{"value":7}', updated_at=clock_timestamp()
+    UPDATE sync_cas_probe SET data='{"value":8}', updated_at=clock_timestamp()
     WHERE id='QA-SYNTHETIC';
     RAISE EXCEPTION 'TEST_FAILED: PUT update unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
@@ -184,10 +289,6 @@ $$;
 -- The __NULL__ sentinel remains supported for a nullable legacy schema.
 DO $$
 BEGIN
-  PERFORM set_config('request.method', 'POST', true);
-  INSERT INTO sync_cas_probe_nullable(id, data, updated_at)
-  VALUES ('QA-SYNTHETIC', '{"value":1}', NULL);
-
   PERFORM set_config('request.method', 'PATCH', true);
   PERFORM set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC","x-sync-expected-updated-at":"__NULL__"}', true);
   UPDATE sync_cas_probe_nullable
@@ -203,15 +304,34 @@ DO $$
 DECLARE
   affected integer;
 BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
   PERFORM set_config('request.headers', '{"x-sync-code":"WRONG-CODE","x-sync-expected-updated-at":"__NULL__"}', true);
-  UPDATE sync_cas_probe SET data='{"value":8}', updated_at=clock_timestamp()
+  UPDATE sync_cas_probe SET data='{"value":9}', updated_at=clock_timestamp()
   WHERE id='QA-SYNTHETIC';
   GET DIAGNOSTICS affected = ROW_COUNT;
   IF affected <> 0 THEN RAISE EXCEPTION 'TEST_FAILED: wrong sync code updated a row'; END IF;
 END;
 $$;
 
--- The authenticated Data API role is guarded too if it gains a row policy later.
+-- An arbitrary Data API role is guarded too: the gate is context-based, not a
+-- role blacklist. POST still requires the client upgrade.
+RESET ROLE;
+SET LOCAL ROLE sync_untrusted_probe;
+SELECT set_config('request.method', 'POST', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":90}')
+    ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=clock_timestamp();
+    RAISE EXCEPTION 'TEST_FAILED: arbitrary role legacy upsert unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CLIENT_UPGRADE_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- The authenticated Data API role is guarded too if it gains a row policy.
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.method', 'POST', true);
@@ -219,7 +339,7 @@ SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
 DO $$
 BEGIN
   BEGIN
-    INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":90}')
+    INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":91}')
     ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=clock_timestamp();
     RAISE EXCEPTION 'TEST_FAILED: authenticated legacy upsert unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
@@ -228,18 +348,21 @@ BEGIN
 END;
 $$;
 
--- Trusted database maintenance is not blocked by the Data API barrier.
+-- service_role is the trusted server identity and is not blocked.
 RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
 UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
 WHERE id='QA-SYNTHETIC';
 DO $$
 BEGIN
   IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> '10' THEN
-    RAISE EXCEPTION 'TEST_FAILED: trusted maintenance update did not succeed';
+    RAISE EXCEPTION 'TEST_FAILED: service_role maintenance update did not succeed';
   END IF;
 END;
 $$;
 
 ROLLBACK;
 
-SELECT 'sync CAS barrier SQL assertions passed; transaction rolled back' AS result;
+SELECT 'sync CAS hardening SQL assertions passed; transaction rolled back' AS result;

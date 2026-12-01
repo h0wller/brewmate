@@ -116,7 +116,7 @@ async function main() {
   })
   assert.equal(validPatch.status, 200, 'valid CAS PATCH failed: ' + JSON.stringify(validPatch.body))
   assert.equal(validPatch.body?.[0]?.data?.value, 2)
-  const current = await readRow()
+  let current = await readRow()
   assert.ok(current.updated_at !== firstVersion.updated_at, 'successful CAS must advance updated_at')
 
   // The trigger, not only the client's query filter, enforces CAS.
@@ -132,10 +132,71 @@ async function main() {
     await patch({ token: firstVersion.updated_at, value: 5, updatedAt: timestampAfter(current.updated_at) }),
     'SYNC_CAS_CONFLICT:',
   )
-  await expectDatabaseError(
-    await patch({ token: current.updated_at, value: 6, updatedAt: current.updated_at }),
-    'SYNC_CAS_VERSION_NOT_ADVANCED:',
+
+  // A non-advancing client candidate is ignored: the server owns the version.
+  const nonAdvancing = await patch({ token: current.updated_at, value: 6, updatedAt: current.updated_at })
+  assert.equal(nonAdvancing.status, 200, 'server-owned version rejected valid CAS: ' + JSON.stringify(nonAdvancing.body))
+  current = await readRow()
+  assert.ok(
+    Date.parse(current.updated_at) > Date.parse(firstVersion.updated_at),
+    'server-owned version did not advance',
   )
+
+  // infinity, -infinity and a far-future candidate must not poison the version.
+  for (const [label, candidate] of [
+    ['infinity', 'infinity'],
+    ['-infinity', '-infinity'],
+    ['far-future', '2999-01-01T00:00:00Z'],
+  ]) {
+    const before = await readRow()
+    const poisoned = await patch({ token: before.updated_at, value: 7, updatedAt: candidate })
+    assert.equal(poisoned.status, 200, label + ' PATCH was rejected: ' + JSON.stringify(poisoned.body))
+    const after = await readRow()
+    const parsed = Date.parse(after.updated_at)
+    assert.ok(Number.isFinite(parsed), label + ' stored a non-finite updated_at: ' + after.updated_at)
+    assert.ok(parsed > Date.parse(before.updated_at), label + ' did not advance the server version')
+    assert.ok(parsed < Date.parse('2999-01-01T00:00:00Z'), label + ' stored a far-future value')
+    current = after
+  }
+
+  // A client-supplied infinity on INSERT is replaced by server time.
+  const poisonCode = 'QA-SYNTHETIC-INF'
+  const poisonHeaders = { 'content-type': 'application/json', 'x-sync-code': poisonCode }
+  const poisonedInsert = await request('/sync', {
+    method: 'POST',
+    headers: { ...poisonHeaders, Prefer: 'return=representation' },
+    body: JSON.stringify({ id: poisonCode, data: { value: 1 }, updated_at: 'infinity' }),
+  })
+  assert.equal(poisonedInsert.status, 201, 'poisoned INSERT failed: ' + JSON.stringify(poisonedInsert.body))
+  const poisonRead = await request(
+    '/sync?id=eq.' + encodeURIComponent(poisonCode) + '&select=updated_at',
+    { headers: poisonHeaders },
+  )
+  assert.equal(poisonRead.status, 200, 'poisoned row read failed: ' + JSON.stringify(poisonRead.body))
+  assert.ok(
+    Number.isFinite(Date.parse(poisonRead.body?.[0]?.updated_at)),
+    'INSERT stored a non-finite updated_at: ' + poisonRead.body?.[0]?.updated_at,
+  )
+
+  // Prove the hardening gate sees a real PostgREST request context.
+  const contextInsert = await request('/sync_context_probe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-sync-code': 'QA-CONTEXT', Prefer: 'return=representation' },
+    body: JSON.stringify({ id: 'QA-CONTEXT' }),
+  })
+  assert.equal(contextInsert.status, 201, 'context probe INSERT failed: ' + JSON.stringify(contextInsert.body))
+  const context = contextInsert.body?.[0]
+  assert.equal(context?.method, 'POST', 'request.method is not available in the Data API context')
+  assert.equal(context?.path, '/sync_context_probe', 'request.path is not available in the Data API context')
+  assert.ok(
+    String(context?.headers ?? '').includes('x-sync-code'),
+    'request.headers is not available in the Data API context',
+  )
+  console.log('Data API GUC evidence: ' + JSON.stringify({
+    method: context?.method,
+    path: context?.path,
+    jwtClaims: context?.jwt_claims,
+  }))
 
   // PUT is not an allowed write method for an existing sync row.
   const put = await request('/sync?id=eq.' + rowId, {
@@ -161,7 +222,7 @@ async function main() {
   )
   assert.equal(deleteAttempt.body?.code, '42501', 'DELETE should fail on SQL privilege, not RLS filtering')
   assert.match(String(deleteAttempt.body?.message ?? ''), /permission denied/i)
-  assert.equal((await readRow())?.data?.value, 2, 'denied DELETE must leave the sync row unchanged')
+  assert.equal((await readRow())?.data?.value, 7, 'denied DELETE must leave the sync row unchanged')
 
   // RLS continues to isolate rows by x-sync-code.
   const hidden = await readRow({ ...jsonHeaders, 'x-sync-code': 'WRONG-SYNC-CODE' })

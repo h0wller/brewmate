@@ -64,6 +64,10 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261130192000_restrict_sync_client_privileges.sql
 
+# Harden the write boundary: server-owned updated_at, context gate, finite CHECK.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/migrations/20261201120000_harden_sync_cas_write.sql
+
 # Verify the client roles have only non-destructive table privileges.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_client_privileges.test.sql
@@ -96,6 +100,10 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/database/sync_cas_write.test.sql
 
+# Prove the legacy DELETE/INSERT bypass and that #81 closes it.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/sync_delete_insert_bypass.test.sql
+
 docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
@@ -105,6 +113,9 @@ docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
 
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/sync_cas_postgrest.mjs
+
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/sync_cas_supabase_client.mjs
 
 # Verify both migrations can be rolled back on this disposable database. The
 # rollback test runs inside a transaction and restores the migrated state.
