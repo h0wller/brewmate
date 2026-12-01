@@ -332,8 +332,9 @@ BEGIN
   WHERE id='QA-FUTURE' AND updated_at='2999-01-01T00:00:00Z'::timestamptz;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'TEST_FAILED: far-future row was not writable (visible=%)',
-      (SELECT count(*) FROM sync_cas_probe WHERE id='QA-FUTURE');
+    RAISE EXCEPTION 'TEST_FAILED: far-future row was not writable (visible=%, ts=%)',
+      (SELECT count(*) FROM sync_cas_probe WHERE id='QA-FUTURE'),
+      (SELECT updated_at::text FROM sync_cas_probe WHERE id='QA-FUTURE');
   END IF;
 
   SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-FUTURE';
