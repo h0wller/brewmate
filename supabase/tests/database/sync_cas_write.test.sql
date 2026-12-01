@@ -51,7 +51,8 @@ CREATE TRIGGER sync_cas_probe_nullable_guard
 
 CREATE TEMP TABLE sync_cas_header_probe (
   id text PRIMARY KEY,
-  data jsonb NOT NULL
+  data jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TRIGGER sync_cas_header_probe_guard
   BEFORE INSERT OR UPDATE ON sync_cas_header_probe
