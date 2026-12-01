@@ -210,6 +210,8 @@ BEGIN
     NULL;
   END;
 
+  PERFORM set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+
   IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> before_value THEN
     RAISE EXCEPTION 'TEST_FAILED: malformed headers reached a row write';
   END IF;
