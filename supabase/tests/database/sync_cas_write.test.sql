@@ -194,9 +194,11 @@ $$;
 DO $$
 DECLARE before_value text;
 BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+
   SELECT data ->> 'value' INTO before_value FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
 
-  PERFORM set_config('request.method', 'PATCH', true);
   PERFORM set_config('request.headers', 'not-json', true);
   BEGIN
     UPDATE sync_cas_probe SET data='{"value":100}', updated_at=clock_timestamp()
