@@ -501,6 +501,7 @@ SET LOCAL ROLE service_role;
 RESET request.method;
 RESET request.path;
 RESET request.headers;
+DO $$ BEGIN RAISE EXCEPTION 'DBG m=[%] p=[%] h=[%]', current_setting('request.method',true), current_setting('request.path',true), current_setting('request.headers',true); END; $$;
 UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
 WHERE id='QA-SYNTHETIC';
 DO $$
