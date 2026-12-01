@@ -114,3 +114,19 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 # Ensure the rollback verification left the effective client ACL contract intact.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_client_privileges.test.sql
+
+# Reproduce the platform-owned supabase_admin public default ACL model on the
+# same disposable PostgreSQL 17 cluster. This is separate from application
+# owner defaults above and is deliberately never run against Supabase.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/platform_default_acl_probe_setup.sql
+
+# Connect as supabase_admin itself (not SET ROLE) so object ownership and
+# SECURITY DEFINER execution use the modelled platform superuser identity.
+docker exec -i "$DB_CONTAINER" env PGPASSWORD='ci-only-platform-admin-password' \
+  psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U supabase_admin -d brewmate \
+  < supabase/tests/integration/platform_default_acl_probe_objects.sql
+
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/platform_default_acl_probe.mjs
+
