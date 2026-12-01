@@ -307,8 +307,11 @@ END;
 $$;
 
 -- Existing row with far-future updated_at: monotonicity preserved (advances by
--- 1 microsecond), row remains writable, no overflow.
+-- 1 microsecond), row remains writable, no overflow. Seed via trusted direct SQL.
 RESET ROLE;
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 INSERT INTO sync_cas_probe(id, data, updated_at)
 VALUES ('QA-FUTURE', '{"value":1}', '2999-01-01T00:00:00Z');
 SET LOCAL ROLE anon;
@@ -317,6 +320,7 @@ DECLARE
   stored timestamptz;
 BEGIN
   PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.path', '/rest/v1/sync_cas_probe', true);
   PERFORM set_config('request.headers', jsonb_build_object(
     'x-sync-code', 'QA-FUTURE',
     'x-sync-expected-updated-at', '2999-01-01T00:00:00Z'
@@ -335,14 +339,18 @@ END;
 $$;
 
 -- Overflow regression: a row already at timestamptz max produces a deterministic
--- SYNC_CAS_VERSION_OVERFLOW, does not corrupt data.
+-- SYNC_CAS_VERSION_OVERFLOW, does not corrupt data. Seed via trusted direct SQL.
 RESET ROLE;
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 INSERT INTO sync_cas_probe(id, data, updated_at)
 VALUES ('QA-OVERFLOW', '{"value":1}', '294276-12-31 23:59:59.999999+00'::timestamptz);
 SET LOCAL ROLE anon;
 DO $$
 BEGIN
   PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.path', '/rest/v1/sync_cas_probe', true);
   PERFORM set_config('request.headers', jsonb_build_object(
     'x-sync-code', 'QA-OVERFLOW',
     'x-sync-expected-updated-at', '294276-12-31 23:59:59.999999+00'
