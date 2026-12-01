@@ -289,6 +289,8 @@ DECLARE
   stored timestamptz;
 BEGIN
   SELECT updated_at::text INTO token FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.path', '/rest/v1/sync_cas_probe', true);
   PERFORM set_config('request.headers', jsonb_build_object(
     'x-sync-code', 'QA-SYNTHETIC',
     'x-sync-expected-updated-at', token
@@ -329,7 +331,10 @@ BEGIN
   UPDATE sync_cas_probe SET data='{"value":2}', updated_at=clock_timestamp()
   WHERE id='QA-FUTURE' AND updated_at='2999-01-01T00:00:00Z'::timestamptz;
 
-  IF NOT FOUND THEN RAISE EXCEPTION 'TEST_FAILED: far-future row was not writable'; END IF;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TEST_FAILED: far-future row was not writable (visible=%)',
+      (SELECT count(*) FROM sync_cas_probe WHERE id='QA-FUTURE');
+  END IF;
 
   SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-FUTURE';
   IF stored <> '2999-01-01T00:00:00.000001Z'::timestamptz THEN
@@ -487,6 +492,7 @@ BEGIN
   END;
 END;
 $$;
+RESET ROLE;
 
 -- service_role direct SQL (no Data API context) remains trusted maintenance.
 RESET ROLE;
