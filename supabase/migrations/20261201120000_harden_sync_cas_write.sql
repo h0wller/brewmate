@@ -52,9 +52,11 @@ BEGIN
   -- solely on the complete absence of every Data API GUC, never on the role
   -- name. A partially established context is treated as untrusted so a
   -- missing GUC cannot make a Data API request look like direct SQL.
-  IF request_method_raw IS NULL
-     AND request_path IS NULL
-     AND request_headers_text IS NULL THEN
+  -- Custom GUCs revert to '' (not NULL) after RESET in the same session, so
+  -- treat NULL and empty string as absent.
+  IF COALESCE(request_method_raw, '') = ''
+     AND COALESCE(request_path, '') = ''
+     AND COALESCE(request_headers_text, '') = '' THEN
     RETURN NEW;
   END IF;
 
