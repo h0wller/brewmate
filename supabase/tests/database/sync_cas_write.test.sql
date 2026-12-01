@@ -49,6 +49,14 @@ CREATE TRIGGER sync_cas_probe_nullable_guard
   BEFORE INSERT OR UPDATE ON sync_cas_probe_nullable
   FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
 
+CREATE TEMP TABLE sync_cas_header_probe (
+  id text PRIMARY KEY,
+  data jsonb NOT NULL
+);
+CREATE TRIGGER sync_cas_header_probe_guard
+  BEFORE INSERT OR UPDATE ON sync_cas_header_probe
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
+
 -- Trusted direct SQL context: seed the row and prove the CHECK bound still
 -- applies without any PostgREST request GUCs.
 INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":1}');
@@ -73,6 +81,8 @@ $$;
 -- Data API barrier existed.
 INSERT INTO sync_cas_probe_nullable(id, data, updated_at)
 VALUES ('QA-SYNTHETIC', '{"value":1}', NULL);
+
+INSERT INTO sync_cas_header_probe(id, data) VALUES ('QA-HEADER', '{"value":1}');
 
 SET LOCAL ROLE anon;
 SELECT set_config('request.method', 'POST', true);
@@ -160,17 +170,44 @@ BEGIN
 END;
 $$;
 
--- Malformed request headers are rejected as a barrier error, not a cast crash.
+-- Trigger boundary: the CAS trigger converts malformed request headers into a
+-- barrier error. The table has no casting RLS policy, so the trigger handler is
+-- exercised without a policy error preempting it.
 DO $$
 BEGIN
   PERFORM set_config('request.headers', 'not-json', true);
   BEGIN
-    UPDATE sync_cas_probe SET data='{"value":3}', updated_at=clock_timestamp()
-    WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: malformed headers unexpectedly succeeded';
+    UPDATE sync_cas_header_probe SET data='{"value":3}', updated_at=clock_timestamp()
+    WHERE id='QA-HEADER';
+    RAISE EXCEPTION 'TEST_FAILED: malformed headers write unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
   END;
+END;
+$$;
+
+-- RLS boundary: malformed request headers must not bypass row-level protection.
+-- The rejected request leaves the row unchanged.
+DO $$
+DECLARE before_value text;
+BEGIN
+  SELECT data ->> 'value' INTO before_value FROM sync_cas_probe WHERE id='QA-SYNTHETIC';
+
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.headers', 'not-json', true);
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":100}', updated_at=clock_timestamp()
+    WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: malformed headers bypassed the row-level policy';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+
+  IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> before_value THEN
+    RAISE EXCEPTION 'TEST_FAILED: malformed headers reached a row write';
+  END IF;
 END;
 $$;
 
