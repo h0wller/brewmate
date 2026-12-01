@@ -204,9 +204,7 @@ BEGIN
     UPDATE sync_cas_probe SET data='{"value":100}', updated_at=clock_timestamp()
     WHERE id='QA-SYNTHETIC';
     RAISE EXCEPTION 'TEST_FAILED: malformed headers bypassed the row-level policy';
-  EXCEPTION WHEN SQLSTATE 'P0001' THEN
-    IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
-  WHEN invalid_text_representation THEN
+  EXCEPTION WHEN invalid_text_representation THEN
     NULL;
   END;
 
@@ -308,6 +306,58 @@ BEGIN
 END;
 $$;
 
+-- Existing row with far-future updated_at: monotonicity preserved (advances by
+-- 1 microsecond), row remains writable, no overflow.
+RESET ROLE;
+INSERT INTO sync_cas_probe(id, data, updated_at)
+VALUES ('QA-FUTURE', '{"value":1}', '2999-01-01T00:00:00Z');
+SET LOCAL ROLE anon;
+DO $$
+DECLARE
+  stored timestamptz;
+BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.headers', jsonb_build_object(
+    'x-sync-code', 'QA-FUTURE',
+    'x-sync-expected-updated-at', '2999-01-01T00:00:00Z'
+  )::text, true);
+
+  UPDATE sync_cas_probe SET data='{"value":2}', updated_at=clock_timestamp()
+  WHERE id='QA-FUTURE' AND updated_at='2999-01-01T00:00:00Z'::timestamptz;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'TEST_FAILED: far-future row was not writable'; END IF;
+
+  SELECT updated_at INTO stored FROM sync_cas_probe WHERE id='QA-FUTURE';
+  IF stored <> '2999-01-01T00:00:00.000001Z'::timestamptz THEN
+    RAISE EXCEPTION 'TEST_FAILED: far-future row did not advance by 1 microsecond, got %', stored;
+  END IF;
+END;
+$$;
+
+-- Overflow regression: a row already at timestamptz max produces a deterministic
+-- SYNC_CAS_VERSION_OVERFLOW, does not corrupt data.
+RESET ROLE;
+INSERT INTO sync_cas_probe(id, data, updated_at)
+VALUES ('QA-OVERFLOW', '{"value":1}', '294276-12-31 23:59:59.999999+00'::timestamptz);
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.headers', jsonb_build_object(
+    'x-sync-code', 'QA-OVERFLOW',
+    'x-sync-expected-updated-at', '294276-12-31 23:59:59.999999+00'
+  )::text, true);
+
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":2}', updated_at=clock_timestamp()
+    WHERE id='QA-OVERFLOW';
+    RAISE EXCEPTION 'TEST_FAILED: timestamptz overflow was not detected';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_VERSION_OVERFLOW:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
 -- Other HTTP methods are not accepted for an update.
 DO $$
 DECLARE
@@ -392,18 +442,180 @@ BEGIN
 END;
 $$;
 
--- service_role is the trusted server identity and is not blocked.
+-- service_role is NOT trusted merely by role name. With a full Data API context
+-- it must satisfy the same CAS rules; without an expected-version token the
+-- write is rejected.
 RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', '/sync', true);
 SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
+    WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: service_role with full Data API context bypassed CAS';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_TOKEN_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- service_role with partial Data API context is also untrusted (fail-closed).
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', NULL, true);
+SELECT set_config('request.headers', NULL, true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
+    WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: service_role with partial context bypassed CAS';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- service_role direct SQL (no Data API context) remains trusted maintenance.
+RESET ROLE;
+SET LOCAL ROLE service_role;
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
 WHERE id='QA-SYNTHETIC';
 DO $$
 BEGIN
   IF (SELECT data ->> 'value' FROM sync_cas_probe WHERE id='QA-SYNTHETIC') <> '10' THEN
-    RAISE EXCEPTION 'TEST_FAILED: service_role maintenance update did not succeed';
+    RAISE EXCEPTION 'TEST_FAILED: service_role direct SQL maintenance update did not succeed';
   END IF;
+END;
+$$;
+
+-- Context gate: any partially established Data API context is untrusted.
+-- All 7 non-empty subsets of {request.method, request.path, request.headers}
+-- must be rejected as untrusted; only all-three-absent is trusted direct SQL.
+RESET ROLE;
+SET LOCAL ROLE anon;
+
+-- 1) method only
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', NULL, true);
+SELECT set_config('request.headers', NULL, true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (method only) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 2) path only
+SELECT set_config('request.method', NULL, true);
+SELECT set_config('request.path', '/rest/v1/sync', true);
+SELECT set_config('request.headers', NULL, true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (path only) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' AND SQLERRM NOT LIKE 'SYNC_CLIENT_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 3) headers only
+SELECT set_config('request.method', NULL, true);
+SELECT set_config('request.path', NULL, true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (headers only) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' AND SQLERRM NOT LIKE 'SYNC_CLIENT_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 4) method + path
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', '/rest/v1/sync', true);
+SELECT set_config('request.headers', NULL, true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (method+path) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 5) method + headers
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', NULL, true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (method+headers) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 6) path + headers
+SELECT set_config('request.method', NULL, true);
+SELECT set_config('request.path', '/rest/v1/sync', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":11}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: partial context (path+headers) treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_%' AND SQLERRM NOT LIKE 'SYNC_CLIENT_%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+-- 7) all three set with empty/invalid values still fail closed.
+SELECT set_config('request.method', 'PATCH', true);
+SELECT set_config('request.path', '/rest/v1/sync', true);
+SELECT set_config('request.headers', '', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":12}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: empty headers in full context treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_TOKEN_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+SELECT set_config('request.headers', 'not-json', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE sync_cas_probe SET data='{"value":12}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
+    RAISE EXCEPTION 'TEST_FAILED: invalid headers in full context treated as trusted';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
+  END;
 END;
 $$;
 

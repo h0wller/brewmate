@@ -38,26 +38,23 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $function$
 DECLARE
-  request_method text := upper(COALESCE(current_setting('request.method', true), ''));
+  request_method_raw text := current_setting('request.method', true);
   request_path text := current_setting('request.path', true);
   request_headers_text text := current_setting('request.headers', true);
+  request_method text := upper(COALESCE(request_method_raw, ''));
   request_headers jsonb;
   expected_version text;
   expected_timestamp timestamptz;
   next_updated_at timestamptz;
 BEGIN
   -- Trusted direct SQL context: PostgreSQL migrations, maintenance tasks and
-  -- server-side backends do not carry PostgREST request GUCs. The CHECK
-  -- constraint still rejects non-finite timestamps written on this path.
-  IF request_method = ''
+  -- server-side backends do not carry PostgREST request GUCs. Trust is based
+  -- solely on the complete absence of every Data API GUC, never on the role
+  -- name. A partially established context is treated as untrusted so a
+  -- missing GUC cannot make a Data API request look like direct SQL.
+  IF request_method_raw IS NULL
      AND request_path IS NULL
      AND request_headers_text IS NULL THEN
-    RETURN NEW;
-  END IF;
-
-  -- service_role is the trusted server identity. The caller's candidate value
-  -- is still validated by the CHECK constraint.
-  IF current_user = 'service_role' THEN
     RETURN NEW;
   END IF;
 
@@ -117,6 +114,9 @@ BEGIN
 
   -- The server owns the row version. Ignore the client's candidate value and
   -- keep the version strictly increasing so a valid token is consumed once.
+  -- A row whose updated_at is already in the future (clock skew or a legacy
+  -- far-future value) advances by one microsecond instead of being reset, so
+  -- monotonicity is preserved; overflow is reported as SYNC_CAS_VERSION_OVERFLOW.
   -- Guard the increment against timestamptz overflow.
   BEGIN
     IF OLD.updated_at >= clock_timestamp() THEN

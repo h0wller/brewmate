@@ -1,3 +1,7 @@
+// NOTE: this exercises a disposable PostgREST instance, not the real Supabase
+// Gateway. Gateway-specific behavior (rate limiting, JWT verification,
+// connection pooling, edge TLS) is NOT covered here. Do not treat these results
+// as proof of real Supabase Gateway behavior.
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 

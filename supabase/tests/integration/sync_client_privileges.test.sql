@@ -148,6 +148,8 @@ BEGIN
   END IF;
 
   -- service_role keeps administrative maintenance access.
+  -- service_role keeps administrative maintenance access (direct SQL only;
+  -- Data API context is gated by trigger, not by role name).
   IF NOT has_table_privilege('service_role', 'public.sync', 'TRUNCATE')
      OR NOT has_table_privilege('service_role', 'public.sync', 'DELETE')
      OR NOT has_table_privilege('service_role', 'public.sync', 'TRIGGER')

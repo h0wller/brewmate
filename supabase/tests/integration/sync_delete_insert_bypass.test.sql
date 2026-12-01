@@ -30,7 +30,8 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: anon lost a required sync privilege';
   END IF;
 
-  -- service_role is trusted server-side administration, never a browser role.
+  -- service_role retains admin DML for direct SQL maintenance; Data API requests
+  -- with service_role are gated by the CAS trigger, not by role name.
   IF NOT has_table_privilege('service_role', 'public.sync', 'DELETE') THEN
     RAISE EXCEPTION 'TEST_FAILED: service_role unexpectedly lost administrative access';
   END IF;

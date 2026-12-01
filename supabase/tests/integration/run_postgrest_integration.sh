@@ -104,6 +104,10 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_delete_insert_bypass.test.sql
 
+# Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
+DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
+  node supabase/tests/integration/sync_cas_concurrency.mjs
+
 docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
