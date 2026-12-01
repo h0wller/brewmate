@@ -204,7 +204,7 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: malformed headers bypassed the row-level policy';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
-  EXCEPTION WHEN invalid_text_representation THEN
+  WHEN invalid_text_representation THEN
     NULL;
   END;
 
