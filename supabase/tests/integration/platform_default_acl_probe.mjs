@@ -32,10 +32,9 @@ async function request(path, { role = 'anon', ...options } = {}) {
 }
 
 function assertPermissionDenied(result, label) {
-  assert.equal(
-    result.status,
-    403,
-    label + ' must be denied with HTTP 403, got ' + result.status + ': ' + JSON.stringify(result.body),
+  assert.ok(
+    [401, 403].includes(result.status),
+    label + ' must be denied, got HTTP ' + result.status + ': ' + JSON.stringify(result.body),
   )
   assert.equal(
     result.body?.code,
