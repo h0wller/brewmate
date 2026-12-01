@@ -533,9 +533,9 @@ END;
 $$;
 
 -- 2) path only
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', '/rest/v1/sync', true);
-SELECT set_config('request.headers', NULL, true);
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 DO $$
 BEGIN
   BEGIN
@@ -548,9 +548,9 @@ END;
 $$;
 
 -- 3) headers only
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', NULL, true);
-SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 DO $$
 BEGIN
   BEGIN
@@ -593,9 +593,9 @@ END;
 $$;
 
 -- 6) path + headers
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', '/rest/v1/sync', true);
-SELECT set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 DO $$
 BEGIN
   BEGIN
