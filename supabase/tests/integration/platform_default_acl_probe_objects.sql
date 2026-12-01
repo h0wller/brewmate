@@ -85,6 +85,14 @@ DECLARE
   definer_owner text;
   invoker_owner text;
   view_options text[];
+  api_role text;
+  actual_privileges text[];
+  has_grant_option boolean;
+  expected_table_privileges constant text[] :=
+    ARRAY['DELETE', 'INSERT', 'MAINTAIN', 'REFERENCES', 'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE'];
+  expected_sequence_privileges constant text[] :=
+    ARRAY['SELECT', 'UPDATE', 'USAGE'];
+  expected_function_privileges constant text[] := ARRAY['EXECUTE'];
 BEGIN
   SELECT pg_get_userbyid(relowner) INTO table_owner
   FROM pg_class WHERE oid = 'public.platform_acl_probe_table'::regclass;
@@ -104,6 +112,56 @@ BEGIN
      OR invoker_owner <> 'supabase_admin' THEN
     RAISE EXCEPTION 'created objects must be owned by supabase_admin';
   END IF;
+
+  -- PostgreSQL 17's ALL maps to the observed production ACL sets:
+  -- tables: arwdDxtm; sequences: rwU; functions: X.
+  -- Assert exact API-role grants and reject unexpected grant options.
+  FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    SELECT array_agg(privilege_type ORDER BY privilege_type),
+           COALESCE(bool_or(is_grantable), false)
+    INTO actual_privileges, has_grant_option
+    FROM aclexplode((
+      SELECT relacl FROM pg_class
+      WHERE oid = 'public.platform_acl_probe_table'::regclass
+    ))
+    WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = api_role);
+
+    IF actual_privileges IS DISTINCT FROM expected_table_privileges
+       OR has_grant_option THEN
+      RAISE EXCEPTION 'unexpected table ACL for %: privileges %, grant option %',
+        api_role, actual_privileges, has_grant_option;
+    END IF;
+
+    SELECT array_agg(privilege_type ORDER BY privilege_type),
+           COALESCE(bool_or(is_grantable), false)
+    INTO actual_privileges, has_grant_option
+    FROM aclexplode((
+      SELECT relacl FROM pg_class
+      WHERE oid = 'public.platform_acl_probe_sequence'::regclass
+    ))
+    WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = api_role);
+
+    IF actual_privileges IS DISTINCT FROM expected_sequence_privileges
+       OR has_grant_option THEN
+      RAISE EXCEPTION 'unexpected sequence ACL for %: privileges %, grant option %',
+        api_role, actual_privileges, has_grant_option;
+    END IF;
+
+    SELECT array_agg(privilege_type ORDER BY privilege_type),
+           COALESCE(bool_or(is_grantable), false)
+    INTO actual_privileges, has_grant_option
+    FROM aclexplode((
+      SELECT proacl FROM pg_proc
+      WHERE oid = 'public.platform_acl_probe_definer()'::regprocedure
+    ))
+    WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = api_role);
+
+    IF actual_privileges IS DISTINCT FROM expected_function_privileges
+       OR has_grant_option THEN
+      RAISE EXCEPTION 'unexpected function ACL for %: privileges %, grant option %',
+        api_role, actual_privileges, has_grant_option;
+    END IF;
+  END LOOP;
 
   IF has_table_privilege('anon', 'public.platform_acl_probe_table', 'SELECT') IS NOT TRUE
      OR has_table_privilege('authenticated', 'public.platform_acl_probe_table', 'SELECT') IS NOT TRUE
