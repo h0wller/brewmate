@@ -309,13 +309,13 @@ END;
 $$;
 
 -- Existing row with far-future updated_at: monotonicity preserved (advances by
--- 1 microsecond), row remains writable, no overflow. Seed via trusted direct SQL.
+-- 1 microsecond), row remains writable, no overflow. Seed via direct SQL
+-- (trigger disabled for deterministic setup; the PATCH under test exercises it).
 RESET ROLE;
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', NULL, true);
-SELECT set_config('request.headers', NULL, true);
+ALTER TABLE sync_cas_probe DISABLE TRIGGER sync_cas_probe_guard;
 INSERT INTO sync_cas_probe(id, data, updated_at)
 VALUES ('QA-FUTURE', '{"value":1}', '2999-01-01T00:00:00Z');
+ALTER TABLE sync_cas_probe ENABLE TRIGGER sync_cas_probe_guard;
 SET LOCAL ROLE anon;
 DO $$
 DECLARE
@@ -345,13 +345,13 @@ END;
 $$;
 
 -- Overflow regression: a row already at timestamptz max produces a deterministic
--- SYNC_CAS_VERSION_OVERFLOW, does not corrupt data. Seed via trusted direct SQL.
+-- SYNC_CAS_VERSION_OVERFLOW, does not corrupt data. Seed via direct SQL
+-- (trigger disabled for deterministic setup; the PATCH under test exercises it).
 RESET ROLE;
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', NULL, true);
-SELECT set_config('request.headers', NULL, true);
+ALTER TABLE sync_cas_probe DISABLE TRIGGER sync_cas_probe_guard;
 INSERT INTO sync_cas_probe(id, data, updated_at)
 VALUES ('QA-OVERFLOW', '{"value":1}', '294276-12-31 23:59:59.999999+00'::timestamptz);
+ALTER TABLE sync_cas_probe ENABLE TRIGGER sync_cas_probe_guard;
 SET LOCAL ROLE anon;
 DO $$
 BEGIN
