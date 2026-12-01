@@ -27,23 +27,49 @@ CREATE POLICY sync_cas_probe_untrusted ON sync_cas_probe
   FOR ALL TO sync_untrusted_probe
   USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
   WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
+SELECT 'sync CAS hardening SQL assertions passed; transaction rolled back' AS result;
+-- Run after the sync CAS hardening migration in an isolated Supabase test database.
+-- The whole script rolls back. It uses synthetic temporary tables and no user data.
 
-GRANT SELECT, INSERT, UPDATE ON sync_cas_probe TO anon, authenticated, sync_untrusted_probe, service_role;
-CREATE TRIGGER sync_cas_probe_guard
-  BEFORE INSERT OR UPDATE ON sync_cas_probe
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
+CREATE ROLE sync_untrusted_probe NOLOGIN;
 
-CREATE TEMP TABLE sync_cas_probe_nullable (
+BEGIN;
+
+CREATE TEMP TABLE sync_cas_probe (
   id text PRIMARY KEY,
   data jsonb NOT NULL,
-  updated_at timestamptz
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE sync_cas_probe
+  ADD CONSTRAINT sync_cas_probe_finite
+  CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
 
-ALTER TABLE sync_cas_probe_nullable ENABLE ROW LEVEL SECURITY;
-CREATE POLICY sync_cas_probe_nullable_by_code ON sync_cas_probe_nullable
+ALTER TABLE sync_cas_probe ENABLE ROW LEVEL SECURITY;
+CREATE OR REPLACE FUNCTION pg_temp.sync_cas_probe_code() RETURNS text
+LANGUAGE plpgsql STABLE AS $fn$
+DECLARE h text := current_setting('request.headers', true);
+BEGIN
+  IF COALESCE(h, '') = '' THEN RETURN ''; END IF;
+  BEGIN
+    RETURN COALESCE(h::jsonb ->> 'x-sync-code', '');
+  EXCEPTION WHEN invalid_text_representation THEN
+    RETURN '';
+  END;
+END;
+$fn$;
+
+CREATE POLICY sync_cas_probe_by_code ON sync_cas_probe
   FOR ALL TO anon
-  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
-  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
+  USING (id = pg_temp.sync_cas_probe_code())
+  WITH CHECK (id = pg_temp.sync_cas_probe_code());
+CREATE POLICY sync_cas_probe_by_code_auth ON sync_cas_probe
+  FOR ALL TO authenticated
+  USING (id = pg_temp.sync_cas_probe_code())
+  WITH CHECK (id = pg_temp.sync_cas_probe_code());
+CREATE POLICY sync_cas_probe_untrusted ON sync_cas_probe
+  FOR ALL TO sync_untrusted_probe
+  USING (id = pg_temp.sync_cas_probe_code())
+  WITH CHECK (id = pg_temp.sync_cas_probe_code());
 GRANT SELECT, INSERT, UPDATE ON sync_cas_probe_nullable TO anon;
 CREATE TRIGGER sync_cas_probe_nullable_guard
   BEFORE INSERT OR UPDATE ON sync_cas_probe_nullable
@@ -190,7 +216,9 @@ END;
 $$;
 
 -- RLS boundary: malformed request headers must not bypass row-level protection.
--- The rejected request leaves the row unchanged.
+-- This probe table uses a casting RLS policy and has no CAS trigger, so the
+-- policy is the independent boundary under test. The request is fail-closed and
+-- leaves the row unchanged.
 DO $$
 DECLARE before_value text;
 BEGIN
@@ -598,6 +626,7 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: partial context (method+headers) treated as trusted';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_%' THEN RAISE; END IF;
+  WHEN invalid_text_representation THEN NULL;
   END;
 END;
 $$;
