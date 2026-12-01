@@ -58,6 +58,8 @@ CREATE TRIGGER sync_cas_header_probe_guard
   BEFORE INSERT OR UPDATE ON sync_cas_header_probe
   FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
 
+GRANT SELECT, INSERT, UPDATE ON sync_cas_header_probe TO anon;
+
 -- Trusted direct SQL context: seed the row and prove the CHECK bound still
 -- applies without any PostgREST request GUCs.
 INSERT INTO sync_cas_probe(id, data) VALUES ('QA-SYNTHETIC', '{"value":1}');
