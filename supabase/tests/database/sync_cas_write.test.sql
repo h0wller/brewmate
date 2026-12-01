@@ -498,9 +498,9 @@ RESET ROLE;
 -- service_role direct SQL (no Data API context) remains trusted maintenance.
 RESET ROLE;
 SET LOCAL ROLE service_role;
-SELECT set_config('request.method', NULL, true);
-SELECT set_config('request.path', NULL, true);
-SELECT set_config('request.headers', NULL, true);
+RESET request.method;
+RESET request.path;
+RESET request.headers;
 UPDATE sync_cas_probe SET data='{"value":10}', updated_at=clock_timestamp()
 WHERE id='QA-SYNTHETIC';
 DO $$
