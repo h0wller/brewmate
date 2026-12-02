@@ -28,9 +28,20 @@ BEGIN
 END;
 $guard$;
 
-ALTER TABLE public.sync
-  ADD CONSTRAINT sync_updated_at_finite
-  CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
+-- Guarded so the migration can be re-applied safely after a partial failure.
+DO $constraint$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.sync'::regclass
+      AND conname = 'sync_updated_at_finite'
+  ) THEN
+    ALTER TABLE public.sync
+      ADD CONSTRAINT sync_updated_at_finite
+      CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
+  END IF;
+END;
+$constraint$;
 
 CREATE OR REPLACE FUNCTION public.enforce_sync_cas_write()
 RETURNS trigger

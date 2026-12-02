@@ -30,10 +30,16 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: anon lost a required sync privilege';
   END IF;
 
-  -- service_role retains admin DML for direct SQL maintenance; Data API requests
-  -- with service_role are gated by the CAS trigger, not by role name.
-  IF NOT has_table_privilege('service_role', 'public.sync', 'DELETE') THEN
-    RAISE EXCEPTION 'TEST_FAILED: service_role unexpectedly lost administrative access';
+  -- A leaked service_role key must not be able to rewrite a row via DELETE +
+  -- INSERT over the Data API; destructive maintenance stays with the owner.
+  IF has_table_privilege('service_role', 'public.sync', 'DELETE')
+     OR has_table_privilege('service_role', 'public.sync', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'TEST_FAILED: service_role still holds a destructive privilege';
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.sync', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.sync', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.sync', 'UPDATE') THEN
+    RAISE EXCEPTION 'TEST_FAILED: service_role lost a required sync privilege';
   END IF;
 
   -- No SECURITY DEFINER write path in public can bypass the table ACL/RLS.
@@ -43,6 +49,46 @@ BEGIN
     WHERE n.nspname = 'public' AND p.prosecdef
   ) THEN
     RAISE EXCEPTION 'TEST_FAILED: public schema contains a SECURITY DEFINER function';
+  END IF;
+END;
+$$;
+
+-- service_role over the Data API cannot delete the row either: DELETE is revoked,
+-- so the DELETE + INSERT rewrite is closed for every role.
+SET LOCAL ROLE service_role;
+SELECT set_config('request.method', 'DELETE', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-BYPASS"}', true);
+DO $$
+BEGIN
+  BEGIN
+    DELETE FROM public.sync WHERE id = 'QA-BYPASS';
+    RAISE EXCEPTION 'TEST_FAILED: service_role DELETE unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
+
+-- The finite-version constraint is applied through an idempotency guard; running
+-- the guard again must not raise or duplicate it.
+DO $reapply$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.sync'::regclass AND conname = 'sync_updated_at_finite'
+  ) THEN
+    ALTER TABLE public.sync
+      ADD CONSTRAINT sync_updated_at_finite
+      CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
+  END IF;
+END;
+$reapply$;
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM pg_constraint
+      WHERE conrelid = 'public.sync'::regclass AND conname = 'sync_updated_at_finite') <> 1 THEN
+    RAISE EXCEPTION 'TEST_FAILED: sync_updated_at_finite is missing or duplicated';
   END IF;
 END;
 $$;

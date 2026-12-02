@@ -1,39 +1,17 @@
 -- Run after the sync CAS hardening migration in an isolated Supabase test database.
 -- The whole script rolls back. It uses synthetic temporary tables and no user data.
 
-CREATE ROLE sync_untrusted_probe NOLOGIN;
-
 BEGIN;
 
-CREATE TEMP TABLE sync_cas_probe (
-  id text PRIMARY KEY,
-  data jsonb NOT NULL,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-ALTER TABLE sync_cas_probe
-  ADD CONSTRAINT sync_cas_probe_finite
-  CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
-
-ALTER TABLE sync_cas_probe ENABLE ROW LEVEL SECURITY;
-CREATE POLICY sync_cas_probe_by_code ON sync_cas_probe
-  FOR ALL TO anon
-  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
-  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
-CREATE POLICY sync_cas_probe_by_code_auth ON sync_cas_probe
-  FOR ALL TO authenticated
-  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
-  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
-CREATE POLICY sync_cas_probe_untrusted ON sync_cas_probe
-  FOR ALL TO sync_untrusted_probe
-  USING (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''))
-  WITH CHECK (id = COALESCE(current_setting('request.headers', true)::jsonb ->> 'x-sync-code', ''));
-SELECT 'sync CAS hardening SQL assertions passed; transaction rolled back' AS result;
--- Run after the sync CAS hardening migration in an isolated Supabase test database.
--- The whole script rolls back. It uses synthetic temporary tables and no user data.
-
-CREATE ROLE sync_untrusted_probe NOLOGIN;
-
-BEGIN;
+-- Created inside the transaction so ROLLBACK drops it; guarded so a rerun on a
+-- dirty test database does not fail with "role already exists".
+DO $role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sync_untrusted_probe') THEN
+    EXECUTE 'CREATE ROLE sync_untrusted_probe NOLOGIN';
+  END IF;
+END;
+$role$;
 
 CREATE TEMP TABLE sync_cas_probe (
   id text PRIMARY KEY,
@@ -68,6 +46,22 @@ CREATE POLICY sync_cas_probe_by_code_auth ON sync_cas_probe
   WITH CHECK (id = pg_temp.sync_cas_probe_code());
 CREATE POLICY sync_cas_probe_untrusted ON sync_cas_probe
   FOR ALL TO sync_untrusted_probe
+  USING (id = pg_temp.sync_cas_probe_code())
+  WITH CHECK (id = pg_temp.sync_cas_probe_code());
+GRANT SELECT, INSERT, UPDATE ON sync_cas_probe
+  TO anon, authenticated, sync_untrusted_probe, service_role;
+CREATE TRIGGER sync_cas_probe_guard
+  BEFORE INSERT OR UPDATE ON sync_cas_probe
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_sync_cas_write();
+
+CREATE TEMP TABLE sync_cas_probe_nullable (
+  id text PRIMARY KEY,
+  data jsonb NOT NULL,
+  updated_at timestamptz
+);
+ALTER TABLE sync_cas_probe_nullable ENABLE ROW LEVEL SECURITY;
+CREATE POLICY sync_cas_probe_nullable_by_code ON sync_cas_probe_nullable
+  FOR ALL TO anon
   USING (id = pg_temp.sync_cas_probe_code())
   WITH CHECK (id = pg_temp.sync_cas_probe_code());
 GRANT SELECT, INSERT, UPDATE ON sync_cas_probe_nullable TO anon;

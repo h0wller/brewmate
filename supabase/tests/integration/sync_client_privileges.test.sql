@@ -147,12 +147,14 @@ BEGIN
     RAISE EXCEPTION 'public.sync must be owned by a non-client role; actual owner: %', sync_owner;
   END IF;
 
-  -- service_role keeps administrative maintenance access.
-  -- service_role keeps administrative maintenance access (direct SQL only;
-  -- Data API context is gated by trigger, not by role name).
-  IF NOT has_table_privilege('service_role', 'public.sync', 'TRUNCATE')
-     OR NOT has_table_privilege('service_role', 'public.sync', 'DELETE')
-     OR NOT has_table_privilege('service_role', 'public.sync', 'TRIGGER')
+  -- service_role keeps non-destructive maintenance access. Destructive DML is
+  -- revoked so a leaked service_role key cannot rewrite a row via DELETE +
+  -- INSERT over the Data API; direct SQL as the owner remains the maintenance path.
+  IF has_table_privilege('service_role', 'public.sync', 'DELETE')
+     OR has_table_privilege('service_role', 'public.sync', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'service_role must not hold destructive privileges on public.sync';
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.sync', 'TRIGGER')
      OR NOT has_table_privilege('service_role', 'public.sync', 'MAINTAIN') THEN
     RAISE EXCEPTION 'service_role maintenance privileges must remain available';
   END IF;
