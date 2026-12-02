@@ -36,6 +36,11 @@ BEGIN
 END;
 $fn$;
 
+-- The ACL migration revokes the default PUBLIC EXECUTE on functions, so the
+-- policy helper needs an explicit grant for the roles the test switches to.
+GRANT EXECUTE ON FUNCTION pg_temp.sync_cas_probe_code()
+  TO anon, authenticated, sync_untrusted_probe, service_role;
+
 CREATE POLICY sync_cas_probe_by_code ON sync_cas_probe
   FOR ALL TO anon
   USING (id = pg_temp.sync_cas_probe_code())
