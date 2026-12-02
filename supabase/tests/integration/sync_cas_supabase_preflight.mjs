@@ -13,8 +13,8 @@ const requestHeaders = [
   'x-client-info',
   'x-sync-code',
   'x-sync-expected-updated-at',
+  'prefer',
 ]
-
 const response = await fetch(new URL('/rest/v1/sync', supabaseUrl), {
   method: 'OPTIONS',
   redirect: 'manual',

@@ -64,6 +64,14 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261130192000_restrict_sync_client_privileges.sql
 
+# Harden the write boundary: server-owned updated_at, context gate, finite CHECK.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/migrations/20261201120000_harden_sync_cas_write.sql
+
+# Close the DELETE + INSERT rewrite path for service_role before auditing ACLs.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/migrations/20261201130000_revoke_service_role_sync_destructive.sql
+
 # Verify the client roles have only non-destructive table privileges.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_client_privileges.test.sql
@@ -96,6 +104,14 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/database/sync_cas_write.test.sql
 
+# Prove the legacy DELETE/INSERT bypass and that #81 closes it.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/sync_delete_insert_bypass.test.sql
+
+# Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
+DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
+  node supabase/tests/integration/sync_cas_concurrency.mjs
+
 docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
@@ -106,6 +122,74 @@ docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/sync_cas_postgrest.mjs
 
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/sync_cas_supabase_client.mjs
+
+# Real PostgREST DELETE as service_role: the revoked privilege must fail with
+# SQLSTATE 42501 (not RLS filtering) and leave the row intact.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  -c "INSERT INTO public.sync(id, data) VALUES ('QA-SERVICE-ROLE-DELETE', '{\"value\":1}') ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data"
+
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node --input-type=module <<'NODE'
+import { createHmac } from 'node:crypto'
+import assert from 'node:assert/strict'
+
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const sign = (role) => {
+  const head = encode({ alg: 'HS256', typ: 'JWT' })
+  const payload = encode({ role, aud: role, exp: Math.floor(Date.now() / 1000) + 3600 })
+  const input = head + '.' + payload
+  const signature = createHmac('sha256', process.env.PGRST_JWT_SECRET).update(input).digest('base64url')
+  return input + '.' + signature
+}
+
+const token = sign('service_role')
+const res = await fetch(`${process.env.POSTGREST_URL}/sync?id=eq.QA-SERVICE-ROLE-DELETE`, {
+  method: 'DELETE',
+  headers: { apikey: token, Authorization: `Bearer ${token}`, Prefer: 'return=representation' },
+})
+const body = await res.json().catch(() => ({}))
+assert.ok([401, 403].includes(res.status), `service_role DELETE must be denied, got ${res.status}: ${JSON.stringify(body)}`)
+assert.equal(body.code, '42501', 'service_role DELETE must fail on SQL privilege, not RLS')
+assert.match(String(body.message ?? ''), /permission denied/i)
+console.log('PASS: PostgREST DELETE as service_role denied with 42501')
+NODE
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.sync WHERE id = 'QA-SERVICE-ROLE-DELETE') THEN
+    RAISE EXCEPTION 'TEST_FAILED: denied service_role DELETE removed the row';
+  END IF;
+END;
+$$;
+SQL
+
+# The service_role revoke migration is reversible: re-granting DELETE/TRUNCATE
+# inside a transaction and rolling back restores the least-privilege contract.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate <<'SQL'
+BEGIN;
+GRANT DELETE, TRUNCATE ON TABLE public.sync TO service_role;
+DO $$
+BEGIN
+  IF NOT has_table_privilege('service_role', 'public.sync', 'DELETE')
+     OR NOT has_table_privilege('service_role', 'public.sync', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'TEST_FAILED: service_role rollback grant did not apply';
+  END IF;
+END;
+$$;
+ROLLBACK;
+DO $$
+BEGIN
+  IF has_table_privilege('service_role', 'public.sync', 'DELETE')
+     OR has_table_privilege('service_role', 'public.sync', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'TEST_FAILED: service_role destructive privileges returned after rollback';
+  END IF;
+END;
+$$;
+SQL
+
 # Verify both migrations can be rolled back on this disposable database. The
 # rollback test runs inside a transaction and restores the migrated state.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
@@ -114,3 +198,18 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 # Ensure the rollback verification left the effective client ACL contract intact.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_client_privileges.test.sql
+
+# Reproduce the platform-owned supabase_admin public default ACL model on the
+# same disposable PostgreSQL 17 cluster. This is separate from application
+# owner defaults above and is deliberately never run against Supabase.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/platform_default_acl_probe_setup.sql
+
+# Connect as supabase_admin itself (not SET ROLE) so object ownership and
+# SECURITY DEFINER execution use the modelled platform superuser identity.
+docker exec -i "$DB_CONTAINER" env PGPASSWORD='ci-only-platform-admin-password' \
+  psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U supabase_admin -d brewmate \
+  < supabase/tests/integration/platform_default_acl_probe_objects.sql
+
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/platform_default_acl_probe.mjs
