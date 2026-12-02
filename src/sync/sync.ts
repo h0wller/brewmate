@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { buildPayload, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
+import { syncFailureMessage } from './uiMessages'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
@@ -84,14 +85,20 @@ export async function syncWithStore(
           firstInsertConflict = true
           continue
         }
-        throw new Error('push: ' + result.error.message)
+        throw new Error(syncFailureMessage(result.error))
       }
       if (result.inserted) return merged
       throw new Error('push: Supabase не подтвердил создание строки синхронизации')
     }
 
     const result = await store.update(write, remote.updatedAt)
-    if (result.error) throw new Error('push: ' + result.error.message)
+    if (result.error) {
+      /* A server-side CAS conflict means another writer advanced the version
+         between our read and write. Re-read and merge again, still bounded by
+         MAX_SYNC_ATTEMPTS. */
+      if (result.error.message.startsWith('SYNC_CAS_CONFLICT')) continue
+      throw new Error(syncFailureMessage(result.error))
+    }
     if (result.updated) return merged
 
     /* An empty UPDATE may mean either a stale version or an RLS/permission no-op.
@@ -124,7 +131,7 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
         .select('data, updated_at')
         .eq('id', cfg.code)
         .maybeSingle()
-      if (error) throw new Error('pull: ' + error.message)
+      if (error) throw new Error(syncFailureMessage(error))
       if (!data) return null
 
       const updatedAt: unknown = data.updated_at

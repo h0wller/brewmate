@@ -7,3 +7,13 @@ CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD 'ci-only-authenticator-passwo
 GRANT anon, authenticated, service_role TO authenticator;
 
 GRANT USAGE ON SCHEMA public TO authenticator;
+
+-- Reproduce the legacy Supabase defaults observed in the project's read-only
+-- catalog audit. The least-privilege migration must remove anon/authenticated
+-- defaults while preserving service_role defaults.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  GRANT ALL ON TABLES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
