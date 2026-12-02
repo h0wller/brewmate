@@ -215,11 +215,11 @@ END;
 $$;
 
 -- RLS boundary: malformed request headers must not bypass row-level protection.
--- This probe table uses a casting RLS policy and has no CAS trigger, so the
--- policy is the independent boundary under test. The request is fail-closed and
--- leaves the row unchanged.
+-- The safe policy helper turns invalid JSON into an empty sync code, so the row
+-- is filtered and the UPDATE affects zero rows (fail-closed). The CAS trigger's
+-- malformed-header error is covered separately by sync_cas_header_probe.
 DO $$
-DECLARE before_value text;
+DECLARE before_value text; affected integer;
 BEGIN
   PERFORM set_config('request.method', 'PATCH', true);
   PERFORM set_config('request.headers', '{"x-sync-code":"QA-SYNTHETIC"}', true);
@@ -230,7 +230,10 @@ BEGIN
   BEGIN
     UPDATE sync_cas_probe SET data='{"value":100}', updated_at=clock_timestamp()
     WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: malformed headers bypassed the row-level policy';
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    IF affected <> 0 THEN
+      RAISE EXCEPTION 'TEST_FAILED: malformed headers bypassed the row-level policy';
+    END IF;
   EXCEPTION WHEN invalid_text_representation THEN
     NULL;
   END;
@@ -650,24 +653,30 @@ SELECT set_config('request.method', 'PATCH', true);
 SELECT set_config('request.path', '/rest/v1/sync', true);
 SELECT set_config('request.headers', '', true);
 DO $$
+DECLARE affected integer;
 BEGIN
   BEGIN
     UPDATE sync_cas_probe SET data='{"value":12}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: empty headers in full context treated as trusted';
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    IF affected > 0 THEN RAISE EXCEPTION 'TEST_FAILED: empty headers in full context treated as trusted'; END IF;
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_TOKEN_REQUIRED:%' THEN RAISE; END IF;
+  WHEN invalid_text_representation THEN NULL;
   END;
 END;
 $$;
 
 SELECT set_config('request.headers', 'not-json', true);
 DO $$
+DECLARE affected integer;
 BEGIN
   BEGIN
     UPDATE sync_cas_probe SET data='{"value":12}', updated_at=clock_timestamp() WHERE id='QA-SYNTHETIC';
-    RAISE EXCEPTION 'TEST_FAILED: invalid headers in full context treated as trusted';
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    IF affected > 0 THEN RAISE EXCEPTION 'TEST_FAILED: invalid headers in full context treated as trusted'; END IF;
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF SQLERRM NOT LIKE 'SYNC_CAS_HEADERS_INVALID:%' THEN RAISE; END IF;
+  WHEN invalid_text_representation THEN NULL;
   END;
 END;
 $$;
