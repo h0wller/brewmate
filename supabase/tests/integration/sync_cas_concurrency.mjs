@@ -30,7 +30,7 @@ async function main() {
     SELECT updated_at::text FROM sync_cas_conc_probe WHERE id='RACE';
   `)
   assert.equal(setup.code, 0, setup.err || setup.out)
-  const tokenMatch = setup.out.match(/\d{4}-\d{2}-\d{2}[^\s|]+/)
+  const tokenMatch = setup.out.match(/\d{4}-\d{2}-\d{2}[ T][^\s|]+/)
   assert.ok(tokenMatch, 'no token: ' + setup.out)
   const token = tokenMatch[0].trim()
 
