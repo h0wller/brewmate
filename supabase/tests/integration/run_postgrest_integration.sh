@@ -213,4 +213,3 @@ docker exec -i "$DB_CONTAINER" env PGPASSWORD='ci-only-platform-admin-password' 
 
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/platform_default_acl_probe.mjs
-
