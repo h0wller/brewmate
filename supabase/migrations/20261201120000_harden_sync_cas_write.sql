@@ -16,6 +16,8 @@
 --
 -- This migration never touches ACLs, RLS policies or production data.
 
+BEGIN;
+
 DO $guard$
 BEGIN
   IF EXISTS (
@@ -29,16 +31,23 @@ END;
 $guard$;
 
 -- Guarded so the migration can be re-applied safely after a partial failure.
+-- Idempotency is checked by constraint definition, not only by name, so a stale
+-- or differently-defined object cannot pass as the finite-version constraint.
 DO $constraint$
+DECLARE
+  existing_def text;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'public.sync'::regclass
-      AND conname = 'sync_updated_at_finite'
-  ) THEN
+  SELECT pg_get_constraintdef(oid) INTO existing_def
+  FROM pg_constraint
+  WHERE conrelid = 'public.sync'::regclass
+    AND conname = 'sync_updated_at_finite';
+
+  IF existing_def IS NULL THEN
     ALTER TABLE public.sync
       ADD CONSTRAINT sync_updated_at_finite
       CHECK (updated_at > '-infinity'::timestamptz AND updated_at < 'infinity'::timestamptz);
+  ELSIF existing_def <> 'CHECK ((updated_at > ''-infinity''::timestamptz) AND (updated_at < ''infinity''::timestamptz))' THEN
+    RAISE EXCEPTION 'sync_updated_at_finite has an unexpected definition; repair it manually';
   END IF;
 END;
 $constraint$;
@@ -159,3 +168,5 @@ CREATE TRIGGER sync_enforce_cas_write
 BEFORE INSERT OR UPDATE ON public.sync
 FOR EACH ROW
 EXECUTE FUNCTION public.enforce_sync_cas_write();
+
+COMMIT;

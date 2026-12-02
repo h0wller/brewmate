@@ -214,6 +214,23 @@ BEGIN
 END;
 $$;
 
+-- Explicit trigger-level fail-closed check: a full Data API context with empty
+-- headers must be rejected by the CAS trigger before any row write happens.
+DO $$
+BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
+  PERFORM set_config('request.path', '/rest/v1/sync', true);
+  PERFORM set_config('request.headers', '', true);
+  BEGIN
+    UPDATE sync_cas_header_probe SET data='{"value":7}', updated_at=clock_timestamp()
+    WHERE id='QA-HEADER';
+    RAISE EXCEPTION 'TEST_FAILED: empty headers at the CAS trigger unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'SYNC_CAS_TOKEN_REQUIRED:%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
 -- RLS boundary: malformed request headers must not bypass row-level protection.
 -- The safe policy helper turns invalid JSON into an empty sync code, so the row
 -- is filtered and the UPDATE affects zero rows (fail-closed). The CAS trigger's
