@@ -1,5 +1,5 @@
 ﻿// PostgreSQL integration test: two concurrent CAS writes with same original token.
-// Exactly one succeeds, other gets SYNC_CAS_CONFLICT; row state correct; timestamp monotonic.
+// Exactly one succeeds; the loser writes nothing (0 rows or SYNC_CAS_CONFLICT).
 // Uses two parallel psql sessions against the disposable docker DB.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -57,10 +57,13 @@ async function main() {
   const [r1, r2] = await Promise.all([p1, p2])
 
   const results = [r1, r2]
-  const successes = results.filter(r => r.code === 0 && !/SYNC_CAS_CONFLICT/.test(r.err + r.out))
-  const conflicts = results.filter(r => /SYNC_CAS_CONFLICT/.test(r.err + r.out))
-  assert.equal(successes.length, 1, 'exactly one winner: ' + JSON.stringify(results.map(r=>({code:r.code,err:r.err.slice(-300),out:r.out.slice(-200)}))))
-  assert.equal(conflicts.length, 1, 'one conflict: ' + JSON.stringify(results.map(r=>({code:r.code,err:r.err.slice(-300)}))))
+  // The client sends both the updated_at predicate and the CAS header. The loser
+  // therefore either matches zero rows (UPDATE 0) or, if the row is still matched,
+  // gets SYNC_CAS_CONFLICT from the trigger. Both mean "no write".
+  const winners = results.filter(r => r.code === 0 && /\bUPDATE 1\b/.test(r.out))
+  const losers = results.filter(r => /\bUPDATE 0\b/.test(r.out) || /SYNC_CAS_CONFLICT/.test(r.err + r.out))
+  assert.equal(winners.length, 1, 'exactly one winner: ' + JSON.stringify(results.map(r=>({code:r.code,err:r.err.slice(-300),out:r.out.slice(-200)}))))
+  assert.equal(losers.length, 1, 'loser must not write: ' + JSON.stringify(results.map(r=>({code:r.code,err:r.err.slice(-300),out:r.out.slice(-200)}))))
 
   const final = await psql(`SELECT data->>'value', updated_at::text, updated_at > '${token}'::timestamptz FROM sync_cas_conc_probe WHERE id='RACE';`)
   assert.equal(final.code, 0, final.err)
