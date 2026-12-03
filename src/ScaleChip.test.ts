@@ -43,11 +43,10 @@ vi.mock('react', () => ({
   useEffect(effect: () => void | (() => void), deps?: unknown[]) {
     const index = harness.cursor++
     const previous = harness.hooks[index] as { deps: unknown[] | null; cleanup?: () => void } | undefined
-    const changed = !previous
-      || deps === undefined
-      || previous.deps === null
-      || deps.length !== previous.deps.length
-      || deps.some((value, i) => value !== previous.deps[i])
+    const previousDeps = previous?.deps ?? null
+    const changed = !previous || deps === undefined || previousDeps === null
+      ? true
+      : deps.length !== previousDeps.length || deps.some((value, i) => value !== previousDeps[i])
     if (changed) {
       previous?.cleanup?.()
       const cleanup = effect()
