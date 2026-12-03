@@ -605,4 +605,91 @@ describe('Upstash REST adapters share state across independent instances', () =>
     await expect(upstashProviderStateStore('https://redis.example', 'unit-test-token', unavailable).get('ai:vision:last-good'))
       .rejects.toThrow('upstash state get 503')
   })
+
+describe('shared AI store configuration regression cases', () => {
+  it('does not combine an Upstash URL with a KV token', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    const config = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      KV_REST_API_TOKEN: 'kv-token',
+    })
+
+    expect(config.enabled).toBe(false)
+    expect(config.url).toBeUndefined()
+    expect(config.token).toBeUndefined()
+    expect(config.warning).toContain('per-instance')
+  })
+
+  it('uses a complete KV pair when the higher-priority Upstash pair is partial', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: ' ',
+      KV_REST_API_URL: ' https://kv.example/ ',
+      KV_REST_API_TOKEN: ' kv-token ',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://kv.example',
+      token: 'kv-token',
+      warning: undefined,
+    })
+  })
+
+  it('trims credentials and rejects blank or unsafe shared-store URLs', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      UPSTASH_REDIS_REST_URL: '  https://redis.example/  ',
+      UPSTASH_REDIS_REST_TOKEN: ' token ',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://redis.example',
+      token: 'token',
+    })
+
+    for (const url of [
+      ' ',
+      'not-a-url',
+      'http://redis.example',
+      'https://user:pass@redis.example',
+      'https://redis.example?token=secret',
+      'https://redis.example/#fragment',
+    ]) {
+      const config = resolveSharedVisionStoreConfig({
+        VERCEL_ENV: 'production',
+        UPSTASH_REDIS_REST_URL: url,
+        UPSTASH_REDIS_REST_TOKEN: 'token',
+      })
+      expect(config.enabled, url).toBe(false)
+      expect(config.url, url).toBeUndefined()
+      expect(config.warning, url).toContain('per-instance')
+    }
+  })
+
+  it('warns once when the configured shared counter store fails and keeps AI available', async () => {
+    const { createSharedCounterFallbackWarning } = await import('./vision') as typeof import('./vision') & {
+      createSharedCounterFallbackWarning: (warn: (message: string) => void) => () => void
+    }
+    const { f } = fakeFetch({ 'generativelanguage': [ok()] })
+    const d = deps(f)
+    d.store = { incr: async () => { throw new Error('upstash 503 with private details') } }
+    const warnings: string[] = []
+    const onFallback = createSharedCounterFallbackWarning(message => warnings.push(message))
+    Object.assign(d, { onCounterFallback: onFallback })
+
+    const first = await handle(post(GOOD), d)
+    const second = await handle(post(GOOD), d)
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('per-instance')
+    expect(warnings[0]).not.toContain('private details')
+  })
+})
+
 })
