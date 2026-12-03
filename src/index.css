@@ -105,7 +105,7 @@ input, textarea, select { font-size: 16px; }
 
 /* The fixed PWA update notice must not cover the timer's Reset / Save actions. */
 #root:has(.pwa-update) {
-  padding-bottom: calc(220px + env(safe-area-inset-bottom));
+  padding-bottom: calc(280px + env(safe-area-inset-bottom));
 }
 
 .tabs {
