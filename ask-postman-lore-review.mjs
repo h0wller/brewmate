@@ -187,17 +187,21 @@ function createChunkCandidate(source, rawMetadata, frontMatterTokens, basePrompt
 }
 
 function splitOversizedLine(line, lineNumber, makeCandidate, maxTokens) {
+  // String.slice() indexes UTF-16 code units and may split a surrogate pair.
+  // Array.from() makes the binary-search offsets Unicode code points instead.
+  const codePoints = Array.from(line);
   const chunks = [];
   let offset = 0;
 
-  while (offset < line.length) {
+  while (offset < codePoints.length) {
     let low = offset + 1;
-    let high = line.length;
+    let high = codePoints.length;
     let best = null;
 
     while (low <= high) {
       const middle = Math.floor((low + high) / 2);
-      const candidate = makeCandidate(line.slice(offset, middle), lineNumber, lineNumber);
+      const content = codePoints.slice(offset, middle).join("");
+      const candidate = makeCandidate(content, lineNumber, lineNumber);
       if (candidate.estimatedTokens <= maxTokens) {
         best = { end: middle, candidate };
         low = middle + 1;
