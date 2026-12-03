@@ -280,9 +280,11 @@ Companion должен применять эти правила к каждом�
 
 ### Companion
 
-- Отдельные тесты на unknown, recipe snapshot, timer, instrument, calculated, user-selected, user-reported и estimated.
-- Тесты должны запрещать для legacy `finalG` и `curve` слова «измерено», «выход напитка» и эквивалентные формулировки.
-- Длинный контекст должен сохранять происхождение критических значений при truncation.
+- [x] Поля рецепта, таймера, сенсорной оценки, вкусовой отметки, заметок и зерна описываются с учётом их собственного provenance (Draft PR #103).
+- [x] BLE evidence прикрепляется только к соответствующим точкам; context содержит driver, исходное показание, site tare offset, stability flag, BLE receive time и отдельный timer `t` (Draft PR #103).
+- [x] Legacy/future/unknown источники не повышаются до измерений; `finalG` не называется независимым выходом напитка (Draft PR #103).
+- [x] Критические сведения о происхождении измерений располагаются до свободных заметок, которые могут быть усечены (Draft PR #103).
+- CI #47066442435: все 3 jobs successful.
 
 ## 9. Implementation slices и статус
 
@@ -292,7 +294,7 @@ Companion должен применять эти правила к каждом�
 | 1. Тип и capture | `src/types.ts`, `src/ScaleChip.tsx`, `src/useBrewTimer.ts`, `src/bt/*`, `src/brewlog/curve.ts` | Структурированное scale reading проходит до timer sampler; новые samples хранят optional evidence | Реализация в Draft PR #100; CI зелёный. До принятия в main остаётся физическая проверка BLE и gate PR #95 |
 | 2. Provenance factory/edit | `src/brewlog/*`, `src/App.tsx`, `src/LogView.tsx` | Создание, редактирование и очистка полей атомарно меняют provenance | Реализовано в Draft PR #101; CI зелёный. Дополнительные UI-редакторы полей остаются вне этого среза |
 | 3. Persistence / compatibility | `src/brewlog/provenance.ts`, `src/sync/merge.ts`, `src/storage.ts`, backup code и тесты | v1 validation; legacy unknown; future version preserved | Реализовано в Draft PR #102; CI зелёный. Backup JSON round-trip, sanitize/import/local load, whole-record merge, unknown future versions проверены; DB migration не требуется |
-| 4. Companion | `src/companion/context.ts` и tests | Формулировки зависят от provenance каждого поля | Не называть curve выходом напитка |
+| 4. Companion | `src/companion/context.ts` и tests | Формулировки зависят от provenance каждого поля | Реализовано в Draft PR #103; CI зелёный. Проверены unknown/legacy, per-field labels, per-point BLE evidence, `finalG` semantics и truncation |
 | 5. Runtime validation | browser tests и реальный BLE девайс | Проверены timer sampling, reconnect, unit/tare transition, backup/sync/Companion flow | Desktop CI не заменяет физическую проверку весов или iOS/Android |
 
 Эти срезы — порядок и декомпозиция, а не разрешение начать их все одновременно. Каждому implementation slice нужен отдельный file ownership/branch/PR handoff. Этот документ не резервирует исходники.
