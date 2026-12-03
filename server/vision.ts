@@ -524,11 +524,16 @@ async function callProvider(
   }
 }
 
+/* Maximum cooldown written by this application; shared timestamps are validated against it. */
+const MAX_PROVIDER_COOLDOWN_S = 600
+const MAX_PROVIDER_COOLDOWN_MS = MAX_PROVIDER_COOLDOWN_S * 1000
+const PROVIDER_COOLDOWN_CLOCK_SKEW_MS = 30_000
+
 /* Сколько секунд провайдера не трогаем после ошибки. 429 — обычно минутный лимит;
    401/403 — ключ не принят (это ошибка настройки, а не «лимит»), и о ней нужно узнать из логов. */
 export function cooldownS(e: ProviderError): number {
   if (e.status === 429) return Math.min(e.retryAfterS ?? 60, 300)
-  if (e.status === 401 || e.status === 403) return 600
+  if (e.status === 401 || e.status === 403) return MAX_PROVIDER_COOLDOWN_S
   if (e.status === 400) return 0          // скорее всего, картинка; другому провайдеру может подойти
   return 30
 }
@@ -539,13 +544,31 @@ export const newHealth = (): Health => ({ until: new Map() })
 const HEALTH_PREFIX = 'ai:vision:provider-until:'
 const LAST_GOOD_KEY = 'ai:vision:last-good'
 
+function parseProviderCooldownUntil(raw: string | null, now: number): number | undefined {
+  /* Date.now() values are canonical decimal millisecond timestamps. A safe integer
+     also prevents precision loss when persisted data is parsed back into a number. */
+  if (!raw || raw.length > 16 || !/^(0|[1-9]\d*)$/.test(raw) || !Number.isSafeInteger(now)) {
+    return undefined
+  }
+
+  const until = Number(raw)
+  if (!Number.isSafeInteger(until) || until <= now) return undefined
+
+  /* Another serverless instance may have a slightly slower clock. Do not accept
+     persisted expiries beyond any cooldown this version can write plus that skew. */
+  const latestAllowedUntil = now + MAX_PROVIDER_COOLDOWN_MS + PROVIDER_COOLDOWN_CLOCK_SKEW_MS
+  if (!Number.isSafeInteger(latestAllowedUntil) || until > latestAllowedUntil) return undefined
+
+  return until
+}
+
 async function readSharedHealth(store: ProviderStateStore | undefined, providers: Provider[], health: Health, now: number, log: (m: string) => void, logScope = 'vision'): Promise<void> {
   if (!store) return
   try {
     const values = await Promise.all(providers.map(async p => [p.id, await store.get(HEALTH_PREFIX + p.id)] as const))
     for (const [id, raw] of values) {
-      const until = Number(raw)
-      if (raw && Number.isFinite(until) && until > now) health.until.set(id, Math.max(health.until.get(id) ?? 0, until))
+      const until = parseProviderCooldownUntil(raw, now)
+      if (until !== undefined) health.until.set(id, Math.max(health.until.get(id) ?? 0, until))
     }
     const lastGood = await store.get(LAST_GOOD_KEY)
     if (lastGood && providers.some(p => p.id === lastGood)) health.lastGood = lastGood
