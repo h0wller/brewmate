@@ -169,6 +169,96 @@ describe('syncWithStore optimistic concurrency', () => {
 })
 
 
+describe('syncWithStore server error handling', () => {
+  const baseTime = Date.parse('2026-11-30T10:00:00.000Z')
+
+  it('retries a CAS conflict reported by the server instead of failing', async () => {
+    let current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    let updates = 0
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async (next: { data: Record<string, unknown>; updated_at: string }, expected: string | null) => {
+        updates += 1
+        if (updates === 1) {
+          current = { data: syncDataWith('base', 'other-device'), updatedAt: '2026-11-30T10:00:00.001Z' }
+          return { updated: false, error: { code: 'P0001', message: 'SYNC_CAS_CONFLICT: the sync version changed' } }
+        }
+        if (current.updatedAt !== expected) return { updated: false }
+        current = { data: next.data as ReturnType<typeof syncDataWith>, updatedAt: next.updated_at }
+        return { updated: true }
+      },
+    }
+
+    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime)
+
+    expect(result.recipes.map(item => item.id).sort()).toEqual(['base', 'other-device', 'this-device'])
+    expect(updates).toBe(2)
+  })
+
+  it('localizes an upgrade-required error without leaking the server marker', async () => {
+    const current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async () => ({
+        updated: false,
+        error: { code: 'P0001', message: 'SYNC_CLIENT_UPGRADE_REQUIRED: reload BrewMate before syncing' },
+      }),
+    }
+
+    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+      .catch((e: unknown) => e)
+    expect(caught).toBeInstanceOf(Error)
+    const error = caught as Error
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).not.toContain('SYNC_CLIENT_UPGRADE_REQUIRED')
+    expect(error.message).not.toContain('reload BrewMate')
+    expect(error.message).toMatch(/обнов|версию/i)
+  })
+
+  it('does not expose a raw SQL permission error to the user', async () => {
+    const current = { data: syncDataWith('base'), updatedAt: '2026-11-30T10:00:00.000Z' }
+    const store = {
+      read: async () => current,
+      insert: async () => ({ inserted: false, error: { code: '23505', message: 'duplicate' } }),
+      update: async () => ({
+        updated: false,
+        error: { code: '42501', message: 'permission denied for table sync' },
+      }),
+    }
+
+    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+      .catch((e: unknown) => e)
+    expect(caught).toBeInstanceOf(Error)
+    const error = caught as Error
+
+    expect(error.message).not.toContain('permission denied')
+    expect(error.message).not.toContain('table sync')
+    expect(error.message).toMatch(/права|прав/i)
+  })
+
+  it('localizes an upgrade-required error before the first row is created', async () => {
+    const store = {
+      read: async () => null,
+      insert: async () => ({
+        inserted: false,
+        error: { code: 'P0001', message: 'SYNC_CLIENT_UPGRADE_REQUIRED: reload BrewMate before syncing' },
+      }),
+      update: async () => ({ updated: false }),
+    }
+
+    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+      .catch((e: unknown) => e)
+    expect(caught).toBeInstanceOf(Error)
+    const error = caught as Error
+
+    expect(error.message).not.toContain('SYNC_CLIENT_UPGRADE_REQUIRED')
+    expect(error.message).toMatch(/обнов|версию/i)
+  })
+})
+
 describe('syncAll compare-and-swap requests', () => {
   it('uses PATCH constrained by the version read from the server', async () => {
     const requests: { url: string; method: string; headers: Headers; body: string }[] = []
