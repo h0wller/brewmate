@@ -24,6 +24,78 @@ describe('buildContext',()=>{
   const c=buildContext({name:'entry',id:'l1'},[],[],[l])
   for(const x of ['метод V60','18 г кофе','288 г воды','93 °C','Comandante C40','192 с','245 г','записано точек 2','водянистый','Слишком водянистый вкус','Эфиопия Иргачефф'])expect(c).toContain(x)
  })
+ it('uses field provenance and point evidence without claiming an independent beverage yield',()=>{
+  const capturedAtMs=1_700_000_000_000
+  const evidence={
+   version:1 as const,
+   kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula',driverLabel:'FUTULA / LFSmart'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:true,receivedAtMs:capturedAtMs+180,
+  }
+  const recipeSnapshot={kind:'recipe_snapshot' as const,capturedAtMs,recipeId:'recipe-1'}
+  const l=log({
+   title:'Ethiopia V60',method:'V60',doseG:18,waterG:288,tempC:93,
+   durationS:192,finalG:245,
+   curve:[{t:10,g:40},{t:185,g:245,evidence}],
+   beanName:'Ethiopia Yirgacheffe',
+   rating:4,taste:'balanced',notes:'Clean cup',
+   provenance:{
+    version:1,
+    fields:{
+     title:recipeSnapshot,method:recipeSnapshot,doseG:recipeSnapshot,waterG:recipeSnapshot,
+     tempC:recipeSnapshot,steps:recipeSnapshot,grind:recipeSnapshot,
+     durationS:{kind:'timer',capturedAtMs,clock:'app_wall_clock'},
+     finalG:{kind:'calculated',calculatedAtMs:capturedAtMs,operation:'last_curve_sample',version:1,inputs:['curve']},
+     beanName:{kind:'user_selected',capturedAtMs,context:'bean_association'},
+     rating:{kind:'user_reported',capturedAtMs},taste:{kind:'user_reported',capturedAtMs},notes:{kind:'user_reported',capturedAtMs},
+    },
+   },
+  })
+  const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+  expect(c).toContain('снимок рецепта')
+  expect(c).toContain('таймер')
+  expect(c).toContain('выбрано пользователем')
+  expect(c).toContain('BLE-весы')
+  expect(c).toContain('246.5 г')
+  expect(c).toContain('tare offset 1.5 г')
+  expect(c).toContain('device stable')
+  expect(c).toContain('receivedAtMs')
+  expect(c).toContain('последняя сохранённая точка')
+  expect(c).not.toContain('Фактический выход напитка')
+ })
+
+ it('does not upgrade legacy finalG or curves to measured scale output',()=>{
+  const legacy=log({finalG:245,curve:[{t:180,g:245}]})
+  const c=buildContext({name:'entry',id:'l1'},[],[],[legacy])
+
+  expect(c).toContain('источник не указан')
+  expect(c).toContain('245 г')
+  expect(c).not.toContain('Фактический выход напитка')
+  expect(c).not.toContain('по показанию весов')
+ })
+
+ it('keeps critical measurement provenance ahead of long notes when context is truncated',()=>{
+  const capturedAtMs=1_700_000_000_000
+  const evidence={
+   version:1 as const,kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:false,receivedAtMs:capturedAtMs,
+  }
+  const l=log({
+   finalG:245,curve:[{t:180,g:245,evidence}],
+   notes:'note '.repeat(2_000),
+   provenance:{version:1,fields:{
+    finalG:{kind:'calculated',calculatedAtMs:capturedAtMs,operation:'last_curve_sample',version:1,inputs:['curve']},
+    notes:{kind:'user_reported',capturedAtMs},
+   }},
+  })
+  const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+  expect(c.length).toBeLessThanOrEqual(4_000)
+  expect(c).toContain('246.5 г')
+  expect(c).toContain('device stable: false')
+ })
  it('does not fabricate missing values for legacy log',()=>{
   const legacy={id:'legacy',title:'Старая запись',createdAt:1} as unknown as BrewLog,c=buildContext({name:'entry',id:'legacy'},[],[],[legacy])
   expect(c).toContain('метод не указан');expect(c).toContain('доза не указана');expect(c).toContain('длительность таймера не сохранена');expect(c).not.toContain('undefined')
