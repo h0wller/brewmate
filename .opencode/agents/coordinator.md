@@ -14,6 +14,74 @@ permissions:
   - action: websearch
     resource: "*"
     effect: ask
+  # GitHub MCP defaults to ask; only the narrow coordination allowlist is automatic.
+  # OpenCode normalizes the server/tool action as github_<tool>.
+  - action: github_*
+    resource: "*"
+    effect: ask
+  - action: github_fetch_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_compare_commits
+    resource: "*"
+    effect: allow
+  - action: github_search
+    resource: "*"
+    effect: allow
+  - action: github_add_comment_to_issue
+    resource: "*"
+    effect: allow
+  - action: github_create_issue
+    resource: "*"
+    effect: allow
+  - action: github_create_branch
+    resource: "*"
+    effect: allow
+  - action: github_create_pull_request
+    resource: "*"
+    effect: allow
+  # The coordinator must not edit source through GitHub's Contents/Git Data API.
+  - action: github_create_blob
+    resource: "*"
+    effect: deny
+  - action: github_create_tree
+    resource: "*"
+    effect: deny
+  - action: github_create_commit
+    resource: "*"
+    effect: deny
+  - action: github_update_ref
+    resource: "*"
+    effect: deny
+  - action: github_delete_*
+    resource: "*"
+    effect: deny
+  - action: github_delete_file
+    resource: "*"
+    effect: deny
+  # Merge is owner-controlled and must happen outside the coordinator agent.
+  - action: github_merge_pull_request
+    resource: "*"
+    effect: deny
+  # Metadata changes and CI reruns can affect shared workflow state; ask each time.
+  - action: github_update_issue
+    resource: "*"
+    effect: ask
+  - action: github_update_pull_request
+    resource: "*"
+    effect: ask
+  - action: github_mark_pull_request_ready_for_review
+    resource: "*"
+    effect: ask
+  - action: github_rerun_*
+    resource: "*"
+    effect: ask
 ---
 
 # BrewMate — Project Coordinator
