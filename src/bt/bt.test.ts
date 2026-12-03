@@ -67,6 +67,28 @@ describe('connectScale disconnect lifecycle', () => {
     expect(gatt.connect).toHaveBeenCalledTimes(1)
   })
 
+  it('reconnects after the delay when the user has not manually disconnected', async () => {
+    vi.useFakeTimers()
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onInfo = vi.fn()
+    const onConnect = vi.fn()
+    const onDisconnect = vi.fn()
+
+    const handle = await connectScale(vi.fn(), onInfo, onConnect, onDisconnect)
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    expect(onConnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(onConnect).toHaveBeenCalledTimes(2)
+    expect(onInfo).toHaveBeenCalledWith('✔ переподключено')
+    handle.disconnect()
+  })
+
   it('does not report a manual disconnect as an unexpected device loss', async () => {
     const { device } = createFakeDevice()
     vi.stubGlobal('navigator', {
