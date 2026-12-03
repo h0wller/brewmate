@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
-import { createBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
+import { createBrewLogProvenance, sanitizeBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
 
 const baseLog = (extra: Partial<BrewLog> = {}): BrewLog => ({
   id: 'log-1',
@@ -184,5 +184,77 @@ describe('updateBrewLogWithProvenance', () => {
       kind: 'user_reported', capturedAtMs: 240_000,
     })
     expect(Object.keys(second.provenance ?? {})).toEqual(['version', 'fields'])
+  })
+})
+
+describe('sanitizeBrewLogProvenance — scale evidence arithmetic invariant', () => {
+  const evidence = (deviceValueG: number, siteTareOffsetG: number) => ({
+    version: 1 as const,
+    kind: 'instrument_reading' as const,
+    instrument: { type: 'scale' as const, transport: 'web_bluetooth' as const, driverId: 'bookoo' },
+    sourceUnit: 'г' as const,
+    deviceValueG,
+    siteTareOffsetG,
+    deviceStable: true,
+    receivedAtMs: 1_000,
+  })
+
+  it('retains evidence whose recorded grams equal the rounded device-minus-tare value', () => {
+    const log = baseLog({ curve: [{ t: 10, g: 24, evidence: evidence(25.5, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0].evidence).toEqual(evidence(25.5, 1.5))
+  })
+
+  it('retains evidence within the timer curve one-decimal rounding', () => {
+    // 25.56 - 1.5 = 24.06, rounded to the curve's 0.1 g precision.
+    const log = baseLog({ curve: [{ t: 10, g: 24.1, evidence: evidence(25.56, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0].evidence).toEqual(evidence(25.56, 1.5))
+  })
+
+  it('strips evidence when grams contradict the device-minus-tare value but keeps the point', () => {
+    const log = baseLog({ curve: [{ t: 10, g: 999, evidence: evidence(25.5, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0]).toEqual({ t: 10, g: 999 })
+  })
+
+  it('strips evidence when the containing sample has no finite gram value', () => {
+    const log = baseLog({
+      curve: [{ t: 10, evidence: evidence(25.5, 1.5) } as unknown as { t: number; g: number }],
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0]).toEqual({ t: 10 })
+  })
+
+  it('drops malformed v1 evidence without touching valid neighbours or legacy points', () => {
+    const log = baseLog({
+      curve: [
+        { t: 0, g: 0 },
+        { t: 5, g: 10, evidence: { version: 1, kind: 'instrument_reading' } },
+        { t: 10, g: 24, evidence: evidence(25.5, 1.5) },
+      ] as never,
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve).toEqual([
+      { t: 0, g: 0 },
+      { t: 5, g: 10 },
+      { t: 10, g: 24, evidence: evidence(25.5, 1.5) },
+    ])
+  })
+
+  it('leaves logs without evidence unchanged', () => {
+    const log = baseLog({ curve: [{ t: 0, g: 0 }, { t: 180, g: 240 }] })
+
+    expect(sanitizeBrewLogProvenance(log)).toBe(log)
   })
 })
