@@ -45,9 +45,15 @@ permissions:
     effect: allow
   - action: github_create_pull_request
     resource: "*"
-    effect: allow
+    effect: ask
   # The coordinator must not edit source through GitHub's Contents/Git Data API.
   - action: github_create_blob
+    resource: "*"
+    effect: deny
+  - action: github_create_file
+    resource: "*"
+    effect: deny
+  - action: github_update_file
     resource: "*"
     effect: deny
   - action: github_create_tree
@@ -67,6 +73,9 @@ permissions:
     effect: deny
   # Merge is owner-controlled and must happen outside the coordinator agent.
   - action: github_merge_pull_request
+    resource: "*"
+    effect: deny
+  - action: github_enable_auto_merge
     resource: "*"
     effect: deny
   # Metadata changes and CI reruns can affect shared workflow state; ask each time.
