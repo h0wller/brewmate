@@ -122,7 +122,7 @@ export function updateBrewLogWithProvenance(
   if (!validTime(capturedAtMs)) throw new RangeError('capturedAtMs must be a finite non-negative timestamp')
 
   const fields = { ...(log.provenance?.fields ?? {}) }
-  const patchValues = patch as Record<string, unknown>
+  const patchValues = patch as unknown as Record<string, unknown>
 
   for (const field of Object.keys(patchValues)) {
     const value = patchValues[field]
