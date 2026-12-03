@@ -18,6 +18,10 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+      - name: Test Lore prompt accounting and chunk integrity
+        run: |
+          node --check ask-postman-lore-review.mjs
+          node --test ask-postman-lore-review.node-test.mjs
 
   build-windows:
     runs-on: windows-latest
