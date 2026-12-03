@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
