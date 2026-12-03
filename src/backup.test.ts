@@ -89,3 +89,77 @@ describe('восстановление «Моя кофемолка» из фай
     expect(hasProfile({ calibration: { fine: '5' } })).toBe(true)
   })
 })
+
+
+describe('BrewLog provenance backup compatibility', () => {
+  it('preserves field provenance and point evidence through JSON backup round-trip', () => {
+    const log = {
+      id: 'log-1',
+      title: 'V60',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      finalG: 24,
+      curve: [{
+        t: 180,
+        g: 24,
+        evidence: {
+          version: 1,
+          kind: 'instrument_reading',
+          instrument: {
+            type: 'scale',
+            transport: 'web_bluetooth',
+            driverId: 'futula',
+            driverLabel: 'FUTULA / LFSmart',
+          },
+          sourceUnit: 'г',
+          deviceValueG: 25.5,
+          siteTareOffsetG: 1.5,
+          deviceStable: true,
+          receivedAtMs: 1_700_000_000_123,
+        },
+      }],
+      provenance: {
+        version: 1,
+        fields: {
+          title: { kind: 'recipe_snapshot', capturedAtMs: 1_700_000_000_000, recipeId: 'recipe-1' },
+          rating: { kind: 'user_reported', capturedAtMs: 1_700_000_000_500 },
+        },
+      },
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_500,
+    }
+    const data = { ...emptyData(), logs: [log] }
+    const backup = makeBackup(data, mine, '2026-12-03T08:00:00.000Z')
+    const decoded = parseBackupJson(JSON.stringify(backup))
+    const restored = sanitizeData(decoded)
+
+    expect(restored.logs).toEqual([log])
+  })
+
+  it('keeps legacy BrewLog backups without provenance unchanged', () => {
+    const legacy = {
+      id: 'legacy',
+      title: 'Old V60',
+      method: 'v60',
+      doseG: 15,
+      waterG: 250,
+      tempC: 92,
+      steps: [],
+      startedAt: 1,
+      durationS: 120,
+      finalG: 200,
+      curve: [{ t: 120, g: 200 }],
+      createdAt: 1,
+    }
+    const backup = makeBackup({ ...emptyData(), logs: [legacy] }, mine)
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(backup)))
+
+    expect(restored.logs).toEqual([legacy])
+    expect(restored.logs[0].provenance).toBeUndefined()
+  })
+})
