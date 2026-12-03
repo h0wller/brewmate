@@ -605,6 +605,7 @@ describe('Upstash REST adapters share state across independent instances', () =>
     await expect(upstashProviderStateStore('https://redis.example', 'unit-test-token', unavailable).get('ai:vision:last-good'))
       .rejects.toThrow('upstash state get 503')
   })
+})
 
 describe('shared AI store configuration regression cases', () => {
   it('does not combine an Upstash URL with a KV token', async () => {
@@ -620,6 +621,15 @@ describe('shared AI store configuration regression cases', () => {
     expect(config.url).toBeUndefined()
     expect(config.token).toBeUndefined()
     expect(config.warning).toContain('per-instance')
+
+    const reverse = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      KV_REST_API_URL: 'https://kv.example',
+      UPSTASH_REDIS_REST_TOKEN: 'upstash-token',
+    })
+    expect(reverse.enabled).toBe(false)
+    expect(reverse.url).toBeUndefined()
+    expect(reverse.token).toBeUndefined()
   })
 
   it('uses a complete KV pair when the higher-priority Upstash pair is partial', async () => {
@@ -688,6 +698,4 @@ describe('shared AI store configuration regression cases', () => {
     expect(warnings[0]).toContain('per-instance')
     expect(warnings[0]).not.toContain('private details')
   })
-})
-
 })
