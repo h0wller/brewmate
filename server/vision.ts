@@ -689,9 +689,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     lim = await checkLimits(deps.store, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
   } catch (e) {
     /* сбой общего хранилища не должен отключать AI: считаем лимит в памяти этого экземпляра */
-    try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
     deps.log?.(`vision: счётчики недоступны: ${(e as Error).message}`)
     lim = await checkLimits(fallbackStore, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
+    try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
   }
   if (!lim.ok) return json(429, { error: 'limit', scope: lim.scope, resetAt: lim.resetAt })
 
