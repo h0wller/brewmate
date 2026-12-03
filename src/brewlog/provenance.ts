@@ -262,7 +262,7 @@ function isValidProvenanceV1(value: UnknownRecord): boolean {
   return true
 }
 
-function isValidWeightSampleEvidenceV1(value: UnknownRecord): boolean {
+function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): boolean {
   if (value.version !== 1 || value.kind !== 'instrument_reading' || !isRecord(value.instrument)) {
     return false
   }
@@ -275,6 +275,8 @@ function isValidWeightSampleEvidenceV1(value: UnknownRecord): boolean {
     value.sourceUnit === 'г' &&
     typeof value.deviceValueG === 'number' && Number.isFinite(value.deviceValueG) &&
     typeof value.siteTareOffsetG === 'number' && Number.isFinite(value.siteTareOffsetG) &&
+    typeof sampleG === 'number' && Number.isFinite(sampleG) &&
+    sampleG === Math.round((value.deviceValueG - value.siteTareOffsetG) * 10) / 10 &&
     typeof value.deviceStable === 'boolean' &&
     isTimestamp(value.receivedAtMs)
 }
@@ -314,7 +316,7 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
     const hasVersion = isRecord(evidence) &&
       Object.prototype.hasOwnProperty.call(evidence, 'version')
     if (hasVersion && evidence.version !== 1) return sample
-    if (isRecord(evidence) && isValidWeightSampleEvidenceV1(evidence)) return sample
+    if (isRecord(evidence) && isValidWeightSampleEvidenceV1(evidence, sample.g)) return sample
 
     changed = true
     const { evidence: _invalid, ...clean } = sample

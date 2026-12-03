@@ -99,7 +99,7 @@ describe('BrewLog provenance sanitization and compatibility', () => {
       driverLabel: 'FUTULA / LFSmart',
     },
     sourceUnit: 'г',
-    deviceValueG: 24.7,
+    deviceValueG: 26.2,
     siteTareOffsetG: 1.5,
     deviceStable: true,
     receivedAtMs: 1_700_000_000_123,
