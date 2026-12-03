@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkLimits, handle, loadLimits, loadProviders, memoryStore, newHealth, normalizeVisionResult, PROVIDER_REGISTRY, runChat, runVision, validProviderBaseUrl, validateRequest,
+  checkLimits, handle, loadLimits, loadProviders, memoryStore, newHealth, normalizeVisionResult, PROVIDER_REGISTRY, runChat, runVision, upstashProviderStateStore, upstashStore, validProviderBaseUrl, validateRequest,
 } from './vision'
 import type { Deps, Env, Provider } from './vision'
 
@@ -524,5 +524,85 @@ describe('shared AI store configuration and production warning', () => {
     expect(partial.enabled).toBe(false)
     expect(partial.warning).toBeTruthy()
     expect(partial.warning).not.toContain('do-not-log-this-token')
+  })
+})
+
+
+describe('Upstash REST adapters share state across independent instances', () => {
+  it('shares counters through the remote pipeline and applies the expiry only once', async () => {
+    const counters = new Map<string, number>()
+    const expiries = new Map<string, number>()
+    const requestUrls: string[] = []
+    const authorizationHeaders: string[] = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requestUrls.push(String(input))
+      authorizationHeaders.push(new Headers(init?.headers).get('authorization') ?? '')
+      const commands = JSON.parse(String(init?.body)) as (string | number)[][]
+      const results = commands.map(command => {
+        const [operation, key, value, option] = command
+        if (operation === 'INCR') {
+          const next = (counters.get(String(key)) ?? 0) + 1
+          counters.set(String(key), next)
+          return { result: next }
+        }
+        if (operation === 'EXPIRE') {
+          if (!expiries.has(String(key))) expiries.set(String(key), Number(value))
+          return { result: 1 }
+        }
+        throw new Error(`Unexpected Redis command: ${String(operation)} ${String(option ?? '')}`)
+      })
+      return new Response(JSON.stringify(results), { status: 200 })
+    }) as typeof fetch
+
+    const firstInstance = upstashStore('https://redis.example/', 'unit-test-token', fetchFn)
+    const secondInstance = upstashStore('https://redis.example/', 'unit-test-token', fetchFn)
+
+    expect(await firstInstance.incr('ai:g:2026-12-03', 172800)).toBe(1)
+    expect(await secondInstance.incr('ai:g:2026-12-03', 172800)).toBe(2)
+    expect(counters.get('ai:g:2026-12-03')).toBe(2)
+    expect(expiries.get('ai:g:2026-12-03')).toBe(172800)
+    expect(requestUrls).toEqual([
+      'https://redis.example/pipeline',
+      'https://redis.example/pipeline',
+    ])
+    expect(authorizationHeaders).toEqual([
+      'Bearer unit-test-token',
+      'Bearer unit-test-token',
+    ])
+  })
+
+  it('shares provider cooldown state across independent store instances and preserves the TTL', async () => {
+    const state = new Map<string, string>()
+    const ttlByKey = new Map<string, number>()
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      if (command[0] === 'SET') {
+        const key = String(command[1])
+        state.set(key, String(command[2]))
+        expect(command[3]).toBe('EX')
+        ttlByKey.set(key, Number(command[4]))
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 })
+      }
+      if (command[0] === 'GET') {
+        return new Response(JSON.stringify({ result: state.get(String(command[1])) ?? null }), { status: 200 })
+      }
+      throw new Error(`Unexpected Redis command: ${String(command[0])}`)
+    }) as typeof fetch
+
+    const firstInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const secondInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+
+    await firstInstance.set('ai:vision:provider-until:gemini', '1790000060000', 60)
+    expect(await secondInstance.get('ai:vision:provider-until:gemini')).toBe('1790000060000')
+    expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
+  })
+
+  it('does not silently treat an unavailable Upstash REST endpoint as a successful shared write', async () => {
+    const unavailable = (async () => new Response('unavailable', { status: 503 })) as typeof fetch
+
+    await expect(upstashStore('https://redis.example', 'unit-test-token', unavailable).incr('ai:g:test', 60))
+      .rejects.toThrow('upstash 503')
+    await expect(upstashProviderStateStore('https://redis.example', 'unit-test-token', unavailable).get('ai:vision:last-good'))
+      .rejects.toThrow('upstash state get 503')
   })
 })
