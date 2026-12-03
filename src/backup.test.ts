@@ -4,7 +4,7 @@ import type { DialInProfile } from './beans/dialInProfile'
 import type { PhotoGrindProfile } from './grind/store'
 import { emptyData, sanitizeData } from './sync/merge'
 import { emptyProfile } from './grinders/profile'
-import type { GrinderProfile } from './types'
+import type { BrewLog, GrinderProfile } from './types'
 
 const mine: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: { medium: '24' } }
 const photoProfile: PhotoGrindProfile = { grinderId: 'comandante-c40', size: 'medium', setting: 24, measuredSetting: 22, d50: 800, updatedAt: 100, checkId: 'check-1' }
@@ -93,7 +93,7 @@ describe('восстановление «Моя кофемолка» из фай
 
 describe('BrewLog provenance backup compatibility', () => {
   it('preserves field provenance and point evidence through JSON backup round-trip', () => {
-    const log = {
+    const log: BrewLog = {
       id: 'log-1',
       title: 'V60',
       method: 'v60',
