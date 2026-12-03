@@ -228,7 +228,7 @@ describe('runVision: перебор провайдеров', () => {
       state,
     )
 
-    expect(out).toEqual({ ok: true, result: { reply: JSON.stringify(MODEL_JSON) }, provider: 'groq' })
+    expect(out).toEqual({ ok: true, result: { reply: 'Ответ от Groq' }, provider: 'groq' })
     expect(calls).toEqual(['gem.test', 'groq.test'])
   })
 
@@ -546,7 +546,7 @@ describe('handle: HTTP-обработчик', () => {
   })
 
   it('falls back to per-instance counters even when the diagnostic logger throws', async () => {
-    const { f } = fakeFetch({ 'generativelanguage': [ok('Ответ после fallback')] })
+    const { f } = fakeFetch({ 'generativelanguage': [ok()] })
     const d = deps(f)
     d.store = {
       incr: async () => { throw new Error('shared counter unavailable') },
@@ -556,7 +556,7 @@ describe('handle: HTTP-обработчик', () => {
     const response = await handle(post(GOOD, { 'x-real-ip': '203.0.113.91' }), d)
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ result: { bean: MODEL_JSON.bean, recipe: MODEL_JSON.recipe } })
+    expect(await response.json()).toEqual({ result: MODEL_JSON })
   })
 
   it('chat: provider-state read and write failures do not break a successful AI response', async () => {
