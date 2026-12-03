@@ -37,6 +37,12 @@ permissions:
   - action: github_pull_request_read
     resource: "*"
     effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
 
   # Narrow coordination operations: comments and creating an empty branch only.
   - action: github_add_issue_comment
@@ -92,6 +98,12 @@ permissions:
     resource: "*"
     effect: deny
   - action: github_fork_repository
+    resource: "*"
+    effect: deny
+  - action: github_create_repository_ruleset
+    resource: "*"
+    effect: deny
+  - action: github_custom_properties_write
     resource: "*"
     effect: deny
 
