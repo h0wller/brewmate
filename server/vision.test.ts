@@ -739,13 +739,13 @@ describe('Upstash REST adapters share state across independent instances', () =>
   it('keeps the provider-state GET deadline active while reading the REST response body', async () => {
     vi.useFakeTimers()
     try {
-      let signal: AbortSignal | null = null
+      const captured: { signal: AbortSignal | null } = { signal: null }
       let bodyAborted = false
       const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-        signal = init?.signal ?? null
+        captured.signal = init?.signal ?? null
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
-            signal?.addEventListener('abort', () => {
+            captured.signal?.addEventListener('abort', () => {
               bodyAborted = true
               controller.error(new Error('response body aborted'))
             }, { once: true })
@@ -757,11 +757,11 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const operation = upstashProviderStateStore(
         'https://redis.example', 'unit-test-token', fetchFn,
       ).get('ai:vision:last-good')
-      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
 
       await vi.advanceTimersByTimeAsync(2_000)
 
-      expect(signal?.aborted).toBe(true)
+      expect(captured.signal?.aborted).toBe(true)
       expect(bodyAborted).toBe(true)
       await expect(operation).rejects.toThrow('upstash request timed out')
     } finally {
