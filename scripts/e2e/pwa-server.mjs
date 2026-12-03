@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, unlinkSync, statSync } from 'node:fs'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { extname, join, relative, resolve, sep } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
@@ -20,7 +20,7 @@ let server
 function build(version) {
   writeFileSync(markerPath, `globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`, 'utf8')
   const result = spawnSync(
-    'npm',
+    process.platform === 'win32' ? 'npm.cmd' : 'npm',
     ['run', 'build', '--', '--outDir', roots[version]],
     { cwd: root, env: process.env, encoding: 'utf8' },
   )
