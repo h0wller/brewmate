@@ -101,7 +101,7 @@ test('a forced page reload restores a paused brew and its saved weight samples',
   expect(logs[0].curve.filter((sample: { g: number }) => sample.g === 24.7)).toHaveLength(1)
 })
 
-test('defers a Service Worker update while brewing and reloads once after an explicit reset', async ({ page, request }) => {
+test('defers a Service Worker update while brewing and reloads once after saving the cup', async ({ page, request }) => {
   await page.addInitScript(() => {
     const previous = Number(sessionStorage.getItem('__e2e_document_reloads') ?? '0')
     window.addEventListener('beforeunload', () => {
@@ -122,15 +122,19 @@ test('defers a Service Worker update while brewing and reloads once after an exp
   await page.getByRole('button', { name: 'Продолжить' }).click()
   await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
 
-  // A deliberate reset is a safe release point for the deferred page reload.
+  // Saving the cup is a safe release point: the BrewTimer clears its draft only after the journal write succeeds.
   await page.getByRole('button', { name: 'Пауза' }).click()
   const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.match(/^#\/brew\/([^/]+)$/)?.[1] ?? ''))
-  await page.getByRole('button', { name: 'Сброс' }).click()
+  await expect(page.getByRole('button', { name: /Закончить и записать в журнал/ })).toBeVisible()
+  await page.getByRole('button', { name: /Закончить и записать в журнал/ }).click()
 
+  await expect(page).toHaveURL(/#\/journal\//)
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('__e2e_document_reloads'))).toBe('1')
-  await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
   await expect(page.getByText('Обновление ожидает завершения заваривания')).toHaveCount(0)
   expect(await page.evaluate(id => localStorage.getItem('brewmate.active-brew.v1:' + encodeURIComponent(id)), recipeId)).toBeNull()
+  const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+  expect(logs).toHaveLength(1)
+  expect(logs[0].title).toBe('E2E deferred update')
 })
 
 test('mobile viewport keeps timer controls and the deferred-update status visible', async ({ page, request }) => {
@@ -141,13 +145,16 @@ test('mobile viewport keeps timer controls and the deferred-update status visibl
   await switchToUpdatedWorker(page, request)
   await expect(page.getByText('Обновление ожидает завершения заваривания')).toBeVisible({ timeout: 15_000 })
 
-  const timerButton = await page.getByRole('button', { name: 'Пауза' }).boundingBox()
+  await page.getByRole('button', { name: 'Пауза' }).click()
+  await expect(page.getByRole('button', { name: /Закончить и записать в журнал/ })).toBeVisible()
+
+  const finishButton = await page.getByRole('button', { name: /Закончить и записать в журнал/ }).boundingBox()
   const prompt = await page.locator('.pwa-update').boundingBox()
-  expect(timerButton).not.toBeNull()
+  expect(finishButton).not.toBeNull()
   expect(prompt).not.toBeNull()
-  expect(timerButton!.x).toBeGreaterThanOrEqual(0)
-  expect(timerButton!.x + timerButton!.width).toBeLessThanOrEqual(390)
-  expect(timerButton!.y + timerButton!.height).toBeLessThanOrEqual(prompt!.y)
+  expect(finishButton!.x).toBeGreaterThanOrEqual(0)
+  expect(finishButton!.x + finishButton!.width).toBeLessThanOrEqual(390)
+  expect(finishButton!.y + finishButton!.height).toBeLessThanOrEqual(prompt!.y)
   expect(prompt!.x).toBeGreaterThanOrEqual(0)
   expect(prompt!.x + prompt!.width).toBeLessThanOrEqual(390)
   expect(prompt!.y + prompt!.height).toBeLessThanOrEqual(844)
