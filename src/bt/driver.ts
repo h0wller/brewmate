@@ -21,3 +21,45 @@ export interface ScaleDriver {
   /** переключение единиц; нет поля — не поддерживается */
   setUnit?: (unit: 'g' | 'ml') => number[]
 }
+
+/**
+ * Return a scale reading only when its device-reported unit is grams.
+ * Volume and other mass units are deliberately not converted: no density
+ * assumption is valid for a generic scale reading.
+ */
+export function asWeightGrams(
+  reading: { rawG: number; unit: string } | null,
+  siteTareOffset = 0,
+): number | null {
+  if (
+    !reading ||
+    reading.unit !== 'г' ||
+    !Number.isFinite(reading.rawG) ||
+    !Number.isFinite(siteTareOffset)
+  ) return null
+
+  const grams = reading.rawG - siteTareOffset
+  return Number.isFinite(grams) ? grams : null
+}
+
+/**
+ * Normalize a device reading for the gram-only brew curve.
+ * A unit transition invalidates the site tare because its numeric offset is
+ * meaningful only in the unit in which it was captured.
+ */
+export function normalizeScaleReading(
+  reading: Pick<ScaleReading, 'rawG' | 'unit'> | null,
+  previousUnit: string,
+  siteTareOffset: number,
+): { unit: string; siteTareOffset: number; grams: number | null } {
+  if (!reading) {
+    return { unit: previousUnit, siteTareOffset, grams: null }
+  }
+
+  const nextSiteTareOffset = reading.unit === previousUnit ? siteTareOffset : 0
+  return {
+    unit: reading.unit,
+    siteTareOffset: nextSiteTareOffset,
+    grams: asWeightGrams(reading, nextSiteTareOffset),
+  }
+}

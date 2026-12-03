@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DRIVERS, futulaDriver, pickDriver } from './drivers'
+import { asWeightGrams, normalizeScaleReading } from './driver'
 
 const packet = (tenthsG: number) => {
   const b = [0xca, 0x02, 0x06, tenthsG & 0xff, (tenthsG >> 8) & 0xff, 0, 0, 0, 0x04, 0x00]
@@ -24,5 +25,66 @@ describe('pickDriver', () => {
   it('для неизвестного устройства берёт первый драйвер реестра', () => {
     expect(pickDriver('Какие-то весы')).toBe(DRIVERS[0])
     expect(pickDriver('')).toBe(DRIVERS[0])
+  })
+})
+
+
+describe('asWeightGrams', () => {
+  it('accepts finite gram readings and applies the site tare offset in grams', () => {
+    expect(asWeightGrams({ rawG: 25.4, unit: 'г' })).toBe(25.4)
+    expect(asWeightGrams({ rawG: 25.4, unit: 'г' }, 1.2)).toBeCloseTo(24.2)
+  })
+
+  it.each(['мл', 'oz', 'lb', '0x9', 'unknown'])(
+    'rejects %s instead of treating its numeric value as grams',
+    unit => {
+      expect(asWeightGrams({ rawG: 25.4, unit })).toBeNull()
+    },
+  )
+
+  it('does not reuse the same numeric value across a gram-to-volume unit switch', () => {
+    const unchangedNumber = 25.4
+
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'мл' })).toBeNull()
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
+  })
+
+  it('resets the site tare when the device unit changes, then accepts grams again', () => {
+    const inGrams = normalizeScaleReading(
+      { rawG: 25.4, unit: 'г' },
+      'г',
+      1.4,
+    )
+    expect(inGrams).toEqual({ unit: 'г', siteTareOffset: 1.4, grams: 24 })
+
+    const inMillilitres = normalizeScaleReading(
+      { rawG: 25.4, unit: 'мл' },
+      inGrams.unit,
+      inGrams.siteTareOffset,
+    )
+    expect(inMillilitres).toEqual({ unit: 'мл', siteTareOffset: 0, grams: null })
+
+    const backInGrams = normalizeScaleReading(
+      { rawG: 25.4, unit: 'г' },
+      inMillilitres.unit,
+      inMillilitres.siteTareOffset,
+    )
+    expect(backInGrams).toEqual({ unit: 'г', siteTareOffset: 0, grams: 25.4 })
+  })
+
+  it('keeps the previous unit and tare offset while there is no new device reading', () => {
+    expect(normalizeScaleReading(null, 'г', 2.5)).toEqual({
+      unit: 'г',
+      siteTareOffset: 2.5,
+      grams: null,
+    })
+  })
+
+  it('rejects absent and non-finite readings or offsets', () => {
+    expect(asWeightGrams(null)).toBeNull()
+    expect(asWeightGrams({ rawG: Number.NaN, unit: 'г' })).toBeNull()
+    expect(asWeightGrams({ rawG: Number.POSITIVE_INFINITY, unit: 'г' })).toBeNull()
+    expect(asWeightGrams({ rawG: 25, unit: 'г' }, Number.NaN)).toBeNull()
   })
 })
