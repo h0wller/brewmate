@@ -120,6 +120,16 @@ describe('buildContext',()=>{
   }
  })
 
+ it('does not throw on malformed curve points themselves',()=>{
+  const curves=[[null],[5],['x'],[{t:10,g:24},null]]
+  for(const curve of curves){
+   const l=log({curve:curve as never})
+
+   expect(()=>buildContext({name:'entry',id:'l1'},[],[],[l])).not.toThrow()
+   expect(buildContext({name:'entry',id:'l1'},[],[],[l])).toContain('точки с валидным BLE evidence: 0')
+  }
+ })
+
  it('rejects evidence whose grams contradict the device-minus-tare value',()=>{
   const evidence={
    version:1 as const,kind:'instrument_reading' as const,
