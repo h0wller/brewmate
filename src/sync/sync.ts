@@ -2,11 +2,14 @@ import { createClient } from '@supabase/supabase-js'
 import { buildPayload, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
+import { syncFailureMessage } from './uiMessages'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
 
 const KEY = 'brewmate.sync.v1'
+const MAX_SYNC_ATTEMPTS = 5
+
 export const loadSyncConfig = (): SyncConfig | null => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
@@ -20,17 +23,156 @@ export const genCode = () => {
   return `BM-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`
 }
 
+export interface SyncSnapshot {
+  data: unknown
+  updatedAt: string | null
+}
+
+export interface SyncWrite {
+  id: string
+  data: Record<string, unknown>
+  updated_at: string
+}
+
+export interface SyncStoreError {
+  code?: string
+  message: string
+}
+
+export interface SyncStore {
+  read(): Promise<SyncSnapshot | null>
+  insert(row: SyncWrite): Promise<{ inserted: boolean; error?: SyncStoreError }>
+  update(row: SyncWrite, expectedUpdatedAt: string | null): Promise<{ updated: boolean; error?: SyncStoreError }>
+}
+
+function nextUpdatedAt(current: string | null, now: number): string {
+  if (!Number.isFinite(now)) throw new Error('push: некорректное локальное время')
+  const currentMs = current === null ? Number.NEGATIVE_INFINITY : Date.parse(current)
+  if (current !== null && !Number.isFinite(currentMs)) {
+    throw new Error('pull: сервер вернул некорректный updated_at')
+  }
+  return new Date(Math.max(now, currentMs + 1)).toISOString()
+}
+
+/**
+ * Merge and persist one local snapshot using optimistic concurrency.
+ *
+ * updated_at is used only as a row version token. A stale UPDATE never falls
+ * back to unconditional upsert: the latest server payload is fetched and
+ * merged again before another attempt.
+ */
+export async function syncWithStore(
+  code: string,
+  local: SyncData,
+  store: SyncStore,
+  now: () => number = Date.now,
+): Promise<SyncData> {
+  let firstInsertConflict = false
+
+  for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
+    const remote = await store.read()
+    const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
+    const write: SyncWrite = {
+      id: code,
+      data: buildPayload(remote?.data, merged),
+      updated_at: nextUpdatedAt(remote?.updatedAt ?? null, now()),
+    }
+
+    if (!remote) {
+      const result = await store.insert(write)
+      if (result.error) {
+        if (result.error.code === '23505') {
+          firstInsertConflict = true
+          continue
+        }
+        throw new Error(syncFailureMessage(result.error))
+      }
+      if (result.inserted) return merged
+      throw new Error('push: Supabase не подтвердил создание строки синхронизации')
+    }
+
+    const result = await store.update(write, remote.updatedAt)
+    if (result.error) {
+      /* A server-side CAS conflict means another writer advanced the version
+         between our read and write. Re-read and merge again, still bounded by
+         MAX_SYNC_ATTEMPTS. */
+      if (result.error.message.startsWith('SYNC_CAS_CONFLICT')) continue
+      throw new Error(syncFailureMessage(result.error))
+    }
+    if (result.updated) return merged
+
+    /* An empty UPDATE may mean either a stale version or an RLS/permission no-op.
+       Re-read once: retry only when the row version actually changed or disappeared. */
+    const latest = await store.read()
+    if (!latest || latest.updatedAt !== remote.updatedAt) continue
+
+    throw new Error(
+      'push: Supabase не обновил строку при неизменной версии. Проверьте права UPDATE и SELECT в RLS.',
+    )
+  }
+
+  if (firstInsertConflict) {
+    throw new Error(
+      'push: запись синхронизации постоянно создаётся или обновляется другим устройством. Проверьте доступ SELECT и повторите синхронизацию.',
+    )
+  }
+  throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
+}
+
 export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncData> {
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
-  const { data, error } = await sb.from('sync').select('data').eq('id', cfg.code).maybeSingle()
-  if (error) throw new Error('pull: ' + error.message)
-  /* сервер мог хранить старый формат (без updatedAt и deleted) — sanitizeData его допускает */
-  const merged = data?.data ? mergeData(local, sanitizeData(data.data)) : local
-  const { error: e2 } = await sb
-    .from('sync')
-    .upsert({ id: cfg.code, data: buildPayload(data?.data, merged), updated_at: new Date().toISOString() })
-  if (e2) throw new Error('push: ' + e2.message)
-  return merged
+
+  const store: SyncStore = {
+    async read() {
+      const { data, error } = await sb
+        .from('sync')
+        .select('data, updated_at')
+        .eq('id', cfg.code)
+        .maybeSingle()
+      if (error) throw new Error(syncFailureMessage(error))
+      if (!data) return null
+
+      const updatedAt: unknown = data.updated_at
+      if (updatedAt !== null && typeof updatedAt !== 'string') {
+        throw new Error('pull: в строке sync отсутствует корректный updated_at')
+      }
+      return { data: data.data, updatedAt: updatedAt as string | null }
+    },
+
+    async insert(row) {
+      const { data, error } = await sb
+        .from('sync')
+        .insert(row)
+        .select('id')
+        .maybeSingle()
+      if (error) return { inserted: false, error: { code: error.code, message: error.message } }
+      return { inserted: Boolean(data) }
+    },
+
+    async update(row, expectedUpdatedAt) {
+      let query = sb
+        .from('sync')
+        .update({ data: row.data, updated_at: row.updated_at })
+        .eq('id', cfg.code)
+      query = expectedUpdatedAt === null
+        ? query.is('updated_at', null)
+        : query.eq('updated_at', expectedUpdatedAt)
+      /*
+       * The database compatibility trigger verifies this token against OLD.updated_at.
+       * Keep it on this PATCH only; GET and first-time INSERT do not carry a CAS token.
+       * The sentinel represents legacy rows whose updated_at is NULL.
+       */
+      const expectedVersion = expectedUpdatedAt ?? '__NULL__'
+      const { data, error } = await query
+        .setHeader('x-sync-expected-updated-at', expectedVersion)
+        .select('id')
+        .maybeSingle()
+      if (error) return { updated: false, error: { code: error.code, message: error.message } }
+      return { updated: Boolean(data) }
+    },
+  }
+
+  return syncWithStore(cfg.code, local, store)
 }
