@@ -41,13 +41,58 @@ function validStatus(value: unknown): value is ActiveBrewStatus {
   return value === 'run' || value === 'pause' || value === 'done'
 }
 
+function isValidInstrumentEvidenceV1(value: unknown, grams: number): value is NonNullable<WeightSample['evidence']> {
+  if (!isRecord(value) || value.version !== 1 || value.kind !== 'instrument_reading' || !isRecord(value.instrument)) {
+    return false
+  }
+
+  const instrument = value.instrument
+  const deviceValueG = value.deviceValueG
+  const siteTareOffsetG = value.siteTareOffsetG
+  if (
+    instrument.type !== 'scale'
+    || instrument.transport !== 'web_bluetooth'
+    || typeof instrument.driverId !== 'string' || !instrument.driverId.trim()
+    || (instrument.driverLabel !== undefined && (typeof instrument.driverLabel !== 'string' || !instrument.driverLabel.trim()))
+    || value.sourceUnit !== 'г'
+    || typeof deviceValueG !== 'number' || !Number.isFinite(deviceValueG)
+    || typeof siteTareOffsetG !== 'number' || !Number.isFinite(siteTareOffsetG)
+    || typeof value.deviceStable !== 'boolean'
+    || typeof value.receivedAtMs !== 'number' || !Number.isFinite(value.receivedAtMs) || value.receivedAtMs < 0
+  ) return false
+
+  const expectedGrams = deviceValueG - siteTareOffsetG
+  return Number.isFinite(expectedGrams) && Math.round(expectedGrams * 10) / 10 === grams
+}
+
+function sanitizeSample(value: unknown): WeightSample | undefined {
+  if (
+    !isRecord(value)
+    || typeof value.t !== 'number' || !Number.isFinite(value.t) || value.t < 0
+    || typeof value.g !== 'number' || !Number.isFinite(value.g)
+  ) return undefined
+
+  const sample: WeightSample = { t: value.t, g: value.g }
+  if (!Object.prototype.hasOwnProperty.call(value, 'evidence')) return sample
+
+  const evidence = value.evidence
+  /* Unknown future versions are opaque; do not destroy data written by a newer client. */
+  if (isRecord(evidence)
+    && Object.prototype.hasOwnProperty.call(evidence, 'version')
+    && evidence.version !== 1) {
+    return { ...sample, evidence: evidence as unknown as WeightSample['evidence'] }
+  }
+
+  return isValidInstrumentEvidenceV1(evidence, value.g)
+    ? { ...sample, evidence }
+    : sample
+}
+
 function sanitizeSamples(value: unknown): WeightSample[] {
   if (!Array.isArray(value)) return []
-  const samples = value.filter((item): item is WeightSample =>
-    isRecord(item)
-    && typeof item.t === 'number' && Number.isFinite(item.t) && item.t >= 0
-    && typeof item.g === 'number' && Number.isFinite(item.g),
-  )
+  const samples = value
+    .map(sanitizeSample)
+    .filter((sample): sample is WeightSample => sample !== undefined)
   return downsample(samples, MAX_CURVE_POINTS)
 }
 
