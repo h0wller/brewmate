@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
-import type { Recipe } from '../types'
+import type { BrewLog, Recipe } from '../types'
 
 const recipe = (id: string, updatedAt?: number, title = id): Recipe => ({
   id, title, method: 'v60', doseG: 15, waterG: 250, tempC: 92, steps: [], createdAt: 1, updatedAt,
@@ -85,6 +85,140 @@ describe('mergeData', () => {
   it('метки удалений объединяются по максимуму', () => {
     const m = mergeData(data({ deleted: { a: 5 } }), data({ deleted: { a: 9, b: 1 } }))
     expect(m.deleted).toEqual({ a: 9, b: 1 })
+  })
+})
+
+describe('BrewLog provenance sanitization and compatibility', () => {
+  const validEvidence = {
+    version: 1,
+    kind: 'instrument_reading',
+    instrument: {
+      type: 'scale',
+      transport: 'web_bluetooth',
+      driverId: 'futula',
+      driverLabel: 'FUTULA / LFSmart',
+    },
+    sourceUnit: 'г',
+    deviceValueG: 24.7,
+    siteTareOffsetG: 1.5,
+    deviceStable: true,
+    receivedAtMs: 1_700_000_000_123,
+  }
+
+  const validProvenance = {
+    version: 1,
+    fields: {
+      rating: { kind: 'user_reported', capturedAtMs: 1_700_000_000_000 },
+      title: { kind: 'recipe_snapshot', capturedAtMs: 1_700_000_000_000, recipeId: 'recipe-1' },
+    },
+  }
+
+  it('preserves valid v1 provenance and valid per-point evidence', () => {
+    const rawLog = {
+      id: 'log-1', title: 'V60', createdAt: 1, updatedAt: 2,
+      notes: 'Clean cup',
+      provenance: validProvenance,
+      curve: [{ t: 4, g: 24.7, evidence: validEvidence }],
+    }
+    const clean = sanitizeData({ logs: [rawLog] }).logs[0]
+
+    expect(clean.provenance).toEqual(validProvenance)
+    expect(clean.curve).toEqual(rawLog.curve)
+  })
+
+  it('removes an invalid known v1 provenance block without dropping BrewLog values', () => {
+    const rawLog = {
+      id: 'log-1', title: 'V60', createdAt: 1, notes: 'Keep this note',
+      provenance: {
+        version: 1,
+        fields: { rating: { kind: 'user_reported', capturedAtMs: Number.NaN } },
+      },
+      curve: [{ t: 4, g: 24.7 }],
+    }
+    const clean = sanitizeData({ logs: [rawLog] }).logs[0]
+
+    expect(clean.provenance).toBeUndefined()
+    expect(clean.notes).toBe('Keep this note')
+    expect(clean.curve).toEqual(rawLog.curve)
+  })
+
+  it('removes only malformed point evidence while preserving point values and unknown future evidence', () => {
+    const futureEvidence = { version: 2, kind: 'instrument_reading_v2', signature: 'opaque' }
+    const clean = sanitizeData({
+      logs: [{
+        id: 'log-1', title: 'V60', createdAt: 1,
+        curve: [
+          { t: 1, g: 10, evidence: { ...validEvidence, receivedAtMs: -1 } },
+          { t: 2, g: 20, evidence: futureEvidence },
+          { t: 3, g: 30 },
+        ],
+      }],
+    }).logs[0]
+
+    expect(clean.curve).toEqual([
+      { t: 1, g: 10 },
+      { t: 2, g: 20, evidence: futureEvidence },
+      { t: 3, g: 30 },
+    ])
+  })
+
+  it('preserves unknown future provenance versions as opaque data', () => {
+    const future = {
+      version: 2,
+      fields: { rating: { kind: 'human_review', reviewer: 'future-client' } },
+      verification: { algorithm: 'v2', proof: 'opaque-token' },
+    }
+    const clean = sanitizeData({
+      logs: [{ id: 'log-1', title: 'V60', createdAt: 1, provenance: future }],
+    }).logs[0]
+
+    expect(clean.provenance).toEqual(future)
+  })
+
+  it('preserves unknown field extensions inside a valid v1 provenance block', () => {
+    const extended = {
+      ...validProvenance,
+      fields: {
+        ...validProvenance.fields,
+        futureField: { schema: 'opaque', value: 42 },
+      },
+    }
+    const clean = sanitizeData({
+      logs: [{ id: 'log-1', title: 'V60', createdAt: 1, provenance: extended }],
+    }).logs[0]
+
+    expect(clean.provenance).toEqual(extended)
+  })
+
+  it('keeps a winning BrewLog value and its provenance together during whole-record merge', () => {
+    const baseLog: BrewLog = {
+      id: 'log-1',
+      title: 'V60',
+      method: 'v60',
+      doseG: 15,
+      waterG: 250,
+      tempC: 93,
+      steps: [],
+      startedAt: 1,
+      durationS: 120,
+      createdAt: 1,
+    }
+    const localLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'Local',
+      provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 10 } } },
+    }
+    const remoteLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'Remote',
+      provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 20 } } },
+    }
+    const merged = mergeData(data({ logs: [localLog] }), data({ logs: [remoteLog] }))
+
+    expect(merged.logs[0].notes).toBe('Remote')
+    expect(merged.logs[0].provenance).toEqual(remoteLog.provenance)
   })
 })
 
