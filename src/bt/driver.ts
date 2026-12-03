@@ -48,7 +48,7 @@ export function asWeightGrams(
  * meaningful only in the unit in which it was captured.
  */
 export function normalizeScaleReading(
-  reading: ScaleReading | null,
+  reading: Pick<ScaleReading, 'rawG' | 'unit'> | null,
   previousUnit: string,
   siteTareOffset: number,
 ): { unit: string; siteTareOffset: number; grams: number | null } {
