@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   checkLimits, handle, loadLimits, loadProviders, memoryStore, newHealth, normalizeVisionResult, PROVIDER_REGISTRY, runChat, runVision, upstashProviderStateStore, upstashStore, validProviderBaseUrl, validateRequest,
 } from './vision'
@@ -680,6 +680,97 @@ describe('Upstash REST adapters share state across independent instances', () =>
     await firstInstance.set('ai:vision:provider-until:gemini', '1790000060000', 60)
     expect(await secondInstance.get('ai:vision:provider-until:gemini')).toBe('1790000060000')
     expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
+  })
+
+  it('aborts Upstash counter fetches when the operation deadline expires', async () => {
+    vi.useFakeTimers()
+    try {
+      const captured: { signal: AbortSignal | null } = { signal: null }
+      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        captured.signal = init?.signal ?? null
+        captured.signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+      })) as typeof fetch
+
+      const operation = upstashStore('https://redis.example', 'unit-test-token', fetchFn).incr('ai:g:timeout', 60)
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(captured.signal?.aborted).toBe(true)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts provider-state GET and SET fetches when their operation deadlines expire', async () => {
+    vi.useFakeTimers()
+    try {
+      const signals: AbortSignal[] = []
+      const createHangingFetch = () => (async (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal
+          if (signal) {
+            signals.push(signal)
+            signal.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+          }
+        })) as typeof fetch
+
+      const getOperation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', createHangingFetch(),
+      ).get('ai:vision:last-good')
+      const getRejected = expect(getOperation).rejects.toThrow('upstash request timed out')
+      expect(signals[0]).toBeInstanceOf(AbortSignal)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(signals[0].aborted).toBe(true)
+      await getRejected
+
+      const setOperation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', createHangingFetch(),
+      ).set('ai:vision:last-good', 'gemini', 60)
+      const setRejected = expect(setOperation).rejects.toThrow('upstash request timed out')
+      expect(signals[1]).toBeInstanceOf(AbortSignal)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(signals[1].aborted).toBe(true)
+      await setRejected
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the provider-state GET deadline active while reading the REST response body', async () => {
+    vi.useFakeTimers()
+    try {
+      const captured: { signal: AbortSignal | null } = { signal: null }
+      let bodyAborted = false
+      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        captured.signal = init?.signal ?? null
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            captured.signal?.addEventListener('abort', () => {
+              bodyAborted = true
+              controller.error(new Error('response body aborted'))
+            }, { once: true })
+          },
+        })
+        return new Response(body, { status: 200 })
+      }) as typeof fetch
+
+      const operation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', fetchFn,
+      ).get('ai:vision:last-good')
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(captured.signal?.aborted).toBe(true)
+      expect(bodyAborted).toBe(true)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('does not silently treat an unavailable Upstash REST endpoint as a successful shared write', async () => {
