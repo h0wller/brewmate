@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({
-  cursor: 0,
-  hooks: [] as any[],
+  stateIndex: 0,
+  refIndex: 0,
+  states: [] as any[],
+  refs: [] as any[],
   onData: undefined as ((uuid: string, bytes: Uint8Array) => void) | undefined,
   onDisconnect: undefined as (() => void) | undefined,
   driver: {
@@ -11,47 +13,36 @@ const harness = vi.hoisted(() => ({
     parse: () => ({ rawG: 25.4, stable: true, unit: 'г' }),
   },
   reset() {
-    for (const hook of this.hooks) hook?.cleanup?.()
-    this.hooks = []
-    this.cursor = 0
+    this.stateIndex = 0
+    this.refIndex = 0
+    this.states = []
+    this.refs = []
     this.onData = undefined
     this.onDisconnect = undefined
   },
-  beginRender() {
-    this.cursor = 0
-  },
 }))
 
+/* Minimal hook harness: the component is exercised without a DOM or extra test dependency. */
 vi.mock('react', () => ({
   useState(initial: unknown) {
-    const index = harness.cursor++
-    if (!(index in harness.hooks)) harness.hooks[index] = initial
+    const index = harness.stateIndex++
+    if (!(index in harness.states)) harness.states[index] = initial
     return [
-      harness.hooks[index],
+      harness.states[index],
       (next: unknown) => {
-        harness.hooks[index] = typeof next === 'function'
-          ? (next as (value: unknown) => unknown)(harness.hooks[index])
+        harness.states[index] = typeof next === 'function'
+          ? (next as (value: unknown) => unknown)(harness.states[index])
           : next
       },
     ]
   },
   useRef(initial: unknown) {
-    const index = harness.cursor++
-    if (!(index in harness.hooks)) harness.hooks[index] = { current: initial }
-    return harness.hooks[index]
+    const index = harness.refIndex++
+    if (!(index in harness.refs)) harness.refs[index] = { current: initial }
+    return harness.refs[index]
   },
-  useEffect(effect: () => void | (() => void), deps?: unknown[]) {
-    const index = harness.cursor++
-    const previous = harness.hooks[index] as { deps: unknown[] | null; cleanup?: () => void } | undefined
-    const previousDeps = previous?.deps ?? null
-    const changed = !previous || deps === undefined || previousDeps === null
-      ? true
-      : deps.length !== previousDeps.length || deps.some((value, i) => value !== previousDeps[i])
-    if (changed) {
-      previous?.cleanup?.()
-      const cleanup = effect()
-      harness.hooks[index] = { deps: deps ?? null, cleanup: typeof cleanup === 'function' ? cleanup : undefined }
-    }
+  useEffect(effect: () => unknown) {
+    effect()
   },
 }))
 
@@ -104,7 +95,8 @@ function findButton(node: any, text: string): any | undefined {
 }
 
 function render(onWeight: (reading: unknown) => void) {
-  harness.beginRender()
+  harness.stateIndex = 0
+  harness.refIndex = 0
   return ScaleChip({ onWeight })
 }
 
@@ -137,8 +129,6 @@ describe('ScaleChip BLE disconnect integration', () => {
     const siteTareAfterDisconnect = findButton(tree, 'Tare (сайт)')
     expect(siteTareAfterDisconnect).toBeDefined()
     siteTareAfterDisconnect.props.onClick()
-
-    // A cached notification is no longer live after disconnect and must not be replayed.
     expect(onWeight).toHaveBeenCalledTimes(2)
 
     // A fresh notification after reconnection becomes the new current reading.
