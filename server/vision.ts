@@ -295,22 +295,34 @@ async function withUpstashOperationDeadline<T>(
   operation: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`upstash request timed out after ${UPSTASH_OPERATION_TIMEOUT_MS}ms`))
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
       controller.abort()
+      reject(new Error(`upstash request timed out after ${UPSTASH_OPERATION_TIMEOUT_MS}ms`))
     }, UPSTASH_OPERATION_TIMEOUT_MS)
-  })
 
-  try {
-    return await Promise.race([
-      operation(controller.signal),
-      deadline,
-    ])
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
+    let pending: Promise<T>
+    try {
+      pending = operation(controller.signal)
+    } catch (error) {
+      clearTimeout(timer)
+      reject(error)
+      return
+    }
+
+    /* Both fulfillment and rejection remain handled even if the outer
+       operation deadline has already settled and the fetch aborts later. */
+    pending.then(
+      value => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      error => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }
 
 /* Upstash Redis по REST (бесплатный тариф, подключается в Vercel Marketplace): счётчики общие для всех
