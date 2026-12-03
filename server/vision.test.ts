@@ -736,6 +736,39 @@ describe('Upstash REST adapters share state across independent instances', () =>
     }
   })
 
+  it('keeps the provider-state GET deadline active while reading the REST response body', async () => {
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | null = null
+      let bodyAborted = false
+      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        signal = init?.signal ?? null
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            signal?.addEventListener('abort', () => {
+              bodyAborted = true
+              controller.error(new Error('response body aborted'))
+            }, { once: true })
+          },
+        })
+        return new Response(body, { status: 200 })
+      }) as typeof fetch
+
+      const operation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', fetchFn,
+      ).get('ai:vision:last-good')
+      expect(signal).toBeInstanceOf(AbortSignal)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(signal?.aborted).toBe(true)
+      expect(bodyAborted).toBe(true)
+      await expect(operation).rejects.toThrow('upstash request timed out')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not silently treat an unavailable Upstash REST endpoint as a successful shared write', async () => {
     const unavailable = (async () => new Response('unavailable', { status: 503 })) as typeof fetch
 
