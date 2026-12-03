@@ -692,12 +692,13 @@ describe('Upstash REST adapters share state across independent instances', () =>
       })) as typeof fetch
 
       const operation = upstashStore('https://redis.example', 'unit-test-token', fetchFn).incr('ai:g:timeout', 60)
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
       expect(captured.signal).toBeInstanceOf(AbortSignal)
 
       await vi.advanceTimersByTimeAsync(2_000)
 
       expect(captured.signal?.aborted).toBe(true)
-      await expect(operation).rejects.toThrow('upstash request timed out')
+      await rejected
     } finally {
       vi.useRealTimers()
     }
@@ -719,18 +720,20 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const getOperation = upstashProviderStateStore(
         'https://redis.example', 'unit-test-token', createHangingFetch(),
       ).get('ai:vision:last-good')
+      const getRejected = expect(getOperation).rejects.toThrow('upstash request timed out')
       expect(signals[0]).toBeInstanceOf(AbortSignal)
       await vi.advanceTimersByTimeAsync(2_000)
       expect(signals[0].aborted).toBe(true)
-      await expect(getOperation).rejects.toThrow('upstash request timed out')
+      await getRejected
 
       const setOperation = upstashProviderStateStore(
         'https://redis.example', 'unit-test-token', createHangingFetch(),
       ).set('ai:vision:last-good', 'gemini', 60)
+      const setRejected = expect(setOperation).rejects.toThrow('upstash request timed out')
       expect(signals[1]).toBeInstanceOf(AbortSignal)
       await vi.advanceTimersByTimeAsync(2_000)
       expect(signals[1].aborted).toBe(true)
-      await expect(setOperation).rejects.toThrow('upstash request timed out')
+      await setRejected
     } finally {
       vi.useRealTimers()
     }
@@ -757,13 +760,14 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const operation = upstashProviderStateStore(
         'https://redis.example', 'unit-test-token', fetchFn,
       ).get('ai:vision:last-good')
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
       expect(captured.signal).toBeInstanceOf(AbortSignal)
 
       await vi.advanceTimersByTimeAsync(2_000)
 
       expect(captured.signal?.aborted).toBe(true)
       expect(bodyAborted).toBe(true)
-      await expect(operation).rejects.toThrow('upstash request timed out')
+      await rejected
     } finally {
       vi.useRealTimers()
     }
