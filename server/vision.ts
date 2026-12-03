@@ -269,6 +269,7 @@ export interface CounterStore {
 export interface ProviderStateStore {
   get(key: string): Promise<string | null>
   set(key: string, value: string, ttlS: number): Promise<void>
+  setCooldownUntil(key: string, until: number, ttlS: number, now: number): Promise<void>
 }
 
 export function memoryStore(now: () => number = Date.now): CounterStore {
@@ -371,6 +372,39 @@ export function upstashProviderStateStore(url: string, token: string, fetchFn: t
           body: JSON.stringify(['SET', key, value, 'EX', Math.max(1, Math.ceil(ttlS))]),
         })
         if (!res.ok) throw new Error(`upstash state set ${res.status}`)
+      })
+    },
+    async setCooldownUntil(key, until, ttlS, now) {
+      const ttl = Math.ceil(ttlS)
+      const latestAllowedUntil = now + MAX_PROVIDER_COOLDOWN_MS + PROVIDER_COOLDOWN_CLOCK_SKEW_MS
+      if (
+        !Number.isSafeInteger(now) ||
+        !Number.isSafeInteger(until) ||
+        until <= now ||
+        !Number.isSafeInteger(latestAllowedUntil) ||
+        until > latestAllowedUntil ||
+        !Number.isSafeInteger(ttl) ||
+        ttl < 1 ||
+        ttl > MAX_PROVIDER_COOLDOWN_S
+      ) {
+        throw new Error('upstash state cooldown arguments out of range')
+      }
+
+      await withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify([
+            'EVAL', PROVIDER_COOLDOWN_MAX_SCRIPT, 1, key, String(until), ttl, now, latestAllowedUntil, MAX_PROVIDER_COOLDOWN_S,
+          ]),
+        })
+        if (!res.ok) throw new Error(`upstash state cooldown ${res.status}`)
+        const data = await res.json() as { result?: unknown; error?: unknown }
+        if (typeof data.error === 'string') throw new Error('upstash state cooldown command failed')
+        if (typeof data.result !== 'string' || parseProviderCooldownUntil(data.result, now) === undefined) {
+          throw new Error('upstash state cooldown returned an invalid expiry')
+        }
       })
     },
   }
@@ -529,6 +563,35 @@ const MAX_PROVIDER_COOLDOWN_S = 600
 const MAX_PROVIDER_COOLDOWN_MS = MAX_PROVIDER_COOLDOWN_S * 1000
 const PROVIDER_COOLDOWN_CLOCK_SKEW_MS = 30_000
 
+/* Redis-side read/compare/write must be one atomic command; a REST pipeline is not atomic. */
+const PROVIDER_COOLDOWN_MAX_SCRIPT = [
+  "local function parse_timestamp(raw)",
+  "  if type(raw) ~= 'string' or #raw == 0 or #raw > 16 then return nil end",
+  "  if not string.match(raw, '^%d+') then return nil end",
+  "  local value = tonumber(raw)",
+  "  if not value or value < 0 or value > 9007199254740991 or value % 1 ~= 0 then return nil end",
+  "  if string.format('%.0f', value) ~= raw then return nil end",
+  "  return value",
+  "end",
+  "local candidate_raw = ARGV[1]",
+  "local ttl = tonumber(ARGV[2])",
+  "local now = tonumber(ARGV[3])",
+  "local latest_allowed = tonumber(ARGV[4])",
+  "local max_ttl = tonumber(ARGV[5])",
+  "local candidate = parse_timestamp(candidate_raw)",
+  "if not candidate or not ttl or not max_ttl or ttl < 1 or ttl > max_ttl or ttl % 1 ~= 0 or not now or now % 1 ~= 0 or not latest_allowed then",
+  "  return redis.error_reply('ERR invalid provider cooldown arguments')",
+  "end",
+  "if candidate <= now or candidate > latest_allowed then",
+  "  return redis.error_reply('ERR provider cooldown expiry out of range')",
+  "end",
+  "local current_raw = redis.call('GET', KEYS[1])",
+  "local current = parse_timestamp(current_raw)",
+  "if current and current > now and current <= latest_allowed and current >= candidate then return current_raw end",
+  "redis.call('SET', KEYS[1], candidate_raw, 'EX', ttl)",
+  "return candidate_raw",
+].join(String.fromCharCode(10))
+
 /* Сколько секунд провайдера не трогаем после ошибки. 429 — обычно минутный лимит;
    401/403 — ключ не принят (это ошибка настройки, а не «лимит»), и о ней нужно узнать из логов. */
 export function cooldownS(e: ProviderError): number {
@@ -607,10 +670,12 @@ export async function runVision(
       const err = e as ProviderError
       const cd = cooldownS(err)
       if (cd > 0) {
-        const until = now + cd * 1000
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
         health.until.set(p.id, until)
         if (sharedState) {
-          try { await sharedState.set(HEALTH_PREFIX + p.id, String(until), cd) }
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
           catch (stateError) { log(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
@@ -694,10 +759,12 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
       const err = e as ProviderError
       const cd = cooldownS(err)
       if (cd > 0) {
-        const until = now + cd * 1000
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
         health.until.set(p.id, until)
         if (sharedState) {
-          try { await sharedState.set(HEALTH_PREFIX + p.id, String(until), cd) }
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
           catch (stateError) { log(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }

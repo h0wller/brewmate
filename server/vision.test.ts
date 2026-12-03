@@ -188,6 +188,29 @@ describe('runVision: перебор провайдеров', () => {
     expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'gemini' })
   })
 
+  it('does not shorten a local cooldown when concurrent provider requests fail with different durations', async () => {
+    const pending: ((response: Response) => void)[] = []
+    const fetchFn = (async () => new Promise<Response>(resolve => pending.push(resolve))) as typeof fetch
+    const health = newHealth()
+
+    const first = runVision(fetchFn, [ps[0]], req, health, T)
+    await Promise.resolve()
+    const second = runVision(fetchFn, [ps[0]], req, health, T + 1)
+    await Promise.resolve()
+
+    expect(pending).toHaveLength(2)
+
+    pending[0](new Response('denied', { status: 403 }))
+    await first
+    expect(health.until.get('gemini')).toBe(T + 600_000)
+
+    pending[1](new Response('retry', { status: 429, headers: { 'retry-after': '30' } }))
+    await second
+
+    expect(health.until.get('gemini')).toBe(T + 600_000)
+  })
+
+
   it.each([
     ['empty', ''],
     ['non-canonical integer', `0${T + 30_000}`],
@@ -201,6 +224,7 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? raw : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
     const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
 
@@ -214,6 +238,7 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? String(T + 630_000) : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
     const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
 
@@ -227,6 +252,10 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => shared.get(key) ?? null,
       set: async (key: string, value: string) => { shared.set(key, value) },
+      setCooldownUntil: async (key: string, until: number) => {
+        const current = Number(shared.get(key) ?? 0)
+        if (until > current) shared.set(key, String(until))
+      },
     }
     const first = fakeFetch({ 'gem.test': [fail(429)], 'groq.test': [ok()] })
     const h1 = newHealth()
@@ -388,6 +417,7 @@ describe('handle: HTTP-обработчик', () => {
         values.set(key, value)
         writes.push({ key, value, ttlS })
       },
+      setCooldownUntil: async () => {},
     }
 
     const first = fakeFetch({
@@ -415,11 +445,20 @@ describe('handle: HTTP-обработчик', () => {
   it('chat: shares provider cooldown across fresh handler instances', async () => {
     const values = new Map<string, string>()
     const writes: { key: string; value: string; ttlS: number }[] = []
+    const cooldownWrites: { key: string; value: string; ttlS: number }[] = []
     const providerState = {
       get: async (key: string) => values.get(key) ?? null,
       set: async (key: string, value: string, ttlS: number) => {
         values.set(key, value)
         writes.push({ key, value, ttlS })
+      },
+      setCooldownUntil: async (key: string, until: number, ttlS: number) => {
+        const current = Number(values.get(key) ?? 0)
+        if (until > current) {
+          const value = String(until)
+          values.set(key, value)
+          cooldownWrites.push({ key, value, ttlS })
+        }
       },
     }
 
@@ -430,7 +469,7 @@ describe('handle: HTTP-обработчик', () => {
 
     expect(firstResponse.status).toBe(503)
     expect(values.get('ai:vision:provider-until:gemini')).toBe(String(1_700_000_030_000))
-    expect(writes).toContainEqual({
+    expect(cooldownWrites).toContainEqual({
       key: 'ai:vision:provider-until:gemini',
       value: String(1_700_000_030_000),
       ttlS: 30,
@@ -452,6 +491,7 @@ describe('handle: HTTP-обработчик', () => {
     d.providerState = {
       get: async key => key === 'ai:vision:provider-until:gemini' ? '1700000630001' : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
 
     const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
@@ -468,6 +508,7 @@ describe('handle: HTTP-обработчик', () => {
     d.providerState = {
       get: async () => { throw new Error('shared read unavailable') },
       set: async () => { throw new Error('shared write unavailable') },
+      setCooldownUntil: async () => { throw new Error('shared cooldown write unavailable') },
     }
 
     const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
@@ -726,9 +767,187 @@ describe('Upstash REST adapters share state across independent instances', () =>
     const firstInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
     const secondInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
 
-    await firstInstance.set('ai:vision:provider-until:gemini', '1790000060000', 60)
-    expect(await secondInstance.get('ai:vision:provider-until:gemini')).toBe('1790000060000')
-    expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
+    await firstInstance.set('ai:vision:last-good', 'groq', 86_400)
+    expect(await secondInstance.get('ai:vision:last-good')).toBe('groq')
+    expect(ttlByKey.get('ai:vision:last-good')).toBe(86_400)
+  })
+
+  it('keeps a longer provider cooldown and its TTL when a shorter write arrives later', async () => {
+    const state = new Map<string, string>()
+    const ttlByKey = new Map<string, number>()
+    const commands: (string | number)[][] = []
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      commands.push(command)
+      expect(command[0]).toBe('EVAL')
+      expect(String(command[1])).toContain("redis.call('GET', KEYS[1])")
+      expect(String(command[1])).toContain('current >= candidate')
+      expect(command[2]).toBe(1)
+
+      const key = String(command[3])
+      const candidateRaw = String(command[4])
+      const candidate = Number(candidateRaw)
+      const ttl = Number(command[5])
+      const now = Number(command[6])
+      const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
+      const existingRaw = state.get(key)
+      const existing = existingRaw === undefined ? undefined : Number(existingRaw)
+      const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
+        Number.isSafeInteger(existing) &&
+        String(existing) === existingRaw &&
+        existing > now &&
+        existing <= latestAllowed
+      if (existingValid && (existing as number) >= candidate) {
+        return new Response(JSON.stringify({ result: existingRaw }), { status: 200 })
+      }
+      state.set(key, candidateRaw)
+      ttlByKey.set(key, ttl)
+      return new Response(JSON.stringify({ result: candidateRaw }), { status: 200 })
+    }) as typeof fetch
+
+    const key = 'ai:vision:provider-until:gemini'
+    const longWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const shortWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
+    const longerExpiry = now + 600_000
+    const shorterExpiry = now + 30_000
+
+    await longWriter.setCooldownUntil(key, longerExpiry, 600, now)
+    await shortWriter.setCooldownUntil(key, shorterExpiry, 30, now)
+
+    expect(commands).toHaveLength(2)
+    expect(commands.every(command => command[0] === 'EVAL')).toBe(true)
+    expect(state.get(key)).toBe(String(longerExpiry))
+    expect(ttlByKey.get(key)).toBe(600)
+  })
+
+  it('advances a provider cooldown when the new expiry is longer', async () => {
+    const state = new Map<string, string>()
+    const ttlByKey = new Map<string, number>()
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      const key = String(command[3])
+      const candidateRaw = String(command[4])
+      const candidate = Number(candidateRaw)
+      const ttl = Number(command[5])
+      const now = Number(command[6])
+      const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
+      const existingRaw = state.get(key)
+      const existing = existingRaw === undefined ? undefined : Number(existingRaw)
+      const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
+        Number.isSafeInteger(existing) &&
+        String(existing) === existingRaw &&
+        existing > now &&
+        existing <= latestAllowed
+      if (existingValid && (existing as number) >= candidate) {
+        return new Response(JSON.stringify({ result: existingRaw }), { status: 200 })
+      }
+      state.set(key, candidateRaw)
+      ttlByKey.set(key, ttl)
+      return new Response(JSON.stringify({ result: candidateRaw }), { status: 200 })
+    }) as typeof fetch
+
+    const key = 'ai:vision:provider-until:gemini'
+    const shortWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const longWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
+    const shorterExpiry = now + 30_000
+    const longerExpiry = now + 600_000
+
+    await shortWriter.setCooldownUntil(key, shorterExpiry, 30, now)
+    await longWriter.setCooldownUntil(key, longerExpiry, 600, now)
+
+    expect(state.get(key)).toBe(String(longerExpiry))
+    expect(ttlByKey.get(key)).toBe(600)
+  })
+
+  it('replaces an invalid persisted cooldown instead of retaining it', async () => {
+    const state = new Map<string, string>([['ai:vision:provider-until:gemini', '9007199254740992']])
+    const ttlByKey = new Map<string, number>()
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      const key = String(command[3])
+      const candidateRaw = String(command[4])
+      const candidate = Number(candidateRaw)
+      const ttl = Number(command[5])
+      const now = Number(command[6])
+      const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
+      const existingRaw = state.get(key)
+      const existing = existingRaw === undefined ? undefined : Number(existingRaw)
+      const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
+        Number.isSafeInteger(existing) &&
+        String(existing) === existingRaw &&
+        existing > now &&
+        existing <= latestAllowed
+      if (existingValid && (existing as number) >= candidate) {
+        return new Response(JSON.stringify({ result: existingRaw }), { status: 200 })
+      }
+      state.set(key, candidateRaw)
+      ttlByKey.set(key, ttl)
+      return new Response(JSON.stringify({ result: candidateRaw }), { status: 200 })
+    }) as typeof fetch
+
+    const key = 'ai:vision:provider-until:gemini'
+    const store = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
+    const candidate = now + 60_000
+
+    await store.setCooldownUntil(key, candidate, 60, now)
+
+    expect(state.get(key)).toBe(String(candidate))
+    expect(ttlByKey.get(key)).toBe(60)
+  })
+
+  it('rejects provider cooldown writes when Upstash returns a Redis command error', async () => {
+    const fetchFn = (async () => new Response(JSON.stringify({ error: 'WRONGTYPE key is not a string' }), { status: 200 })) as typeof fetch
+    const store = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
+
+    await expect(store.setCooldownUntil(
+      'ai:vision:provider-until:gemini',
+      now + 60_000,
+      60,
+      now,
+    )).rejects.toThrow('upstash state cooldown command failed')
+  })
+
+  it('aborts Upstash EVAL cooldown writes when the operation deadline expires', async () => {
+    vi.useFakeTimers()
+    try {
+      const captured: { signal: AbortSignal | null; command: unknown[] | null } = { signal: null, command: null }
+      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        captured.signal = init?.signal ?? null
+        captured.command = JSON.parse(String(init?.body)) as unknown[]
+        captured.signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+      })) as typeof fetch
+
+      const now = 1_700_000_000_000
+      const operation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', fetchFn,
+      ).setCooldownUntil('ai:vision:provider-until:gemini', now + 60_000, 60, now)
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
+      expect(captured.command?.[0]).toBe('EVAL')
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(captured.signal?.aborted).toBe(true)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('aborts Upstash counter fetches when the operation deadline expires', async () => {
