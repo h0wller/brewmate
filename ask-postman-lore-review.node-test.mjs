@@ -7,6 +7,21 @@ import {
   estimateLength,
 } from "./ask-postman-lore-review.mjs";
 
+
+function isWellFormedUtf16(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1)
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false
+      index += 1
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false
+    }
+  }
+  return true
+}
+
 function makeSource(content) {
   return {
     path: "src/example.ts",
@@ -63,4 +78,17 @@ describe("chunkSource prompt accounting", () => {
       assert.equal(chunk.sourceCharCount, source.content.length);
     }
   });
+
+  it("keeps Unicode surrogate pairs intact in every long-line chunk", () => {
+    const content = "🫘".repeat(4000)
+    const source = makeSource(content)
+    const chunks = chunkSource(source, 800)
+
+    assert.ok(chunks.length > 1)
+    assert.equal(chunks.map(chunk => chunk.content).join(""), content)
+    for (const chunk of chunks) {
+      assert.ok(isWellFormedUtf16(chunk.content), "each delivered chunk must contain well-formed UTF-16")
+      assert.ok(chunk.estimatedTokens <= 800)
+    }
+  })
 });
