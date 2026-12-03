@@ -123,6 +123,10 @@ export type BrewLogFieldSourceV1 =
       capturedAtMs: number
     }
   | {
+      kind: 'user_edited'
+      capturedAtMs: number
+    }
+  | {
       kind: 'calculated'
       calculatedAtMs: number
       operation: 'last_curve_sample'
@@ -188,7 +192,7 @@ v1 — это **источник текущего значения**, а не ж
 2. Ввод/изменение `rating`, `taste`, `notes` устанавливает `user_reported` с временем этого действия.
 3. Изменение связи с зерном пользователем устанавливает `user_selected` для `beanId` и снимка `beanName`; другие поля зерна автоматически не объявляются обновлёнными.
 4. Если поле очищено, его entry в `provenance.fields` удаляется одновременно с полем. Не оставлять provenance для отсутствующего значения.
-5. Когда в будущем пользователь сможет вручную редактировать поля, первоначально скопированные из рецепта, источник изменённого поля должен смениться на соответствующий user-edited source. Соседние неизменённые поля сохраняют исходный source.
+5. Когда поле, первоначально скопированное из рецепта, изменяется поддерживаемым write path, его источник меняется на `user_edited`. Соседние неизменённые поля сохраняют исходный source. Текущий helper поддерживает это для recipe fields; включение новых UI-редакторов — отдельная задача.
 6. Если вычисленное поле пересчитано, пересчитать и его provenance; operation/version/inputs должны соответствовать фактически применённому алгоритму.
 7. Поле без записи в `provenance.fields` означает unknown. Не генерировать фиктивные entries для legacy полей.
 8. Не пытаться выводить provenance по похожести значений, непустой кривой, дате, названию рецепта или наличию подключённого оборудования.
@@ -237,6 +241,7 @@ v1 — это **источник текущего значения**, а не ж
 | `calculated` | «Последняя точка сохранённой кривой: … г» | «Независимо измеренный выход напитка» |
 | `user_selected` | «Выбранный пользователем контекст: …» | «Анализ воды показал …» |
 | `user_reported` | «По оценке/заметке пользователя …» | «Объективно установленный сенсорный факт» |
+| `user_edited` | «Поле изменено пользователем: …» | Сохранение утверждения, что изменённое значение по-прежнему скопировано из исходного рецепта |
 | `estimated` | «Оценка по методу … (версия …), входы …» | «Измерено …» |
 
 Companion должен применять эти правила к каждому полю отдельно. Нельзя повышать provenance всей записи по одному полю с evidence. Например, наличие instrument evidence для curve не превращает `doseG`, `waterG`, `tempC` в измеренные значения.
@@ -285,7 +290,7 @@ Companion должен применять эти правила к каждом�
 |---|---|---|---|
 | 0. Gate | PR #95 и базовая единица curve | Подтверждённая фильтрация non-gram readings на main | Не писать scale instrument evidence, пока единица не защищена на capture boundary |
 | 1. Тип и capture | `src/types.ts`, `src/ScaleChip.tsx`, `src/useBrewTimer.ts`, `src/bt/*`, `src/brewlog/curve.ts` | Структурированное scale reading проходит до timer sampler; новые samples хранят optional evidence | Реализация в Draft PR #100; CI зелёный. До принятия в main остаётся физическая проверка BLE и gate PR #95 |
-| 2. Provenance factory/edit | `src/brewlog/*`, `src/App.tsx`, `src/LogView.tsx` | Создание, редактирование и очистка полей атомарно меняют provenance | Проверить текущие UI write paths; не внедрять event log |
+| 2. Provenance factory/edit | `src/brewlog/*`, `src/App.tsx`, `src/LogView.tsx` | Создание, редактирование и очистка полей атомарно меняют provenance | Реализовано в Draft PR #101; CI зелёный. Дополнительные UI-редакторы полей остаются вне этого среза |
 | 3. Persistence / compatibility | `src/sync/merge.ts`, storage/backup code и тесты | v1 validation; legacy unknown; future version preserved | Backup + sync round-trip; no DB migration |
 | 4. Companion | `src/companion/context.ts` и tests | Формулировки зависят от provenance каждого поля | Не называть curve выходом напитка |
 | 5. Runtime validation | browser tests и реальный BLE девайс | Проверены timer sampling, reconnect, unit/tare transition, backup/sync/Companion flow | Desktop CI не заменяет физическую проверку весов или iOS/Android |
