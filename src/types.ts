@@ -46,8 +46,36 @@ export interface Recipe {
   updatedAt?: number; // время последней правки (для слияния при синхронизации)
 }
 
-/* Точка кривой пролива: t — секунды от старта таймера, g — вес нетто, г */
-export interface WeightSample { t: number; g: number }
+/**
+ * Evidence reported by a BLE scale for one accepted gram reading.
+ * This records device-reported metadata, not calibration or measurement accuracy.
+ */
+export interface WeightSampleInstrumentEvidenceV1 {
+  version: 1
+  kind: 'instrument_reading'
+  instrument: {
+    type: 'scale'
+    transport: 'web_bluetooth'
+    driverId: string
+    driverLabel?: string
+  }
+  sourceUnit: 'г'
+  deviceValueG: number
+  siteTareOffsetG: number
+  deviceStable: boolean
+  receivedAtMs: number
+}
+
+/** Latest accepted scale reading passed from the BLE boundary to the timer. */
+export interface WeightSampleReading {
+  g: number
+  evidence?: WeightSampleInstrumentEvidenceV1
+}
+
+/* t — секунды от старта таймера; evidence.receivedAtMs — время получения BLE notification. */
+export interface WeightSample extends WeightSampleReading {
+  t: number
+}
 
 /* Запись в журнале завариваний. Рецепт и зерно скопированы «снимком»: рецепт
    можно потом изменить или удалить, а запись о том, что было сварено, остаётся. */
