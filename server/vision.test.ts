@@ -767,6 +767,9 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const ttl = Number(command[5])
       const now = Number(command[6])
       const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
@@ -810,6 +813,9 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const ttl = Number(command[5])
       const now = Number(command[6])
       const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
@@ -851,6 +857,9 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const ttl = Number(command[5])
       const now = Number(command[6])
       const latestAllowed = Number(command[7])
+      const maxTtl = Number(command[8])
+      expect(command[0]).toBe('EVAL')
+      expect(Number.isSafeInteger(maxTtl)).toBe(true)
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
