@@ -27,7 +27,16 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   onDelete: (id: string) => void
   onMakeTrial: (recipe: Recipe) => void
 }) {
-  const set = (p: Partial<BrewLog>) => onChange(updateBrewLogWithProvenance(log, p))
+  const [provenanceWarning, setProvenanceWarning] = useState('')
+  const set = (p: Partial<BrewLog>) => {
+    const updated = updateBrewLogWithProvenance(log, p)
+    if (updated === log) {
+      setProvenanceWarning('Эта запись использует более новую версию происхождения данных. Изменение не сохранено, чтобы не перезаписать неизвестный формат. Обновите BrewMate перед редактированием.')
+      return
+    }
+    setProvenanceWarning('')
+    onChange(updated)
+  }
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = planNextExperiment(log, history)
   const trial = nextExperiment.recipe
@@ -69,6 +78,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       <button className="back" onClick={onBack}>← Журнал</button>
       <h1>{log.title}</h1>
       <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
+      {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
 
       <div className="card statGrid" style={{ cursor: 'default' }}>
         <div><div className="recVal">{fmt(log.durationS)}</div><div className="small">время</div></div>
