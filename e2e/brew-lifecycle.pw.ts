@@ -88,6 +88,17 @@ test('a forced page reload restores a paused brew and its saved weight samples',
 
   await page.getByRole('button', { name: 'Продолжить' }).click()
   await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
+
+  const saveButton = page.getByRole('button', { name: /Записать в журнал/ })
+  await expect(saveButton).toBeVisible({ timeout: 8_000 })
+  await saveButton.click()
+  await expect(page).toHaveURL(/#\/journal\//)
+
+  const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+  expect(logs).toHaveLength(1)
+  expect(logs[0].finalG).toBe(24.7)
+  expect(logs[0].curve).toEqual(samples)
+  expect(logs[0].curve.filter((sample: { g: number }) => sample.g === 24.7)).toHaveLength(1)
 })
 
 test('defers a Service Worker update while brewing and reloads once after an explicit reset', async ({ page, request }) => {
