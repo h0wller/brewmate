@@ -277,14 +277,14 @@ describe('active brew session persistence', () => {
       savedAt: 10_000,
       samples: [
         { t: 1, g: 999, evidence: inconsistentEvidence },
-        { t: 2, g: 20, evidence: malformedEvidence },
+        { t: 2, g: 20, retainedPointField: 'keep-me', evidence: malformedEvidence },
         { t: 3, g: 23.2, evidence: validEvidence },
       ],
     }))
 
     expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)?.samples).toEqual([
       { t: 1, g: 999 },
-      { t: 2, g: 20 },
+      { t: 2, g: 20, retainedPointField: 'keep-me' },
       { t: 3, g: 23.2, evidence: validEvidence },
     ])
   })
