@@ -286,21 +286,53 @@ export function memoryStore(now: () => number = Date.now): CounterStore {
   }
 }
 
+const UPSTASH_OPERATION_TIMEOUT_MS = 2_000
+
+/* Bound the complete REST operation, including response parsing, and cancel the
+   underlying fetch when its deadline expires. The generic error never includes
+   the Redis URL or credentials. */
+async function withUpstashOperationDeadline<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`upstash request timed out after ${UPSTASH_OPERATION_TIMEOUT_MS}ms`))
+      controller.abort()
+    }, UPSTASH_OPERATION_TIMEOUT_MS)
+  })
+
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => operation(controller.signal)),
+      deadline,
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 /* Upstash Redis по REST (бесплатный тариф, подключается в Vercel Marketplace): счётчики общие для всех
    экземпляров функции. Без него лимит считается в памяти одного экземпляра и точен лишь приблизительно. */
 export function upstashStore(url: string, token: string, fetchFn: typeof fetch): CounterStore {
+  const endpoint = url.replace(/\/$/, '') + '/pipeline'
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   return {
     async incr(key, ttlS) {
-      const res = await fetchFn(url.replace(/\/$/, '') + '/pipeline', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlS, 'NX']]),
+      return withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlS, 'NX']]),
+        })
+        if (!res.ok) throw new Error(`upstash ${res.status}`)
+        const out = await res.json() as { result?: unknown }[]
+        const n = Number(out?.[0]?.result)
+        if (!Number.isFinite(n)) throw new Error('upstash: неожиданный ответ')
+        return n
       })
-      if (!res.ok) throw new Error(`upstash ${res.status}`)
-      const out = (await res.json()) as { result?: unknown }[]
-      const n = Number(out?.[0]?.result)
-      if (!Number.isFinite(n)) throw new Error('upstash: неожиданный ответ')
-      return n
     },
   }
 }
@@ -311,14 +343,23 @@ export function upstashProviderStateStore(url: string, token: string, fetchFn: t
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   return {
     async get(key) {
-      const res = await fetchFn(endpoint, { method: 'POST', headers, body: JSON.stringify(['GET', key]) })
-      if (!res.ok) throw new Error(`upstash state get ${res.status}`)
-      const data = await res.json() as { result?: unknown }
-      return typeof data.result === 'string' ? data.result : null
+      return withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, { method: 'POST', headers, signal, body: JSON.stringify(['GET', key]) })
+        if (!res.ok) throw new Error(`upstash state get ${res.status}`)
+        const data = await res.json() as { result?: unknown }
+        return typeof data.result === 'string' ? data.result : null
+      })
     },
     async set(key, value, ttlS) {
-      const res = await fetchFn(endpoint, { method: 'POST', headers, body: JSON.stringify(['SET', key, value, 'EX', Math.max(1, Math.ceil(ttlS))]) })
-      if (!res.ok) throw new Error(`upstash state set ${res.status}`)
+      await withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify(['SET', key, value, 'EX', Math.max(1, Math.ceil(ttlS))]),
+        })
+        if (!res.ok) throw new Error(`upstash state set ${res.status}`)
+      })
     },
   }
 }
