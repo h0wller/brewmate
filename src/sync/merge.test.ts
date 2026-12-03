@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
-import type { Recipe } from '../types'
+import type { BrewLog, Recipe } from '../types'
 
 const recipe = (id: string, updatedAt?: number, title = id): Recipe => ({
   id, title, method: 'v60', doseG: 15, waterG: 250, tempC: 92, steps: [], createdAt: 1, updatedAt,
@@ -191,12 +191,28 @@ describe('BrewLog provenance sanitization and compatibility', () => {
   })
 
   it('keeps a winning BrewLog value and its provenance together during whole-record merge', () => {
-    const localLog = {
-      id: 'log-1', title: 'V60', createdAt: 1, updatedAt: 10, notes: 'Local',
+    const baseLog: BrewLog = {
+      id: 'log-1',
+      title: 'V60',
+      method: 'v60',
+      doseG: 15,
+      waterG: 250,
+      tempC: 93,
+      steps: [],
+      startedAt: 1,
+      durationS: 120,
+      createdAt: 1,
+    }
+    const localLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'Local',
       provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 10 } } },
     }
-    const remoteLog = {
-      id: 'log-1', title: 'V60', createdAt: 1, updatedAt: 20, notes: 'Remote',
+    const remoteLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'Remote',
       provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 20 } } },
     }
     const merged = mergeData(data({ logs: [localLog] }), data({ logs: [remoteLog] }))
