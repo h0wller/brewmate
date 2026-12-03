@@ -39,7 +39,7 @@ function sourceLabel(log: BrewLog, field: BrewLogProvenanceFieldV1): string {
   if (!source) return 'источник не указан'
 
   switch (source.kind) {
-    case 'recipe_snapshot': return 'снимок Recipe'
+    case 'recipe_snapshot': return 'снимок рецепта'
     case 'timer': return 'таймер приложения'
     case 'derived': return 'расчётная величина'
     case 'calculated': return 'расчёт из сохранённых данных'
@@ -78,9 +78,25 @@ function describeBrewLog(log: BrewLog): string[] {
     ...(grind ? [{ field: 'grind' as const, text: 'помол ' + grind }] : []),
     ...(Array.isArray(log.steps) ? [{ field: 'steps' as const, text: 'сохранено шагов: ' + log.steps.length }] : []),
   ]
+  const missingParameters = [
+    ...(!log.method ? ['метод не указан'] : []),
+    ...(!Number.isFinite(log.doseG) ? ['доза не указана'] : []),
+    ...(!Number.isFinite(log.waterG) ? ['количество воды не указано'] : []),
+    ...(!Number.isFinite(log.tempC) ? ['температура не указана'] : []),
+    ...(!grind ? ['помол не указан'] : []),
+    ...(!Array.isArray(log.steps) ? ['шаги рецепта не сохранены'] : []),
+  ]
+  if (log.grind?.grinder?.label) planFields.push({
+    field: 'grind',
+    text: 'кофемолка ' + log.grind.grinder.label,
+  })
   const allRecipeSnapshot = planFields.length > 0 &&
+    missingParameters.length === 0 &&
     planFields.every(item => fieldSource(log, item.field)?.kind === 'recipe_snapshot')
-  const parameters = planFields.map(item => item.text + ' [' + sourceLabel(log, item.field) + ']')
+  const parameters = [
+    ...planFields.map(item => item.text + ' [' + sourceLabel(log, item.field) + ']'),
+    ...missingParameters,
+  ]
   parts.push(
     (allRecipeSnapshot ? 'Поля из снимка рецепта: ' : 'Параметры BrewLog: ') +
     (parameters.length ? parameters.join('; ') + '.' : 'параметры не сохранены.'),
