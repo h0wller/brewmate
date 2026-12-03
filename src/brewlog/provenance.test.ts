@@ -133,6 +133,23 @@ describe('updateBrewLogWithProvenance', () => {
     expect(updated.provenance?.fields?.title).toEqual(original().provenance?.fields?.title)
   })
 
+  it('blocks tracked edits on an unknown future provenance version instead of downgrading it', () => {
+    const future = {
+      version: 2,
+      fields: { rating: { kind: 'verified_review', proof: 'opaque' } },
+      verifier: { algorithm: 'future-v2', signature: 'opaque' },
+    }
+    const log = baseLog({
+      provenance: future as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { rating: 5 }, 205_000)
+
+    expect(updated).toBe(log)
+    expect(updated.rating).toBeUndefined()
+    expect(updated.provenance).toEqual(future)
+  })
+
   it('switches edited recipe fields to user_edited provenance', () => {
     const updated = updateBrewLogWithProvenance(original(), { title: 'V60 adjusted' }, 210_000)
     expect(updated.provenance?.fields?.title).toEqual({
