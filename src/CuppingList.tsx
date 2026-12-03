@@ -71,6 +71,11 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
               <div className="meta">
                 {s.form.toUpperCase()} · {s.lots.length} лот. · {best === null ? 'нет оценённых лотов' : `лучший балл ${q(best)}`} · не оценено {pending}
               </div>
+              {s.form === 'coe' && (
+                <div className="small" role="note" style={{ marginTop: 4 }}>
+                  Локальная модель BrewMate. Итоговый балл не является официальной оценкой Cup of Excellence.
+                </div>
+              )}
             </div>
             <button className="x" aria-label={`Удалить: ${s.title}`}
               onClick={e => { e.stopPropagation(); onDelete(s.id) }}>×</button>
