@@ -188,6 +188,29 @@ describe('runVision: перебор провайдеров', () => {
     expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'gemini' })
   })
 
+  it('does not shorten a local cooldown when concurrent provider requests fail with different durations', async () => {
+    const pending: ((response: Response) => void)[] = []
+    const fetchFn = (async () => new Promise<Response>(resolve => pending.push(resolve))) as typeof fetch
+    const health = newHealth()
+
+    const first = runVision(fetchFn, [ps[0]], req, health, T)
+    await Promise.resolve()
+    const second = runVision(fetchFn, [ps[0]], req, health, T + 1)
+    await Promise.resolve()
+
+    expect(pending).toHaveLength(2)
+
+    pending[0](new Response('denied', { status: 403 }))
+    await first
+    expect(health.until.get('gemini')).toBe(T + 600_000)
+
+    pending[1](new Response('retry', { status: 429, headers: { 'retry-after': '30' } }))
+    await second
+
+    expect(health.until.get('gemini')).toBe(T + 600_000)
+  })
+
+
   it.each([
     ['empty', ''],
     ['non-canonical integer', `0${T + 30_000}`],
