@@ -147,6 +147,6 @@ describe('toWeightSampleReading', () => {
     const sample = toWeightSampleReading(
       { rawG: 10, stable: false, unit: 'г' }, driver, 0, 100,
     )
-    expect(sample?.evidence.deviceStable).toBe(false)
+    expect(sample?.evidence?.deviceStable).toBe(false)
   })
 })
