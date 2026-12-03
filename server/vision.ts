@@ -396,7 +396,7 @@ export function upstashProviderStateStore(url: string, token: string, fetchFn: t
           headers,
           signal,
           body: JSON.stringify([
-            'EVAL', PROVIDER_COOLDOWN_MAX_SCRIPT, 1, key, String(until), ttl, now, latestAllowedUntil,
+            'EVAL', PROVIDER_COOLDOWN_MAX_SCRIPT, 1, key, String(until), ttl, now, latestAllowedUntil, MAX_PROVIDER_COOLDOWN_S,
           ]),
         })
         if (!res.ok) throw new Error(`upstash state cooldown ${res.status}`)
@@ -577,8 +577,9 @@ const PROVIDER_COOLDOWN_MAX_SCRIPT = [
   "local ttl = tonumber(ARGV[2])",
   "local now = tonumber(ARGV[3])",
   "local latest_allowed = tonumber(ARGV[4])",
+  "local max_ttl = tonumber(ARGV[5])",
   "local candidate = parse_timestamp(candidate_raw)",
-  "if not candidate or not ttl or ttl < 1 or ttl > 600 or ttl % 1 ~= 0 or not now or now % 1 ~= 0 or not latest_allowed then",
+  "if not candidate or not ttl or not max_ttl or ttl < 1 or ttl > max_ttl or ttl % 1 ~= 0 or not now or now % 1 ~= 0 or not latest_allowed then",
   "  return redis.error_reply('ERR invalid provider cooldown arguments')",
   "end",
   "if candidate <= now or candidate > latest_allowed then",
@@ -669,10 +670,12 @@ export async function runVision(
       const err = e as ProviderError
       const cd = cooldownS(err)
       if (cd > 0) {
-        const until = now + cd * 1000
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
         health.until.set(p.id, until)
         if (sharedState) {
-          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, cd, now) }
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
           catch (stateError) { log(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
@@ -756,10 +759,12 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
       const err = e as ProviderError
       const cd = cooldownS(err)
       if (cd > 0) {
-        const until = now + cd * 1000
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
         health.until.set(p.id, until)
         if (sharedState) {
-          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, cd, now) }
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
           catch (stateError) { log(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
