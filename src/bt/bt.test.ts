@@ -59,7 +59,12 @@ describe('connectScale disconnect lifecycle', () => {
 
     expect(onDisconnect).toHaveBeenCalledTimes(1)
     expect(onInfo).toHaveBeenCalledWith(expect.stringContaining('переподключаюсь'))
+
+    const gatt = device.gatt as unknown as { connect: ReturnType<typeof vi.fn> }
+    expect(gatt.connect).toHaveBeenCalledTimes(1)
     handle.disconnect()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(gatt.connect).toHaveBeenCalledTimes(1)
   })
 
   it('does not report a manual disconnect as an unexpected device loss', async () => {
