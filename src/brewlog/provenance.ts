@@ -159,8 +159,8 @@ export function updateBrewLogWithProvenance(
 
   const next = { ...log, ...patch }
   if (Object.keys(fields).length === 0) {
-    const { provenance: _provenance, ...withoutProvenance } = next
-    return withoutProvenance
+    delete next.provenance
+    return next
   }
 
   return {
