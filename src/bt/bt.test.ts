@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { connectScale } from './bt'
+
+function createFakeDevice() {
+  const device = new EventTarget() as EventTarget & {
+    name: string
+    gatt: {
+      connect: () => Promise<void>
+      disconnect: () => void
+      getPrimaryServices: () => Promise<unknown[]>
+    }
+  }
+  device.name = 'FUTULA test scale'
+
+  const characteristic = {
+    properties: { notify: true, write: true, writeWithoutResponse: false, indicate: false },
+    startNotifications: vi.fn(async () => undefined),
+    addEventListener: vi.fn(),
+    writeValueWithResponse: vi.fn(async () => undefined),
+  }
+  const service = {
+    getCharacteristics: vi.fn(async () => [characteristic]),
+  }
+  device.gatt = {
+    connect: vi.fn(async () => undefined),
+    disconnect: vi.fn(() => device.dispatchEvent(new Event('gattserverdisconnected'))),
+    getPrimaryServices: vi.fn(async () => [service]),
+  }
+
+  return { device, characteristic, service }
+}
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('connectScale disconnect lifecycle', () => {
+  it('notifies the consumer immediately when an automatic GATT disconnect invalidates the live reading', async () => {
+    vi.useFakeTimers()
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onDisconnect = vi.fn()
+    const onInfo = vi.fn()
+    const onConnect = vi.fn()
+
+    const handle = await connectScale(
+      vi.fn(),
+      onInfo,
+      onConnect,
+      onDisconnect,
+    )
+
+    expect(onConnect).toHaveBeenCalledWith('FUTULA test scale')
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    expect(onInfo).toHaveBeenCalledWith(expect.stringContaining('переподключаюсь'))
+    handle.disconnect()
+  })
+
+  it('does not report a manual disconnect as an unexpected device loss', async () => {
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onDisconnect = vi.fn()
+
+    const handle = await connectScale(vi.fn(), vi.fn(), vi.fn(), onDisconnect)
+    handle.disconnect()
+
+    expect(onDisconnect).not.toHaveBeenCalled()
+  })
+})
