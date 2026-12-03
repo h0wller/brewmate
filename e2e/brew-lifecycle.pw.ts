@@ -2,12 +2,26 @@ import { expect, test } from '@playwright/test'
 
 const recipeTitle = 'E2E V60'
 
+async function dismissOfflineReadyPrompt(page: import('@playwright/test').Page) {
+  const prompt = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
+  await prompt.waitFor({ state: 'visible', timeout: 1_500 }).catch(() => undefined)
+  if (await prompt.isVisible()) {
+    await prompt.getByRole('button', { name: 'Понятно' }).click()
+    await expect(prompt).toHaveCount(0)
+  }
+}
+
 async function createRecipe(page: import('@playwright/test').Page, title = recipeTitle, durationS = 3) {
   await page.goto('/#/brew/new')
+  await dismissOfflineReadyPrompt(page)
   await page.getByPlaceholder('V60 15 г').fill(title)
   await page.getByLabel('Шаг 1: секунды').fill(String(durationS))
   await page.getByLabel('Шаг 1: вес, г').fill('40')
+  await dismissOfflineReadyPrompt(page)
+  await page.getByRole('button', { name: 'Сохранить' }).scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(page).toHaveURL(/#\\/$/)
+  await expect(page.getByText(title, { exact: true })).toBeVisible()
   await page.getByText(title, { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
 }
