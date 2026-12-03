@@ -42,6 +42,14 @@ describe('asWeightGrams', () => {
     },
   )
 
+  it('does not reuse the same numeric value across a gram-to-volume unit switch', () => {
+    const unchangedNumber = 25.4
+
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'мл' })).toBeNull()
+    expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
+  })
+
   it('rejects absent and non-finite readings or offsets', () => {
     expect(asWeightGrams(null)).toBeNull()
     expect(asWeightGrams({ rawG: Number.NaN, unit: 'г' })).toBeNull()
