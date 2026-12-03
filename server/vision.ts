@@ -56,6 +56,13 @@ export function resolveSharedVisionStoreConfig(env: Env): SharedVisionStoreConfi
   return { url, token, enabled, warning }
 }
 
+/* Diagnostics are observational only: a broken logger must never interrupt AI fallback or failover. */
+function safeLogger(log?: (message: string) => void): (message: string) => void {
+  return message => {
+    try { log?.(message) } catch { /* logging must not affect the request path */ }
+  }
+}
+
 export function createSharedCounterFallbackWarning(warn: (message: string) => void): () => void {
   let warned = false
   return () => {
@@ -649,7 +656,8 @@ export async function runVision(
   now: number, timeoutMs = 25_000, log: (m: string) => void = () => {},
   sharedState?: ProviderStateStore,
 ): Promise<VisionOutcome> {
-  await readSharedHealth(sharedState, providers, health, now, log)
+  const report = safeLogger(log)
+  await readSharedHealth(sharedState, providers, health, now, report)
   const eligible = providers.filter(p => p.supportsVision !== false && (p.protocol === undefined || p.protocol === 'openai-chat-completions'))
   const free = eligible.filter(p => (health.until.get(p.id) ?? 0) <= now)
   if (!free.length) {
@@ -663,7 +671,7 @@ export async function runVision(
       health.lastGood = p.id
       if (sharedState) {
         try { await sharedState.set(LAST_GOOD_KEY, p.id, 86_400) }
-        catch (e) { log(`vision: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
+        catch (e) { report(`vision: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
       }
       return { ok: true, result, provider: p.id }
     } catch (e) {
@@ -676,10 +684,10 @@ export async function runVision(
         if (sharedState) {
           const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
           try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
-          catch (stateError) { log(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
+          catch (stateError) { report(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
-      log(`vision: ${p.id} ${err.status} ${err.message.slice(0, 120)}`)
+      report(`vision: ${p.id} ${err.status} ${err.message.slice(0, 120)}`)
     }
   }
   return { ok: false, reason: 'busy', retryAfterS: 30 }
@@ -739,7 +747,8 @@ async function callProviderChat(fetchFn: typeof fetch, p: Provider, req: ChatReq
 }
 
 export async function runChat(fetchFn: typeof fetch, providers: Provider[], req: ChatRequest, health: Health, now: number, timeoutMs = 25000, log: (m: string) => void = () => {}, sharedState?: ProviderStateStore) {
-  await readSharedHealth(sharedState, providers, health, now, log, 'chat')
+  const report = safeLogger(log)
+  await readSharedHealth(sharedState, providers, health, now, report, 'chat')
   const free = providers.filter(p => (health.until.get(p.id) ?? 0) <= now)
   if (!free.length) {
     const soon = Math.min(...providers.map(p => health.until.get(p.id) ?? 0))
@@ -752,7 +761,7 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
       health.lastGood = p.id
       if (sharedState) {
         try { await sharedState.set(LAST_GOOD_KEY, p.id, 86_400) }
-        catch (e) { log(`chat: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
+        catch (e) { report(`chat: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
       }
       return { ok: true, result: { reply }, provider: p.id }
     } catch (e) {
@@ -765,10 +774,10 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
         if (sharedState) {
           const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
           try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
-          catch (stateError) { log(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
+          catch (stateError) { report(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
-      log('chat: ' + p.id + ' ' + err.status + ' ' + String(err.message).slice(0, 120))
+      report('chat: ' + p.id + ' ' + err.status + ' ' + String(err.message).slice(0, 120))
     }
   }
   return { ok: false, reason: 'busy', retryAfterS: 30 }
@@ -800,6 +809,7 @@ export function clientIp(req: Request): string {
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
+  const report = safeLogger(deps.log)
   if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'GET, POST' })
 
   /* только со страниц самого приложения: чужие сайты не должны гонять наш бесплатный лимит */
@@ -844,14 +854,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     lim = await checkLimits(deps.store, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
   } catch (e) {
     /* сбой общего хранилища не должен отключать AI: считаем лимит в памяти этого экземпляра */
-    deps.log?.(`vision: счётчики недоступны: ${(e as Error).message}`)
+    report(`vision: счётчики недоступны: ${(e as Error).message}`)
     lim = await checkLimits(fallbackStore, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
     try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
   }
   if (!lim.ok) return json(429, { error: 'limit', scope: lim.scope, resetAt: lim.resetAt })
 
   if ('task' in v) {
-    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, deps.log, deps.providerState)
+    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, report, deps.providerState)
     if (!out.ok) return json(503, { error: 'busy', retryAfterS: out.retryAfterS }, { 'Retry-After': String(out.retryAfterS) })
     return json(200, { result: out.result })
   }
