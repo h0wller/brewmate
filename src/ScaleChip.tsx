@@ -94,6 +94,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
         line => push(line),
         deviceName => { drv = pickDriver(deviceName); setDriver(drv); handshake(drv) },
         () => {
+          latestReading.current = null
           setRawG(null)
           setStable(false)
           cbRef.current?.(null)
