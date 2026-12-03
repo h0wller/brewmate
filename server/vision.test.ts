@@ -517,7 +517,7 @@ describe('shared AI store configuration and production warning', () => {
     // A configured pair is healthy; a partial pair is not shared.
     const partial = resolveSharedVisionStoreConfig({
       VERCEL_ENV: 'production',
-      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'do-not-log-this-token',
     })
     expect(config.enabled).toBe(true)
     expect(config.warning).toBeUndefined()
