@@ -110,7 +110,7 @@ function describeBrewLog(log: BrewLog): string[] {
       parts.push('В записи сохранена длительность ' + log.durationS + ' с (источник: ' + sourceLabel(log, 'durationS') + ').')
     }
   } else {
-    parts.push('Длительность таймера не сохранена.')
+    parts.push('длительность таймера не сохранена.')
   }
 
   if (log.beanName) {
@@ -137,8 +137,8 @@ function describeBrewLog(log: BrewLog): string[] {
       parts.push(
         'Последняя точка: timer t=' + last.t + ' с; значение кривой ' + last.g +
         ' г. BLE-весы ' + driver + ' сообщили исходное значение ' + evidence.deviceValueG +
-        ' г; site tare offset приложения ' + evidence.siteTareOffsetG +
-        ' г; device stable: ' + String(evidence.deviceStable) +
+        ' г; site tare offset ' + evidence.siteTareOffsetG +
+        ' г (смещение тары приложения); device stable: ' + String(evidence.deviceStable) +
         '; BLE receivedAtMs=' + evidence.receivedAtMs +
         '. t — время на шкале таймера, receivedAtMs — время получения BLE notification.',
       )
