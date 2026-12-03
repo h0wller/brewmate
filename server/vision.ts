@@ -547,7 +547,7 @@ const LAST_GOOD_KEY = 'ai:vision:last-good'
 function parseProviderCooldownUntil(raw: string | null, now: number): number | undefined {
   /* Date.now() values are canonical decimal millisecond timestamps. A safe integer
      also prevents precision loss when persisted data is parsed back into a number. */
-  if (!raw || raw.length > 16 || !/^(0|[1-9]\\d*)$/.test(raw) || !Number.isSafeInteger(now)) {
+  if (!raw || raw.length > 16 || !/^(0|[1-9]\d*)$/.test(raw) || !Number.isSafeInteger(now)) {
     return undefined
   }
 
