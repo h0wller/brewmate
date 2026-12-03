@@ -73,7 +73,7 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/migrations/20261201130000_revoke_service_role_sync_destructive.sql
 
 # The sync RLS request-header expressions must use per-statement InitPlans.
-docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \\
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_rls_initplan.test.sql
 
 # Verify the client roles have only non-destructive table privileges.
