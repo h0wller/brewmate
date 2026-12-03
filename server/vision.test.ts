@@ -201,6 +201,7 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? raw : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
     const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
 
@@ -214,6 +215,7 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? String(T + 630_000) : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
     const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
 
@@ -227,6 +229,10 @@ describe('runVision: перебор провайдеров', () => {
     const state = {
       get: async (key: string) => shared.get(key) ?? null,
       set: async (key: string, value: string) => { shared.set(key, value) },
+      setCooldownUntil: async (key: string, until: number) => {
+        const current = Number(shared.get(key) ?? 0)
+        if (until > current) shared.set(key, String(until))
+      },
     }
     const first = fakeFetch({ 'gem.test': [fail(429)], 'groq.test': [ok()] })
     const h1 = newHealth()
@@ -388,6 +394,7 @@ describe('handle: HTTP-обработчик', () => {
         values.set(key, value)
         writes.push({ key, value, ttlS })
       },
+      setCooldownUntil: async () => {},
     }
 
     const first = fakeFetch({
@@ -415,11 +422,20 @@ describe('handle: HTTP-обработчик', () => {
   it('chat: shares provider cooldown across fresh handler instances', async () => {
     const values = new Map<string, string>()
     const writes: { key: string; value: string; ttlS: number }[] = []
+    const cooldownWrites: { key: string; value: string; ttlS: number }[] = []
     const providerState = {
       get: async (key: string) => values.get(key) ?? null,
       set: async (key: string, value: string, ttlS: number) => {
         values.set(key, value)
         writes.push({ key, value, ttlS })
+      },
+      setCooldownUntil: async (key: string, until: number, ttlS: number) => {
+        const current = Number(values.get(key) ?? 0)
+        if (until > current) {
+          const value = String(until)
+          values.set(key, value)
+          cooldownWrites.push({ key, value, ttlS })
+        }
       },
     }
 
@@ -430,7 +446,7 @@ describe('handle: HTTP-обработчик', () => {
 
     expect(firstResponse.status).toBe(503)
     expect(values.get('ai:vision:provider-until:gemini')).toBe(String(1_700_000_030_000))
-    expect(writes).toContainEqual({
+    expect(cooldownWrites).toContainEqual({
       key: 'ai:vision:provider-until:gemini',
       value: String(1_700_000_030_000),
       ttlS: 30,
@@ -452,6 +468,7 @@ describe('handle: HTTP-обработчик', () => {
     d.providerState = {
       get: async key => key === 'ai:vision:provider-until:gemini' ? '1700000630001' : null,
       set: async () => {},
+      setCooldownUntil: async () => {},
     }
 
     const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
@@ -468,6 +485,7 @@ describe('handle: HTTP-обработчик', () => {
     d.providerState = {
       get: async () => { throw new Error('shared read unavailable') },
       set: async () => { throw new Error('shared write unavailable') },
+      setCooldownUntil: async () => { throw new Error('shared cooldown write unavailable') },
     }
 
     const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
