@@ -41,3 +41,25 @@ export function asWeightGrams(
   const grams = reading.rawG - siteTareOffset
   return Number.isFinite(grams) ? grams : null
 }
+
+/**
+ * Normalize a device reading for the gram-only brew curve.
+ * A unit transition invalidates the site tare because its numeric offset is
+ * meaningful only in the unit in which it was captured.
+ */
+export function normalizeScaleReading(
+  reading: ScaleReading | null,
+  previousUnit: string,
+  siteTareOffset: number,
+): { unit: string; siteTareOffset: number; grams: number | null } {
+  if (!reading) {
+    return { unit: previousUnit, siteTareOffset, grams: null }
+  }
+
+  const nextSiteTareOffset = reading.unit === previousUnit ? siteTareOffset : 0
+  return {
+    unit: reading.unit,
+    siteTareOffset: nextSiteTareOffset,
+    grams: asWeightGrams(reading, nextSiteTareOffset),
+  }
+}

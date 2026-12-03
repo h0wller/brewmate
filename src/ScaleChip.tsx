@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { btSupported, connectScale, hex } from './bt/bt'
 import type { ScaleHandle } from './bt/bt'
 import { DRIVERS, pickDriver } from './bt/drivers'
-import { asWeightGrams } from './bt/driver'
+import { asWeightGrams, normalizeScaleReading } from './bt/driver'
 import type { ScaleDriver } from './bt/driver'
 import { downloadText } from './download'
 
@@ -65,16 +65,17 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
           const short = uuid.replace(/-/g, '').slice(4, 8)
           const p = drv.parse(short, bytes)
           if (p) {
-            if (unitRef.current !== p.unit) {
-              unitRef.current = p.unit
-              offsetRef.current = 0
-              setOffset(0)
+            const normalized = normalizeScaleReading(p, unitRef.current, offsetRef.current)
+            unitRef.current = normalized.unit
+            if (offsetRef.current !== normalized.siteTareOffset) {
+              offsetRef.current = normalized.siteTareOffset
+              setOffset(normalized.siteTareOffset)
             }
             setRawG(p.rawG)
             setStable(p.stable)
             setUnit(p.unit)
             // Do not let non-gram values enter a gram-only timer curve.
-            cbRef.current?.(asWeightGrams({ rawG: p.rawG, unit: p.unit }, offsetRef.current))
+            cbRef.current?.(normalized.grams)
           }
           push(`${short} | ${hex(bytes)}`)
         },
