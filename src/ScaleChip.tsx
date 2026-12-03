@@ -81,6 +81,11 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
         },
         line => push(line),
         deviceName => { drv = pickDriver(deviceName); setDriver(drv); handshake(drv) },
+        () => {
+          setRawG(null)
+          setStable(false)
+          cbRef.current?.(null)
+        },
       )
       handle.current = h
       setName(h.name)
