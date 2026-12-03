@@ -62,6 +62,24 @@ SELECT set_config('request.method', 'GET', true);
 SELECT set_config('request.path', '/rest/v1/sync', true);
 SELECT set_config('request.headers', '{"x-sync-code":"QA-RLS-INITPLAN"}', true);
 
+-- Verify the planner turns the uncorrelated policy lookup into an InitPlan.
+DO $query_plan$
+DECLARE
+  plan_line text;
+  plan_text text := '';
+BEGIN
+  FOR plan_line IN EXECUTE
+    'EXPLAIN (COSTS OFF) SELECT id FROM public.sync WHERE id = ''QA-RLS-INITPLAN'''
+  LOOP
+    plan_text := plan_text || E'\\n' || plan_line;
+  END LOOP;
+
+  IF position('InitPlan' IN plan_text) = 0 THEN
+    RAISE EXCEPTION 'TEST_FAILED: request.headers lookup was not planned as an InitPlan: %', plan_text;
+  END IF;
+END;
+$query_plan$;
+
 DO $matching_select$
 DECLARE visible_rows integer;
 BEGIN
