@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkLimits, handle, loadLimits, loadProviders, memoryStore, newHealth, normalizeVisionResult, PROVIDER_REGISTRY, runChat, runVision, validProviderBaseUrl, validateRequest,
+  checkLimits, handle, loadLimits, loadProviders, memoryStore, newHealth, normalizeVisionResult, PROVIDER_REGISTRY, runChat, runVision, upstashProviderStateStore, upstashStore, validProviderBaseUrl, validateRequest,
 } from './vision'
 import type { Deps, Env, Provider } from './vision'
 
@@ -462,5 +462,240 @@ describe('validateRequest: задача grind', () => {
   it('картинка проверяется так же, как у пачки', () => {
     expect(validateRequest({ ...G, image: 'http://x/y.png' }, 1000).ok).toBe(false)
     expect(validateRequest({ ...G, image: IMG }, 5).ok).toBe(false)
+  })
+})
+
+
+describe('shared AI store configuration and production warning', () => {
+  it('warns only when a production runtime has no complete shared-store configuration', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    const production = resolveSharedVisionStoreConfig({ VERCEL_ENV: 'production' })
+    expect(production.enabled).toBe(false)
+    expect(production.warning).toContain('per-instance')
+    expect(production.warning).toContain('AI_LIMIT_PER_USER')
+    expect(production.warning).not.toContain('secret')
+    expect(resolveSharedVisionStoreConfig({ VERCEL_ENV: 'preview' }).warning).toBeUndefined()
+    expect(resolveSharedVisionStoreConfig({ VERCEL_ENV: 'development' }).warning).toBeUndefined()
+    expect(resolveSharedVisionStoreConfig({}).warning).toBeUndefined()
+  })
+
+  it('uses the same Upstash variables and KV aliases to detect a complete shared store', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'upstash-secret',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://upstash.example',
+      token: 'upstash-secret',
+      warning: undefined,
+    })
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      KV_REST_API_URL: 'https://kv.example',
+      KV_REST_API_TOKEN: 'kv-secret',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://kv.example',
+      token: 'kv-secret',
+      warning: undefined,
+    })
+  })
+
+  it('warns for a partial production configuration and does not expose the supplied token', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+    const config = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'do-not-log-this-token',
+    })
+
+    // A configured pair is healthy; a partial pair is not shared.
+    const partial = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_TOKEN: 'do-not-log-this-token',
+    })
+    expect(config.enabled).toBe(true)
+    expect(config.warning).toBeUndefined()
+    expect(partial.enabled).toBe(false)
+    expect(partial.warning).toBeTruthy()
+    expect(partial.warning).not.toContain('do-not-log-this-token')
+  })
+})
+
+
+describe('Upstash REST adapters share state across independent instances', () => {
+  it('shares counters through the remote pipeline and applies the expiry only once', async () => {
+    const counters = new Map<string, number>()
+    const expiries = new Map<string, number>()
+    const requestUrls: string[] = []
+    const authorizationHeaders: string[] = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requestUrls.push(String(input))
+      authorizationHeaders.push(new Headers(init?.headers).get('authorization') ?? '')
+      const commands = JSON.parse(String(init?.body)) as (string | number)[][]
+      const results = commands.map(command => {
+        const [operation, key, value, option] = command
+        if (operation === 'INCR') {
+          const next = (counters.get(String(key)) ?? 0) + 1
+          counters.set(String(key), next)
+          return { result: next }
+        }
+        if (operation === 'EXPIRE') {
+          if (!expiries.has(String(key))) expiries.set(String(key), Number(value))
+          return { result: 1 }
+        }
+        throw new Error(`Unexpected Redis command: ${String(operation)} ${String(option ?? '')}`)
+      })
+      return new Response(JSON.stringify(results), { status: 200 })
+    }) as typeof fetch
+
+    const firstInstance = upstashStore('https://redis.example/', 'unit-test-token', fetchFn)
+    const secondInstance = upstashStore('https://redis.example/', 'unit-test-token', fetchFn)
+
+    expect(await firstInstance.incr('ai:g:2026-12-03', 172800)).toBe(1)
+    expect(await secondInstance.incr('ai:g:2026-12-03', 172800)).toBe(2)
+    expect(counters.get('ai:g:2026-12-03')).toBe(2)
+    expect(expiries.get('ai:g:2026-12-03')).toBe(172800)
+    expect(requestUrls).toEqual([
+      'https://redis.example/pipeline',
+      'https://redis.example/pipeline',
+    ])
+    expect(authorizationHeaders).toEqual([
+      'Bearer unit-test-token',
+      'Bearer unit-test-token',
+    ])
+  })
+
+  it('shares provider cooldown state across independent store instances and preserves the TTL', async () => {
+    const state = new Map<string, string>()
+    const ttlByKey = new Map<string, number>()
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      if (command[0] === 'SET') {
+        const key = String(command[1])
+        state.set(key, String(command[2]))
+        expect(command[3]).toBe('EX')
+        ttlByKey.set(key, Number(command[4]))
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 })
+      }
+      if (command[0] === 'GET') {
+        return new Response(JSON.stringify({ result: state.get(String(command[1])) ?? null }), { status: 200 })
+      }
+      throw new Error(`Unexpected Redis command: ${String(command[0])}`)
+    }) as typeof fetch
+
+    const firstInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const secondInstance = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+
+    await firstInstance.set('ai:vision:provider-until:gemini', '1790000060000', 60)
+    expect(await secondInstance.get('ai:vision:provider-until:gemini')).toBe('1790000060000')
+    expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
+  })
+
+  it('does not silently treat an unavailable Upstash REST endpoint as a successful shared write', async () => {
+    const unavailable = (async () => new Response('unavailable', { status: 503 })) as typeof fetch
+
+    await expect(upstashStore('https://redis.example', 'unit-test-token', unavailable).incr('ai:g:test', 60))
+      .rejects.toThrow('upstash 503')
+    await expect(upstashProviderStateStore('https://redis.example', 'unit-test-token', unavailable).get('ai:vision:last-good'))
+      .rejects.toThrow('upstash state get 503')
+  })
+})
+
+describe('shared AI store configuration regression cases', () => {
+  it('does not combine an Upstash URL with a KV token', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    const config = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      KV_REST_API_TOKEN: 'kv-token',
+    })
+
+    expect(config.enabled).toBe(false)
+    expect(config.url).toBeUndefined()
+    expect(config.token).toBeUndefined()
+    expect(config.warning).toContain('per-instance')
+
+    const reverse = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      KV_REST_API_URL: 'https://kv.example',
+      UPSTASH_REDIS_REST_TOKEN: 'upstash-token',
+    })
+    expect(reverse.enabled).toBe(false)
+    expect(reverse.url).toBeUndefined()
+    expect(reverse.token).toBeUndefined()
+  })
+
+  it('uses a complete KV pair when the higher-priority Upstash pair is partial', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: ' ',
+      KV_REST_API_URL: ' https://kv.example/ ',
+      KV_REST_API_TOKEN: ' kv-token ',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://kv.example',
+      token: 'kv-token',
+      warning: undefined,
+    })
+  })
+
+  it('trims credentials and rejects blank or unsafe shared-store URLs', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      UPSTASH_REDIS_REST_URL: '  https://redis.example/  ',
+      UPSTASH_REDIS_REST_TOKEN: ' token ',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://redis.example',
+      token: 'token',
+    })
+
+    for (const url of [
+      ' ',
+      'not-a-url',
+      'http://redis.example',
+      'https://user:pass@redis.example',
+      'https://redis.example?token=secret',
+      'https://redis.example/#fragment',
+    ]) {
+      const config = resolveSharedVisionStoreConfig({
+        VERCEL_ENV: 'production',
+        UPSTASH_REDIS_REST_URL: url,
+        UPSTASH_REDIS_REST_TOKEN: 'token',
+      })
+      expect(config.enabled, url).toBe(false)
+      expect(config.url, url).toBeUndefined()
+      expect(config.warning, url).toContain('per-instance')
+    }
+  })
+
+  it('warns once when the configured shared counter store fails and keeps AI available', async () => {
+    const { createSharedCounterFallbackWarning } = await import('./vision')
+    const { f } = fakeFetch({ 'generativelanguage': [ok()] })
+    const d = deps(f)
+    d.store = { incr: async () => { throw new Error('upstash 503 with private details') } }
+    const warnings: string[] = []
+    const onFallback = createSharedCounterFallbackWarning(message => warnings.push(message))
+    d.onCounterFallback = onFallback
+
+    const first = await handle(post(GOOD), d)
+    const second = await handle(post(GOOD), d)
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('per-instance')
+    expect(warnings[0]).not.toContain('private details')
   })
 })

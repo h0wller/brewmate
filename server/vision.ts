@@ -11,6 +11,60 @@ import { isGrindSize } from '../src/grinders/size.js'
 
 export type Env = Record<string, string | undefined>
 
+export interface SharedVisionStoreConfig {
+  url: string | undefined
+  token: string | undefined
+  enabled: boolean
+  warning: string | undefined
+}
+
+/* Use one complete credential pair: never combine settings from different Redis resources. */
+function resolveSharedVisionPair(urlValue: string | undefined, tokenValue: string | undefined) {
+  const candidate = urlValue?.trim()
+  const token = tokenValue?.trim()
+  if (!candidate || !token) return undefined
+
+  try {
+    const parsed = new URL(candidate)
+    if (
+      parsed.protocol !== 'https:' ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      candidate.includes('?') ||
+      candidate.includes('#')
+    ) return undefined
+
+    return { url: parsed.href.replace(/\/+$/, ''), token }
+  } catch {
+    return undefined
+  }
+}
+
+export function resolveSharedVisionStoreConfig(env: Env): SharedVisionStoreConfig {
+  const pair =
+    resolveSharedVisionPair(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN) ??
+    resolveSharedVisionPair(env.KV_REST_API_URL, env.KV_REST_API_TOKEN)
+  const url = pair?.url
+  const token = pair?.token
+  const enabled = !!pair
+  const warning = env.VERCEL_ENV === 'production' && !enabled
+    ? 'Production AI is using per-instance memory because no complete shared Upstash store is configured. AI_LIMIT_PER_USER, AI_LIMIT_GLOBAL and provider cooldown/last-good state are not shared across serverless instances. Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the KV_REST_API_URL and KV_REST_API_TOKEN aliases.'
+    : undefined
+  return { url, token, enabled, warning }
+}
+
+export function createSharedCounterFallbackWarning(warn: (message: string) => void): () => void {
+  let warned = false
+  return () => {
+    if (warned) return
+    warned = true
+    warn('Configured shared AI counter storage is unavailable. This instance has fallen back to per-instance memory; AI quotas may diverge across serverless instances until the shared store recovers.')
+  }
+}
+
 export type ProviderProtocol = 'openai-chat-completions'
 
 export interface Provider {
@@ -575,6 +629,7 @@ export interface Deps {
   providerState?: ProviderStateStore
   now: () => number
   log?: (m: string) => void
+  onCounterFallback?: () => void
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -636,6 +691,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     /* сбой общего хранилища не должен отключать AI: считаем лимит в памяти этого экземпляра */
     deps.log?.(`vision: счётчики недоступны: ${(e as Error).message}`)
     lim = await checkLimits(fallbackStore, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
+    try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
   }
   if (!lim.ok) return json(429, { error: 'limit', scope: lim.scope, resetAt: lim.resetAt })
 
