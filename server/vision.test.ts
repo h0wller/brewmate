@@ -671,15 +671,13 @@ describe('shared AI store configuration regression cases', () => {
   })
 
   it('warns once when the configured shared counter store fails and keeps AI available', async () => {
-    const { createSharedCounterFallbackWarning } = await import('./vision') as typeof import('./vision') & {
-      createSharedCounterFallbackWarning: (warn: (message: string) => void) => () => void
-    }
+    const { createSharedCounterFallbackWarning } = await import('./vision')
     const { f } = fakeFetch({ 'generativelanguage': [ok()] })
     const d = deps(f)
     d.store = { incr: async () => { throw new Error('upstash 503 with private details') } }
     const warnings: string[] = []
     const onFallback = createSharedCounterFallbackWarning(message => warnings.push(message))
-    Object.assign(d, { onCounterFallback: onFallback })
+    d.onCounterFallback = onFallback
 
     const first = await handle(post(GOOD), d)
     const second = await handle(post(GOOD), d)

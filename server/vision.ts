@@ -18,15 +18,51 @@ export interface SharedVisionStoreConfig {
   warning: string | undefined
 }
 
-/* Keep the existing Upstash/KV precedence exactly as the runtime used it. */
+/* Use one complete credential pair: never combine settings from different Redis resources. */
+function resolveSharedVisionPair(urlValue: string | undefined, tokenValue: string | undefined) {
+  const candidate = urlValue?.trim()
+  const token = tokenValue?.trim()
+  if (!candidate || !token) return undefined
+
+  try {
+    const parsed = new URL(candidate)
+    if (
+      parsed.protocol !== 'https:' ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      candidate.includes('?') ||
+      candidate.includes('#')
+    ) return undefined
+
+    return { url: parsed.href.replace(/\/+$/, ''), token }
+  } catch {
+    return undefined
+  }
+}
+
 export function resolveSharedVisionStoreConfig(env: Env): SharedVisionStoreConfig {
-  const url = env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL
-  const token = env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN
-  const enabled = Boolean(url && token)
+  const pair =
+    resolveSharedVisionPair(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN) ??
+    resolveSharedVisionPair(env.KV_REST_API_URL, env.KV_REST_API_TOKEN)
+  const url = pair?.url
+  const token = pair?.token
+  const enabled = !!pair
   const warning = env.VERCEL_ENV === 'production' && !enabled
     ? 'Production AI is using per-instance memory because no complete shared Upstash store is configured. AI_LIMIT_PER_USER, AI_LIMIT_GLOBAL and provider cooldown/last-good state are not shared across serverless instances. Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the KV_REST_API_URL and KV_REST_API_TOKEN aliases.'
     : undefined
   return { url, token, enabled, warning }
+}
+
+export function createSharedCounterFallbackWarning(warn: (message: string) => void): () => void {
+  let warned = false
+  return () => {
+    if (warned) return
+    warned = true
+    warn('Configured shared AI counter storage is unavailable. This instance has fallen back to per-instance memory; AI quotas may diverge across serverless instances until the shared store recovers.')
+  }
 }
 
 export type ProviderProtocol = 'openai-chat-completions'
@@ -593,6 +629,7 @@ export interface Deps {
   providerState?: ProviderStateStore
   now: () => number
   log?: (m: string) => void
+  onCounterFallback?: () => void
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -652,6 +689,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     lim = await checkLimits(deps.store, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
   } catch (e) {
     /* сбой общего хранилища не должен отключать AI: считаем лимит в памяти этого экземпляра */
+    try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
     deps.log?.(`vision: счётчики недоступны: ${(e as Error).message}`)
     lim = await checkLimits(fallbackStore, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
   }

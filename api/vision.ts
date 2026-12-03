@@ -4,7 +4,7 @@
    чтобы бесплатные квоты не сгорели за вечер.
    В production предупреждаем о per-instance fallback, не раскрывая значения переменных окружения. */
 import {
-  handle, memoryStore, newHealth, resolveSharedVisionStoreConfig,
+  createSharedCounterFallbackWarning, handle, memoryStore, newHealth, resolveSharedVisionStoreConfig,
   upstashProviderStateStore, upstashStore,
 } from '../server/vision.js'
 import type { CounterStore, Deps } from '../server/vision.js'
@@ -15,12 +15,19 @@ const { url, token } = sharedStore
 const store: CounterStore = sharedStore.enabled ? upstashStore(url!, token!, fetch) : memoryStore()
 const health = newHealth()
 const providerState = sharedStore.enabled ? upstashProviderStateStore(url!, token!, fetch) : undefined
+const warnCounterFallback = createSharedCounterFallbackWarning(
+  message => console.warn(`[BrewMate AI] ${message}`),
+)
 
 if (sharedStore.warning) console.warn(`[BrewMate AI] ${sharedStore.warning}`)
 
 export default {
   fetch(request: Request) {
-    const deps: Deps = { env, fetch, store, health, providerState, now: Date.now, log: m => console.error(m) }
+    const deps: Deps = {
+      env, fetch, store, health, providerState, now: Date.now,
+      log: m => console.error(m),
+      onCounterFallback: sharedStore.enabled ? warnCounterFallback : undefined,
+    }
     return handle(request, deps)
   },
 }
