@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DRIVERS, futulaDriver, pickDriver } from './drivers'
-import { asWeightGrams } from './driver'
+import { asWeightGrams, normalizeScaleReading } from './driver'
 
 const packet = (tenthsG: number) => {
   const b = [0xca, 0x02, 0x06, tenthsG & 0xff, (tenthsG >> 8) & 0xff, 0, 0, 0, 0x04, 0x00]
@@ -48,6 +48,37 @@ describe('asWeightGrams', () => {
     expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
     expect(asWeightGrams({ rawG: unchangedNumber, unit: 'мл' })).toBeNull()
     expect(asWeightGrams({ rawG: unchangedNumber, unit: 'г' })).toBe(unchangedNumber)
+  })
+
+  it('resets the site tare when the device unit changes, then accepts grams again', () => {
+    const inGrams = normalizeScaleReading(
+      { rawG: 25.4, unit: 'г' },
+      'г',
+      1.4,
+    )
+    expect(inGrams).toEqual({ unit: 'г', siteTareOffset: 1.4, grams: 24 })
+
+    const inMillilitres = normalizeScaleReading(
+      { rawG: 25.4, unit: 'мл' },
+      inGrams.unit,
+      inGrams.siteTareOffset,
+    )
+    expect(inMillilitres).toEqual({ unit: 'мл', siteTareOffset: 0, grams: null })
+
+    const backInGrams = normalizeScaleReading(
+      { rawG: 25.4, unit: 'г' },
+      inMillilitres.unit,
+      inMillilitres.siteTareOffset,
+    )
+    expect(backInGrams).toEqual({ unit: 'г', siteTareOffset: 0, grams: 25.4 })
+  })
+
+  it('keeps the previous unit and tare offset while there is no new device reading', () => {
+    expect(normalizeScaleReading(null, 'г', 2.5)).toEqual({
+      unit: 'г',
+      siteTareOffset: 2.5,
+      grams: null,
+    })
   })
 
   it('rejects absent and non-finite readings or offsets', () => {
