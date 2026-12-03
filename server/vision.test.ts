@@ -464,3 +464,65 @@ describe('validateRequest: задача grind', () => {
     expect(validateRequest({ ...G, image: IMG }, 5).ok).toBe(false)
   })
 })
+
+
+describe('shared AI store configuration and production warning', () => {
+  it('warns only when a production runtime has no complete shared-store configuration', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    const production = resolveSharedVisionStoreConfig({ VERCEL_ENV: 'production' })
+    expect(production.enabled).toBe(false)
+    expect(production.warning).toContain('per-instance')
+    expect(production.warning).toContain('AI_LIMIT_PER_USER')
+    expect(production.warning).not.toContain('secret')
+    expect(resolveSharedVisionStoreConfig({ VERCEL_ENV: 'preview' }).warning).toBeUndefined()
+    expect(resolveSharedVisionStoreConfig({ VERCEL_ENV: 'development' }).warning).toBeUndefined()
+    expect(resolveSharedVisionStoreConfig({}).warning).toBeUndefined()
+  })
+
+  it('uses the same Upstash variables and KV aliases to detect a complete shared store', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'upstash-secret',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://upstash.example',
+      token: 'upstash-secret',
+      warning: undefined,
+    })
+
+    expect(resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      KV_REST_API_URL: 'https://kv.example',
+      KV_REST_API_TOKEN: 'kv-secret',
+    })).toMatchObject({
+      enabled: true,
+      url: 'https://kv.example',
+      token: 'kv-secret',
+      warning: undefined,
+    })
+  })
+
+  it('warns for a partial production configuration and does not expose the supplied token', async () => {
+    const { resolveSharedVisionStoreConfig } = await import('./vision')
+    const config = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'do-not-log-this-token',
+    })
+
+    // A configured pair is healthy; a partial pair is not shared.
+    const partial = resolveSharedVisionStoreConfig({
+      VERCEL_ENV: 'production',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+    })
+    expect(config.enabled).toBe(true)
+    expect(config.warning).toBeUndefined()
+    expect(partial.enabled).toBe(false)
+    expect(partial.warning).toBeTruthy()
+    expect(partial.warning).not.toContain('do-not-log-this-token')
+  })
+})
