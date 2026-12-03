@@ -682,6 +682,35 @@ describe('Upstash REST adapters share state across independent instances', () =>
     expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
   })
 
+  it('bounds Upstash counter requests and aborts a hung fetch', async () => {
+    let signal: AbortSignal | null = null
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      signal = init?.signal ?? null
+      signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+    })) as typeof fetch
+
+    await expect(upstashStore('https://redis.example', 'unit-test-token', fetchFn, 20).incr('ai:g:timeout', 60))
+      .rejects.toThrow('upstash request timed out')
+    expect(signal?.aborted).toBe(true)
+  }, 1_000)
+
+  it('bounds provider-state GET and SET requests and aborts both hung fetches', async () => {
+    const signals: AbortSignal[] = []
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal
+      if (signal) {
+        signals.push(signal)
+        signal.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+      }
+    })) as typeof fetch
+    const store = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn, 20)
+
+    await expect(store.get('ai:vision:last-good')).rejects.toThrow('upstash request timed out')
+    await expect(store.set('ai:vision:last-good', 'gemini', 60)).rejects.toThrow('upstash request timed out')
+    expect(signals).toHaveLength(2)
+    expect(signals.every(signal => signal.aborted)).toBe(true)
+  }, 1_000)
+
   it('does not silently treat an unavailable Upstash REST endpoint as a successful shared write', async () => {
     const unavailable = (async () => new Response('unavailable', { status: 503 })) as typeof fetch
 
