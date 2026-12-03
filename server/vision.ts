@@ -305,7 +305,7 @@ async function withUpstashOperationDeadline<T>(
 
   try {
     return await Promise.race([
-      Promise.resolve().then(() => operation(controller.signal)),
+      operation(controller.signal),
       deadline,
     ])
   } finally {
