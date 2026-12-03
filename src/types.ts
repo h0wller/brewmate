@@ -77,9 +77,67 @@ export interface WeightSample extends WeightSampleReading {
   t: number
 }
 
+export type BrewLogProvenanceFieldV1 =
+  | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps'
+  | 'beanId' | 'beanName' | 'beanRoastDate' | 'waterTdsBand'
+  | 'startedAt' | 'durationS' | 'finalG' | 'rating' | 'taste' | 'notes'
+
+export type BrewLogFieldSourceV1 =
+  | {
+      kind: 'recipe_snapshot'
+      capturedAtMs: number
+      recipeId: string
+      recipeUpdatedAtMs?: number
+    }
+  | {
+      kind: 'timer'
+      capturedAtMs: number
+      clock: 'app_wall_clock'
+    }
+  | {
+      kind: 'derived'
+      calculatedAtMs: number
+      operation: 'created_at_minus_duration'
+      version: 1
+      inputs: ['createdAt', 'durationS']
+    }
+  | {
+      kind: 'user_selected'
+      capturedAtMs: number
+      context: 'brew_context' | 'bean_association'
+    }
+  | {
+      kind: 'user_reported'
+      capturedAtMs: number
+    }
+  | {
+      kind: 'user_edited'
+      capturedAtMs: number
+    }
+  | {
+      kind: 'calculated'
+      calculatedAtMs: number
+      operation: 'last_curve_sample'
+      version: 1
+      inputs: ['curve']
+    }
+  | {
+      kind: 'estimated'
+      estimatedAtMs: number
+      method: string
+      version: string
+      inputs: string[]
+    }
+
+export interface BrewLogProvenanceV1 {
+  version: 1
+  fields?: Partial<Record<BrewLogProvenanceFieldV1, BrewLogFieldSourceV1>>
+}
+
 /* Запись в журнале завариваний. Рецепт и зерно скопированы «снимком»: рецепт
    можно потом изменить или удалить, а запись о том, что было сварено, остаётся. */
 export interface BrewLog {
+  provenance?: BrewLogProvenanceV1
   reference?: HistoricalReference
   trial?: TrialMetadata
   id: string
