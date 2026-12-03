@@ -159,7 +159,7 @@ function describeBrewLog(log: BrewLog): string[] {
       isLastCurvePoint
     ) {
       parts.push(
-        'finalG — расчётное значение последней сохранённой точки кривой: ' +
+        'finalG — расчётное значение; последняя сохранённая точка кривой: ' +
         log.finalG + ' г; это не отдельное измерение выхода напитка.',
       )
     } else {
