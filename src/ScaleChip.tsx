@@ -97,8 +97,6 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       handle.current = h
       setName(h.name)
       setOn(true)
-      offsetRef.current = 0
-      setOffset(0)
     } catch (e) {
       setError((e as Error).message)
     }
