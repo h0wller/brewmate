@@ -14,46 +14,97 @@ permissions:
   - action: websearch
     resource: "*"
     effect: ask
-  # GitHub MCP defaults to ask; only the narrow coordination allowlist is automatic.
-  # OpenCode normalizes the server/tool action as github_<tool>.
+
+  # Fail closed: every GitHub MCP operation needs an exact rule below.
+  # OpenCode names MCP actions as <server>_<tool>; unknown github_* actions ask.
   - action: github_*
     resource: "*"
     effect: ask
-  - action: github_fetch_*
+
+  # Read-only repository/issue/PR/search/CI operations.
+  - action: github_get_*
     resource: "*"
     effect: allow
   - action: github_list_*
     resource: "*"
     effect: allow
-  - action: github_get_*
+  - action: github_search_*
     resource: "*"
     effect: allow
-  - action: github_compare_commits
+  - action: github_issue_read
     resource: "*"
     effect: allow
-  - action: github_search
+  - action: github_pull_request_read
     resource: "*"
     effect: allow
-  - action: github_add_comment_to_issue
+
+  # Narrow coordination operations: comments and creating an empty branch only.
+  - action: github_add_issue_comment
     resource: "*"
     effect: allow
-  - action: github_create_issue
+  - action: github_add_reply_to_pull_request_comment
     resource: "*"
     effect: allow
   - action: github_create_branch
     resource: "*"
     effect: allow
+
+  # Ask before creating/updating shared GitHub coordination state or reviews.
   - action: github_create_pull_request
     resource: "*"
     effect: ask
-  # The coordinator must not edit source through GitHub's Contents/Git Data API.
+  - action: github_issue_write
+    resource: "*"
+    effect: ask
+  - action: github_update_issue_comment
+    resource: "*"
+    effect: ask
+  - action: github_update_pull_request
+    resource: "*"
+    effect: ask
+  - action: github_pull_request_review_write
+    resource: "*"
+    effect: ask
+  - action: github_add_comment_to_pending_review
+    resource: "*"
+    effect: ask
+  - action: github_actions_run_trigger
+    resource: "*"
+    effect: ask
+  - action: github_update_pull_request_branch
+    resource: "*"
+    effect: deny
+
+  # Hard deny all repository-content and repository-level mutations.
+  - action: github_create_or_update_file
+    resource: "*"
+    effect: deny
+  - action: github_push_files
+    resource: "*"
+    effect: deny
+  - action: github_delete_file
+    resource: "*"
+    effect: deny
+  - action: github_create_repository
+    resource: "*"
+    effect: deny
+  - action: github_delete_repository
+    resource: "*"
+    effect: deny
+  - action: github_fork_repository
+    resource: "*"
+    effect: deny
+
+  # Hard deny merge / auto-merge. Owner-controlled only.
+  - action: github_merge_pull_request
+    resource: "*"
+    effect: deny
+  - action: github_enable_pull_request_auto_merge
+    resource: "*"
+    effect: deny
+
+  # Defensive aliases for older GitHub MCP catalogs.
   - action: github_create_blob
-    resource: "*"
-    effect: deny
-  - action: github_create_file
-    resource: "*"
-    effect: deny
-  - action: github_update_file
     resource: "*"
     effect: deny
   - action: github_create_tree
@@ -65,32 +116,18 @@ permissions:
   - action: github_update_ref
     resource: "*"
     effect: deny
-  - action: github_delete_*
+  - action: github_create_file
     resource: "*"
     effect: deny
-  - action: github_delete_file
-    resource: "*"
-    effect: deny
-  # Merge is owner-controlled and must happen outside the coordinator agent.
-  - action: github_merge_pull_request
+  - action: github_update_file
     resource: "*"
     effect: deny
   - action: github_enable_auto_merge
     resource: "*"
     effect: deny
-  # Metadata changes and CI reruns can affect shared workflow state; ask each time.
-  - action: github_update_issue
+  - action: github_delete_*
     resource: "*"
-    effect: ask
-  - action: github_update_pull_request
-    resource: "*"
-    effect: ask
-  - action: github_mark_pull_request_ready_for_review
-    resource: "*"
-    effect: ask
-  - action: github_rerun_*
-    resource: "*"
-    effect: ask
+    effect: deny
 ---
 
 # BrewMate — Project Coordinator
