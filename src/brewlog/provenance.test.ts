@@ -109,6 +109,15 @@ describe('updateBrewLogWithProvenance', () => {
     expect('history' in (updated.provenance ?? {})).toBe(false)
   })
 
+  it('adds provenance only for fields edited in a legacy log without attributing untouched values', () => {
+    const legacy = baseLog({ provenance: undefined })
+    const updated = updateBrewLogWithProvenance(legacy, { rating: 4 }, 195_000)
+
+    expect(updated.provenance?.fields).toEqual({
+      rating: { kind: 'user_reported', capturedAtMs: 195_000 },
+    })
+  })
+
   it('records bean association as user-selected and keeps other fields unchanged', () => {
     const updated = updateBrewLogWithProvenance(original(), {
       beanId: 'bean-2',
