@@ -101,6 +101,89 @@ BEGIN
 END;
 $wrong_code_select$;
 
+-- A valid JSON header without x-sync-code must fail closed as an empty code.
+-- SELECT and UPDATE become zero-row operations; INSERT fails WITH CHECK.
+SELECT set_config('request.headers', '{}', true);
+DO $missing_header_select$
+DECLARE visible_rows integer;
+BEGIN
+  SELECT count(*) INTO visible_rows FROM public.sync WHERE id = 'QA-RLS-INITPLAN';
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'TEST_FAILED: missing x-sync-code exposed a sync row';
+  END IF;
+END;
+$missing_header_select$;
+
+DO $missing_header_update$
+DECLARE affected integer;
+BEGIN
+  PERFORM set_config('request.method', 'PATCH', true);
+  UPDATE public.sync
+  SET data = '{"value":90}', updated_at = clock_timestamp()
+  WHERE id = 'QA-RLS-INITPLAN';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'TEST_FAILED: missing x-sync-code updated a sync row';
+  END IF;
+END;
+$missing_header_update$;
+
+DO $missing_header_insert$
+BEGIN
+  BEGIN
+    INSERT INTO public.sync(id, data)
+    VALUES ('QA-RLS-INITPLAN-NO-HEADER', '{"value":91}');
+    RAISE EXCEPTION 'TEST_FAILED: missing x-sync-code unexpectedly passed INSERT WITH CHECK';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END;
+$missing_header_insert$;
+
+-- PostgREST resets custom request GUCs to an empty string after a transaction.
+-- That is not valid JSON, so the cast must continue to fail closed rather than
+-- accidentally turning the absent context into a permissive policy result.
+SELECT set_config('request.headers', '', true);
+DO $empty_header_select$
+BEGIN
+  BEGIN
+    PERFORM count(*) FROM public.sync WHERE id = 'QA-RLS-INITPLAN';
+    RAISE EXCEPTION 'TEST_FAILED: empty request.headers did not fail closed on SELECT';
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+END;
+$empty_header_select$;
+
+DO $empty_header_update$
+BEGIN
+  BEGIN
+    UPDATE public.sync
+    SET data = '{"value":92}', updated_at = clock_timestamp()
+    WHERE id = 'QA-RLS-INITPLAN';
+    RAISE EXCEPTION 'TEST_FAILED: empty request.headers did not fail closed on UPDATE';
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+END;
+$empty_header_update$;
+
+DO $empty_header_insert$
+BEGIN
+  BEGIN
+    INSERT INTO public.sync(id, data)
+    VALUES ('QA-RLS-INITPLAN-EMPTY-HEADER', '{"value":93}');
+    RAISE EXCEPTION 'TEST_FAILED: empty request.headers did not fail closed on INSERT';
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+END;
+$empty_header_insert$;
+
+-- Restore a valid matching context for the subsequent CAS tests.
+SELECT set_config('request.method', 'GET', true);
+SELECT set_config('request.headers', '{"x-sync-code":"QA-RLS-INITPLAN"}', true);
+
 -- The RLS expression must retain its original fail-closed JSON cast behavior.
 SELECT set_config('request.headers', 'not-json', true);
 DO $malformed_headers$
