@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Recipe, WeightSample } from './types'
+import type { Recipe, WeightSample, WeightSampleReading } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
 import {
   beginActiveBrewSession,
@@ -58,11 +58,11 @@ export function useBrewTimer(recipe: Recipe) {
   const [liveG, setLiveGState] = useState<number | null>(null)
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
   /* актуальный вес для таймера: интервал читает его из ref, а не из замыкания */
-  const liveRef = useRef<number | null>(null)
+  const liveRef = useRef<WeightSampleReading | null>(null)
   const samples = useRef<WeightSample[]>([])
-  const setLiveG = useCallback((g: number | null) => {
-    liveRef.current = g
-    setLiveGState(g)
+  const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
+    liveRef.current = reading
+    setLiveGState(reading?.g ?? null)
   }, [])
   const base = useRef(0)
   const startAt = useRef(0)
@@ -139,8 +139,9 @@ export function useBrewTimer(recipe: Recipe) {
     const id = setInterval(() => {
       const now = Date.now()
       const e = base.current + (now - startAt.current) / 1000
-      if (liveRef.current !== null) {
-        recordSample(samples.current, Math.min(e, total), liveRef.current)
+      const reading = liveRef.current
+      if (reading !== null) {
+        recordSample(samples.current, Math.min(e, total), reading)
         setFlow(flowRateAt(samples.current, Math.min(e, total)))
       } else {
         setFlow(null)
@@ -259,7 +260,7 @@ export function useBrewTimer(recipe: Recipe) {
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveG, flow, restored, lockState, canControl,
+    liveG, setLiveReading, flow, restored, lockState, canControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getCurve: () => downsample(samples.current),
     start, pause, resume, reset,
