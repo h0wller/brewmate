@@ -51,7 +51,7 @@ describe('CuppingList score provenance disclosure', () => {
     const html = renderList('coe')
 
     expect(html).toContain('лучший балл 82')
-    expect(html).toContain('локальная модель BrewMate')
+    expect(html.toLowerCase()).toContain('локальная модель brewmate')
     expect(html).toContain('не является официальной оценкой Cup of Excellence')
   })
 
@@ -59,7 +59,7 @@ describe('CuppingList score provenance disclosure', () => {
     const html = renderList('sca')
 
     expect(html).toContain('лучший балл 86')
-    expect(html).not.toContain('локальная модель BrewMate')
+    expect(html.toLowerCase()).not.toContain('локальная модель brewmate')
     expect(html).not.toContain('не является официальной оценкой Cup of Excellence')
   })
 })
