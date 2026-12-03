@@ -47,6 +47,7 @@ function sourceLabel(log: BrewLog, field: BrewLogProvenanceFieldV1): string {
     case 'user_selected': return 'выбрано пользователем'
     case 'user_reported': return 'сообщено пользователем'
     case 'user_edited': return 'изменено пользователем'
+    default: return 'источник не указан'
   }
 }
 
@@ -60,11 +61,15 @@ function isInstrumentEvidence(
     evidence.instrument.type === 'scale' &&
     evidence.instrument.transport === 'web_bluetooth' &&
     typeof evidence.instrument.driverId === 'string' &&
+    evidence.instrument.driverId.trim().length > 0 &&
+    (evidence.instrument.driverLabel === undefined ||
+      (typeof evidence.instrument.driverLabel === 'string' && evidence.instrument.driverLabel.trim().length > 0)) &&
     evidence.sourceUnit === 'г' &&
     Number.isFinite(evidence.deviceValueG) &&
     Number.isFinite(evidence.siteTareOffsetG) &&
     typeof evidence.deviceStable === 'boolean' &&
-    Number.isFinite(evidence.receivedAtMs)
+    Number.isFinite(evidence.receivedAtMs) &&
+    evidence.receivedAtMs >= 0
 }
 
 function describeBrewLog(log: BrewLog): string[] {
