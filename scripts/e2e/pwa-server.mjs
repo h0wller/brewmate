@@ -1,14 +1,16 @@
 import { createServer } from 'node:http'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync, unlinkSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createOwnedMarkerFile } from './ownedMarkerFile.mjs'
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const publicDir = join(root, 'public')
 const markerPath = join(publicDir, '__brewmate-pwa-e2e-marker.js')
+const markerFile = createOwnedMarkerFile(markerPath)
 const outputRoot = mkdtempSync(join(tmpdir(), 'brewmate-pwa-e2e-'))
 const roots = {
   v1: join(outputRoot, 'v1'),
@@ -18,7 +20,7 @@ let currentVersion = 'v1'
 let server
 
 function build(version) {
-  writeFileSync(markerPath, `globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`, 'utf8')
+  markerFile.write(`globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`)
   const result = spawnSync(
     process.platform === 'win32' ? 'npm.cmd' : 'npm',
     ['run', 'build', '--', '--outDir', roots[version]],
@@ -129,7 +131,7 @@ try {
   build('v1')
   build('v2')
 } finally {
-  if (existsSync(markerPath)) unlinkSync(markerPath)
+  markerFile.cleanup()
 }
 
 server = createServer((req, res) => { void handle(req, res) })
