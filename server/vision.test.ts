@@ -344,6 +344,91 @@ describe('handle: HTTP-обработчик', () => {
     expect(sent).not.toContain('image_url')
   })
 
+  it('chat: shares last-good provider selection across fresh handler instances', async () => {
+    const values = new Map<string, string>()
+    const writes: { key: string; value: string; ttlS: number }[] = []
+    const providerState = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: string, ttlS: number) => {
+        values.set(key, value)
+        writes.push({ key, value, ttlS })
+      },
+    }
+
+    const first = fakeFetch({
+      'generativelanguage.googleapis.com': [fail(400)],
+      groq: [ok('Ответ от Groq')],
+    })
+    const firstDeps = deps(first.f)
+    firstDeps.providerState = providerState
+    const firstResponse = await handle(post({ task: 'chat', message: 'Вопрос' }), firstDeps)
+
+    expect(firstResponse.status).toBe(200)
+    expect(first.calls).toEqual(['generativelanguage.googleapis.com', 'groq'])
+    expect(values.get('ai:vision:last-good')).toBe('groq')
+    expect(writes).toContainEqual({ key: 'ai:vision:last-good', value: 'groq', ttlS: 86_400 })
+
+    const second = fakeFetch({ groq: [ok('Ответ из другого экземпляра')] })
+    const secondDeps = deps(second.f)
+    secondDeps.providerState = providerState
+    const secondResponse = await handle(post({ task: 'chat', message: 'Следующий вопрос' }), secondDeps)
+
+    expect(secondResponse.status).toBe(200)
+    expect(second.calls).toEqual(['groq'])
+  })
+
+  it('chat: shares provider cooldown across fresh handler instances', async () => {
+    const values = new Map<string, string>()
+    const writes: { key: string; value: string; ttlS: number }[] = []
+    const providerState = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: string, ttlS: number) => {
+        values.set(key, value)
+        writes.push({ key, value, ttlS })
+      },
+    }
+
+    const first = fakeFetch({ generativelanguage: [fail(429, { 'retry-after': '30' })] })
+    const firstDeps = deps(first.f, { GEMINI_API_KEY: 'g' })
+    firstDeps.providerState = providerState
+    const firstResponse = await handle(post({ task: 'chat', message: 'Вопрос' }), firstDeps)
+
+    expect(firstResponse.status).toBe(503)
+    expect(values.get('ai:vision:provider-until:gemini')).toBe(String(1_700_000_030_000))
+    expect(writes).toContainEqual({
+      key: 'ai:vision:provider-until:gemini',
+      value: String(1_700_000_030_000),
+      ttlS: 30,
+    })
+
+    const second = fakeFetch({ generativelanguage: [ok('Ответ после cooldown')] })
+    const secondDeps = deps(second.f, { GEMINI_API_KEY: 'g' }, 1_700_000_001_000)
+    secondDeps.providerState = providerState
+    const secondResponse = await handle(post({ task: 'chat', message: 'Вопрос повторно' }), secondDeps)
+
+    expect(secondResponse.status).toBe(503)
+    expect(await secondResponse.json()).toMatchObject({ error: 'busy', retryAfterS: 29 })
+    expect(second.calls).toEqual([])
+  })
+
+  it('chat: provider-state read and write failures do not break a successful AI response', async () => {
+    const f = fakeFetch({ generativelanguage: [ok('Ответ без shared state')] }).f
+    const d = deps(f)
+    const logs: string[] = []
+    d.log = message => logs.push(message)
+    d.providerState = {
+      get: async () => { throw new Error('shared read unavailable') },
+      set: async () => { throw new Error('shared write unavailable') },
+    }
+
+    const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ result: { reply: 'Ответ без shared state' } })
+    expect(logs.some(message => message.startsWith('chat: shared provider state unavailable:'))).toBe(true)
+    expect(logs.some(message => message.startsWith('chat: could not persist last-good provider:'))).toBe(true)
+  })
+
   it('успех: 200 и result; ключи и картинка в ответ не попадают', async () => {
     const { f } = fakeFetch({ 'generativelanguage.googleapis.com': [ok()] })
     const res = await handle(post(GOOD), deps(f))
