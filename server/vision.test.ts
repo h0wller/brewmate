@@ -731,6 +731,35 @@ describe('Upstash REST adapters share state across independent instances', () =>
     expect(ttlByKey.get('ai:vision:provider-until:gemini')).toBe(60)
   })
 
+  it('keeps a longer provider cooldown and its TTL when a shorter write arrives later', async () => {
+    const state = new Map<string, string>()
+    const ttlByKey = new Map<string, number>()
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as (string | number)[]
+      if (command[0] === 'SET') {
+        const key = String(command[1])
+        state.set(key, String(command[2]))
+        expect(command[3]).toBe('EX')
+        ttlByKey.set(key, Number(command[4]))
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 })
+      }
+      throw new Error(`Unexpected Redis command: ${String(command[0])}`)
+    }) as typeof fetch
+
+    const key = 'ai:vision:provider-until:gemini'
+    const longWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const shortWriter = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
+    const longerExpiry = String(now + 600_000)
+    const shorterExpiry = String(now + 30_000)
+
+    await longWriter.set(key, longerExpiry, 600)
+    await shortWriter.set(key, shorterExpiry, 30)
+
+    expect(state.get(key)).toBe(longerExpiry)
+    expect(ttlByKey.get(key)).toBe(600)
+  })
+
   it('aborts Upstash counter fetches when the operation deadline expires', async () => {
     vi.useFakeTimers()
     try {
