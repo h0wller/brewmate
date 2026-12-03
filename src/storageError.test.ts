@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reportStorageError, runStorageWrites, safeWrite, subscribeStorageError } from './storageError'
+import { reportStorageError, runStorageWrites, safeRemove, safeWrite, subscribeStorageError } from './storageError'
 import type { StorageErrorInfo } from './storageError'
 
 const full = { setItem() { throw new Error('QuotaExceededError') } }
@@ -42,6 +42,40 @@ describe('сбои записи в хранилище', () => {
   })
 })
 
+
+describe('сбои удаления из хранилища', () => {
+  it('успешно удаляет ключ и считает отсутствие ключа успешным результатом', () => {
+    const values: Record<string, string> = { 'brewmate.ai.v1': '{"provider":"qwen"}' }
+    const events: StorageErrorInfo[] = []
+    const off = subscribeStorageError(event => events.push(event))
+    const storage = { removeItem: (key: string) => { delete values[key] } }
+
+    try {
+      expect(safeRemove(storage, 'brewmate.ai.v1')).toBe(true)
+      expect(values).not.toHaveProperty('brewmate.ai.v1')
+      expect(safeRemove(storage, 'brewmate.ai.v1')).toBe(true)
+      expect(events).toEqual([])
+    } finally {
+      off()
+    }
+  })
+
+  it('возвращает false и сообщает, что не удалось удалить ключ', () => {
+    const events: StorageErrorInfo[] = []
+    const off = subscribeStorageError(event => events.push(event))
+
+    try {
+      expect(safeRemove({ removeItem() { throw new Error('SecurityError') } }, 'brewmate.ai.v1')).toBe(false)
+      expect(events).toEqual([{
+        key: 'brewmate.ai.v1',
+        message: 'SecurityError',
+        operation: 'remove',
+      }])
+    } finally {
+      off()
+    }
+  })
+})
 
 describe('multi-key storage writes', () => {
   it('reports failed keys and preserves successful writes without claiming atomicity', () => {

@@ -218,13 +218,18 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
             : 'Сначала выбери метод и дозу — рецепт по фото пачки собирается именно под них.'}
         </div>
         <button className="btn secondary" onClick={() => fileRef.current?.click()}>
-          {busy ? 'Анализирую…' : '📷 Фото зерна — определить обжарку'}
+          {busy ? 'Анализирую…' : '📷 Оценить обжарку по фото'}
         </button>
         {bean.agtron !== undefined && (
-          <div className="row" style={{ marginTop: 10 }}>
-            {bean.photoColor && <span className="swatch" style={{ background: bean.photoColor }} />}
-            <span className="swatchLabel">Agtron ≈ {bean.agtron}</span>
-          </div>
+          <>
+            <div className="row" style={{ marginTop: 10 }}>
+              {bean.photoColor && <span className="swatch" style={{ background: bean.photoColor }} />}
+              <span className="swatchLabel">Оценка обжарки по фото</span>
+            </div>
+            <div className="small" role="note" style={{ margin: '6px 0 0' }}>
+              Это приблизительная визуальная оценка, не является измерением Agtron. На результат влияют освещение, фон и камера.
+            </div>
+          </>
         )}
         <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
           <label>Обжарка</label>
