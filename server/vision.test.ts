@@ -187,6 +187,41 @@ describe('runVision: перебор провайдеров', () => {
     const out = await runVision(f, ps, req, newHealth(), T)
     expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'gemini' })
   })
+
+  it.each([
+    ['empty', ''],
+    ['non-canonical integer', `0${T + 30_000}`],
+    ['fractional timestamp', `${T + 30_000}.5`],
+    ['scientific notation', `${T + 30_000}e0`],
+    ['infinite timestamp', 'Infinity'],
+    ['negative timestamp', '-1'],
+    ['unsafe integer', '9007199254740992'],
+    ['beyond maximum cooldown and clock skew', String(T + 630_001)],
+  ])('ignores invalid persisted cooldown timestamp (%s)', async (_label, raw) => {
+    const state = {
+      get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? raw : null,
+      set: async () => {},
+    }
+    const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
+
+    const out = await runVision(f, [ps[0]], req, newHealth(), T, 1000, () => {}, state)
+
+    expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'gemini' })
+    expect(calls).toEqual(['gem.test'])
+  })
+
+  it('retains the maximum application cooldown with the documented clock-skew allowance', async () => {
+    const state = {
+      get: async (key: string) => key === 'ai:vision:provider-until:gemini' ? String(T + 630_000) : null,
+      set: async () => {},
+    }
+    const { f, calls } = fakeFetch({ 'gem.test': [ok()] })
+
+    const out = await runVision(f, [ps[0]], req, newHealth(), T, 1000, () => {}, state)
+
+    expect(out).toEqual({ ok: false, reason: 'busy', retryAfterS: 630 })
+    expect(calls).toEqual([])
+  })
   it('сохраняет cooldown и last-good в общем хранилище между экземплярами', async () => {
     const shared = new Map<string, string>()
     const state = {
@@ -409,6 +444,20 @@ describe('handle: HTTP-обработчик', () => {
     expect(secondResponse.status).toBe(503)
     expect(await secondResponse.json()).toMatchObject({ error: 'busy', retryAfterS: 29 })
     expect(second.calls).toEqual([])
+  })
+
+  it('chat ignores persisted cooldown timestamps beyond the application maximum', async () => {
+    const { f, calls } = fakeFetch({ generativelanguage: [ok('Ответ из Gemini')] })
+    const d = deps(f, { GEMINI_API_KEY: 'g' }, 1_700_000_000_000)
+    d.providerState = {
+      get: async key => key === 'ai:vision:provider-until:gemini' ? '1700000630001' : null,
+      set: async () => {},
+    }
+
+    const response = await handle(post({ task: 'chat', message: 'Вопрос' }), d)
+
+    expect(response.status).toBe(200)
+    expect(calls).toEqual(['generativelanguage'])
   })
 
   it('chat: provider-state read and write failures do not break a successful AI response', async () => {
