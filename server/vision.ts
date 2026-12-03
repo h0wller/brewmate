@@ -11,6 +11,24 @@ import { isGrindSize } from '../src/grinders/size.js'
 
 export type Env = Record<string, string | undefined>
 
+export interface SharedVisionStoreConfig {
+  url: string | undefined
+  token: string | undefined
+  enabled: boolean
+  warning: string | undefined
+}
+
+/* Keep the existing Upstash/KV precedence exactly as the runtime used it. */
+export function resolveSharedVisionStoreConfig(env: Env): SharedVisionStoreConfig {
+  const url = env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL
+  const token = env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN
+  const enabled = Boolean(url && token)
+  const warning = env.VERCEL_ENV === 'production' && !enabled
+    ? 'Production AI is using per-instance memory because no complete shared Upstash store is configured. AI_LIMIT_PER_USER, AI_LIMIT_GLOBAL and provider cooldown/last-good state are not shared across serverless instances. Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the KV_REST_API_URL and KV_REST_API_TOKEN aliases.'
+    : undefined
+  return { url, token, enabled, warning }
+}
+
 export type ProviderProtocol = 'openai-chat-completions'
 
 export interface Provider {
