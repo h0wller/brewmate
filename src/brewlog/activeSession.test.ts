@@ -243,4 +243,50 @@ describe('active brew session persistence', () => {
     expect(warnings).toEqual([activeBrewSessionKey(recipeId)])
     unsubscribe()
   })
+
+  it('strips malformed or arithmetically inconsistent evidence while preserving curve coordinates', () => {
+    const storage = memoryStorage()
+    const validEvidence = {
+      version: 1,
+      kind: 'instrument_reading',
+      instrument: {
+        type: 'scale',
+        transport: 'web_bluetooth',
+        driverId: 'futula',
+        driverLabel: 'FUTULA / LFSmart',
+      },
+      sourceUnit: 'г',
+      deviceValueG: 24.7,
+      siteTareOffsetG: 1.5,
+      deviceStable: true,
+      receivedAtMs: 1_700_000_000_123,
+    }
+    const inconsistentEvidence = {
+      ...validEvidence,
+      deviceValueG: 25.5,
+    }
+    const malformedEvidence = {
+      ...validEvidence,
+      instrument: null,
+    }
+    storage.setItem(activeBrewSessionKey(recipeId), JSON.stringify({
+      version: 1,
+      recipeId,
+      status: 'pause',
+      elapsed: 5,
+      savedAt: 10_000,
+      samples: [
+        { t: 1, g: 999, evidence: inconsistentEvidence },
+        { t: 2, g: 20, evidence: malformedEvidence },
+        { t: 3, g: 23.2, evidence: validEvidence },
+      ],
+    }))
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)?.samples).toEqual([
+      { t: 1, g: 999 },
+      { t: 2, g: 20 },
+      { t: 3, g: 23.2, evidence: validEvidence },
+    ])
+  })
+
 })
