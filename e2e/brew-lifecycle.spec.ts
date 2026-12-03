@@ -90,7 +90,7 @@ test('a forced page reload restores a paused brew and its saved weight samples',
   await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
 })
 
-test('defers a Service Worker update while brewing and reloads once after saving the cup', async ({ page, request }) => {
+test('defers a Service Worker update while brewing and reloads once after an explicit reset', async ({ page, request }) => {
   await page.addInitScript(() => {
     const previous = Number(sessionStorage.getItem('__e2e_document_reloads') ?? '0')
     window.addEventListener('beforeunload', () => {
