@@ -1,9 +1,9 @@
 # BrewLog Provenance v1 — контракт происхождения данных
 
-**Статус:** проект контракта для обсуждения; не является реализованной схемой.  
+**Статус:** архитектурные решения v1 утверждены 3 декабря 2026 года; документ является контрактом, а не утверждением о полном завершении runtime-реализации.  
 **Issue:** [#96 — Define field-level provenance for BrewLog data](https://github.com/h0wller/brewmate/issues/96)  
 **Базовое состояние кода:** `main` @ `984c272f2e24042df0bca4bbb17d5ba78a297482` (3 декабря 2026).  
-**Зависимость:** PR #95 добавляет проверку единиц весов, но пока не входит в `main`; инструментальную provenance для граммовой кривой нельзя считать готовой до интеграции этой проверки.
+**Зависимость:** PR #95 с защитой граммовой единицы остаётся Draft и не входит в `main`; PR #100 реализует capture evidence поверх изменений #95. Полный runtime gate остаётся открытым до физической проверки BLE-весов.
 
 ## 1. Цель и границы
 
@@ -243,7 +243,7 @@ Companion должен применять эти правила к каждом�
 
 Для `finalG` даже при валидном instrument evidence корректна формулировка «последняя точка кривой, сформированной по показаниям весов». Называть её выходом напитка можно только после отдельного определения физического протокола и подтверждения того, что именно взвешивается.
 
-## 8. План тестирования перед реализацией
+## 8. План тестирования и фактического подтверждения
 
 ### Типы и producer
 
@@ -256,12 +256,12 @@ Companion должен применять эти правила к каждом�
 
 ### Весовая кривая
 
-- Gram reading с конечным числом создаёт evidence с driver, source unit, device value, site tare, stability flag и BLE receive time.
+- [x] Gram reading с конечным числом создаёт evidence с driver, source unit, device value, site tare, stability flag и BLE receive time (PR #100; unit tests).
 - mL/oz/lb/unknown, NaN, Infinity и malformed values не получают gram evidence и не записываются как граммы.
 - Одинаковое raw value при смене единицы не наследует старый tare offset.
 - Смена драйвера или site tare отражается в следующей точке, а не ретроспективно меняет предыдущие.
-- Повторная timer sample из одного BLE reading может иметь повторный `receivedAtMs`, но собственный `t`.
-- Проверяется, что downsampling переносит evidence именно тех исходных точек, которые он выбирает, без перемещения метаданных между точками.
+- [x] Повторная timer sample из одного BLE reading может иметь повторный `receivedAtMs`, но собственный `t` (PR #100; unit test).
+- [x] Downsampling переносит evidence выбранных исходных точек без перемещения метаданных (PR #100; unit test).
 
 ### Persistence / backup / sync
 
@@ -279,12 +279,12 @@ Companion должен применять эти правила к каждом�
 - Тесты должны запрещать для legacy `finalG` и `curve` слова «измерено», «выход напитка» и эквивалентные формулировки.
 - Длинный контекст должен сохранять происхождение критических значений при truncation.
 
-## 9. Предлагаемые implementation slices
+## 9. Implementation slices и статус
 
 | Slice | Область | Ожидаемый результат | Зависимости / критерии остановки |
 |---|---|---|---|
 | 0. Gate | PR #95 и базовая единица curve | Подтверждённая фильтрация non-gram readings на main | Не писать scale instrument evidence, пока единица не защищена на capture boundary |
-| 1. Тип и capture | `src/types.ts`, `src/ScaleChip.tsx`, `src/useBrewTimer.ts`, `src/bt/*`, `src/brewlog/curve.ts` | Структурированное scale reading проходит до timer sampler; новые samples хранят optional evidence | Сначала RED tests; без claims о calibration/hardware tare |
+| 1. Тип и capture | `src/types.ts`, `src/ScaleChip.tsx`, `src/useBrewTimer.ts`, `src/bt/*`, `src/brewlog/curve.ts` | Структурированное scale reading проходит до timer sampler; новые samples хранят optional evidence | Реализация в Draft PR #100; CI зелёный. До принятия в main остаётся физическая проверка BLE и gate PR #95 |
 | 2. Provenance factory/edit | `src/brewlog/*`, `src/App.tsx`, `src/LogView.tsx` | Создание, редактирование и очистка полей атомарно меняют provenance | Проверить текущие UI write paths; не внедрять event log |
 | 3. Persistence / compatibility | `src/sync/merge.ts`, storage/backup code и тесты | v1 validation; legacy unknown; future version preserved | Backup + sync round-trip; no DB migration |
 | 4. Companion | `src/companion/context.ts` и tests | Формулировки зависят от provenance каждого поля | Не называть curve выходом напитка |
@@ -292,7 +292,7 @@ Companion должен применять эти правила к каждом�
 
 Эти срезы — порядок и декомпозиция, а не разрешение начать их все одновременно. Каждому implementation slice нужен отдельный file ownership/branch/PR handoff. Этот документ не резервирует исходники.
 
-## 10. Известные ограничения и вопросы для утверждения
+## 10. Известные ограничения и принятые решения
 
 **Подтверждённые ограничения кода на базовом SHA:**
 - `WeightSample` имеет только `t` и `g`; source metadata не хранится.
@@ -309,7 +309,7 @@ Companion должен применять эти правила к каждом�
 4. как смешивать samples с evidence и legacy samples в одной curve;
 5. фактическое сохранение неизвестной будущей версии sanitizer после всех клиентских write paths.
 
-**Вопросы для принятия контракта:** принять ли inline evidence на каждой точке и правило latest-value provenance (без event history) как v1; оставить ли `beanName` отдельно от provenance `beanId`; нужно ли в первой implementation slice включать timestamp BLE notification или ограничиться timer sample time. Рекомендация документа — inline evidence + оба времени, поскольку они описывают разные события и не подменяют друг друга.
+**Утверждённые решения v1 (3 декабря 2026 года):** (1) evidence хранится у каждой точки `WeightSample`; (2) provenance описывает только происхождение актуального значения, без полной истории изменений; (3) сохраняются оба времени — BLE `receivedAtMs` и таймерное `t`. Зафиксировано по решению пользователя в обсуждении PR #99. Реализация sample-level evidence выполняется в Draft PR #100. Вопрос `beanName`/`beanId` не расширяет текущий slice и будет уточнён при реализации provenance для полей контекста.
 
 ---
 
