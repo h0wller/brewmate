@@ -770,6 +770,7 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
         Number.isSafeInteger(existing) &&
         String(existing) === existingRaw &&
         existing > now &&
@@ -812,6 +813,7 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
         Number.isSafeInteger(existing) &&
         String(existing) === existingRaw &&
         existing > now &&
@@ -852,6 +854,7 @@ describe('Upstash REST adapters share state across independent instances', () =>
       const existingRaw = state.get(key)
       const existing = existingRaw === undefined ? undefined : Number(existingRaw)
       const existingValid = existingRaw !== undefined &&
+        existing !== undefined &&
         Number.isSafeInteger(existing) &&
         String(existing) === existingRaw &&
         existing > now &&
