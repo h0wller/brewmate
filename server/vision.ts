@@ -486,7 +486,7 @@ export const newHealth = (): Health => ({ until: new Map() })
 const HEALTH_PREFIX = 'ai:vision:provider-until:'
 const LAST_GOOD_KEY = 'ai:vision:last-good'
 
-async function readSharedHealth(store: ProviderStateStore | undefined, providers: Provider[], health: Health, now: number, log: (m: string) => void): Promise<void> {
+async function readSharedHealth(store: ProviderStateStore | undefined, providers: Provider[], health: Health, now: number, log: (m: string) => void, logScope = 'vision'): Promise<void> {
   if (!store) return
   try {
     const values = await Promise.all(providers.map(async p => [p.id, await store.get(HEALTH_PREFIX + p.id)] as const))
@@ -497,7 +497,7 @@ async function readSharedHealth(store: ProviderStateStore | undefined, providers
     const lastGood = await store.get(LAST_GOOD_KEY)
     if (lastGood && providers.some(p => p.id === lastGood)) health.lastGood = lastGood
   } catch (e) {
-    log(`vision: shared provider state unavailable: ${(e as Error).message.slice(0, 100)}`)
+    log(`${logScope}: shared provider state unavailable: ${(e as Error).message.slice(0, 100)}`)
   }
 }
 
@@ -597,7 +597,8 @@ async function callProviderChat(fetchFn: typeof fetch, p: Provider, req: ChatReq
   }
 }
 
-export async function runChat(fetchFn: typeof fetch, providers: Provider[], req: ChatRequest, health: Health, now: number, timeoutMs = 25000, log: (m: string) => void = () => {}) {
+export async function runChat(fetchFn: typeof fetch, providers: Provider[], req: ChatRequest, health: Health, now: number, timeoutMs = 25000, log: (m: string) => void = () => {}, sharedState?: ProviderStateStore) {
+  await readSharedHealth(sharedState, providers, health, now, log, 'chat')
   const free = providers.filter(p => (health.until.get(p.id) ?? 0) <= now)
   if (!free.length) {
     const soon = Math.min(...providers.map(p => health.until.get(p.id) ?? 0))
@@ -608,11 +609,22 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
     try {
       const reply = await callProviderChat(fetchFn, p, req, timeoutMs)
       health.lastGood = p.id
+      if (sharedState) {
+        try { await sharedState.set(LAST_GOOD_KEY, p.id, 86_400) }
+        catch (e) { log(`chat: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
+      }
       return { ok: true, result: { reply }, provider: p.id }
     } catch (e) {
       const err = e as ProviderError
       const cd = cooldownS(err)
-      if (cd > 0) health.until.set(p.id, now + cd * 1000)
+      if (cd > 0) {
+        const until = now + cd * 1000
+        health.until.set(p.id, until)
+        if (sharedState) {
+          try { await sharedState.set(HEALTH_PREFIX + p.id, String(until), cd) }
+          catch (stateError) { log(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
+        }
+      }
       log('chat: ' + p.id + ' ' + err.status + ' ' + String(err.message).slice(0, 120))
     }
   }
@@ -696,7 +708,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!lim.ok) return json(429, { error: 'limit', scope: lim.scope, resetAt: lim.resetAt })
 
   if ('task' in v) {
-    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, deps.log)
+    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, deps.log, deps.providerState)
     if (!out.ok) return json(503, { error: 'busy', retryAfterS: out.retryAfterS }, { 'Retry-After': String(out.retryAfterS) })
     return json(200, { result: out.result })
   }
