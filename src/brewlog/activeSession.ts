@@ -72,7 +72,8 @@ function sanitizeSample(value: unknown): WeightSample | undefined {
     || typeof value.g !== 'number' || !Number.isFinite(value.g)
   ) return undefined
 
-  const sample: WeightSample = { t: value.t, g: value.g }
+  /* Preserve additive fields from newer clients while sanitizing known v1 evidence. */
+  const sample = { ...value } as unknown as WeightSample
   if (!Object.prototype.hasOwnProperty.call(value, 'evidence')) return sample
 
   const evidence = value.evidence
@@ -80,12 +81,13 @@ function sanitizeSample(value: unknown): WeightSample | undefined {
   if (isRecord(evidence)
     && Object.prototype.hasOwnProperty.call(evidence, 'version')
     && evidence.version !== 1) {
-    return { ...sample, evidence: evidence as unknown as WeightSample['evidence'] }
+    return sample
   }
 
-  return isValidInstrumentEvidenceV1(evidence, value.g)
-    ? { ...sample, evidence }
-    : sample
+  if (isValidInstrumentEvidenceV1(evidence, value.g)) return sample
+
+  delete sample.evidence
+  return sample
 }
 
 function sanitizeSamples(value: unknown): WeightSample[] {
