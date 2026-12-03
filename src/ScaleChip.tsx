@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { btSupported, connectScale, hex } from './bt/bt'
 import type { ScaleHandle } from './bt/bt'
 import { DRIVERS, pickDriver } from './bt/drivers'
+import { asWeightGrams } from './bt/driver'
 import type { ScaleDriver } from './bt/driver'
 import { downloadText } from './download'
 
@@ -14,6 +15,8 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
   const [unit, setUnit] = useState('г')
   const [stable, setStable] = useState(false)
   const [offset, setOffset] = useState(0)
+  const offsetRef = useRef(0)
+  const unitRef = useRef('г')
   const [debug, setDebug] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [cmdHex, setCmdHex] = useState('')
@@ -61,7 +64,18 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
         (uuid, bytes) => {
           const short = uuid.replace(/-/g, '').slice(4, 8)
           const p = drv.parse(short, bytes)
-          if (p) { setRawG(p.rawG); setStable(p.stable); setUnit(p.unit) }
+          if (p) {
+            if (unitRef.current !== p.unit) {
+              unitRef.current = p.unit
+              offsetRef.current = 0
+              setOffset(0)
+            }
+            setRawG(p.rawG)
+            setStable(p.stable)
+            setUnit(p.unit)
+            // Do not let non-gram values enter a gram-only timer curve.
+            cbRef.current?.(asWeightGrams({ rawG: p.rawG, unit: p.unit }, offsetRef.current))
+          }
           push(`${short} | ${hex(bytes)}`)
         },
         line => push(line),
@@ -70,6 +84,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
       handle.current = h
       setName(h.name)
       setOn(true)
+      offsetRef.current = 0
       setOffset(0)
     } catch (e) {
       setError((e as Error).message)
@@ -80,11 +95,19 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
     setError(null)
     if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
     handle.current?.disconnect(); handle.current = null
-    setOn(false); setRawG(null); setOffset(0); setLog([])
+    setOn(false); setRawG(null); offsetRef.current = 0; setOffset(0); setLog([])
+    cbRef.current?.(null)
   }
 
   const net = raw === null ? null : raw - offset
-  useEffect(() => { cbRef.current?.(net) }, [net])
+
+  const setSiteTare = (value: number) => {
+    offsetRef.current = value
+    setOffset(value)
+    if (raw !== null) {
+      cbRef.current?.(asWeightGrams({ rawG: raw, unit }, value))
+    }
+  }
 
   const sendManual = () => {
     const bytes = cmdHex.trim().split(/[\s,]+/).filter(Boolean)
@@ -105,7 +128,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
         {on && (
           <>
             {tare && <button className="chip" onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}
-            <button className="chip" onClick={() => setOffset(raw ?? 0)}>Tare (сайт)</button>
+            <button className="chip" onClick={() => setSiteTare(raw ?? 0)}>Tare (сайт)</button>
             {setUnitCmd && (
               <>
                 <button className="chip" onClick={() => send(setUnitCmd('g'), 'unit')}>г</button>
@@ -125,6 +148,12 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
           <span className="unit"> {unit}</span>
           <span className={'stab' + (stable ? ' ok' : '')}>{stable ? 'стабильно' : '…'}</span>
           {offset !== 0 && <div className="small">тар: {offset.toFixed(1)} {unit}</div>}
+        </div>
+      )}
+      {on && raw !== null && unit !== 'г' && (
+        <div className="small" role="status" aria-live="polite">
+          Весы передают {unit}. Для записи фактической массы и кривой переключите единицы на граммы (г).
+          Показания в других единицах не записываются как граммы.
         </div>
       )}
       {on && debug && (

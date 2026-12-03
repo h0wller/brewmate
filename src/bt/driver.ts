@@ -21,3 +21,23 @@ export interface ScaleDriver {
   /** переключение единиц; нет поля — не поддерживается */
   setUnit?: (unit: 'g' | 'ml') => number[]
 }
+
+/**
+ * Return a scale reading only when its device-reported unit is grams.
+ * Volume and other mass units are deliberately not converted: no density
+ * assumption is valid for a generic scale reading.
+ */
+export function asWeightGrams(
+  reading: { rawG: number; unit: string } | null,
+  siteTareOffset = 0,
+): number | null {
+  if (
+    !reading ||
+    reading.unit !== 'г' ||
+    !Number.isFinite(reading.rawG) ||
+    !Number.isFinite(siteTareOffset)
+  ) return null
+
+  const grams = reading.rawG - siteTareOffset
+  return Number.isFinite(grams) ? grams : null
+}
