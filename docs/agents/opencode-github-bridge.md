@@ -2,7 +2,7 @@
 
 ## Назначение
 
-Локальный OpenCode в клоне BrewMate использует официальный GitHub MCP Server для чтения и обновления Issues/PR. ChatGPT-координатор использует подключённый GitHub connector. Общий канал — комментарии в GitHub Issues и PR.
+Локальный OpenCode в клоне BrewMate использует официальный GitHub MCP Server для чтения репозитория, координации Issues/PR и проверки CI. ChatGPT-координатор использует подключённый GitHub connector. Общий канал — комментарии в GitHub Issues и PR.
 
 Это **асинхронная**, а не мгновенная синхронизация: OpenCode читает новые комментарии при следующем обращении к GitHub; ChatGPT видит ответы после чтения соответствующего Issue/PR. MCP не передаёт историю локального OpenCode в ChatGPT и не создаёт push-уведомления в открытый диалог.
 
@@ -12,6 +12,16 @@
 
 - `github` — официальный GitHub MCP endpoint `https://api.githubcopilot.com/mcp/`, OAuth.
 - `context7` — `https://mcp.context7.com/mcp`, без OAuth; API key не задан.
+
+GitHub server ограничен явным allowlist toolsets через `X-MCP-Toolsets: repos,issues,pull_requests,actions`:
+- `repos` — чтение репозитория и создание branch;
+- `issues` — задачи и claim/review comments;
+- `pull_requests` — чтение и открытие PR;
+- `actions` — чтение CI и workflow status.
+
+Низкоуровневый toolset `git` намеренно не включён. Он предоставляет Git Data API (blobs, trees, commits и refs), с помощью которого можно изменить исходники через GitHub API в обход локального `edit: deny`. Toolset `all` не использовать.
+
+OpenCode remote MCP config поддерживает произвольные HTTP `headers`; GitHub MCP использует `X-MCP-Toolsets` как серверный allowlist. Сервер игнорирует неизвестные toolset names, поэтому после локального подключения проверь фактический tool catalog.
 
 OAuth предпочтительнее PAT: отдельный токен не хранится в репозитории или shell history. OpenCode хранит OAuth credentials вне project config.
 
@@ -29,11 +39,15 @@ opencode mcp auth github
 opencode mcp list
 ```
 
-Для GitHub ожидается статус `connected`. Если отображается `needs authentication`, повтори `opencode mcp auth github`. Если `failed`, проверь сетевой доступ, версию OpenCode и сообщение об ошибке. После изменения `opencode.json` перезапусти OpenCode, чтобы перечитать конфигурацию.
+Для GitHub ожидается статус `connected`. Открой список MCP tools и подтверди, что доступны нужные функции repository / issues / pull requests / actions и что низкоуровневые Git Data API tools отсутствуют.
+
+Если отображается `needs authentication`, повтори `opencode mcp auth github`. Если `failed`, проверь сетевой доступ, версию OpenCode и сообщение об ошибке. После изменения `opencode.json` перезапусти OpenCode, чтобы перечитать конфигурацию.
 
 Официальные инструкции:
 - [OpenCode MCP servers](https://opencode.ai/docs/mcp-servers/)
-- [GitHub MCP Server](https://github.com/github/github-mcp-server)
+- [OpenCode permissions](https://opencode.ai/docs/permissions/)
+- [GitHub MCP remote toolsets](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)
+- [GitHub MCP server configuration](https://github.com/github/github-mcp-server/blob/main/docs/server-configuration.md)
 
 ## Fallback через GitHub CLI
 
@@ -62,5 +76,7 @@ gh pr list --repo h0wller/brewmate --state open
 
 - Не использовать PAT в project config и не коммитить секреты.
 - Выдавать GitHub OAuth только необходимые права; фактические возможности MCP ограничены разрешениями аккаунта и политиками организации.
-- Не выполнять merge, production deploy, production migrations, force-push или удаление данных без отдельного явного разрешения пользователя.
+- MCP server toolsets — верхняя граница доступных действий; OpenCode agent permissions дополнительно ограничивают их внутри coordinator agent.
+- Merge, low-level Git Data API writes, production deploy, production migrations, force-push и удаление данных запрещены или approval-gated правилами `.opencode/agents/coordinator.md`.
+- Не использовать `Always allow` для GitHub mutation / workflow actions без отдельного пересмотра безопасности.
 - Подключение MCP не означает разрешение на любые действия: агент следует AGENTS.md и Working Agreement.
