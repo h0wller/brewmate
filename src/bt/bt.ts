@@ -3,6 +3,7 @@ export const btSupported = () => typeof (navigator as any).bluetooth !== 'undefi
 type DataHandler = (charUuid: string, bytes: Uint8Array) => void
 type InfoHandler = (line: string) => void
 type ConnectHandler = (deviceName: string) => void
+type DisconnectHandler = () => void
 
 export interface ScaleHandle {
   name: string
@@ -14,6 +15,7 @@ export async function connectScale(
   onData: DataHandler,
   onInfo: InfoHandler,
   onConnect: ConnectHandler,
+  onDisconnect?: DisconnectHandler,
 ): Promise<ScaleHandle> {
   const nav = navigator as any
   if (!nav.bluetooth) {
@@ -27,6 +29,7 @@ export async function connectScale(
 
   let writeChar: any = null
   let manual = false
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 
   const setup = async () => {
     await device.gatt!.connect()
@@ -54,13 +57,24 @@ export async function connectScale(
   /* весы тарируются перезагрузкой и рвут связь — возвращаемся сами */
   device.addEventListener('gattserverdisconnected', () => {
     if (manual) return
+    // The last reading is no longer live as soon as the GATT link drops.
+    onDisconnect?.()
     onInfo('⚠️ весы перезагрузились — переподключаюсь…')
-    setTimeout(async () => {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = setTimeout(async () => {
+      reconnectTimer = null
+      if (manual) return
       try {
         await setup()
+        if (manual) {
+          try { device.gatt?.disconnect() } catch {}
+          return
+        }
         onInfo('✔ переподключено')
         onConnect(device.name || '')
-      } catch { onInfo('✖ переподключение не удалось') }
+      } catch {
+        if (!manual) onInfo('✖ переподключение не удалось')
+      }
     }, 2000)
   })
 
@@ -74,7 +88,12 @@ export async function connectScale(
       try { await writeChar.writeValueWithResponse(bytes) }
       catch { await writeChar.writeValueWithoutResponse(bytes) }
     },
-    disconnect: () => { manual = true; try { device.gatt?.disconnect() } catch {} },
+    disconnect: () => {
+      manual = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      reconnectTimer = null
+      try { device.gatt?.disconnect() } catch {}
+    },
   }
 }
 
