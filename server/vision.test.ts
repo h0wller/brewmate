@@ -188,6 +188,51 @@ describe('runVision: перебор провайдеров', () => {
     expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'gemini' })
   })
 
+  it('continues vision failover when shared-state and provider diagnostics throw', async () => {
+    const state = {
+      get: async () => { throw new Error('shared read unavailable') },
+      set: async () => { throw new Error('shared write unavailable') },
+      setCooldownUntil: async () => { throw new Error('shared cooldown write unavailable') },
+    }
+    const { f, calls } = fakeFetch({
+      'gem.test': [fail(429, { 'retry-after': '30' })],
+      'groq.test': [ok()],
+    })
+    const health = newHealth()
+
+    const out = await runVision(
+      f, ps, req, health, T, 1000,
+      () => { throw new Error('logger unavailable') },
+      state,
+    )
+
+    expect(out).toEqual({ ok: true, result: MODEL_JSON, provider: 'groq' })
+    expect(calls).toEqual(['gem.test', 'groq.test'])
+    expect(health.until.get('gemini')).toBe(T + 30_000)
+  })
+
+  it('continues chat failover when shared-state and provider diagnostics throw', async () => {
+    const state = {
+      get: async () => { throw new Error('shared read unavailable') },
+      set: async () => { throw new Error('shared write unavailable') },
+      setCooldownUntil: async () => { throw new Error('shared cooldown write unavailable') },
+    }
+    const { f, calls } = fakeFetch({
+      'gem.test': [fail(429, { 'retry-after': '30' })],
+      'groq.test': [ok('Ответ от Groq')],
+    })
+
+    const out = await runChat(
+      f, ps, { message: 'Вопрос о рецепте' }, newHealth(), T, 1000,
+      () => { throw new Error('logger unavailable') },
+      state,
+    )
+
+    expect(out).toEqual({ ok: true, result: { reply: JSON.stringify(MODEL_JSON) }, provider: 'groq' })
+    expect(calls).toEqual(['gem.test', 'groq.test'])
+  })
+
+
   it('does not shorten a local cooldown when concurrent provider requests fail with different durations', async () => {
     const pending: ((response: Response) => void)[] = []
     const fetchFn = (async () => new Promise<Response>(resolve => pending.push(resolve))) as typeof fetch
@@ -498,6 +543,20 @@ describe('handle: HTTP-обработчик', () => {
 
     expect(response.status).toBe(200)
     expect(calls).toEqual(['generativelanguage'])
+  })
+
+  it('falls back to per-instance counters even when the diagnostic logger throws', async () => {
+    const { f } = fakeFetch({ 'generativelanguage': [ok('Ответ после fallback')] })
+    const d = deps(f)
+    d.store = {
+      incr: async () => { throw new Error('shared counter unavailable') },
+    }
+    d.log = () => { throw new Error('logger unavailable') }
+
+    const response = await handle(post(GOOD, { 'x-real-ip': '203.0.113.91' }), d)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ result: { bean: MODEL_JSON.bean, recipe: MODEL_JSON.recipe } })
   })
 
   it('chat: provider-state read and write failures do not break a successful AI response', async () => {
