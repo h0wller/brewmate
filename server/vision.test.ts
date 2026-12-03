@@ -887,6 +887,44 @@ describe('Upstash REST adapters share state across independent instances', () =>
     expect(ttlByKey.get(key)).toBe(60)
   })
 
+  it('rejects provider cooldown writes when Upstash returns a Redis command error', async () => {
+    const fetchFn = (async () => new Response(JSON.stringify({ error: 'WRONGTYPE key is not a string' }), { status: 200 })) as typeof fetch
+    const store = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+
+    await expect(store.setCooldownUntil(
+      'ai:vision:provider-until:gemini',
+      T + 60_000,
+      60,
+      T,
+    )).rejects.toThrow('upstash state cooldown command failed')
+  })
+
+  it('aborts Upstash EVAL cooldown writes when the operation deadline expires', async () => {
+    vi.useFakeTimers()
+    try {
+      const captured: { signal: AbortSignal | null; command: unknown[] | null } = { signal: null, command: null }
+      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        captured.signal = init?.signal ?? null
+        captured.command = JSON.parse(String(init?.body)) as unknown[]
+        captured.signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+      })) as typeof fetch
+
+      const operation = upstashProviderStateStore(
+        'https://redis.example', 'unit-test-token', fetchFn,
+      ).setCooldownUntil('ai:vision:provider-until:gemini', T + 60_000, 60, T)
+      const rejected = expect(operation).rejects.toThrow('upstash request timed out')
+      expect(captured.command?.[0]).toBe('EVAL')
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(captured.signal?.aborted).toBe(true)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('aborts Upstash counter fetches when the operation deadline expires', async () => {
     vi.useFakeTimers()
     try {
