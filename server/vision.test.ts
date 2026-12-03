@@ -685,18 +685,18 @@ describe('Upstash REST adapters share state across independent instances', () =>
   it('aborts Upstash counter fetches when the operation deadline expires', async () => {
     vi.useFakeTimers()
     try {
-      let signal: AbortSignal | null = null
+      const captured: { signal: AbortSignal | null } = { signal: null }
       const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-        signal = init?.signal ?? null
-        signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
+        captured.signal = init?.signal ?? null
+        captured.signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
       })) as typeof fetch
 
       const operation = upstashStore('https://redis.example', 'unit-test-token', fetchFn).incr('ai:g:timeout', 60)
-      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
 
       await vi.advanceTimersByTimeAsync(2_000)
 
-      expect(signal?.aborted).toBe(true)
+      expect(captured.signal?.aborted).toBe(true)
       await expect(operation).rejects.toThrow('upstash request timed out')
     } finally {
       vi.useRealTimers()
