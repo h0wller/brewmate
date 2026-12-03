@@ -101,4 +101,51 @@ describe('buildContext',()=>{
   expect(c).toContain('метод не указан');expect(c).toContain('доза не указана');expect(c).toContain('длительность таймера не сохранена');expect(c).not.toContain('undefined')
  })
  it('returns empty context for missing ids',()=>{expect(buildContext({name:'edit'},[recipe()],[],[])).toBe('');expect(buildContext({name:'entry',id:'none'},[],[],[])).toBe('')})
+
+ it('does not throw on malformed instrument evidence and keeps the log renderable',()=>{
+  const malformed=[
+   {version:1,kind:'instrument_reading'},
+   {version:1,kind:'instrument_reading',instrument:null},
+   {version:1,kind:'instrument_reading',instrument:'scale'},
+   {version:1,kind:'instrument_reading',instrument:{}},
+   null,
+   'evidence',
+  ]
+  for(const evidence of malformed){
+   const l=log({curve:[{t:10,g:24,evidence} as never]})
+   const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+   expect(c).toContain('точки с валидным BLE evidence: 0')
+   expect(c).toContain('происхождение показания не указано')
+  }
+ })
+
+ it('rejects evidence whose grams contradict the device-minus-tare value',()=>{
+  const evidence={
+   version:1 as const,kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:true,receivedAtMs:1,
+  }
+  const l=log({curve:[{t:10,g:999,evidence}]})
+  const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+  expect(c).toContain('точки с валидным BLE evidence: 0')
+  expect(c).toContain('происхождение показания не указано')
+ })
+
+ it('keeps valid evidence counted alongside malformed neighbours',()=>{
+  const good={
+   version:1 as const,kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:true,receivedAtMs:1,
+  }
+  const l=log({curve:[
+   {t:5,g:10,evidence:{version:1,kind:'instrument_reading'}},
+   {t:10,g:245,evidence:good},
+  ] as never})
+  const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+  expect(c).toContain('точки с валидным BLE evidence: 1')
+  expect(c).toContain('BLE-весы')
+ })
 })

@@ -54,22 +54,29 @@ function sourceLabel(log: BrewLog, field: BrewLogProvenanceFieldV1): string {
 function isInstrumentEvidence(
   sample: WeightSample,
 ): sample is WeightSample & { evidence: WeightSampleInstrumentEvidenceV1 } {
-  const evidence = sample.evidence
-  return !!evidence &&
-    evidence.version === 1 &&
-    evidence.kind === 'instrument_reading' &&
-    evidence.instrument.type === 'scale' &&
-    evidence.instrument.transport === 'web_bluetooth' &&
-    typeof evidence.instrument.driverId === 'string' &&
-    evidence.instrument.driverId.trim().length > 0 &&
-    (evidence.instrument.driverLabel === undefined ||
-      (typeof evidence.instrument.driverLabel === 'string' && evidence.instrument.driverLabel.trim().length > 0)) &&
-    evidence.sourceUnit === 'г' &&
-    Number.isFinite(evidence.deviceValueG) &&
-    Number.isFinite(evidence.siteTareOffsetG) &&
-    typeof evidence.deviceStable === 'boolean' &&
-    Number.isFinite(evidence.receivedAtMs) &&
-    evidence.receivedAtMs >= 0
+  if (typeof sample !== 'object' || sample === null) return false
+  const evidence = (sample as { evidence?: unknown }).evidence
+  if (typeof evidence !== 'object' || evidence === null) return false
+  const value = evidence as Record<string, unknown>
+  if (value.version !== 1 || value.kind !== 'instrument_reading') return false
+  if (typeof value.instrument !== 'object' || value.instrument === null) return false
+
+  const instrument = value.instrument as Record<string, unknown>
+  if (instrument.type !== 'scale' || instrument.transport !== 'web_bluetooth') return false
+  if (typeof instrument.driverId !== 'string' || instrument.driverId.trim().length === 0) return false
+  if (instrument.driverLabel !== undefined &&
+    (typeof instrument.driverLabel !== 'string' || instrument.driverLabel.trim().length === 0)) return false
+
+  const deviceValueG = value.deviceValueG
+  const siteTareOffsetG = value.siteTareOffsetG
+  const receivedAtMs = value.receivedAtMs
+  return value.sourceUnit === 'г' &&
+    typeof deviceValueG === 'number' && Number.isFinite(deviceValueG) &&
+    typeof siteTareOffsetG === 'number' && Number.isFinite(siteTareOffsetG) &&
+    typeof sample.g === 'number' && Number.isFinite(sample.g) &&
+    sample.g === Math.round((deviceValueG - siteTareOffsetG) * 10) / 10 &&
+    typeof value.deviceStable === 'boolean' &&
+    typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs) && receivedAtMs >= 0
 }
 
 function describeBrewLog(log: BrewLog): string[] {
