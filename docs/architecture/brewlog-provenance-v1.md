@@ -208,10 +208,10 @@ v1 — это **источник текущего значения**, а не ж
 
 - `BrewLog.provenance` — необязательное поле внутри текущего BrewLog объекта.
 - Отсутствующее provenance сохраняется как отсутствие; оно означает unknown.
-- Известная версия 1 валидируется на границе импорта/sync. Timestamp — конечное число в миллисекундах; обязательные строки — непустые; числовые instrument values — конечные числа; unit — ровно `г`; `deviceStable` — boolean.
+- Известная версия 1 валидируется при local load, backup import и sync. Timestamp — конечное число в миллисекундах; обязательные строки — непустые; числовые instrument values — конечные числа; unit — ровно `г`; `deviceStable` — boolean.
 - Некорректный распознанный v1 provenance block удаляется целиком, но сам BrewLog остаётся, если остальные данные записи валидны.
 - Некорректный sample evidence удаляется только у конкретной точки; существующие `t` и `g` не удаляются только из-за плохих метаданных. Такая точка становится source-unknown.
-- Неизвестная будущая версия provenance должна сохраняться как opaque JSON без интерпретации и переписывания старым клиентом. Старый клиент не должен понижать `version` или нормализовать неизвестную версию как v1.
+- Неизвестная будущая версия provenance должна сохраняться как opaque JSON без интерпретации и переписывания старым клиентом. Старый клиент не должен понижать `version` или нормализовать неизвестную версию как v1. Редактирование отслеживаемых полей такой записи блокируется с видимым предупреждением.
 - Не следует автоматически мигрировать старые записи в `recipe_snapshot` или `instrument_reading`.
 
 ### Backup
@@ -227,7 +227,7 @@ v1 — это **источник текущего значения**, а не ж
 
 Поэтому поле и его provenance должны редактироваться атомарно внутри одного объекта. v1 **не** меняет семантику whole-record merge и не вводит отдельную таблицу.
 
-Текущий код в LogView использует spread `{ ...log, ...patch }`, а sanitizer в основном сохраняет дополнительные поля BrewLog. Это полезные совместимые свойства, но их недостаточно считать гарантией для всех будущих write paths: нужны regression tests для edit → sanitize → backup → sync и для записи, обновлённой клиентом, который не знает provenance.
+Текущий `LogView` направляет пользовательские изменения через `updateBrewLogWithProvenance`: новое значение и его latest-value provenance обновляются в одном объекте. `sanitizeData` применяется при local load, backup import и sync; merge сохраняет целую выигравшую BrewLog, поэтому value и provenance не разделяются. Regression tests для известных v1, legacy, malformed metadata, unknown future versions, backup round-trip и whole-record merge добавлены в PR #102.
 
 ## 7. Правила для Companion и UI
 
@@ -270,13 +270,13 @@ Companion должен применять эти правила к каждом�
 
 ### Persistence / backup / sync
 
-- Legacy log без provenance остаётся без provenance после sanitize/backup/restore/sync.
-- Валидная v1 provenance переживает local JSON, backup round-trip, `sanitizeData`, `buildPayload` и merge.
-- Invalid v1 block не удаляет сам BrewLog; invalid sample evidence не удаляет валидную точку.
-- Unknown future version и неизвестные дополнительные поля не стираются старым клиентом.
-- Проверяется edit одного поля при сохранении provenance всех остальных.
-- Проверяется whole-record конфликт: победившая запись сохраняет согласованную пару value + provenance.
-- Старый payload без provenance не повышает legacy data до instrument/measured.
+- [x] Legacy log без provenance остаётся без provenance после backup/restore sanitize (PR #102).
+- [x] Валидная v1 provenance и per-point evidence переживают JSON backup round-trip и `sanitizeData` (PR #102).
+- [x] Invalid v1 block не удаляет сам BrewLog; invalid sample evidence не удаляет валидную точку (PR #102).
+- [x] Unknown future version и неизвестные дополнительные field keys не стираются старым клиентом (PR #102).
+- [x] Edit одного поля сохраняет provenance остальных; unknown future version не понижается при редактировании (PR #101/#102).
+- [x] Whole-record конфликт сохраняет согласованную пару value + provenance (PR #102).
+- [x] Старый payload без provenance не повышает legacy data до instrument/measured (PR #101/#102).
 
 ### Companion
 
@@ -291,7 +291,7 @@ Companion должен применять эти правила к каждом�
 | 0. Gate | PR #95 и базовая единица curve | Подтверждённая фильтрация non-gram readings на main | Не писать scale instrument evidence, пока единица не защищена на capture boundary |
 | 1. Тип и capture | `src/types.ts`, `src/ScaleChip.tsx`, `src/useBrewTimer.ts`, `src/bt/*`, `src/brewlog/curve.ts` | Структурированное scale reading проходит до timer sampler; новые samples хранят optional evidence | Реализация в Draft PR #100; CI зелёный. До принятия в main остаётся физическая проверка BLE и gate PR #95 |
 | 2. Provenance factory/edit | `src/brewlog/*`, `src/App.tsx`, `src/LogView.tsx` | Создание, редактирование и очистка полей атомарно меняют provenance | Реализовано в Draft PR #101; CI зелёный. Дополнительные UI-редакторы полей остаются вне этого среза |
-| 3. Persistence / compatibility | `src/sync/merge.ts`, storage/backup code и тесты | v1 validation; legacy unknown; future version preserved | Backup + sync round-trip; no DB migration |
+| 3. Persistence / compatibility | `src/brewlog/provenance.ts`, `src/sync/merge.ts`, `src/storage.ts`, backup code и тесты | v1 validation; legacy unknown; future version preserved | Реализовано в Draft PR #102; CI зелёный. Backup JSON round-trip, sanitize/import/local load, whole-record merge, unknown future versions проверены; DB migration не требуется |
 | 4. Companion | `src/companion/context.ts` и tests | Формулировки зависят от provenance каждого поля | Не называть curve выходом напитка |
 | 5. Runtime validation | browser tests и реальный BLE девайс | Проверены timer sampling, reconnect, unit/tare transition, backup/sync/Companion flow | Desktop CI не заменяет физическую проверку весов или iOS/Android |
 
