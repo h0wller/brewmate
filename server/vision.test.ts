@@ -890,12 +890,13 @@ describe('Upstash REST adapters share state across independent instances', () =>
   it('rejects provider cooldown writes when Upstash returns a Redis command error', async () => {
     const fetchFn = (async () => new Response(JSON.stringify({ error: 'WRONGTYPE key is not a string' }), { status: 200 })) as typeof fetch
     const store = upstashProviderStateStore('https://redis.example', 'unit-test-token', fetchFn)
+    const now = 1_700_000_000_000
 
     await expect(store.setCooldownUntil(
       'ai:vision:provider-until:gemini',
-      T + 60_000,
+      now + 60_000,
       60,
-      T,
+      now,
     )).rejects.toThrow('upstash state cooldown command failed')
   })
 
@@ -909,9 +910,10 @@ describe('Upstash REST adapters share state across independent instances', () =>
         captured.signal?.addEventListener('abort', () => reject(new Error('fetch aborted')), { once: true })
       })) as typeof fetch
 
+      const now = 1_700_000_000_000
       const operation = upstashProviderStateStore(
         'https://redis.example', 'unit-test-token', fetchFn,
-      ).setCooldownUntil('ai:vision:provider-until:gemini', T + 60_000, 60, T)
+      ).setCooldownUntil('ai:vision:provider-until:gemini', now + 60_000, 60, now)
       const rejected = expect(operation).rejects.toThrow('upstash request timed out')
       expect(captured.command?.[0]).toBe('EVAL')
       expect(captured.signal).toBeInstanceOf(AbortSignal)
