@@ -36,6 +36,7 @@ import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
+import { createBrewLogProvenance } from './brewlog/provenance'
 import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
@@ -94,7 +95,16 @@ export default function App() {
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
   const addLog = (d: LogDraft): boolean => {
     const now = Date.now()
-    const l: BrewLog = stamp({ ...d, id: uid(), startedAt: now - d.durationS * 1000, createdAt: now })
+    const draft: BrewLog = {
+      ...d,
+      id: uid(),
+      startedAt: now - d.durationS * 1000,
+      createdAt: now,
+    }
+    const l: BrewLog = stamp({
+      ...draft,
+      provenance: createBrewLogProvenance(draft, now),
+    })
     const nextLogs = [l, ...logs]
     if (!saveLogs(nextLogs)) return false
     setLogs(nextLogs)
