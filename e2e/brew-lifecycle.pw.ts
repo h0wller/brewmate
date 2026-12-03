@@ -20,7 +20,7 @@ async function createRecipe(page: import('@playwright/test').Page, title = recip
   await dismissOfflineReadyPrompt(page)
   await page.getByRole('button', { name: 'Сохранить' }).scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Сохранить' }).click()
-  await expect(page).toHaveURL(/#\\/$/)
+  expect(new URL(page.url()).hash).toBe('#/')
   await expect(page.getByText(title, { exact: true })).toBeVisible()
   await page.getByText(title, { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
