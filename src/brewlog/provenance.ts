@@ -290,10 +290,14 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
   const rawProvenance = (log as unknown as { provenance?: unknown }).provenance
 
   if (rawProvenance !== undefined) {
-    if (!isRecord(rawProvenance)) {
-      const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
-      result = clean
-    } else if (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance)) {
+    const hasVersion = isRecord(rawProvenance) &&
+      Object.prototype.hasOwnProperty.call(rawProvenance, 'version')
+    const isUnknownVersion = hasVersion && rawProvenance.version !== 1
+    const isInvalidKnownVersion = !isRecord(rawProvenance) ||
+      !hasVersion ||
+      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance))
+
+    if (!isUnknownVersion && isInvalidKnownVersion) {
       const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
       result = clean
     }
@@ -307,7 +311,9 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
     const evidence = sample.evidence
 
     // Future evidence versions are opaque and retained; unknown or malformed v1 data is dropped.
-    if (isRecord(evidence) && evidence.version !== 1) return sample
+    const hasVersion = isRecord(evidence) &&
+      Object.prototype.hasOwnProperty.call(evidence, 'version')
+    if (hasVersion && evidence.version !== 1) return sample
     if (isRecord(evidence) && isValidWeightSampleEvidenceV1(evidence)) return sample
 
     changed = true
