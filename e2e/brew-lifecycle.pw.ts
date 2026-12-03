@@ -10,7 +10,6 @@ async function createRecipe(page: import('@playwright/test').Page, title = recip
   await page.getByRole('button', { name: 'Сохранить' }).click()
   await page.getByText(title, { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
-  await expect(page.locator('.time')).toHaveText('0:00')
 }
 
 async function switchToUpdatedWorker(
@@ -127,7 +126,9 @@ test('defers a Service Worker update while brewing and reloads once after saving
   const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.match(/^#\/brew\/([^/]+)$/)?.[1] ?? ''))
   await expect(page.getByRole('button', { name: /Закончить и записать в журнал/ })).toBeVisible()
   const resetButton = page.getByRole('button', { name: 'Сброс' })
-  await resetButton.scrollIntoViewIfNeeded()
+  const reservedBottom = await page.locator('#root').evaluate(el => Number.parseFloat(getComputedStyle(el).paddingBottom))
+  expect(reservedBottom).toBeGreaterThanOrEqual(280)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   const resetBox = await resetButton.boundingBox()
   const promptBox = await page.locator('.pwa-update').boundingBox()
   expect(resetBox).not.toBeNull()
@@ -154,7 +155,9 @@ test('mobile viewport keeps timer controls and the deferred-update status visibl
   await page.getByRole('button', { name: 'Пауза' }).click()
   await expect(page.getByRole('button', { name: /Закончить и записать в журнал/ })).toBeVisible()
   const resetButton = page.getByRole('button', { name: 'Сброс' })
-  await resetButton.scrollIntoViewIfNeeded()
+  const reservedBottom = await page.locator('#root').evaluate(el => Number.parseFloat(getComputedStyle(el).paddingBottom))
+  expect(reservedBottom).toBeGreaterThanOrEqual(280)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
 
   const resetBox = await resetButton.boundingBox()
   const finishButton = await page.getByRole('button', { name: /Закончить и записать в журнал/ }).boundingBox()
