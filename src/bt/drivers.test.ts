@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DRIVERS, futulaDriver, pickDriver } from './drivers'
+import { asWeightGrams } from './driver'
 
 const packet = (tenthsG: number) => {
   const b = [0xca, 0x02, 0x06, tenthsG & 0xff, (tenthsG >> 8) & 0xff, 0, 0, 0, 0x04, 0x00]
@@ -24,5 +25,27 @@ describe('pickDriver', () => {
   it('для неизвестного устройства берёт первый драйвер реестра', () => {
     expect(pickDriver('Какие-то весы')).toBe(DRIVERS[0])
     expect(pickDriver('')).toBe(DRIVERS[0])
+  })
+})
+
+
+describe('asWeightGrams', () => {
+  it('accepts finite gram readings and applies the site tare offset in grams', () => {
+    expect(asWeightGrams({ rawG: 25.4, unit: 'г' })).toBe(25.4)
+    expect(asWeightGrams({ rawG: 25.4, unit: 'г' }, 1.2)).toBeCloseTo(24.2)
+  })
+
+  it.each(['мл', 'oz', 'lb', '0x9', 'unknown'])(
+    'rejects %s instead of treating its numeric value as grams',
+    unit => {
+      expect(asWeightGrams({ rawG: 25.4, unit })).toBeNull()
+    },
+  )
+
+  it('rejects absent and non-finite readings or offsets', () => {
+    expect(asWeightGrams(null)).toBeNull()
+    expect(asWeightGrams({ rawG: Number.NaN, unit: 'г' })).toBeNull()
+    expect(asWeightGrams({ rawG: Number.POSITIVE_INFINITY, unit: 'г' })).toBeNull()
+    expect(asWeightGrams({ rawG: 25, unit: 'г' }, Number.NaN)).toBeNull()
   })
 })
