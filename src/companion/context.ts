@@ -14,6 +14,7 @@ import type { BeanRecipeSelection } from './types'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 
 const MAX_CONTEXT_CHARS = 4_000
+const MAX_BREWLOG_TITLE_CHARS = 120
 const tasteLabels: Record<string, string> = {
   sour: 'кислый',
   bitter: 'горький',
@@ -273,9 +274,13 @@ export function buildContext(
   if (route.name === 'entry') {
     const log = route.id ? logs.find(item => item.id === route.id) : undefined
     if (!log) return ''
+    const title = log.title || 'без названия'
+    const contextTitle = title.length > MAX_BREWLOG_TITLE_CHARS
+      ? title.slice(0, MAX_BREWLOG_TITLE_CHARS) + '… [название сокращено]'
+      : title
     return boundedContext([
       waterContext(log.waterTdsBand),
-      'Запись BrewLog: ' + (log.title || 'без названия') +
+      'Запись BrewLog: ' + contextTitle +
       ' [' + sourceLabel(log, 'title') + '].',
       ...describeBrewLog(log),
     ])
