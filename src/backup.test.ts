@@ -162,4 +162,60 @@ describe('BrewLog provenance backup compatibility', () => {
     expect(restored.logs).toEqual([legacy])
     expect(restored.logs[0].provenance).toBeUndefined()
   })
+
+  it('preserves unknown provenance extensions and future evidence across JSON backup round-trip', () => {
+    const extensible = {
+      id: 'future-v1',
+      title: 'V60 with an additive provenance field',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      createdAt: 181_000,
+      provenance: {
+        version: 1,
+        fields: {
+          futureField: { schema: 'future-v1', value: { opaque: true } },
+        },
+        futureMetadata: { retained: true },
+      },
+    } as unknown as BrewLog
+    const futureEvidenceLog = {
+      id: 'future-v2',
+      title: 'V60 with future scale evidence',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      createdAt: 181_000,
+      curve: [{
+        t: 180,
+        g: 24,
+        evidence: {
+          version: 2,
+          kind: 'future_instrument_reading',
+          payload: { signature: 'opaque' },
+        },
+      }],
+      provenance: {
+        version: 2,
+        fields: { rating: { kind: 'future_review', proof: 'opaque' } },
+        verifier: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+      futureLogField: { schemaVersion: 3, value: 'keep' },
+    } as unknown as BrewLog
+    const data = { ...emptyData(), logs: [extensible, futureEvidenceLog] }
+    const backup = makeBackup(data, mine, '2026-12-04T06:00:00.000Z')
+    const decoded = parseBackupJson(JSON.stringify(backup))
+    const restored = sanitizeData(decoded)
+
+    expect(restored.logs).toEqual([extensible, futureEvidenceLog])
+  })
+
 })
