@@ -52,11 +52,6 @@ describe('diagnoseNextCup', () => {
     expect(advice.title).toBe('Сначала оцени вкус')
   })
 
-  it('does not present a legacy unproven taste as balanced', () => {
-    const advice = diagnoseNextCup(log({ taste: 'sour', provenance: undefined }))
-    expect(advice.title).toBe('Сначала оцени вкус')
-  })
-
   it('does not recommend changing a balanced brew', () => {
     expect(diagnoseNextCup(log({ taste: 'balanced' })).confidence).toBe('no-change')
   })

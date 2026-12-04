@@ -30,6 +30,8 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
   const reportedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
+  const rawProvenanceVersion = (log as unknown as { provenance?: { version?: unknown } }).provenance?.version
+  const unsupportedProvenanceVersion = log.provenance !== undefined && rawProvenanceVersion !== 1
   const sourceReportedRating = sourceLog && hasUserReportedBrewLogField(sourceLog, 'rating')
     ? sourceLog.rating : undefined
   const sourceReportedTaste = sourceLog && hasUserReportedBrewLogField(sourceLog, 'taste')
@@ -258,12 +260,17 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
 
       <div className="small">Оценка</div>
       {log.rating !== undefined && reportedRating === undefined && (
-        <div className="small" role="note">Сохранённая оценка {log.rating}/5 имеет неизвестное происхождение и не участвует в анализе. Выбери оценку ниже, чтобы подтвердить её как свою отметку.</div>
+        <div className="small" role="note">
+          {unsupportedProvenanceVersion
+            ? `Сохранённая оценка ${log.rating}/5 не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
+            : `Сохранённая оценка ${log.rating}/5 имеет неизвестное происхождение и не участвует в анализе. Выбери оценку ниже, чтобы подтвердить её как свою отметку.`}
+        </div>
       )}
       <div className="lotChips">
         {[1, 2, 3, 4, 5].map(n => (
           <button key={n} className={'chip' + (reportedRating === n ? ' on' : '')}
             aria-pressed={reportedRating === n} aria-label={`Оценка: ${n} из 5`}
+            disabled={unsupportedProvenanceVersion}
             onClick={() => set({ rating: reportedRating === n ? undefined : n })}>
             {'★'.repeat(n)}
           </button>
@@ -272,11 +279,16 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
 
       <div className="small">Как на вкус</div>
       {log.taste !== undefined && reportedTaste === undefined && (
-        <div className="small" role="note">Сохранённая отметка «{TASTE_LABEL[log.taste]}» имеет неизвестное происхождение и не участвует в анализе. Выбери вкус ниже, чтобы подтвердить его как свою отметку.</div>
+        <div className="small" role="note">
+          {unsupportedProvenanceVersion
+            ? `Сохранённая отметка «${TASTE_LABEL[log.taste]}» не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
+            : `Сохранённая отметка «${TASTE_LABEL[log.taste]}» имеет неизвестное происхождение и не участвует в анализе. Выбери вкус ниже, чтобы подтвердить его как свою отметку.`}
+        </div>
       )}
       <div className="lotChips">
         {BREW_TASTES.map(t => (
           <button key={t} className={'chip' + (reportedTaste === t ? ' on' : '')} aria-pressed={reportedTaste === t}
+            disabled={unsupportedProvenanceVersion}
             onClick={() => set({ taste: reportedTaste === t ? undefined : t })}>
             {TASTE_LABEL[t]}
           </button>
