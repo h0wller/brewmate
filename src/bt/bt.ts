@@ -31,6 +31,16 @@ export async function connectScale(
   let manual = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let connectionGeneration = 0
+  const notificationListeners: Array<{
+    characteristic: any
+    handler: (event: any) => void
+  }> = []
+
+  const clearNotificationListeners = () => {
+    for (const { characteristic, handler } of notificationListeners.splice(0)) {
+      characteristic.removeEventListener('characteristicvaluechanged', handler)
+    }
+  }
 
   const isCurrentConnection = (generation: number) =>
     !manual && generation === connectionGeneration
@@ -55,16 +65,24 @@ export async function connectScale(
         const p = c.properties
         if (p.write || p.writeWithoutResponse) writeChar = c
         if (p.notify || p.indicate) {
+          // stopNotifications() is a Bluetooth-task-source queue barrier: after it
+          // resolves, no value-change notification event can still be pending.
+          // Run it after reconnect and before subscribing/attaching the next handler.
+          if (generation > 1) {
+            await c.stopNotifications()
+            if (!isCurrentConnection(generation)) return false
+          }
+
           try {
             await c.startNotifications()
             if (!isCurrentConnection(generation)) return false
-            c.addEventListener('characteristicvaluechanged', (e: any) => {
-              // Browser event queues can deliver an old notification after the
-              // disconnect callback. Never let a superseded GATT session revive it.
+            const handler = (e: any) => {
               if (!isCurrentConnection(generation)) return
               const v = e.target.value as DataView
               onData(c.uuid, new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
-            })
+            }
+            c.addEventListener('characteristicvaluechanged', handler)
+            notificationListeners.push({ characteristic: c, handler })
           } catch { /* ок */ }
         }
       }
@@ -77,6 +95,7 @@ export async function connectScale(
     if (manual) return
     // Invalidate every listener installed by this GATT session before clearing the live reading.
     connectionGeneration += 1
+    clearNotificationListeners()
     writeChar = null
     onDisconnect?.()
     onInfo('⚠️ весы перезагрузились — переподключаюсь…')
@@ -112,6 +131,7 @@ export async function connectScale(
     disconnect: () => {
       manual = true
       connectionGeneration += 1
+      clearNotificationListeners()
       writeChar = null
       if (reconnectTimer) clearTimeout(reconnectTimer)
       reconnectTimer = null
