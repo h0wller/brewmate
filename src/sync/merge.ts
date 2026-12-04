@@ -56,7 +56,7 @@ function sanitizeBrewLogWaterTdsBand(log: BrewLog): BrewLog {
   const clean = sanitizeWaterTdsBand(log)
   if (log.waterTdsBand === undefined || clean.waterTdsBand !== undefined) return clean
 
-  const provenance = (clean as BrewLog & { provenance?: unknown }).provenance
+  const provenance = (clean as unknown as { provenance?: unknown }).provenance
   if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return clean
   const record = provenance as Record<string, unknown>
   if (record.version !== 1 || !record.fields || typeof record.fields !== 'object' || Array.isArray(record.fields)) {
