@@ -179,4 +179,31 @@ describe('connectScale disconnect lifecycle', () => {
     handle.disconnect()
   })
 
+  it('keeps one active notification listener across repeated reconnect cycles', async () => {
+    vi.useFakeTimers()
+    const { device, characteristic } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onData = vi.fn()
+    const handle = await connectScale(onData, vi.fn(), vi.fn(), vi.fn())
+    const notify = () => characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+
+    notify()
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      device.dispatchEvent(new Event('gattserverdisconnected'))
+      notify()
+      expect(onData).toHaveBeenCalledTimes(cycle)
+      await vi.advanceTimersByTimeAsync(2_000)
+      notify()
+      // Exactly one listener is attached after each reconnect; stale ones were removed.
+      expect(onData).toHaveBeenCalledTimes(cycle + 1)
+    }
+
+    expect(characteristic.stopNotifications).toHaveBeenCalledTimes(2)
+    handle.disconnect()
+  })
+
 })
