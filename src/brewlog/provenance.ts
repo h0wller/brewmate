@@ -282,7 +282,7 @@ function isValidFieldSource(value: unknown): value is BrewLogFieldSourceV1 {
 }
 
 /** Validate known v1 field metadata without interpreting unknown additive field keys. */
-function isValidProvenanceV1(value: UnknownRecord): boolean {
+function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
   if (value.version !== 1) return false
   if (value.fields === undefined) return true
   if (!isRecord(value.fields)) return false
@@ -293,6 +293,33 @@ function isValidProvenanceV1(value: UnknownRecord): boolean {
     if (!isValidFieldSource(source)) return false
     if (source.kind !== 'estimated' && !FIELD_SOURCE_KINDS[provenanceField].includes(source.kind)) {
       return false
+    }
+
+    // A v1 operation is provenance for a current value, not just a well-shaped claim.
+    // Validate its recorded inputs whenever the corresponding value is present.
+    const logValues = log as unknown as Record<string, unknown>
+    if (source.kind === 'derived' && provenanceField === 'startedAt') {
+      const startedAt = logValues.startedAt
+      if (startedAt !== undefined && startedAt !== null) {
+        if (
+          typeof startedAt !== 'number' || !Number.isFinite(startedAt) ||
+          !Number.isFinite(log.createdAt) || !Number.isFinite(log.durationS) ||
+          startedAt !== log.createdAt - log.durationS * 1000
+        ) return false
+      }
+    }
+
+    if (source.kind === 'calculated' && provenanceField === 'finalG') {
+      const finalG = logValues.finalG
+      if (finalG !== undefined && finalG !== null) {
+        const lastSample = Array.isArray(log.curve) ? log.curve.at(-1) : undefined
+        if (
+          typeof finalG !== 'number' || !Number.isFinite(finalG) ||
+          !isRecord(lastSample) ||
+          typeof lastSample.g !== 'number' || !Number.isFinite(lastSample.g) ||
+          finalG !== lastSample.g
+        ) return false
+      }
     }
   }
   return true
@@ -333,7 +360,7 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
     const isUnknownVersion = hasVersion && rawProvenance.version !== 1
     const isInvalidKnownVersion = !isRecord(rawProvenance) ||
       !hasVersion ||
-      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance))
+      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance, log))
 
     if (!isUnknownVersion && isInvalidKnownVersion) {
       const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
