@@ -92,6 +92,11 @@ describe('OpenCode GitHub MCP permissions', () => {
     expect(bridgeGuide).not.toMatch(/минимальн[а-я]* версия[^\n]*v2\.2\.3/i)
   })
 
+  it('does not describe shell approval as sufficient protection for the forbidden GitHub CLI agent-shell route', () => {
+    expect(bridgeGuide).not.toMatch(/shell:\* = ask[^\n]*GitHub CLI `gh`[^\n]*закрывает обход/i)
+    expect(bridgeGuide).not.toContain('Одобрять GitHub CLI-команды только через `Allow once`')
+    expect(bridgeGuide).toContain('не считается доказательством защиты от scanner-opaque PowerShell input')
+  })
   it('requires approval for ordinary shell commands from the built-in build agent', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     expect(config.permissions).toContainEqual({
