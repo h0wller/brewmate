@@ -132,35 +132,37 @@ function assertNoOpaqueFutureProvenanceConflict(
   remote: BrewLog[],
   deleted: Tombstones,
 ): void {
-  const remoteById = new Map<string, BrewLog[]>()
-  for (const remoteLog of remote) {
-    const matches = remoteById.get(remoteLog.id) ?? []
-    matches.push(remoteLog)
-    remoteById.set(remoteLog.id, matches)
+  // Check every same-ID pair, including duplicates inside one imported/local
+  // collection. cleanList intentionally retains duplicate IDs until merge.
+  const logsById = new Map<string, BrewLog[]>()
+  for (const log of [...local, ...remote]) {
+    const matches = logsById.get(log.id) ?? []
+    matches.push(log)
+    logsById.set(log.id, matches)
   }
 
-  for (const localLog of local) {
-    const remoteCopies = remoteById.get(localLog.id)
-    if (!remoteCopies?.length) continue
+  for (const [id, records] of logsById) {
+    const deletedAt = deleted[id]
+    for (let i = 0; i < records.length; i += 1) {
+      const first = records[i]
+      for (let j = i + 1; j < records.length; j += 1) {
+        const second = records[j]
+        // A tombstone that supersedes both copies safely wins over their content conflict.
+        if (
+          deletedAt !== undefined &&
+          deletedAt >= (first.updatedAt ?? 0) &&
+          deletedAt >= (second.updatedAt ?? 0)
+        ) continue
 
-    for (const remoteLog of remoteCopies) {
-      // mergeList drops a record whenever its tombstone is at least as new as
-      // the record's updatedAt. A winning deletion can safely supersede both copies.
-      const deletedAt = deleted[localLog.id]
-      if (
-        deletedAt !== undefined &&
-        deletedAt >= (localLog.updatedAt ?? 0) &&
-        deletedAt >= (remoteLog.updatedAt ?? 0)
-      ) continue
+        if (!hasOpaqueFutureMetadata(first) && !hasOpaqueFutureMetadata(second)) continue
+        if (sameBrewLogExceptUpdatedAt(first, second)) continue
 
-      if (!hasOpaqueFutureMetadata(localLog) && !hasOpaqueFutureMetadata(remoteLog)) continue
-      if (sameBrewLogExceptUpdatedAt(localLog, remoteLog)) continue
-
-      throw new Error(
-        'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
-        'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
-        'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
-      )
+        throw new Error(
+          'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
+          'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
+          'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
+        )
+      }
     }
   }
 }
