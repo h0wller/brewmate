@@ -19,6 +19,7 @@ try {
     env: process.env,
     encoding: 'utf8',
     windowsHide: true,
+    ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
   })
 
   if (result.stdout) process.stdout.write(result.stdout)
