@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.cwd()
+const bridgeGuide = readFileSync(join(root, 'docs/agents/opencode-github-bridge.md'), 'utf8')
 
 function readAgent(name) {
   return readFileSync(join(root, '.opencode', 'agents', `${name}.md`), 'utf8')
@@ -59,6 +60,12 @@ describe('OpenCode GitHub MCP permissions', () => {
   it('selects coordinator as the default primary agent for fresh sessions', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     expect(config.default_agent).toBe('coordinator')
+  })
+
+  it('documents the minimum scanner-fixed OpenCode version before using the GitHub CLI fallback', () => {
+    expect(bridgeGuide).toContain('v2.2.3')
+    expect(bridgeGuide).toMatch(/если версия[^\n]*ниже[^\n]*не использовать.*gh/i)
+    expect(bridgeGuide).toMatch(/если версия[^\n]*неизвестна[^\n]*не использовать.*gh/i)
   })
 
   it('requires approval for every shell command, including GitHub CLI fallback from the built-in build agent', () => {
