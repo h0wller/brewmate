@@ -477,7 +477,7 @@ export function assessTrialRepeatability(
   const positiveShare = positive / trials.length
   if (positiveShare >= 2 / 3 && worse === 0) return {
     status: 'repeatable-signal', trials: trials.length, positive, worse, unchanged,
-    summary: 'Внутренняя эвристика BrewMate (минимум 3 оценённые пробы, не менее 2/3 положительных и без отмеченного ухудшения) показывает повторяемый практический сигнал в этих условиях. Это не статистическая проверка и не доказывает причинность или универсальность настройки.',
+    summary: 'Внутренняя эвристика BrewMate (минимум 3 пробы с подтверждённой вкусовой отметкой, не менее 2/3 положительных и без отмеченного ухудшения) показывает повторяемый практический сигнал в этих условиях. Это не статистическая проверка и не доказывает причинность или универсальность настройки.',
   }
   if (positiveShare >= 2 / 3) return {
     status: 'promising', trials: trials.length, positive, worse, unchanged,
