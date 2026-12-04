@@ -249,7 +249,7 @@ describe('sanitizeData', () => {
     expect(d.logs[1].waterTdsBand).toBeUndefined()
   })
 
-  it('drops v1 provenance when TDS sanitization removes the sourced field', () => {
+  it('removes only the source for a TDS field dropped by sanitization', () => {
     const d = sanitizeData({
       logs: [{
         id: 'invalid-log',
@@ -265,7 +265,9 @@ describe('sanitizeData', () => {
       }],
     })
     expect(d.logs[0].waterTdsBand).toBeUndefined()
-    expect(d.logs[0].provenance).toBeUndefined()
+    expect(d.logs[0].provenance?.fields).toEqual({
+      title: { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' },
+    })
     expect(d.logs[0].title).toBe('V60')
   })
 
