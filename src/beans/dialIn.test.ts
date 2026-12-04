@@ -47,6 +47,11 @@ describe('diagnoseNextCup', () => {
     expect(result.action).toContain('помол')
   })
 
+  it('does not present a legacy unproven taste as balanced', () => {
+    const advice = diagnoseNextCup(log({ taste: 'sour', provenance: undefined }))
+    expect(advice.title).toBe('Сначала оцени вкус')
+  })
+
   it('does not recommend changing a balanced brew', () => {
     expect(diagnoseNextCup(log({ taste: 'balanced' })).confidence).toBe('no-change')
   })
@@ -597,8 +602,9 @@ describe('provenance-aware sensory evidence', () => {
       provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
     })
     const result = assessTrialOutcome(source, trial)
-    expect(result.verdict).toBe('promising')
-    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(false)
+    expect(result.verdict).toBe('inconclusive')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(true)
+    expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(false)
   })
 
   it('uses taste-only evidence without treating unproven numeric ratings as evidence', () => {
@@ -616,7 +622,10 @@ describe('provenance-aware sensory evidence', () => {
       taste: 'balanced',
       provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
     })
-    expect(assessTrialOutcome(source, trial).verdict).toBe('inconclusive')
+    const result = assessTrialOutcome(source, trial)
+    expect(result.verdict).toBe('promising')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(false)
+    expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(true)
   })
 
   it('does not derive best historical references from legacy values without provenance', () => {

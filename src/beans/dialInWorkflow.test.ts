@@ -3,15 +3,27 @@ import type { BrewLog } from '../types'
 import { assessTrialEvidenceConfidence, assessTrialRepeatability, planNextExperiment } from './dialIn'
 import { findDialInProfile, loadDialInProfiles, profileFromRepeatableEvidence, saveDialInProfile } from './dialInProfile'
 
-const makeLog = (id: string, patch: Partial<BrewLog> = {}): BrewLog => ({
-  id, title: 'Эфиопия · Moccamaster', method: 'moccamaster',
-  beanId: 'bean-1', beanName: 'Эфиопия', beanRoastDate: '2026-10-01',
-  doseG: 20, waterG: 320, tempC: 93,
-  grind: { grinder: { id: 'comandante-c40' }, size: 'medium', setting: '28 кликов' },
-  steps: [{ duration: 240, pourTo: 320 }], startedAt: 1, durationS: 240, createdAt: 1,
-  rating: 3, taste: 'sour',
-  ...patch,
-})
+const makeLog = (id: string, patch: Partial<BrewLog> = {}): BrewLog => {
+  const result: BrewLog = {
+    id, title: 'Эфиопия · Moccamaster', method: 'moccamaster',
+    beanId: 'bean-1', beanName: 'Эфиопия', beanRoastDate: '2026-10-01',
+    doseG: 20, waterG: 320, tempC: 93,
+    grind: { grinder: { id: 'comandante-c40' }, size: 'medium', setting: '28 кликов' },
+    steps: [{ duration: 240, pourTo: 320 }], startedAt: 1, durationS: 240, createdAt: 1,
+    rating: 3, taste: 'sour',
+    ...patch,
+  }
+  if (!Object.prototype.hasOwnProperty.call(patch, 'provenance')) {
+    result.provenance = {
+      version: 1,
+      fields: {
+        ...(result.rating !== undefined ? { rating: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+        ...(result.taste !== undefined ? { taste: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+      },
+    }
+  }
+  return result
+}
 
 afterEach(() => vi.unstubAllGlobals())
 
