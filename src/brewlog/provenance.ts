@@ -307,8 +307,8 @@ function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): 
 
 /**
  * Validate known v1 provenance at persistence boundaries.
- * Unknown future versions are left byte-for-byte opaque; v1 entries without a current value are invalid; invalid v1 field metadata
- * is removed without dropping the BrewLog itself. A bad point's evidence is
+ * Unknown future versions are left byte-for-byte opaque. V1 entries without a current value
+ * or with invalid field metadata invalidate the provenance block, not the BrewLog. A bad point's evidence is
  * stripped independently, leaving its timer coordinate and gram value intact.
  */
 export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
@@ -321,7 +321,7 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
     const isUnknownVersion = hasVersion && rawProvenance.version !== 1
     const isInvalidKnownVersion = !isRecord(rawProvenance) ||
       !hasVersion ||
-      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance))
+      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance, result))
 
     if (!isUnknownVersion && isInvalidKnownVersion) {
       const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
