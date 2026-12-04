@@ -46,3 +46,30 @@ jobs:
           SUPABASE_URL: https://atdesokgnkobwwbkmthi.supabase.co
           SUPABASE_ORIGIN: https://brewmate-ashen.vercel.app
         run: node supabase/tests/integration/sync_cas_supabase_preflight.mjs
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Run browser lifecycle and PWA update tests
+        run: npm run test:e2e
+      - name: Run Vision Bench atomic import browser tests
+        run: npm run test:e2e:vision-bench
+      - name: Upload browser traces and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-browser-evidence
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

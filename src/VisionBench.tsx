@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import {
   deleteVisionBenchRecord, exportVisionBench, importVisionBench, listVisionBenchRecords,
-  saveVisionBenchRecord,
+  saveVisionBenchRecord, saveVisionBenchRecords,
 } from './ai/visionBenchStore'
 import type { VisionBenchPhoto, VisionBenchRecord } from './ai/visionBenchStore'
 import './VisionBench.css'
@@ -179,7 +179,7 @@ export function VisionBench() {
     setBusy(true); setError(''); setNotice('')
     try {
       const imported = await importVisionBench(file)
-      for (const record of imported) await saveVisionBenchRecord(record)
+      await saveVisionBenchRecords(imported)
       await refresh()
       setNotice(`Импортировано записей: ${imported.length}. Совпадающие ID обновлены, остальные добавлены.`)
     } catch (e) {

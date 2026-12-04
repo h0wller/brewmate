@@ -103,6 +103,11 @@ input, textarea, select { font-size: 16px; }
 /* ---------- Каппинг + нижние табы ---------- */
 #root { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
+/* The fixed PWA update notice must not cover the timer's Reset / Save actions. */
+#root:has(.pwa-update) {
+  padding-bottom: calc(280px + env(safe-area-inset-bottom));
+}
+
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex;
   background: #1c1c1f; border-top: 1px solid #2c2c31;

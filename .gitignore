@@ -34,3 +34,7 @@ dist-ssr
 
 # Резервные копии при установке agent-стартового комплекта
 .backup-agent-starter-*/
+
+# Browser E2E output
+playwright-report/
+test-results/
