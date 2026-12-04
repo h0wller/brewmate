@@ -1,11 +1,23 @@
 ---
 description: Независимый судья/QA для BrewMate. Проверяет требования, diff, регрессии, безопасность и доказательства тестирования.
 mode: subagent
-permission:
-  edit: deny
-  bash: ask
-  webfetch: ask
-  websearch: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: webfetch
+    resource: "*"
+    effect: ask
+  - action: websearch
+    resource: "*"
+    effect: ask
+# Specialized agents do not receive GitHub MCP access; the coordinator owns GitHub operations.
+  - action: github_*
+    resource: "*"
+    effect: deny
 ---
 
 Ты — независимый проверяющий. Не исправляй код сам: выдавай конкретные замечания, которые исполнитель должен устранить.

@@ -14,55 +14,91 @@ permissions:
   - action: websearch
     resource: "*"
     effect: ask
-
-  # Fail closed: every GitHub MCP operation needs an exact rule below.
-  # OpenCode names MCP actions as <server>_<tool>; unknown github_* actions ask.
+# Every non-read-only GitHub MCP action requires an explicit approval.
   - action: github_*
     resource: "*"
     effect: ask
-
-  # Read-only repository/issue/PR/search/CI operations.
-  - action: github_get_*
+# Exact read-only tools from the enabled repos/issues/pull_requests/actions toolsets.
+  - action: github_get_commit
     resource: "*"
     effect: allow
-  - action: github_list_*
+  - action: github_get_file_contents
     resource: "*"
     effect: allow
-  - action: github_search_*
+  - action: github_get_latest_release
+    resource: "*"
+    effect: allow
+  - action: github_get_release_by_tag
+    resource: "*"
+    effect: allow
+  - action: github_get_tag
+    resource: "*"
+    effect: allow
+  - action: github_list_branches
+    resource: "*"
+    effect: allow
+  - action: github_list_commits
+    resource: "*"
+    effect: allow
+  - action: github_list_releases
+    resource: "*"
+    effect: allow
+  - action: github_list_tags
+    resource: "*"
+    effect: allow
+  - action: github_search_code
+    resource: "*"
+    effect: allow
+  - action: github_search_commits
+    resource: "*"
+    effect: allow
+  - action: github_search_repositories
     resource: "*"
     effect: allow
   - action: github_issue_read
     resource: "*"
     effect: allow
+  - action: github_list_issues
+    resource: "*"
+    effect: allow
+  - action: github_search_issues
+    resource: "*"
+    effect: allow
   - action: github_pull_request_read
     resource: "*"
     effect: allow
-  - action: github_actions_list
+  - action: github_list_pull_requests
+    resource: "*"
+    effect: allow
+  - action: github_search_pull_requests
     resource: "*"
     effect: allow
   - action: github_actions_get
     resource: "*"
     effect: allow
-
-  # Narrow coordination operations: comments and creating an empty branch only.
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  - action: github_get_job_logs
+    resource: "*"
+    effect: allow
+# All GitHub writes are approval-gated, including comments and branch creation.
   - action: github_add_issue_comment
-    resource: "*"
-    effect: allow
-  - action: github_add_reply_to_pull_request_comment
-    resource: "*"
-    effect: allow
-  - action: github_create_branch
-    resource: "*"
-    effect: allow
-
-  # Ask before creating/updating shared GitHub coordination state or reviews.
-  - action: github_create_pull_request
     resource: "*"
     effect: ask
   - action: github_issue_write
     resource: "*"
     effect: ask
+  - action: github_sub_issue_write
+    resource: "*"
+    effect: ask
   - action: github_update_issue_comment
+    resource: "*"
+    effect: ask
+  - action: github_add_reply_to_pull_request_comment
+    resource: "*"
+    effect: ask
+  - action: github_create_pull_request
     resource: "*"
     effect: ask
   - action: github_update_pull_request
@@ -77,11 +113,13 @@ permissions:
   - action: github_actions_run_trigger
     resource: "*"
     effect: ask
+  - action: github_create_branch
+    resource: "*"
+    effect: ask
+# Never perform repository-content, repository-level or merge operations from the agent.
   - action: github_update_pull_request_branch
     resource: "*"
     effect: deny
-
-  # Hard deny all repository-content and repository-level mutations.
   - action: github_create_or_update_file
     resource: "*"
     effect: deny
@@ -100,22 +138,12 @@ permissions:
   - action: github_fork_repository
     resource: "*"
     effect: deny
-  - action: github_create_repository_ruleset
-    resource: "*"
-    effect: deny
-  - action: github_custom_properties_write
-    resource: "*"
-    effect: deny
-
-  # Hard deny merge / auto-merge. Owner-controlled only.
   - action: github_merge_pull_request
     resource: "*"
     effect: deny
   - action: github_enable_pull_request_auto_merge
     resource: "*"
     effect: deny
-
-  # Defensive aliases for older GitHub MCP catalogs.
   - action: github_create_blob
     resource: "*"
     effect: deny
@@ -135,9 +163,6 @@ permissions:
     resource: "*"
     effect: deny
   - action: github_enable_auto_merge
-    resource: "*"
-    effect: deny
-  - action: github_delete_*
     resource: "*"
     effect: deny
 ---

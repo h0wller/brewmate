@@ -15,5 +15,12 @@
         }
       }
     }
-  }
+  },
+  "permissions": [
+    {
+      "action": "github_*",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
 }

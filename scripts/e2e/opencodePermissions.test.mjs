@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const root = process.cwd()
+
+function readAgent(name) {
+  return readFileSync(join(root, '.opencode', 'agents', `${name}.md`), 'utf8')
+}
+
+function parseV2PermissionRules(source) {
+  const match = source.match(/^---\n([\s\S]*?)\n---/m)
+  if (!match) throw new Error('Agent frontmatter is missing')
+  const lines = match[1].split(/\r?\n/)
+  const start = lines.indexOf('permissions:')
+  if (start < 0) throw new Error('V2 permissions array is missing')
+
+  const rules = []
+  let current
+  for (const line of lines.slice(start + 1)) {
+    const action = line.match(/^  - action: (.+)$/)
+    if (action) {
+      if (current) rules.push(current)
+      current = { action: action[1] }
+      continue
+    }
+    const field = line.match(/^    (resource|effect): (.+)$/)
+    if (field && current) current[field[1]] = field[2].replace(/^"|"$/g, '')
+  }
+  if (current) rules.push(current)
+  return rules
+}
+
+const readOnlyActions = [
+  'github_get_commit',
+  'github_get_file_contents',
+  'github_get_latest_release',
+  'github_get_release_by_tag',
+  'github_get_tag',
+  'github_list_branches',
+  'github_list_commits',
+  'github_list_releases',
+  'github_list_tags',
+  'github_search_code',
+  'github_search_commits',
+  'github_search_repositories',
+  'github_issue_read',
+  'github_list_issues',
+  'github_search_issues',
+  'github_pull_request_read',
+  'github_list_pull_requests',
+  'github_search_pull_requests',
+  'github_actions_get',
+  'github_actions_list',
+  'github_get_job_logs',
+]
+
+describe('OpenCode GitHub MCP permissions', () => {
+  it('globally denies GitHub MCP unless an individual agent has a narrower exception', () => {
+    const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
+    expect(config.permissions).toContainEqual({
+      action: 'github_*',
+      resource: '*',
+      effect: 'deny',
+    })
+  })
+
+  it.each(['architect', 'backend', 'frontend', 'judge'])('%s cannot call any GitHub MCP tool', name => {
+    const rules = parseV2PermissionRules(readAgent(name))
+    expect(rules).toContainEqual({ action: 'github_*', resource: '*', effect: 'deny' })
+    expect(rules.filter(rule => rule.action.startsWith('github_')).every(rule => rule.effect === 'deny')).toBe(true)
+  })
+
+  it('coordinator allows only exact read-only tools and keeps unknown GitHub actions approval-gated', () => {
+    const rules = parseV2PermissionRules(readAgent('coordinator'))
+    expect(rules).toContainEqual({ action: 'github_*', resource: '*', effect: 'ask' })
+
+    const wildcardRules = rules.filter(rule => rule.action.includes('*'))
+    expect(wildcardRules).toEqual([{ action: 'github_*', resource: '*', effect: 'ask' }])
+
+    const allowed = rules.filter(rule => rule.action.startsWith('github_') && rule.effect === 'allow').map(rule => rule.action)
+    expect(allowed.sort()).toEqual([...readOnlyActions].sort())
+  })
+
+  it.each([
+    'github_add_issue_comment',
+    'github_issue_write',
+    'github_sub_issue_write',
+    'github_update_issue_comment',
+    'github_add_reply_to_pull_request_comment',
+    'github_create_pull_request',
+    'github_update_pull_request',
+    'github_pull_request_review_write',
+    'github_add_comment_to_pending_review',
+    'github_actions_run_trigger',
+    'github_create_branch',
+  ])('%s requires approval', action => {
+    const rules = parseV2PermissionRules(readAgent('coordinator'))
+    expect(rules).toContainEqual({ action, resource: '*', effect: 'ask' })
+  })
+
+  it.each([
+    'github_update_pull_request_branch',
+    'github_create_or_update_file',
+    'github_push_files',
+    'github_delete_file',
+    'github_create_repository',
+    'github_delete_repository',
+    'github_fork_repository',
+    'github_merge_pull_request',
+    'github_enable_pull_request_auto_merge',
+  ])('%s is hard-denied', action => {
+    const rules = parseV2PermissionRules(readAgent('coordinator'))
+    expect(rules).toContainEqual({ action, resource: '*', effect: 'deny' })
+  })
+})

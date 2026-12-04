@@ -13,11 +13,11 @@
 - `github` — официальный GitHub MCP endpoint `https://api.githubcopilot.com/mcp/`, OAuth.
 - `context7` — `https://mcp.context7.com/mcp`, без OAuth; API key не задан.
 
-GitHub server ограничен явным allowlist toolsets через `X-MCP-Toolsets: repos,issues,pull_requests,actions`:
-- `repos` — чтение репозитория и создание branch;
-- `issues` — задачи и claim/review comments;
-- `pull_requests` — чтение и открытие PR;
-- `actions` — чтение CI и workflow status.
+GitHub server ограничен явным allowlist toolsets через `X-MCP-Toolsets: repos,issues,pull_requests,actions`. Это верхняя граница доступных tools, а не разрешение на их использование.
+- `repos` — чтение репозитория и операции с ветками/файлами;
+- `issues` — чтение и изменение Issues/comments;
+- `pull_requests` — чтение, создание, обновление и review PR;
+- `actions` — чтение CI и запуск workflows.
 
 Низкоуровневый toolset `git` намеренно не включён. Он предоставляет Git Data API (blobs, trees, commits и refs), с помощью которого можно изменить исходники через GitHub API в обход локального `edit: deny`. Toolset `all` не использовать.
 
@@ -39,7 +39,13 @@ opencode mcp auth github
 opencode mcp list
 ```
 
-Для GitHub ожидается статус `connected`. Открой список MCP tools и подтверди, что доступны нужные функции repository / issues / pull requests / actions и что низкоуровневые Git Data API tools отсутствуют.
+Для GitHub ожидается статус `connected`. Затем проверь permissions на локальном OpenCode runtime:
+
+1. Вызови read-only GitHub action от имени `coordinator`; она должна выполняться без approval.
+2. Вызови read-only GitHub action от имени `architect`, `backend`, `frontend` и `judge`; каждый вызов должен быть отклонён политикой `deny`.
+3. От имени `coordinator` запроси тестовый comment/create-branch action; клиент должен показать approval request. Отклони запрос и убедись, что состояние GitHub не изменилось.
+4. Попробуй неизвестное имя `github_*`; оно должно запросить approval, а не автоматически разрешиться.
+5. Убедись, что low-level Git Data API tools отсутствуют.
 
 Если отображается `needs authentication`, повтори `opencode mcp auth github`. Если `failed`, проверь сетевой доступ, версию OpenCode и сообщение об ошибке. После изменения `opencode.json` перезапусти OpenCode, чтобы перечитать конфигурацию.
 
@@ -76,7 +82,9 @@ gh pr list --repo h0wller/brewmate --state open
 
 - Не использовать PAT в project config и не коммитить секреты.
 - Выдавать GitHub OAuth только необходимые права; фактические возможности MCP ограничены разрешениями аккаунта и политиками организации.
-- MCP server toolsets — верхняя граница доступных действий; OpenCode agent permissions дополнительно ограничивают их внутри coordinator agent.
-- Merge, low-level Git Data API writes, production deploy, production migrations, force-push и удаление данных запрещены или approval-gated правилами `.opencode/agents/coordinator.md`.
-- Не использовать `Always allow` для GitHub mutation / workflow actions без отдельного пересмотра безопасности.
+- MCP server toolsets — только верхняя граница доступных действий. В корневом `opencode.json` глобальное правило `github_*` = `deny`; специализированные агенты `architect`, `backend`, `frontend` и `judge` также явно запрещают GitHub MCP. Они передают GitHub-операции координатору.
+- Только `coordinator` получает точный allowlist read-only tools. Разрешение построено на именах текущих инструментов, а не на широких префиксах `get_*`, `list_*` или `search_*`; неизвестные GitHub actions остаются в `ask`.
+- Любая запись через GitHub MCP, включая комментарии, создание веток, Issues, PR и запуск workflow, требует approval. Ресурс MCP — wildcard, поэтому политика не пытается выдавать автоматические записи только для `h0wller/brewmate`.
+- Изменение файлов, low-level Git Data API write, merge/auto-merge и опасные repository mutations жёстко запрещены для coordinator agent.
+- Не использовать `Always allow` для GitHub actions без отдельного пересмотра безопасности. Явный `deny` остаётся запретом.
 - Подключение MCP не означает разрешение на любые действия: агент следует AGENTS.md и Working Agreement.
