@@ -136,4 +136,46 @@ describe('connectScale disconnect lifecycle', () => {
 
     expect(onDisconnect).not.toHaveBeenCalled()
   })
+  it('drains a notification queued before disconnect before subscribing to the new GATT generation', async () => {
+    vi.useFakeTimers()
+    const { device, characteristic } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onData = vi.fn()
+    const onDisconnect = vi.fn()
+    const handle = await connectScale(onData, vi.fn(), vi.fn(), onDisconnect)
+
+    // Model a notification task queued before GATT loss but dispatched only after reconnect.
+    const queuedOldNotification = new Event('characteristicvaluechanged')
+    let queued = true
+    characteristic.value = new DataView(new Uint8Array([0x11]).buffer)
+    const stopNotifications = vi.fn(async () => {
+      if (queued) {
+        queued = false
+        characteristic.dispatchEvent(queuedOldNotification)
+      }
+    })
+    Object.assign(characteristic, { stopNotifications })
+
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(stopNotifications).toHaveBeenCalledTimes(1)
+
+    // If the queue-drain barrier was skipped, this old event now reaches the new listener.
+    if (queued) {
+      queued = false
+      characteristic.dispatchEvent(queuedOldNotification)
+    }
+    expect(onData).not.toHaveBeenCalled()
+
+    characteristic.value = new DataView(new Uint8Array([0x22]).buffer)
+    characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    handle.disconnect()
+  })
+
 })
