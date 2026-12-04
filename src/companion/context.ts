@@ -29,11 +29,15 @@ function boundedContext(parts: string[]): string {
     : text.slice(0, MAX_CONTEXT_CHARS - 24) + '\n[контекст сокращён]'
 }
 
-function waterContext(band: unknown): string {
+function waterContext(band: unknown, source?: string): string {
   if (band === undefined) return 'Категория TDS не сохранена в этом рецепте или записи журнала.'
   if (!isWaterTdsBand(band)) return 'Категория TDS не распознана и не учитывается в контексте.'
-  return 'Выбранная категория TDS: ' + WATER_TDS_BAND_LABEL[band] +
-    ' (пользовательская отметка, не измерение; не определяет GH/жёсткость или KH/щёлочность).'
+  const label = WATER_TDS_BAND_LABEL[band]
+  const attribution = source === undefined
+    ? 'Выбранная категория TDS: ' + label + ' (пользовательская отметка'
+    : 'Сохранённая категория TDS: ' + label + ' (' + source
+  return attribution +
+    '; не измерение; не определяет GH/жёсткость или KH/щёлочность).'
 }
 
 function fieldSource(
@@ -301,7 +305,7 @@ export function buildContext(
       ? title.slice(0, MAX_BREWLOG_TITLE_CHARS) + '… [название сокращено]'
       : title
     return boundedContext([
-      waterContext(log.waterTdsBand),
+      waterContext(log.waterTdsBand, sourceLabel(log, 'waterTdsBand')),
       'Запись BrewLog: ' + contextTitle +
       ' [' + sourceLabel(log, 'title') + '].',
       ...describeBrewLog(log),
