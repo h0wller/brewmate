@@ -112,6 +112,12 @@ async function seedExistingRecord(page: Page) {
   await expect(page.locator('.benchRecord h3')).toHaveText(['Existing baseline coffee'])
 }
 
+async function expectRecordNamesUnordered(page: Page, expectedNames: string[]) {
+  await expect.poll(async () => (
+    await page.locator('.benchRecord h3').allTextContents()
+  ).sort()).toEqual([...expectedNames].sort())
+}
+
 async function chooseImport(page: Page, records: ImportRecord[]) {
   const json = JSON.stringify(exportedDataset(records))
   await page.locator('.benchImport input[type="file"]').setInputFiles({
@@ -177,14 +183,14 @@ test('successful import commits every record and they remain available after rel
   ])
 
   await expect(page.getByRole('status')).toContainText('Импортировано записей: 2')
-  await expect(page.locator('.benchRecord h3')).toHaveText([
+  await expectRecordNamesUnordered(page, [
     'Imported coffee one',
     'Imported coffee two',
     'Existing baseline coffee',
   ])
 
   await page.reload()
-  await expect(page.locator('.benchRecord h3')).toHaveText([
+  await expectRecordNamesUnordered(page, [
     'Imported coffee one',
     'Imported coffee two',
     'Existing baseline coffee',

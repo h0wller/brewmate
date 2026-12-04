@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createOwnedMarkerFile } from './ownedMarkerFile.mjs'
+import { npmBuildInvocation } from './npmBuildInvocation.mjs'
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const publicDir = join(root, 'public')
@@ -21,11 +22,13 @@ let server
 
 function build(version) {
   markerFile.write(`globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`)
-  const result = spawnSync(
-    process.platform === 'win32' ? 'npm.cmd' : 'npm',
-    ['run', 'build', '--', '--outDir', roots[version]],
-    { cwd: root, env: process.env, encoding: 'utf8' },
-  )
+  const invocation = npmBuildInvocation(process.platform, roots[version], process.env.ComSpec)
+  const result = spawnSync(invocation.command, invocation.args, {
+    cwd: root,
+    env: process.env,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
   if (result.stdout) process.stdout.write(result.stdout)
   if (result.stderr) process.stderr.write(result.stderr)
   if (result.error) throw result.error
@@ -125,11 +128,49 @@ async function handle(req, res) {
   }
 }
 
+let shutdownStarted = false
+
+function cleanupOutput() {
+  markerFile.cleanup()
+  rmSync(outputRoot, { recursive: true, force: true })
+}
+
+function shutdown() {
+  if (shutdownStarted) return
+  shutdownStarted = true
+
+  // This handler is registered before synchronous builds. If a signal arrived
+  // during spawnSync(), Node runs it as soon as the event loop resumes.
+  if (!server?.listening) {
+    cleanupOutput()
+    process.exit(0)
+    return
+  }
+
+  const forceExit = setTimeout(() => {
+    cleanupOutput()
+    process.exit(0)
+  }, 3_000)
+  forceExit.unref()
+
+  server.close(() => {
+    clearTimeout(forceExit)
+    cleanupOutput()
+    process.exit(0)
+  })
+}
+
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
+
 try {
   if (!existsSync(publicDir)) throw new Error('public directory is missing')
   if (existsSync(markerPath)) throw new Error('Refusing to overwrite an existing E2E marker')
   build('v1')
   build('v2')
+} catch (error) {
+  rmSync(outputRoot, { recursive: true, force: true })
+  throw error
 } finally {
   markerFile.cleanup()
 }
@@ -138,16 +179,3 @@ server = createServer((req, res) => { void handle(req, res) })
 server.listen(4173, '127.0.0.1', () => {
   process.stdout.write(`BrewMate PWA E2E server ready at http://127.0.0.1:4173 (active ${currentVersion})\n`)
 })
-
-function shutdown() {
-  server?.close(() => {
-    rmSync(outputRoot, { recursive: true, force: true })
-    process.exit(0)
-  })
-  setTimeout(() => {
-    rmSync(outputRoot, { recursive: true, force: true })
-    process.exit(0)
-  }, 3_000).unref()
-}
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
