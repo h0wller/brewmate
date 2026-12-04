@@ -32,6 +32,31 @@ describe('buildContext',()=>{
   const legacy=buildContext({name:'entry',id:'l1'},[],[],[log()])
   expect(legacy).toContain('Категория TDS не сохранена')
  })
+ it('keeps legacy BrewLog TDS category source unknown without v1 provenance',()=>{
+  const context=buildContext({name:'entry',id:'l1'},[],[],[log({waterTdsBand:'low'})])
+
+  expect(context).toContain('Низкий TDS')
+  expect(context).toContain('источник не указан')
+  expect(context).not.toContain('пользовательская отметка')
+  expect(context).toContain('не измерение')
+  expect(context).toContain('GH')
+  expect(context).toContain('KH')
+ })
+
+ it('attributes BrewLog TDS category to user only with user_selected provenance',()=>{
+  const context=buildContext({name:'entry',id:'l1'},[],[],[log({
+   waterTdsBand:'low',
+   provenance:{version:1,fields:{
+    waterTdsBand:{kind:'user_selected',capturedAtMs:1_700_000_000_000,context:'brew_context'},
+   }},
+  })])
+
+  expect(context).toContain('выбрано пользователем')
+  expect(context).toContain('не измерение')
+  expect(context).toContain('GH')
+  expect(context).toContain('KH')
+ })
+
  it('keeps saved TDS context before oversized recipe and journal titles within the context limit',()=>{
   const recipeContext=buildContext({name:'timer',id:'r1'},[recipe({title:'x'.repeat(5000),waterTdsBand:'low'})],[],[])
   expect(recipeContext.length).toBeLessThanOrEqual(4_000)
