@@ -291,7 +291,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
       trial: {
         sourceLogId: rootId,
         variable: log.trial?.variable ?? candidate.trial!.variable,
-        baselineTaste: log.trial?.baselineTaste ?? root.taste ?? log.taste,
+        baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
       },
     },
   }
@@ -354,8 +354,8 @@ export function recipeFromBestHistoricalBrew(
       (!Object.prototype.hasOwnProperty.call(context, 'grinderId') || (log.grind?.grinder?.id ?? undefined) === context.grinderId) &&
       (!Object.prototype.hasOwnProperty.call(context, 'roastDate') || log.beanRoastDate === context.roastDate) &&
       (!Object.prototype.hasOwnProperty.call(context, 'waterTdsBand') || log.waterTdsBand === context.waterTdsBand) &&
-      log.rating !== undefined && log.rating >= 4 &&
-      log.taste === 'balanced' &&
+      reportedRating(log) !== undefined && reportedRating(log)! >= 4 &&
+      reportedTaste(log) === 'balanced' &&
       (log.beanId === bean.id || (!log.beanId && log.beanName?.trim().toLocaleLowerCase() === name)),
     )
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.startedAt - a.startedAt)[0]
@@ -517,8 +517,8 @@ export function assessTrialEvidenceConfidence(
     (source.beanId ? log.beanId === source.beanId : log.beanName === source.beanName) &&
     (source.beanRoastDate ? log.beanRoastDate === source.beanRoastDate : !log.beanRoastDate) &&
     (source.grind?.grinder?.id ? log.grind?.grinder?.id === source.grind.grinder.id : !log.grind?.grinder?.id) &&
-    log.taste !== undefined &&
-    typeof log.rating === 'number' && log.rating >= 1 && log.rating <= 5
+    reportedTaste(log) !== undefined &&
+    reportedRating(log) !== undefined
   )
   const ratings = rated.map(log => reportedRating(log)!)
   const balancedTrials = rated.filter(log => reportedTaste(log) === 'balanced').length

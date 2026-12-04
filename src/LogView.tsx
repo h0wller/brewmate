@@ -11,7 +11,7 @@ import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
-import { updateBrewLogWithProvenance } from './brewlog/provenance'
+import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 
 export function LogView({ log, sourceLog, history, beans, canRepeat, check, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
@@ -28,6 +28,12 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
+  const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
+  const reportedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
+  const sourceReportedRating = sourceLog && hasUserReportedBrewLogField(sourceLog, 'rating')
+    ? sourceLog.rating : undefined
+  const sourceReportedTaste = sourceLog && hasUserReportedBrewLogField(sourceLog, 'taste')
+    ? sourceLog.taste : undefined
   const set = (p: Partial<BrewLog>) => {
     const updated = updateBrewLogWithProvenance(log, p)
     if (updated === log) {
@@ -206,11 +212,27 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
           </div>
           {sourceLog && (
             <div>
-              Было: {sourceLog.taste ? TASTE_LABEL[sourceLog.taste] : 'вкус не отмечен'}
-              {sourceLog.rating !== undefined ? ` · оценка ${sourceLog.rating}/5` : ''}
+              Было: {sourceReportedTaste
+                ? TASTE_LABEL[sourceReportedTaste]
+                : sourceLog.taste
+                  ? `${TASTE_LABEL[sourceLog.taste]} (происхождение неизвестно)`
+                  : 'вкус не отмечен'}
+              {sourceReportedRating !== undefined
+                ? ` · оценка ${sourceReportedRating}/5`
+                : sourceLog.rating !== undefined
+                  ? ` · сохранённая оценка ${sourceLog.rating}/5 (не учтена в анализе)`
+                  : ''}
               {' → '}
-              Сейчас: {log.taste ? TASTE_LABEL[log.taste] : 'отметь вкус ниже'}
-              {log.rating !== undefined ? ` · оценка ${log.rating}/5` : ''}
+              Сейчас: {reportedTaste
+                ? TASTE_LABEL[reportedTaste]
+                : log.taste
+                  ? `${TASTE_LABEL[log.taste]} (происхождение неизвестно)`
+                  : 'отметь вкус ниже'}
+              {reportedRating !== undefined
+                ? ` · оценка ${reportedRating}/5`
+                : log.rating !== undefined
+                  ? ` · сохранённая оценка ${log.rating}/5 (не учтена в анализе)`
+                  : ''}
             </div>
           )}
           {evidenceConfidence && (
@@ -235,27 +257,33 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       )}
 
       <div className="small">Оценка</div>
+      {log.rating !== undefined && reportedRating === undefined && (
+        <div className="small" role="note">Сохранённая оценка {log.rating}/5 имеет неизвестное происхождение и не участвует в анализе. Выбери оценку ниже, чтобы подтвердить её как свою отметку.</div>
+      )}
       <div className="lotChips">
         {[1, 2, 3, 4, 5].map(n => (
-          <button key={n} className={'chip' + (log.rating === n ? ' on' : '')}
-            aria-pressed={log.rating === n} aria-label={`Оценка: ${n} из 5`}
-            onClick={() => set({ rating: log.rating === n ? undefined : n })}>
+          <button key={n} className={'chip' + (reportedRating === n ? ' on' : '')}
+            aria-pressed={reportedRating === n} aria-label={`Оценка: ${n} из 5`}
+            onClick={() => set({ rating: reportedRating === n ? undefined : n })}>
             {'★'.repeat(n)}
           </button>
         ))}
       </div>
 
       <div className="small">Как на вкус</div>
+      {log.taste !== undefined && reportedTaste === undefined && (
+        <div className="small" role="note">Сохранённая отметка «{TASTE_LABEL[log.taste]}» имеет неизвестное происхождение и не участвует в анализе. Выбери вкус ниже, чтобы подтвердить его как свою отметку.</div>
+      )}
       <div className="lotChips">
         {BREW_TASTES.map(t => (
-          <button key={t} className={'chip' + (log.taste === t ? ' on' : '')} aria-pressed={log.taste === t}
-            onClick={() => set({ taste: log.taste === t ? undefined : t })}>
+          <button key={t} className={'chip' + (reportedTaste === t ? ' on' : '')} aria-pressed={reportedTaste === t}
+            onClick={() => set({ taste: reportedTaste === t ? undefined : t })}>
             {TASTE_LABEL[t]}
           </button>
         ))}
       </div>
 
-      {log.taste && (
+      {reportedTaste && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <div><b>Следующий шаг: {nextExperiment.title}</b></div>
           <div className="small">{nextExperiment.reason}</div>
