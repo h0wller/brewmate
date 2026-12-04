@@ -483,4 +483,20 @@ describe('hasUserReportedBrewLogField', () => {
     expect(hasUserReportedBrewLogField(invalidRating, 'rating')).toBe(false)
     expect(hasUserReportedBrewLogField(invalidRating, 'taste')).toBe(true)
   })
+
+  it('rejects fractional ratings even when user-reported metadata is valid', () => {
+    const fractionalRating: BrewLog = {
+      ...baseLog({ rating: 2.5, taste: 'balanced' }),
+      provenance: {
+        version: 1,
+        fields: {
+          rating: { kind: 'user_reported', capturedAtMs: 200_000 },
+          taste: { kind: 'user_reported', capturedAtMs: 200_000 },
+        },
+      },
+    }
+
+    expect(hasUserReportedBrewLogField(fractionalRating, 'rating')).toBe(false)
+    expect(hasUserReportedBrewLogField(fractionalRating, 'taste')).toBe(true)
+  })
 })

@@ -410,11 +410,44 @@ describe('assessTrialRepeatability', () => {
     expect(result.trials).toBe(0)
   })
 
-  it('requires both a taste label and a valid 1–5 rating for every counted trial', () => {
+  it('requires confirmed taste for every counted trial while rating is optional', () => {
     const noTaste = trial('no-taste', 4, undefined)
     const noRating = trial('no-rating', undefined, 'balanced')
     const invalidRating = trial('invalid-rating', 6, 'balanced')
-    expect(assessTrialRepeatability(source, [noTaste, noRating, invalidRating]).trials).toBe(0)
+    const result = assessTrialRepeatability(source, [noTaste, noRating, invalidRating])
+    expect(result.trials).toBe(2)
+    expect(result.status).toBe('insufficient')
+  })
+
+  it('assesses repeatability from confirmed taste-only trials without a source rating', () => {
+    const tasteOnlySource = log({
+      id: 'source-taste-only',
+      beanId: 'bean-1',
+      beanName: 'Ethiopia',
+      rating: undefined,
+      taste: 'sour',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const tasteOnlyTrial = (id: string): BrewLog => log({
+      id,
+      beanId: 'bean-1',
+      beanName: 'Ethiopia',
+      trial: { sourceLogId: tasteOnlySource.id, variable: 'grind', baselineTaste: 'sour' },
+      rating: undefined,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+
+    const result = assessTrialRepeatability(tasteOnlySource, [
+      tasteOnlyTrial('taste-only-1'),
+      tasteOnlyTrial('taste-only-2'),
+      tasteOnlyTrial('taste-only-3'),
+    ])
+
+    expect(result.status).toBe('repeatable-signal')
+    expect(result.trials).toBe(3)
+    expect(result.positive).toBe(3)
+    expect(result.worse).toBe(0)
   })
 
   it('does not count records without sensory notes or ratings', () => {
