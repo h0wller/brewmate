@@ -192,4 +192,54 @@ describe('buildContext',()=>{
   expect(c).toContain('точки с валидным BLE evidence: 1')
   expect(c).toContain('BLE-весы')
  })
+
+ it('treats invalid saved TDS bands as unclassified context',()=>{
+  const invalidBands: unknown[]=['hard','unknown',42,null]
+  for(const band of invalidBands){
+   const recipeContext=buildContext({name:'timer',id:'r1'},[recipe({waterTdsBand:band as never})],[],[])
+   const journalContext=buildContext({name:'entry',id:'l1'},[],[],[log({waterTdsBand:band as never})])
+
+   for(const context of [recipeContext,journalContext]){
+    expect(context).toContain('Категория TDS не распознана')
+    expect(context).not.toContain('Выбранная категория TDS:')
+    expect(context).not.toContain('undefined')
+   }
+  }
+ })
+
+ it('rejects BLE evidence when the sample timer coordinate is invalid',()=>{
+  const evidence={
+   version:1 as const,kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:true,receivedAtMs:1,
+  }
+  const invalidTimes: unknown[]=[undefined,NaN,Infinity,-1,'10']
+  for(const t of invalidTimes){
+   const l=log({curve:[{t,g:245,evidence} as never]})
+   const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+   expect(c).toContain('точки с валидным BLE evidence: 0')
+   expect(c).not.toContain('timer t=')
+   expect(c).not.toContain('undefined')
+   expect(c).not.toContain('NaN')
+  }
+ })
+
+ it('does not render malformed last-point coordinates as prompt data',()=>{
+  const malformedCurves=[
+   [5],
+   ['x'],
+   [{t:10,g:Number.NaN}],
+   [{t:Number.NaN,g:24}],
+   [{t:10,g:24},null],
+  ]
+  for(const curve of malformedCurves){
+   const c=buildContext({name:'entry',id:'l1'},[],[],[log({curve:curve as never})])
+
+   expect(c).toContain('повреждено 1')
+   expect(c).not.toContain('undefined')
+   expect(c).not.toContain('NaN')
+  }
+ })
+
 })
