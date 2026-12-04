@@ -589,10 +589,12 @@ describe('provenance-aware sensory evidence', () => {
       taste: 'balanced',
       provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
     })
-    expect(assessTrialOutcome(source, trial).verdict).toBe('inconclusive')
+    const result = assessTrialOutcome(source, trial)
+    expect(result.verdict).toBe('promising')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(false)
   })
 
-  it('does not treat raw numeric ratings as evidence when only taste provenance exists', () => {
+  it('uses taste-only evidence without treating unproven numeric ratings as evidence', () => {
     const source = log({
       id: 'source-taste-only',
       beanId: 'bean-1',
