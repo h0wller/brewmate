@@ -403,9 +403,9 @@ export interface RepeatabilityAssessment {
 }
 
 /**
- * Assess repeated sensory signals across independent recorded trials of one hypothesis.
- * This is a BrewMate product heuristic (at least 3 rated trials and a 2/3 positive share
- * with no recorded deterioration), not a statistical test or a causal experiment.
+ * Assess repeated taste signals across independent recorded trials of one hypothesis.
+ * This is a BrewMate product heuristic (at least 3 trials with confirmed taste and a 2/3
+ * positive share with no recorded deterioration), not a statistical test or a causal experiment.
  */
 function trialSignature(log: BrewLog): string {
   return JSON.stringify({
@@ -428,9 +428,9 @@ export function assessTrialRepeatability(
 ): RepeatabilityAssessment {
   const sourceRating = reportedRating(source)
   const sourceTaste = reportedTaste(source)
-  if (sourceRating === undefined || sourceTaste === undefined) return {
+  if (sourceTaste === undefined) return {
     status: 'insufficient', trials: 0, positive: 0, worse: 0, unchanged: 0,
-    summary: 'Для повторяемости нужна исходная чашка с подтверждёнными оценкой и вкусовой отметкой.',
+    summary: 'Для повторяемости нужна исходная чашка с подтверждённой вкусовой отметкой; числовая оценка может дополнить сравнение, но не обязательна.',
   }
 
   const referenceTrial = targetTrial?.trial
@@ -449,16 +449,18 @@ export function assessTrialRepeatability(
     log.method === source.method &&
     (source.beanRoastDate ? log.beanRoastDate === source.beanRoastDate : !log.beanRoastDate) &&
     (source.grind?.grinder?.id ? log.grind?.grinder?.id === source.grind.grinder.id : !log.grind?.grinder?.id) &&
-    reportedTaste(log) !== undefined && reportedRating(log) !== undefined,
+    reportedTaste(log) !== undefined,
   )
 
   let positive = 0
   let worse = 0
   let unchanged = 0
   for (const trial of trials) {
-    const trialRating = reportedRating(trial)!
+    const trialRating = reportedRating(trial)
     const trialTaste = reportedTaste(trial)!
-    const ratingDelta = trialRating - sourceRating
+    const ratingDelta = sourceRating !== undefined && trialRating !== undefined
+      ? trialRating - sourceRating
+      : undefined
     const tasteImproved = sourceTaste !== 'balanced' && trialTaste === 'balanced'
     const tasteWorse = sourceTaste === 'balanced' && trialTaste !== 'balanced'
     if ((ratingDelta !== undefined && ratingDelta > 0 && !tasteWorse) ||
@@ -469,7 +471,7 @@ export function assessTrialRepeatability(
 
   if (trials.length < 3) return {
     status: 'insufficient', trials: trials.length, positive, worse, unchanged,
-    summary: `Для оценки повторяемости нужно минимум 3 записанные пробы с сенсорной оценкой. Сейчас доступно: ${trials.length}.`,
+    summary: `Для оценки повторяемости нужно минимум 3 записанные пробы с подтверждённой вкусовой отметкой. Сейчас доступно: ${trials.length}.`,
   }
 
   const positiveShare = positive / trials.length

@@ -344,6 +344,7 @@ export function hasUserReportedBrewLogField(
 
   if (field === 'rating') {
     return typeof log.rating === 'number' &&
+      Number.isInteger(log.rating) &&
       Number.isFinite(log.rating) &&
       log.rating >= 1 &&
       log.rating <= 5
