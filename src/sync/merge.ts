@@ -105,7 +105,7 @@ function hasOpaqueFutureMetadata(log: BrewLog): boolean {
   if (hasOpaqueVersion(provenance)) return true
   return Array.isArray(log.curve) && log.curve.some(sample => {
     if (typeof sample !== 'object' || sample === null || Array.isArray(sample)) return false
-    return hasOpaqueVersion((sample as Record<string, unknown>).evidence)
+    return hasOpaqueVersion((sample as unknown as Record<string, unknown>).evidence)
   })
 }
 
