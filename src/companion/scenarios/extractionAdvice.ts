@@ -1,10 +1,13 @@
 import type { BrewLog } from '../../types'
+import { hasUserReportedBrewLogField } from '../../brewlog/provenance'
 
 /* Детерминированный совет по экстракции по записи журнала. */
 export function extractionAdvice(log: BrewLog): string {
-  const rating = log.rating ?? 0
+  const rating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
   const lines: string[] = []
-  if (rating <= 2) {
+  if (rating === undefined) {
+    lines.push('Нет подтверждённой сенсорной оценки — совет по качеству экстракции не формируется.')
+  } else if (rating <= 2) {
     lines.push('Оценка низкая — скорее всего недостаточная экстракция (кисло/водянисто) или перееэкстракция (горько).')
     lines.push('Попробуй: температуру +2°C, помол на шаг мельче, время +15 с.')
   } else if (rating === 3) {
