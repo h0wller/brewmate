@@ -191,6 +191,44 @@ describe('updateBrewLogWithProvenance', () => {
     })
     expect(Object.keys(second.provenance ?? {})).toEqual(['version', 'fields'])
   })
+
+  it('preserves additive v1 provenance keys when a tracked field is edited', () => {
+    const extension = { algorithm: 'future-v1-extension', payload: { retained: true } }
+    const log = baseLog({
+      provenance: {
+        version: 1,
+        fields: { title: { kind: 'recipe_snapshot', capturedAtMs: 181_000, recipeId: 'recipe-1' } },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { rating: 4 }, 230_000)
+
+    expect(updated.provenance).toMatchObject({
+      version: 1,
+      extension,
+      fields: {
+        title: { kind: 'recipe_snapshot', capturedAtMs: 181_000, recipeId: 'recipe-1' },
+        rating: { kind: 'user_reported', capturedAtMs: 230_000 },
+      },
+    })
+  })
+
+  it('retains additive v1 provenance metadata when the last known field source is cleared', () => {
+    const extension = { verifier: 'future-client', signature: 'opaque' }
+    const log = baseLog({
+      provenance: {
+        version: 1,
+        fields: { notes: { kind: 'user_reported', capturedAtMs: 181_000 } },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { notes: '' }, 240_000)
+
+    expect(updated.provenance).toMatchObject({ version: 1, fields: {}, extension })
+  })
+
 })
 
 describe('sanitizeBrewLogProvenance — scale evidence arithmetic invariant', () => {
@@ -304,6 +342,38 @@ describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
 
     expect(sanitizeBrewLogProvenance(created)).toBe(created)
     expect(sanitizeBrewLogProvenance(edited)).toBe(edited)
+  })
+
+
+  it('prunes known field sources whose BrewLog values are absent and preserves additive v1 data', () => {
+    const recipeSource = { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' }
+    const selectedSource = { kind: 'user_selected', capturedAtMs: 1_000, context: 'brew_context' }
+    const reportedSource = { kind: 'user_reported', capturedAtMs: 1_000 }
+    const extension = { sourceRegistry: 'future-v1-client' }
+    const log = baseLog({
+      waterTdsBand: undefined,
+      rating: undefined,
+      provenance: {
+        version: 1,
+        fields: {
+          title: recipeSource,
+          waterTdsBand: selectedSource,
+          rating: reportedSource,
+          futureField: { schema: 'opaque', value: 42 },
+        },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.waterTdsBand).toBeUndefined()
+    expect(result.rating).toBeUndefined()
+    expect(result.provenance?.fields).toEqual({
+      title: recipeSource,
+      futureField: { schema: 'opaque', value: 42 },
+    })
+    expect((result.provenance as unknown as Record<string, unknown>).extension).toEqual(extension)
   })
 
   it('accepts a self-describing estimate on any known field', () => {

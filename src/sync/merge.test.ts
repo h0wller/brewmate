@@ -534,4 +534,56 @@ describe('buildPayload', () => {
   })
 
 
+  it('allows a newer tombstone to remove a log carrying opaque future provenance', () => {
+    const baseLog = {
+      id: 'opaque-delete', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const localEdit = { ...baseLog, updatedAt: 25, notes: 'offline edit' }
+    const remoteFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'opaque' } } },
+    } as unknown as BrewLog
+
+    const merged = mergeData(
+      data({ logs: [localEdit], deleted: { 'opaque-delete': 30 } }),
+      data({ logs: [remoteFuture] }),
+    )
+
+    expect(merged.logs).toEqual([])
+    expect(merged.deleted['opaque-delete']).toBe(30)
+  })
+
+  it('checks every duplicate remote BrewLog ID for opaque future metadata conflicts', () => {
+    const baseLog = {
+      id: 'opaque-duplicate', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const localFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'same content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'same' } } },
+    } as unknown as BrewLog
+    const matchingRemoteDuplicate = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'same content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'same' } } },
+    } as unknown as BrewLog
+    const conflictingRemoteDuplicate = {
+      ...baseLog,
+      updatedAt: 30,
+      notes: 'different content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'other' } } },
+    } as unknown as BrewLog
+
+    expect(() => mergeData(
+      data({ logs: [localFuture] }),
+      data({ logs: [conflictingRemoteDuplicate, matchingRemoteDuplicate] }),
+    )).toThrow(/provenance неизвестной версии/)
+  })
+
+
 })
