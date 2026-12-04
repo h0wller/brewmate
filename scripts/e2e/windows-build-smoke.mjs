@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { npmBuildInvocation } from './npmBuildInvocation.mjs'
 
@@ -13,7 +13,7 @@ const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const outputDir = mkdtempSync(join(tmpdir(), 'brewmate-pwa-windows-smoke-'))
 
 try {
-  const invocation = npmBuildInvocation(process.platform, outputDir, process.env.ComSpec)
+  const invocation = npmBuildInvocation(process.platform, outputDir, process.env.ComSpec, join(dirname(process.execPath), 'npm.cmd'))
   const result = spawnSync(invocation.command, invocation.args, {
     cwd: root,
     env: process.env,

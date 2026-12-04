@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { extname, join, resolve, sep } from 'node:path'
+import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createOwnedMarkerFile } from './ownedMarkerFile.mjs'
 import { npmBuildInvocation } from './npmBuildInvocation.mjs'
@@ -22,7 +22,7 @@ let server
 
 function build(version) {
   markerFile.write(`globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`)
-  const invocation = npmBuildInvocation(process.platform, roots[version], process.env.ComSpec)
+  const invocation = npmBuildInvocation(process.platform, roots[version], process.env.ComSpec, join(dirname(process.execPath), 'npm.cmd'))
   const result = spawnSync(invocation.command, invocation.args, {
     cwd: root,
     env: process.env,
