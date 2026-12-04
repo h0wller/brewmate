@@ -6,6 +6,7 @@ import { sanitizePhotoProfiles } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
 import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
+import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -57,7 +58,7 @@ export function sanitizeData(raw: unknown): AppData {
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
+    logs: cleanList<BrewLog>(r.logs).map(item => sanitizeBrewLogProvenance(migrateGrind(sanitizeWaterTdsBand(item)))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),

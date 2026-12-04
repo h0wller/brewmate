@@ -39,7 +39,7 @@ export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
-export const loadLogs = (): BrewLog[] => readList<BrewLog>(LKEY).map(migrateGrind)
+export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
 export const saveLogs = (l: BrewLog[]): boolean => writeJSON(LKEY, l)
 
 export const loadDeleted = (): Tombstones => {
