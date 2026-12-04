@@ -6,7 +6,7 @@ import { findGrinder } from './grinders/catalog'
 import { getGrinderScale, parseDialValue } from './grinders/presets'
 import { APPROX, settingFor as profileSettingFor } from './grinders/profile'
 import { settingAfterSizeChange, type SettingSource } from './grind/setting'
-import { tasteForGrind } from './brewlog/taste'
+import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
@@ -85,7 +85,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     return manual && !manual.trim().startsWith(APPROX) && parseDialValue(manual, scale) !== null
       ? 'calibration' : 'none'
   })())
-  const [taste, setTaste] = useState<Taste | undefined>(() => tasteForGrind(log?.taste))
+  const [taste, setTaste] = useState<Taste | undefined>(() => tasteForGrindLog(log))
   const flow = useMemo(() => (log ? flowSignal(log) : undefined), [log])
   const [coinId, setCoinId] = useState<string>('rub2')
   const [coinCircle, setCoinCircle] = useState<Circle | null>(null)

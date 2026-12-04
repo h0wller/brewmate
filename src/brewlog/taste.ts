@@ -1,4 +1,5 @@
-import type { BrewTaste } from '../types'
+import type { BrewTaste, BrewLog } from '../types'
+import { hasUserReportedBrewLogField } from './provenance'
 import type { Taste } from '../grind/advise'
 
 export const BREW_TASTES: BrewTaste[] = ['sour', 'bitter', 'weak', 'balanced']
@@ -19,4 +20,12 @@ export function tasteForGrind(t: unknown): Taste | undefined {
   if (t === 'bitter') return 'bitter'
   if (t === 'balanced') return 'ok'
   return undefined
+}
+
+
+/** Seed Grind Help only from a field-specific, valid v1 user-reported taste. */
+export function tasteForGrindLog(log?: BrewLog): Taste | undefined {
+  return log && hasUserReportedBrewLogField(log, 'taste')
+    ? tasteForGrind(log.taste)
+    : undefined
 }
