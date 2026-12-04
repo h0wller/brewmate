@@ -12,7 +12,7 @@ function readAgent(name) {
 }
 
 function parseV2PermissionRules(source) {
-  const match = source.match(/^---\n([\s\S]*?)\n---/m)
+  const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---/m)
   if (!match) throw new Error('Agent frontmatter is missing')
   const lines = match[1].split(/\r?\n/)
   const start = lines.indexOf('permissions:')
@@ -59,6 +59,13 @@ const readOnlyActions = [
 ]
 
 describe('OpenCode GitHub MCP permissions', () => {
+  it('parses CRLF agent frontmatter from Windows checkouts', () => {
+    const rules = parseV2PermissionRules(
+      '---\r\ndescription: x\r\npermissions:\r\n  - action: github_*\r\n    resource: "*"\r\n    effect: deny\r\n---\r\nbody',
+    )
+    expect(rules).toEqual([{ action: 'github_*', resource: '*', effect: 'deny' }])
+  })
+
   it('selects coordinator as the default primary agent for fresh sessions', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     expect(config.default_agent).toBe('coordinator')

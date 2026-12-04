@@ -90,7 +90,7 @@ gh pr list --repo h0wller/brewmate --state open
 
 - Не использовать PAT в project config и не коммитить секреты.
 - Выдавать GitHub OAuth только необходимые права; фактические возможности MCP ограничены разрешениями аккаунта и политиками организации.
-- MCP server toolsets — только верхняя граница доступных действий. В корневом `opencode.json` глобальное правило `github_*` = `deny`; специализированные агенты `architect`, `backend`, `frontend` и `judge` также явно запрещают GitHub MCP. Они передают GitHub-операции координатору. Для новых сессий `default_agent` выбирает `coordinator`; уже существующие сессии настройка не переключает.
+- MCP server toolsets — только верхняя граница доступных действий. В корневом `opencode.json` глобальное правило `github_*` = `deny`; специализированные агенты `architect`, `backend`, `frontend` и `judge` также явно запрещают GitHub MCP. Они передают GitHub-операции координатору. Для новых сессий `default_agent` выбирает `coordinator`; уже существующие сессии настройка не переключает. `coordinator` не редактирует файлы: для прямой правки выбери другого primary-агента (например, `build`) в селекторе агента.
 - Только `coordinator` получает точный allowlist read-only tools. Разрешение построено на именах текущих инструментов, а не на широких префиксах `get_*`, `list_*` или `search_*`; неизвестные GitHub actions остаются в `ask`.
 - Любая запись через GitHub MCP, включая комментарии, создание веток, Issues, PR и запуск workflow, требует approval. Ресурс MCP — wildcard, поэтому политика не пытается выдавать автоматические записи только для `h0wller/brewmate`.
 - Изменение файлов, low-level Git Data API write, merge/auto-merge и опасные repository mutations жёстко запрещены для coordinator agent.
