@@ -64,21 +64,14 @@ describe('OpenCode GitHub MCP permissions', () => {
     expect(config.default_agent).toBe('coordinator')
   })
 
-  it('documents the minimum scanner-fixed OpenCode version before using the GitHub CLI fallback', () => {
-    expect(bridgeGuide).toContain('v2.2.3')
-    expect(bridgeGuide).toMatch(/если версия[^\n]*ниже[^\n]*не использовать.*gh/i)
-    expect(bridgeGuide).toMatch(/если версия[^\n]*неизвестна[^\n]*не использовать.*gh/i)
-  })
-
-  it('propagates the Windows/PowerShell GitHub CLI version gate to coordinator and team workflow instructions', () => {
-    for (const instructions of [coordinatorInstructions, coordinationProtocol]) {
-      expect(instructions).toContain('docs/agents/opencode-github-bridge.md')
-      expect(instructions).toContain('v2.2.3')
-      expect(instructions).toMatch(/неизвестн[а-я]*/i)
-      expect(instructions).toMatch(/не запускай `gh`|запрещено запускать `gh`/i)
-      expect(instructions).toMatch(/Allow once/)
-      expect(instructions).toMatch(/Always allow/)
+  it('forbids GitHub CLI from every agent shell regardless of OS or OpenCode version', () => {
+    for (const instructions of [bridgeGuide, coordinatorInstructions, coordinationProtocol]) {
+      expect(instructions).toContain('Не запускай `gh` из agent shell на любой ОС и при любой версии OpenCode')
+      expect(instructions).toContain('вне agent shell')
+      expect(instructions).not.toContain('v2.2.3')
     }
+    expect(bridgeGuide).toContain('scanner-opaque PowerShell input')
+    expect(coordinatorInstructions).toContain('GitHub MCP как единственный канал GitHub-операций')
   })
 
 
@@ -87,6 +80,8 @@ describe('OpenCode GitHub MCP permissions', () => {
     const cliDenies = [
       { action: 'tool.use', resource: 'shell:gh*', effect: 'deny' },
       { action: 'tool.use', resource: 'shell:*gh.exe*', effect: 'deny' },
+      { action: 'tool.use', resource: 'shell:*gh.cmd*', effect: 'deny' },
+      { action: 'tool.use', resource: 'shell:*gh.bat*', effect: 'deny' },
     ]
     for (const rule of cliDenies) expect(config.policies).toContainEqual(rule)
 
@@ -97,7 +92,7 @@ describe('OpenCode GitHub MCP permissions', () => {
     expect(bridgeGuide).not.toMatch(/минимальн[а-я]* версия[^\n]*v2\.2\.3/i)
   })
 
-  it('requires approval for every shell command, including GitHub CLI fallback from the built-in build agent', () => {
+  it('requires approval for ordinary shell commands from the built-in build agent', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     expect(config.permissions).toContainEqual({
       action: 'shell',

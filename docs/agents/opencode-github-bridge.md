@@ -55,17 +55,13 @@ opencode mcp list
 - [GitHub MCP remote toolsets](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)
 - [GitHub MCP server configuration](https://github.com/github/github-mcp-server/blob/main/docs/server-configuration.md)
 
-## Fallback через GitHub CLI
+## GitHub CLI: только пользовательский терминал
 
-Если GitHub MCP временно недоступен, OpenCode может использовать уже настроенный GitHub CLI, но только при выполнении требований ниже.
+**Агентам запрещено запускать `gh` из любого agent shell — на любой ОС и при любой версии OpenCode.** Нет исключения по версии PowerShell scanner и нет разрешения после `Allow once`. GitHub MCP — единственный канал GitHub-операций для агентов.
 
-**Минимальная версия для GitHub CLI из agent shell на Windows/PowerShell — OpenCode `v2.2.3` или новее.** В upstream-релиз `v2.2.3` вошёл фикс shell scanner из [PR #60332](https://github.com/anomalyco/opencode/pull/60332), устраняющий обход permission check через bare `--` в PowerShell. Проверь версию именно того OpenCode runtime, который исполняет shell-команду (CLI/server или встроенный desktop runtime), а не только отдельного `opencode` в PATH.
+Если GitHub MCP недоступен, агент не выполняет `gh` сам. Он формирует конкретную команду с явно указанным `--repo` и просит пользователя выполнить её в отдельном терминале, вне agent shell. Пользователь самостоятельно проверяет команду, целевой репозиторий и последствия перед запуском.
 
-- Если версия shell runtime ниже `v2.2.3`, не использовать `gh` из агента.
-- Если версия shell runtime неизвестна, не использовать `gh` из агента.
-- В этих случаях используй GitHub MCP либо попроси пользователя выполнить команду самостоятельно в отдельном терминале, вне agent shell.
-
-На исправленной версии каждая команда shell, включая любые `gh` read/write команды, всё равно должна отдельно запрашивать approval; используй только `Allow once`, проверь `--repo` и содержимое команды. Не сохраняй approval через `Always allow` для `gh`.
+Примеры ниже предназначены только для пользовательского терминала; их нельзя копировать в вызов OpenCode shell:
 
 ```bash
 gh auth status
@@ -73,7 +69,11 @@ gh issue view 86 --repo h0wller/brewmate
 gh pr list --repo h0wller/brewmate --state open
 ```
 
-Не выводи токен командой `gh auth token`, не вставляй его в конфигурацию и не передавай в чат/Issue/PR. Если CLI не авторизован, пользователь выполняет `gh auth login` интерактивно.
+Если CLI не авторизован, `gh auth login` также выполняет сам пользователь в отдельном терминале. Не выводи токен командой `gh auth token`, не вставляй его в конфигурацию и не передавай в чат/Issue/PR.
+
+В `opencode.json` дополнительно заданы `tool.use` hard-deny policies для scanner-visible командных ресурсов `shell:gh*`, `shell:*gh.exe*`, `shell:*gh.cmd*` и `shell:*gh.bat*`. Это дополнительная защита только для ресурсов, которые shell scanner действительно передал на проверку; она не считается доказательством защиты от scanner-opaque PowerShell input. Поэтому запрет agent-shell `gh` остаётся абсолютным, а не условным по версии.
+
+Глобальное permission `shell:* = ask` остаётся для обычных инструментов разработки, но не является разрешением на запуск `gh` агентом.
 
 ## Рабочий протокол команды
 

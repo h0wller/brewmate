@@ -28,5 +28,27 @@
       "effect": "ask"
     }
   ],
-  "default_agent": "coordinator"
+  "default_agent": "coordinator",
+  "policies": [
+    {
+      "action": "tool.use",
+      "resource": "shell:gh*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.exe*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.cmd*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.bat*",
+      "effect": "deny"
+    }
+  ]
 }
