@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createOwnedMarkerFile } from './ownedMarkerFile.mjs'
@@ -37,4 +37,21 @@ describe('createOwnedMarkerFile', () => {
     marker.cleanup()
     expect(existsSync(markerPath)).toBe(false)
   })
+  it('does not unlink a replacement file at the marker path after ownership is lost', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'brewmate-marker-test-'))
+    const markerPath = join(tempDir, 'marker.js')
+    const movedOwnedPath = join(tempDir, 'owned-marker.js')
+    const marker = createOwnedMarkerFile(markerPath)
+
+    marker.write('owned content')
+    renameSync(markerPath, movedOwnedPath)
+    writeFileSync(markerPath, 'replacement content')
+
+    marker.cleanup()
+
+    expect(existsSync(markerPath)).toBe(true)
+    expect(readFileSync(markerPath, 'utf8')).toBe('replacement content')
+    expect(readFileSync(movedOwnedPath, 'utf8')).toBe('owned content')
+  })
+
 })

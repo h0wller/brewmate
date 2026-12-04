@@ -134,6 +134,11 @@ test('failed second IndexedDB put leaves the entire existing benchmark unchanged
     target.__brewmateVisionBenchPutCount = 0
   })
 
+  await page.evaluate(() => {
+    let now = Date.now()
+    Date.now = () => ++now
+  })
+
   await chooseImport(page, [
     importedRecord('new-import-1', 'Imported coffee one'),
     importedRecord('new-import-2', 'Imported coffee two'),
