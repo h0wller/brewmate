@@ -242,4 +242,28 @@ describe('buildContext',()=>{
   }
  })
 
+ it('bounds oversized BrewLog titles so measurement provenance survives the context limit',()=>{
+  const capturedAtMs=1_700_000_000_000
+  const evidence={
+   version:1 as const,kind:'instrument_reading' as const,
+   instrument:{type:'scale' as const,transport:'web_bluetooth' as const,driverId:'futula'},
+   sourceUnit:'г' as const,deviceValueG:246.5,siteTareOffsetG:1.5,deviceStable:true,receivedAtMs:capturedAtMs,
+  }
+  const l=log({
+   title:'Очень длинное название записи. '.repeat(500),
+   finalG:245,
+   curve:[{t:180,g:245,evidence}] as never,
+   provenance:{version:1,fields:{
+    finalG:{kind:'calculated',calculatedAtMs:capturedAtMs,operation:'last_curve_sample',version:1,inputs:['curve']},
+   }} as never,
+  })
+  const c=buildContext({name:'entry',id:'l1'},[],[],[l])
+
+  expect(c.length).toBeLessThanOrEqual(4_000)
+  expect(c).toContain('название сокращено')
+  expect(c).toContain('точки с валидным BLE evidence: 1')
+  expect(c).toContain('BLE-весы')
+  expect(c).toContain('finalG — расчётное значение')
+ })
+
 })
