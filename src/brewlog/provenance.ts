@@ -269,15 +269,17 @@ function isValidFieldSource(value: unknown): value is BrewLogFieldSourceV1 {
 }
 
 /** Validate known v1 field metadata without interpreting unknown additive field keys. */
-function isValidProvenanceV1(value: UnknownRecord): boolean {
+function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
   if (value.version !== 1) return false
   if (value.fields === undefined) return true
   if (!isRecord(value.fields)) return false
 
   for (const [field, source] of Object.entries(value.fields)) {
     if (!Object.prototype.hasOwnProperty.call(FIELD_SOURCE_KINDS, field)) continue
+    const provenanceField = field as BrewLogProvenanceFieldV1
+    if (log[provenanceField] === undefined || log[provenanceField] === null) return false
     if (!isValidFieldSource(source)) return false
-    if (source.kind !== 'estimated' && !FIELD_SOURCE_KINDS[field as BrewLogProvenanceFieldV1].includes(source.kind)) {
+    if (source.kind !== 'estimated' && !FIELD_SOURCE_KINDS[provenanceField].includes(source.kind)) {
       return false
     }
   }
@@ -305,7 +307,7 @@ function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): 
 
 /**
  * Validate known v1 provenance at persistence boundaries.
- * Unknown future versions are left byte-for-byte opaque; invalid v1 field metadata
+ * Unknown future versions are left byte-for-byte opaque; v1 entries without a current value are invalid; invalid v1 field metadata
  * is removed without dropping the BrewLog itself. A bad point's evidence is
  * stripped independently, leaving its timer coordinate and gram value intact.
  */
