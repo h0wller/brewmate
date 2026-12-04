@@ -10,6 +10,7 @@ import {
 } from './activeSession'
 import type { WeightSample } from '../types'
 import { subscribeStorageError } from '../storageError'
+import type { StorageErrorInfo } from '../storageError'
 
 function memoryStorage() {
   const entries = new Map<string, string>()
@@ -184,15 +185,27 @@ describe('active brew session persistence', () => {
     const original = JSON.stringify({ version: 1, recipeId, status: 'pause', elapsed: 30, savedAt: 1, samples: curve })
     let writes = 0
     const storage = {
-      getItem: () => original,
+      getItem: (_key: string) => original,
       setItem: () => { writes += 1 },
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
+    const events: StorageErrorInfo[] = []
+    const unsubscribe = subscribeStorageError(event => events.push(event))
 
-    expect(beginActiveBrewSession(storage, {
-      recipeId, status: 'run', elapsed: 0, savedAt: 2, samples: [],
-    })).toEqual({ cleared: false, saved: false })
-    expect(writes).toBe(0)
+    try {
+      expect(beginActiveBrewSession(storage, {
+        recipeId, status: 'run', elapsed: 0, savedAt: 2, samples: [],
+      })).toEqual({ cleared: false, saved: false })
+      expect(writes).toBe(0)
+      expect(storage.getItem(activeBrewSessionKey(recipeId))).toBe(original)
+      expect(events).toEqual([{
+        key: activeBrewSessionKey(recipeId),
+        message: 'StorageUnavailable',
+        operation: 'remove',
+      }])
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('distinguishes a completed unlogged brew from a resumable session', () => {
@@ -230,18 +243,50 @@ describe('active brew session persistence', () => {
     unsubscribe()
   })
 
-  it('reports failures when a saved draft cannot be cleared', () => {
+  it('reports failures when a saved draft cannot be cleared as removal failures', () => {
+    const original = JSON.stringify({ version: 1, recipeId, status: 'pause', elapsed: 20, savedAt: 1, samples: curve })
     const storage = {
-      getItem: () => null,
+      getItem: (_key: string) => original,
       setItem: () => {},
       removeItem: () => { throw new Error('StorageUnavailable') },
     }
-    const warnings: string[] = []
-    const unsubscribe = subscribeStorageError(error => warnings.push(error.key))
+    const events: StorageErrorInfo[] = []
+    const unsubscribe = subscribeStorageError(event => events.push(event))
 
-    expect(clearActiveBrewSession(storage, recipeId)).toBe(false)
-    expect(warnings).toEqual([activeBrewSessionKey(recipeId)])
-    unsubscribe()
+    try {
+      expect(clearActiveBrewSession(storage, recipeId)).toBe(false)
+      expect(storage.getItem(activeBrewSessionKey(recipeId))).toBe(original)
+      expect(events).toEqual([{
+        key: activeBrewSessionKey(recipeId),
+        message: 'StorageUnavailable',
+        operation: 'remove',
+      }])
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('classifies a failed cleanup of corrupt draft JSON as a removal failure', () => {
+    const corrupt = '{broken'
+    const storage = {
+      getItem: (_key: string) => corrupt,
+      setItem: () => {},
+      removeItem: () => { throw new Error('StorageUnavailable') },
+    }
+    const events: StorageErrorInfo[] = []
+    const unsubscribe = subscribeStorageError(event => events.push(event))
+
+    try {
+      expect(restoreActiveBrewSession(storage, recipeId, 180, 20_000)).toBeNull()
+      expect(storage.getItem(activeBrewSessionKey(recipeId))).toBe(corrupt)
+      expect(events).toEqual([{
+        key: activeBrewSessionKey(recipeId),
+        message: 'StorageUnavailable',
+        operation: 'remove',
+      }])
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('strips malformed or arithmetically inconsistent evidence while preserving curve coordinates', () => {

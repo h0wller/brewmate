@@ -249,6 +249,28 @@ describe('sanitizeData', () => {
     expect(d.logs[1].waterTdsBand).toBeUndefined()
   })
 
+  it('removes only the source for a TDS field dropped by sanitization', () => {
+    const d = sanitizeData({
+      logs: [{
+        id: 'invalid-log',
+        title: 'V60',
+        waterTdsBand: 'hard',
+        provenance: {
+          version: 1,
+          fields: {
+            title: { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' },
+            waterTdsBand: { kind: 'user_selected', capturedAtMs: 1_000, context: 'brew_context' },
+          },
+        },
+      }],
+    })
+    expect(d.logs[0].waterTdsBand).toBeUndefined()
+    expect(d.logs[0].provenance?.fields).toEqual({
+      title: { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' },
+    })
+    expect(d.logs[0].title).toBe('V60')
+  })
+
   it('старый помол-строка с сервера приводится к объекту', () => {
     const d = sanitizeData({ recipes: [{ id: 'x', grind: 'Comandante 24 клика' }], logs: [{ id: 'l', grind: 'мелко' }] })
     expect(d.recipes[0].grind).toEqual({ setting: 'Comandante 24 клика' })

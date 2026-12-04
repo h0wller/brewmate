@@ -11,6 +11,67 @@ import { isGrindSize } from '../src/grinders/size.js'
 
 export type Env = Record<string, string | undefined>
 
+export interface SharedVisionStoreConfig {
+  url: string | undefined
+  token: string | undefined
+  enabled: boolean
+  warning: string | undefined
+}
+
+/* Use one complete credential pair: never combine settings from different Redis resources. */
+function resolveSharedVisionPair(urlValue: string | undefined, tokenValue: string | undefined) {
+  const candidate = urlValue?.trim()
+  const token = tokenValue?.trim()
+  if (!candidate || !token) return undefined
+
+  try {
+    const parsed = new URL(candidate)
+    if (
+      parsed.protocol !== 'https:' ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      candidate.includes('?') ||
+      candidate.includes('#')
+    ) return undefined
+
+    return { url: parsed.href.replace(/\/+$/, ''), token }
+  } catch {
+    return undefined
+  }
+}
+
+export function resolveSharedVisionStoreConfig(env: Env): SharedVisionStoreConfig {
+  const pair =
+    resolveSharedVisionPair(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN) ??
+    resolveSharedVisionPair(env.KV_REST_API_URL, env.KV_REST_API_TOKEN)
+  const url = pair?.url
+  const token = pair?.token
+  const enabled = !!pair
+  const warning = env.VERCEL_ENV === 'production' && !enabled
+    ? 'Production AI is using per-instance memory because no complete shared Upstash store is configured. AI_LIMIT_PER_USER, AI_LIMIT_GLOBAL and provider cooldown/last-good state are not shared across serverless instances. Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the KV_REST_API_URL and KV_REST_API_TOKEN aliases.'
+    : undefined
+  return { url, token, enabled, warning }
+}
+
+/* Diagnostics are observational only: a broken logger must never interrupt AI fallback or failover. */
+function safeLogger(log?: (message: string) => void): (message: string) => void {
+  return message => {
+    try { log?.(message) } catch { /* logging must not affect the request path */ }
+  }
+}
+
+export function createSharedCounterFallbackWarning(warn: (message: string) => void): () => void {
+  let warned = false
+  return () => {
+    if (warned) return
+    warned = true
+    warn('Configured shared AI counter storage is unavailable. This instance has fallen back to per-instance memory; AI quotas may diverge across serverless instances until the shared store recovers.')
+  }
+}
+
 export type ProviderProtocol = 'openai-chat-completions'
 
 export interface Provider {
@@ -215,6 +276,7 @@ export interface CounterStore {
 export interface ProviderStateStore {
   get(key: string): Promise<string | null>
   set(key: string, value: string, ttlS: number): Promise<void>
+  setCooldownUntil(key: string, until: number, ttlS: number, now: number): Promise<void>
 }
 
 export function memoryStore(now: () => number = Date.now): CounterStore {
@@ -232,21 +294,65 @@ export function memoryStore(now: () => number = Date.now): CounterStore {
   }
 }
 
+const UPSTASH_OPERATION_TIMEOUT_MS = 2_000
+
+/* Bound the complete REST operation, including response parsing, and cancel the
+   underlying fetch when its deadline expires. The generic error never includes
+   the Redis URL or credentials. */
+async function withUpstashOperationDeadline<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController()
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error(`upstash request timed out after ${UPSTASH_OPERATION_TIMEOUT_MS}ms`))
+    }, UPSTASH_OPERATION_TIMEOUT_MS)
+
+    let pending: Promise<T>
+    try {
+      pending = operation(controller.signal)
+    } catch (error) {
+      clearTimeout(timer)
+      reject(error)
+      return
+    }
+
+    /* Both fulfillment and rejection remain handled even if the outer
+       operation deadline has already settled and the fetch aborts later. */
+    pending.then(
+      value => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      error => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
 /* Upstash Redis по REST (бесплатный тариф, подключается в Vercel Marketplace): счётчики общие для всех
    экземпляров функции. Без него лимит считается в памяти одного экземпляра и точен лишь приблизительно. */
 export function upstashStore(url: string, token: string, fetchFn: typeof fetch): CounterStore {
+  const endpoint = url.replace(/\/$/, '') + '/pipeline'
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   return {
     async incr(key, ttlS) {
-      const res = await fetchFn(url.replace(/\/$/, '') + '/pipeline', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlS, 'NX']]),
+      return withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlS, 'NX']]),
+        })
+        if (!res.ok) throw new Error(`upstash ${res.status}`)
+        const out = await res.json() as { result?: unknown }[]
+        const n = Number(out?.[0]?.result)
+        if (!Number.isFinite(n)) throw new Error('upstash: неожиданный ответ')
+        return n
       })
-      if (!res.ok) throw new Error(`upstash ${res.status}`)
-      const out = (await res.json()) as { result?: unknown }[]
-      const n = Number(out?.[0]?.result)
-      if (!Number.isFinite(n)) throw new Error('upstash: неожиданный ответ')
-      return n
     },
   }
 }
@@ -257,14 +363,56 @@ export function upstashProviderStateStore(url: string, token: string, fetchFn: t
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   return {
     async get(key) {
-      const res = await fetchFn(endpoint, { method: 'POST', headers, body: JSON.stringify(['GET', key]) })
-      if (!res.ok) throw new Error(`upstash state get ${res.status}`)
-      const data = await res.json() as { result?: unknown }
-      return typeof data.result === 'string' ? data.result : null
+      return withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, { method: 'POST', headers, signal, body: JSON.stringify(['GET', key]) })
+        if (!res.ok) throw new Error(`upstash state get ${res.status}`)
+        const data = await res.json() as { result?: unknown }
+        return typeof data.result === 'string' ? data.result : null
+      })
     },
     async set(key, value, ttlS) {
-      const res = await fetchFn(endpoint, { method: 'POST', headers, body: JSON.stringify(['SET', key, value, 'EX', Math.max(1, Math.ceil(ttlS))]) })
-      if (!res.ok) throw new Error(`upstash state set ${res.status}`)
+      await withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify(['SET', key, value, 'EX', Math.max(1, Math.ceil(ttlS))]),
+        })
+        if (!res.ok) throw new Error(`upstash state set ${res.status}`)
+      })
+    },
+    async setCooldownUntil(key, until, ttlS, now) {
+      const ttl = Math.ceil(ttlS)
+      const latestAllowedUntil = now + MAX_PROVIDER_COOLDOWN_MS + PROVIDER_COOLDOWN_CLOCK_SKEW_MS
+      if (
+        !Number.isSafeInteger(now) ||
+        !Number.isSafeInteger(until) ||
+        until <= now ||
+        !Number.isSafeInteger(latestAllowedUntil) ||
+        until > latestAllowedUntil ||
+        !Number.isSafeInteger(ttl) ||
+        ttl < 1 ||
+        ttl > MAX_PROVIDER_COOLDOWN_S
+      ) {
+        throw new Error('upstash state cooldown arguments out of range')
+      }
+
+      await withUpstashOperationDeadline(async signal => {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers,
+          signal,
+          body: JSON.stringify([
+            'EVAL', PROVIDER_COOLDOWN_MAX_SCRIPT, 1, key, String(until), ttl, now, latestAllowedUntil, MAX_PROVIDER_COOLDOWN_S,
+          ]),
+        })
+        if (!res.ok) throw new Error(`upstash state cooldown ${res.status}`)
+        const data = await res.json() as { result?: unknown; error?: unknown }
+        if (typeof data.error === 'string') throw new Error('upstash state cooldown command failed')
+        if (typeof data.result !== 'string' || parseProviderCooldownUntil(data.result, now) === undefined) {
+          throw new Error('upstash state cooldown returned an invalid expiry')
+        }
+      })
     },
   }
 }
@@ -417,11 +565,45 @@ async function callProvider(
   }
 }
 
+/* Maximum cooldown written by this application; shared timestamps are validated against it. */
+const MAX_PROVIDER_COOLDOWN_S = 600
+const MAX_PROVIDER_COOLDOWN_MS = MAX_PROVIDER_COOLDOWN_S * 1000
+const PROVIDER_COOLDOWN_CLOCK_SKEW_MS = 30_000
+
+/* Redis-side read/compare/write must be one atomic command; a REST pipeline is not atomic. */
+const PROVIDER_COOLDOWN_MAX_SCRIPT = [
+  "local function parse_timestamp(raw)",
+  "  if type(raw) ~= 'string' or #raw == 0 or #raw > 16 then return nil end",
+  "  if not string.match(raw, '^%d+') then return nil end",
+  "  local value = tonumber(raw)",
+  "  if not value or value < 0 or value > 9007199254740991 or value % 1 ~= 0 then return nil end",
+  "  if string.format('%.0f', value) ~= raw then return nil end",
+  "  return value",
+  "end",
+  "local candidate_raw = ARGV[1]",
+  "local ttl = tonumber(ARGV[2])",
+  "local now = tonumber(ARGV[3])",
+  "local latest_allowed = tonumber(ARGV[4])",
+  "local max_ttl = tonumber(ARGV[5])",
+  "local candidate = parse_timestamp(candidate_raw)",
+  "if not candidate or not ttl or not max_ttl or ttl < 1 or ttl > max_ttl or ttl % 1 ~= 0 or not now or now % 1 ~= 0 or not latest_allowed then",
+  "  return redis.error_reply('ERR invalid provider cooldown arguments')",
+  "end",
+  "if candidate <= now or candidate > latest_allowed then",
+  "  return redis.error_reply('ERR provider cooldown expiry out of range')",
+  "end",
+  "local current_raw = redis.call('GET', KEYS[1])",
+  "local current = parse_timestamp(current_raw)",
+  "if current and current > now and current <= latest_allowed and current >= candidate then return current_raw end",
+  "redis.call('SET', KEYS[1], candidate_raw, 'EX', ttl)",
+  "return candidate_raw",
+].join(String.fromCharCode(10))
+
 /* Сколько секунд провайдера не трогаем после ошибки. 429 — обычно минутный лимит;
    401/403 — ключ не принят (это ошибка настройки, а не «лимит»), и о ней нужно узнать из логов. */
 export function cooldownS(e: ProviderError): number {
   if (e.status === 429) return Math.min(e.retryAfterS ?? 60, 300)
-  if (e.status === 401 || e.status === 403) return 600
+  if (e.status === 401 || e.status === 403) return MAX_PROVIDER_COOLDOWN_S
   if (e.status === 400) return 0          // скорее всего, картинка; другому провайдеру может подойти
   return 30
 }
@@ -432,18 +614,36 @@ export const newHealth = (): Health => ({ until: new Map() })
 const HEALTH_PREFIX = 'ai:vision:provider-until:'
 const LAST_GOOD_KEY = 'ai:vision:last-good'
 
-async function readSharedHealth(store: ProviderStateStore | undefined, providers: Provider[], health: Health, now: number, log: (m: string) => void): Promise<void> {
+function parseProviderCooldownUntil(raw: string | null, now: number): number | undefined {
+  /* Date.now() values are canonical decimal millisecond timestamps. A safe integer
+     also prevents precision loss when persisted data is parsed back into a number. */
+  if (!raw || raw.length > 16 || !/^(0|[1-9]\d*)$/.test(raw) || !Number.isSafeInteger(now)) {
+    return undefined
+  }
+
+  const until = Number(raw)
+  if (!Number.isSafeInteger(until) || until <= now) return undefined
+
+  /* Another serverless instance may have a slightly slower clock. Do not accept
+     persisted expiries beyond any cooldown this version can write plus that skew. */
+  const latestAllowedUntil = now + MAX_PROVIDER_COOLDOWN_MS + PROVIDER_COOLDOWN_CLOCK_SKEW_MS
+  if (!Number.isSafeInteger(latestAllowedUntil) || until > latestAllowedUntil) return undefined
+
+  return until
+}
+
+async function readSharedHealth(store: ProviderStateStore | undefined, providers: Provider[], health: Health, now: number, log: (m: string) => void, logScope = 'vision'): Promise<void> {
   if (!store) return
   try {
     const values = await Promise.all(providers.map(async p => [p.id, await store.get(HEALTH_PREFIX + p.id)] as const))
     for (const [id, raw] of values) {
-      const until = Number(raw)
-      if (raw && Number.isFinite(until) && until > now) health.until.set(id, Math.max(health.until.get(id) ?? 0, until))
+      const until = parseProviderCooldownUntil(raw, now)
+      if (until !== undefined) health.until.set(id, Math.max(health.until.get(id) ?? 0, until))
     }
     const lastGood = await store.get(LAST_GOOD_KEY)
     if (lastGood && providers.some(p => p.id === lastGood)) health.lastGood = lastGood
   } catch (e) {
-    log(`vision: shared provider state unavailable: ${(e as Error).message.slice(0, 100)}`)
+    log(`${logScope}: shared provider state unavailable: ${(e as Error).message.slice(0, 100)}`)
   }
 }
 
@@ -456,7 +656,8 @@ export async function runVision(
   now: number, timeoutMs = 25_000, log: (m: string) => void = () => {},
   sharedState?: ProviderStateStore,
 ): Promise<VisionOutcome> {
-  await readSharedHealth(sharedState, providers, health, now, log)
+  const report = safeLogger(log)
+  await readSharedHealth(sharedState, providers, health, now, report)
   const eligible = providers.filter(p => p.supportsVision !== false && (p.protocol === undefined || p.protocol === 'openai-chat-completions'))
   const free = eligible.filter(p => (health.until.get(p.id) ?? 0) <= now)
   if (!free.length) {
@@ -470,21 +671,23 @@ export async function runVision(
       health.lastGood = p.id
       if (sharedState) {
         try { await sharedState.set(LAST_GOOD_KEY, p.id, 86_400) }
-        catch (e) { log(`vision: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
+        catch (e) { report(`vision: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
       }
       return { ok: true, result, provider: p.id }
     } catch (e) {
       const err = e as ProviderError
       const cd = cooldownS(err)
       if (cd > 0) {
-        const until = now + cd * 1000
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
         health.until.set(p.id, until)
         if (sharedState) {
-          try { await sharedState.set(HEALTH_PREFIX + p.id, String(until), cd) }
-          catch (stateError) { log(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
+          catch (stateError) { report(`vision: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
         }
       }
-      log(`vision: ${p.id} ${err.status} ${err.message.slice(0, 120)}`)
+      report(`vision: ${p.id} ${err.status} ${err.message.slice(0, 120)}`)
     }
   }
   return { ok: false, reason: 'busy', retryAfterS: 30 }
@@ -543,7 +746,9 @@ async function callProviderChat(fetchFn: typeof fetch, p: Provider, req: ChatReq
   }
 }
 
-export async function runChat(fetchFn: typeof fetch, providers: Provider[], req: ChatRequest, health: Health, now: number, timeoutMs = 25000, log: (m: string) => void = () => {}) {
+export async function runChat(fetchFn: typeof fetch, providers: Provider[], req: ChatRequest, health: Health, now: number, timeoutMs = 25000, log: (m: string) => void = () => {}, sharedState?: ProviderStateStore) {
+  const report = safeLogger(log)
+  await readSharedHealth(sharedState, providers, health, now, report, 'chat')
   const free = providers.filter(p => (health.until.get(p.id) ?? 0) <= now)
   if (!free.length) {
     const soon = Math.min(...providers.map(p => health.until.get(p.id) ?? 0))
@@ -554,12 +759,25 @@ export async function runChat(fetchFn: typeof fetch, providers: Provider[], req:
     try {
       const reply = await callProviderChat(fetchFn, p, req, timeoutMs)
       health.lastGood = p.id
+      if (sharedState) {
+        try { await sharedState.set(LAST_GOOD_KEY, p.id, 86_400) }
+        catch (e) { report(`chat: could not persist last-good provider: ${(e as Error).message.slice(0, 100)}`) }
+      }
       return { ok: true, result: { reply }, provider: p.id }
     } catch (e) {
       const err = e as ProviderError
       const cd = cooldownS(err)
-      if (cd > 0) health.until.set(p.id, now + cd * 1000)
-      log('chat: ' + p.id + ' ' + err.status + ' ' + String(err.message).slice(0, 120))
+      if (cd > 0) {
+        const requestedUntil = Math.ceil(now + cd * 1000)
+        const until = Math.max(health.until.get(p.id) ?? 0, requestedUntil)
+        health.until.set(p.id, until)
+        if (sharedState) {
+          const ttlS = Math.max(1, Math.ceil((until - now) / 1000))
+          try { await sharedState.setCooldownUntil(HEALTH_PREFIX + p.id, until, ttlS, now) }
+          catch (stateError) { report(`chat: could not persist cooldown: ${(stateError as Error).message.slice(0, 100)}`) }
+        }
+      }
+      report('chat: ' + p.id + ' ' + err.status + ' ' + String(err.message).slice(0, 120))
     }
   }
   return { ok: false, reason: 'busy', retryAfterS: 30 }
@@ -575,6 +793,7 @@ export interface Deps {
   providerState?: ProviderStateStore
   now: () => number
   log?: (m: string) => void
+  onCounterFallback?: () => void
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -590,6 +809,7 @@ export function clientIp(req: Request): string {
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
+  const report = safeLogger(deps.log)
   if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'GET, POST' })
 
   /* только со страниц самого приложения: чужие сайты не должны гонять наш бесплатный лимит */
@@ -634,13 +854,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     lim = await checkLimits(deps.store, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
   } catch (e) {
     /* сбой общего хранилища не должен отключать AI: считаем лимит в памяти этого экземпляра */
-    deps.log?.(`vision: счётчики недоступны: ${(e as Error).message}`)
+    report(`vision: счётчики недоступны: ${(e as Error).message}`)
     lim = await checkLimits(fallbackStore, clientIp(req), deps.env.AI_RATE_SALT ?? '', limits, now)
+    try { deps.onCounterFallback?.() } catch { /* диагностика не должна прерывать AI fallback */ }
   }
   if (!lim.ok) return json(429, { error: 'limit', scope: lim.scope, resetAt: lim.resetAt })
 
   if ('task' in v) {
-    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, deps.log)
+    const out = await runChat(deps.fetch, providers, v.value, deps.health, now, 20_000, report, deps.providerState)
     if (!out.ok) return json(503, { error: 'busy', retryAfterS: out.retryAfterS }, { 'Retry-After': String(out.retryAfterS) })
     return json(200, { result: out.result })
   }

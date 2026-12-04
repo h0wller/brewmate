@@ -102,7 +102,7 @@ function removeCorruptSession(storage: StorageReader, key: string): void {
   try {
     storage.removeItem(key)
   } catch (error) {
-    reportStorageError(key, error)
+    reportStorageError(key, error, 'remove')
   }
 }
 
@@ -228,7 +228,7 @@ export function clearActiveBrewSession(
     storage.removeItem(key)
     return true
   } catch (error) {
-    reportStorageError(key, error)
+    reportStorageError(key, error, 'remove')
     return false
   }
 }

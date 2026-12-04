@@ -1,19 +1,33 @@
-/* Бесплатный AI для обычных пользователей: приложение шлёт фото пачки сюда, ключи провайдеров
-   (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY) лежат в переменных окружения Vercel.
-   Логика — в server/vision.ts. */
-import { handle, memoryStore, newHealth, upstashProviderStateStore, upstashStore } from '../server/vision.js'
+/* Бесплатный AI для обычных пользователей: фото пачки → JSON с зерном и рецептом.
+   Ключи провайдеров лежат только в переменных окружения сервера. Клиент не присылает свой текст запроса
+   (только метод заваривания и картинку), а число запросов ограничено на человека и на всех в день,
+   чтобы бесплатные квоты не сгорели за вечер.
+   В production предупреждаем о per-instance fallback, не раскрывая значения переменных окружения. */
+import {
+  createSharedCounterFallbackWarning, handle, memoryStore, newHealth, resolveSharedVisionStoreConfig,
+  upstashProviderStateStore, upstashStore,
+} from '../server/vision.js'
 import type { CounterStore, Deps } from '../server/vision.js'
 
 const env = process.env
-const url = env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL
-const token = env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN
-const store: CounterStore = url && token ? upstashStore(url, token, fetch) : memoryStore()
+const sharedStore = resolveSharedVisionStoreConfig(env)
+const { url, token } = sharedStore
+const store: CounterStore = sharedStore.enabled ? upstashStore(url!, token!, fetch) : memoryStore()
 const health = newHealth()
-const providerState = url && token ? upstashProviderStateStore(url, token, fetch) : undefined
+const providerState = sharedStore.enabled ? upstashProviderStateStore(url!, token!, fetch) : undefined
+const warnCounterFallback = createSharedCounterFallbackWarning(
+  message => console.warn(`[BrewMate AI] ${message}`),
+)
+
+if (sharedStore.warning) console.warn(`[BrewMate AI] ${sharedStore.warning}`)
 
 export default {
   fetch(request: Request) {
-    const deps: Deps = { env, fetch, store, health, providerState, now: Date.now, log: m => console.error(m) }
+    const deps: Deps = {
+      env, fetch, store, health, providerState, now: Date.now,
+      log: m => console.error(m),
+      onCounterFallback: sharedStore.enabled ? warnCounterFallback : undefined,
+    }
     return handle(request, deps)
   },
 }
