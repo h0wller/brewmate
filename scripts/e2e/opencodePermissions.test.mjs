@@ -79,6 +79,7 @@ describe('OpenCode GitHub MCP permissions', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     const cliDenies = [
       { action: 'tool.use', resource: 'shell:gh*', effect: 'deny' },
+      { action: 'tool.use', resource: 'shell:*/gh*', effect: 'deny' },
       { action: 'tool.use', resource: 'shell:*gh.exe*', effect: 'deny' },
       { action: 'tool.use', resource: 'shell:*gh.cmd*', effect: 'deny' },
       { action: 'tool.use', resource: 'shell:*gh.bat*', effect: 'deny' },
