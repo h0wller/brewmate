@@ -231,19 +231,19 @@ function describeBrewLog(log: BrewLog): string[] {
     const source = fieldSource(log, 'rating')
     parts.push(source?.kind === 'user_reported'
       ? 'Сенсорная оценка пользователя: ' + log.rating + '/5.'
-      : 'В записи сохранена оценка ' + log.rating + '/5; источник не указан.')
+      : 'В записи сохранена оценка ' + log.rating + '/5; источник: ' + sourceLabel(log, 'rating') + '.')
   }
   if (log.taste) {
     const taste = tasteLabels[log.taste] ?? log.taste
     parts.push(fieldSource(log, 'taste')?.kind === 'user_reported'
       ? 'Вкусовая отметка пользователя: ' + taste + '.'
-      : 'В записи сохранена вкусовая отметка ' + taste + '; источник не указан.')
+      : 'В записи сохранена вкусовая отметка ' + taste + '; источник: ' + sourceLabel(log, 'taste') + '.')
   }
   if (log.notes) {
     const note = log.notes.slice(0, 300)
     parts.push(fieldSource(log, 'notes')?.kind === 'user_reported'
       ? 'Заметка пользователя: ' + note
-      : 'Сохранённая заметка (источник не указан): ' + note)
+      : 'Сохранённая заметка (источник: ' + sourceLabel(log, 'notes') + '): ' + note)
   }
 
   return parts
