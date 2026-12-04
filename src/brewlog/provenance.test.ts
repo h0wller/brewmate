@@ -410,13 +410,13 @@ describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
     expect(invalidFinal.finalG).toBe(239)
 
     const missingStartedAt = withFields(sources)
-    missingStartedAt.startedAt = undefined
+    delete (missingStartedAt as Partial<BrewLog>).startedAt
     const prunedStart = sanitizeBrewLogProvenance(missingStartedAt)
     expect(prunedStart.provenance?.fields?.startedAt).toBeUndefined()
     expect(prunedStart.provenance?.fields?.finalG).toEqual(sources.finalG)
 
     const missingFinalG = withFields(sources)
-    missingFinalG.finalG = undefined
+    delete (missingFinalG as Partial<BrewLog>).finalG
     const prunedFinal = sanitizeBrewLogProvenance(missingFinalG)
     expect(prunedFinal.provenance?.fields?.finalG).toBeUndefined()
     expect(prunedFinal.provenance?.fields?.startedAt).toEqual(sources.startedAt)
