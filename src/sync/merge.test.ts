@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
@@ -626,6 +626,37 @@ describe('buildPayload', () => {
     expect(merged.logs).toHaveLength(1)
     expect(merged.logs[0].updatedAt).toBe(20)
     expect(merged.logs[0].curve).toEqual(local.curve)
+  })
+
+
+  it('bounds signature serialization for many identical opaque duplicate IDs', () => {
+    const baseLog = {
+      id: 'opaque-import-duplicate', title: 'V60', method: 'v60', doseG: 15,
+      waterG: 250, tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const duplicates = Array.from({ length: 100 }, (_, index) => ({
+      ...baseLog,
+      updatedAt: index + 1,
+    }))
+
+    const stringify = vi.spyOn(JSON, 'stringify')
+    let merged: ReturnType<typeof mergeData>
+    let serializationCalls = 0
+    try {
+      merged = mergeData(data({ logs: duplicates }), emptyData())
+      serializationCalls = stringify.mock.calls.length
+    } finally {
+      stringify.mockRestore()
+    }
+
+    expect(merged!.logs).toHaveLength(1)
+    expect(merged!.logs[0].updatedAt).toBe(100)
+    expect(serializationCalls).toBeLessThan(4_000)
   })
 
 
