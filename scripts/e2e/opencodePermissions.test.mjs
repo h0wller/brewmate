@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 const root = process.cwd()
 const bridgeGuide = readFileSync(join(root, 'docs/agents/opencode-github-bridge.md'), 'utf8')
+const coordinatorInstructions = readFileSync(join(root, '.opencode/agents/coordinator.md'), 'utf8')
+const coordinationProtocol = readFileSync(join(root, 'docs/agents/coordination-protocol.md'), 'utf8')
 
 function readAgent(name) {
   return readFileSync(join(root, '.opencode', 'agents', `${name}.md`), 'utf8')
@@ -67,6 +69,17 @@ describe('OpenCode GitHub MCP permissions', () => {
     expect(bridgeGuide).toMatch(/если версия[^\n]*ниже[^\n]*не использовать.*gh/i)
     expect(bridgeGuide).toMatch(/если версия[^\n]*неизвестна[^\n]*не использовать.*gh/i)
   })
+
+  it('propagates the Windows/PowerShell GitHub CLI version gate to coordinator and team workflow instructions', () => {
+    for (const instructions of [coordinatorInstructions, coordinationProtocol]) {
+      expect(instructions).toContain('docs/agents/opencode-github-bridge.md')
+      expect(instructions).toContain('v2.2.3')
+      expect(instructions).toMatch(/неизвестн[а-я]*.{0,100}gh/i)
+      expect(instructions).toMatch(/Allow once/)
+      expect(instructions).toMatch(/Always allow/)
+    }
+  })
+
 
   it('requires approval for every shell command, including GitHub CLI fallback from the built-in build agent', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
