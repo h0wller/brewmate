@@ -79,7 +79,7 @@ describe('buildContext',()=>{
   expect(c).toContain('профиль воды не выбран');expect(c).not.toContain('профиль воды: Баланс')
  })
  it('includes planned actual and sensory BrewLog facts separately',()=>{
-  const l=log({title:'Эфиопия V60',method:'V60',doseG:18,waterG:288,tempC:93,grind:{grinder:{id:'comandante-c40',label:'Comandante C40'},setting:'22 клика',size:'medium_fine'},steps:[{duration:45,pourTo:54},{duration:30,pourTo:288}],durationS:192,finalG:245,curve:[{t:10,g:40},{t:185,g:245}],taste:'weak',notes:'Слишком водянистый вкус',beanName:'Эфиопия Иргачефф',beanRoastDate:'2026-11-20'})
+  const l=log({title:'Эфиопия V60',method:'V60',doseG:18,waterG:288,tempC:93,grind:{grinder:{id:'comandante-c40',label:'Comandante C40'},setting:'22 клика',size:'medium_fine'},steps:[{duration:45,pourTo:54},{duration:30,pourTo:288}],durationS:192,finalG:245,curve:[{t:10,g:40},{t:185,g:245}],taste:'weak',notes:'Слишком водянистый вкус',beanName:'Эфиопия Иргачефф',beanRoastDate:'2026-11-20',provenance:{version:1,fields:{rating:{kind:'user_reported',capturedAtMs:1},taste:{kind:'user_reported',capturedAtMs:1},notes:{kind:'user_reported',capturedAtMs:1}}}})
   const c=buildContext({name:'entry',id:'l1'},[],[],[l])
   for(const x of ['метод V60','18 г кофе','288 г воды','93 °C','Comandante C40','192 с','245 г','записано точек 2','водянистый','Слишком водянистый вкус','Эфиопия Иргачефф'])expect(c).toContain(x)
  })
@@ -311,6 +311,33 @@ describe('buildContext',()=>{
   expect(c).toContain('evidence неизвестной версии')
   expect(c).toContain('не интерпретируется этой версией BrewMate')
   expect(c).not.toContain('BLE-весы')
+ })
+
+ it('does not forward legacy rating or taste values into Companion context',()=>{
+  const legacy=log({rating:4,taste:'balanced',provenance:undefined})
+  const c=buildContext({name:'entry',id:'l1'},[],[],[legacy])
+
+  expect(c).not.toContain('4/5')
+  expect(c).not.toContain('Сенсорная оценка пользователя')
+  expect(c).not.toContain('сбалансированный')
+  expect(c).not.toContain('Вкусовая отметка пользователя')
+ })
+
+ it('does not trust malformed user_reported markers for rating or taste',()=>{
+  const malformed=log({
+   rating:4,
+   taste:'balanced',
+   provenance:{version:1,fields:{
+    rating:{kind:'user_reported',capturedAtMs:-1},
+    taste:{kind:'user_reported',capturedAtMs:'1'},
+   }} as never,
+  })
+  const c=buildContext({name:'entry',id:'l1'},[],[],[malformed])
+
+  expect(c).not.toContain('4/5')
+  expect(c).not.toContain('Сенсорная оценка пользователя')
+  expect(c).not.toContain('сбалансированный')
+  expect(c).not.toContain('Вкусовая отметка пользователя')
  })
 
 
