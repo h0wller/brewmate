@@ -16,6 +16,7 @@ function createFakeDevice() {
     properties: { notify: true, write: true, writeWithoutResponse: false, indicate: false },
     value: new DataView(new Uint8Array([1]).buffer),
     startNotifications: vi.fn(async () => undefined),
+    stopNotifications: vi.fn(async () => undefined),
     writeValueWithResponse: vi.fn(async () => undefined),
   })
   const service = {
