@@ -29,6 +29,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Verify the PWA E2E npm.cmd build invocation
+        run: node scripts/e2e/windows-build-smoke.mjs
 
   sync-cas-postgrest:
     runs-on: ubuntu-latest
