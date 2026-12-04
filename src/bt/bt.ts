@@ -30,21 +30,38 @@ export async function connectScale(
   let writeChar: any = null
   let manual = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let connectionGeneration = 0
 
-  const setup = async () => {
-    await device.gatt!.connect()
-    const services = await device.gatt!.getPrimaryServices()
+  const isCurrentConnection = (generation: number) =>
+    !manual && generation === connectionGeneration
+
+  const setup = async (): Promise<boolean> => {
+    const generation = ++connectionGeneration
     writeChar = null
+    await device.gatt!.connect()
+    if (!isCurrentConnection(generation)) return false
+
+    const services = await device.gatt!.getPrimaryServices()
+    if (!isCurrentConnection(generation)) return false
+
     for (const s of services) {
+      if (!isCurrentConnection(generation)) return false
       let chars: any[] = []
       try { chars = await s.getCharacteristics() } catch { continue }
+      if (!isCurrentConnection(generation)) return false
+
       for (const c of chars) {
+        if (!isCurrentConnection(generation)) return false
         const p = c.properties
         if (p.write || p.writeWithoutResponse) writeChar = c
         if (p.notify || p.indicate) {
           try {
             await c.startNotifications()
+            if (!isCurrentConnection(generation)) return false
             c.addEventListener('characteristicvaluechanged', (e: any) => {
+              // Browser event queues can deliver an old notification after the
+              // disconnect callback. Never let a superseded GATT session revive it.
+              if (!isCurrentConnection(generation)) return
               const v = e.target.value as DataView
               onData(c.uuid, new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
             })
@@ -52,12 +69,15 @@ export async function connectScale(
         }
       }
     }
+    return isCurrentConnection(generation)
   }
 
   /* весы тарируются перезагрузкой и рвут связь — возвращаемся сами */
   device.addEventListener('gattserverdisconnected', () => {
     if (manual) return
-    // The last reading is no longer live as soon as the GATT link drops.
+    // Invalidate every listener installed by this GATT session before clearing the live reading.
+    connectionGeneration += 1
+    writeChar = null
     onDisconnect?.()
     onInfo('⚠️ весы перезагрузились — переподключаюсь…')
     if (reconnectTimer) clearTimeout(reconnectTimer)
@@ -65,11 +85,12 @@ export async function connectScale(
       reconnectTimer = null
       if (manual) return
       try {
-        await setup()
+        const connected = await setup()
         if (manual) {
           try { device.gatt?.disconnect() } catch {}
           return
         }
+        if (!connected) return
         onInfo('✔ переподключено')
         onConnect(device.name || '')
       } catch {
@@ -78,7 +99,8 @@ export async function connectScale(
     }, 2000)
   })
 
-  await setup()
+  const connected = await setup()
+  if (connected) onConnect(device.name || '')
   onConnect(device.name || '')
 
   return {
@@ -90,6 +112,8 @@ export async function connectScale(
     },
     disconnect: () => {
       manual = true
+      connectionGeneration += 1
+      writeChar = null
       if (reconnectTimer) clearTimeout(reconnectTimer)
       reconnectTimer = null
       try { device.gatt?.disconnect() } catch {}
