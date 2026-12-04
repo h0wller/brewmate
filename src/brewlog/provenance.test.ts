@@ -264,3 +264,51 @@ describe('sanitizeBrewLogProvenance — scale evidence arithmetic invariant', ()
     expect(sanitizeBrewLogProvenance(log)).toBe(log)
   })
 })
+
+describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
+  const user = { kind: 'user_reported', capturedAtMs: 1_000 }
+  const recipe = { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' }
+  const withFields = (fields: Record<string, unknown>) =>
+    baseLog({ provenance: { version: 1, fields } as unknown as BrewLog['provenance'] })
+
+  it('drops a v1 block that attributes a field to a source it cannot come from', () => {
+    for (const fields of [
+      { title: user },
+      { rating: recipe },
+      { doseG: { kind: 'timer', capturedAtMs: 1_000, clock: 'app_wall_clock' } },
+    ]) {
+      const result = sanitizeBrewLogProvenance(withFields(fields))
+
+      expect(result.provenance).toBeUndefined()
+      expect(result.title).toBe(baseLog().title)
+    }
+  })
+
+  it('keeps everything the app itself writes on create and on edit', () => {
+    const draft = baseLog({
+      recipeId: 'recipe-1',
+      grind: { setting: '24' } as unknown as BrewLog['grind'],
+      beanId: 'bean-1',
+      beanName: 'Bean',
+      beanRoastDate: '2026-11-01',
+      waterTdsBand: 'medium' as BrewLog['waterTdsBand'],
+      curve: [{ t: 180, g: 240 }],
+      finalG: 240,
+    })
+    const created = { ...draft, provenance: createBrewLogProvenance({ ...draft, startedAt: 1_000, createdAt: 181_000, durationS: 180 }, 181_000) }
+    const edited = updateBrewLogWithProvenance(created, {
+      title: 'New', method: 'v60', doseG: 16, waterG: 250, tempC: 92, grind: draft.grind, steps: [],
+      beanId: 'bean-2', beanName: 'Other', beanRoastDate: '2026-11-02', waterTdsBand: draft.waterTdsBand,
+      rating: 4, taste: 'balanced' as BrewLog['taste'], notes: 'ok',
+    }, 200_000)
+
+    expect(sanitizeBrewLogProvenance(created)).toBe(created)
+    expect(sanitizeBrewLogProvenance(edited)).toBe(edited)
+  })
+
+  it('accepts a self-describing estimate on any known field', () => {
+    const log = withFields({ finalG: { kind: 'estimated', estimatedAtMs: 1_000, method: 'm', version: '1', inputs: [] } })
+
+    expect(sanitizeBrewLogProvenance(log)).toBe(log)
+  })
+})

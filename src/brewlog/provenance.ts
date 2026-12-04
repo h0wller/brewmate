@@ -205,11 +205,31 @@ function isExactStringTuple(value: unknown, expected: readonly string[]): boolea
     value.every((item, index) => item === expected[index])
 }
 
-const PROVENANCE_FIELDS = new Set<BrewLogProvenanceFieldV1>([
-  'title', 'method', 'doseG', 'waterG', 'tempC', 'grind', 'steps',
-  'beanId', 'beanName', 'beanRoastDate', 'waterTdsBand',
-  'startedAt', 'durationS', 'finalG', 'rating', 'taste', 'notes',
-])
+type SourceKind = BrewLogFieldSourceV1['kind']
+
+const RECIPE_OR_EDIT: readonly SourceKind[] = ['recipe_snapshot', 'user_edited']
+const RECIPE_OR_SELECTION: readonly SourceKind[] = ['recipe_snapshot', 'user_selected']
+
+/** docs/architecture/brewlog-provenance-v1.md §3; `estimated` is self-describing and allowed everywhere. */
+const FIELD_SOURCE_KINDS: Record<BrewLogProvenanceFieldV1, readonly SourceKind[]> = {
+  title: RECIPE_OR_EDIT,
+  method: RECIPE_OR_EDIT,
+  doseG: RECIPE_OR_EDIT,
+  waterG: RECIPE_OR_EDIT,
+  tempC: RECIPE_OR_EDIT,
+  grind: RECIPE_OR_EDIT,
+  steps: RECIPE_OR_EDIT,
+  beanId: RECIPE_OR_SELECTION,
+  beanRoastDate: RECIPE_OR_SELECTION,
+  beanName: ['user_selected'],
+  waterTdsBand: ['user_selected'],
+  startedAt: ['derived'],
+  durationS: ['timer'],
+  finalG: ['calculated'],
+  rating: ['user_reported'],
+  taste: ['user_reported'],
+  notes: ['user_reported'],
+}
 
 function isValidFieldSource(value: unknown): value is BrewLogFieldSourceV1 {
   if (!isRecord(value) || !isNonEmptyString(value.kind)) return false
@@ -255,7 +275,9 @@ function isValidProvenanceV1(value: UnknownRecord): boolean {
   if (!isRecord(value.fields)) return false
 
   for (const [field, source] of Object.entries(value.fields)) {
-    if (PROVENANCE_FIELDS.has(field as BrewLogProvenanceFieldV1) && !isValidFieldSource(source)) {
+    if (!Object.prototype.hasOwnProperty.call(FIELD_SOURCE_KINDS, field)) continue
+    if (!isValidFieldSource(source)) return false
+    if (source.kind !== 'estimated' && !FIELD_SOURCE_KINDS[field as BrewLogProvenanceFieldV1].includes(source.kind)) {
       return false
     }
   }
