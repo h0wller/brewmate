@@ -50,6 +50,13 @@ describe('diagnoseNextCup', () => {
   it('does not recommend changing a balanced brew', () => {
     expect(diagnoseNextCup(log({ taste: 'balanced' })).confidence).toBe('no-change')
   })
+
+  it('does not interpret an unproven legacy taste as a balanced cup', () => {
+    const advice = diagnoseNextCup(log({ taste: 'sour', provenance: undefined }))
+    expect(advice.title).toBe('Сначала оцени вкус')
+    expect(advice.action).toContain('неподтверждённой отметке')
+  })
+
 })
 
 describe('makeTrialRecipe', () => {

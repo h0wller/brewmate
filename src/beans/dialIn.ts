@@ -111,6 +111,13 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
 /** Conservative next-cup advice based on logged sensory outcome. */
 export function diagnoseNextCup(log: BrewLog): DialInAdvice {
   const taste = reportedTaste(log)
+  if (!taste) return {
+    title: 'Сначала оцени вкус',
+    reason: 'Сохранённая отметка вкуса отсутствует или её происхождение не подтверждено, поэтому выбирать направление настройки пока нельзя.',
+    action: 'Не меняй параметры по старой неподтверждённой отметке. Подтверди вкус после новой чашки, затем выбери один параметр для проверки.',
+    confidence: 'no-change',
+    sourceUrl: COMPASS_URL,
+  }
   if (taste === 'sour') return {
     title: 'Проверить экстракцию',
     reason: 'Кислота сама по себе не доказывает недоэкстракцию, но это разумная первая гипотеза при отсутствии других данных.',
@@ -238,7 +245,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
       trial: {
         sourceLogId: rootId,
         variable: log.trial?.variable ?? 'grind',
-        baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
+        baselineTaste: reportedTaste(root) ?? taste,
       },
     }
     return {
@@ -259,7 +266,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
   candidate.trial = {
     sourceLogId: rootId,
     variable: taste === 'weak' ? 'dose' : 'grind',
-    baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
+    baselineTaste: reportedTaste(root) ?? taste,
   }
 
   const candidateSignature = trialSignature({
@@ -291,7 +298,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
       trial: {
         sourceLogId: rootId,
         variable: log.trial?.variable ?? candidate.trial!.variable,
-        baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
+        baselineTaste: reportedTaste(root) ?? taste,
       },
     },
   }
