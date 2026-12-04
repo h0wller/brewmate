@@ -57,7 +57,15 @@ opencode mcp list
 
 ## Fallback через GitHub CLI
 
-Если GitHub MCP временно недоступен, OpenCode может использовать уже настроенный GitHub CLI. Каждая команда shell, включая любые `gh` read/write команды, отдельно запрашивает approval; используй только `Allow once`, проверь `--repo` и содержимое команды. Не сохраняй approval через `Always allow` для `gh`.
+Если GitHub MCP временно недоступен, OpenCode может использовать уже настроенный GitHub CLI, но только при выполнении требований ниже.
+
+**Минимальная версия для GitHub CLI из agent shell на Windows/PowerShell — OpenCode `v2.2.3` или новее.** В upstream-релиз `v2.2.3` вошёл фикс shell scanner из [PR #60332](https://github.com/anomalyco/opencode/pull/60332), устраняющий обход permission check через bare `--` в PowerShell. Проверь версию именно того OpenCode runtime, который исполняет shell-команду (CLI/server или встроенный desktop runtime), а не только отдельного `opencode` в PATH.
+
+- Если версия shell runtime ниже `v2.2.3`, не использовать `gh` из агента.
+- Если версия shell runtime неизвестна, не использовать `gh` из агента.
+- В этих случаях используй GitHub MCP либо попроси пользователя выполнить команду самостоятельно в отдельном терминале, вне agent shell.
+
+На исправленной версии каждая команда shell, включая любые `gh` read/write команды, всё равно должна отдельно запрашивать approval; используй только `Allow once`, проверь `--repo` и содержимое команды. Не сохраняй approval через `Always allow` для `gh`.
 
 ```bash
 gh auth status
