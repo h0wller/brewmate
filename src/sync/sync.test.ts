@@ -333,6 +333,7 @@ describe('syncAll compare-and-swap requests', () => {
     expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
   it('does not write a stale local BrewLog over a conflicting remote future-provenance record', async () => {
+    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
     const baseLog = {
       id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
       tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
@@ -358,7 +359,7 @@ describe('syncAll compare-and-swap requests', () => {
       },
     }
 
-    await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => baseTime))
+    await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => fixedNow))
       .rejects.toThrow(/неизвестной версии provenance/)
     expect(updateCalls).toBe(0)
     expect(remoteData.logs[0]).toEqual(remoteLog)
