@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { btSupported, connectScale, hex } from './bt/bt'
 import type { ScaleHandle } from './bt/bt'
 import { DRIVERS, pickDriver } from './bt/drivers'
-import { asWeightGrams, normalizeScaleReading } from './bt/driver'
-import type { ScaleDriver } from './bt/driver'
+import { normalizeScaleReading, toWeightSampleReading } from './bt/driver'
+import type { ScaleDriver, ScaleReading } from './bt/driver'
+import type { WeightSampleReading } from './types'
 import { downloadText } from './download'
 
-/* onWeight получает null, пока весы не подключены (или нет показаний) */
-export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void }) {
+/* onWeight получает структурированное граммовое чтение или null, если оно непригодно. */
+export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReading | null) => void }) {
   const [on, setOn] = useState(false)
   const [name, setName] = useState('')
   const [driver, setDriver] = useState<ScaleDriver>(DRIVERS[0])
@@ -17,6 +18,11 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
   const [offset, setOffset] = useState(0)
   const offsetRef = useRef(0)
   const unitRef = useRef('г')
+  const latestReading = useRef<{
+    reading: ScaleReading
+    driver: ScaleDriver
+    receivedAtMs: number
+  } | null>(null)
   const [debug, setDebug] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [cmdHex, setCmdHex] = useState('')
@@ -54,6 +60,10 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
 
   const connect = async () => {
     setError(null)
+    unitRef.current = 'г'
+    offsetRef.current = 0
+    latestReading.current = null
+    setOffset(0)
     if (!btSupported()) {
       setError('Web Bluetooth недоступен в этом браузере/окружении.')
       return
@@ -65,17 +75,19 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
           const short = uuid.replace(/-/g, '').slice(4, 8)
           const p = drv.parse(short, bytes)
           if (p) {
+            const receivedAtMs = Date.now()
             const normalized = normalizeScaleReading(p, unitRef.current, offsetRef.current)
             unitRef.current = normalized.unit
-            if (offsetRef.current !== normalized.siteTareOffset) {
-              offsetRef.current = normalized.siteTareOffset
-              setOffset(normalized.siteTareOffset)
-            }
+            offsetRef.current = normalized.siteTareOffset
+            latestReading.current = { reading: p, driver: drv, receivedAtMs }
+            setOffset(normalized.siteTareOffset)
             setRawG(p.rawG)
             setStable(p.stable)
             setUnit(p.unit)
-            // Do not let non-gram values enter a gram-only timer curve.
-            cbRef.current?.(normalized.grams)
+            // Evidence is created only for an accepted, explicitly gram-based reading.
+            cbRef.current?.(
+              toWeightSampleReading(p, drv, normalized.siteTareOffset, receivedAtMs),
+            )
           }
           push(`${short} | ${hex(bytes)}`)
         },
@@ -85,8 +97,6 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
       handle.current = h
       setName(h.name)
       setOn(true)
-      offsetRef.current = 0
-      setOffset(0)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -96,7 +106,9 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
     setError(null)
     if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
     handle.current?.disconnect(); handle.current = null
-    setOn(false); setRawG(null); offsetRef.current = 0; setOffset(0); setLog([])
+    setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
+    latestReading.current = null
+    setOffset(0); setLog([])
     cbRef.current?.(null)
   }
 
@@ -105,8 +117,11 @@ export function ScaleChip({ onWeight }: { onWeight?: (g: number | null) => void 
   const setSiteTare = (value: number) => {
     offsetRef.current = value
     setOffset(value)
-    if (raw !== null) {
-      cbRef.current?.(asWeightGrams({ rawG: raw, unit }, value))
+    const latest = latestReading.current
+    if (latest) {
+      cbRef.current?.(
+        toWeightSampleReading(latest.reading, latest.driver, value, latest.receivedAtMs),
+      )
     }
   }
 

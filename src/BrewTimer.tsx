@@ -7,7 +7,7 @@ import { finalWeight } from './brewlog/curve'
 export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveG, flow, getCurve, restored, lockState, canControl,
+    liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
@@ -101,7 +101,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
 
       <div className="bar"><div className="fill" style={{ width: `${progressPct}%` }} /></div>
 
-      {canControl && <ScaleChip onWeight={setLiveG} />}
+      {canControl && <ScaleChip onWeight={setLiveReading} />}
 
       {status !== 'idle' && cur && (
         <div className="now">

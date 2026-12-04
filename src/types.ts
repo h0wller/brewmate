@@ -46,12 +46,98 @@ export interface Recipe {
   updatedAt?: number; // время последней правки (для слияния при синхронизации)
 }
 
-/* Точка кривой пролива: t — секунды от старта таймера, g — вес нетто, г */
-export interface WeightSample { t: number; g: number }
+/**
+ * Evidence reported by a BLE scale for one accepted gram reading.
+ * This records device-reported metadata, not calibration or measurement accuracy.
+ */
+export interface WeightSampleInstrumentEvidenceV1 {
+  version: 1
+  kind: 'instrument_reading'
+  instrument: {
+    type: 'scale'
+    transport: 'web_bluetooth'
+    driverId: string
+    driverLabel?: string
+  }
+  sourceUnit: 'г'
+  deviceValueG: number
+  siteTareOffsetG: number
+  deviceStable: boolean
+  receivedAtMs: number
+}
+
+/** Latest accepted scale reading passed from the BLE boundary to the timer. */
+export interface WeightSampleReading {
+  g: number
+  evidence?: WeightSampleInstrumentEvidenceV1
+}
+
+/* t — секунды от старта таймера; evidence.receivedAtMs — время получения BLE notification. */
+export interface WeightSample extends WeightSampleReading {
+  t: number
+}
+
+export type BrewLogProvenanceFieldV1 =
+  | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps'
+  | 'beanId' | 'beanName' | 'beanRoastDate' | 'waterTdsBand'
+  | 'startedAt' | 'durationS' | 'finalG' | 'rating' | 'taste' | 'notes'
+
+export type BrewLogFieldSourceV1 =
+  | {
+      kind: 'recipe_snapshot'
+      capturedAtMs: number
+      recipeId: string
+      recipeUpdatedAtMs?: number
+    }
+  | {
+      kind: 'timer'
+      capturedAtMs: number
+      clock: 'app_wall_clock'
+    }
+  | {
+      kind: 'derived'
+      calculatedAtMs: number
+      operation: 'created_at_minus_duration'
+      version: 1
+      inputs: ['createdAt', 'durationS']
+    }
+  | {
+      kind: 'user_selected'
+      capturedAtMs: number
+      context: 'brew_context' | 'bean_association'
+    }
+  | {
+      kind: 'user_reported'
+      capturedAtMs: number
+    }
+  | {
+      kind: 'user_edited'
+      capturedAtMs: number
+    }
+  | {
+      kind: 'calculated'
+      calculatedAtMs: number
+      operation: 'last_curve_sample'
+      version: 1
+      inputs: ['curve']
+    }
+  | {
+      kind: 'estimated'
+      estimatedAtMs: number
+      method: string
+      version: string
+      inputs: string[]
+    }
+
+export interface BrewLogProvenanceV1 {
+  version: 1
+  fields?: Partial<Record<BrewLogProvenanceFieldV1, BrewLogFieldSourceV1>>
+}
 
 /* Запись в журнале завариваний. Рецепт и зерно скопированы «снимком»: рецепт
    можно потом изменить или удалить, а запись о том, что было сварено, остаётся. */
 export interface BrewLog {
+  provenance?: BrewLogProvenanceV1
   reference?: HistoricalReference
   trial?: TrialMetadata
   id: string

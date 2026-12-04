@@ -11,6 +11,7 @@ import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
+import { updateBrewLogWithProvenance } from './brewlog/provenance'
 
 export function LogView({ log, sourceLog, history, beans, canRepeat, check, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
@@ -26,7 +27,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   onDelete: (id: string) => void
   onMakeTrial: (recipe: Recipe) => void
 }) {
-  const set = (p: Partial<BrewLog>) => onChange({ ...log, ...p })
+  const set = (p: Partial<BrewLog>) => onChange(updateBrewLogWithProvenance(log, p))
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = planNextExperiment(log, history)
   const trial = nextExperiment.recipe

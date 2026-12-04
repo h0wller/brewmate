@@ -1,13 +1,25 @@
-import type { BrewStep, WeightSample } from '../types'
+import type { BrewStep, WeightSample, WeightSampleReading } from '../types'
 
 const r1 = (x: number) => Math.round(x * 10) / 10
 
 /* Дописать точку в запись пролива; слишком частые отсчёты (< minDt сек) пропускаем.
    Мутирует переданный массив — вызывается из таймера, не из рендера. */
-export function recordSample(samples: WeightSample[], t: number, g: number, minDt = 0.5): void {
+export function recordSample(
+  samples: WeightSample[],
+  t: number,
+  reading: number | WeightSampleReading,
+  minDt = 0.5,
+): void {
   const last = samples.at(-1)
   if (last && t - last.t < minDt) return
-  samples.push({ t: r1(t), g: r1(g) })
+
+  const g = typeof reading === 'number' ? reading : reading.g
+  const evidence = typeof reading === 'number' ? undefined : reading.evidence
+  samples.push({
+    t: r1(t),
+    g: r1(g),
+    ...(evidence ? { evidence } : {}),
+  })
 }
 
 /* Равномерно прореживаем до maxPoints, сохраняя первую и последнюю точки */

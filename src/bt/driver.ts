@@ -1,3 +1,5 @@
+import type { WeightSampleReading } from '../types'
+
 /* Интерфейс драйвера BLE-весов. Новая модель весов = новый файл-драйвер
    и запись в реестре (drivers.ts); UI (ScaleChip) про протоколы ничего не знает. */
 
@@ -61,5 +63,48 @@ export function normalizeScaleReading(
     unit: reading.unit,
     siteTareOffset: nextSiteTareOffset,
     grams: asWeightGrams(reading, nextSiteTareOffset),
+  }
+}
+
+
+/**
+ * Build a timer reading together with evidence from this exact BLE notification.
+ * The receipt timestamp is captured at the notification boundary, not when the
+ * timer samples the latest value. Only explicit finite gram readings qualify.
+ */
+export function toWeightSampleReading(
+  reading: ScaleReading | null,
+  driver: Pick<ScaleDriver, 'id' | 'label'>,
+  siteTareOffsetG: number,
+  receivedAtMs: number,
+): WeightSampleReading | null {
+  const grams = asWeightGrams(reading, siteTareOffsetG)
+  if (
+    !reading ||
+    grams === null ||
+    typeof reading.stable !== 'boolean' ||
+    !driver.id.trim() ||
+    !Number.isFinite(receivedAtMs) ||
+    receivedAtMs < 0
+  ) return null
+
+  const driverLabel = driver.label.trim()
+  return {
+    g: grams,
+    evidence: {
+      version: 1,
+      kind: 'instrument_reading',
+      instrument: {
+        type: 'scale',
+        transport: 'web_bluetooth',
+        driverId: driver.id,
+        ...(driverLabel ? { driverLabel } : {}),
+      },
+      sourceUnit: 'г',
+      deviceValueG: reading.rawG,
+      siteTareOffsetG,
+      deviceStable: reading.stable,
+      receivedAtMs,
+    },
   }
 }
