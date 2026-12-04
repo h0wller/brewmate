@@ -483,4 +483,55 @@ describe('buildPayload', () => {
     expect(merged.logs[0].provenance).toEqual(futureLocal.provenance)
   })
 
+  it('refuses conflicting records when either contains opaque future point evidence', () => {
+    const baseLog = {
+      id: 'opaque-evidence-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const futureEvidenceLog = {
+      ...baseLog,
+      updatedAt: 10,
+      curve: [{
+        t: 120,
+        g: 240,
+        evidence: { version: 2, kind: 'verified_scale_reading', payload: { proof: 'opaque' } },
+      }],
+    } as unknown as BrewLog
+    const oldLocalEdit = {
+      ...baseLog, updatedAt: 20, notes: 'offline legacy edit',
+      curve: [{ t: 120, g: 240 }],
+    } as BrewLog
+
+    expect(() => mergeData(data({ logs: [oldLocalEdit] }), data({ logs: [futureEvidenceLog] })))
+      .toThrow(/provenance неизвестной версии/)
+  })
+
+  it('merges structurally identical future evidence when only updatedAt and key order differ', () => {
+    const baseLog = {
+      id: 'opaque-evidence-same', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const local = {
+      ...baseLog, updatedAt: 20,
+      curve: [{
+        t: 120, g: 240,
+        evidence: { version: 2, kind: 'verified_scale_reading', payload: { proof: 'opaque', source: 'scale' } },
+      }],
+    } as unknown as BrewLog
+    const remote = {
+      ...baseLog, updatedAt: 10,
+      curve: [{
+        g: 240, t: 120,
+        evidence: { payload: { source: 'scale', proof: 'opaque' }, kind: 'verified_scale_reading', version: 2 },
+      }],
+    } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [local] }), data({ logs: [remote] }))
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].curve).toEqual(local.curve)
+  })
+
+
 })
