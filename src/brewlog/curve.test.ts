@@ -150,3 +150,49 @@ describe('stepStats', () => {
     expect(st[2].actualRate).toBeCloseTo(9.5)
   })
 })
+
+
+describe('recordSample provenance', () => {
+  const evidence = {
+    version: 1 as const,
+    kind: 'instrument_reading' as const,
+    instrument: {
+      type: 'scale' as const,
+      transport: 'web_bluetooth' as const,
+      driverId: 'futula',
+      driverLabel: 'FUTULA / LFSmart',
+    },
+    sourceUnit: 'г' as const,
+    deviceValueG: 12.04,
+    siteTareOffsetG: 2,
+    deviceStable: false,
+    receivedAtMs: 1700000000123,
+  }
+
+  it('keeps BLE receipt time separate from each timer sampling time', () => {
+    const samples: WeightSample[] = []
+    const reading = { g: 10.04, evidence }
+
+    recordSample(samples, 3.2, reading)
+    recordSample(samples, 3.8, reading)
+
+    expect(samples).toEqual([
+      { t: 3.2, g: 10, evidence },
+      { t: 3.8, g: 10, evidence },
+    ])
+    expect(samples[0].evidence?.receivedAtMs).toBe(samples[1].evidence?.receivedAtMs)
+    expect(samples[0].t).not.toBe(samples[1].t)
+  })
+
+  it('keeps evidence attached to the exact source points selected by downsampling', () => {
+    const source: WeightSample[] = Array.from({ length: 5 }, (_, i) => ({
+      t: i,
+      g: i * 10,
+      evidence: { ...evidence, deviceValueG: i * 10 },
+    }))
+    const result = downsample(source, 3)
+
+    expect(result.map(point => point.g)).toEqual([0, 20, 40])
+    expect(result.map(point => point.evidence?.deviceValueG)).toEqual([0, 20, 40])
+  })
+})

@@ -38,6 +38,35 @@ describe('active brew session persistence', () => {
     expect(hasActiveBrewSession(storage, 'another-recipe')).toBe(false)
   })
 
+  it('preserves per-sample instrument evidence through active-session save and restore', () => {
+    const storage = memoryStorage()
+    const sample: WeightSample = {
+      t: 4.5,
+      g: 23.2,
+      evidence: {
+        version: 1,
+        kind: 'instrument_reading',
+        instrument: {
+          type: 'scale',
+          transport: 'web_bluetooth',
+          driverId: 'futula',
+          driverLabel: 'FUTULA / LFSmart',
+        },
+        sourceUnit: 'г',
+        deviceValueG: 24.7,
+        siteTareOffsetG: 1.5,
+        deviceStable: true,
+        receivedAtMs: 1_700_000_000_123,
+      },
+    }
+
+    expect(saveActiveBrewSession(storage, {
+      recipeId, status: 'pause', elapsed: 5, savedAt: 10_000, samples: [sample],
+    })).toBe(true)
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)?.samples).toEqual([sample])
+  })
+
   it('restores a running session as paused and projects elapsed wall-clock time', () => {
     const storage = memoryStorage()
     saveActiveBrewSession(storage, {
@@ -259,4 +288,50 @@ describe('active brew session persistence', () => {
       unsubscribe()
     }
   })
+
+  it('strips malformed or arithmetically inconsistent evidence while preserving curve coordinates', () => {
+    const storage = memoryStorage()
+    const validEvidence = {
+      version: 1,
+      kind: 'instrument_reading',
+      instrument: {
+        type: 'scale',
+        transport: 'web_bluetooth',
+        driverId: 'futula',
+        driverLabel: 'FUTULA / LFSmart',
+      },
+      sourceUnit: 'г',
+      deviceValueG: 24.7,
+      siteTareOffsetG: 1.5,
+      deviceStable: true,
+      receivedAtMs: 1_700_000_000_123,
+    }
+    const inconsistentEvidence = {
+      ...validEvidence,
+      deviceValueG: 25.5,
+    }
+    const malformedEvidence = {
+      ...validEvidence,
+      instrument: null,
+    }
+    storage.setItem(activeBrewSessionKey(recipeId), JSON.stringify({
+      version: 1,
+      recipeId,
+      status: 'pause',
+      elapsed: 5,
+      savedAt: 10_000,
+      samples: [
+        { t: 1, g: 999, evidence: inconsistentEvidence },
+        { t: 2, g: 20, retainedPointField: 'keep-me', evidence: malformedEvidence },
+        { t: 3, g: 23.2, evidence: validEvidence },
+      ],
+    }))
+
+    expect(restoreActiveBrewSession(storage, recipeId, 180, 90_000)?.samples).toEqual([
+      { t: 1, g: 999 },
+      { t: 2, g: 20, retainedPointField: 'keep-me' },
+      { t: 3, g: 23.2, evidence: validEvidence },
+    ])
+  })
+
 })
