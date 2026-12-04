@@ -93,6 +93,48 @@ const mergeDeleted = (a: Tombstones, b: Tombstones): Tombstones => {
 
 /* Побеждает более свежая правка (updatedAt); при равенстве — локальная запись.
    Запись, удалённая позже последней правки, в результат не попадает. */
+
+function hasOpaqueFutureProvenance(log: BrewLog): boolean {
+  const provenance = (log as unknown as { provenance?: unknown }).provenance
+  return typeof provenance === 'object' && provenance !== null && !Array.isArray(provenance) &&
+    Object.prototype.hasOwnProperty.call(provenance, 'version') &&
+    (provenance as Record<string, unknown>).version !== 1
+}
+
+/* Compare JSON data independent of object-key order and ordinary JSON omission of undefined properties. */
+function stableJson(value: unknown): string {
+  if (value === null || (typeof value === 'number' && !Number.isFinite(value))) return 'null'
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']'
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record).filter(key => record[key] !== undefined).sort()
+    return '{' + keys.map(key => JSON.stringify(key) + ':' + stableJson(record[key])).join(',') + '}'
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+function sameBrewLogExceptUpdatedAt(a: BrewLog, b: BrewLog): boolean {
+  const { updatedAt: _aUpdatedAt, ...aContent } = a
+  const { updatedAt: _bUpdatedAt, ...bContent } = b
+  return stableJson(aContent) === stableJson(bContent)
+}
+
+function assertNoOpaqueFutureProvenanceConflict(local: BrewLog[], remote: BrewLog[]): void {
+  const remoteById = new Map(remote.map(log => [log.id, log]))
+  for (const localLog of local) {
+    const remoteLog = remoteById.get(localLog.id)
+    if (!remoteLog) continue
+    if (!hasOpaqueFutureProvenance(localLog) && !hasOpaqueFutureProvenance(remoteLog)) continue
+    if (sameBrewLogExceptUpdatedAt(localLog, remoteLog)) continue
+
+    throw new Error(
+      'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
+      'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
+      'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
+    )
+  }
+}
+
 function mergeList<T extends Item>(local: T[], remote: T[], dead: Tombstones): T[] {
   const map = new Map<string, T>()
   for (const x of [...remote, ...local]) {
@@ -136,6 +178,7 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
 
 export function mergeData(local: AppData, remote: AppData): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
+  assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs)
   return {
     recipes: mergeList(local.recipes, remote.recipes, deleted),
     sessions: mergeList(local.sessions, remote.sessions, deleted),
