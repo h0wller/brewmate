@@ -101,7 +101,6 @@ export async function connectScale(
 
   const connected = await setup()
   if (connected) onConnect(device.name || '')
-  onConnect(device.name || '')
 
   return {
     name: device.name || 'scale',
