@@ -12,12 +12,12 @@ function createFakeDevice() {
   }
   device.name = 'FUTULA test scale'
 
-  const characteristic = {
+  const characteristic = Object.assign(new EventTarget(), {
     properties: { notify: true, write: true, writeWithoutResponse: false, indicate: false },
+    value: new DataView(new Uint8Array([1]).buffer),
     startNotifications: vi.fn(async () => undefined),
-    addEventListener: vi.fn(),
     writeValueWithResponse: vi.fn(async () => undefined),
-  }
+  })
   const service = {
     getCharacteristics: vi.fn(async () => [characteristic]),
   }
@@ -87,6 +87,41 @@ describe('connectScale disconnect lifecycle', () => {
     expect(onConnect).toHaveBeenCalledTimes(2)
     expect(onInfo).toHaveBeenCalledWith('✔ переподключено')
     handle.disconnect()
+  })
+
+  it('ignores delayed notifications from an invalidated GATT generation', async () => {
+    vi.useFakeTimers()
+    const { device, characteristic } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onData = vi.fn()
+    const onDisconnect = vi.fn()
+    const onConnect = vi.fn()
+
+    const handle = await connectScale(onData, vi.fn(), onConnect, onDisconnect)
+    const notify = () => characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+
+    notify()
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+
+    // A notification already queued by the old connection must not restore stale live data.
+    notify()
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onConnect).toHaveBeenCalledTimes(2)
+
+    // The new connection's listener accepts fresh data; the old listener remains inert.
+    notify()
+    expect(onData).toHaveBeenCalledTimes(2)
+
+    handle.disconnect()
+    notify()
+    expect(onData).toHaveBeenCalledTimes(2)
   })
 
   it('does not report a manual disconnect as an unexpected device loss', async () => {
