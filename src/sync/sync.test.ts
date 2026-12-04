@@ -360,7 +360,7 @@ describe('syncAll compare-and-swap requests', () => {
     }
 
     await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => fixedNow))
-      .rejects.toThrow(/неизвестной версии provenance/)
+      .rejects.toThrow(/provenance неизвестной версии/)
     expect(updateCalls).toBe(0)
     expect(remoteData.logs[0]).toEqual(remoteLog)
   })

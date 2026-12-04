@@ -449,9 +449,9 @@ describe('buildPayload', () => {
     const legacyEdit = { ...baseLog, updatedAt: 20, notes: 'offline edit' } as BrewLog
 
     expect(() => mergeData(data({ logs: [legacyEdit] }), data({ logs: [future] })))
-      .toThrow(/неизвестной версии provenance/)
+      .toThrow(/provenance неизвестной версии/)
     expect(() => mergeData(data({ logs: [future] }), data({ logs: [legacyEdit] })))
-      .toThrow(/неизвестной версии provenance/)
+      .toThrow(/provenance неизвестной версии/)
   })
 
   it('merges identical future-provenance copies when only updatedAt and key order differ', () => {
