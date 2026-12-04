@@ -433,11 +433,11 @@ describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
 describe('hasUserReportedBrewLogField', () => {
   it('validates rating and taste provenance independently', () => {
     const values = baseLog({ rating: 4, taste: 'balanced' })
-    const ratingOnly = {
+    const ratingOnly: BrewLog = {
       ...values,
       provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 200_000 } } },
     }
-    const tasteOnly = {
+    const tasteOnly: BrewLog = {
       ...values,
       provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 200_000 } } },
     }
@@ -450,18 +450,18 @@ describe('hasUserReportedBrewLogField', () => {
 
   it('rejects legacy values, non-reported sources, malformed metadata and unknown future versions', () => {
     const legacy = baseLog({ rating: 5, taste: 'balanced', provenance: undefined })
-    const edited = {
+    const edited: BrewLog = {
       ...legacy,
       provenance: { version: 1, fields: { rating: { kind: 'user_edited', capturedAtMs: 200_000 } } },
     }
-    const malformed = {
+    const malformed: BrewLog = {
       ...legacy,
       provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: -1 } } },
     }
     const future = {
       ...legacy,
       provenance: { version: 2, fields: { rating: { kind: 'user_reported', capturedAtMs: 200_000 } } },
-    }
+    } as unknown as BrewLog
 
     for (const log of [legacy, edited, malformed, future]) {
       expect(hasUserReportedBrewLogField(log, 'rating')).toBe(false)
@@ -470,7 +470,7 @@ describe('hasUserReportedBrewLogField', () => {
   })
 
   it('rejects invalid current field values even when the source metadata is shaped correctly', () => {
-    const invalidRating = {
+    const invalidRating: BrewLog = {
       ...baseLog({ rating: 6, taste: 'balanced' }),
       provenance: {
         version: 1,
