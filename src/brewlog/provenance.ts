@@ -137,7 +137,13 @@ export function updateBrewLogWithProvenance(
     (!isRecord(existingProvenance) || existingProvenance.version !== 1)
   ) return log
 
-  const fields = { ...(log.provenance?.fields ?? {}) }
+  const existingProvenanceRecord = isRecord(existingProvenance) && existingProvenance.version === 1
+    ? existingProvenance
+    : undefined
+  const existingFields = existingProvenanceRecord && isRecord(existingProvenanceRecord.fields)
+    ? existingProvenanceRecord.fields
+    : {}
+  const fields = { ...existingFields }
 
   for (const field of Object.keys(patchValues)) {
     const value = patchValues[field]
@@ -173,14 +179,21 @@ export function updateBrewLogWithProvenance(
   }
 
   const next = { ...log, ...patch }
-  if (Object.keys(fields).length === 0) {
+  const hasAdditiveTopLevelKeys = existingProvenanceRecord !== undefined &&
+    Object.keys(existingProvenanceRecord).some(key => key !== 'version' && key !== 'fields')
+
+  if (Object.keys(fields).length === 0 && !hasAdditiveTopLevelKeys) {
     delete next.provenance
     return next
   }
 
   return {
     ...next,
-    provenance: { version: 1, fields },
+    provenance: {
+      ...(existingProvenanceRecord ?? {}),
+      version: 1,
+      fields,
+    } as BrewLogProvenanceV1,
   }
 }
 
@@ -325,6 +338,26 @@ export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
     if (!isUnknownVersion && isInvalidKnownVersion) {
       const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
       result = clean
+    } else if (
+      isRecord(rawProvenance) &&
+      rawProvenance.version === 1 &&
+      isRecord(rawProvenance.fields)
+    ) {
+      const fields = { ...rawProvenance.fields }
+      let fieldsChanged = false
+      const logValues = log as unknown as Record<string, unknown>
+      for (const field of Object.keys(FIELD_SOURCE_KINDS) as BrewLogProvenanceFieldV1[]) {
+        if (!Object.prototype.hasOwnProperty.call(fields, field)) continue
+        if (logValues[field] !== undefined && logValues[field] !== null) continue
+        delete fields[field]
+        fieldsChanged = true
+      }
+      if (fieldsChanged) {
+        result = {
+          ...result,
+          provenance: { ...rawProvenance, fields } as unknown as BrewLogProvenanceV1,
+        }
+      }
     }
   }
 

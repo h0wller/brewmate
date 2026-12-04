@@ -127,19 +127,41 @@ function sameBrewLogExceptUpdatedAt(a: BrewLog, b: BrewLog): boolean {
   return stableJson(aContent) === stableJson(bContent)
 }
 
-function assertNoOpaqueFutureProvenanceConflict(local: BrewLog[], remote: BrewLog[]): void {
-  const remoteById = new Map(remote.map(log => [log.id, log]))
-  for (const localLog of local) {
-    const remoteLog = remoteById.get(localLog.id)
-    if (!remoteLog) continue
-    if (!hasOpaqueFutureMetadata(localLog) && !hasOpaqueFutureMetadata(remoteLog)) continue
-    if (sameBrewLogExceptUpdatedAt(localLog, remoteLog)) continue
+function assertNoOpaqueFutureProvenanceConflict(
+  local: BrewLog[],
+  remote: BrewLog[],
+  deleted: Tombstones,
+): void {
+  const remoteById = new Map<string, BrewLog[]>()
+  for (const remoteLog of remote) {
+    const matches = remoteById.get(remoteLog.id) ?? []
+    matches.push(remoteLog)
+    remoteById.set(remoteLog.id, matches)
+  }
 
-    throw new Error(
-      'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
-      'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
-      'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
-    )
+  for (const localLog of local) {
+    const remoteCopies = remoteById.get(localLog.id)
+    if (!remoteCopies?.length) continue
+
+    for (const remoteLog of remoteCopies) {
+      // mergeList drops a record whenever its tombstone is at least as new as
+      // the record's updatedAt. A winning deletion can safely supersede both copies.
+      const deletedAt = deleted[localLog.id]
+      if (
+        deletedAt !== undefined &&
+        deletedAt >= (localLog.updatedAt ?? 0) &&
+        deletedAt >= (remoteLog.updatedAt ?? 0)
+      ) continue
+
+      if (!hasOpaqueFutureMetadata(localLog) && !hasOpaqueFutureMetadata(remoteLog)) continue
+      if (sameBrewLogExceptUpdatedAt(localLog, remoteLog)) continue
+
+      throw new Error(
+        'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
+        'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
+        'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
+      )
+    }
   }
 }
 
@@ -186,7 +208,7 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
 
 export function mergeData(local: AppData, remote: AppData): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
-  assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs)
+  assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
   return {
     recipes: mergeList(local.recipes, remote.recipes, deleted),
     sessions: mergeList(local.sessions, remote.sessions, deleted),

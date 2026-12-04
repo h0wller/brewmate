@@ -166,6 +166,47 @@ describe('syncWithStore optimistic concurrency', () => {
     expect(expectedToken).toBeNull()
     expect(Date.parse(current.updatedAt!)).toBeGreaterThan(baseTime - 1)
   })
+
+  it('syncs a winning tombstone instead of blocking deletion of a future-provenance log', async () => {
+    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
+    const baseLog = {
+      id: 'opaque-delete-sync', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const remoteFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'opaque' } } },
+    } as unknown as BrewLog
+    const remoteData = { ...emptyData(), logs: [remoteFuture] }
+    let updateCalls = 0
+    let written: Record<string, unknown> | undefined
+    const store = {
+      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
+      insert: async () => ({ inserted: false }),
+      update: async (next: { data: Record<string, unknown>; updated_at: string }) => {
+        updateCalls += 1
+        written = next.data
+        return { updated: true }
+      },
+    }
+    const local = {
+      ...emptyData(),
+      logs: [{ ...baseLog, updatedAt: 15 }],
+      deleted: { 'opaque-delete-sync': 30 },
+    }
+
+    const result = await syncWithStore('BM-CODE', local, store, () => fixedNow)
+
+    expect(result.logs).toEqual([])
+    expect(updateCalls).toBe(1)
+    expect(written).toBeDefined()
+    const payload = written as Record<string, unknown>
+    expect(payload.logs as unknown[]).toEqual([])
+    expect((payload.deleted as Record<string, number>)['opaque-delete-sync']).toBe(30)
+  })
+
+
 })
 
 
@@ -398,43 +439,6 @@ describe('syncAll compare-and-swap requests', () => {
       .rejects.toThrow(/provenance неизвестной версии/)
     expect(updateCalls).toBe(0)
     expect(remoteData.logs[0]).toEqual(remoteLog)
-  })
-
-  it('syncs a winning tombstone instead of blocking deletion of a future-provenance log', async () => {
-    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
-    const baseLog = {
-      id: 'opaque-delete-sync', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
-      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
-    } as BrewLog
-    const remoteFuture = {
-      ...baseLog,
-      updatedAt: 20,
-      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'opaque' } } },
-    } as unknown as BrewLog
-    const remoteData = { ...emptyData(), logs: [remoteFuture] }
-    let updateCalls = 0
-    let written: Record<string, unknown> | undefined
-    const store = {
-      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
-      insert: async () => ({ inserted: false }),
-      update: async (next: { data: Record<string, unknown>; updated_at: string }) => {
-        updateCalls += 1
-        written = next.data
-        return { updated: true }
-      },
-    }
-    const local = {
-      ...emptyData(),
-      logs: [{ ...baseLog, updatedAt: 15 }],
-      deleted: { 'opaque-delete-sync': 30 },
-    }
-
-    const result = await syncWithStore('BM-CODE', local, store, () => fixedNow)
-
-    expect(result.logs).toEqual([])
-    expect(updateCalls).toBe(1)
-    expect((written?.logs as unknown[])).toEqual([])
-    expect((written?.deleted as Record<string, number>)['opaque-delete-sync']).toBe(30)
   })
 
 
