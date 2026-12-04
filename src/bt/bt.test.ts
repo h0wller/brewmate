@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { connectScale } from './bt'
+
+function createFakeDevice() {
+  const device = new EventTarget() as EventTarget & {
+    name: string
+    gatt: {
+      connect: () => Promise<void>
+      disconnect: () => void
+      getPrimaryServices: () => Promise<unknown[]>
+    }
+  }
+  device.name = 'FUTULA test scale'
+
+  const characteristic = Object.assign(new EventTarget(), {
+    properties: { notify: true, write: true, writeWithoutResponse: false, indicate: false },
+    value: new DataView(new Uint8Array([1]).buffer),
+    startNotifications: vi.fn(async () => undefined),
+    stopNotifications: vi.fn(async () => undefined),
+    writeValueWithResponse: vi.fn(async () => undefined),
+  })
+  const service = {
+    getCharacteristics: vi.fn(async () => [characteristic]),
+  }
+  device.gatt = {
+    connect: vi.fn(async () => undefined),
+    disconnect: vi.fn(() => device.dispatchEvent(new Event('gattserverdisconnected'))),
+    getPrimaryServices: vi.fn(async () => [service]),
+  }
+
+  return { device, characteristic, service }
+}
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('connectScale disconnect lifecycle', () => {
+  it('notifies the consumer immediately when an automatic GATT disconnect invalidates the live reading', async () => {
+    vi.useFakeTimers()
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onDisconnect = vi.fn()
+    const onInfo = vi.fn()
+    const onConnect = vi.fn()
+
+    const handle = await connectScale(
+      vi.fn(),
+      onInfo,
+      onConnect,
+      onDisconnect,
+    )
+
+    expect(onConnect).toHaveBeenCalledWith('FUTULA test scale')
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    expect(onInfo).toHaveBeenCalledWith(expect.stringContaining('переподключаюсь'))
+
+    const gatt = device.gatt as unknown as { connect: ReturnType<typeof vi.fn> }
+    expect(gatt.connect).toHaveBeenCalledTimes(1)
+    handle.disconnect()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(gatt.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconnects after the delay when the user has not manually disconnected', async () => {
+    vi.useFakeTimers()
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onInfo = vi.fn()
+    const onConnect = vi.fn()
+    const onDisconnect = vi.fn()
+
+    const handle = await connectScale(vi.fn(), onInfo, onConnect, onDisconnect)
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    expect(onConnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(onConnect).toHaveBeenCalledTimes(2)
+    expect(onInfo).toHaveBeenCalledWith('✔ переподключено')
+    handle.disconnect()
+  })
+
+  it('ignores delayed notifications from an invalidated GATT generation', async () => {
+    vi.useFakeTimers()
+    const { device, characteristic } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onData = vi.fn()
+    const onDisconnect = vi.fn()
+    const onConnect = vi.fn()
+
+    const handle = await connectScale(onData, vi.fn(), onConnect, onDisconnect)
+    const notify = () => characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+
+    notify()
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+
+    // A notification already queued by the old connection must not restore stale live data.
+    notify()
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onConnect).toHaveBeenCalledTimes(2)
+
+    // The new connection's listener accepts fresh data; the old listener remains inert.
+    notify()
+    expect(onData).toHaveBeenCalledTimes(2)
+
+    handle.disconnect()
+    notify()
+    expect(onData).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not report a manual disconnect as an unexpected device loss', async () => {
+    const { device } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onDisconnect = vi.fn()
+
+    const handle = await connectScale(vi.fn(), vi.fn(), vi.fn(), onDisconnect)
+    handle.disconnect()
+
+    expect(onDisconnect).not.toHaveBeenCalled()
+  })
+  it('drains a notification queued before disconnect before subscribing to the new GATT generation', async () => {
+    vi.useFakeTimers()
+    const { device, characteristic } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const onData = vi.fn()
+    const onDisconnect = vi.fn()
+    const handle = await connectScale(onData, vi.fn(), vi.fn(), onDisconnect)
+
+    // Model a notification task queued before GATT loss but dispatched only after reconnect.
+    const queuedOldNotification = new Event('characteristicvaluechanged')
+    let queued = true
+    characteristic.value = new DataView(new Uint8Array([0x11]).buffer)
+    const stopNotifications = vi.fn(async () => {
+      if (queued) {
+        queued = false
+        characteristic.dispatchEvent(queuedOldNotification)
+      }
+    })
+    Object.assign(characteristic, { stopNotifications })
+
+    device.dispatchEvent(new Event('gattserverdisconnected'))
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(stopNotifications).toHaveBeenCalledTimes(1)
+
+    // If the queue-drain barrier was skipped, this old event now reaches the new listener.
+    if (queued) {
+      queued = false
+      characteristic.dispatchEvent(queuedOldNotification)
+    }
+    expect(onData).not.toHaveBeenCalled()
+
+    characteristic.value = new DataView(new Uint8Array([0x22]).buffer)
+    characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+    expect(onData).toHaveBeenCalledTimes(1)
+
+    handle.disconnect()
+  })
+
+})
