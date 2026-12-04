@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
-import { createBrewLogProvenance, sanitizeBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
+import { createBrewLogProvenance, hasUserReportedBrewLogField, sanitizeBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
 
 const baseLog = (extra: Partial<BrewLog> = {}): BrewLog => ({
   id: 'log-1',
@@ -426,5 +426,61 @@ describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
     const log = withFields({ finalG: { kind: 'estimated', estimatedAtMs: 1_000, method: 'm', version: '1', inputs: [] } })
 
     expect(sanitizeBrewLogProvenance(log)).toBe(log)
+  })
+})
+
+
+describe('hasUserReportedBrewLogField', () => {
+  it('validates rating and taste provenance independently', () => {
+    const values = baseLog({ rating: 4, taste: 'balanced' })
+    const ratingOnly = {
+      ...values,
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 200_000 } } },
+    }
+    const tasteOnly = {
+      ...values,
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 200_000 } } },
+    }
+
+    expect(hasUserReportedBrewLogField(ratingOnly, 'rating')).toBe(true)
+    expect(hasUserReportedBrewLogField(ratingOnly, 'taste')).toBe(false)
+    expect(hasUserReportedBrewLogField(tasteOnly, 'rating')).toBe(false)
+    expect(hasUserReportedBrewLogField(tasteOnly, 'taste')).toBe(true)
+  })
+
+  it('rejects legacy values, non-reported sources, malformed metadata and unknown future versions', () => {
+    const legacy = baseLog({ rating: 5, taste: 'balanced', provenance: undefined })
+    const edited = {
+      ...legacy,
+      provenance: { version: 1, fields: { rating: { kind: 'user_edited', capturedAtMs: 200_000 } } },
+    }
+    const malformed = {
+      ...legacy,
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: -1 } } },
+    }
+    const future = {
+      ...legacy,
+      provenance: { version: 2, fields: { rating: { kind: 'user_reported', capturedAtMs: 200_000 } } },
+    }
+
+    for (const log of [legacy, edited, malformed, future]) {
+      expect(hasUserReportedBrewLogField(log, 'rating')).toBe(false)
+      expect(hasUserReportedBrewLogField(log, 'taste')).toBe(false)
+    }
+  })
+
+  it('rejects invalid current field values even when the source metadata is shaped correctly', () => {
+    const invalidRating = {
+      ...baseLog({ rating: 6, taste: 'balanced' }),
+      provenance: {
+        version: 1,
+        fields: {
+          rating: { kind: 'user_reported', capturedAtMs: 200_000 },
+          taste: { kind: 'user_reported', capturedAtMs: 200_000 },
+        },
+      },
+    }
+    expect(hasUserReportedBrewLogField(invalidRating, 'rating')).toBe(false)
+    expect(hasUserReportedBrewLogField(invalidRating, 'taste')).toBe(true)
   })
 })

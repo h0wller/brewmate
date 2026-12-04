@@ -1,5 +1,6 @@
 import type {
   BrewLog,
+  BrewTaste,
   BrewLogFieldSourceV1,
   BrewLogProvenanceFieldV1,
   BrewLogProvenanceV1,
@@ -323,6 +324,33 @@ function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
     }
   }
   return true
+}
+
+/**
+ * Returns whether one sensory field is backed by a valid v1 user report.
+ * Each field is checked independently; legacy values and unknown future versions
+ * remain stored but are never promoted to user-reported evidence.
+ */
+export function hasUserReportedBrewLogField(
+  log: BrewLog,
+  field: 'rating' | 'taste',
+): boolean {
+  const rawProvenance = (log as unknown as { provenance?: unknown }).provenance
+  if (!isRecord(rawProvenance) || !isValidProvenanceV1(rawProvenance, log)) return false
+  if (!isRecord(rawProvenance.fields)) return false
+
+  const source = rawProvenance.fields[field]
+  if (!isRecord(source) || source.kind !== 'user_reported' || !isValidFieldSource(source)) return false
+
+  if (field === 'rating') {
+    return typeof log.rating === 'number' &&
+      Number.isFinite(log.rating) &&
+      log.rating >= 1 &&
+      log.rating <= 5
+  }
+
+  return log.taste !== undefined &&
+    (['sour', 'bitter', 'weak', 'balanced'] as readonly BrewTaste[]).includes(log.taste)
 }
 
 function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): boolean {

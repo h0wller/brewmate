@@ -1,6 +1,7 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
 import { GRIND_SIZES } from '../grinders/size'
 import { TASTE_LABEL } from '../brewlog/taste'
+import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import type { GrindSize } from '../grinders/size'
 import { uid } from '../storage'
 import type { WaterTdsBand } from '../water/tds'
@@ -20,6 +21,14 @@ export interface TrialAssessment {
 }
 
 const COMPASS_URL = 'https://www.baristahustle.com/coffee-compass/'
+
+function reportedRating(log: BrewLog): number | undefined {
+  return hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
+}
+
+function reportedTaste(log: BrewLog): BrewLog['taste'] {
+  return hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
+}
 
 /**
  * Compare an experimental brew with its source. Never call a single cup proof:
@@ -47,14 +56,18 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     evidence: ['Сначала выровняй контекст: зерно, метод, обжарка, кофемолка и категория TDS.'],
   }
 
-  const ratingDelta = source.rating !== undefined && trial.rating !== undefined
-    ? trial.rating - source.rating
+  const sourceRating = reportedRating(source)
+  const trialRating = reportedRating(trial)
+  const sourceTaste = reportedTaste(source)
+  const trialTaste = reportedTaste(trial)
+  const ratingDelta = sourceRating !== undefined && trialRating !== undefined
+    ? trialRating - sourceRating
     : undefined
   if (ratingDelta !== undefined) {
-    evidence.push(`Оценка: ${source.rating}/5 → ${trial.rating}/5 (${ratingDelta > 0 ? '+' : ''}${ratingDelta})`)
+    evidence.push(`Оценка: ${sourceRating}/5 → ${trialRating}/5 (${ratingDelta > 0 ? '+' : ''}${ratingDelta})`)
   }
-  if (source.taste && trial.taste) {
-    evidence.push(`Вкус: ${TASTE_LABEL[source.taste]} → ${TASTE_LABEL[trial.taste]}`)
+  if (sourceTaste && trialTaste) {
+    evidence.push(`Вкус: ${TASTE_LABEL[sourceTaste]} → ${TASTE_LABEL[trialTaste]}`)
   }
   if (source.durationS > 0 && trial.durationS > 0) {
     const delta = trial.durationS - source.durationS
@@ -64,14 +77,16 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     evidence.push(`Выход: ${source.finalG.toFixed(1)} → ${trial.finalG.toFixed(1)} г`)
   }
 
-  const tasteImproved = Boolean(source.taste && trial.taste &&
-    source.taste !== 'balanced' && trial.taste === 'balanced')
+  const tasteImproved = Boolean(sourceTaste && trialTaste &&
+    sourceTaste !== 'balanced' && trialTaste === 'balanced')
   const ratingImproved = ratingDelta !== undefined && ratingDelta > 0
   const ratingWorse = ratingDelta !== undefined && ratingDelta < 0
-  const tasteWorse = Boolean(source.taste && trial.taste &&
-    source.taste === 'balanced' && trial.taste !== 'balanced')
+  const tasteWorse = Boolean(sourceTaste && trialTaste &&
+    sourceTaste === 'balanced' && trialTaste !== 'balanced')
+  const hasComparableTaste = sourceTaste !== undefined && trialTaste !== undefined
 
-  if (ratingImproved && !tasteWorse || tasteImproved && !ratingWorse) return {
+  // A higher numeric rating alone cannot imply balanced taste when taste provenance is absent.
+  if ((ratingImproved && hasComparableTaste && !tasteWorse) || (tasteImproved && !ratingWorse)) return {
     verdict: 'promising',
     summary: 'Есть положительный сигнал. Повтори пробу с тем же зерном и методом, прежде чем считать настройку подтверждённой.',
     evidence,
@@ -81,7 +96,7 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     summary: 'Результат выглядит хуже исходного. Рассмотри возврат к исходной настройке; одна чашка всё ещё не доказывает причинность.',
     evidence,
   }
-  if (ratingDelta !== undefined && ratingDelta === 0 && source.taste && trial.taste && source.taste === trial.taste) return {
+  if (ratingDelta !== undefined && ratingDelta === 0 && sourceTaste && trialTaste && sourceTaste === trialTaste) return {
     verdict: 'mixed',
     summary: 'Заметного улучшения по записанным сенсорным данным нет. Не меняй дополнительные параметры одновременно.',
     evidence,
@@ -95,21 +110,22 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
 
 /** Conservative next-cup advice based on logged sensory outcome. */
 export function diagnoseNextCup(log: BrewLog): DialInAdvice {
-  if (log.taste === 'sour') return {
+  const taste = reportedTaste(log)
+  if (taste === 'sour') return {
     title: 'Проверить экстракцию',
     reason: 'Кислота сама по себе не доказывает недоэкстракцию, но это разумная первая гипотеза при отсутствии других данных.',
     action: 'На следующей чашке сделай помол на один небольшой шаг мельче. Не меняй одновременно температуру, дозу и пропорцию.',
     confidence: 'starting-point',
     sourceUrl: COMPASS_URL,
   }
-  if (log.taste === 'bitter') return {
+  if (taste === 'bitter') return {
     title: 'Проверить чрезмерную экстракцию',
     reason: 'Горечь может быть связана с экстракцией, но также с обжаркой и самим зерном; меняем только один параметр, чтобы проверить гипотезу.',
     action: 'На следующей чашке сделай помол на один небольшой шаг крупнее. Не задавай универсальное число кликов: используй шкалу выбранной кофемолки.',
     confidence: 'starting-point',
     sourceUrl: COMPASS_URL,
   }
-  if (log.taste === 'weak') return {
+  if (taste === 'weak') return {
     title: 'Проверить крепость напитка',
     reason: 'Водянистость чаще требует проверить концентрацию, а не автоматически менять помол: слабая чашка не равна недоэкстрагированной.',
     action: `Оставь воду, помол и температуру без изменений, увеличь дозу кофе примерно на 5% (с ${log.doseG} до ${Math.round(log.doseG * 1.05 * 10) / 10} г).`,
@@ -136,7 +152,8 @@ function adjacentSize(size: GrindSize | undefined, direction: -1 | 1): GrindSize
 
 /** Creates a separate, explicitly experimental recipe; the source log is never mutated. */
 export function makeTrialRecipe(log: BrewLog): Recipe | undefined {
-  if (!log.taste || log.taste === 'balanced') return undefined
+  const taste = reportedTaste(log)
+  if (!taste || taste === 'balanced') return undefined
   const now = Date.now()
   const base: Recipe = {
     id: uid(),
@@ -154,13 +171,13 @@ export function makeTrialRecipe(log: BrewLog): Recipe | undefined {
     updatedAt: now,
     trial: {
       sourceLogId: log.id,
-      variable: log.taste === 'weak' ? 'dose' : 'grind',
-      baselineTaste: log.taste,
+      variable: taste === 'weak' ? 'dose' : 'grind',
+      baselineTaste: taste,
     },
   }
 
-  if (log.taste === 'sour' || log.taste === 'bitter') {
-    const direction = log.taste === 'sour' ? -1 : 1
+  if (taste === 'sour' || taste === 'bitter') {
+    const direction = taste === 'sour' ? -1 : 1
     const size = adjacentSize(log.grind?.size, direction)
     if (log.grind && size) {
       // A dial setting for the previous particle-size target is not valid for the new target.
@@ -169,7 +186,7 @@ export function makeTrialRecipe(log: BrewLog): Recipe | undefined {
       // Without a known size, keep the record honest and ask for a small manual adjustment.
       base.grind = log.grind ? { grinder: log.grind.grinder } : undefined
     }
-  } else if (log.taste === 'weak') {
+  } else if (taste === 'weak') {
     base.doseG = Math.round(log.doseG * 1.05 * 10) / 10
   }
   return base
@@ -189,7 +206,8 @@ export interface NextExperimentPlan {
  * adjustment as if it were new.
  */
 export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperimentPlan {
-  if (!log.taste) return {
+  const taste = reportedTaste(log)
+  if (!taste) return {
     kind: 'stop',
     title: 'Сначала оцени вкус',
     reason: 'Без сенсорной отметки нельзя обоснованно выбирать следующий эксперимент.',
@@ -202,7 +220,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
     title: 'Сначала выровнять контекст воды',
     reason: 'Категория TDS отличается от исходной чашки. Не объединяй эти результаты в одну экспериментальную серию.',
   }
-  if (log.taste === 'balanced') {
+  if (taste === 'balanced') {
     const recipe: Recipe = {
       id: uid(),
       title: `Повтор для проверки · ${log.title}`,
@@ -220,7 +238,7 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
       trial: {
         sourceLogId: rootId,
         variable: log.trial?.variable ?? 'grind',
-        baselineTaste: log.trial?.baselineTaste ?? root.taste ?? 'balanced',
+        baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
       },
     }
     return {
@@ -240,8 +258,8 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
 
   candidate.trial = {
     sourceLogId: rootId,
-    variable: log.taste === 'weak' ? 'dose' : 'grind',
-    baselineTaste: log.trial?.baselineTaste ?? root.taste ?? log.taste,
+    variable: taste === 'weak' ? 'dose' : 'grind',
+    baselineTaste: log.trial?.baselineTaste ?? reportedTaste(root) ?? taste,
   }
 
   const candidateSignature = trialSignature({
@@ -310,7 +328,7 @@ export function findBestComparableBrew(
       const sameWaterTdsBand = !Object.prototype.hasOwnProperty.call(context, 'waterTdsBand') ||
         candidate.waterTdsBand === context.waterTdsBand
       return sameBean && sameGrinder && sameRoast && sameWaterTdsBand &&
-        candidate.rating !== undefined && candidate.rating >= 4 && candidate.taste === 'balanced'
+        reportedRating(candidate) !== undefined && reportedRating(candidate)! >= 4 && reportedTaste(candidate) === 'balanced'
     })
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.startedAt - a.startedAt)[0]
 }
@@ -401,6 +419,13 @@ export function assessTrialRepeatability(
   history: BrewLog[],
   targetTrial?: BrewLog,
 ): RepeatabilityAssessment {
+  const sourceRating = reportedRating(source)
+  const sourceTaste = reportedTaste(source)
+  if (sourceRating === undefined || sourceTaste === undefined) return {
+    status: 'insufficient', trials: 0, positive: 0, worse: 0, unchanged: 0,
+    summary: 'Для повторяемости нужна исходная чашка с подтверждёнными оценкой и вкусовой отметкой.',
+  }
+
   const referenceTrial = targetTrial?.trial
     ? targetTrial
     : history.find(log => log.trial?.sourceLogId === source.id)
@@ -417,19 +442,18 @@ export function assessTrialRepeatability(
     log.method === source.method &&
     (source.beanRoastDate ? log.beanRoastDate === source.beanRoastDate : !log.beanRoastDate) &&
     (source.grind?.grinder?.id ? log.grind?.grinder?.id === source.grind.grinder.id : !log.grind?.grinder?.id) &&
-    log.taste !== undefined && typeof log.rating === 'number' && Number.isFinite(log.rating) && log.rating >= 1 && log.rating <= 5,
+    reportedTaste(log) !== undefined && reportedRating(log) !== undefined,
   )
 
   let positive = 0
   let worse = 0
   let unchanged = 0
   for (const trial of trials) {
-    const ratingDelta = source.rating !== undefined && trial.rating !== undefined
-      ? trial.rating - source.rating
-      : undefined
-    const tasteImproved = Boolean(source.taste && trial.taste &&
-      source.taste !== 'balanced' && trial.taste === 'balanced')
-    const tasteWorse = Boolean(source.taste === 'balanced' && trial.taste && trial.taste !== 'balanced')
+    const trialRating = reportedRating(trial)!
+    const trialTaste = reportedTaste(trial)!
+    const ratingDelta = trialRating - sourceRating
+    const tasteImproved = sourceTaste !== 'balanced' && trialTaste === 'balanced'
+    const tasteWorse = sourceTaste === 'balanced' && trialTaste !== 'balanced'
     if ((ratingDelta !== undefined && ratingDelta > 0 && !tasteWorse) ||
       (tasteImproved && !(ratingDelta !== undefined && ratingDelta < 0))) positive++
     else if ((ratingDelta !== undefined && ratingDelta < 0) || tasteWorse) worse++
@@ -496,8 +520,8 @@ export function assessTrialEvidenceConfidence(
     log.taste !== undefined &&
     typeof log.rating === 'number' && log.rating >= 1 && log.rating <= 5
   )
-  const ratings = rated.map(log => log.rating!)
-  const balancedTrials = rated.filter(log => log.taste === 'balanced').length
+  const ratings = rated.map(log => reportedRating(log)!)
+  const balancedTrials = rated.filter(log => reportedTaste(log) === 'balanced').length
   const meanRating = ratings.length
     ? Math.round((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length) * 100) / 100
     : undefined
@@ -555,14 +579,17 @@ export function summarizeBeanHistory(
     (bean.roastDate ? log.beanRoastDate === bean.roastDate : !log.beanRoastDate) &&
     log.waterTdsBand === waterTdsBand,
   )
-  const rated = comparable.filter(log => log.rating !== undefined && Number.isFinite(log.rating))
+  const rated = comparable.filter(log => reportedRating(log) !== undefined)
+  const pairedSensory = comparable.filter(log =>
+    reportedRating(log) !== undefined && reportedTaste(log) !== undefined,
+  )
   const temps = comparable.map(log => log.tempC).filter(Number.isFinite).sort((a, b) => a - b)
   const ratios = comparable.filter(log => log.doseG > 0 && log.waterG > 0).map(log => log.waterG / log.doseG).sort((a, b) => a - b)
   const sizes = [...new Set(comparable.map(log => log.grind?.size).filter((v): v is GrindSize => Boolean(v)))]
-  const balancedRated = rated.filter(log => log.taste === 'balanced' && (log.rating ?? 0) >= 4).length
+  const balancedRated = pairedSensory.filter(log => reportedTaste(log) === 'balanced' && (reportedRating(log) ?? 0) >= 4).length
   const confidence: BeanHistoryEvidence['confidence'] =
-    rated.length >= 3 && balancedRated / rated.length >= 2 / 3 ? 'repeatable'
-      : rated.length >= 2 ? 'early-signal' : 'insufficient'
+    pairedSensory.length >= 3 && balancedRated / pairedSensory.length >= 2 / 3 ? 'repeatable'
+      : pairedSensory.length >= 2 ? 'early-signal' : 'insufficient'
   const confidenceNote = confidence === 'repeatable'
     ? 'Внутренняя эвристика BrewMate (минимум 3 оценённые чашки и не менее 2/3 с отметкой balanced и рейтингом ≥4/5) показывает повторяющийся положительный сигнал только для сопоставимых условий. Это не статистическое подтверждение и не доказывает причинность.'
     : confidence === 'early-signal'
@@ -573,8 +600,8 @@ export function summarizeBeanHistory(
     confidence,
     confidenceNote,
     ratedBrews: rated.length,
-    balancedBrews: comparable.filter(log => log.taste === 'balanced').length,
-    meanRating: rated.length ? Math.round((rated.reduce((sum, log) => sum + (log.rating ?? 0), 0) / rated.length) * 10) / 10 : undefined,
+    balancedBrews: comparable.filter(log => reportedTaste(log) === 'balanced').length,
+    meanRating: rated.length ? Math.round((rated.reduce((sum, log) => sum + (reportedRating(log) ?? 0), 0) / rated.length) * 10) / 10 : undefined,
     meanRatio: ratios.length ? Math.round((ratios.reduce((sum, value) => sum + value, 0) / ratios.length) * 10) / 10 : undefined,
     ratioRange: ratios.length ? [ratios[0], ratios[ratios.length - 1]] : undefined,
     medianTempC: temps.length ? (temps.length % 2 ? temps[(temps.length - 1) / 2] : (temps[temps.length / 2 - 1] + temps[temps.length / 2]) / 2) : undefined,

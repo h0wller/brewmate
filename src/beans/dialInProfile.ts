@@ -2,6 +2,7 @@ import type { BrewLog, BrewStep } from '../types'
 import type { TrialEvidenceConfidence } from './dialIn'
 import type { GrindSize } from '../grinders/size'
 import { safeWrite } from '../storageError'
+import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import { isWaterTdsBand } from '../water/tds'
 import type { WaterTdsBand } from '../water/tds'
 
@@ -86,8 +87,11 @@ export function profileFromRepeatableEvidence(
   if (assessment.status !== 'repeatable' || !Number.isInteger(assessment.ratedTrials) || assessment.ratedTrials < 3 ||
     !Number.isInteger(assessment.balancedTrials) || assessment.balancedTrials !== assessment.ratedTrials ||
     !validRatingRange || !grinderId || !log.trial) return undefined
-  if (!log.beanId || !log.beanRoastDate || typeof log.rating !== 'number' || !Number.isFinite(log.rating) ||
-    log.rating < 1 || log.rating > 5 || log.taste !== 'balanced') return undefined
+  if (!log.beanId || !log.beanRoastDate ||
+    !hasUserReportedBrewLogField(log, 'rating') ||
+    !hasUserReportedBrewLogField(log, 'taste') ||
+    log.rating === undefined || log.rating < 1 || log.rating > 5 ||
+    log.taste !== 'balanced') return undefined
   return {
     id: `${grinderId}:${log.method}:${log.id}`,
     grinderId,
