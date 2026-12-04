@@ -11,6 +11,8 @@ import type { Route } from '../route'
 import { formatGrind } from '../grinders/grind'
 import { METHODS, WATER_PROFILES } from '../beans/engine'
 import type { BeanRecipeSelection } from './types'
+import { WATER_TDS_BAND_LABEL } from '../water/tds'
+import type { WaterTdsBand } from '../water/tds'
 
 const MAX_CONTEXT_CHARS = 4_000
 const tasteLabels: Record<string, string> = {
@@ -25,6 +27,12 @@ function boundedContext(parts: string[]): string {
   return text.length <= MAX_CONTEXT_CHARS
     ? text
     : text.slice(0, MAX_CONTEXT_CHARS - 24) + '\n[контекст сокращён]'
+}
+
+function waterContext(band?: WaterTdsBand): string {
+  if (!band) return 'Категория TDS не сохранена в этом рецепте или записи журнала.'
+  return 'Выбранная категория TDS: ' + WATER_TDS_BAND_LABEL[band] +
+    ' (пользовательская отметка, не измерение; не определяет GH/жёсткость или KH/щёлочность).'
 }
 
 function fieldSource(
@@ -217,6 +225,7 @@ export function buildContext(
     if (!recipe) return ''
     const grind = formatGrind(recipe.grind)
     return boundedContext([
+      waterContext(recipe.waterTdsBand),
       'Активный рецепт (план): ' + recipe.title + ', метод ' + recipe.method +
       ', ' + recipe.doseG + ' г кофе, ' + recipe.waterG + ' г воды, ' + recipe.tempC +
       ' °C' + (grind ? ', помол ' + grind : ', помол не указан'),
@@ -252,6 +261,7 @@ export function buildContext(
     const log = route.id ? logs.find(item => item.id === route.id) : undefined
     if (!log) return ''
     return boundedContext([
+      waterContext(log.waterTdsBand),
       'Запись BrewLog: ' + (log.title || 'без названия') +
       ' [' + sourceLabel(log, 'title') + '].',
       ...describeBrewLog(log),
