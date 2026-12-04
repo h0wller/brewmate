@@ -121,10 +121,9 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-function sameBrewLogExceptUpdatedAt(a: BrewLog, b: BrewLog): boolean {
-  const { updatedAt: _aUpdatedAt, ...aContent } = a
-  const { updatedAt: _bUpdatedAt, ...bContent } = b
-  return stableJson(aContent) === stableJson(bContent)
+function brewLogContentSignature(log: BrewLog): string {
+  const { updatedAt: _updatedAt, ...content } = log
+  return stableJson(content)
 }
 
 function assertNoOpaqueFutureProvenanceConflict(
@@ -132,38 +131,43 @@ function assertNoOpaqueFutureProvenanceConflict(
   remote: BrewLog[],
   deleted: Tombstones,
 ): void {
-  // Check every same-ID pair, including duplicates inside one imported/local
-  // collection. cleanList intentionally retains duplicate IDs until merge.
-  const logsById = new Map<string, BrewLog[]>()
+  // Compute one signature per record, then aggregate by ID and content.
+  // This keeps hostile/imported duplicate-ID groups linear instead of comparing
+  // and re-serializing every pair on the main thread.
+  const logsById = new Map<string, Map<string, { hasOpaque: boolean; hasActive: boolean }>>()
+
   for (const log of [...local, ...remote]) {
-    const matches = logsById.get(log.id) ?? []
-    matches.push(log)
-    logsById.set(log.id, matches)
+    const signature = brewLogContentSignature(log)
+    let bySignature = logsById.get(log.id)
+    if (!bySignature) {
+      bySignature = new Map()
+      logsById.set(log.id, bySignature)
+    }
+
+    let state = bySignature.get(signature)
+    if (!state) {
+      state = { hasOpaque: false, hasActive: false }
+      bySignature.set(signature, state)
+    }
+
+    state.hasOpaque ||= hasOpaqueFutureMetadata(log)
+    const deletedAt = deleted[log.id]
+    // Preserve the previous pairwise rule exactly: a record is superseded
+    // only when the tombstone timestamp compares >= its updatedAt.
+    const superseded = deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)
+    state.hasActive ||= !superseded
   }
 
-  for (const [id, records] of logsById) {
-    const deletedAt = deleted[id]
-    for (let i = 0; i < records.length; i += 1) {
-      const first = records[i]
-      for (let j = i + 1; j < records.length; j += 1) {
-        const second = records[j]
-        // A tombstone that supersedes both copies safely wins over their content conflict.
-        if (
-          deletedAt !== undefined &&
-          deletedAt >= (first.updatedAt ?? 0) &&
-          deletedAt >= (second.updatedAt ?? 0)
-        ) continue
+  for (const bySignature of logsById.values()) {
+    if (bySignature.size <= 1) continue
+    const states = [...bySignature.values()]
+    if (!states.some(state => state.hasOpaque) || !states.some(state => state.hasActive)) continue
 
-        if (!hasOpaqueFutureMetadata(first) && !hasOpaqueFutureMetadata(second)) continue
-        if (sameBrewLogExceptUpdatedAt(first, second)) continue
-
-        throw new Error(
-          'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
-          'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
-          'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
-        )
-      }
-    }
+    throw new Error(
+      'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
+      'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
+      'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
+    )
   }
 }
 
