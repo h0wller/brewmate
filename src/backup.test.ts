@@ -103,6 +103,7 @@ describe('BrewLog provenance backup compatibility', () => {
       steps: [],
       startedAt: 1_000,
       durationS: 180,
+      rating: 5,
       finalG: 24,
       curve: [{
         t: 180,

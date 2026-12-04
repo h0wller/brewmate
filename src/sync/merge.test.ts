@@ -168,6 +168,7 @@ describe('BrewLog provenance sanitization and compatibility', () => {
     const rawLog = {
       id: 'log-1', title: 'V60', createdAt: 1, updatedAt: 2,
       notes: 'Clean cup',
+      rating: 4,
       provenance: validProvenance,
       curve: [{ t: 4, g: 24.7, evidence: validEvidence }],
     }
@@ -235,7 +236,7 @@ describe('BrewLog provenance sanitization and compatibility', () => {
       },
     }
     const clean = sanitizeData({
-      logs: [{ id: 'log-1', title: 'V60', createdAt: 1, provenance: extended }],
+      logs: [{ id: 'log-1', title: 'V60', rating: 4, createdAt: 1, provenance: extended }],
     }).logs[0]
 
     expect(clean.provenance).toEqual(extended)
