@@ -351,7 +351,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     <div>
       <button className="back" onClick={onBack}>← Назад</button>
       <h1>Помощь с помолом</h1>
-      {log && <div className="small" style={{ marginTop: 0 }}>Для записи «{log.title}»: настройка и вкус взяты из неё, их можно поправить.</div>}
+      {log && <div className="small" style={{ marginTop: 0 }}>Для записи «{log.title}»: настройка взята из неё; подтверждённая вкусовая отметка подставляется только при наличии валидного происхождения. Вкус можно указать заново.</div>}
 
       {step === 'setup' && (
         <>
