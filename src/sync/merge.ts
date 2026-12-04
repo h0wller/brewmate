@@ -52,13 +52,32 @@ function sanitizeWaterTdsBand<T extends { waterTdsBand?: unknown }>(item: T): T 
   return clean as T
 }
 
+function sanitizeBrewLogWaterTdsBand(log: BrewLog): BrewLog {
+  const clean = sanitizeWaterTdsBand(log)
+  if (log.waterTdsBand === undefined || clean.waterTdsBand !== undefined) return clean
+
+  const provenance = (clean as BrewLog & { provenance?: unknown }).provenance
+  if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return clean
+  const record = provenance as Record<string, unknown>
+  if (record.version !== 1 || !record.fields || typeof record.fields !== 'object' || Array.isArray(record.fields)) {
+    return clean
+  }
+
+  const fields = record.fields as Record<string, unknown>
+  if (!Object.prototype.hasOwnProperty.call(fields, 'waterTdsBand')) return clean
+
+  const cleanFields = { ...fields }
+  delete cleanFields.waterTdsBand
+  return { ...clean, provenance: { ...record, fields: cleanFields } } as BrewLog
+}
+
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(item => sanitizeBrewLogProvenance(migrateGrind(sanitizeWaterTdsBand(item)))),
+    logs: cleanList<BrewLog>(r.logs).map(item => sanitizeBrewLogProvenance(migrateGrind(sanitizeBrewLogWaterTdsBand(item)))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),
