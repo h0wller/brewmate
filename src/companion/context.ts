@@ -11,8 +11,7 @@ import type { Route } from '../route'
 import { formatGrind } from '../grinders/grind'
 import { METHODS, WATER_PROFILES } from '../beans/engine'
 import type { BeanRecipeSelection } from './types'
-import { WATER_TDS_BAND_LABEL } from '../water/tds'
-import type { WaterTdsBand } from '../water/tds'
+import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 
 const MAX_CONTEXT_CHARS = 4_000
 const tasteLabels: Record<string, string> = {
@@ -29,8 +28,9 @@ function boundedContext(parts: string[]): string {
     : text.slice(0, MAX_CONTEXT_CHARS - 24) + '\n[контекст сокращён]'
 }
 
-function waterContext(band?: WaterTdsBand): string {
-  if (!band) return 'Категория TDS не сохранена в этом рецепте или записи журнала.'
+function waterContext(band: unknown): string {
+  if (band === undefined) return 'Категория TDS не сохранена в этом рецепте или записи журнала.'
+  if (!isWaterTdsBand(band)) return 'Категория TDS не распознана и не учитывается в контексте.'
   return 'Выбранная категория TDS: ' + WATER_TDS_BAND_LABEL[band] +
     ' (пользовательская отметка, не измерение; не определяет GH/жёсткость или KH/щёлочность).'
 }
@@ -59,15 +59,22 @@ function sourceLabel(log: BrewLog, field: BrewLogProvenanceFieldV1): string {
   }
 }
 
+function isValidWeightSample(sample: unknown): sample is WeightSample {
+  if (typeof sample !== 'object' || sample === null || Array.isArray(sample)) return false
+  const value = sample as Record<string, unknown>
+  return typeof value.t === 'number' && Number.isFinite(value.t) && value.t >= 0 &&
+    typeof value.g === 'number' && Number.isFinite(value.g)
+}
+
 function isInstrumentEvidence(
-  sample: WeightSample,
+  sample: unknown,
 ): sample is WeightSample & { evidence: WeightSampleInstrumentEvidenceV1 } {
-  if (typeof sample !== 'object' || sample === null) return false
+  if (!isValidWeightSample(sample)) return false
   const evidence = (sample as { evidence?: unknown }).evidence
-  if (typeof evidence !== 'object' || evidence === null) return false
+  if (typeof evidence !== 'object' || evidence === null || Array.isArray(evidence)) return false
   const value = evidence as Record<string, unknown>
   if (value.version !== 1 || value.kind !== 'instrument_reading') return false
-  if (typeof value.instrument !== 'object' || value.instrument === null) return false
+  if (typeof value.instrument !== 'object' || value.instrument === null || Array.isArray(value.instrument)) return false
 
   const instrument = value.instrument as Record<string, unknown>
   if (instrument.type !== 'scale' || instrument.transport !== 'web_bluetooth') return false
@@ -144,14 +151,18 @@ function describeBrewLog(log: BrewLog): string[] {
   const curve = Array.isArray(log.curve) ? log.curve : []
   const last = curve.at(-1)
   if (curve.length) {
+    const validSampleCount = curve.filter(isValidWeightSample).length
     const evidencedCount = curve.filter(isInstrumentEvidence).length
+    const malformedCount = curve.length - validSampleCount
     parts.push(
       'Сохранённая весовая кривая: записано точек ' + curve.length +
+      '; корректных точек: ' + validSampleCount +
       '; точки с валидным BLE evidence: ' + evidencedCount +
-      '; без такого evidence: ' + (curve.length - evidencedCount) + '.',
+      '; без такого evidence: ' + (validSampleCount - evidencedCount) +
+      '; повреждено ' + malformedCount + '.',
     )
 
-    if (last && isInstrumentEvidence(last)) {
+    if (isInstrumentEvidence(last)) {
       const evidence = last.evidence
       const driver = evidence.instrument.driverLabel || evidence.instrument.driverId
       parts.push(
@@ -162,17 +173,19 @@ function describeBrewLog(log: BrewLog): string[] {
         '; BLE receivedAtMs=' + evidence.receivedAtMs +
         '. t — время на шкале таймера, receivedAtMs — время получения BLE notification.',
       )
-    } else if (last) {
+    } else if (isValidWeightSample(last)) {
       parts.push(
         'Последняя точка кривой: ' + last.t + ' с / ' + last.g +
         ' г; происхождение показания не указано.',
       )
+    } else {
+      parts.push('Последняя точка кривой повреждена или неполна и не включена в контекст.')
     }
   }
 
   if (Number.isFinite(log.finalG)) {
     const source = fieldSource(log, 'finalG')
-    const isLastCurvePoint = !!last && log.finalG === last.g
+    const isLastCurvePoint = isValidWeightSample(last) && log.finalG === last.g
     if (
       source?.kind === 'calculated' &&
       source.operation === 'last_curve_sample' &&
