@@ -77,6 +77,12 @@ describe('createBrewLogProvenance', () => {
     const provenance = createBrewLogProvenance(baseLog({ finalG: 239 }), 181_000)
     expect(provenance.fields?.finalG).toBeUndefined()
   })
+
+
+  it('does not assign derived provenance if startedAt does not match createdAt minus duration', () => {
+    const provenance = createBrewLogProvenance(baseLog({ startedAt: 999 }), 181_000)
+    expect(provenance.fields?.startedAt).toBeUndefined()
+  })
 })
 
 describe('updateBrewLogWithProvenance', () => {
