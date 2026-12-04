@@ -74,7 +74,8 @@ describe('OpenCode GitHub MCP permissions', () => {
     for (const instructions of [coordinatorInstructions, coordinationProtocol]) {
       expect(instructions).toContain('docs/agents/opencode-github-bridge.md')
       expect(instructions).toContain('v2.2.3')
-      expect(instructions).toMatch(/неизвестн[а-я]*.{0,100}gh/i)
+      expect(instructions).toMatch(/неизвестн[а-я]*/i)
+      expect(instructions).toMatch(/не запускай `gh`|запрещено запускать `gh`/i)
       expect(instructions).toMatch(/Allow once/)
       expect(instructions).toMatch(/Always allow/)
     }
