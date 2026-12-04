@@ -43,7 +43,16 @@ function fieldSource(
   return log.provenance?.version === 1 ? log.provenance.fields?.[field] : undefined
 }
 
+function hasOpaqueVersion(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  return Object.prototype.hasOwnProperty.call(record, 'version') && record.version !== 1
+}
+
 function sourceLabel(log: BrewLog, field: BrewLogProvenanceFieldV1): string {
+  if (hasOpaqueVersion((log as unknown as { provenance?: unknown }).provenance)) {
+    return 'provenance неизвестной версии не интерпретируется этой версией BrewMate'
+  }
   const source = fieldSource(log, field)
   if (!source) return 'источник не указан'
 
@@ -65,6 +74,11 @@ function isValidWeightSample(sample: unknown): sample is WeightSample {
   const value = sample as Record<string, unknown>
   return typeof value.t === 'number' && Number.isFinite(value.t) && value.t >= 0 &&
     typeof value.g === 'number' && Number.isFinite(value.g)
+}
+
+function hasUnsupportedFutureEvidence(sample: unknown): boolean {
+  if (!isValidWeightSample(sample)) return false
+  return hasOpaqueVersion((sample as unknown as Record<string, unknown>).evidence)
 }
 
 function isInstrumentEvidence(
@@ -154,12 +168,14 @@ function describeBrewLog(log: BrewLog): string[] {
   if (curve.length) {
     const validSampleCount = curve.filter(isValidWeightSample).length
     const evidencedCount = curve.filter(isInstrumentEvidence).length
+    const unsupportedEvidenceCount = curve.filter(hasUnsupportedFutureEvidence).length
     const malformedCount = curve.length - validSampleCount
     parts.push(
       'Сохранённая весовая кривая: записано точек ' + curve.length +
       '; корректных точек: ' + validSampleCount +
       '; точки с валидным BLE evidence: ' + evidencedCount +
-      '; без такого evidence: ' + (validSampleCount - evidencedCount) +
+      '; точки с неподдерживаемым evidence: ' + unsupportedEvidenceCount +
+      '; без evidence: ' + (validSampleCount - evidencedCount - unsupportedEvidenceCount) +
       '; повреждено ' + malformedCount + '.',
     )
 
@@ -173,6 +189,12 @@ function describeBrewLog(log: BrewLog): string[] {
         ' г (смещение тары приложения); device stable: ' + String(evidence.deviceStable) +
         '; BLE receivedAtMs=' + evidence.receivedAtMs +
         '. t — время на шкале таймера, receivedAtMs — время получения BLE notification.',
+      )
+    } else if (hasUnsupportedFutureEvidence(last)) {
+      parts.push(
+        'Последняя точка кривой: ' + last.t + ' с / ' + last.g +
+        ' г; сохранено evidence неизвестной версии, которое не интерпретируется этой версией BrewMate. ' +
+        'Тип прибора и смысл показания не утверждаются.',
       )
     } else if (isValidWeightSample(last)) {
       parts.push(
