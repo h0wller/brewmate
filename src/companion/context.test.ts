@@ -32,6 +32,15 @@ describe('buildContext',()=>{
   const legacy=buildContext({name:'entry',id:'l1'},[],[],[log()])
   expect(legacy).toContain('Категория TDS не сохранена')
  })
+ it('keeps saved TDS context before oversized recipe and journal titles within the context limit',()=>{
+  const recipeContext=buildContext({name:'timer',id:'r1'},[recipe({title:'x'.repeat(5000),waterTdsBand:'low'})],[],[])
+  expect(recipeContext.length).toBeLessThanOrEqual(4_000)
+  expect(recipeContext).toContain('Низкий TDS')
+
+  const journalContext=buildContext({name:'entry',id:'l1'},[],[],[log({title:'x'.repeat(5000),waterTdsBand:'high'})])
+  expect(journalContext.length).toBeLessThanOrEqual(4_000)
+  expect(journalContext).toContain('Высокий TDS')
+ })
  it('formats recipe grind by id',()=>{
   const r=recipe({grind:{grinder:{id:'comandante-c40',label:'Comandante C40'},setting:'22 клика',size:'medium_fine'}})
   expect(buildContext({name:'timer',id:'r1'},[r],[],[])).toContain('22 клика');expect(buildContext({name:'timer',id:'r1'},[r],[],[])).not.toContain('[object Object]');expect(buildContext({name:'timer',id:'none'},[r],[],[])).toBe('')
