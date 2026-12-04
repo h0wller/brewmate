@@ -94,19 +94,11 @@ const mergeDeleted = (a: Tombstones, b: Tombstones): Tombstones => {
 /* Побеждает более свежая правка (updatedAt); при равенстве — локальная запись.
    Запись, удалённая позже последней правки, в результат не попадает. */
 
-function hasOpaqueVersion(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) &&
-    Object.prototype.hasOwnProperty.call(value, 'version') &&
-    (value as Record<string, unknown>).version !== 1
-}
-
-function hasOpaqueFutureMetadata(log: BrewLog): boolean {
+function hasOpaqueFutureProvenance(log: BrewLog): boolean {
   const provenance = (log as unknown as { provenance?: unknown }).provenance
-  if (hasOpaqueVersion(provenance)) return true
-  return Array.isArray(log.curve) && log.curve.some(sample => {
-    if (typeof sample !== 'object' || sample === null || Array.isArray(sample)) return false
-    return hasOpaqueVersion((sample as Record<string, unknown>).evidence)
-  })
+  return typeof provenance === 'object' && provenance !== null && !Array.isArray(provenance) &&
+    Object.prototype.hasOwnProperty.call(provenance, 'version') &&
+    (provenance as Record<string, unknown>).version !== 1
 }
 
 /* Compare JSON data independent of object-key order and ordinary JSON omission of undefined properties. */
@@ -132,7 +124,7 @@ function assertNoOpaqueFutureProvenanceConflict(local: BrewLog[], remote: BrewLo
   for (const localLog of local) {
     const remoteLog = remoteById.get(localLog.id)
     if (!remoteLog) continue
-    if (!hasOpaqueFutureMetadata(localLog) && !hasOpaqueFutureMetadata(remoteLog)) continue
+    if (!hasOpaqueFutureProvenance(localLog) && !hasOpaqueFutureProvenance(remoteLog)) continue
     if (sameBrewLogExceptUpdatedAt(localLog, remoteLog)) continue
 
     throw new Error(
