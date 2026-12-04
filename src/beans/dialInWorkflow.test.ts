@@ -92,11 +92,13 @@ describe('dial-in workflow integration', () => {
     expect(findDialInProfile(saved, 'comandante-c40', 'moccamaster', { matchBean: true, beanId: 'bean-1', matchRoastDate: true, roastDate: '2026-10-02' })).toBeUndefined()
   })
 
-  it('does not confirm cups missing taste or rating', () => {
+  it('requires confirmed taste for each trial and does not promote fewer than three', () => {
     const missingTaste = trial('no-taste', { taste: undefined })
     const missingRating = trial('no-rating', { rating: undefined })
-    expect(assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')]).status).toBe('insufficient')
-    expect(assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')]).trials).toBe(1)
+    const assessment = assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')])
+
+    expect(assessment.status).toBe('insufficient')
+    expect(assessment.trials).toBe(2)
   })
 
   it('does not combine three different recipes into a repeatable series', () => {
