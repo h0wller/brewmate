@@ -71,7 +71,7 @@ gh pr list --repo h0wller/brewmate --state open
 
 Если CLI не авторизован, `gh auth login` также выполняет сам пользователь в отдельном терминале. Не выводи токен командой `gh auth token`, не вставляй его в конфигурацию и не передавай в чат/Issue/PR.
 
-В `opencode.json` дополнительно заданы `tool.use` hard-deny policies для scanner-visible командных ресурсов `shell:gh*`, `shell:*gh.exe*`, `shell:*gh.cmd*` и `shell:*gh.bat*`. Это дополнительная защита только для ресурсов, которые shell scanner действительно передал на проверку; она не считается доказательством защиты от scanner-opaque PowerShell input. Поэтому запрет agent-shell `gh` остаётся абсолютным, а не условным по версии.
+В `opencode.json` дополнительно заданы `tool.use` hard-deny policies для scanner-visible командных ресурсов `shell:gh*`, `shell:*/gh*` (включая абсолютные пути вроде `/usr/bin/gh`), `shell:*gh.exe*`, `shell:*gh.cmd*` и `shell:*gh.bat*`. Это дополнительная защита только для ресурсов, которые shell scanner действительно передал на проверку; она не считается доказательством защиты от scanner-opaque PowerShell input. Поэтому запрет agent-shell `gh` остаётся абсолютным, а не условным по версии.
 
 Глобальное permission `shell:* = ask` остаётся для обычных инструментов разработки, но не является разрешением на запуск `gh` агентом.
 

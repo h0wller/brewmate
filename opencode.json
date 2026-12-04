@@ -49,6 +49,11 @@
       "action": "tool.use",
       "resource": "shell:*gh.bat*",
       "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*/gh*",
+      "effect": "deny"
     }
   ]
 }
