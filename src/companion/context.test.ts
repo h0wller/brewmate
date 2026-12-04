@@ -7,6 +7,31 @@ const bean=(p:Partial<BeanProfile>={}):BeanProfile=>({id:'b1',name:'Эфиопи
 const log=(p:Partial<BrewLog>={}):BrewLog=>({id:'l1',rating:4,method:'V60',doseG:15,waterG:250,tempC:92,steps:[],durationS:180,createdAt:1,...p} as BrewLog)
 describe('buildContext',()=>{
  it('returns empty context outside companion screens',()=>{expect(buildContext({name:'brew'},[],[],[])).toBe('');expect(buildContext({name:'settings'},[],[],[])).toBe('')})
+ it('includes the selected TDS category in timer and edit context without calling it a measurement',()=>{
+  const bands=[['low','Низкий TDS'],['medium','Средний TDS'],['high','Высокий TDS']] as const
+  for(const routeName of ['timer','edit'] as const) for(const [band,label] of bands){
+   const context=buildContext({name:routeName,id:'r1'},[recipe({waterTdsBand:band})],[],[])
+   expect(context).toContain(label)
+   expect(context).toContain('не измерение')
+   expect(context).toContain('GH')
+   expect(context).toContain('KH')
+  }
+  const legacy=buildContext({name:'timer',id:'r1'},[recipe()],[],[])
+  expect(legacy).toContain('Категория TDS не сохранена')
+ })
+
+ it('includes the saved TDS category in journal context and leaves legacy entries unclassified',()=>{
+  const bands=[['low','Низкий TDS'],['medium','Средний TDS'],['high','Высокий TDS']] as const
+  for(const [band,label] of bands){
+   const context=buildContext({name:'entry',id:'l1'},[],[],[log({waterTdsBand:band})])
+   expect(context).toContain(label)
+   expect(context).toContain('не измерение')
+   expect(context).toContain('GH')
+   expect(context).toContain('KH')
+  }
+  const legacy=buildContext({name:'entry',id:'l1'},[],[],[log()])
+  expect(legacy).toContain('Категория TDS не сохранена')
+ })
  it('formats recipe grind by id',()=>{
   const r=recipe({grind:{grinder:{id:'comandante-c40',label:'Comandante C40'},setting:'22 клика',size:'medium_fine'}})
   expect(buildContext({name:'timer',id:'r1'},[r],[],[])).toContain('22 клика');expect(buildContext({name:'timer',id:'r1'},[r],[],[])).not.toContain('[object Object]');expect(buildContext({name:'timer',id:'none'},[r],[],[])).toBe('')
