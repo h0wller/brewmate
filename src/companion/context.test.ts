@@ -266,4 +266,27 @@ describe('buildContext',()=>{
   expect(c).toContain('finalG — расчётное значение')
  })
 
+ it('labels unsupported future BrewLog provenance separately from absent sources',()=>{
+  const future={version:2,fields:{rating:{kind:'verified_review',reviewer:'new-client'}},verification:{algorithm:'v2',proof:'opaque'}}
+  const c=buildContext({name:'entry',id:'l1'},[],[],[log({provenance:future as never})])
+
+  expect(c).toContain('provenance неизвестной версии')
+  expect(c).toContain('не интерпретируется этой версией BrewMate')
+  expect(c).not.toContain('источник не указан')
+ })
+
+ it('reports unsupported future point evidence separately from missing evidence',()=>{
+  const futureEvidence={version:2,kind:'scale_measurement_v2',payload:{opaque:true}}
+  const c=buildContext({name:'entry',id:'l1'},[],[],[log({
+   curve:[{t:10,g:24,evidence:futureEvidence}] as never,
+  })])
+
+  expect(c).toContain('точки с неподдерживаемым evidence: 1')
+  expect(c).toContain('точки с валидным BLE evidence: 0')
+  expect(c).toContain('evidence неизвестной версии')
+  expect(c).toContain('не интерпретируется этой версией BrewMate')
+  expect(c).not.toContain('BLE-весы')
+ })
+
+
 })
