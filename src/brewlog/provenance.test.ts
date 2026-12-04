@@ -376,6 +376,52 @@ describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
     expect((result.provenance as unknown as Record<string, unknown>).extension).toEqual(extension)
   })
 
+  it('validates derived provenance against current BrewLog values and prunes absent values', () => {
+    const sources = {
+      startedAt: {
+        kind: 'derived' as const,
+        calculatedAtMs: 181_000,
+        operation: 'created_at_minus_duration' as const,
+        version: 1 as const,
+        inputs: ['createdAt', 'durationS'] as ['createdAt', 'durationS'],
+      },
+      finalG: {
+        kind: 'calculated' as const,
+        calculatedAtMs: 181_000,
+        operation: 'last_curve_sample' as const,
+        version: 1 as const,
+        inputs: ['curve'] as ['curve'],
+      },
+    }
+
+    const valid = withFields(sources)
+    expect(sanitizeBrewLogProvenance(valid)).toBe(valid)
+
+    const wrongStartedAt = withFields(sources)
+    wrongStartedAt.startedAt = 999
+    const invalidStart = sanitizeBrewLogProvenance(wrongStartedAt)
+    expect(invalidStart.provenance).toBeUndefined()
+    expect(invalidStart.startedAt).toBe(999)
+
+    const wrongFinalG = withFields(sources)
+    wrongFinalG.finalG = 239
+    const invalidFinal = sanitizeBrewLogProvenance(wrongFinalG)
+    expect(invalidFinal.provenance).toBeUndefined()
+    expect(invalidFinal.finalG).toBe(239)
+
+    const missingStartedAt = withFields(sources)
+    missingStartedAt.startedAt = undefined
+    const prunedStart = sanitizeBrewLogProvenance(missingStartedAt)
+    expect(prunedStart.provenance?.fields?.startedAt).toBeUndefined()
+    expect(prunedStart.provenance?.fields?.finalG).toEqual(sources.finalG)
+
+    const missingFinalG = withFields(sources)
+    missingFinalG.finalG = undefined
+    const prunedFinal = sanitizeBrewLogProvenance(missingFinalG)
+    expect(prunedFinal.provenance?.fields?.finalG).toBeUndefined()
+    expect(prunedFinal.provenance?.fields?.startedAt).toEqual(sources.startedAt)
+  })
+
   it('accepts a self-describing estimate on any known field', () => {
     const log = withFields({ finalG: { kind: 'estimated', estimatedAtMs: 1_000, method: 'm', version: '1', inputs: [] } })
 
