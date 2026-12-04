@@ -21,6 +21,12 @@
       "action": "github_*",
       "resource": "*",
       "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
     }
-  ]
+  ],
+  "default_agent": "coordinator"
 }

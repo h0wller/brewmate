@@ -8,7 +8,7 @@
 
 ## Конфигурация
 
-В корневом `opencode.json` настроены два remote MCP server:
+В корневом `opencode.json` настроены `default_agent: coordinator`, глобальные permission rules и два remote MCP server:
 
 - `github` — официальный GitHub MCP endpoint `https://api.githubcopilot.com/mcp/`, OAuth.
 - `context7` — `https://mcp.context7.com/mcp`, без OAuth; API key не задан.
@@ -57,7 +57,7 @@ opencode mcp list
 
 ## Fallback через GitHub CLI
 
-Если GitHub MCP временно недоступен, OpenCode может использовать уже настроенный GitHub CLI:
+Если GitHub MCP временно недоступен, OpenCode может использовать уже настроенный GitHub CLI. Каждая команда shell, включая любые `gh` read/write команды, отдельно запрашивает approval; используй только `Allow once`, проверь `--repo` и содержимое команды. Не сохраняй approval через `Always allow` для `gh`.
 
 ```bash
 gh auth status
@@ -82,9 +82,10 @@ gh pr list --repo h0wller/brewmate --state open
 
 - Не использовать PAT в project config и не коммитить секреты.
 - Выдавать GitHub OAuth только необходимые права; фактические возможности MCP ограничены разрешениями аккаунта и политиками организации.
-- MCP server toolsets — только верхняя граница доступных действий. В корневом `opencode.json` глобальное правило `github_*` = `deny`; специализированные агенты `architect`, `backend`, `frontend` и `judge` также явно запрещают GitHub MCP. Они передают GitHub-операции координатору.
+- MCP server toolsets — только верхняя граница доступных действий. В корневом `opencode.json` глобальное правило `github_*` = `deny`; специализированные агенты `architect`, `backend`, `frontend` и `judge` также явно запрещают GitHub MCP. Они передают GitHub-операции координатору. Для новых сессий `default_agent` выбирает `coordinator`; уже существующие сессии настройка не переключает.
 - Только `coordinator` получает точный allowlist read-only tools. Разрешение построено на именах текущих инструментов, а не на широких префиксах `get_*`, `list_*` или `search_*`; неизвестные GitHub actions остаются в `ask`.
 - Любая запись через GitHub MCP, включая комментарии, создание веток, Issues, PR и запуск workflow, требует approval. Ресурс MCP — wildcard, поэтому политика не пытается выдавать автоматические записи только для `h0wller/brewmate`.
 - Изменение файлов, low-level Git Data API write, merge/auto-merge и опасные repository mutations жёстко запрещены для coordinator agent.
-- Не использовать `Always allow` для GitHub actions без отдельного пересмотра безопасности. Явный `deny` остаётся запретом.
+- Глобальное shell permission `shell:* = ask` требует одобрения перед каждой командой оболочки, включая GitHub CLI `gh`. Это закрывает обход GitHub MCP permissions через CLI от встроенного `build` и других агентов.
+- Не использовать `Always allow` для GitHub MCP mutation / workflow actions или GitHub CLI shell-команд. Одобрять GitHub CLI-команды только через `Allow once` после проверки конкретной команды и репозитория. Явный `deny` остаётся запретом.
 - Подключение MCP не означает разрешение на любые действия: агент следует AGENTS.md и Working Agreement.

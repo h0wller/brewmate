@@ -56,6 +56,20 @@ const readOnlyActions = [
 ]
 
 describe('OpenCode GitHub MCP permissions', () => {
+  it('selects coordinator as the default primary agent for fresh sessions', () => {
+    const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
+    expect(config.default_agent).toBe('coordinator')
+  })
+
+  it('requires approval for every shell command, including GitHub CLI fallback from the built-in build agent', () => {
+    const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
+    expect(config.permissions).toContainEqual({
+      action: 'shell',
+      resource: '*',
+      effect: 'ask',
+    })
+  })
+
   it('globally denies GitHub MCP unless an individual agent has a narrower exception', () => {
     const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'))
     expect(config.permissions).toContainEqual({
