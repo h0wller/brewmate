@@ -108,6 +108,49 @@ describe('mergeData', () => {
     expect(merged.deleted['opaque-delete']).toBe(30)
   })
 
+  it('rejects conflicting opaque metadata duplicates within either input collection', () => {
+    const baseLog = {
+      id: 'opaque-input-duplicate', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const future = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'content written by a future client',
+      provenance: { version: 2, verification: { signature: 'opaque' } },
+    } as unknown as BrewLog
+    const newerLegacyDuplicate = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'legacy edit without opaque metadata',
+    } as BrewLog
+
+    expect(() => mergeData(
+      data({ logs: [future, newerLegacyDuplicate] }),
+      emptyData(),
+    )).toThrow(/provenance неизвестной версии/)
+    expect(() => mergeData(
+      emptyData(),
+      data({ logs: [future, newerLegacyDuplicate] }),
+    )).toThrow(/provenance неизвестной версии/)
+  })
+
+  it('still merges identical opaque duplicates within one input collection', () => {
+    const baseLog = {
+      id: 'opaque-identical-input-duplicate', title: 'V60', method: 'v60',
+      doseG: 15, waterG: 250, tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const provenance = { version: 2, verification: { signature: 'opaque' } }
+    const older = { ...baseLog, updatedAt: 10, provenance } as unknown as BrewLog
+    const newer = { ...baseLog, updatedAt: 20, provenance } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [older, newer] }), emptyData())
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].provenance).toEqual(provenance)
+  })
+
   it('checks every duplicate remote BrewLog ID for opaque future metadata conflicts', () => {
     const baseLog = {
       id: 'opaque-duplicate', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
