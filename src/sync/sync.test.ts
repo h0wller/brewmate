@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from './merge'
 import { syncAll, syncWithStore } from './sync'
-import type { Recipe } from '../types'
+import type { BrewLog, Recipe } from '../types'
 
 
 afterEach(() => vi.unstubAllGlobals())
@@ -332,4 +332,36 @@ describe('syncAll compare-and-swap requests', () => {
     expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe('__NULL__')
     expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
+  it('does not write a stale local BrewLog over a conflicting remote future-provenance record', async () => {
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const remoteLog = {
+      ...baseLog, updatedAt: 20, notes: 'newer client edit',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const localLog = { ...baseLog, updatedAt: 30, notes: 'offline legacy edit' } as BrewLog
+    const remoteData = { ...emptyData(), logs: [remoteLog] }
+    let updateCalls = 0
+
+    const store = {
+      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
+      insert: async () => ({ inserted: false }),
+      update: async () => {
+        updateCalls += 1
+        return { updated: true }
+      },
+    }
+
+    await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => baseTime))
+      .rejects.toThrow(/неизвестной версии provenance/)
+    expect(updateCalls).toBe(0)
+    expect(remoteData.logs[0]).toEqual(remoteLog)
+  })
+
 })

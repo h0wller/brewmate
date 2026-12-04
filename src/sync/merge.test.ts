@@ -431,4 +431,56 @@ describe('buildPayload', () => {
     expect(buildPayload([1, 2], data({})).recipes).toEqual([])
     expect(buildPayload('x', data({ recipes: [recipe('z')] })).recipes).toHaveLength(1)
   })
+  it('refuses to merge conflicting BrewLog copies when either has opaque future provenance', () => {
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const future = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'written by newer client',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const legacyEdit = { ...baseLog, updatedAt: 20, notes: 'offline edit' } as BrewLog
+
+    expect(() => mergeData(data({ logs: [legacyEdit] }), data({ logs: [future] })))
+      .toThrow(/неизвестной версии provenance/)
+    expect(() => mergeData(data({ logs: [future] }), data({ logs: [legacyEdit] })))
+      .toThrow(/неизвестной версии provenance/)
+  })
+
+  it('merges identical future-provenance copies when only updatedAt and key order differ', () => {
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const futureLocal = {
+      ...baseLog, updatedAt: 20, notes: 'same content',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const futureRemote = {
+      ...baseLog, updatedAt: 10, notes: 'same content',
+      provenance: {
+        verification: { signature: 'opaque', algorithm: 'future-v2' },
+        fields: { notes: { proof: 'opaque', kind: 'verified_review' } },
+        version: 2,
+      },
+    } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [futureLocal] }), data({ logs: [futureRemote] }))
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].provenance).toEqual(futureLocal.provenance)
+  })
+
 })
