@@ -86,7 +86,7 @@ describe('OpenCode GitHub MCP permissions', () => {
     for (const rule of cliDenies) expect(config.policies).toContainEqual(rule)
 
     for (const instructions of [bridgeGuide, coordinatorInstructions, coordinationProtocol]) {
-      expect(instructions).toMatch(/не запускать|не выполнять|запрещено запускать[^\n]*\`gh\`[^\n]*agent shell/i)
+      expect(instructions).toMatch(/не запуск[а-я]*[^\n]*gh[^\n]*agent shell/i)
       expect(instructions).toMatch(/терминал[^\n]*вне agent shell|вне agent shell[^\n]*терминал/i)
     }
     expect(bridgeGuide).not.toMatch(/минимальн[а-я]* версия[^\n]*v2\.2\.3/i)
