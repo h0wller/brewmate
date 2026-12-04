@@ -190,7 +190,7 @@ function describeBrewLog(log: BrewLog): string[] {
         '; BLE receivedAtMs=' + evidence.receivedAtMs +
         '. t — время на шкале таймера, receivedAtMs — время получения BLE notification.',
       )
-    } else if (hasUnsupportedFutureEvidence(last)) {
+    } else if (isValidWeightSample(last) && hasUnsupportedFutureEvidence(last)) {
       parts.push(
         'Последняя точка кривой: ' + last.t + ' с / ' + last.g +
         ' г; сохранено evidence неизвестной версии, которое не интерпретируется этой версией BrewMate. ' +
