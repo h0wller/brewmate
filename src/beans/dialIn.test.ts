@@ -628,9 +628,8 @@ describe('provenance-aware sensory evidence', () => {
       provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
     })
     const result = assessTrialOutcome(source, trial)
-    expect(result.verdict).toBe('inconclusive')
-    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(true)
-    expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(false)
+    expect(result.verdict).toBe('promising')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(false)
     expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(true)
   })
 
