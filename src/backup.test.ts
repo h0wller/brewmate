@@ -4,7 +4,7 @@ import type { DialInProfile } from './beans/dialInProfile'
 import type { PhotoGrindProfile } from './grind/store'
 import { emptyData, sanitizeData } from './sync/merge'
 import { emptyProfile } from './grinders/profile'
-import type { GrinderProfile } from './types'
+import type { BrewLog, GrinderProfile } from './types'
 
 const mine: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: { medium: '24' } }
 const photoProfile: PhotoGrindProfile = { grinderId: 'comandante-c40', size: 'medium', setting: 24, measuredSetting: 22, d50: 800, updatedAt: 100, checkId: 'check-1' }
@@ -88,4 +88,135 @@ describe('восстановление «Моя кофемолка» из фай
     expect(hasProfile({ grinder: { id: 'x' }, calibration: {} })).toBe(true)
     expect(hasProfile({ calibration: { fine: '5' } })).toBe(true)
   })
+})
+
+
+describe('BrewLog provenance backup compatibility', () => {
+  it('preserves field provenance and point evidence through JSON backup round-trip', () => {
+    const log: BrewLog = {
+      id: 'log-1',
+      title: 'V60',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      rating: 5,
+      finalG: 24,
+      curve: [{
+        t: 180,
+        g: 24,
+        evidence: {
+          version: 1,
+          kind: 'instrument_reading',
+          instrument: {
+            type: 'scale',
+            transport: 'web_bluetooth',
+            driverId: 'futula',
+            driverLabel: 'FUTULA / LFSmart',
+          },
+          sourceUnit: 'г',
+          deviceValueG: 25.5,
+          siteTareOffsetG: 1.5,
+          deviceStable: true,
+          receivedAtMs: 1_700_000_000_123,
+        },
+      }],
+      provenance: {
+        version: 1,
+        fields: {
+          title: { kind: 'recipe_snapshot', capturedAtMs: 1_700_000_000_000, recipeId: 'recipe-1' },
+          rating: { kind: 'user_reported', capturedAtMs: 1_700_000_000_500 },
+        },
+      },
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_500,
+    }
+    const data = { ...emptyData(), logs: [log] }
+    const backup = makeBackup(data, mine, '2026-12-03T08:00:00.000Z')
+    const decoded = parseBackupJson(JSON.stringify(backup))
+    const restored = sanitizeData(decoded)
+
+    expect(restored.logs).toEqual([log])
+  })
+
+  it('keeps legacy BrewLog backups without provenance unchanged', () => {
+    const legacy = {
+      id: 'legacy',
+      title: 'Old V60',
+      method: 'v60',
+      doseG: 15,
+      waterG: 250,
+      tempC: 92,
+      steps: [],
+      startedAt: 1,
+      durationS: 120,
+      finalG: 200,
+      curve: [{ t: 120, g: 200 }],
+      createdAt: 1,
+    }
+    const backup = makeBackup({ ...emptyData(), logs: [legacy] }, mine)
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(backup)))
+
+    expect(restored.logs).toEqual([legacy])
+    expect(restored.logs[0].provenance).toBeUndefined()
+  })
+
+  it('preserves unknown provenance extensions and future evidence across JSON backup round-trip', () => {
+    const extensible = {
+      id: 'future-v1',
+      title: 'V60 with an additive provenance field',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      createdAt: 181_000,
+      provenance: {
+        version: 1,
+        fields: {
+          futureField: { schema: 'future-v1', value: { opaque: true } },
+        },
+        futureMetadata: { retained: true },
+      },
+    } as unknown as BrewLog
+    const futureEvidenceLog = {
+      id: 'future-v2',
+      title: 'V60 with future scale evidence',
+      method: 'v60',
+      doseG: 18,
+      waterG: 288,
+      tempC: 93,
+      steps: [],
+      startedAt: 1_000,
+      durationS: 180,
+      createdAt: 181_000,
+      curve: [{
+        t: 180,
+        g: 24,
+        evidence: {
+          version: 2,
+          kind: 'future_instrument_reading',
+          payload: { signature: 'opaque' },
+        },
+      }],
+      provenance: {
+        version: 2,
+        fields: { rating: { kind: 'future_review', proof: 'opaque' } },
+        verifier: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+      futureLogField: { schemaVersion: 3, value: 'keep' },
+    } as unknown as BrewLog
+    const data = { ...emptyData(), logs: [extensible, futureEvidenceLog] }
+    const backup = makeBackup(data, mine, '2026-12-04T06:00:00.000Z')
+    const decoded = parseBackupJson(JSON.stringify(backup))
+    const restored = sanitizeData(decoded)
+
+    expect(restored.logs).toEqual([extensible, futureEvidenceLog])
+  })
+
 })

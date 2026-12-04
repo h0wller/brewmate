@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from './merge'
 import { syncAll, syncWithStore } from './sync'
-import type { Recipe } from '../types'
+import type { BrewLog, Recipe } from '../types'
 
 
 afterEach(() => vi.unstubAllGlobals())
@@ -166,6 +166,47 @@ describe('syncWithStore optimistic concurrency', () => {
     expect(expectedToken).toBeNull()
     expect(Date.parse(current.updatedAt!)).toBeGreaterThan(baseTime - 1)
   })
+
+  it('syncs a winning tombstone instead of blocking deletion of a future-provenance log', async () => {
+    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
+    const baseLog = {
+      id: 'opaque-delete-sync', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const remoteFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'opaque' } } },
+    } as unknown as BrewLog
+    const remoteData = { ...emptyData(), logs: [remoteFuture] }
+    let updateCalls = 0
+    let written: Record<string, unknown> | undefined
+    const store = {
+      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
+      insert: async () => ({ inserted: false }),
+      update: async (next: { data: Record<string, unknown>; updated_at: string }) => {
+        updateCalls += 1
+        written = next.data
+        return { updated: true }
+      },
+    }
+    const local = {
+      ...emptyData(),
+      logs: [{ ...baseLog, updatedAt: 15 }],
+      deleted: { 'opaque-delete-sync': 30 },
+    }
+
+    const result = await syncWithStore('BM-CODE', local, store, () => fixedNow)
+
+    expect(result.logs).toEqual([])
+    expect(updateCalls).toBe(1)
+    expect(written).toBeDefined()
+    const payload = written as Record<string, unknown>
+    expect(payload.logs as unknown[]).toEqual([])
+    expect((payload.deleted as Record<string, number>)['opaque-delete-sync']).toBe(30)
+  })
+
+
 })
 
 
@@ -332,4 +373,74 @@ describe('syncAll compare-and-swap requests', () => {
     expect(requests[1].headers.get('x-sync-expected-updated-at')).toBe('__NULL__')
     expect(new URL(requests[1].url).searchParams.get('updated_at')).toBe('is.null')
   })
+  it('does not write a stale local BrewLog over a conflicting remote future-provenance record', async () => {
+    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const remoteLog = {
+      ...baseLog, updatedAt: 20, notes: 'newer client edit',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const localLog = { ...baseLog, updatedAt: 30, notes: 'offline legacy edit' } as BrewLog
+    const remoteData = { ...emptyData(), logs: [remoteLog] }
+    let updateCalls = 0
+
+    const store = {
+      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
+      insert: async () => ({ inserted: false }),
+      update: async () => {
+        updateCalls += 1
+        return { updated: true }
+      },
+    }
+
+    await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => fixedNow))
+      .rejects.toThrow(/provenance неизвестной версии/)
+    expect(updateCalls).toBe(0)
+    expect(remoteData.logs[0]).toEqual(remoteLog)
+  })
+
+  it('does not write a stale local BrewLog over opaque future point evidence', async () => {
+    const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
+    const baseLog = {
+      id: 'opaque-evidence-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const remoteLog = {
+      ...baseLog, updatedAt: 20,
+      curve: [{
+        t: 120, g: 240,
+        evidence: { version: 2, kind: 'verified_scale_reading', payload: { proof: 'opaque' } },
+      }],
+    } as unknown as BrewLog
+    const localLog = {
+      ...baseLog, updatedAt: 30, notes: 'offline legacy edit',
+      curve: [{ t: 120, g: 240 }],
+    } as BrewLog
+    const remoteData = { ...emptyData(), logs: [remoteLog] }
+    let updateCalls = 0
+
+    const store = {
+      read: async () => ({ data: remoteData, updatedAt: '2026-11-30T10:00:00.000Z' }),
+      insert: async () => ({ inserted: false }),
+      update: async () => {
+        updateCalls += 1
+        return { updated: true }
+      },
+    }
+
+    await expect(syncWithStore('BM-CODE', { ...emptyData(), logs: [localLog] }, store, () => fixedNow))
+      .rejects.toThrow(/provenance неизвестной версии/)
+    expect(updateCalls).toBe(0)
+    expect(remoteData.logs[0]).toEqual(remoteLog)
+  })
+
+
+
 })

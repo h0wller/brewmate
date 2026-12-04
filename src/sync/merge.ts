@@ -6,6 +6,7 @@ import { sanitizePhotoProfiles } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
 import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
+import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -51,13 +52,32 @@ function sanitizeWaterTdsBand<T extends { waterTdsBand?: unknown }>(item: T): T 
   return clean as T
 }
 
+function sanitizeBrewLogWaterTdsBand(log: BrewLog): BrewLog {
+  const clean = sanitizeWaterTdsBand(log)
+  if (log.waterTdsBand === undefined || clean.waterTdsBand !== undefined) return clean
+
+  const provenance = (clean as unknown as { provenance?: unknown }).provenance
+  if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return clean
+  const record = provenance as Record<string, unknown>
+  if (record.version !== 1 || !record.fields || typeof record.fields !== 'object' || Array.isArray(record.fields)) {
+    return clean
+  }
+
+  const fields = record.fields as Record<string, unknown>
+  if (!Object.prototype.hasOwnProperty.call(fields, 'waterTdsBand')) return clean
+
+  const cleanFields = { ...fields }
+  delete cleanFields.waterTdsBand
+  return { ...clean, provenance: { ...record, fields: cleanFields } } as BrewLog
+}
+
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
+    logs: cleanList<BrewLog>(r.logs).map(item => sanitizeBrewLogProvenance(migrateGrind(sanitizeBrewLogWaterTdsBand(item)))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),
@@ -73,6 +93,84 @@ const mergeDeleted = (a: Tombstones, b: Tombstones): Tombstones => {
 
 /* Побеждает более свежая правка (updatedAt); при равенстве — локальная запись.
    Запись, удалённая позже последней правки, в результат не попадает. */
+
+function hasOpaqueVersion(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+    Object.prototype.hasOwnProperty.call(value, 'version') &&
+    (value as Record<string, unknown>).version !== 1
+}
+
+function hasOpaqueFutureMetadata(log: BrewLog): boolean {
+  const provenance = (log as unknown as { provenance?: unknown }).provenance
+  if (hasOpaqueVersion(provenance)) return true
+  return Array.isArray(log.curve) && log.curve.some(sample => {
+    if (typeof sample !== 'object' || sample === null || Array.isArray(sample)) return false
+    return hasOpaqueVersion((sample as unknown as Record<string, unknown>).evidence)
+  })
+}
+
+/* Compare JSON data independent of object-key order and ordinary JSON omission of undefined properties. */
+function stableJson(value: unknown): string {
+  if (value === null || (typeof value === 'number' && !Number.isFinite(value))) return 'null'
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']'
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record).filter(key => record[key] !== undefined).sort()
+    return '{' + keys.map(key => JSON.stringify(key) + ':' + stableJson(record[key])).join(',') + '}'
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+function brewLogContentSignature(log: BrewLog): string {
+  const { updatedAt: _updatedAt, ...content } = log
+  return stableJson(content)
+}
+
+function assertNoOpaqueFutureProvenanceConflict(
+  local: BrewLog[],
+  remote: BrewLog[],
+  deleted: Tombstones,
+): void {
+  // Compute one signature per record, then aggregate by ID and content.
+  // This keeps hostile/imported duplicate-ID groups linear instead of comparing
+  // and re-serializing every pair on the main thread.
+  const logsById = new Map<string, Map<string, { hasOpaque: boolean; hasActive: boolean }>>()
+
+  for (const log of [...local, ...remote]) {
+    const signature = brewLogContentSignature(log)
+    let bySignature = logsById.get(log.id)
+    if (!bySignature) {
+      bySignature = new Map()
+      logsById.set(log.id, bySignature)
+    }
+
+    let state = bySignature.get(signature)
+    if (!state) {
+      state = { hasOpaque: false, hasActive: false }
+      bySignature.set(signature, state)
+    }
+
+    state.hasOpaque ||= hasOpaqueFutureMetadata(log)
+    const deletedAt = deleted[log.id]
+    // Preserve the previous pairwise rule exactly: a record is superseded
+    // only when the tombstone timestamp compares >= its updatedAt.
+    const superseded = deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)
+    state.hasActive ||= !superseded
+  }
+
+  for (const bySignature of logsById.values()) {
+    if (bySignature.size <= 1) continue
+    const states = [...bySignature.values()]
+    if (!states.some(state => state.hasOpaque) || !states.some(state => state.hasActive)) continue
+
+    throw new Error(
+      'Слияние остановлено: одна и та же запись журнала содержит различающиеся данные и ' +
+      'provenance неизвестной версии. Эта версия BrewMate не может безопасно объединить такие копии. ' +
+      'Ни одна копия не перезаписана; обновите приложение на совместимую версию на всех устройствах.',
+    )
+  }
+}
+
 function mergeList<T extends Item>(local: T[], remote: T[], dead: Tombstones): T[] {
   const map = new Map<string, T>()
   for (const x of [...remote, ...local]) {
@@ -116,6 +214,7 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
 
 export function mergeData(local: AppData, remote: AppData): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
+  assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
   return {
     recipes: mergeList(local.recipes, remote.recipes, deleted),
     sessions: mergeList(local.sessions, remote.sessions, deleted),

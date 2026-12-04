@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
-import { createBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
+import { createBrewLogProvenance, sanitizeBrewLogProvenance, updateBrewLogWithProvenance } from './provenance'
 
 const baseLog = (extra: Partial<BrewLog> = {}): BrewLog => ({
   id: 'log-1',
@@ -78,6 +78,7 @@ describe('createBrewLogProvenance', () => {
     expect(provenance.fields?.finalG).toBeUndefined()
   })
 
+
   it('does not assign derived provenance if startedAt does not match createdAt minus duration', () => {
     const provenance = createBrewLogProvenance(baseLog({ startedAt: 999 }), 181_000)
     expect(provenance.fields?.startedAt).toBeUndefined()
@@ -138,6 +139,23 @@ describe('updateBrewLogWithProvenance', () => {
     expect(updated.provenance?.fields?.title).toEqual(original().provenance?.fields?.title)
   })
 
+  it('blocks tracked edits on an unknown future provenance version instead of downgrading it', () => {
+    const future = {
+      version: 2,
+      fields: { rating: { kind: 'verified_review', proof: 'opaque' } },
+      verifier: { algorithm: 'future-v2', signature: 'opaque' },
+    }
+    const log = baseLog({
+      provenance: future as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { rating: 5 }, 205_000)
+
+    expect(updated).toBe(log)
+    expect(updated.rating).toBeUndefined()
+    expect(updated.provenance).toEqual(future)
+  })
+
   it('switches edited recipe fields to user_edited provenance', () => {
     const updated = updateBrewLogWithProvenance(original(), { title: 'V60 adjusted' }, 210_000)
     expect(updated.provenance?.fields?.title).toEqual({
@@ -172,5 +190,241 @@ describe('updateBrewLogWithProvenance', () => {
       kind: 'user_reported', capturedAtMs: 240_000,
     })
     expect(Object.keys(second.provenance ?? {})).toEqual(['version', 'fields'])
+  })
+
+  it('preserves additive v1 provenance keys when a tracked field is edited', () => {
+    const extension = { algorithm: 'future-v1-extension', payload: { retained: true } }
+    const log = baseLog({
+      provenance: {
+        version: 1,
+        fields: { title: { kind: 'recipe_snapshot', capturedAtMs: 181_000, recipeId: 'recipe-1' } },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { rating: 4 }, 230_000)
+
+    expect(updated.provenance).toMatchObject({
+      version: 1,
+      extension,
+      fields: {
+        title: { kind: 'recipe_snapshot', capturedAtMs: 181_000, recipeId: 'recipe-1' },
+        rating: { kind: 'user_reported', capturedAtMs: 230_000 },
+      },
+    })
+  })
+
+  it('retains additive v1 provenance metadata when the last known field source is cleared', () => {
+    const extension = { verifier: 'future-client', signature: 'opaque' }
+    const log = baseLog({
+      provenance: {
+        version: 1,
+        fields: { notes: { kind: 'user_reported', capturedAtMs: 181_000 } },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const updated = updateBrewLogWithProvenance(log, { notes: '' }, 240_000)
+
+    expect(updated.provenance).toMatchObject({ version: 1, fields: {}, extension })
+  })
+
+})
+
+describe('sanitizeBrewLogProvenance — scale evidence arithmetic invariant', () => {
+  const evidence = (deviceValueG: number, siteTareOffsetG: number) => ({
+    version: 1 as const,
+    kind: 'instrument_reading' as const,
+    instrument: { type: 'scale' as const, transport: 'web_bluetooth' as const, driverId: 'bookoo' },
+    sourceUnit: 'г' as const,
+    deviceValueG,
+    siteTareOffsetG,
+    deviceStable: true,
+    receivedAtMs: 1_000,
+  })
+
+  it('retains evidence whose recorded grams equal the rounded device-minus-tare value', () => {
+    const log = baseLog({ curve: [{ t: 10, g: 24, evidence: evidence(25.5, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0].evidence).toEqual(evidence(25.5, 1.5))
+  })
+
+  it('retains evidence within the timer curve one-decimal rounding', () => {
+    // 25.56 - 1.5 = 24.06, rounded to the curve's 0.1 g precision.
+    const log = baseLog({ curve: [{ t: 10, g: 24.1, evidence: evidence(25.56, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0].evidence).toEqual(evidence(25.56, 1.5))
+  })
+
+  it('strips evidence when grams contradict the device-minus-tare value but keeps the point', () => {
+    const log = baseLog({ curve: [{ t: 10, g: 999, evidence: evidence(25.5, 1.5) }] })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0]).toEqual({ t: 10, g: 999 })
+  })
+
+  it('strips evidence when the containing sample has no finite gram value', () => {
+    const log = baseLog({
+      curve: [{ t: 10, evidence: evidence(25.5, 1.5) } as unknown as { t: number; g: number }],
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve?.[0]).toEqual({ t: 10 })
+  })
+
+  it('drops malformed v1 evidence without touching valid neighbours or legacy points', () => {
+    const log = baseLog({
+      curve: [
+        { t: 0, g: 0 },
+        { t: 5, g: 10, evidence: { version: 1, kind: 'instrument_reading' } },
+        { t: 10, g: 24, evidence: evidence(25.5, 1.5) },
+      ] as never,
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.curve).toEqual([
+      { t: 0, g: 0 },
+      { t: 5, g: 10 },
+      { t: 10, g: 24, evidence: evidence(25.5, 1.5) },
+    ])
+  })
+
+  it('leaves logs without evidence unchanged', () => {
+    const log = baseLog({ curve: [{ t: 0, g: 0 }, { t: 180, g: 240 }] })
+
+    expect(sanitizeBrewLogProvenance(log)).toBe(log)
+  })
+})
+
+describe('sanitizeBrewLogProvenance — field/source compatibility', () => {
+  const user = { kind: 'user_reported', capturedAtMs: 1_000 }
+  const recipe = { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' }
+  const withFields = (fields: Record<string, unknown>) =>
+    baseLog({ provenance: { version: 1, fields } as unknown as BrewLog['provenance'] })
+
+  it('drops a v1 block that attributes a field to a source it cannot come from', () => {
+    for (const fields of [
+      { title: user },
+      { rating: recipe },
+      { doseG: { kind: 'timer', capturedAtMs: 1_000, clock: 'app_wall_clock' } },
+    ]) {
+      const result = sanitizeBrewLogProvenance(withFields(fields))
+
+      expect(result.provenance).toBeUndefined()
+      expect(result.title).toBe(baseLog().title)
+    }
+  })
+
+  it('keeps everything the app itself writes on create and on edit', () => {
+    const draft = baseLog({
+      recipeId: 'recipe-1',
+      grind: { setting: '24' } as unknown as BrewLog['grind'],
+      beanId: 'bean-1',
+      beanName: 'Bean',
+      beanRoastDate: '2026-11-01',
+      waterTdsBand: 'medium' as BrewLog['waterTdsBand'],
+      curve: [{ t: 180, g: 240 }],
+      finalG: 240,
+    })
+    const created = { ...draft, provenance: createBrewLogProvenance({ ...draft, startedAt: 1_000, createdAt: 181_000, durationS: 180 }, 181_000) }
+    const edited = updateBrewLogWithProvenance(created, {
+      title: 'New', method: 'v60', doseG: 16, waterG: 250, tempC: 92, grind: draft.grind, steps: [],
+      beanId: 'bean-2', beanName: 'Other', beanRoastDate: '2026-11-02', waterTdsBand: draft.waterTdsBand,
+      rating: 4, taste: 'balanced' as BrewLog['taste'], notes: 'ok',
+    }, 200_000)
+
+    expect(sanitizeBrewLogProvenance(created)).toBe(created)
+    expect(sanitizeBrewLogProvenance(edited)).toBe(edited)
+  })
+
+
+  it('prunes known field sources whose BrewLog values are absent and preserves additive v1 data', () => {
+    const recipeSource = { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' }
+    const selectedSource = { kind: 'user_selected', capturedAtMs: 1_000, context: 'brew_context' }
+    const reportedSource = { kind: 'user_reported', capturedAtMs: 1_000 }
+    const extension = { sourceRegistry: 'future-v1-client' }
+    const log = baseLog({
+      waterTdsBand: undefined,
+      rating: undefined,
+      provenance: {
+        version: 1,
+        fields: {
+          title: recipeSource,
+          waterTdsBand: selectedSource,
+          rating: reportedSource,
+          futureField: { schema: 'opaque', value: 42 },
+        },
+        extension,
+      } as unknown as BrewLog['provenance'],
+    })
+
+    const result = sanitizeBrewLogProvenance(log)
+
+    expect(result.waterTdsBand).toBeUndefined()
+    expect(result.rating).toBeUndefined()
+    expect(result.provenance?.fields).toEqual({
+      title: recipeSource,
+      futureField: { schema: 'opaque', value: 42 },
+    })
+    expect((result.provenance as unknown as Record<string, unknown>).extension).toEqual(extension)
+  })
+
+  it('validates derived provenance against current BrewLog values and prunes absent values', () => {
+    const sources = {
+      startedAt: {
+        kind: 'derived' as const,
+        calculatedAtMs: 181_000,
+        operation: 'created_at_minus_duration' as const,
+        version: 1 as const,
+        inputs: ['createdAt', 'durationS'] as ['createdAt', 'durationS'],
+      },
+      finalG: {
+        kind: 'calculated' as const,
+        calculatedAtMs: 181_000,
+        operation: 'last_curve_sample' as const,
+        version: 1 as const,
+        inputs: ['curve'] as ['curve'],
+      },
+    }
+
+    const valid = withFields(sources)
+    expect(sanitizeBrewLogProvenance(valid)).toBe(valid)
+
+    const wrongStartedAt = withFields(sources)
+    wrongStartedAt.startedAt = 999
+    const invalidStart = sanitizeBrewLogProvenance(wrongStartedAt)
+    expect(invalidStart.provenance).toBeUndefined()
+    expect(invalidStart.startedAt).toBe(999)
+
+    const wrongFinalG = withFields(sources)
+    wrongFinalG.finalG = 239
+    const invalidFinal = sanitizeBrewLogProvenance(wrongFinalG)
+    expect(invalidFinal.provenance).toBeUndefined()
+    expect(invalidFinal.finalG).toBe(239)
+
+    const missingStartedAt = withFields(sources)
+    delete (missingStartedAt as Partial<BrewLog>).startedAt
+    const prunedStart = sanitizeBrewLogProvenance(missingStartedAt)
+    expect(prunedStart.provenance?.fields?.startedAt).toBeUndefined()
+    expect(prunedStart.provenance?.fields?.finalG).toEqual(sources.finalG)
+
+    const missingFinalG = withFields(sources)
+    delete (missingFinalG as Partial<BrewLog>).finalG
+    const prunedFinal = sanitizeBrewLogProvenance(missingFinalG)
+    expect(prunedFinal.provenance?.fields?.finalG).toBeUndefined()
+    expect(prunedFinal.provenance?.fields?.startedAt).toEqual(sources.startedAt)
+  })
+
+  it('accepts a self-describing estimate on any known field', () => {
+    const log = withFields({ finalG: { kind: 'estimated', estimatedAtMs: 1_000, method: 'm', version: '1', inputs: [] } })
+
+    expect(sanitizeBrewLogProvenance(log)).toBe(log)
   })
 })

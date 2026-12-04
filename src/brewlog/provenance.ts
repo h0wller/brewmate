@@ -121,8 +121,29 @@ export function updateBrewLogWithProvenance(
 ): BrewLog {
   if (!validTime(capturedAtMs)) throw new RangeError('capturedAtMs must be a finite non-negative timestamp')
 
-  const fields = { ...(log.provenance?.fields ?? {}) }
   const patchValues = patch as unknown as Record<string, unknown>
+  const trackedFields = [
+    ...USER_SELECTED_FIELDS,
+    ...USER_REPORTED_FIELDS,
+    ...USER_EDITED_FIELDS,
+  ] as readonly string[]
+  const hasTrackedChanges = Object.keys(patchValues).some(field => trackedFields.includes(field))
+  const existingProvenance = (log as unknown as { provenance?: unknown }).provenance
+
+  // An older client must not reinterpret, replace or downgrade a provenance version it does not know.
+  if (
+    hasTrackedChanges &&
+    existingProvenance !== undefined &&
+    (!isRecord(existingProvenance) || existingProvenance.version !== 1)
+  ) return log
+
+  const existingProvenanceRecord = isRecord(existingProvenance) && existingProvenance.version === 1
+    ? existingProvenance
+    : undefined
+  const existingFields = existingProvenanceRecord && isRecord(existingProvenanceRecord.fields)
+    ? existingProvenanceRecord.fields
+    : {}
+  const fields = { ...existingFields }
 
   for (const field of Object.keys(patchValues)) {
     const value = patchValues[field]
@@ -158,13 +179,232 @@ export function updateBrewLogWithProvenance(
   }
 
   const next = { ...log, ...patch }
-  if (Object.keys(fields).length === 0) {
+  const hasAdditiveTopLevelKeys = existingProvenanceRecord !== undefined &&
+    Object.keys(existingProvenanceRecord).some(key => key !== 'version' && key !== 'fields')
+
+  if (Object.keys(fields).length === 0 && !hasAdditiveTopLevelKeys) {
     delete next.provenance
     return next
   }
 
   return {
     ...next,
-    provenance: { version: 1, fields },
+    provenance: {
+      ...(existingProvenanceRecord ?? {}),
+      version: 1,
+      fields,
+    } as BrewLogProvenanceV1,
   }
+}
+
+
+type UnknownRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isExactStringTuple(value: unknown, expected: readonly string[]): boolean {
+  return Array.isArray(value) &&
+    value.length === expected.length &&
+    value.every((item, index) => item === expected[index])
+}
+
+type SourceKind = BrewLogFieldSourceV1['kind']
+
+const RECIPE_OR_EDIT: readonly SourceKind[] = ['recipe_snapshot', 'user_edited']
+const RECIPE_OR_SELECTION: readonly SourceKind[] = ['recipe_snapshot', 'user_selected']
+
+/** docs/architecture/brewlog-provenance-v1.md §3; `estimated` is self-describing and allowed everywhere. */
+const FIELD_SOURCE_KINDS: Record<BrewLogProvenanceFieldV1, readonly SourceKind[]> = {
+  title: RECIPE_OR_EDIT,
+  method: RECIPE_OR_EDIT,
+  doseG: RECIPE_OR_EDIT,
+  waterG: RECIPE_OR_EDIT,
+  tempC: RECIPE_OR_EDIT,
+  grind: RECIPE_OR_EDIT,
+  steps: RECIPE_OR_EDIT,
+  beanId: RECIPE_OR_SELECTION,
+  beanRoastDate: RECIPE_OR_SELECTION,
+  beanName: ['user_selected'],
+  waterTdsBand: ['user_selected'],
+  startedAt: ['derived'],
+  durationS: ['timer'],
+  finalG: ['calculated'],
+  rating: ['user_reported'],
+  taste: ['user_reported'],
+  notes: ['user_reported'],
+}
+
+function isValidFieldSource(value: unknown): value is BrewLogFieldSourceV1 {
+  if (!isRecord(value) || !isNonEmptyString(value.kind)) return false
+
+  switch (value.kind) {
+    case 'recipe_snapshot':
+      return isTimestamp(value.capturedAtMs) &&
+        isNonEmptyString(value.recipeId) &&
+        (value.recipeUpdatedAtMs === undefined || isTimestamp(value.recipeUpdatedAtMs))
+    case 'timer':
+      return isTimestamp(value.capturedAtMs) && value.clock === 'app_wall_clock'
+    case 'derived':
+      return isTimestamp(value.calculatedAtMs) &&
+        value.operation === 'created_at_minus_duration' &&
+        value.version === 1 &&
+        isExactStringTuple(value.inputs, ['createdAt', 'durationS'])
+    case 'user_selected':
+      return isTimestamp(value.capturedAtMs) &&
+        (value.context === 'brew_context' || value.context === 'bean_association')
+    case 'user_reported':
+    case 'user_edited':
+      return isTimestamp(value.capturedAtMs)
+    case 'calculated':
+      return isTimestamp(value.calculatedAtMs) &&
+        value.operation === 'last_curve_sample' &&
+        value.version === 1 &&
+        isExactStringTuple(value.inputs, ['curve'])
+    case 'estimated':
+      return isTimestamp(value.estimatedAtMs) &&
+        isNonEmptyString(value.method) &&
+        isNonEmptyString(value.version) &&
+        Array.isArray(value.inputs) &&
+        value.inputs.every(isNonEmptyString)
+    default:
+      return false
+  }
+}
+
+/** Validate known v1 field metadata without interpreting unknown additive field keys. */
+function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
+  if (value.version !== 1) return false
+  if (value.fields === undefined) return true
+  if (!isRecord(value.fields)) return false
+
+  for (const [field, source] of Object.entries(value.fields)) {
+    if (!Object.prototype.hasOwnProperty.call(FIELD_SOURCE_KINDS, field)) continue
+    const provenanceField = field as BrewLogProvenanceFieldV1
+    if (!isValidFieldSource(source)) return false
+    if (source.kind !== 'estimated' && !FIELD_SOURCE_KINDS[provenanceField].includes(source.kind)) {
+      return false
+    }
+
+    // A v1 operation is provenance for a current value, not just a well-shaped claim.
+    // Validate its recorded inputs whenever the corresponding value is present.
+    const logValues = log as unknown as Record<string, unknown>
+    if (source.kind === 'derived' && provenanceField === 'startedAt') {
+      const startedAt = logValues.startedAt
+      if (startedAt !== undefined && startedAt !== null) {
+        if (
+          typeof startedAt !== 'number' || !Number.isFinite(startedAt) ||
+          !Number.isFinite(log.createdAt) || !Number.isFinite(log.durationS) ||
+          startedAt !== log.createdAt - log.durationS * 1000
+        ) return false
+      }
+    }
+
+    if (source.kind === 'calculated' && provenanceField === 'finalG') {
+      const finalG = logValues.finalG
+      if (finalG !== undefined && finalG !== null) {
+        const lastSample = Array.isArray(log.curve) ? log.curve.at(-1) : undefined
+        if (
+          typeof finalG !== 'number' || !Number.isFinite(finalG) ||
+          !isRecord(lastSample) ||
+          typeof lastSample.g !== 'number' || !Number.isFinite(lastSample.g) ||
+          finalG !== lastSample.g
+        ) return false
+      }
+    }
+  }
+  return true
+}
+
+function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): boolean {
+  if (value.version !== 1 || value.kind !== 'instrument_reading' || !isRecord(value.instrument)) {
+    return false
+  }
+
+  const instrument = value.instrument
+  return instrument.type === 'scale' &&
+    instrument.transport === 'web_bluetooth' &&
+    isNonEmptyString(instrument.driverId) &&
+    (instrument.driverLabel === undefined || isNonEmptyString(instrument.driverLabel)) &&
+    value.sourceUnit === 'г' &&
+    typeof value.deviceValueG === 'number' && Number.isFinite(value.deviceValueG) &&
+    typeof value.siteTareOffsetG === 'number' && Number.isFinite(value.siteTareOffsetG) &&
+    typeof sampleG === 'number' && Number.isFinite(sampleG) &&
+    sampleG === Math.round((value.deviceValueG - value.siteTareOffsetG) * 10) / 10 &&
+    typeof value.deviceStable === 'boolean' &&
+    isTimestamp(value.receivedAtMs)
+}
+
+/**
+ * Validate known v1 provenance at persistence boundaries.
+ * Unknown future versions are left byte-for-byte opaque; invalid v1 field metadata
+ * is removed without dropping the BrewLog itself. A bad point's evidence is
+ * stripped independently, leaving its timer coordinate and gram value intact.
+ */
+export function sanitizeBrewLogProvenance(log: BrewLog): BrewLog {
+  let result = log
+  const rawProvenance = (log as unknown as { provenance?: unknown }).provenance
+
+  if (rawProvenance !== undefined) {
+    const hasVersion = isRecord(rawProvenance) &&
+      Object.prototype.hasOwnProperty.call(rawProvenance, 'version')
+    const isUnknownVersion = hasVersion && rawProvenance.version !== 1
+    const isInvalidKnownVersion = !isRecord(rawProvenance) ||
+      !hasVersion ||
+      (rawProvenance.version === 1 && !isValidProvenanceV1(rawProvenance, log))
+
+    if (!isUnknownVersion && isInvalidKnownVersion) {
+      const { provenance: _invalid, ...clean } = result as BrewLog & { provenance?: unknown }
+      result = clean
+    } else if (
+      isRecord(rawProvenance) &&
+      rawProvenance.version === 1 &&
+      isRecord(rawProvenance.fields)
+    ) {
+      const fields = { ...rawProvenance.fields }
+      let fieldsChanged = false
+      const logValues = log as unknown as Record<string, unknown>
+      for (const field of Object.keys(FIELD_SOURCE_KINDS) as BrewLogProvenanceFieldV1[]) {
+        if (!Object.prototype.hasOwnProperty.call(fields, field)) continue
+        if (logValues[field] !== undefined && logValues[field] !== null) continue
+        delete fields[field]
+        fieldsChanged = true
+      }
+      if (fieldsChanged) {
+        result = {
+          ...result,
+          provenance: { ...rawProvenance, fields } as unknown as BrewLogProvenanceV1,
+        }
+      }
+    }
+  }
+
+  if (!Array.isArray(result.curve)) return result
+
+  let changed = false
+  const curve = result.curve.map(sample => {
+    if (!isRecord(sample) || !Object.prototype.hasOwnProperty.call(sample, 'evidence')) return sample
+    const evidence = sample.evidence
+
+    // Future evidence versions are opaque and retained; unknown or malformed v1 data is dropped.
+    const hasVersion = isRecord(evidence) &&
+      Object.prototype.hasOwnProperty.call(evidence, 'version')
+    if (hasVersion && evidence.version !== 1) return sample
+    if (isRecord(evidence) && isValidWeightSampleEvidenceV1(evidence, sample.g)) return sample
+
+    changed = true
+    const { evidence: _invalid, ...clean } = sample
+    return clean
+  })
+
+  return changed ? { ...result, curve } : result
 }

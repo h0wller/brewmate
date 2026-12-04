@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
-import type { Recipe } from '../types'
+import type { BrewLog, Recipe } from '../types'
 
 const recipe = (id: string, updatedAt?: number, title = id): Recipe => ({
   id, title, method: 'v60', doseG: 15, waterG: 250, tempC: 92, steps: [], createdAt: 1, updatedAt,
@@ -86,6 +86,235 @@ describe('mergeData', () => {
     const m = mergeData(data({ deleted: { a: 5 } }), data({ deleted: { a: 9, b: 1 } }))
     expect(m.deleted).toEqual({ a: 9, b: 1 })
   })
+
+  it('allows a newer tombstone to remove a log carrying opaque future provenance', () => {
+    const baseLog = {
+      id: 'opaque-delete', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const localEdit = { ...baseLog, updatedAt: 25, notes: 'offline edit' }
+    const remoteFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'opaque' } } },
+    } as unknown as BrewLog
+
+    const merged = mergeData(
+      data({ logs: [localEdit], deleted: { 'opaque-delete': 30 } }),
+      data({ logs: [remoteFuture] }),
+    )
+
+    expect(merged.logs).toEqual([])
+    expect(merged.deleted['opaque-delete']).toBe(30)
+  })
+
+  it('rejects conflicting opaque metadata duplicates within either input collection', () => {
+    const baseLog = {
+      id: 'opaque-input-duplicate', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const future = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'content written by a future client',
+      provenance: { version: 2, verification: { signature: 'opaque' } },
+    } as unknown as BrewLog
+    const newerLegacyDuplicate = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'legacy edit without opaque metadata',
+    } as BrewLog
+
+    expect(() => mergeData(
+      data({ logs: [future, newerLegacyDuplicate] }),
+      emptyData(),
+    )).toThrow(/provenance неизвестной версии/)
+    expect(() => mergeData(
+      emptyData(),
+      data({ logs: [future, newerLegacyDuplicate] }),
+    )).toThrow(/provenance неизвестной версии/)
+  })
+
+  it('still merges identical opaque duplicates within one input collection', () => {
+    const baseLog = {
+      id: 'opaque-identical-input-duplicate', title: 'V60', method: 'v60',
+      doseG: 15, waterG: 250, tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const provenance = { version: 2, verification: { signature: 'opaque' } }
+    const older = { ...baseLog, updatedAt: 10, provenance } as unknown as BrewLog
+    const newer = { ...baseLog, updatedAt: 20, provenance } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [older, newer] }), emptyData())
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].provenance).toEqual(provenance)
+  })
+
+  it('checks every duplicate remote BrewLog ID for opaque future metadata conflicts', () => {
+    const baseLog = {
+      id: 'opaque-duplicate', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const localFuture = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'same content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'same' } } },
+    } as unknown as BrewLog
+    const matchingRemoteDuplicate = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'same content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'same' } } },
+    } as unknown as BrewLog
+    const conflictingRemoteDuplicate = {
+      ...baseLog,
+      updatedAt: 30,
+      notes: 'different content',
+      provenance: { version: 2, fields: { notes: { kind: 'verified_review', proof: 'other' } } },
+    } as unknown as BrewLog
+
+    expect(() => mergeData(
+      data({ logs: [localFuture] }),
+      data({ logs: [conflictingRemoteDuplicate, matchingRemoteDuplicate] }),
+    )).toThrow(/provenance неизвестной версии/)
+  })
+})
+
+describe('BrewLog provenance sanitization and compatibility', () => {
+  const validEvidence = {
+    version: 1,
+    kind: 'instrument_reading',
+    instrument: {
+      type: 'scale',
+      transport: 'web_bluetooth',
+      driverId: 'futula',
+      driverLabel: 'FUTULA / LFSmart',
+    },
+    sourceUnit: 'г',
+    deviceValueG: 26.2,
+    siteTareOffsetG: 1.5,
+    deviceStable: true,
+    receivedAtMs: 1_700_000_000_123,
+  }
+
+  const validProvenance = {
+    version: 1,
+    fields: {
+      rating: { kind: 'user_reported', capturedAtMs: 1_700_000_000_000 },
+      title: { kind: 'recipe_snapshot', capturedAtMs: 1_700_000_000_000, recipeId: 'recipe-1' },
+    },
+  }
+
+  it('preserves valid v1 provenance and valid per-point evidence', () => {
+    const rawLog = {
+      id: 'log-1', title: 'V60', createdAt: 1, updatedAt: 2,
+      notes: 'Clean cup',
+      rating: 4,
+      provenance: validProvenance,
+      curve: [{ t: 4, g: 24.7, evidence: validEvidence }],
+    }
+    const clean = sanitizeData({ logs: [rawLog] }).logs[0]
+
+    expect(clean.provenance).toEqual(validProvenance)
+    expect(clean.curve).toEqual(rawLog.curve)
+  })
+
+  it('removes an invalid known v1 provenance block without dropping BrewLog values', () => {
+    const rawLog = {
+      id: 'log-1', title: 'V60', createdAt: 1, notes: 'Keep this note',
+      provenance: {
+        version: 1,
+        fields: { rating: { kind: 'user_reported', capturedAtMs: Number.NaN } },
+      },
+      curve: [{ t: 4, g: 24.7 }],
+    }
+    const clean = sanitizeData({ logs: [rawLog] }).logs[0]
+
+    expect(clean.provenance).toBeUndefined()
+    expect(clean.notes).toBe('Keep this note')
+    expect(clean.curve).toEqual(rawLog.curve)
+  })
+
+  it('removes only malformed point evidence while preserving point values and unknown future evidence', () => {
+    const futureEvidence = { version: 2, kind: 'instrument_reading_v2', signature: 'opaque' }
+    const clean = sanitizeData({
+      logs: [{
+        id: 'log-1', title: 'V60', createdAt: 1,
+        curve: [
+          { t: 1, g: 10, evidence: { ...validEvidence, receivedAtMs: -1 } },
+          { t: 2, g: 20, evidence: futureEvidence },
+          { t: 3, g: 30 },
+        ],
+      }],
+    }).logs[0]
+
+    expect(clean.curve).toEqual([
+      { t: 1, g: 10 },
+      { t: 2, g: 20, evidence: futureEvidence },
+      { t: 3, g: 30 },
+    ])
+  })
+
+  it('preserves unknown future provenance versions as opaque data', () => {
+    const future = {
+      version: 2,
+      fields: { rating: { kind: 'human_review', reviewer: 'future-client' } },
+      verification: { algorithm: 'v2', proof: 'opaque-token' },
+    }
+    const clean = sanitizeData({
+      logs: [{ id: 'log-1', title: 'V60', createdAt: 1, provenance: future }],
+    }).logs[0]
+
+    expect(clean.provenance).toEqual(future)
+  })
+
+  it('preserves unknown field extensions inside a valid v1 provenance block', () => {
+    const extended = {
+      ...validProvenance,
+      fields: {
+        ...validProvenance.fields,
+        futureField: { schema: 'opaque', value: 42 },
+      },
+    }
+    const clean = sanitizeData({
+      logs: [{ id: 'log-1', title: 'V60', rating: 4, createdAt: 1, provenance: extended }],
+    }).logs[0]
+
+    expect(clean.provenance).toEqual(extended)
+  })
+
+  it('keeps a winning BrewLog value and its provenance together during whole-record merge', () => {
+    const baseLog: BrewLog = {
+      id: 'log-1',
+      title: 'V60',
+      method: 'v60',
+      doseG: 15,
+      waterG: 250,
+      tempC: 93,
+      steps: [],
+      startedAt: 1,
+      durationS: 120,
+      createdAt: 1,
+    }
+    const localLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'Local',
+      provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 10 } } },
+    }
+    const remoteLog: BrewLog = {
+      ...baseLog,
+      updatedAt: 20,
+      notes: 'Remote',
+      provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 20 } } },
+    }
+    const merged = mergeData(data({ logs: [localLog] }), data({ logs: [remoteLog] }))
+
+    expect(merged.logs[0].notes).toBe('Remote')
+    expect(merged.logs[0].provenance).toEqual(remoteLog.provenance)
+  })
 })
 
 describe('sanitizeData', () => {
@@ -113,6 +342,28 @@ describe('sanitizeData', () => {
     expect(d.recipes[1].waterTdsBand).toBeUndefined()
     expect(d.logs[0].waterTdsBand).toBe('high')
     expect(d.logs[1].waterTdsBand).toBeUndefined()
+  })
+
+  it('removes only the source for a TDS field dropped by sanitization', () => {
+    const d = sanitizeData({
+      logs: [{
+        id: 'invalid-log',
+        title: 'V60',
+        waterTdsBand: 'hard',
+        provenance: {
+          version: 1,
+          fields: {
+            title: { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' },
+            waterTdsBand: { kind: 'user_selected', capturedAtMs: 1_000, context: 'brew_context' },
+          },
+        },
+      }],
+    })
+    expect(d.logs[0].waterTdsBand).toBeUndefined()
+    expect(d.logs[0].provenance?.fields).toEqual({
+      title: { kind: 'recipe_snapshot', capturedAtMs: 1_000, recipeId: 'recipe-1' },
+    })
+    expect(d.logs[0].title).toBe('V60')
   })
 
   it('старый помол-строка с сервера приводится к объекту', () => {
@@ -232,6 +483,35 @@ describe('профили кофемолки в синхронизации', () =
     expect(merged.dialInProfiles).toEqual([])
     expect(merged.photoProfiles).toEqual([])
   })
+  it('bounds signature serialization for many identical opaque duplicate IDs', () => {
+    const baseLog = {
+      id: 'opaque-import-duplicate', title: 'V60', method: 'v60', doseG: 15,
+      waterG: 250, tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const duplicates = Array.from({ length: 100 }, (_, index) => ({
+      ...baseLog,
+      updatedAt: index + 1,
+    }))
+
+    const stringify = vi.spyOn(JSON, 'stringify')
+    let merged: ReturnType<typeof mergeData>
+    let serializationCalls = 0
+    try {
+      merged = mergeData(data({ logs: duplicates }), emptyData())
+      serializationCalls = stringify.mock.calls.length
+    } finally {
+      stringify.mockRestore()
+    }
+
+    expect(merged!.logs).toHaveLength(1)
+    expect(merged!.logs[0].updatedAt).toBe(100)
+    expect(serializationCalls).toBeLessThan(4_000)
+  })
 })
 
 describe('cupping assessment data compatibility', () => {
@@ -275,4 +555,112 @@ describe('buildPayload', () => {
     expect(buildPayload([1, 2], data({})).recipes).toEqual([])
     expect(buildPayload('x', data({ recipes: [recipe('z')] })).recipes).toHaveLength(1)
   })
+  it('refuses to merge conflicting BrewLog copies when either has opaque future provenance', () => {
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const future = {
+      ...baseLog,
+      updatedAt: 10,
+      notes: 'written by newer client',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const legacyEdit = { ...baseLog, updatedAt: 20, notes: 'offline edit' } as BrewLog
+
+    expect(() => mergeData(data({ logs: [legacyEdit] }), data({ logs: [future] })))
+      .toThrow(/provenance неизвестной версии/)
+    expect(() => mergeData(data({ logs: [future] }), data({ logs: [legacyEdit] })))
+      .toThrow(/provenance неизвестной версии/)
+  })
+
+  it('merges identical future-provenance copies when only updatedAt and key order differ', () => {
+    const baseLog = {
+      id: 'opaque-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const futureLocal = {
+      ...baseLog, updatedAt: 20, notes: 'same content',
+      provenance: {
+        version: 2,
+        fields: { notes: { kind: 'verified_review', proof: 'opaque' } },
+        verification: { algorithm: 'future-v2', signature: 'opaque' },
+      },
+    } as unknown as BrewLog
+    const futureRemote = {
+      ...baseLog, updatedAt: 10, notes: 'same content',
+      provenance: {
+        verification: { signature: 'opaque', algorithm: 'future-v2' },
+        fields: { notes: { proof: 'opaque', kind: 'verified_review' } },
+        version: 2,
+      },
+    } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [futureLocal] }), data({ logs: [futureRemote] }))
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].provenance).toEqual(futureLocal.provenance)
+  })
+
+  it('refuses conflicting records when either contains opaque future point evidence', () => {
+    const baseLog = {
+      id: 'opaque-evidence-log', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const futureEvidenceLog = {
+      ...baseLog,
+      updatedAt: 10,
+      curve: [{
+        t: 120,
+        g: 240,
+        evidence: { version: 2, kind: 'verified_scale_reading', payload: { proof: 'opaque' } },
+      }],
+    } as unknown as BrewLog
+    const oldLocalEdit = {
+      ...baseLog, updatedAt: 20, notes: 'offline legacy edit',
+      curve: [{ t: 120, g: 240 }],
+    } as BrewLog
+
+    expect(() => mergeData(data({ logs: [oldLocalEdit] }), data({ logs: [futureEvidenceLog] })))
+      .toThrow(/provenance неизвестной версии/)
+  })
+
+  it('merges structurally identical future evidence when only updatedAt and key order differ', () => {
+    const baseLog = {
+      id: 'opaque-evidence-same', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1,
+    } as BrewLog
+    const local = {
+      ...baseLog, updatedAt: 20,
+      curve: [{
+        t: 120, g: 240,
+        evidence: { version: 2, kind: 'verified_scale_reading', payload: { proof: 'opaque', source: 'scale' } },
+      }],
+    } as unknown as BrewLog
+    const remote = {
+      ...baseLog, updatedAt: 10,
+      curve: [{
+        g: 240, t: 120,
+        evidence: { payload: { source: 'scale', proof: 'opaque' }, kind: 'verified_scale_reading', version: 2 },
+      }],
+    } as unknown as BrewLog
+
+    const merged = mergeData(data({ logs: [local] }), data({ logs: [remote] }))
+
+    expect(merged.logs).toHaveLength(1)
+    expect(merged.logs[0].updatedAt).toBe(20)
+    expect(merged.logs[0].curve).toEqual(local.curve)
+  })
+
+
+
+
+
+
+
 })
