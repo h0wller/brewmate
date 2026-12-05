@@ -221,6 +221,24 @@ describe('BrewLog provenance sanitization and compatibility', () => {
     expect(clean.curve).toEqual(rawLog.curve)
   })
 
+  it('drops curve points whose timer or gram value is not a finite number', () => {
+    const clean = sanitizeData({
+      logs: [{
+        id: 'log-1', title: 'V60', createdAt: 1,
+        curve: [
+          { t: 0, g: 0 },
+          { t: Number.NaN, g: 10 },
+          { t: 5, g: Number.POSITIVE_INFINITY },
+          { t: null, g: 20 },
+          { t: '7', g: 30 },
+          { t: 10, g: 40 },
+        ],
+      }],
+    }).logs[0]
+
+    expect(clean.curve).toEqual([{ t: 0, g: 0 }, { t: 10, g: 40 }])
+  })
+
   it('removes an invalid known v1 provenance block without dropping BrewLog values', () => {
     const rawLog = {
       id: 'log-1', title: 'V60', createdAt: 1, notes: 'Keep this note',

@@ -31,14 +31,16 @@ export function downsample(samples: WeightSample[], maxPoints = 240): WeightSamp
 
 /* Вес в момент t: линейная интерполяция между отсчётами, за краями — крайние значения */
 export function weightAt(samples: WeightSample[], t: number): number | undefined {
-  if (!samples.length) return undefined
-  const first = samples[0]
-  const last = samples[samples.length - 1]
+  if (!Number.isFinite(t)) return undefined
+  const valid = samples.filter(s => Number.isFinite(s.t) && Number.isFinite(s.g))
+  if (!valid.length) return undefined
+  const first = valid[0]
+  const last = valid[valid.length - 1]
   if (t <= first.t) return first.g
   if (t >= last.t) return last.g
-  const i = samples.findIndex(s => s.t >= t)
-  const a = samples[i - 1]
-  const b = samples[i]
+  const i = valid.findIndex(s => s.t >= t)
+  const a = valid[i - 1]
+  const b = valid[i]
   return b.t === a.t ? b.g : a.g + ((b.g - a.g) * (t - a.t)) / (b.t - a.t)
 }
 
@@ -74,7 +76,12 @@ export function stepStats(curve: WeightSample[], steps: BrewStep[]): StepStat[] 
   return steps.map((s, index) => {
     const end = start + s.duration
     const planG = s.pourTo - prevG
-    const covered = curve.length > 0 && curve[0].t <= start && curve[curve.length - 1].t >= end
+    const first = curve[0]
+    const last = curve[curve.length - 1]
+    const covered = first !== undefined && last !== undefined &&
+      Number.isFinite(first.t) && Number.isFinite(first.g) &&
+      Number.isFinite(last.t) && Number.isFinite(last.g) &&
+      first.t <= start && last.t >= end
     const w0 = covered ? weightAt(curve, start) : undefined
     const w1 = covered ? weightAt(curve, end) : undefined
     const actualG = w0 === undefined || w1 === undefined ? null : w1 - w0

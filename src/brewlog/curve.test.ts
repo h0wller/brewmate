@@ -102,6 +102,12 @@ describe('weightAt', () => {
     expect(weightAt(s, 99)).toBe(100)
     expect(weightAt([], 5)).toBeUndefined()
   })
+  it('не бросает на нечисловом времени и игнорирует нечисловые точки', () => {
+    expect(weightAt(s, Number.NaN)).toBeUndefined()
+    expect(weightAt(s, Number.POSITIVE_INFINITY)).toBeUndefined()
+    const dirty = [{ t: 0, g: 0 }, { t: Number.NaN, g: 50 }, { t: 10, g: 100 }]
+    expect(weightAt(dirty, 5)).toBe(50)
+  })
 })
 
 describe('flowRateAt', () => {
@@ -165,6 +171,17 @@ describe('stepStats', () => {
     expect(st[1].actualRate).toBe(0)
     expect(st[2].actualG).toBe(190)
     expect(st[2].actualRate).toBeCloseTo(9.5)
+  })
+  it('не отдаёт NaN/Infinity из нечисловых границ кривой', () => {
+    const step = [{ duration: 10, pourTo: 50 }]
+    expect(stepStats([{ t: 0, g: 0 }, { t: Number.POSITIVE_INFINITY, g: 50 }], step)[0].actualG).toBeNull()
+    expect(stepStats([{ t: Number.NaN, g: 0 }, { t: 10, g: 50 }], step)[0].actualG).toBeNull()
+    const dirtyMiddle = stepStats(
+      [{ t: 0, g: 0 }, { t: 5, g: Number.NaN }, { t: 10, g: 50 }],
+      step,
+    )[0]
+    expect(dirtyMiddle.actualG).toBe(50)
+    expect(dirtyMiddle.actualRate).toBe(5)
   })
 })
 
