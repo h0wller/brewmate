@@ -3,20 +3,34 @@ import type { BrewLog } from '../types'
 import { GRIND_SIZES } from '../grinders/size'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, makeTrialRecipe, recipeFromBestHistoricalBrew, summarizeBeanHistory, planNextExperiment } from './dialIn'
 
-const log = (p: Partial<BrewLog> = {}): BrewLog => ({
-  id: 'log-1',
-  title: 'Ethiopia · Moccamaster',
-  method: 'moccamaster',
-  doseG: 20,
-  waterG: 334,
-  tempC: 94,
-  grind: { grinder: { id: 'comandante-c40' }, setting: '28 clicks', size: 'medium_coarse' },
-  steps: [{ duration: 240, pourTo: 334, note: 'machine cycle' }],
-  startedAt: 1,
-  durationS: 240,
-  createdAt: 1,
-  ...p,
-})
+const log = (p: Partial<BrewLog> = {}): BrewLog => {
+  const result: BrewLog = {
+    id: 'log-1',
+    title: 'Ethiopia · Moccamaster',
+    method: 'moccamaster',
+    doseG: 20,
+    waterG: 334,
+    tempC: 94,
+    grind: { grinder: { id: 'comandante-c40' }, setting: '28 clicks', size: 'medium_coarse' },
+    steps: [{ duration: 240, pourTo: 334, note: 'machine cycle' }],
+    startedAt: 1,
+    durationS: 240,
+    createdAt: 1,
+    ...p,
+  }
+  // Existing behavior tests model fields explicitly reported by a user.
+  // Legacy-value regressions opt out with an explicit provenance: undefined.
+  if (!Object.prototype.hasOwnProperty.call(p, 'provenance')) {
+    result.provenance = {
+      version: 1,
+      fields: {
+        ...(result.rating !== undefined ? { rating: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+        ...(result.taste !== undefined ? { taste: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+      },
+    }
+  }
+  return result
+}
 
 describe('diagnoseNextCup', () => {
   it('recommends a single finer step for sour coffee without inventing clicks', () => {
@@ -33,9 +47,21 @@ describe('diagnoseNextCup', () => {
     expect(result.action).toContain('помол')
   })
 
+  it('does not present a legacy unproven taste as balanced', () => {
+    const advice = diagnoseNextCup(log({ taste: 'sour', provenance: undefined }))
+    expect(advice.title).toBe('Сначала оцени вкус')
+  })
+
   it('does not recommend changing a balanced brew', () => {
     expect(diagnoseNextCup(log({ taste: 'balanced' })).confidence).toBe('no-change')
   })
+
+  it('does not interpret an unproven legacy taste as a balanced cup', () => {
+    const advice = diagnoseNextCup(log({ taste: 'sour', provenance: undefined }))
+    expect(advice.title).toBe('Сначала оцени вкус')
+    expect(advice.action).toContain('неподтверждённой отметке')
+  })
+
 })
 
 describe('makeTrialRecipe', () => {
@@ -384,11 +410,44 @@ describe('assessTrialRepeatability', () => {
     expect(result.trials).toBe(0)
   })
 
-  it('requires both a taste label and a valid 1–5 rating for every counted trial', () => {
+  it('requires confirmed taste for every counted trial while rating is optional', () => {
     const noTaste = trial('no-taste', 4, undefined)
     const noRating = trial('no-rating', undefined, 'balanced')
     const invalidRating = trial('invalid-rating', 6, 'balanced')
-    expect(assessTrialRepeatability(source, [noTaste, noRating, invalidRating]).trials).toBe(0)
+    const result = assessTrialRepeatability(source, [noTaste, noRating, invalidRating])
+    expect(result.trials).toBe(2)
+    expect(result.status).toBe('insufficient')
+  })
+
+  it('assesses repeatability from confirmed taste-only trials without a source rating', () => {
+    const tasteOnlySource = log({
+      id: 'source-taste-only',
+      beanId: 'bean-1',
+      beanName: 'Ethiopia',
+      rating: undefined,
+      taste: 'sour',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const tasteOnlyTrial = (id: string): BrewLog => log({
+      id,
+      beanId: 'bean-1',
+      beanName: 'Ethiopia',
+      trial: { sourceLogId: tasteOnlySource.id, variable: 'grind', baselineTaste: 'sour' },
+      rating: undefined,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+
+    const result = assessTrialRepeatability(tasteOnlySource, [
+      tasteOnlyTrial('taste-only-1'),
+      tasteOnlyTrial('taste-only-2'),
+      tasteOnlyTrial('taste-only-3'),
+    ])
+
+    expect(result.status).toBe('repeatable-signal')
+    expect(result.trials).toBe(3)
+    expect(result.positive).toBe(3)
+    expect(result.worse).toBe(0)
   })
 
   it('does not count records without sensory notes or ratings', () => {
@@ -528,6 +587,135 @@ describe('summarizeBeanHistory', () => {
     ])
     expect(result.brews).toBe(1)
     expect(result.grindSizes).toEqual(['medium_coarse'])
+  })
+})
+
+
+describe('provenance-aware sensory evidence', () => {
+  const legacySource = () => log({
+    id: 'legacy-source',
+    beanId: 'bean-1',
+    beanName: 'Ethiopia',
+    beanRoastDate: '2026-10-01',
+    rating: 3,
+    taste: 'sour',
+    provenance: undefined,
+  })
+  const legacyTrial = (id: string) => log({
+    id,
+    beanId: 'bean-1',
+    beanName: 'Ethiopia',
+    beanRoastDate: '2026-10-01',
+    trial: { sourceLogId: 'legacy-source', variable: 'grind', baselineTaste: 'sour' },
+    rating: 5,
+    taste: 'balanced',
+    provenance: undefined,
+  })
+
+  it('does not turn populated legacy rating/taste values into guidance or a suggested trial', () => {
+    const legacy = legacySource()
+    expect(diagnoseNextCup(legacy).confidence).toBe('no-change')
+    expect(makeTrialRecipe(legacy)).toBeUndefined()
+    expect(planNextExperiment(legacy, [legacy]).kind).toBe('stop')
+  })
+
+  it('does not show an inconclusive trial comparison as positive when taste provenance is absent', () => {
+    const source = log({
+      id: 'source-rating-only',
+      beanId: 'bean-1',
+      rating: 3,
+      taste: 'sour',
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const trial = log({
+      id: 'trial-rating-only',
+      beanId: 'bean-1',
+      rating: 5,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const result = assessTrialOutcome(source, trial)
+    expect(result.verdict).toBe('inconclusive')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(true)
+    expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(false)
+  })
+
+  it('uses taste-only evidence without treating unproven numeric ratings as evidence', () => {
+    const source = log({
+      id: 'source-taste-only',
+      beanId: 'bean-1',
+      rating: 3,
+      taste: 'sour',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const trial = log({
+      id: 'trial-taste-only',
+      beanId: 'bean-1',
+      rating: 5,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const result = assessTrialOutcome(source, trial)
+    expect(result.verdict).toBe('promising')
+    expect(result.evidence.some(item => item.startsWith('Оценка:'))).toBe(false)
+    expect(result.evidence.some(item => item.startsWith('Вкус:'))).toBe(true)
+  })
+
+  it('does not derive best historical references from legacy values without provenance', () => {
+    const current = log({ id: 'current', beanId: 'bean-1', beanName: 'Ethiopia', rating: 3, taste: 'sour' })
+    const legacy = log({
+      id: 'legacy-reference',
+      beanId: 'bean-1',
+      beanName: 'Ethiopia',
+      rating: 5,
+      taste: 'balanced',
+      provenance: undefined,
+    })
+    expect(findBestComparableBrew(current, [legacy])).toBeUndefined()
+    expect(recipeFromBestHistoricalBrew({ id: 'bean-1', name: 'Ethiopia' }, 'moccamaster', 20, [legacy])).toBeUndefined()
+  })
+
+  it('does not count three legacy populated trials as a repeatable sensory signal', () => {
+    const source = legacySource()
+    const trials = [legacyTrial('legacy-1'), legacyTrial('legacy-2'), legacyTrial('legacy-3')]
+    const result = assessTrialRepeatability(source, trials)
+    expect(result.trials).toBe(0)
+    expect(result.status).toBe('insufficient')
+  })
+
+  it('does not grade legacy populated values as trial evidence', () => {
+    const source = legacySource()
+    const trials = [legacyTrial('legacy-1'), legacyTrial('legacy-2'), legacyTrial('legacy-3')]
+    const result = assessTrialEvidenceConfidence(source, trials, trials[0])
+    expect(result.ratedTrials).toBe(0)
+    expect(result.balancedTrials).toBe(0)
+    expect(result.status).toBe('hypothesis')
+  })
+
+  it('keeps rating and taste evidence independent in bean-history summaries', () => {
+    const bean = { id: 'bean-1', roastDate: '2026-10-01' }
+    const ratingOnly = log({
+      id: 'rating-only',
+      beanId: bean.id,
+      beanRoastDate: bean.roastDate,
+      rating: 5,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const tasteOnly = log({
+      id: 'taste-only',
+      beanId: bean.id,
+      beanRoastDate: bean.roastDate,
+      rating: 5,
+      taste: 'balanced',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const result = summarizeBeanHistory(bean, 'moccamaster', 'comandante-c40', [ratingOnly, tasteOnly])
+    expect(result.brews).toBe(2)
+    expect(result.ratedBrews).toBe(1)
+    expect(result.meanRating).toBe(5)
+    expect(result.balancedBrews).toBe(1)
+    expect(result.confidence).toBe('insufficient')
   })
 })
 

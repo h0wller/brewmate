@@ -12,6 +12,7 @@ import { formatGrind } from '../grinders/grind'
 import { METHODS, WATER_PROFILES } from '../beans/engine'
 import type { BeanRecipeSelection } from './types'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
+import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 
 const MAX_CONTEXT_CHARS = 4_000
 const MAX_BREWLOG_TITLE_CHARS = 120
@@ -231,17 +232,12 @@ function describeBrewLog(log: BrewLog): string[] {
     }
   }
 
-  if (Number.isFinite(log.rating)) {
-    const source = fieldSource(log, 'rating')
-    parts.push(source?.kind === 'user_reported'
-      ? 'Сенсорная оценка пользователя: ' + log.rating + '/5.'
-      : 'В записи сохранена оценка ' + log.rating + '/5; источник: ' + sourceLabel(log, 'rating') + '.')
+  if (hasUserReportedBrewLogField(log, 'rating')) {
+    parts.push('Сенсорная оценка пользователя: ' + log.rating + '/5.')
   }
-  if (log.taste) {
-    const taste = tasteLabels[log.taste] ?? log.taste
-    parts.push(fieldSource(log, 'taste')?.kind === 'user_reported'
-      ? 'Вкусовая отметка пользователя: ' + taste + '.'
-      : 'В записи сохранена вкусовая отметка ' + taste + '; источник: ' + sourceLabel(log, 'taste') + '.')
+  if (hasUserReportedBrewLogField(log, 'taste')) {
+    const taste = tasteLabels[log.taste!] ?? log.taste
+    parts.push('Вкусовая отметка пользователя: ' + taste + '.')
   }
   if (log.notes) {
     const note = log.notes.slice(0, 300)

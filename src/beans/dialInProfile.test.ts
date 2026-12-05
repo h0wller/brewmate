@@ -5,27 +5,39 @@ import {
   findDialInProfile, profileFromRepeatableEvidence, sanitizeDialInProfiles, upsertDialInProfile, saveDialInProfile,
 } from './dialInProfile'
 
-const log = (p: Partial<BrewLog> = {}): BrewLog => ({
-  id: 'trial-3',
-  title: 'Ethiopia',
-  method: 'moccamaster',
-  beanId: 'bean-1',
-  beanName: 'Ethiopia washed',
-  beanRoastDate: '2026-10-01',
-  waterTdsBand: 'medium',
-  doseG: 20,
-  waterG: 320,
-  tempC: 93,
-  grind: { grinder: { id: 'comandante-c40' }, setting: '28 clicks', size: 'medium_coarse' },
-  steps: [{ duration: 240, pourTo: 320 }],
-  startedAt: 1,
-  durationS: 240,
-  createdAt: 1,
-  trial: { sourceLogId: 'source-1', variable: 'grind', baselineTaste: 'sour' },
-  rating: 5,
-  taste: 'balanced',
-  ...p,
-})
+const log = (p: Partial<BrewLog> = {}): BrewLog => {
+  const result: BrewLog = {
+    id: 'trial-3',
+    title: 'Ethiopia',
+    method: 'moccamaster',
+    beanId: 'bean-1',
+    beanName: 'Ethiopia washed',
+    beanRoastDate: '2026-10-01',
+    waterTdsBand: 'medium',
+    doseG: 20,
+    waterG: 320,
+    tempC: 93,
+    grind: { grinder: { id: 'comandante-c40' }, setting: '28 clicks', size: 'medium_coarse' },
+    steps: [{ duration: 240, pourTo: 320 }],
+    startedAt: 1,
+    durationS: 240,
+    createdAt: 1,
+    trial: { sourceLogId: 'source-1', variable: 'grind', baselineTaste: 'sour' },
+    rating: 5,
+    taste: 'balanced',
+    ...p,
+  }
+  if (!Object.prototype.hasOwnProperty.call(p, 'provenance')) {
+    result.provenance = {
+      version: 1,
+      fields: {
+        rating: { kind: 'user_reported', capturedAtMs: 1 },
+        taste: { kind: 'user_reported', capturedAtMs: 1 },
+      },
+    }
+  }
+  return result
+}
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -59,6 +71,22 @@ describe('dial-in profile promotion', () => {
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, balancedTrials: 2 })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [3, 5] })).toBeUndefined()
     expect(profileFromRepeatableEvidence(log(), { ...repeatableEvidence, ratingRange: [Number.NaN, Number.NaN] })).toBeUndefined()
+  })
+
+
+  it('does not promote a profile from legacy populated rating and taste without provenance', () => {
+    expect(profileFromRepeatableEvidence(log({ provenance: undefined }), repeatableEvidence, 100)).toBeUndefined()
+  })
+
+  it('requires explicit user-reported provenance for rating and taste independently', () => {
+    const ratingOnly = log({
+      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    const tasteOnly = log({
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: 1 } } },
+    })
+    expect(profileFromRepeatableEvidence(ratingOnly, repeatableEvidence, 100)).toBeUndefined()
+    expect(profileFromRepeatableEvidence(tasteOnly, repeatableEvidence, 100)).toBeUndefined()
   })
 
   it('keeps otherwise identical dial-in snapshots separate by selected TDS band', () => {

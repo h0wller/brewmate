@@ -3,15 +3,27 @@ import type { BrewLog } from '../types'
 import { assessTrialEvidenceConfidence, assessTrialRepeatability, planNextExperiment } from './dialIn'
 import { findDialInProfile, loadDialInProfiles, profileFromRepeatableEvidence, saveDialInProfile } from './dialInProfile'
 
-const makeLog = (id: string, patch: Partial<BrewLog> = {}): BrewLog => ({
-  id, title: 'Эфиопия · Moccamaster', method: 'moccamaster',
-  beanId: 'bean-1', beanName: 'Эфиопия', beanRoastDate: '2026-10-01',
-  doseG: 20, waterG: 320, tempC: 93,
-  grind: { grinder: { id: 'comandante-c40' }, size: 'medium', setting: '28 кликов' },
-  steps: [{ duration: 240, pourTo: 320 }], startedAt: 1, durationS: 240, createdAt: 1,
-  rating: 3, taste: 'sour',
-  ...patch,
-})
+const makeLog = (id: string, patch: Partial<BrewLog> = {}): BrewLog => {
+  const result: BrewLog = {
+    id, title: 'Эфиопия · Moccamaster', method: 'moccamaster',
+    beanId: 'bean-1', beanName: 'Эфиопия', beanRoastDate: '2026-10-01',
+    doseG: 20, waterG: 320, tempC: 93,
+    grind: { grinder: { id: 'comandante-c40' }, size: 'medium', setting: '28 кликов' },
+    steps: [{ duration: 240, pourTo: 320 }], startedAt: 1, durationS: 240, createdAt: 1,
+    rating: 3, taste: 'sour',
+    ...patch,
+  }
+  if (!Object.prototype.hasOwnProperty.call(patch, 'provenance')) {
+    result.provenance = {
+      version: 1,
+      fields: {
+        ...(result.rating !== undefined ? { rating: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+        ...(result.taste !== undefined ? { taste: { kind: 'user_reported' as const, capturedAtMs: 1 } } : {}),
+      },
+    }
+  }
+  return result
+}
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -80,11 +92,13 @@ describe('dial-in workflow integration', () => {
     expect(findDialInProfile(saved, 'comandante-c40', 'moccamaster', { matchBean: true, beanId: 'bean-1', matchRoastDate: true, roastDate: '2026-10-02' })).toBeUndefined()
   })
 
-  it('does not confirm cups missing taste or rating', () => {
+  it('requires confirmed taste for each trial and does not promote fewer than three', () => {
     const missingTaste = trial('no-taste', { taste: undefined })
     const missingRating = trial('no-rating', { rating: undefined })
-    expect(assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')]).status).toBe('insufficient')
-    expect(assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')]).trials).toBe(1)
+    const assessment = assessTrialRepeatability(source, [missingTaste, missingRating, trial('valid')])
+
+    expect(assessment.status).toBe('insufficient')
+    expect(assessment.trials).toBe(2)
   })
 
   it('does not combine three different recipes into a repeatable series', () => {
