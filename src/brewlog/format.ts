@@ -2,7 +2,7 @@ import type { BrewLog } from '../types'
 
 export const stars = (n?: number) => (n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '')
 
-/** Вес в строке журнала: факт finalG (округлённый) или явно помеченный план waterG. */
+/** Вес в строке журнала: сохранённое значение finalG (последняя точка кривой), округлённое до грамма, или план waterG, явно помеченный. */
 export const journalWeight = (l: BrewLog): string =>
   l.finalG !== undefined ? `${Math.round(l.finalG)} г` : `план ${l.waterG} г`
 

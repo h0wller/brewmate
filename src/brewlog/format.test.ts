@@ -17,17 +17,17 @@ const log = (over: Partial<BrewLog> = {}): BrewLog => ({
 })
 
 describe('journalWeight', () => {
-  it('с finalG показывает фактический вес, округлённый до грамма', () => {
+  it('с finalG выводит сохранённое значение finalG (последняя точка кривой), округлённое до грамма', () => {
     expect(journalWeight(log({ finalG: 240 }))).toBe('240 г')
     expect(journalWeight(log({ finalG: 238.6 }))).toBe('239 г')
     expect(journalWeight(log({ finalG: 238.4 }))).toBe('238 г')
   })
 
-  it('с finalG = 0 показывает фактический ноль, а не план', () => {
+  it('с finalG = 0 выводит «0 г», а не план', () => {
     expect(journalWeight(log({ finalG: 0 }))).toBe('0 г')
   })
 
-  it('без finalG не выдаёт плановый вес за факт, а явно помечает «план»', () => {
+  it('без finalG выводит план waterG, явно помеченный', () => {
     expect(journalWeight(log())).toBe('план 240 г')
     expect(journalWeight(log({ waterG: 250 }))).toBe('план 250 г')
   })
