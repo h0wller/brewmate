@@ -481,6 +481,34 @@ describe('syncWithStore preserves opaque evidence before curve sanitization (#12
     expect(remote.logs[0].curve[1].evidence).toEqual(opaque)
   })
 
+  it.each([null, 42, undefined])('rejects opaque evidence on a filtered record ID %s', async id => {
+    for (const t of [null, 120]) {
+      const remote = remoteWith(t, 240, opaque)
+      const store = storeFor({ ...remote, logs: [{ ...remote.logs[0], id }] })
+      // Even a marker for a coerced ID must not authorize deletion.
+      const local = { ...emptyData(), deleted: { [String(id)]: 30 } }
+      await expect(syncWithStore('BM-CODE', local, store, () => fixedNow))
+        .rejects.toThrow(/provenance неизвестной версии/)
+      expect(store.update).not.toHaveBeenCalled()
+      expect(store.insert).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects opaque log-level provenance on an invalid-ID record', async () => {
+    const store = storeFor({ ...emptyData(), logs: [{ ...baseLog, id: null, provenance: opaque }] })
+    await expect(syncWithStore('BM-CODE', emptyData(), store, () => fixedNow))
+      .rejects.toThrow(/provenance неизвестной версии/)
+    expect(store.update).not.toHaveBeenCalled()
+    expect(store.insert).not.toHaveBeenCalled()
+  })
+
+  it('still filters invalid-ID legacy records without opaque metadata', async () => {
+    const store = storeFor({ ...emptyData(), logs: [{ ...baseLog, id: null }] })
+    const result = await syncWithStore('BM-CODE', emptyData(), store, () => fixedNow)
+    expect(result.logs).toEqual([])
+    expect(store.update).toHaveBeenCalledTimes(1)
+  })
+
   it('still sanitizes malformed points without opaque evidence', async () => {
     const store = storeFor(remoteWith(null, 240))
     const result = await syncWithStore('BM-CODE', emptyData(), store, () => fixedNow)

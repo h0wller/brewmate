@@ -239,6 +239,26 @@ describe('backup import preflight protects opaque curve evidence (#127)', () => 
     },
   )
 
+  it.each([null, 42, undefined])('rejects an invalid-ID record with opaque evidence (%s)', id => {
+    for (const t of [null, 120]) {
+      const raw = { ...emptyData(), recipes: [{ id: 'keep-recipe' }], logs: [
+        { ...log, id, curve: [{ t, g: 240, evidence: opaque }] },
+      ] }
+      expect(() => parseBackupJson(JSON.stringify(raw))).toThrow(/provenance неизвестной версии/)
+    }
+  })
+
+  it('rejects invalid-ID log-level opaque provenance before import', () => {
+    expect(() => parseBackupJson(JSON.stringify({
+      ...emptyData(), logs: [{ ...log, id: null, provenance: opaque }],
+    }))).toThrow(/provenance неизвестной версии/)
+  })
+
+  it('still filters invalid-ID legacy logs without opaque metadata', () => {
+    const raw = { ...emptyData(), logs: [{ ...log, id: null }] }
+    expect(sanitizeData(parseBackupJson(JSON.stringify(raw))).logs).toEqual([])
+  })
+
   it('does not silently discard future evidence in an imported file with a tombstone', () => {
     expect(() => parseBackupJson(backupWith(null, 240, opaque, { [log.id]: 30 })))
       .toThrow(/provenance неизвестной версии/)

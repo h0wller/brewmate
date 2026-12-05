@@ -68,6 +68,35 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(store[key]).toBe(raw)
   })
 
+  it.each([null, 42, undefined])('keeps raw opaque records filtered by invalid ID %s', id => {
+    install()
+    for (const t of [null, 120]) {
+      const raw = JSON.stringify([{ ...log, id, curve: [{ t, g: 240, evidence: opaque }] }])
+      store[key] = raw
+      expect(loadLogs()).toEqual([])
+      expect(saveLogs(loadLogs())).toBe(false)
+      expect(store[key]).toBe(raw)
+      const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-05T00:00:00.000Z')
+      expect(file.recovery).toBe(true)
+      expect(file.text).toBe(raw)
+    }
+  })
+
+  it('preserves invalid-ID opaque field provenance', () => {
+    install()
+    const raw = JSON.stringify([{ ...log, id: null, provenance: opaque }])
+    store[key] = raw
+    expect(saveLogs(loadLogs())).toBe(false)
+    expect(store[key]).toBe(raw)
+  })
+
+  it('still cleans invalid-ID legacy records without opaque metadata', () => {
+    install()
+    store[key] = JSON.stringify([{ ...log, id: null }])
+    expect(saveLogs(loadLogs())).toBe(true)
+    expect(JSON.parse(store[key])).toEqual([])
+  })
+
   it('does not persist deletion markers for an incompatible journal', () => {
     const raw = install()
     store[deletionKey] = '{}'
@@ -99,6 +128,25 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     store[deletionKey] = JSON.stringify({ [log.id]: 5 })
     expect(saveDeleted({ 'recipe-1': 40 })).toBe(false)
     expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, 'recipe-1': 40 })
+  })
+
+  it('preserves historical tombstones omitted by stale snapshots and never lowers timestamps', () => {
+    const raw = install()
+    store[deletionKey] = JSON.stringify({ [log.id]: 5, deletedLog: 50, recipe: 70 })
+    expect(saveDeleted({ [log.id]: 5, newBean: 80 })).toBe(true)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, deletedLog: 50, recipe: 70, newBean: 80 })
+    expect(saveDeleted({ [log.id]: 5, recipe: 60, newBean: 90 })).toBe(true)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, deletedLog: 50, recipe: 70, newBean: 90 })
+    expect(store[key]).toBe(raw)
+  })
+
+  it.each([NaN, Infinity, -Infinity, '90', null])('rejects invalid incoming timestamp %s without writing any markers', value => {
+    install()
+    const previous = JSON.stringify({ [log.id]: 5, recipe: 70 })
+    store[deletionKey] = previous
+    const input = { [log.id]: 5, recipe: value, newBean: 80 } as unknown as Record<string, number>
+    expect(saveDeleted(input)).toBe(false)
+    expect(store[deletionKey]).toBe(previous)
   })
 
   it('does not alter tombstones if raw journal IDs cannot be established', () => {
