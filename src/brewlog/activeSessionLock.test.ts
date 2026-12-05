@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { activeBrewSessionLockName, holdBrewSessionLock } from './activeSessionLock'
 
-function fakeLockManager() {
+function fakeLockEnvironment() {
   const held = new Set<string>()
-  const manager = {
+  const createManager = () => ({
     request: vi.fn(async (
       name: string,
       _options: { mode: 'exclusive'; ifAvailable: true },
@@ -17,9 +17,11 @@ function fakeLockManager() {
         held.delete(name)
       }
     }),
-  }
-  return { manager, held }
+  })
+  return { createManager, held }
 }
+
+const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
 describe('active brew session lock', () => {
   it('uses a stable recipe-scoped lock name', () => {
@@ -27,40 +29,43 @@ describe('active brew session lock', () => {
   })
 
   it('lets only one tab own the same recipe session until it releases the lock', async () => {
-    const { manager, held } = fakeLockManager()
+    const { createManager, held } = fakeLockEnvironment()
+    const tabA = createManager()
+    const tabB = createManager()
     const firstStates: string[] = []
     const secondStates: string[] = []
 
     const releaseFirst = holdBrewSessionLock(
-      manager as unknown as LockManager,
+      tabA as unknown as LockManager,
       'recipe-1',
       state => firstStates.push(state),
       () => firstStates.push('error'),
     )
+    await flush()
     expect(firstStates).toEqual(['acquired'])
     expect(held.has(activeBrewSessionLockName('recipe-1'))).toBe(true)
 
     const releaseSecond = holdBrewSessionLock(
-      manager as unknown as LockManager,
+      tabB as unknown as LockManager,
       'recipe-1',
       state => secondStates.push(state),
       () => secondStates.push('error'),
     )
-    await Promise.resolve()
+    await flush()
     expect(secondStates).toEqual(['busy'])
 
     releaseFirst()
-    await Promise.resolve()
-    await Promise.resolve()
+    await flush()
     expect(held.has(activeBrewSessionLockName('recipe-1'))).toBe(false)
 
     const thirdStates: string[] = []
     const releaseThird = holdBrewSessionLock(
-      manager as unknown as LockManager,
+      tabB as unknown as LockManager,
       'recipe-1',
       state => thirdStates.push(state),
       () => thirdStates.push('error'),
     )
+    await flush()
     expect(thirdStates).toEqual(['acquired'])
 
     releaseSecond()
@@ -68,11 +73,13 @@ describe('active brew session lock', () => {
   })
 
   it('allows different recipes to be active in different tabs', async () => {
-    const { manager, held } = fakeLockManager()
+    const { createManager, held } = fakeLockEnvironment()
+    const manager = createManager()
     const first: string[] = []
     const second: string[] = []
     const releaseFirst = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-1', s => first.push(s), vi.fn())
     const releaseSecond = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-2', s => second.push(s), vi.fn())
+    await flush()
 
     expect(first).toEqual(['acquired'])
     expect(second).toEqual(['acquired'])
@@ -80,7 +87,43 @@ describe('active brew session lock', () => {
 
     releaseFirst()
     releaseSecond()
-    await Promise.resolve()
+    await flush()
+  })
+
+  it('serializes same-tab requests instead of reporting a false busy', async () => {
+    const { createManager } = fakeLockEnvironment()
+    const manager = createManager()
+    const first: string[] = []
+    const second: string[] = []
+    const releaseFirst = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-1', s => first.push(s), vi.fn())
+    await flush()
+    expect(first).toEqual(['acquired'])
+
+    const releaseSecond = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-1', s => second.push(s), vi.fn())
+    await flush()
+    expect(second).toEqual([])
+
+    releaseFirst()
+    await flush()
+    expect(second).toEqual(['acquired'])
+    releaseSecond()
+  })
+
+  it('lets a remounted effect acquire after its cancelled request (StrictMode)', async () => {
+    const { createManager } = fakeLockEnvironment()
+    const manager = createManager()
+    const first: string[] = []
+    const second: string[] = []
+
+    // StrictMode: setup, cleanup and setup again before the queued request runs.
+    const releaseFirst = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-1', s => first.push(s), vi.fn())
+    releaseFirst()
+    const releaseSecond = holdBrewSessionLock(manager as unknown as LockManager, 'recipe-1', s => second.push(s), vi.fn())
+    await flush()
+
+    expect(first).toEqual([])
+    expect(second).toEqual(['acquired'])
+    releaseSecond()
   })
 
   it('reports lock-manager failures without keeping the tab blocked forever', async () => {
@@ -95,8 +138,7 @@ describe('active brew session lock', () => {
       state => states.push(state),
       value => errors.push(value),
     )
-    await Promise.resolve()
-    await Promise.resolve()
+    await flush()
 
     expect(states).toEqual([])
     expect(errors).toEqual([error])
