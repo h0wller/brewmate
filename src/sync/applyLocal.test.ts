@@ -201,6 +201,42 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(store[key]).toBe(raw)
   })
 
+  it('exports persisted markers instead of rejected optimistic markers in a memory copy', () => {
+    install()
+    store[deletionKey] = JSON.stringify({ [log.id]: 5, historical: 50 })
+    const data = { ...emptyData(), logs: [], deleted: { [log.id]: 30, newBean: 80 } }
+    const file = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z', undefined, true)
+    expect(JSON.parse(file.text).deleted).toEqual({ [log.id]: 5, historical: 50 })
+    expect(file.notice).toContain('несохранённые метки')
+    expect(store[deletionKey]).toBe(JSON.stringify({ [log.id]: 5, historical: 50 }))
+  })
+
+  it('does not export rejected markers when saved markers contain malformed JSON', () => {
+    install()
+    store[deletionKey] = '{broken'
+    const file = prepareLocalBackupDownload({ ...emptyData(), deleted: { [log.id]: 30 } }, emptyProfile(), '2026-12-05T00:00:00.000Z', undefined, true)
+    expect(JSON.parse(file.text).deleted).toEqual({})
+    expect(file.notice).toContain('метки удаления не включены')
+    expect(store[deletionKey]).toBe('{broken')
+  })
+
+  it('does not export unverified optimistic markers when storage cannot be read', () => {
+    install()
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(undefined, true)
+    const file = prepareLocalBackupDownload({ ...emptyData(), deleted: { [log.id]: 30 } }, emptyProfile(), '2026-12-05T00:00:00.000Z')
+    expect(JSON.parse(file.text).deleted).toEqual({})
+    expect(file.filename).toBe('brewmate-memory-2026-12-05.json')
+    expect(file.notice).toContain('метки удаления не включены')
+  })
+
+  it('retains the ordinary backup contract with a compatible journal', () => {
+    install(120)
+    const data = { ...emptyData(), logs: loadLogs(), deleted: { ordinary: 90 } }
+    const file = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z')
+    expect(file.filename).toBe('brewmate-2026-12-05.json')
+    expect(JSON.parse(file.text).deleted).toEqual(data.deleted)
+  })
+
   it('exports malformed JSON unchanged instead of pretending it is a full backup', () => {
     install()
     store[key] = '{broken'
