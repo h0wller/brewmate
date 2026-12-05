@@ -50,7 +50,11 @@ async function storageSnapshot(page: Page) {
 }
 
 async function upload(page: Page, data: unknown) {
-  await page.locator('input[type=file][accept="application/json,.json"]').setInputFiles({
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await chooser.setFiles({
     name: 'synthetic-backup.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(data)),
