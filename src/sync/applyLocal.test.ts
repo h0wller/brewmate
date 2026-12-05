@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocalData } from './applyLocal'
 import { emptyData } from './merge'
+import { loadLogs, saveDeleted, saveLogs } from '../storage'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
 
 const store: Record<string, string> = {}
 
-function fakeStorage(failOn?: string) {
+function fakeStorage(failOn?: string, readError = false) {
   return {
+    getItem(k: string) {
+      if (readError) throw new Error('SecurityError')
+      return store[k] ?? null
+    },
     setItem(k: string, v: string) {
       if (k === failOn) throw new Error('QuotaExceededError')
       store[k] = v
@@ -32,5 +37,68 @@ describe('локальная запись импортированных дан�
     expect(applyLocalData(emptyData())).toEqual(['dial-in профили'])
     expect(Object.keys(store)).toContain('brewmate.recipes.v1')
     expect(Object.keys(store)).not.toContain(DIAL_IN_PROFILES_KEY)
+  })
+})
+
+
+describe('local journal persistence preserves incompatible opaque evidence (#127)', () => {
+  const key = 'brewmate.logs.v1'
+  const deletionKey = 'brewmate.deleted.v1'
+  const opaque = { version: 2, kind: 'future', proof: 'opaque-local' }
+  const log = {
+    id: 'opaque-local', title: 'V60', method: 'v60',
+    doseG: 15, waterG: 250, tempC: 93, steps: [],
+    startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+  }
+  const install = (t: unknown = null) => {
+    const raw = JSON.stringify([{ ...log, curve: [{ t: 0, g: 0 }, { t, g: 240, evidence: opaque }] }])
+    store[key] = raw
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage()
+    return raw
+  }
+
+  it('preserves the original journal across load and repeated mount saves', () => {
+    const raw = install()
+    const projected = loadLogs()
+    expect(projected[0].curve).toEqual([{ t: 0, g: 0 }])
+    expect(saveLogs(projected)).toBe(false)
+    expect(saveLogs(loadLogs())).toBe(false)
+    expect(store[key]).toBe(raw)
+  })
+
+  it('does not persist deletion markers for an incompatible journal', () => {
+    const raw = install()
+    store[deletionKey] = '{}'
+    expect(saveDeleted({ [log.id]: 30 })).toBe(false)
+    expect(store[deletionKey]).toBe('{}')
+    expect(store[key]).toBe(raw)
+  })
+
+  it('rejects bulk persistence before touching any other storage keys', () => {
+    install()
+    const before = { ...store }
+    expect(() => applyLocalData(emptyData())).toThrow(/provenance неизвестной версии/)
+    expect(store).toEqual(before)
+  })
+
+  it('does not overwrite a journal that cannot be read', () => {
+    const raw = install()
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(undefined, true)
+    expect(saveLogs([])).toBe(false)
+    expect(store[key]).toBe(raw)
+  })
+
+  it('does not overwrite unreadable JSON', () => {
+    install()
+    store[key] = '{broken'
+    expect(saveLogs([])).toBe(false)
+    expect(store[key]).toBe('{broken')
+  })
+
+  it('continues saving valid opaque evidence', () => {
+    install(120)
+    const projected = loadLogs()
+    expect(saveLogs(projected)).toBe(true)
+    expect(JSON.parse(store[key])[0].curve[1].evidence).toEqual(opaque)
   })
 })
