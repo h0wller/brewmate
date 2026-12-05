@@ -1,6 +1,6 @@
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
-import { fmtDate, stars } from './brewlog/format'
+import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 
 export function JournalList({ logs, onOpen }: {
@@ -20,7 +20,7 @@ export function JournalList({ logs, onOpen }: {
               {[
                 fmtDate(l.startedAt),
                 l.beanName,
-                `${l.doseG} → ${l.finalG !== undefined ? Math.round(l.finalG) : l.waterG} г`,
+                `${l.doseG} → ${journalWeight(l)}`,
                 fmt(l.durationS),
               ].filter(Boolean).join(' · ')}
             </div>
