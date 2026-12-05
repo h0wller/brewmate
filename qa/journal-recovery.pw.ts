@@ -18,7 +18,7 @@ const recipe = {
   doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 2, updatedAt: 2,
 }
 
-async function seedProtected(context: BrowserContext) {
+async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted) {
   await context.addInitScript(({ key, raw, deletedKey, deleted }) => {
     // Shared origin marker: never reseed on reload or in a second tab.
     // Otherwise an overwrite bug could be hidden by the test fixture.
@@ -30,7 +30,7 @@ async function seedProtected(context: BrowserContext) {
     localStorage.setItem('brewmate.sync.v1', JSON.stringify({
       url: 'https://journal-recovery.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
     }))
-  }, { key: logsKey, raw: rawJournal, deletedKey, deleted: rawDeleted })
+  }, { key: logsKey, raw, deletedKey, deleted })
 }
 
 const readJournal = (page: Page) => page.evaluate(key => localStorage.getItem(key), logsKey)
@@ -148,4 +148,142 @@ test('compatible backup imports and exports valid opaque evidence unchanged', as
   const exported = JSON.parse(await readFile(path, 'utf8'))
   expect(exported.logs[0].curve[1].evidence).toEqual(opaque)
   expect(exported.recipes.some((item: { id: string }) => item.id === recipe.id)).toBe(true)
+})
+
+const entry = '/#/journal/' + log.id
+const notes = (page: Page) => page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+const rating = (page: Page) => page.getByRole('button', { name: 'Оценка: 4 из 5' })
+const healthyLog = { ...log, notes: 'saved note', curve: [{ t: 0, g: 0 }] }
+
+async function injectWriteFailure(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && sessionStorage.getItem('__journal_fail_key') === key) {
+        throw new DOMException('synthetic write failure', 'QuotaExceededError')
+      }
+      return original.call(this, key, value)
+    }
+  })
+}
+const failWrites = (page: Page, key: string) => page.evaluate(key => sessionStorage.setItem('__journal_fail_key', key), key)
+const allowWrites = (page: Page) => page.evaluate(() => sessionStorage.removeItem('__journal_fail_key'))
+
+test('protected note is a visibly unsaved draft, not committed to the backup or analytics', async ({ context, page }, testInfo) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await notes(page).fill('unsaved draft')
+  await expect(notes(page)).toHaveValue('unsaved draft')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  expect(await readJournal(page)).toBe(rawJournal)
+  await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать защищённую копию' }).click(),
+  ])
+  const [memory] = await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать отдельную копию из памяти' }).click(),
+  ])
+  const path = testInfo.outputPath('unsaved-note-memory.json')
+  await memory.saveAs(path)
+  const backup = JSON.parse(await readFile(path, 'utf8'))
+  expect(backup.logs[0].notes).toBeUndefined()
+  expect(backup.deleted).toEqual(JSON.parse(rawDeleted))
+  await page.reload()
+  await expectProtected(page)
+  await expect(notes(page)).toHaveValue('')
+})
+
+test('protected sensory edit never becomes a confirmed rating', async ({ context, page }) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'false')
+  await rating(page).click()
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText('Изменение не сохранено. Повторите после проверки хранилища.')).toBeVisible()
+  expect(await readJournal(page)).toBe(rawJournal)
+})
+
+test('protected deletion stays on entry and cannot create an optimistic tombstone', async ({ context, page }) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await warning(page).getByRole('button', { name: 'Закрыть' }).click()
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByRole('heading', { name: log.title })).toBeVisible()
+  await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
+  await expectProtected(page)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: log.title })).toBeVisible()
+  await expectProtected(page)
+})
+
+test('failed empty-note draft retries only the note after another confirmed edit', async ({ context, page }) => {
+  await seedProtected(context, JSON.stringify([healthyLog]))
+  await injectWriteFailure(context)
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  await failWrites(page, logsKey)
+  await notes(page).fill('')
+  await expect(notes(page)).toHaveValue('')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  expect(JSON.parse((await readJournal(page))!)[0].notes).toBe('saved note')
+  await allowWrites(page)
+  await rating(page).click()
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(notes(page)).toHaveValue('')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить сохранение заметки' }).click()
+  await expect(page.getByText(/Заметка не сохранена/)).toHaveCount(0)
+  const stored = JSON.parse((await readJournal(page))!)[0]
+  expect(stored.notes).toBe('')
+  expect(stored.rating).toBe(4)
+  await page.reload()
+  await expect(notes(page)).toHaveValue('')
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('journal deletion distinguishes marker failure and partial persistence, then safely retries', async ({ context, page }) => {
+  const markers = { ...JSON.parse(rawDeleted), historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(markers))
+  await injectWriteFailure(context)
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  const before = await readJournal(page)
+  await failWrites(page, deletedKey)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
+  expect(await readJournal(page)).toBe(before)
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(markers)
+
+  await failWrites(page, logsKey)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
+  expect(await readJournal(page)).toBe(before)
+  const partial = JSON.parse((await readDeleted(page))!)
+  expect(partial[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
+  expect(partial.historical).toBe(50)
+
+  await page.reload()
+  await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
+  await allowWrites(page)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  expect(JSON.parse((await readJournal(page))!)).toEqual([])
+  expect(JSON.parse((await readDeleted(page))!).historical).toBe(50)
+})
+
+test('healthy journal deletion commits both keys before navigating', async ({ context, page }) => {
+  await seedProtected(context, JSON.stringify([healthyLog]))
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  expect(JSON.parse((await readJournal(page))!)).toEqual([])
+  expect(JSON.parse((await readDeleted(page))!)[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
 })
