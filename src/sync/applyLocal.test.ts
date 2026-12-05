@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocalData } from './applyLocal'
 import { emptyData } from './merge'
-import { loadLogs, saveDeleted, saveLogs } from '../storage'
+import { assertLocalJournalWritable, loadLogs, saveDeleted, saveLogs } from '../storage'
+import { prepareLocalBackupDownload } from '../backup'
+import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
 
 const store: Record<string, string> = {}
@@ -93,6 +95,39 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     store[key] = '{broken'
     expect(saveLogs([])).toBe(false)
     expect(store[key]).toBe('{broken')
+  })
+
+  it('rejects preflight before sync and preserves a byte-exact recovery file', () => {
+    const raw = install()
+    expect(() => assertLocalJournalWritable()).toThrow(/provenance неизвестной версии/)
+    const data = { ...emptyData(), logs: loadLogs() }
+    const recovered = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z')
+    expect(recovered.recovery).toBe(true)
+    expect(recovered.filename).toBe('brewmate-journal-recovery-2026-12-05.json')
+    expect(recovered.text).toBe(raw)
+    expect(recovered.notice).toContain('не полная резервная копия')
+    const memory = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z', undefined, true)
+    expect(memory.recovery).toBe(false)
+    expect(memory.filename).toBe('brewmate-memory-2026-12-05.json')
+    expect(JSON.parse(memory.text).logs[0].curve).toEqual([{ t: 0, g: 0 }])
+    expect(store[key]).toBe(raw)
+  })
+
+  it('exports malformed JSON unchanged instead of pretending it is a full backup', () => {
+    install()
+    store[key] = '{broken'
+    const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-05T00:00:00.000Z')
+    expect(file.recovery).toBe(true)
+    expect(file.text).toBe('{broken')
+  })
+
+  it('labels a memory-only backup when access to the original journal fails', () => {
+    install()
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(undefined, true)
+    const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-05T00:00:00.000Z')
+    expect(file.recovery).toBe(false)
+    expect(file.notice).toContain('полнота копии не подтверждена')
+    expect(JSON.parse(file.text).logs).toEqual([])
   })
 
   it('continues saving valid opaque evidence', () => {

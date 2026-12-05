@@ -1,6 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
+import { readProtectedJournal } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -45,4 +46,42 @@ export function parseBackupJson(text: string): unknown {
     )
   }
   return raw
+}
+
+
+/* A protected journal is exported byte-for-byte, not reserialized as a full backup.
+   The separate memory copy can preserve unsaved UI work but is not a recovery file. */
+export function prepareLocalBackupDownload(
+  data: AppData,
+  profile: GrinderProfile,
+  exportedAt = new Date().toISOString(),
+  dialInProfiles?: DialInProfile[],
+  memoryOnly = false,
+) {
+  let notice = memoryOnly
+    ? 'Копия из памяти: исходный защищённый журнал и несохранённые метки могут отличаться. Храните отдельно исходный файл журнала.'
+    : 'Резервная копия скачана.'
+  if (!memoryOnly) {
+    let raw: string | null = null
+    try { raw = readProtectedJournal() }
+    catch {
+      notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
+    }
+    if (raw !== null) {
+      return {
+        filename: `brewmate-journal-recovery-${exportedAt.slice(0, 10)}.json`,
+        text: raw,
+        notice: 'Скачан исходный журнал без изменений. Это файл восстановления журнала, не полная резервная копия. Не удаляйте его; для других данных скачайте отдельную копию из памяти.',
+        recovery: true,
+      }
+    }
+  }
+
+  const backup = makeBackup(data, profile, exportedAt, dialInProfiles)
+  return {
+    filename: memoryOnly ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
+    text: JSON.stringify(backup, null, 2),
+    notice,
+    recovery: false,
+  }
 }

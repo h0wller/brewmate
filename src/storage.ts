@@ -1,8 +1,8 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
-import { sanitizeData } from './sync/merge'
+import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import type { Tombstones } from './sync/merge'
-import { safeWrite } from './storageError'
+import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
@@ -40,13 +40,43 @@ export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
-export const saveLogs = (l: BrewLog[]): boolean => writeJSON(LKEY, l)
+export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и меток удаления остановлена. Скачайте исходный журнал и обновите приложение на совместимую версию.'
+export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
+
+/* Read the original bytes, not the sanitized projection that App renders.
+   Invalid JSON is also protected: a failed read must never become an empty save. */
+export function readProtectedJournal(): string | null {
+  let raw: string | null
+  try { raw = localStorage.getItem(LKEY) }
+  catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
+  if (raw === null) return null
+  let logs: unknown
+  try { logs = JSON.parse(raw) }
+  catch { return raw }
+  return !Array.isArray(logs) || wouldDiscardOpaqueCurveEvidence({ logs }) ? raw : null
+}
+
+export function assertLocalJournalWritable(): void {
+  if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
+}
+
+function writeJournalData(key: string, value: unknown): boolean {
+  try {
+    assertLocalJournalWritable()
+    return writeJSON(key, value)
+  } catch (error) {
+    reportStorageError(key, error)
+    return false
+  }
+}
+
+export const saveLogs = (l: BrewLog[]): boolean => writeJournalData(LKEY, l)
 
 export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }
   catch { return {} }
 }
-export const saveDeleted = (d: Tombstones): boolean => writeJSON(DKEY, d)
+export const saveDeleted = (d: Tombstones): boolean => writeJournalData(DKEY, d)
 
 /* id записей: 20 hex-символов из crypto (getRandomValues работает и без https) */
 export const uid = () =>
