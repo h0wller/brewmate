@@ -230,6 +230,7 @@ export default function App() {
             onChange={nb => setBeans(bs => bs.map(x => x.id === nb.id ? stamp(nb) : x))}
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
+            selection={beanRecipeSelection?.beanId === b.id ? beanRecipeSelection : undefined}
             onMakeRecipe={r => {
               setRecipes(rs => [stamp(r), ...rs])
               navigate({ name: 'edit', id: r.id })

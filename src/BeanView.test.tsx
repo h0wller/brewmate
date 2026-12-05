@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BeanProfile, GrinderProfile } from './types'
+import type { BeanRecipeSelection } from './companion/types'
 import { BeanView } from './BeanView'
 
-function renderBean(bean: BeanProfile): string {
+function renderBean(bean: BeanProfile, selection?: BeanRecipeSelection): string {
   const profile: GrinderProfile = { calibration: {} }
 
   return renderToStaticMarkup(
@@ -11,6 +12,7 @@ function renderBean(bean: BeanProfile): string {
       bean={bean}
       profile={profile}
       history={[]}
+      selection={selection}
       onChange={() => undefined}
       onBack={() => undefined}
       onMakeRecipe={() => undefined}
@@ -39,5 +41,24 @@ describe('BeanView photo roast estimate disclosure', () => {
     expect(html).toContain('камера')
     expect(html).not.toContain('Agtron ≈ 70')
     expect(html).not.toContain('определить обжарку')
+  })
+})
+
+describe('BeanView selection persistence', () => {
+  const bean: BeanProfile = { id: 'bean-1', name: 'Эфиопия', createdAt: 0 }
+
+  it('with selection restores own past choice and shows ready recommendation', () => {
+    const html = renderBean(bean, { beanId: 'bean-1', method: 'v60', dose: 15, water: 'balanced' })
+
+    expect(html).toContain('Подсказка без фото: V60, 15 г')
+    expect(html).toContain('Средний TDS')
+    expect(html).not.toContain('Выбери метод и дозу')
+  })
+
+  it('without selection shows previous empty screen', () => {
+    const html = renderBean(bean)
+
+    expect(html).toContain('Выбери метод и дозу')
+    expect(html).not.toContain('Подсказка без фото')
   })
 })
