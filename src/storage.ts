@@ -97,15 +97,29 @@ export function saveDeleted(d: Tombstones): boolean {
       throw new Error(LOCAL_JOURNAL_PROTECTED)
     }
 
+    if (!d || typeof d !== 'object' || Array.isArray(d) ||
+      !Object.values(d).every(value => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+
     const previous = new Map(Object.entries(stored as Tombstones))
-    const next = new Map(Object.entries(d))
+    const requested = new Map(Object.entries(d))
+    const protectedIds = new Set(logs.map(log => log.id as string))
+    // A stale caller may omit historical tombstones for records already
+    // removed from the journal. Keep all stored markers and never decrease
+    // their timestamps. Only unrelated IDs may advance in protected mode.
+    const next = new Map(previous)
     let blocked = false
-    for (const log of logs) {
-      const id: string = log.id
-      if (previous.get(id) === next.get(id) && previous.has(id) === next.has(id)) continue
-      blocked = true
-      if (previous.has(id)) next.set(id, previous.get(id)!)
-      else next.delete(id)
+    for (const id of protectedIds) {
+      if (previous.get(id) !== requested.get(id) || previous.has(id) !== requested.has(id)) {
+        blocked = true
+      }
+    }
+    for (const [id, timestamp] of requested) {
+      if (!protectedIds.has(id)) {
+        const old = previous.get(id)
+        next.set(id, old === undefined ? timestamp : Math.max(old, timestamp))
+      }
     }
 
     const changed = next.size !== previous.size ||

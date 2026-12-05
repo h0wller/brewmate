@@ -253,9 +253,18 @@ export function wouldDiscardOpaqueCurveEvidence(raw: unknown, merged?: AppData):
   const root = raw && typeof raw === 'object' && !Array.isArray(raw)
     ? raw as Record<string, unknown> : {}
   const activeIds = merged ? new Set(merged.logs.map(log => log.id)) : undefined
-  return cleanList<BrewLog>(root.logs).some(log => {
-    const deletedAt = merged?.deleted[log.id]
-    if (activeIds && !activeIds.has(log.id) && deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)) {
+  if (!Array.isArray(root.logs)) return false
+  return root.logs.some(entry => {
+    if (!entry || typeof entry !== 'object') return false
+    const log = entry as BrewLog
+    // cleanList would discard the entire record, including otherwise valid
+    // coordinates and log-level provenance. An invalid ID cannot authorize
+    // deletion via a coerced tombstone key.
+    if (typeof log.id !== 'string') return hasOpaqueFutureMetadata(log)
+    const deletedAt = merged && Object.hasOwn(merged.deleted, log.id)
+      ? merged.deleted[log.id] : undefined
+    if (activeIds && !activeIds.has(log.id) && isFiniteNumber(deletedAt) &&
+        isFiniteNumber(log.updatedAt ?? 0) && deletedAt >= (log.updatedAt ?? 0)) {
       return false
     }
     return Array.isArray(log.curve) && log.curve.some(sample =>
@@ -272,7 +281,7 @@ export function buildPayload(remoteRaw: unknown, merged: AppData): Record<string
 
   if (wouldDiscardOpaqueCurveEvidence(base, merged)) {
     throw new Error(
-      'Синхронизация остановлена: повреждённая точка кривой содержит provenance неизвестной версии. ' +
+      'Синхронизация остановлена: повреждённая запись журнала содержит provenance неизвестной версии. ' +
       'Данные на сервере не перезаписаны; обновите приложение на совместимую версию.',
     )
   }
