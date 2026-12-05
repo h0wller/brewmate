@@ -26,11 +26,11 @@ function renderTrial(source: BrewLog, trial: BrewLog): string {
       history={[source, trial]}
       beans={[]}
       canRepeat
-      onChange={() => undefined}
+      onChange={() => true}
       onBack={() => undefined}
       onRepeat={() => undefined}
       onCheckGrind={() => undefined}
-      onDelete={() => undefined}
+      onDelete={() => true}
       onMakeTrial={() => undefined}
     />,
   )
@@ -72,11 +72,11 @@ describe('LogView trial honesty', () => {
         history={[trial]}
         beans={[]}
         canRepeat={false}
-        onChange={() => undefined}
+        onChange={() => true}
         onBack={() => undefined}
         onRepeat={() => undefined}
         onCheckGrind={() => undefined}
-        onDelete={() => undefined}
+        onDelete={() => true}
         onMakeTrial={() => undefined}
       />,
     )

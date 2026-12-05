@@ -13,21 +13,24 @@ import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 
-export function LogView({ log, sourceLog, history, beans, canRepeat, check, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, canRepeat, check, pendingDeletion = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
   canRepeat: boolean         // исходный рецепт ещё существует
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
-  onChange: (l: BrewLog) => void
+  pendingDeletion?: boolean
+  onChange: (l: BrewLog) => boolean
   onBack: () => void
   onRepeat: () => void
   onCheckGrind: () => void
-  onDelete: (id: string) => void
+  onDelete: (id: string) => boolean
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
+  const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const [deleteWarning, setDeleteWarning] = useState(false)
   const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
   const reportedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
   const rawProvenanceVersion = (log as unknown as { provenance?: { version?: unknown } }).provenance?.version
@@ -36,14 +39,24 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
     ? sourceLog.rating : undefined
   const sourceReportedTaste = sourceLog && hasUserReportedBrewLogField(sourceLog, 'taste')
     ? sourceLog.taste : undefined
-  const set = (p: Partial<BrewLog>) => {
+  const set = (p: Partial<BrewLog>): boolean => {
+    if (pendingDeletion) return false
     const updated = updateBrewLogWithProvenance(log, p)
     if (updated === log) {
       setProvenanceWarning('Эта запись использует более новую версию происхождения данных. Изменение не сохранено, чтобы не перезаписать неизвестный формат. Обновите BrewMate перед редактированием.')
-      return
+      return false
+    }
+    if (!onChange(updated)) {
+      setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+      return false
     }
     setProvenanceWarning('')
-    onChange(updated)
+    return true
+  }
+  // An empty string is a real draft. Retry only the note against the current
+  // committed log, never a captured copy of the other fields.
+  const saveNotes = (value: string) => {
+    setNotesDraft(set({ notes: value }) ? null : value)
   }
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = planNextExperiment(log, history)
@@ -88,6 +101,9 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       <h1>{log.title}</h1>
       <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
+      {pendingDeletion
+        ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
+        : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
 
       <div className="card statGrid" style={{ cursor: 'default' }}>
         <div><div className="recVal">{fmt(log.durationS)}</div><div className="small">время</div></div>
@@ -273,7 +289,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
         {[1, 2, 3, 4, 5].map(n => (
           <button key={n} className={'chip' + (reportedRating === n ? ' on' : '')}
             aria-pressed={reportedRating === n} aria-label={`Оценка: ${n} из 5`}
-            disabled={unsupportedProvenanceVersion}
+            disabled={unsupportedProvenanceVersion || pendingDeletion}
             onClick={() => set({ rating: reportedRating === n ? undefined : n })}>
             {'★'.repeat(n)}
           </button>
@@ -291,7 +307,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       <div className="lotChips">
         {BREW_TASTES.map(t => (
           <button key={t} className={'chip' + (reportedTaste === t ? ' on' : '')} aria-pressed={reportedTaste === t}
-            disabled={unsupportedProvenanceVersion}
+            disabled={unsupportedProvenanceVersion || pendingDeletion}
             onClick={() => set({ taste: reportedTaste === t ? undefined : t })}>
             {TASTE_LABEL[t]}
           </button>
@@ -313,15 +329,22 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
       )}
 
       <div className="small">Зерно</div>
-      <select className="select" value={log.beanId ?? ''} onChange={e => pickBean(e.target.value)}>
+      <select className="select" value={log.beanId ?? ''} disabled={pendingDeletion} onChange={e => pickBean(e.target.value)}>
         <option value="">— не выбрано —</option>
         {!beanKnown && <option value={log.beanId}>{log.beanName ?? 'удалённое зерно'} (удалено)</option>}
         {beans.map(b => <option key={b.id} value={b.id}>{b.name || 'Без названия'}</option>)}
       </select>
 
       <div className="small">Заметки: вкус, что поменять в следующий раз</div>
-      <textarea value={log.notes ?? ''} onChange={e => set({ notes: e.target.value })}
+      <textarea value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
+        disabled={pendingDeletion}
         placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
+      {notesDraft !== null && (
+        <div className="small">
+          <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
+          <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+        </div>
+      )}
 
       <button className="btn secondary" onClick={onCheckGrind}>📷 Проверить помол по фото</button>
       {check && (
@@ -330,7 +353,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
         </div>
       )}
       {canRepeat && <button className="btn" onClick={onRepeat}>☕ Сварить ещё раз по этому рецепту</button>}
-      <button className="btn danger" onClick={() => onDelete(log.id)}>Удалить запись</button>
+      <button className="btn danger" onClick={() => { if (!onDelete(log.id)) setDeleteWarning(true) }}>Удалить запись</button>
     </div>
   )
 }

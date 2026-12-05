@@ -1,0 +1,289 @@
+import { expect, test } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+const logsKey = 'brewmate.logs.v1'
+const deletedKey = 'brewmate.deleted.v1'
+const opaque = { version: 2, kind: 'future', proof: 'synthetic-recovery-e2e' }
+const log = {
+  id: 'opaque-recovery-e2e', title: 'Recovery V60', method: 'v60',
+  doseG: 15, waterG: 250, tempC: 93, steps: [],
+  startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+  curve: [{ t: 0, g: 0 }, { t: null, g: 240, evidence: opaque }],
+}
+const rawJournal = JSON.stringify([log], null, 2)
+const rawDeleted = JSON.stringify({ [log.id]: 5 })
+const recipe = {
+  id: 'recovery-import-recipe', title: 'Recovery import recipe', method: 'v60',
+  doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 2, updatedAt: 2,
+}
+
+async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted) {
+  await context.addInitScript(({ key, raw, deletedKey, deleted }) => {
+    // Shared origin marker: never reseed on reload or in a second tab.
+    // Otherwise an overwrite bug could be hidden by the test fixture.
+    if (location.origin !== 'http://127.0.0.1:4173' ||
+        localStorage.getItem('__recovery_e2e_seeded') === 'yes') return
+    localStorage.setItem(key, raw)
+    localStorage.setItem(deletedKey, deleted)
+    localStorage.setItem('__recovery_e2e_seeded', 'yes')
+    localStorage.setItem('brewmate.sync.v1', JSON.stringify({
+      url: 'https://journal-recovery.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
+    }))
+  }, { key: logsKey, raw, deletedKey, deleted })
+}
+
+const readJournal = (page: Page) => page.evaluate(key => localStorage.getItem(key), logsKey)
+const readDeleted = (page: Page) => page.evaluate(key => localStorage.getItem(key), deletedKey)
+const warning = (page: Page) => page.locator('.storageWarn')
+const expectProtected = async (page: Page) => {
+  await expect(warning(page)).toContainText('Исходный журнал содержит повреждённые или несовместимые данные')
+  expect(await readJournal(page)).toBe(rawJournal)
+  expect(await readDeleted(page)).toBe(rawDeleted)
+}
+
+async function storageSnapshot(page: Page) {
+  return page.evaluate(() => Object.fromEntries(
+    Object.keys(localStorage).filter(key => key.startsWith('brewmate.')).sort()
+      .map(key => [key, localStorage.getItem(key)]),
+  ))
+}
+
+async function upload(page: Page, data: unknown) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'synthetic-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(data)),
+  })
+}
+
+test('protected journal survives mount, reload and opening a second tab', async ({ context, page }) => {
+  await seedProtected(context)
+  await page.goto('/#/settings')
+  await expectProtected(page)
+  await page.reload()
+  await expectProtected(page)
+  const second = await context.newPage()
+  await second.goto('/#/settings')
+  await expectProtected(second)
+  await expectProtected(page)
+  await second.close()
+})
+
+test('recovery download is byte-exact and memory copy is explicitly separate', async ({ context, page }, testInfo) => {
+  await seedProtected(context)
+  await page.goto('/#/settings')
+  await expectProtected(page)
+  const [recovery] = await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать защищённую копию' }).click(),
+  ])
+  expect(recovery.suggestedFilename()).toMatch(/^brewmate-journal-recovery-.*\.json$/)
+  const rawPath = testInfo.outputPath('recovery.json')
+  await recovery.saveAs(rawPath)
+  expect(await readFile(rawPath, 'utf8')).toBe(rawJournal)
+  await expect(warning(page)).toContainText('не полная резервная копия')
+
+  const [memory] = await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать отдельную копию из памяти' }).click(),
+  ])
+  expect(memory.suggestedFilename()).toMatch(/^brewmate-memory-.*\.json$/)
+  const memoryPath = testInfo.outputPath('memory.json')
+  await memory.saveAs(memoryPath)
+  const backup = JSON.parse(await readFile(memoryPath, 'utf8'))
+  expect(backup.app).toBe('brewmate')
+  expect(backup.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+  await expect(warning(page)).toContainText('Копия из памяти')
+  expect(await readJournal(page)).toBe(rawJournal)
+})
+
+test('protected local journal rejects valid import and sync before writes or network', async ({ context, page }) => {
+  await seedProtected(context)
+  const requests: string[] = []
+  await context.route('https://journal-recovery.invalid/**', async route => {
+    requests.push(route.request().url())
+    await route.abort()
+  })
+  await page.goto('/#/settings')
+  await expectProtected(page)
+  const before = await storageSnapshot(page)
+  await upload(page, { app: 'brewmate', version: 1, recipes: [recipe] })
+  await expect(page.getByText(/^❌ Импорт: Исходный журнал содержит/)).toBeVisible()
+  expect(await storageSnapshot(page)).toEqual(before)
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect(page.getByText(/^❌ Исходный журнал содержит/)).toBeVisible()
+  expect(requests).toEqual([])
+  expect(await storageSnapshot(page)).toEqual(before)
+})
+
+test('healthy local state rejects incompatible backup before importing unrelated recipes', async ({ page }) => {
+  await page.goto('/#/settings')
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  const before = await storageSnapshot(page)
+  await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [log] })
+  await expect(page.getByText(/^❌ Импорт: Повреждённая точка кривой/)).toBeVisible()
+  expect(await storageSnapshot(page)).toEqual(before)
+})
+
+test('compatible backup imports and exports valid opaque evidence unchanged', async ({ page }, testInfo) => {
+  const validLog = { ...log, curve: [{ t: 0, g: 0 }, { t: 120, g: 240, evidence: opaque }] }
+  await page.goto('/#/settings')
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [validLog] })
+  await expect(page.getByText(/✅ Импортировано: рецептов 1/)).toBeVisible()
+  const stored = JSON.parse((await readJournal(page)) ?? '[]')
+  expect(stored[0].curve[1].evidence).toEqual(opaque)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию$/ }).click(),
+  ])
+  expect(download.suggestedFilename()).toMatch(/^brewmate-\d{4}-\d{2}-\d{2}\.json$/)
+  const path = testInfo.outputPath('ordinary-backup.json')
+  await download.saveAs(path)
+  const exported = JSON.parse(await readFile(path, 'utf8'))
+  expect(exported.logs[0].curve[1].evidence).toEqual(opaque)
+  expect(exported.recipes.some((item: { id: string }) => item.id === recipe.id)).toBe(true)
+})
+
+const entry = '/#/journal/' + log.id
+const notes = (page: Page) => page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+const rating = (page: Page) => page.getByRole('button', { name: 'Оценка: 4 из 5' })
+const healthyLog = { ...log, notes: 'saved note', curve: [{ t: 0, g: 0 }] }
+
+async function injectWriteFailure(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && sessionStorage.getItem('__journal_fail_key') === key) {
+        throw new DOMException('synthetic write failure', 'QuotaExceededError')
+      }
+      return original.call(this, key, value)
+    }
+  })
+}
+const failWrites = (page: Page, key: string) => page.evaluate(key => sessionStorage.setItem('__journal_fail_key', key), key)
+const allowWrites = (page: Page) => page.evaluate(() => sessionStorage.removeItem('__journal_fail_key'))
+
+test('protected note is a visibly unsaved draft, not committed to the backup or analytics', async ({ context, page }, testInfo) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await notes(page).fill('unsaved draft')
+  await expect(notes(page)).toHaveValue('unsaved draft')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  expect(await readJournal(page)).toBe(rawJournal)
+  await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать защищённую копию' }).click(),
+  ])
+  const [memory] = await Promise.all([
+    page.waitForEvent('download'),
+    warning(page).getByRole('button', { name: 'Скачать отдельную копию из памяти' }).click(),
+  ])
+  const path = testInfo.outputPath('unsaved-note-memory.json')
+  await memory.saveAs(path)
+  const backup = JSON.parse(await readFile(path, 'utf8'))
+  expect(backup.logs[0].notes).toBeUndefined()
+  expect(backup.deleted).toEqual(JSON.parse(rawDeleted))
+  await page.reload()
+  await expectProtected(page)
+  await expect(notes(page)).toHaveValue('')
+})
+
+test('protected sensory edit never becomes a confirmed rating', async ({ context, page }) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'false')
+  await rating(page).click()
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText('Изменение не сохранено. Повторите после проверки хранилища.')).toBeVisible()
+  expect(await readJournal(page)).toBe(rawJournal)
+})
+
+test('protected deletion stays on entry and cannot create an optimistic tombstone', async ({ context, page }) => {
+  await seedProtected(context)
+  await page.goto(entry)
+  await expectProtected(page)
+  await warning(page).getByRole('button', { name: 'Закрыть' }).click()
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByRole('heading', { name: log.title })).toBeVisible()
+  await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
+  await expectProtected(page)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: log.title })).toBeVisible()
+  await expectProtected(page)
+})
+
+test('failed empty-note draft retries only the note after another confirmed edit', async ({ context, page }) => {
+  await seedProtected(context, JSON.stringify([healthyLog]))
+  await injectWriteFailure(context)
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  await failWrites(page, logsKey)
+  await notes(page).fill('')
+  await expect(notes(page)).toHaveValue('')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  expect(JSON.parse((await readJournal(page))!)[0].notes).toBe('saved note')
+  await allowWrites(page)
+  await rating(page).click()
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(notes(page)).toHaveValue('')
+  await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить сохранение заметки' }).click()
+  await expect(page.getByText(/Заметка не сохранена/)).toHaveCount(0)
+  const stored = JSON.parse((await readJournal(page))!)[0]
+  expect(stored.notes).toBe('')
+  expect(stored.rating).toBe(4)
+  await page.reload()
+  await expect(notes(page)).toHaveValue('')
+  await expect(rating(page)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('journal deletion distinguishes marker failure and partial persistence, then safely retries', async ({ context, page }) => {
+  const markers = { ...JSON.parse(rawDeleted), historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(markers))
+  await injectWriteFailure(context)
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  const before = await readJournal(page)
+  await failWrites(page, deletedKey)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
+  expect(await readJournal(page)).toBe(before)
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(markers)
+
+  await failWrites(page, logsKey)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+  await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
+  expect(await readJournal(page)).toBe(before)
+  const partial = JSON.parse((await readDeleted(page))!)
+  expect(partial[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
+  expect(partial.historical).toBe(50)
+
+  await page.reload()
+  await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
+  await allowWrites(page)
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  expect(JSON.parse((await readJournal(page))!)).toEqual([])
+  expect(JSON.parse((await readDeleted(page))!).historical).toBe(50)
+})
+
+test('healthy journal deletion commits both keys before navigating', async ({ context, page }) => {
+  await seedProtected(context, JSON.stringify([healthyLog]))
+  await page.goto(entry)
+  await expect(notes(page)).toHaveValue('saved note')
+  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  expect(JSON.parse((await readJournal(page))!)).toEqual([])
+  expect(JSON.parse((await readDeleted(page))!)[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
+})

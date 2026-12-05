@@ -1,8 +1,8 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
-import { sanitizeData } from './sync/merge'
+import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import type { Tombstones } from './sync/merge'
-import { safeWrite } from './storageError'
+import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
@@ -40,13 +40,172 @@ export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
-export const saveLogs = (l: BrewLog[]): boolean => writeJSON(LKEY, l)
+export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
+export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
+
+/* Read the original bytes, not the sanitized projection that App renders.
+   Invalid JSON is also protected: a failed read must never become an empty save. */
+export function readProtectedJournal(): string | null {
+  let raw: string | null
+  try { raw = localStorage.getItem(LKEY) }
+  catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
+  if (raw === null) return null
+  let logs: unknown
+  try { logs = JSON.parse(raw) }
+  catch { return raw }
+  return !Array.isArray(logs) || wouldDiscardOpaqueCurveEvidence({ logs }) ? raw : null
+}
+
+export function assertLocalJournalWritable(): void {
+  if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
+}
+
+function writeJournalData(key: string, value: unknown): boolean {
+  try {
+    assertLocalJournalWritable()
+    return writeJSON(key, value)
+  } catch (error) {
+    reportStorageError(key, error)
+    return false
+  }
+}
+
+export const saveLogs = (l: BrewLog[]): boolean => writeJournalData(LKEY, l)
 
 export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }
   catch { return {} }
 }
-export const saveDeleted = (d: Tombstones): boolean => writeJSON(DKEY, d)
+/* Recovery and protected writes need a verified persisted snapshot, not
+   loadDeleted's permissive empty fallback. Missing storage is an empty map;
+   malformed or inaccessible storage is an error. */
+export function readStoredDeleted(): Tombstones {
+  const stored: unknown = JSON.parse(localStorage.getItem(DKEY) ?? '{}')
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored) ||
+    !Object.values(stored).every(value => typeof value === 'number' && Number.isFinite(value))) {
+    throw new Error(LOCAL_JOURNAL_PROTECTED)
+  }
+  return stored as Tombstones
+}
+
+/* Tombstones share a key across recipes, beans, logs, etc. A protected journal
+   must not prevent unrelated deletions from being persisted. Preserve markers
+   for EVERY stored journal ID (all journal writes are currently blocked).
+   A mixed request can persist unrelated markers but must report false. */
+export function saveDeleted(d: Tombstones): boolean {
+  try {
+    const raw = readProtectedJournal()
+    if (raw === null) return writeJSON(DKEY, d)
+
+    const logs: unknown = JSON.parse(raw)
+    if (!Array.isArray(logs) || !logs.every(log =>
+      log !== null && typeof log === 'object' && typeof log.id === 'string')) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+
+    const stored = readStoredDeleted()
+
+    if (!d || typeof d !== 'object' || Array.isArray(d) ||
+      !Object.values(d).every(value => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+
+    const previous = new Map(Object.entries(stored))
+    const requested = new Map(Object.entries(d))
+    const protectedIds = new Set(logs.map(log => log.id as string))
+    // A stale caller may omit historical tombstones for records already
+    // removed from the journal. Keep all stored markers and never decrease
+    // their timestamps. Only unrelated IDs may advance in protected mode.
+    const next = new Map(previous)
+    let blocked = false
+    for (const id of protectedIds) {
+      if (previous.get(id) !== requested.get(id) || previous.has(id) !== requested.has(id)) {
+        blocked = true
+      }
+    }
+    for (const [id, timestamp] of requested) {
+      if (!protectedIds.has(id)) {
+        const old = previous.get(id)
+        next.set(id, old === undefined ? timestamp : Math.max(old, timestamp))
+      }
+    }
+
+    const changed = next.size !== previous.size ||
+      [...next].some(([id, value]) => !previous.has(id) || previous.get(id) !== value)
+    if (changed && !writeJSON(DKEY, Object.fromEntries(next))) return false
+    if (blocked) {
+      reportStorageError(DKEY, new Error(LOCAL_JOURNAL_PROTECTED))
+      return false
+    }
+    return true
+  } catch {
+    // Invalid journal or tombstone JSON, or inaccessible storage: do not
+    // guess which IDs can be deleted. No destructive write is attempted.
+    reportStorageError(DKEY, new Error(LOCAL_JOURNAL_PROTECTED))
+    return false
+  }
+}
+
+/* Compare the displayed snapshot against a fresh, readable journal before a
+   user-initiated mutation. This is a conservative stale-snapshot check, not
+   an atomic cross-tab transaction. Never use loadLogs' empty read fallback. */
+function assertJournalSnapshot(expected: BrewLog[]): void {
+  let raw: string | null
+  try { raw = localStorage.getItem(LKEY) }
+  catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
+  let parsed: unknown
+  try { parsed = JSON.parse(raw ?? '[]') }
+  catch { throw new Error(LOCAL_JOURNAL_PROTECTED) }
+  if (!Array.isArray(parsed) || wouldDiscardOpaqueCurveEvidence({ logs: parsed })) {
+    throw new Error(LOCAL_JOURNAL_PROTECTED)
+  }
+  const current = sanitizeData({ logs: parsed }).logs
+  const projected = sanitizeData({ logs: expected }).logs
+  if (JSON.stringify(current) !== JSON.stringify(projected)) {
+    throw new Error('Журнал изменился в другой вкладке. Перезагрузите страницу перед сохранением.')
+  }
+}
+
+export function saveJournalChange(expected: BrewLog[], next: BrewLog[]): boolean {
+  try {
+    assertJournalSnapshot(expected)
+    return saveLogs(next)
+  } catch (error) {
+    reportStorageError(LKEY, error)
+    return false
+  }
+}
+
+export type JournalDeletionResult =
+  | { status: 'failed' }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; logs: BrewLog[]; deleted: Tombstones }
+
+/* Commit deletion intent before removing the journal entry. Two localStorage
+   keys are not transactional: if the second write fails, retain the confirmed
+   marker and the visible entry. Retry, do not roll back a stale marker map. */
+export function deleteJournalEntry(
+  expected: BrewLog[], id: string, now = Date.now(),
+): JournalDeletionResult {
+  const log = expected.find(item => item.id === id)
+  if (!log) return { status: 'failed' }
+  let deleted: Tombstones
+  try {
+    assertJournalSnapshot(expected)
+    const previous = readStoredDeleted()
+    const old = Object.hasOwn(previous, id) ? previous[id] : 0
+    const timestamp = Math.max(now, old, log.updatedAt ?? 0)
+    if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления записи.')
+    deleted = { ...previous, [id]: timestamp }
+    if (!saveDeleted(deleted)) return { status: 'failed' }
+  } catch (error) {
+    reportStorageError(DKEY, error)
+    return { status: 'failed' }
+  }
+  const logs = expected.filter(item => item.id !== id)
+  if (!saveJournalChange(expected, logs)) return { status: 'marker_only', deleted }
+  return { status: 'deleted', logs, deleted }
+}
 
 /* id записей: 20 hex-символов из crypto (getRandomValues работает и без https) */
 export const uid = () =>
