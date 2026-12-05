@@ -76,6 +76,18 @@ export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }
   catch { return {} }
 }
+/* Recovery and protected writes need a verified persisted snapshot, not
+   loadDeleted's permissive empty fallback. Missing storage is an empty map;
+   malformed or inaccessible storage is an error. */
+export function readStoredDeleted(): Tombstones {
+  const stored: unknown = JSON.parse(localStorage.getItem(DKEY) ?? '{}')
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored) ||
+    !Object.values(stored).every(value => typeof value === 'number' && Number.isFinite(value))) {
+    throw new Error(LOCAL_JOURNAL_PROTECTED)
+  }
+  return stored as Tombstones
+}
+
 /* Tombstones share a key across recipes, beans, logs, etc. A protected journal
    must not prevent unrelated deletions from being persisted. Preserve markers
    for EVERY stored journal ID (all journal writes are currently blocked).
@@ -91,18 +103,14 @@ export function saveDeleted(d: Tombstones): boolean {
       throw new Error(LOCAL_JOURNAL_PROTECTED)
     }
 
-    const stored: unknown = JSON.parse(localStorage.getItem(DKEY) ?? '{}')
-    if (!stored || typeof stored !== 'object' || Array.isArray(stored) ||
-      !Object.values(stored).every(value => typeof value === 'number' && Number.isFinite(value))) {
-      throw new Error(LOCAL_JOURNAL_PROTECTED)
-    }
+    const stored = readStoredDeleted()
 
     if (!d || typeof d !== 'object' || Array.isArray(d) ||
       !Object.values(d).every(value => typeof value === 'number' && Number.isFinite(value))) {
       throw new Error(LOCAL_JOURNAL_PROTECTED)
     }
 
-    const previous = new Map(Object.entries(stored as Tombstones))
+    const previous = new Map(Object.entries(stored))
     const requested = new Map(Object.entries(d))
     const protectedIds = new Set(logs.map(log => log.id as string))
     // A stale caller may omit historical tombstones for records already

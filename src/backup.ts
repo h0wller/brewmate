@@ -1,7 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
-import { readProtectedJournal } from './storage'
+import { readProtectedJournal, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -58,13 +58,15 @@ export function prepareLocalBackupDownload(
   dialInProfiles?: DialInProfile[],
   memoryOnly = false,
 ) {
+  let fromMemory = memoryOnly
   let notice = memoryOnly
-    ? 'Копия из памяти: исходный защищённый журнал и несохранённые метки могут отличаться. Храните отдельно исходный файл журнала.'
+    ? 'Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.'
     : 'Резервная копия скачана.'
   if (!memoryOnly) {
     let raw: string | null = null
     try { raw = readProtectedJournal() }
     catch {
+      fromMemory = true
       notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
     }
     if (raw !== null) {
@@ -77,9 +79,22 @@ export function prepareLocalBackupDownload(
     }
   }
 
-  const backup = makeBackup(data, profile, exportedAt, dialInProfiles)
+  let backupData = data
+  if (fromMemory) {
+    // Rejected optimistic deletions must never propagate to another client
+    // through an emergency memory export.
+    try {
+      backupData = { ...data, deleted: readStoredDeleted() }
+      notice += ' Включены только сохранённые метки удаления; несохранённые метки исключены.'
+    } catch {
+      backupData = { ...data, deleted: {} }
+      notice += ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены, копия неполная.'
+    }
+  }
+
+  const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
   return {
-    filename: memoryOnly ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
+    filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
     text: JSON.stringify(backup, null, 2),
     notice,
     recovery: false,
