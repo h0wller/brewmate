@@ -221,6 +221,41 @@ describe('BrewLog provenance sanitization and compatibility', () => {
     expect(clean.curve).toEqual(rawLog.curve)
   })
 
+  it('drops curve points whose timer or gram value is not a finite number', () => {
+    const clean = sanitizeData({
+      logs: [{
+        id: 'log-1', title: 'V60', createdAt: 1,
+        curve: [
+          { t: 0, g: 0 },
+          { t: Number.NaN, g: 10 },
+          { t: 5, g: Number.POSITIVE_INFINITY },
+          { t: null, g: 20 },
+          { t: '7', g: 30 },
+          { t: 10, g: 40 },
+        ],
+      }],
+    }).logs[0]
+
+    expect(clean.curve).toEqual([{ t: 0, g: 0 }, { t: 10, g: 40 }])
+  })
+
+  it('drops a non-array curve instead of letting it reach chart code', () => {
+    const clean = sanitizeData({
+      logs: [{ id: 'log-1', title: 'V60', createdAt: 1, curve: 'abcdef' }],
+    }).logs[0]
+
+    expect(clean.curve).toBeUndefined()
+  })
+
+  it('keeps valid edge values and does not mutate the input curve', () => {
+    const curve = [{ t: 0, g: 0 }, { t: 0.5, g: -1.2 }, { t: 10, g: 24.7 }]
+    const raw = { logs: [{ id: 'log-1', title: 'V60', createdAt: 1, curve }] }
+    const clean = sanitizeData(raw).logs[0]
+
+    expect(clean.curve).toEqual(curve)
+    expect(raw.logs[0].curve).toEqual([{ t: 0, g: 0 }, { t: 0.5, g: -1.2 }, { t: 10, g: 24.7 }])
+  })
+
   it('removes an invalid known v1 provenance block without dropping BrewLog values', () => {
     const rawLog = {
       id: 'log-1', title: 'V60', createdAt: 1, notes: 'Keep this note',

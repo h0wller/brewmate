@@ -71,13 +71,29 @@ function sanitizeBrewLogWaterTdsBand(log: BrewLog): BrewLog {
   return { ...clean, provenance: { ...record, fields: cleanFields } } as BrewLog
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+/* A point without finite timer/gram coordinates cannot be plotted or compared; drop it at the data boundary. */
+function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
+  if (log.curve === undefined) return log
+  if (!Array.isArray(log.curve)) return { ...log, curve: undefined }
+  const curve = log.curve.filter(sample =>
+    !!sample && typeof sample === 'object' &&
+    isFiniteNumber((sample as { t?: unknown }).t) &&
+    isFiniteNumber((sample as { g?: unknown }).g))
+  return curve.length === log.curve.length ? log : { ...log, curve }
+}
+
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(item => sanitizeBrewLogProvenance(migrateGrind(sanitizeBrewLogWaterTdsBand(item)))),
+    logs: cleanList<BrewLog>(r.logs).map(item =>
+      sanitizeBrewLogProvenance(sanitizeBrewLogCurve(migrateGrind(sanitizeBrewLogWaterTdsBand(item))))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),
