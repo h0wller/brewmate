@@ -220,3 +220,42 @@ describe('BrewLog provenance backup compatibility', () => {
   })
 
 })
+
+
+describe('backup import preflight protects opaque curve evidence (#127)', () => {
+  const opaque = { version: 2, kind: 'future', payload: { proof: 'opaque' } }
+  const log = {
+    id: 'opaque-backup', title: 'V60', method: 'v60',
+    doseG: 15, waterG: 250, tempC: 93, steps: [],
+    startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+  }
+  const backupWith = (t: unknown, g: unknown, evidence?: unknown, deleted = {}) =>
+    JSON.stringify({ ...emptyData(), logs: [{ ...log, curve: [{ t: 0, g: 0 }, { t, g, evidence }] }], deleted })
+
+  it.each([[null, 240], [120, null], ['120', 240], [120, '240']])(
+    'rejects incompatible point (%s, %s) before sanitization',
+    (t, g) => {
+      expect(() => parseBackupJson(backupWith(t, g, opaque))).toThrow(/provenance неизвестной версии/)
+    },
+  )
+
+  it('does not silently discard future evidence in an imported file with a tombstone', () => {
+    expect(() => parseBackupJson(backupWith(null, 240, opaque, { [log.id]: 30 })))
+      .toThrow(/provenance неизвестной версии/)
+  })
+
+  it('preserves valid opaque evidence through the import boundary', () => {
+    const restored = sanitizeData(parseBackupJson(backupWith(120, 240, opaque)))
+    expect(restored.logs[0].curve).toEqual([{ t: 0, g: 0 }, { t: 120, g: 240, evidence: opaque }])
+  })
+
+  it('still permits normal cleanup of malformed points without opaque evidence', () => {
+    const restored = sanitizeData(parseBackupJson(backupWith(null, 240)))
+    expect(restored.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+  })
+
+  it('still permits normal cleanup of malformed v1 points', () => {
+    const restored = sanitizeData(parseBackupJson(backupWith(120, null, { version: 1 })))
+    expect(restored.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+  })
+})
