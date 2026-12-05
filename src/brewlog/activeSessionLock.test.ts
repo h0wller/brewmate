@@ -6,12 +6,20 @@ function fakeLockEnvironment() {
   const createManager = () => ({
     request: vi.fn(async (
       name: string,
-      _options: { mode: 'exclusive'; ifAvailable: true },
+      options: { mode: 'exclusive'; ifAvailable: true },
       callback: (lock: { name: string; mode: 'exclusive' } | null) => Promise<void>,
     ) => {
-      if (held.has(name)) return callback(null)
+      if (options.mode !== 'exclusive' || options.ifAvailable !== true) {
+        throw new Error('unexpected lock options')
+      }
+      if (held.has(name)) {
+        await Promise.resolve()
+        return callback(null)
+      }
+      // Web Locks grants the lock before invoking the callback.
       held.add(name)
       try {
+        await Promise.resolve()
         await callback({ name, mode: 'exclusive' })
       } finally {
         held.delete(name)

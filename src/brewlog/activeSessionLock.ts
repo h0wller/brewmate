@@ -22,9 +22,14 @@ function enqueueLockRequest<T>(
     queues = new Map()
     lockQueues.set(manager, queues)
   }
-  const previous = queues.get(name) ?? Promise.resolve()
+  const queue = queues
+  const previous = queue.get(name) ?? Promise.resolve()
   const next = previous.then(task)
-  queues.set(name, next.then(() => undefined, () => undefined))
+  const settled = next.then(() => undefined, () => undefined)
+  queue.set(name, settled)
+  void settled.then(() => {
+    if (queue.get(name) === settled) queue.delete(name)
+  })
   return next
 }
 
