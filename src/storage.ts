@@ -146,6 +146,67 @@ export function saveDeleted(d: Tombstones): boolean {
   }
 }
 
+/* Compare the displayed snapshot against a fresh, readable journal before a
+   user-initiated mutation. This is a conservative stale-snapshot check, not
+   an atomic cross-tab transaction. Never use loadLogs' empty read fallback. */
+function assertJournalSnapshot(expected: BrewLog[]): void {
+  let raw: string | null
+  try { raw = localStorage.getItem(LKEY) }
+  catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
+  let parsed: unknown
+  try { parsed = JSON.parse(raw ?? '[]') }
+  catch { throw new Error(LOCAL_JOURNAL_PROTECTED) }
+  if (!Array.isArray(parsed) || wouldDiscardOpaqueCurveEvidence({ logs: parsed })) {
+    throw new Error(LOCAL_JOURNAL_PROTECTED)
+  }
+  const current = sanitizeData({ logs: parsed }).logs
+  const projected = sanitizeData({ logs: expected }).logs
+  if (JSON.stringify(current) !== JSON.stringify(projected)) {
+    throw new Error('Журнал изменился в другой вкладке. Перезагрузите страницу перед сохранением.')
+  }
+}
+
+export function saveJournalChange(expected: BrewLog[], next: BrewLog[]): boolean {
+  try {
+    assertJournalSnapshot(expected)
+    return saveLogs(next)
+  } catch (error) {
+    reportStorageError(LKEY, error)
+    return false
+  }
+}
+
+export type JournalDeletionResult =
+  | { status: 'failed' }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; logs: BrewLog[]; deleted: Tombstones }
+
+/* Commit deletion intent before removing the journal entry. Two localStorage
+   keys are not transactional: if the second write fails, retain the confirmed
+   marker and the visible entry. Retry, do not roll back a stale marker map. */
+export function deleteJournalEntry(
+  expected: BrewLog[], id: string, now = Date.now(),
+): JournalDeletionResult {
+  const log = expected.find(item => item.id === id)
+  if (!log) return { status: 'failed' }
+  let deleted: Tombstones
+  try {
+    assertJournalSnapshot(expected)
+    const previous = readStoredDeleted()
+    const old = Object.hasOwn(previous, id) ? previous[id] : 0
+    const timestamp = Math.max(now, old, log.updatedAt ?? 0)
+    if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления записи.')
+    deleted = { ...previous, [id]: timestamp }
+    if (!saveDeleted(deleted)) return { status: 'failed' }
+  } catch (error) {
+    reportStorageError(DKEY, error)
+    return { status: 'failed' }
+  }
+  const logs = expected.filter(item => item.id !== id)
+  if (!saveJournalChange(expected, logs)) return { status: 'marker_only', deleted }
+  return { status: 'deleted', logs, deleted }
+}
+
 /* id записей: 20 hex-символов из crypto (getRandomValues работает и без https) */
 export const uid = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), x => x.toString(16).padStart(2, '0')).join('')

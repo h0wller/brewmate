@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocalData } from './applyLocal'
 import { emptyData } from './merge'
-import { assertLocalJournalWritable, loadLogs, saveDeleted, saveLogs } from '../storage'
+import { assertLocalJournalWritable, deleteJournalEntry, loadLogs, saveDeleted, saveJournalChange, saveLogs } from '../storage'
 import { prepareLocalBackupDownload } from '../backup'
 import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
@@ -252,6 +252,36 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(file.recovery).toBe(false)
     expect(file.notice).toContain('полнота копии не подтверждена')
     expect(JSON.parse(file.text).logs).toEqual([])
+  })
+
+  it('does not edit or delete a stale journal snapshot', () => {
+    install(120)
+    const previous = loadLogs()
+    const newer = [{ ...previous[0], notes: 'another tab', updatedAt: 20 }]
+    store[key] = JSON.stringify(newer)
+    store[deletionKey] = '{"historical":50}'
+    expect(saveJournalChange(previous, [{ ...previous[0], notes: 'stale edit' }])).toBe(false)
+    expect(deleteJournalEntry(previous, log.id, 30)).toEqual({ status: 'failed' })
+    expect(JSON.parse(store[key])).toEqual(newer)
+    expect(store[deletionKey]).toBe('{"historical":50}')
+  })
+
+  it('keeps the confirmed marker and entry if the second deletion write fails', () => {
+    install(120)
+    const expected = loadLogs()
+    store[deletionKey] = '{"historical":50}'
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(key)
+    const before = store[key]
+    expect(deleteJournalEntry(expected, log.id, 30)).toEqual({
+      status: 'marker_only', deleted: { historical: 50, [log.id]: 30 },
+    })
+    expect(store[key]).toBe(before)
+    expect(JSON.parse(store[deletionKey])).toEqual({ historical: 50, [log.id]: 30 })
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage()
+    expect(deleteJournalEntry(expected, log.id, 40)).toEqual({
+      status: 'deleted', logs: [], deleted: { historical: 50, [log.id]: 40 },
+    })
+    expect(JSON.parse(store[key])).toEqual([])
   })
 
   it('continues saving valid opaque evidence', () => {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
+  deleteJournalEntry, saveJournalChange,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -69,7 +70,14 @@ export default function App() {
   useEffect(() => { saveProfile(profile) }, [profile])
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
-  useEffect(() => { saveLogs(logs) }, [logs])
+  const savedLogs = useRef<BrewLog[] | null>(null)
+  useEffect(() => {
+    if (savedLogs.current !== logs && saveLogs(logs)) savedLogs.current = logs
+  }, [logs])
+  const publishSavedLogs = (next: BrewLog[]) => {
+    savedLogs.current = next
+    setLogs(next)
+  }
 
   /* замеры помола: входят в копию и синхронизацию, как журнал */
   const [grindChecks, setGrindChecks] = useState<GrindCheck[]>(loadChecks)
@@ -77,7 +85,14 @@ export default function App() {
 
   /* метки удалений: без них синхронизация вернёт удалённое обратно */
   const [deleted, setDeleted] = useState<Tombstones>(loadDeleted)
-  useEffect(() => { saveDeleted(deleted) }, [deleted])
+  const savedDeleted = useRef<Tombstones | null>(null)
+  useEffect(() => {
+    if (savedDeleted.current !== deleted && saveDeleted(deleted)) savedDeleted.current = deleted
+  }, [deleted])
+  const publishSavedDeleted = (next: Tombstones) => {
+    savedDeleted.current = next
+    setDeleted(next)
+  }
   const markDeleted = (id: string) => setDeleted(d => ({ ...d, [id]: Date.now() }))
 
   const upsertRecipe = (r: Recipe) => {
@@ -107,15 +122,28 @@ export default function App() {
       provenance: createBrewLogProvenance(draft, now),
     })
     const nextLogs = [l, ...logs]
-    if (!saveLogs(nextLogs)) return false
-    setLogs(nextLogs)
+    if (!saveJournalChange(logs, nextLogs)) return false
+    publishSavedLogs(nextLogs)
     navigate({ name: 'entry', id: l.id })
     return true
   }
-  const delLog = (id: string) => {
-    markDeleted(id)
-    setLogs(ls => ls.filter(x => x.id !== id))
+  const changeLog = (updated: BrewLog): boolean => {
+    if (!logs.some(log => log.id === updated.id)) return false
+    const next = logs.map(log => log.id === updated.id ? stamp(updated) : log)
+    if (!saveJournalChange(logs, next)) return false
+    publishSavedLogs(next)
+    return true
+  }
+  const delLog = (id: string): boolean => {
+    const result = deleteJournalEntry(logs, id)
+    if (result.status === 'failed') return false
+    // A marker may be committed even when removing the entry fails.
+    // Publish only the confirmed marker; keep the entry and route in place.
+    publishSavedDeleted(result.deleted)
+    if (result.status === 'marker_only') return false
+    publishSavedLogs(result.logs)
     navigate({ name: 'journal' }, { replace: true })
+    return true
   }
 
   const content = () => {
@@ -275,7 +303,8 @@ export default function App() {
             history={logs}
             beans={beans}
             canRepeat={!!l.recipeId && recipes.some(r => r.id === l.recipeId)}
-            onChange={nl => setLogs(ls => ls.map(x => x.id === nl.id ? stamp(nl) : x))}
+            pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
+            onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
             onRepeat={() => l.recipeId && navigate({ name: 'timer', id: l.recipeId })}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
