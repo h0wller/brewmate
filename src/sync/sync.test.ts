@@ -444,3 +444,75 @@ describe('syncAll compare-and-swap requests', () => {
 
 
 })
+
+
+describe('syncWithStore preserves opaque evidence before curve sanitization (#127)', () => {
+  const fixedNow = Date.parse('2026-11-30T10:00:00.000Z')
+  const baseLog: BrewLog = {
+    id: 'opaque-malformed-curve', title: 'V60', method: 'v60',
+    doseG: 15, waterG: 250, tempC: 93, steps: [],
+    startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+  }
+  const opaque = { version: 2, kind: 'future', proof: 'opaque-test-payload' }
+  const remoteWith = (t: unknown, g: unknown, evidence?: unknown) => ({
+    ...emptyData(),
+    logs: [{
+      ...baseLog,
+      curve: [{ t: 0, g: 0 }, { t, g, evidence }],
+    }],
+  })
+  const storeFor = (data: unknown) => ({
+    read: async () => ({ data, updatedAt: new Date(fixedNow).toISOString() }),
+    insert: vi.fn(async () => ({ inserted: true })),
+    update: vi.fn(async () => ({ updated: true })),
+  })
+
+  it.each([true, false])('does not write a lossy payload (local duplicate: %s)', async (duplicate) => {
+    const remote = remoteWith(null, 240, opaque)
+    const store = storeFor(remote)
+    const local = {
+      ...emptyData(),
+      logs: duplicate ? [{ ...baseLog, updatedAt: 20, notes: 'local edit', curve: [{ t: 0, g: 0 }] }] : [],
+    }
+    await expect(syncWithStore('BM-CODE', local, store, () => fixedNow))
+      .rejects.toThrow(/provenance неизвестной версии/)
+    expect(store.update).not.toHaveBeenCalled()
+    expect(store.insert).not.toHaveBeenCalled()
+    expect(remote.logs[0].curve[1].evidence).toEqual(opaque)
+  })
+
+  it('still sanitizes malformed points without opaque evidence', async () => {
+    const store = storeFor(remoteWith(null, 240))
+    const result = await syncWithStore('BM-CODE', emptyData(), store, () => fixedNow)
+    expect(result.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+    expect(store.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves valid points with opaque evidence', async () => {
+    const store = storeFor(remoteWith(120, 240, opaque))
+    const result = await syncWithStore('BM-CODE', emptyData(), store, () => fixedNow)
+    expect(result.logs[0].curve?.[1].evidence).toEqual(opaque)
+    expect(store.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('honors a winning tombstone instead of retaining a deleted record', async () => {
+    const store = storeFor(remoteWith(null, 240, opaque))
+    const local = { ...emptyData(), deleted: { [baseLog.id]: 30 } }
+    const result = await syncWithStore('BM-CODE', local, store, () => fixedNow)
+    expect(result.logs).toEqual([])
+    expect(result.deleted[baseLog.id]).toBe(30)
+    expect(store.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let a tombstone hide opaque evidence when a newer log survives', async () => {
+    const store = storeFor(remoteWith(120, null, opaque))
+    const local = {
+      ...emptyData(),
+      logs: [{ ...baseLog, updatedAt: 40, notes: 'surviving edit' }],
+      deleted: { [baseLog.id]: 30 },
+    }
+    await expect(syncWithStore('BM-CODE', local, store, () => fixedNow))
+      .rejects.toThrow(/provenance неизвестной версии/)
+    expect(store.update).not.toHaveBeenCalled()
+  })
+})
