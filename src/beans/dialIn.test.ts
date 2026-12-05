@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
 import { GRIND_SIZES } from '../grinders/size'
-import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, makeTrialRecipe, recipeFromBestHistoricalBrew, summarizeBeanHistory, planNextExperiment } from './dialIn'
+import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, changedTrialParameters, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, makeTrialRecipe, recipeFromBestHistoricalBrew, summarizeBeanHistory, planNextExperiment } from './dialIn'
 
 const log = (p: Partial<BrewLog> = {}): BrewLog => {
   const result: BrewLog = {
@@ -150,6 +150,60 @@ describe('assessTrialOutcome', () => {
   it('handles deleted source logs explicitly', () => {
     expect(assessTrialOutcome(undefined, log()).verdict).toBe('inconclusive')
   })
+
+  it('refuses to attribute a result when the trial also changed temperature', () => {
+    const source = log({ taste: 'sour', rating: 3, tempC: 94 })
+    const trial = log({
+      id: 'trial-mixed', taste: 'balanced', rating: 4, tempC: 96,
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    const result = assessTrialOutcome(source, trial)
+    expect(result.verdict).toBe('inconclusive')
+    expect(result.summary).toContain('температура')
+    expect(result.summary).toContain('одному изменению')
+  })
+
+  it('keeps a clean single-variable verdict when only the declared grind changed', () => {
+    const source = log({ taste: 'sour', rating: 3 })
+    const trial = log({
+      id: 'trial-clean', taste: 'balanced', rating: 4,
+      grind: { grinder: { id: 'comandante-c40' }, setting: undefined, size: 'medium' },
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(assessTrialOutcome(source, trial).verdict).toBe('promising')
+  })
+})
+
+describe('trial parameter accounting', () => {
+  it('lists every changed recipe parameter and filters out the declared one', () => {
+    const source = log()
+    const trial = log({
+      tempC: 96, doseG: 21,
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(changedTrialParameters(source, trial).map(change => change.key)).toEqual(['dose', 'temp'])
+    expect(extraTrialChanges(source, trial).map(change => change.key)).toEqual(['dose', 'temp'])
+
+    const declaredDose = log({
+      doseG: 21,
+      trial: { sourceLogId: source.id, variable: 'dose', baselineTaste: 'weak' },
+    })
+    expect(extraTrialChanges(source, declaredDose)).toEqual([])
+  })
+
+  it('treats an undeclared trial as having no declared variable to protect', () => {
+    expect(extraTrialChanges(log(), log({ tempC: 96 }))).toEqual([])
+  })
+
+  it('flags water and pour-step changes as extra', () => {
+    const source = log()
+    const trial = log({
+      waterG: 350,
+      steps: [{ duration: 240, pourTo: 350, note: 'machine cycle' }],
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(extraTrialChanges(source, trial).map(change => change.key)).toEqual(['water', 'steps'])
+  })
 })
 
 
@@ -216,6 +270,26 @@ describe('planNextExperiment', () => {
     const plan = planNextExperiment(log({ taste: undefined }), [])
     expect(plan.kind).toBe('stop')
     expect(plan.recipe).toBeUndefined()
+  })
+
+  it('stops before compounding changes from a trial that changed more than one parameter', () => {
+    const source = log({ id: 'source', taste: 'sour', beanId: 'bean-1' })
+    const mixed = log({
+      id: 'mixed', taste: 'sour', beanId: 'bean-1', tempC: 96,
+      trial: { sourceLogId: 'source', variable: 'grind', baselineTaste: 'sour' },
+    })
+    const plan = planNextExperiment(mixed, [source, mixed])
+    expect(plan.kind).toBe('stop')
+    expect(plan.reason).toContain('несколько параметров')
+  })
+
+  it('stops before repeating a mixed trial as if it were controlled', () => {
+    const source = log({ id: 'source', taste: 'sour', beanId: 'bean-1' })
+    const mixed = log({
+      id: 'mixed-balanced', taste: 'balanced', rating: 4, beanId: 'bean-1', tempC: 96,
+      trial: { sourceLogId: 'source', variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(planNextExperiment(mixed, [source, mixed]).kind).toBe('stop')
   })
 })
 

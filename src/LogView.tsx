@@ -8,7 +8,7 @@ import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { stepStats } from './brewlog/curve'
-import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
+import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
@@ -49,6 +49,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
   const nextExperiment = planNextExperiment(log, history)
   const trial = nextExperiment.recipe
   const trialAssessment = log.trial ? assessTrialOutcome(sourceLog, log) : undefined
+  const trialExtraChanges = log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
   const referenceAssessment = log.reference ? assessTrialOutcome(sourceLog, log) : undefined
   const comparable = findBestComparableBrew(log, history, {
     grinderId: log.grind?.grinder?.id,
@@ -207,10 +208,12 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
 
       {log.trial && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Контролируемая проба</b>
+          <b role="heading" aria-level={3}>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
           <div className="small">
-            Проверяемый параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}.
-            Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.
+            {trialExtraChanges.length > 0
+              ? <>Заявленный параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}. Дополнительно изменено: {trialExtraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.</>
+              : <>Проверяемый параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}.</>}
+            {' '}Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.
           </div>
           {sourceLog && (
             <div>
