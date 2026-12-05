@@ -76,6 +76,46 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(store[key]).toBe(raw)
   })
 
+  it('persists unrelated tombstones while keeping protected journal bytes intact', () => {
+    const raw = install()
+    store[deletionKey] = JSON.stringify({ [log.id]: 5, old: 4 })
+    expect(saveDeleted({ [log.id]: 5, old: 4, 'recipe-1': 40 })).toBe(true)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, old: 4, 'recipe-1': 40 })
+    expect(store[key]).toBe(raw)
+  })
+
+  it('persists unrelated changes from a mixed request but reports rejected journal changes', () => {
+    const raw = install()
+    store[deletionKey] = JSON.stringify({ [log.id]: 5 })
+    expect(saveDeleted({ [log.id]: 30, 'bean-1': 40 })).toBe(false)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, 'bean-1': 40 })
+    expect(saveDeleted({ [log.id]: 30, 'bean-1': 40, 'recipe-2': 50 })).toBe(false)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, 'bean-1': 40, 'recipe-2': 50 })
+    expect(store[key]).toBe(raw)
+  })
+
+  it('protects existing journal tombstones from removal as well as addition', () => {
+    install()
+    store[deletionKey] = JSON.stringify({ [log.id]: 5 })
+    expect(saveDeleted({ 'recipe-1': 40 })).toBe(false)
+    expect(JSON.parse(store[deletionKey])).toEqual({ [log.id]: 5, 'recipe-1': 40 })
+  })
+
+  it('does not alter tombstones if raw journal IDs cannot be established', () => {
+    install()
+    store[key] = '{broken'
+    store[deletionKey] = '{"old":1}'
+    expect(saveDeleted({ 'recipe-1': 40 })).toBe(false)
+    expect(store[deletionKey]).toBe('{"old":1}')
+  })
+
+  it('does not replace unreadable existing tombstones when the journal is protected', () => {
+    install()
+    store[deletionKey] = '{broken'
+    expect(saveDeleted({ 'recipe-1': 40 })).toBe(false)
+    expect(store[deletionKey]).toBe('{broken')
+  })
+
   it('rejects bulk persistence before touching any other storage keys', () => {
     install()
     const before = { ...store }
