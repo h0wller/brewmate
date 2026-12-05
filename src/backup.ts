@@ -1,4 +1,5 @@
 import type { GrinderProfile } from './types'
+import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
@@ -36,5 +37,12 @@ export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.sli
 
 
 export function parseBackupJson(text: string): unknown {
-  return JSON.parse(text) as unknown
+  const raw: unknown = JSON.parse(text)
+  if (wouldDiscardOpaqueCurveEvidence(raw)) {
+    throw new Error(
+      'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
+      'Импорт остановлен до сохранения данных. Сохраните исходный файл и обновите приложение на совместимую версию.',
+    )
+  }
+  return raw
 }

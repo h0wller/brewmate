@@ -246,28 +246,35 @@ export function mergeData(local: AppData, remote: AppData): AppData {
   }
 }
 
+/* Inspect raw data, before sanitization can erase an unknown evidence version.
+   Only a completed merge can establish that a tombstone wins with no surviving copy.
+   A backup preflight has no merged state and therefore accepts no deletion exception. */
+export function wouldDiscardOpaqueCurveEvidence(raw: unknown, merged?: AppData): boolean {
+  const root = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown> : {}
+  const activeIds = merged ? new Set(merged.logs.map(log => log.id)) : undefined
+  return cleanList<BrewLog>(root.logs).some(log => {
+    const deletedAt = merged?.deleted[log.id]
+    if (activeIds && !activeIds.has(log.id) && deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)) {
+      return false
+    }
+    return Array.isArray(log.curve) && log.curve.some(sample =>
+      !isFiniteCurveSample(sample) && !!sample && typeof sample === 'object' &&
+      hasOpaqueVersion((sample as { evidence?: unknown }).evidence))
+  })
+}
+
 /* Что кладём на сервер: слитые данные поверх того, что там уже лежало. Поля, которых эта версия приложения
    не знает (их записало более новое приложение на другом устройстве), сохраняем, а не затираем. */
 export function buildPayload(remoteRaw: unknown, merged: AppData): Record<string, unknown> {
   const base = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw)
     ? remoteRaw as Record<string, unknown> : {}
 
-  // Sanitization may have removed the only opaque evidence before mergeData
-  // could detect a conflict. Inspect the original server payload before any write.
-  const activeIds = new Set(merged.logs.map(log => log.id))
-  for (const log of cleanList<BrewLog>(base.logs)) {
-    const deletedAt = merged.deleted[log.id]
-    // Preserve intentional deletion only if the tombstone wins and no copy survives.
-    if (!activeIds.has(log.id) && deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)) continue
-    const losesOpaqueEvidence = Array.isArray(log.curve) && log.curve.some(sample =>
-      !isFiniteCurveSample(sample) && !!sample && typeof sample === 'object' &&
-      hasOpaqueVersion((sample as { evidence?: unknown }).evidence))
-    if (losesOpaqueEvidence) {
-      throw new Error(
-        'Синхронизация остановлена: повреждённая точка кривой содержит provenance неизвестной версии. ' +
-        'Данные на сервере не перезаписаны; обновите приложение на совместимую версию.',
-      )
-    }
+  if (wouldDiscardOpaqueCurveEvidence(base, merged)) {
+    throw new Error(
+      'Синхронизация остановлена: повреждённая точка кривой содержит provenance неизвестной версии. ' +
+      'Данные на сервере не перезаписаны; обновите приложение на совместимую версию.',
+    )
   }
 
   return { ...base, ...merged }
