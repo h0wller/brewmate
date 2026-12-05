@@ -40,7 +40,7 @@ export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
-export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и меток удаления остановлена. Скачайте исходный журнал и обновите приложение на совместимую версию.'
+export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
 export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
 
 /* Read the original bytes, not the sanitized projection that App renders.
@@ -76,7 +76,53 @@ export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }
   catch { return {} }
 }
-export const saveDeleted = (d: Tombstones): boolean => writeJournalData(DKEY, d)
+/* Tombstones share a key across recipes, beans, logs, etc. A protected journal
+   must not prevent unrelated deletions from being persisted. Preserve markers
+   for EVERY stored journal ID (all journal writes are currently blocked).
+   A mixed request can persist unrelated markers but must report false. */
+export function saveDeleted(d: Tombstones): boolean {
+  try {
+    const raw = readProtectedJournal()
+    if (raw === null) return writeJSON(DKEY, d)
+
+    const logs: unknown = JSON.parse(raw)
+    if (!Array.isArray(logs) || !logs.every(log =>
+      log !== null && typeof log === 'object' && typeof log.id === 'string')) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+
+    const stored: unknown = JSON.parse(localStorage.getItem(DKEY) ?? '{}')
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored) ||
+      !Object.values(stored).every(value => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+
+    const previous = new Map(Object.entries(stored as Tombstones))
+    const next = new Map(Object.entries(d))
+    let blocked = false
+    for (const log of logs) {
+      const id: string = log.id
+      if (previous.get(id) === next.get(id) && previous.has(id) === next.has(id)) continue
+      blocked = true
+      if (previous.has(id)) next.set(id, previous.get(id)!)
+      else next.delete(id)
+    }
+
+    const changed = next.size !== previous.size ||
+      [...next].some(([id, value]) => !previous.has(id) || previous.get(id) !== value)
+    if (changed && !writeJSON(DKEY, Object.fromEntries(next))) return false
+    if (blocked) {
+      reportStorageError(DKEY, new Error(LOCAL_JOURNAL_PROTECTED))
+      return false
+    }
+    return true
+  } catch {
+    // Invalid journal or tombstone JSON, or inaccessible storage: do not
+    // guess which IDs can be deleted. No destructive write is attempted.
+    reportStorageError(DKEY, new Error(LOCAL_JOURNAL_PROTECTED))
+    return false
+  }
+}
 
 /* id записей: 20 hex-символов из crypto (getRandomValues работает и без https) */
 export const uid = () =>
