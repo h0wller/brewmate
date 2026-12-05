@@ -194,6 +194,16 @@ describe('trial parameter accounting', () => {
   it('treats an undeclared trial as having no declared variable to protect', () => {
     expect(extraTrialChanges(log(), log({ tempC: 96 }))).toEqual([])
   })
+
+  it('flags water and pour-step changes as extra', () => {
+    const source = log()
+    const trial = log({
+      waterG: 350,
+      steps: [{ duration: 240, pourTo: 350, note: 'machine cycle' }],
+      trial: { sourceLogId: source.id, variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(extraTrialChanges(source, trial).map(change => change.key)).toEqual(['water', 'steps'])
+  })
 })
 
 
@@ -271,6 +281,15 @@ describe('planNextExperiment', () => {
     const plan = planNextExperiment(mixed, [source, mixed])
     expect(plan.kind).toBe('stop')
     expect(plan.reason).toContain('несколько параметров')
+  })
+
+  it('stops before repeating a mixed trial as if it were controlled', () => {
+    const source = log({ id: 'source', taste: 'sour', beanId: 'bean-1' })
+    const mixed = log({
+      id: 'mixed-balanced', taste: 'balanced', rating: 4, beanId: 'bean-1', tempC: 96,
+      trial: { sourceLogId: 'source', variable: 'grind', baselineTaste: 'sour' },
+    })
+    expect(planNextExperiment(mixed, [source, mixed]).kind).toBe('stop')
   })
 })
 

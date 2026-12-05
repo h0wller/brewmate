@@ -208,7 +208,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, onCh
 
       {log.trial && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
+          <b role="heading" aria-level={3}>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
           <div className="small">
             {trialExtraChanges.length > 0
               ? <>Заявленный параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}. Дополнительно изменено: {trialExtraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.</>
