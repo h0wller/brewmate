@@ -17,6 +17,8 @@ BrewMate — **персональная кофейная лаборатория*
 4. [docs/agents/coordination-protocol.md](docs/agents/coordination-protocol.md) — GitHub/Context7 и handoff между чатами;
 5. README.md, package.json и релевантные документы/код.
 
+Для полного repository-aware ревью через Postman `ask_postman` используй [LORE_REVIEW.md](LORE_REVIEW.md): учитывай raw source provenance, полный prompt budget и различие между исходным и доставленным размером чанка.
+
 Для отдельной специализации используй соответствующий промт из [docs/agents/chat-prompts.md](docs/agents/chat-prompts.md).
 
 ## 3. Проект
