@@ -19,6 +19,19 @@ function createFakeDevice() {
     stopNotifications: vi.fn(async () => undefined),
     writeValueWithResponse: vi.fn(async () => undefined),
   })
+  // Track real listener registration so tests can detect leaked handlers.
+  const listeners = new Set<EventListenerOrEventListenerObject>()
+  const addListener = characteristic.addEventListener.bind(characteristic)
+  const removeListener = characteristic.removeEventListener.bind(characteristic)
+  characteristic.addEventListener = (type, listener, options) => {
+    if (type === 'characteristicvaluechanged' && listener) listeners.add(listener)
+    addListener(type, listener, options)
+  }
+  characteristic.removeEventListener = (type, listener, options) => {
+    if (type === 'characteristicvaluechanged' && listener) listeners.delete(listener)
+    removeListener(type, listener, options)
+  }
+
   const service = {
     getCharacteristics: vi.fn(async () => [characteristic]),
   }
@@ -28,7 +41,7 @@ function createFakeDevice() {
     getPrimaryServices: vi.fn(async () => [service]),
   }
 
-  return { device, characteristic, service }
+  return { device, characteristic, service, listenerCount: () => listeners.size }
 }
 
 afterEach(() => {
@@ -204,6 +217,27 @@ describe('connectScale disconnect lifecycle', () => {
 
     expect(characteristic.stopNotifications).toHaveBeenCalledTimes(2)
     handle.disconnect()
+  })
+
+  it('removes the previous connection listener as soon as GATT is lost', async () => {
+    vi.useFakeTimers()
+    const { device, listenerCount } = createFakeDevice()
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: vi.fn(async () => device) },
+    })
+    const handle = await connectScale(vi.fn(), vi.fn(), vi.fn(), vi.fn())
+    expect(listenerCount()).toBe(1)
+
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      device.dispatchEvent(new Event('gattserverdisconnected'))
+      // The old generation's handler is detached immediately, not left to pile up.
+      expect(listenerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(listenerCount()).toBe(1)
+    }
+
+    handle.disconnect()
+    expect(listenerCount()).toBe(0)
   })
 
 })
