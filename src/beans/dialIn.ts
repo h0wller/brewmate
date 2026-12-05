@@ -30,6 +30,50 @@ function reportedTaste(log: BrewLog): BrewLog['taste'] {
   return hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
 }
 
+export type TrialParameterKey = 'dose' | 'water' | 'temp' | 'grind' | 'steps'
+
+export interface TrialParameterChange {
+  key: TrialParameterKey
+  label: string
+}
+
+const TRIAL_PARAMETER_LABEL: Record<TrialParameterKey, string> = {
+  dose: 'доза кофе',
+  water: 'количество воды',
+  temp: 'температура',
+  grind: 'крупность помола',
+  steps: 'этапы пролива',
+}
+
+function grindSignature(grind: BrewLog['grind']): string {
+  return JSON.stringify({
+    size: grind?.size ?? null,
+    setting: grind?.setting ?? null,
+    grinder: grind?.grinder?.id ?? null,
+  })
+}
+
+function stepsSignature(steps: BrewLog['steps']): string {
+  return JSON.stringify(steps.map(step => ({ duration: step.duration, pourTo: step.pourTo })))
+}
+
+/** Recipe parameters that differ between a trial cup and its source cup. */
+export function changedTrialParameters(source: BrewLog, trial: BrewLog): TrialParameterChange[] {
+  const changed: TrialParameterChange[] = []
+  if (source.doseG !== trial.doseG) changed.push({ key: 'dose', label: TRIAL_PARAMETER_LABEL.dose })
+  if (source.waterG !== trial.waterG) changed.push({ key: 'water', label: TRIAL_PARAMETER_LABEL.water })
+  if (source.tempC !== trial.tempC) changed.push({ key: 'temp', label: TRIAL_PARAMETER_LABEL.temp })
+  if (grindSignature(source.grind) !== grindSignature(trial.grind)) changed.push({ key: 'grind', label: TRIAL_PARAMETER_LABEL.grind })
+  if (stepsSignature(source.steps) !== stepsSignature(trial.steps)) changed.push({ key: 'steps', label: TRIAL_PARAMETER_LABEL.steps })
+  return changed
+}
+
+/** Changes beyond the single variable the trial declared; any result is confounded. */
+export function extraTrialChanges(source: BrewLog, trial: BrewLog): TrialParameterChange[] {
+  if (!trial.trial) return []
+  return changedTrialParameters(source, trial).filter(change => change.key !== trial.trial!.variable)
+}
+
 /**
  * Compare an experimental brew with its source. Never call a single cup proof:
  * rating/taste are sensory evidence, while time/yield are context, not quality scores.
@@ -54,6 +98,13 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     verdict: 'inconclusive',
     summary: 'Эти чашки различаются по зерну, методу, дате обжарки, кофемолке или выбранной категории TDS. Их нельзя считать чистым сравнением эксперимента.',
     evidence: ['Сначала выровняй контекст: зерно, метод, обжарка, кофемолка и категория TDS.'],
+  }
+
+  const extraChanges = extraTrialChanges(source, trial)
+  if (extraChanges.length > 0) return {
+    verdict: 'inconclusive',
+    summary: `Проба изменила не только заявленный параметр (${TRIAL_PARAMETER_LABEL[trial.trial!.variable]}): также ${extraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.`,
+    evidence: ['Измени только один параметр за раз и повтори чашку.'],
   }
 
   const sourceRating = reportedRating(source)
@@ -226,6 +277,11 @@ export function planNextExperiment(log: BrewLog, history: BrewLog[]): NextExperi
     kind: 'stop',
     title: 'Сначала выровнять контекст воды',
     reason: 'Категория TDS отличается от исходной чашки. Не объединяй эти результаты в одну экспериментальную серию.',
+  }
+  if (root !== log && extraTrialChanges(root, log).length > 0) return {
+    kind: 'stop',
+    title: 'Сначала изолировать один параметр',
+    reason: 'Эта проба изменила несколько параметров относительно исходной чашки. Следующий шаг не будет однофакторным, пока не повторена чистая проба с одним изменением.',
   }
   if (taste === 'balanced') {
     const recipe: Recipe = {
