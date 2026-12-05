@@ -138,6 +138,22 @@ describe('stepStats', () => {
     expect(st.map(x => x.planG)).toEqual([50, 0, 200])
     expect(st.map(x => x.planRate)).toEqual([5, 0, 10])
     expect(st.map(x => x.actualG)).toEqual([null, null, null])
+    expect(st.map(x => x.actualRate)).toEqual([null, null, null])
+  })
+  it('показывает факт только для шага, обе границы которого записаны', () => {
+    const st = stepStats([{ t: 10, g: 30 }, { t: 20, g: 60 }],
+      [40, 90, 150].map(pourTo => ({ duration: 10, pourTo })))
+    expect(st.map(x => [x.actualG, x.actualRate])).toEqual([[null, null], [30, 3], [null, null]])
+    expect(st.map(x => [x.planG, x.planRate])).toEqual([[40, 4], [50, 5], [60, 6]])
+  })
+  it('одна точка не покрывает интервал шага', () => {
+    const st = stepStats([{ t: 10, g: 30 }], steps)
+    expect(st.map(x => [x.actualG, x.actualRate])).toEqual([[null, null], [null, null], [null, null]])
+  })
+  it('интерполирует обе границы шага между отсчётами', () => {
+    const st = stepStats([{ t: 0, g: 0 }, { t: 40, g: 80 }], steps)
+    expect(st[1].actualG).toBe(40)
+    expect(st[1].actualRate).toBe(2)
   })
   it('факт по кривой: налили 50 за блюм, пауза, затем 190 вместо 200', () => {
     const curve: WeightSample[] = [
@@ -146,6 +162,7 @@ describe('stepStats', () => {
     const st = stepStats(curve, steps)
     expect(st[0].actualG).toBe(50)
     expect(st[1].actualG).toBe(0)
+    expect(st[1].actualRate).toBe(0)
     expect(st[2].actualG).toBe(190)
     expect(st[2].actualRate).toBeCloseTo(9.5)
   })
