@@ -17,6 +17,7 @@ import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
 import type { BeanRecipeSelection } from './companion/types'
+import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
@@ -230,7 +231,7 @@ export default function App() {
             onChange={nb => setBeans(bs => bs.map(x => x.id === nb.id ? stamp(nb) : x))}
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
-            selection={beanRecipeSelection?.beanId === b.id ? beanRecipeSelection : undefined}
+            selection={beanSelectionFor(beanRecipeSelection, b.id)}
             onMakeRecipe={r => {
               setRecipes(rs => [stamp(r), ...rs])
               navigate({ name: 'edit', id: r.id })

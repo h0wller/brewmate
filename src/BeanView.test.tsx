@@ -51,7 +51,7 @@ describe('BeanView selection persistence', () => {
     const html = renderBean(bean, { beanId: 'bean-1', method: 'v60', dose: 15, water: 'balanced' })
 
     expect(html).toContain('Подсказка без фото: V60, 15 г')
-    expect(html).toContain('Средний TDS')
+    expect(html).toContain('class="chip on">⚖️ Средний TDS')
     expect(html).not.toContain('Выбери метод и дозу')
   })
 
