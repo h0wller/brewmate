@@ -28,7 +28,7 @@ const PROCESS_LABEL: Record<string, string> = {
   washed: 'Мытый', natural: 'Натуральный', honey: 'Хани', anaerobic: 'Анаэробная ферментация',
 }
 
-export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange }: {
+export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
@@ -39,11 +39,12 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   onBack: () => void
   onMakeRecipe: (r: Recipe) => void
   onRecommendationChange?: (selection: BeanRecipeSelection) => void
+  selection?: BeanRecipeSelection
 }) {
-  /* ничего не выбрано заранее: метод, доза и вода — осознанный выбор пользователя */
-  const [method, setMethod] = useState<MethodKey | null>(null)
-  const [dose, setDose] = useState<number | null>(null)
-  const [water, setWater] = useState<WaterKey | null>(null)
+  /* предзаполняется только собственный прошлый выбор пользователя, дефолтов нет */
+  const [method, setMethod] = useState<MethodKey | null>(selection?.method ?? null)
+  const [dose, setDose] = useState<number | null>(selection?.dose ?? null)
+  const [water, setWater] = useState<WaterKey | null>(selection?.water ?? null)
   const [busy, setBusy] = useState(false)
   const [busyAI, setBusyAI] = useState(false)
   const [err, setErr] = useState('')
