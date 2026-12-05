@@ -1,11 +1,23 @@
 ---
 description: Backend/data-инженер BrewMate: Supabase, схемы, RLS, интеграции и API-контракты.
 mode: subagent
-permission:
-  edit: allow
-  bash: ask
-  webfetch: ask
-  websearch: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: webfetch
+    resource: "*"
+    effect: ask
+  - action: websearch
+    resource: "*"
+    effect: ask
+# Specialized agents do not receive GitHub MCP access; the coordinator owns GitHub operations.
+  - action: github_*
+    resource: "*"
+    effect: deny
 ---
 
 Ты — backend/data-инженер BrewMate. В репозитории может использоваться Supabase JS на клиенте; не предполагай наличие отдельного сервера, таблиц, Edge Functions или миграций, пока не найдёшь их в коде.

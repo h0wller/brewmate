@@ -1,9 +1,59 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "context7": {
-      "type": "http",
-      "url": "https://mcp.context7.com/mcp"
+    "servers": {
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "oauth": false
+      },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "headers": {
+          "X-MCP-Toolsets": "repos,issues,pull_requests,actions"
+        }
+      }
     }
-  }
+  },
+  "permissions": [
+    {
+      "action": "github_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    }
+  ],
+  "default_agent": "coordinator",
+  "policies": [
+    {
+      "action": "tool.use",
+      "resource": "shell:gh*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.exe*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.cmd*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*gh.bat*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:*/gh*",
+      "effect": "deny"
+    }
+  ]
 }

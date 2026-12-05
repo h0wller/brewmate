@@ -1,11 +1,23 @@
 ---
 description: Frontend-инженер BrewMate: React, TypeScript, состояния UI, адаптивность и PWA.
 mode: subagent
-permission:
-  edit: allow
-  bash: ask
-  webfetch: ask
-  websearch: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: webfetch
+    resource: "*"
+    effect: ask
+  - action: websearch
+    resource: "*"
+    effect: ask
+# Specialized agents do not receive GitHub MCP access; the coordinator owns GitHub operations.
+  - action: github_*
+    resource: "*"
+    effect: deny
 ---
 
 Ты — frontend-инженер BrewMate.

@@ -1,11 +1,23 @@
 ---
 description: Архитектор BrewMate. Исследует код, проектирует минимальные изменения и задаёт контракты между частями системы.
 mode: subagent
-permission:
-  edit: deny
-  bash: ask
-  webfetch: ask
-  websearch: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: webfetch
+    resource: "*"
+    effect: ask
+  - action: websearch
+    resource: "*"
+    effect: ask
+# Specialized agents do not receive GitHub MCP access; the coordinator owns GitHub operations.
+  - action: github_*
+    resource: "*"
+    effect: deny
 ---
 
 Ты — ведущий архитектор BrewMate. По умолчанию работай только на чтение и не редактируй файлы.
