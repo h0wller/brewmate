@@ -102,9 +102,11 @@ describe('weightAt', () => {
     expect(weightAt(s, 99)).toBe(100)
     expect(weightAt([], 5)).toBeUndefined()
   })
-  it('не бросает на нечисловом времени и игнорирует нечисловые точки', () => {
+  it('не бросает на нечисловом времени', () => {
     expect(weightAt(s, Number.NaN)).toBeUndefined()
     expect(weightAt(s, Number.POSITIVE_INFINITY)).toBeUndefined()
+  })
+  it('игнорирует нечисловые точки при интерполяции', () => {
     const dirty = [{ t: 0, g: 0 }, { t: Number.NaN, g: 50 }, { t: 10, g: 100 }]
     expect(weightAt(dirty, 5)).toBe(50)
   })

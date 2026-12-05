@@ -77,7 +77,8 @@ function isFiniteNumber(value: unknown): value is number {
 
 /* A point without finite timer/gram coordinates cannot be plotted or compared; drop it at the data boundary. */
 function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
-  if (!Array.isArray(log.curve)) return log
+  if (log.curve === undefined) return log
+  if (!Array.isArray(log.curve)) return { ...log, curve: undefined }
   const curve = log.curve.filter(sample =>
     !!sample && typeof sample === 'object' &&
     isFiniteNumber((sample as { t?: unknown }).t) &&
