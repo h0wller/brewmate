@@ -75,14 +75,17 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function isFiniteCurveSample(sample: unknown): boolean {
+  return !!sample && typeof sample === 'object' &&
+    isFiniteNumber((sample as { t?: unknown }).t) &&
+    isFiniteNumber((sample as { g?: unknown }).g)
+}
+
 /* A point without finite timer/gram coordinates cannot be plotted or compared; drop it at the data boundary. */
 function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
   if (log.curve === undefined) return log
   if (!Array.isArray(log.curve)) return { ...log, curve: undefined }
-  const curve = log.curve.filter(sample =>
-    !!sample && typeof sample === 'object' &&
-    isFiniteNumber((sample as { t?: unknown }).t) &&
-    isFiniteNumber((sample as { g?: unknown }).g))
+  const curve = log.curve.filter(isFiniteCurveSample)
   return curve.length === log.curve.length ? log : { ...log, curve }
 }
 
@@ -246,6 +249,26 @@ export function mergeData(local: AppData, remote: AppData): AppData {
 /* Что кладём на сервер: слитые данные поверх того, что там уже лежало. Поля, которых эта версия приложения
    не знает (их записало более новое приложение на другом устройстве), сохраняем, а не затираем. */
 export function buildPayload(remoteRaw: unknown, merged: AppData): Record<string, unknown> {
-  const base = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw) ? remoteRaw : {}
+  const base = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw)
+    ? remoteRaw as Record<string, unknown> : {}
+
+  // Sanitization may have removed the only opaque evidence before mergeData
+  // could detect a conflict. Inspect the original server payload before any write.
+  const activeIds = new Set(merged.logs.map(log => log.id))
+  for (const log of cleanList<BrewLog>(base.logs)) {
+    const deletedAt = merged.deleted[log.id]
+    // Preserve intentional deletion only if the tombstone wins and no copy survives.
+    if (!activeIds.has(log.id) && deletedAt !== undefined && deletedAt >= (log.updatedAt ?? 0)) continue
+    const losesOpaqueEvidence = Array.isArray(log.curve) && log.curve.some(sample =>
+      !isFiniteCurveSample(sample) && !!sample && typeof sample === 'object' &&
+      hasOpaqueVersion((sample as { evidence?: unknown }).evidence))
+    if (losesOpaqueEvidence) {
+      throw new Error(
+        'Синхронизация остановлена: повреждённая точка кривой содержит provenance неизвестной версии. ' +
+        'Данные на сервере не перезаписаны; обновите приложение на совместимую версию.',
+      )
+    }
+  }
+
   return { ...base, ...merged }
 }
