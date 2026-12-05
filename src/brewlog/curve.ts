@@ -74,8 +74,9 @@ export function stepStats(curve: WeightSample[], steps: BrewStep[]): StepStat[] 
   return steps.map((s, index) => {
     const end = start + s.duration
     const planG = s.pourTo - prevG
-    const w0 = weightAt(curve, start)
-    const w1 = weightAt(curve, end)
+    const covered = curve.length > 0 && curve[0].t <= start && curve[curve.length - 1].t >= end
+    const w0 = covered ? weightAt(curve, start) : undefined
+    const w1 = covered ? weightAt(curve, end) : undefined
     const actualG = w0 === undefined || w1 === undefined ? null : w1 - w0
     const stat: StepStat = {
       index, note: s.note, start, end, planG,
