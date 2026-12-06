@@ -9,7 +9,7 @@ import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, p
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { assertLocalJournalWritable, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
-import { syncCompletion } from './sync/uiMessages'
+import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
@@ -34,16 +34,15 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setBusy(true); setMsg('')
     try {
       assertLocalJournalWritable()
-      const merged = await syncAll(c, local)
-      const failed = applyLocalData(merged)
-      if (failed.length) {
-        setMsg(syncCompletion(failed, false).message)
-      } else {
+      const result = await runSync({
+        fetchMerged: () => syncAll(c, local),
+        applyLocal: applyLocalData,
         /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
            и тогда данные на диске новее состояния экрана */
-        onMerged(merged)
-        setMsg(syncCompletion(failed, saveSyncConfig(c)).message)
-      }
+        onMerged,
+        saveConfig: () => saveSyncConfig(c),
+      })
+      setMsg(result.message)
     } catch (e) { setMsg('❌ ' + (e as Error).message) }
     setBusy(false)
   }
