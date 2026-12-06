@@ -44,17 +44,17 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       const merged = await syncAll(c, readLocal)
       cloudCommitted = true
       await withJournalMutation(() => {
-      assertMergeReady()
-      const failed = applyLocalData(merged)
-      if (failed.length) {
-        setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
-      } else {
-        /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
-           и тогда данные на диске новее состояния экрана */
-        onMerged(readLocalSyncData(merged))
-        const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
-        setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
-      }
+        assertMergeReady()
+        const failed = applyLocalData(merged)
+        if (failed.length) {
+          setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
+        } else {
+          /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
+             и тогда данные на диске новее состояния экрана */
+          onMerged(readLocalSyncData(merged))
+          const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
+          setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
+        }
       })
     } catch (e) {
       setMsg((cloudCommitted ? '⚠️ Серверная синхронизация завершена, но локальное применение остановлено: ' : '❌ ') + (e as Error).message)
@@ -87,25 +87,25 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         throw new Error('в файле нет данных BrewMate')
       }
       await withJournalMutation(() => {
-      assertMergeReady()
-      const merged = mergeLocalBackup(local, incoming)
-      const dialInProfiles = rawProfiles.length
-        ? dialInProfilesToRestore(raw, loadDialInProfiles())
-        : merged.dialInProfiles
-      const dataToApply = { ...merged, dialInProfiles }
-      const failed = applyLocalData(dataToApply, restored ?? undefined)
-      if (failed.length) {
-        setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
-        return
-      }
-      onMerged(readLocalSyncData(dataToApply))
-      if (restored) onProfile(restored)
-      setMsg(
-        `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
-        `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
-        `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
-        `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
-      )
+        assertMergeReady()
+        const merged = mergeLocalBackup(local, incoming)
+        const dialInProfiles = rawProfiles.length
+          ? dialInProfilesToRestore(raw, loadDialInProfiles())
+          : merged.dialInProfiles
+        const dataToApply = { ...merged, dialInProfiles }
+        const failed = applyLocalData(dataToApply, restored ?? undefined)
+        if (failed.length) {
+          setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
+          return
+        }
+        onMerged(readLocalSyncData(dataToApply))
+        if (restored) onProfile(restored)
+        setMsg(
+          `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
+          `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
+          `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
+          `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
+        )
       })
     } catch (e) { setMsg('❌ Импорт: ' + (e as Error).message) }
   }
@@ -124,13 +124,13 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       const res = parseCoffeeJSON(await f.text())
       if (res.recipes.length) {
         await withJournalMutation(() => {
-        assertMergeReady()
-        const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
-        const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
-        if (failed.length) {
-          throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
-        }
-        onMerged({ ...local, recipes: merged.recipes })
+          assertMergeReady()
+          const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
+          const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
+          if (failed.length) {
+            throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
+          }
+          onMerged({ ...local, recipes: merged.recipes })
         })
       }
       const lines = [

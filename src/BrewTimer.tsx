@@ -5,7 +5,7 @@ import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 
-export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
+export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft, requestedAt: number) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
@@ -20,6 +20,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = async () => {
     if (inFlight.current) return
+    const requestedAt = Date.now()
     const curve = getCurve()
     const draft: LogDraft = {
       recipeId: recipe.id,
@@ -44,7 +45,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     try {
       await withJournalMutation(() => {
         if (!alive.current) return
-        if (!onLog?.(draft)) {
+        if (!onLog?.(draft, requestedAt)) {
           setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
           return
         }

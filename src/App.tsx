@@ -129,10 +129,10 @@ export default function App() {
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
   }
-  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
+  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, requestedAt: number): string | undefined => {
     if (repeatDestination.current) return
     if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.'
-    const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const recipe = stamp({ ...plan, id: uid(), createdAt: requestedAt })
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
     if ('error' in result) return result.error
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
@@ -152,8 +152,7 @@ export default function App() {
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
-  const addLog = (d: LogDraft): boolean => {
-    const now = Date.now()
+  const addLog = (d: LogDraft, now: number): boolean => {
     const draft: BrewLog = {
       ...d,
       id: uid(),
@@ -186,8 +185,11 @@ export default function App() {
     publishLogs(next)
     return true
   }
-  const delLog = (id: string): boolean => {
-    const result = deleteJournalEntry(confirmedLogs.current, id, Date.now(), pendingUnrelatedDeletes.current)
+  const delLog = (expected: BrewLog, requestedAt: number): boolean => {
+    const current = confirmedLogs.current
+    const parent = current.find(log => log.id === expected.id)
+    if (!parent || parent.createdAt !== expected.createdAt || parent.startedAt !== expected.startedAt) return false
+    const result = deleteJournalEntry(current, expected.id, requestedAt, pendingUnrelatedDeletes.current)
     if (result.status === 'failed') return false
     // A marker may be committed even when removing the entry fails.
     // Publish only the confirmed marker; keep the entry and route in place.

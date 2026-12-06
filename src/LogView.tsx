@@ -27,13 +27,14 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   repeatPlanAvailable?: boolean
   onChange: (expected: BrewLog, patch: Partial<BrewLog>) => boolean
   onBack: () => void
-  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan, requestedAt: number) => string | undefined
   onCheckGrind: () => void
-  onDelete: (id: string) => boolean
+  onDelete: (log: BrewLog, requestedAt: number) => boolean
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const [notesSaving, setNotesSaving] = useState(false)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
   const [deleting, setDeleting] = useState(false)
@@ -75,13 +76,19 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const saveNotes = async (value: string) => {
     const sequence = ++noteSequence.current
     setNotesDraft(value)
-    if (await set({ notes: value }) && sequence === noteSequence.current) setNotesDraft(null)
+    setNotesSaving(true)
+    const success = await set({ notes: value })
+    if (sequence === noteSequence.current) {
+      setNotesSaving(false)
+      if (success) setNotesDraft(null)
+    }
   }
   const removeLog = async () => {
     if (deletionInFlight.current) return
     deletionInFlight.current = true
     setDeleting(true)
-    try { if (!await withJournalMutation(() => onDelete(log.id))) setDeleteWarning(true) }
+    const requestedAt = Date.now()
+    try { if (!await withJournalMutation(() => onDelete(log, requestedAt))) setDeleteWarning(true) }
     catch (error) {
       setDeleteWarning(true)
       setProvenanceWarning(error instanceof Error ? error.message : String(error))
@@ -149,7 +156,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {!pendingDeletion && (repeatPlan
         ? <button type="button" className="btn" onClick={async () => {
-            try { setRepeatError(await withJournalMutation(() => onRepeat(log, repeatPlan))) }
+            const requestedAt = Date.now()
+            try { setRepeatError(await withJournalMutation(() => onRepeat(log, repeatPlan, requestedAt))) }
             catch (error) { setRepeatError(error instanceof Error ? error.message : String(error)) }
           }}>
             Создать рецепт по плану записи
@@ -382,8 +390,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
       {notesDraft !== null && (
         <div className="small">
-          <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-          <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+          {notesSaving ? <div role="status">Сохранение заметки…</div> : <>
+            <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
+            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+          </>}
         </div>
       )}
 
