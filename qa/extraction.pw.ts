@@ -133,8 +133,8 @@ test('new measurement is included in actual backup without local staging metadat
 
 // Synthetic Web Bluetooth transport; byte sequences from the pinned R2 guide
 // and C1/C2 tests. No physical device or network access.
-async function installR2(page: Page, delayFirstChooser = false) {
-  await page.addInitScript(delayFirstChooser => {
+async function installR2(page: Page, delayFirstChooser = false, firmware: 'V230' | 'V240' = 'V230') {
+  await page.addInitScript(({ delayFirstChooser, firmware }) => {
     let delayChooser = delayFirstChooser
     const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
     const device = Object.assign(new EventTarget(), { name: 'DiFluid R2 test' })
@@ -144,13 +144,18 @@ async function installR2(page: Page, delayFirstChooser = false) {
       startNotifications: async () => undefined,
       stopNotifications: async () => undefined,
       writeValueWithResponse: async (bytes: Uint8Array) => {
-        emit(bytes[3] === 1 ? 'DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7' : 'DF DF 00 02 04 56 32 33 30 AF')
+        emit(bytes[3] === 1 ? 'DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7' : firmware === 'V230'
+          ? 'DF DF 00 02 04 56 32 33 30 AF' : 'DF DF 00 02 04 56 32 34 30 B0')
       },
     })
-    function emit(text: string) {
-      const bytes = hex(text)
-      characteristic.value = new DataView(bytes.buffer)
+    function emitBytes(bytes: Uint8Array) {
+      characteristic.value = new DataView(bytes.buffer as ArrayBuffer)
       characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+    }
+    function emit(text: string) { emitBytes(hex(text)) }
+    const frame = (cmd: number, payload: number[]) => {
+      const bytes = [0xdf, 0xdf, 3, cmd, payload.length, ...payload]
+      return [...bytes, bytes.reduce((sum, byte) => sum + byte, 0) & 255]
     }
     const gatt = {
       connected: false,
@@ -168,9 +173,27 @@ async function installR2(page: Page, delayFirstChooser = false) {
       },
     } })
     window.addEventListener('test-r2-result', () => emit('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D'))
+    // Round one is the pinned guide fixture; rounds 2/3 are synthetic protocol-shaped packets.
+    window.addEventListener('test-r2-average-rounds', () => {
+      const round = (n: number) => [
+        ...hex('DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21'),
+        ...frame(1, [2, 3, 0x2f, 0, 2, 0x0e, 0x59]),
+        ...frame(1, [3, 3, 0x2f, 0, 0x0c, 0x6c, 0x14]),
+        ...frame(1, [4, 0, 0xaf, 0, 0xa9, n, 3]),
+      ]
+      emitBytes(Uint8Array.from([
+        ...hex('DF DF 03 01 03 00 04 00 C9 DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21 DF DF 03 01 07 02 03 2E 00 02 0E 59 65 DF DF 03 01 07 03 03 2E 00 0C 6C 14 89 DF DF 03 01 07 04 00 AF 00 A9 01 03 29'),
+        ...round(2), ...round(3),
+      ]))
+    })
+    window.addEventListener('test-r2-average-finish', () => emit('DF DF 03 01 03 00 06 00 CB'))
+    window.addEventListener('test-r2-invalid-ri', () => emitBytes(Uint8Array.from([
+      ...hex('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36'),
+      ...frame(0, [2, 3, 0x2b, 0, 0, 0, 0]),
+    ])))
     window.addEventListener('test-r2-disconnect', () => gatt.disconnect())
     window.addEventListener('test-r2-error', () => emit('DF DF 03 FE 03 00 02 03 C7'))
-  }, delayFirstChooser)
+  }, { delayFirstChooser, firmware })
 }
 async function armR2(page: Page) {
   await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
@@ -535,4 +558,69 @@ test('StrictMode: remount in the same document invalidates a delayed chooser and
   await save(page).click()
   await expect(saved(page).getByText('8,11%', { exact: true })).toBeVisible()
   expect(await disk(page)).toMatchObject([{ logId: cup.id, measurement: { readings: [{ source: 'ble' }] } }])
+})
+
+test('three-round device average is available only after finish and persists exact evidence (J-01)', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await emitR2(page, 'test-r2-average-rounds')
+  await expect(panel(page).getByText(/Измерение… 3\/3/)).toBeVisible()
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await emitR2(page, 'test-r2-average-finish')
+  await expect(confirmR2(page)).toBeVisible()
+  await expect(save(page)).toBeDisabled()
+  await panel(page).getByLabel('Фактическая доза, г').fill('18')
+  await panel(page).getByLabel('Масса напитка, г').fill('36')
+  await confirmR2(page).check()
+  await save(page).click()
+  await expect(saved(page).getByText('16,30%', { exact: true })).toBeVisible()
+  const records = await disk(page)
+  expect(records).toHaveLength(1)
+  const reading = records[0].measurement.readings[0]
+  expect(reading).toMatchObject({ tdsPercent: 8.15, source: 'ble', evidence: {
+    mode: 'average', samples: [8.14, 8.15, 8.15].map(tdsPercent => ({
+      tdsPercent, refractiveIndex: 1.34745, sampleTemperature: { value: 16.9, unit: 'C' },
+    })),
+  } })
+  expect(reading).not.toHaveProperty('sampleTemperature')
+  expect(reading).not.toHaveProperty('refractiveIndex')
+  await page.reload()
+  await expect(saved(page).getByText('16,30%', { exact: true })).toBeVisible()
+  expect(await disk(page)).toEqual(records)
+})
+
+test('checksum-valid positive TDS with invalid RI never becomes a saveable measurement (C-01)', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await emitR2(page, 'test-r2-invalid-ri')
+  await expect(panel(page).getByText(/Измерение не завершено \(protocol\)/)).toBeVisible()
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await fill(page, false)
+  await save(page).click()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
+})
+
+test('unverified R2 firmware is refused without blocking offline manual measurement (J-07)', async ({ page, context }) => {
+  await installR2(page, false, 'V240')
+  await open(page)
+  await context.setOffline(true)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText(/Прошивка R2 пока не проверена: V240/)).toBeVisible()
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await fill(page, false)
+  await save(page).click()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
 })
