@@ -133,8 +133,9 @@ test('new measurement is included in actual backup without local staging metadat
 
 // Synthetic Web Bluetooth transport; byte sequences from the pinned R2 guide
 // and C1/C2 tests. No physical device or network access.
-async function installR2(page: Page) {
-  await page.addInitScript(() => {
+async function installR2(page: Page, delayFirstChooser = false) {
+  await page.addInitScript(delayFirstChooser => {
+    let delayChooser = delayFirstChooser
     const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
     const device = Object.assign(new EventTarget(), { name: 'DiFluid R2 test' })
     const characteristic = Object.assign(new EventTarget(), {
@@ -158,12 +159,18 @@ async function installR2(page: Page) {
       getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
     }
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
-      requestDevice: async () => Object.assign(device, { gatt }),
+      requestDevice: async () => {
+        if (delayChooser) {
+          delayChooser = false
+          await new Promise<void>(resolve => window.addEventListener('test-r2-release-chooser', () => resolve(), { once: true }))
+        }
+        return Object.assign(device, { gatt })
+      },
     } })
     window.addEventListener('test-r2-result', () => emit('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D'))
     window.addEventListener('test-r2-disconnect', () => gatt.disconnect())
     window.addEventListener('test-r2-error', () => emit('DF DF 03 FE 03 00 02 03 C7'))
-  })
+  }, delayFirstChooser)
 }
 async function armR2(page: Page) {
   await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
@@ -490,4 +497,42 @@ test('queued journal note edits retain newest text and an independent rating (A-
   await expect(note).toHaveValue('latest')
   await expect(rating).toHaveAttribute('aria-pressed', 'true')
   await barrier.close()
+})
+
+test('StrictMode: remount in the same document invalidates a delayed chooser and unconfirmed capture (C-02)', async ({ page }) => {
+  await installR2(page, true)
+  await open(page)
+  const otherCup = { ...cup, id: 'strict-mode-other', title: 'Вторая чашка' }
+  await page.evaluate(({ cup, otherCup, logKey }) => localStorage.setItem(logKey, JSON.stringify([cup, otherCup])), { cup, otherCup, logKey })
+  await page.reload()
+  await expect(panel(page)).toBeVisible()
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText('Подключение к R2…', { exact: true })).toBeVisible()
+  // Change the keyed panel in the same document, without resetting the JS realm.
+  await page.evaluate(id => { location.hash = '#/journal/' + id }, otherCup.id)
+  await expect(page.getByRole('heading', { name: otherCup.title })).toBeVisible()
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('test-r2-release-chooser'))
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  })
+  await expect(confirmR2(page)).toHaveCount(0)
+  await armR2(page)
+  await emitR2(page)
+  await expect(confirmR2(page)).toBeVisible()
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await emitR2(page)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Подключить R2', exact: true })).toBeVisible()
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await page.evaluate(id => { location.hash = '#/journal/' + id }, cup.id)
+  await expect(page.getByRole('heading', { name: cup.title })).toBeVisible()
+  await armR2(page)
+  await emitR2(page)
+  await confirmR2(page).check()
+  await save(page).click()
+  await expect(saved(page).getByText('8,11%', { exact: true })).toBeVisible()
+  expect(await disk(page)).toMatchObject([{ logId: cup.id, measurement: { readings: [{ source: 'ble' }] } }])
 })
