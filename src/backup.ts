@@ -5,6 +5,7 @@ import { readProtectedJournal, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
+import { logForStorage } from './brewlog/grindSource'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -14,7 +15,7 @@ export function makeBackup(
   exportedAt = new Date().toISOString(),
   dialInProfiles?: DialInProfile[],
 ) {
-  return { app: 'brewmate', version: 1, exportedAt, ...data, grinderProfile: profile, dialInProfiles: sanitizeDialInProfiles(dialInProfiles ?? data.dialInProfiles) }
+  return { app: 'brewmate', version: 1, exportedAt, ...data, logs: data.logs.map(logForStorage), grinderProfile: profile, dialInProfiles: sanitizeDialInProfiles(dialInProfiles ?? data.dialInProfiles) }
 }
 
 export function dialInProfilesToRestore(raw: unknown, current: DialInProfile[]): DialInProfile[] {

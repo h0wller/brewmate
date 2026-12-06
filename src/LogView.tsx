@@ -12,18 +12,20 @@ import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfid
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
+import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
+import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, canRepeat, check, pendingDeletion = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
-  canRepeat: boolean         // исходный рецепт ещё существует
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
   pendingDeletion?: boolean
+  repeatPlanAvailable?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
-  onRepeat: () => void
+  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean
   onMakeTrial: (recipe: Recipe) => void
@@ -31,6 +33,11 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
+  const [repeatError, setRepeatError] = useState<string>()
+  const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
+  const readableSteps = hasReadableSteps(log.steps)
+  const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
+  const stepHistory = history.filter(item => hasReadableSteps(item.steps))
   const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
   const reportedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
   const rawProvenanceVersion = (log as unknown as { provenance?: { version?: unknown } }).provenance?.version
@@ -59,20 +66,20 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
     setNotesDraft(set({ notes: value }) ? null : value)
   }
   const dialIn = diagnoseNextCup(log)
-  const nextExperiment = planNextExperiment(log, history)
-  const trial = nextExperiment.recipe
-  const trialAssessment = log.trial ? assessTrialOutcome(sourceLog, log) : undefined
-  const trialExtraChanges = log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
-  const referenceAssessment = log.reference ? assessTrialOutcome(sourceLog, log) : undefined
+  const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
+  const trial = nextExperiment?.recipe
+  const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
+  const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
+  const referenceAssessment = canCompareSteps && log.reference ? assessTrialOutcome(sourceLog, log) : undefined
   const comparable = findBestComparableBrew(log, history, {
     grinderId: log.grind?.grinder?.id,
     roastDate: log.beanRoastDate,
     waterTdsBand: log.waterTdsBand,
   })
   const repeatabilitySource = log.trial && sourceLog ? sourceLog : log
-  const repeatability = assessTrialRepeatability(repeatabilitySource, history)
-  const evidenceConfidence = log.trial && sourceLog
-    ? assessTrialEvidenceConfidence(sourceLog, history, log)
+  const repeatability = canCompareSteps ? assessTrialRepeatability(repeatabilitySource, stepHistory) : undefined
+  const evidenceConfidence = canCompareSteps && log.trial && sourceLog
+    ? assessTrialEvidenceConfidence(sourceLog, stepHistory, log)
     : undefined
   const candidateProfile = evidenceConfidence ? profileFromRepeatableEvidence(log, evidenceConfidence) : undefined
   const [profiles, setProfiles] = useState(loadDialInProfiles)
@@ -81,7 +88,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
     matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate,
     matchWaterTdsBand: true, waterTdsBand: log.waterTdsBand,
   })
-  const relatedTrials = history.filter(item =>
+  const relatedTrials = stepHistory.filter(item =>
     item.trial?.sourceLogId === log.id &&
     item.method === log.method &&
     item.waterTdsBand === log.waterTdsBand
@@ -98,7 +105,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
   return (
     <div>
       <button className="back" onClick={onBack}>← Журнал</button>
-      <h1>{log.title}</h1>
+      <h1>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
       <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
       {pendingDeletion
@@ -109,16 +116,23 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
         <div><div className="recVal">{fmt(log.durationS)}</div><div className="small">время</div></div>
         <div>
           <div className="recVal">{log.finalG !== undefined ? Math.round(log.finalG) : '—'}</div>
-          <div className="small">г в итоге (план {log.waterG})</div>
+          <div className="small">г в итоге (план {Number.isFinite(log.waterG) ? log.waterG : '—'})</div>
         </div>
-        <div><div className="recVal">{log.tempC}°</div><div className="small">вода</div></div>
+        <div><div className="recVal">{Number.isFinite(log.tempC) ? `${log.tempC}°` : '—'}</div><div className="small">вода</div></div>
       </div>
       <div className="small" style={{ marginTop: 0 }}>
-        {log.doseG} г кофе{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
+        {Number.isFinite(log.doseG) ? log.doseG : '—'} г кофе{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
       </div>
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
-      {!log.trial && !log.reference && relatedTrials.length > 0 && (
+      {!pendingDeletion && (repeatPlan
+        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(log, repeatPlan))}>
+            Создать рецепт по плану записи
+          </button>
+        : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
+      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+
+      {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <b>Повторяемость настройки</b>
           <div className="small">
@@ -147,11 +161,11 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
         </div>
       )}
 
-      {log.curve && log.curve.length > 1
+      {readableSteps && (log.curve && log.curve.length > 1
         ? <CurveChart curve={log.curve} steps={log.steps} durationS={log.durationS} />
-        : <div className="small">Кривой нет: весы не были подключены.</div>}
+        : <div className="small">Кривой нет: весы не были подключены.</div>)}
 
-      {log.curve && log.curve.length > 1 && (
+      {readableSteps && log.curve && log.curve.length > 1 && (
         <>
           <div className="small">Шаги: план → факт</div>
           <ul className="steps stats">
@@ -178,7 +192,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
           <div className="small">
             Исходная чашка: {sourceLog?.title ?? 'запись недоступна'} · оценка при выборе: {log.reference.sourceRating}/5.
           </div>
-          {sourceLog && (
+          {sourceLog && repeatPlan && (
             <div>
               Ориентир: {sourceLog.doseG} г / {sourceLog.waterG} г · {sourceLog.tempC} °C
               {' → '}
@@ -222,7 +236,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
         </div>
       )}
 
-      {log.trial && (
+      {canCompareSteps && log.trial && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <b role="heading" aria-level={3}>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
           <div className="small">
@@ -314,7 +328,7 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
         ))}
       </div>
 
-      {reportedTaste && (
+      {reportedTaste && nextExperiment && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <div><b>Следующий шаг: {nextExperiment.title}</b></div>
           <div className="small">{nextExperiment.reason}</div>
@@ -352,7 +366,6 @@ export function LogView({ log, sourceLog, history, beans, canRepeat, check, pend
           Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
         </div>
       )}
-      {canRepeat && <button className="btn" onClick={onRepeat}>☕ Сварить ещё раз по этому рецепту</button>}
       <button className="btn danger" onClick={() => { if (!onDelete(log.id)) setDeleteWarning(true) }}>Удалить запись</button>
     </div>
   )

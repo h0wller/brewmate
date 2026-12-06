@@ -407,6 +407,66 @@ describe('sanitizeData', () => {
     expect(d.logs[0].grind).toEqual({ setting: 'мелко' })
   })
 
+  it('preserves usable journal grind and opaque evidence across a JSON round trip', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    const evidence = { version: 3, opaque: 'preserve' }
+    const d = sanitizeData({ logs: [
+      { id: 'absent' },
+      { id: 'legacy', grind: '24 клика' },
+      { id: 'invalid', grind: null },
+      { id: 'partial', grind: { setting: '22 клика', size: 'medium', grinder: { id: 12 } }, provenance, curve: [{ t: 1, g: 10, evidence }] },
+    ] })
+    expect(d.logs.map(log => log.grind)).toEqual([undefined, { setting: '24 клика' }, undefined, { setting: '22 клика', size: 'medium' }])
+    expect(d.logs[3]).toMatchObject({ provenance, curve: [{ t: 1, g: 10, evidence }] })
+    expect(sanitizeData(JSON.parse(JSON.stringify(d)))).toEqual(d)
+  })
+
+  it('rejects a sync payload when partially damaged grind snapshots differ in an opaque log', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    const raw = (setting: string) => ({ logs: [{
+      id: 'opaque-grind', updatedAt: 2,
+      grind: { setting, size: 'medium', grinder: { id: 12 } },
+      provenance,
+    }] })
+    const payload = (remote: ReturnType<typeof raw>) =>
+      buildPayload(remote, mergeData(sanitizeData(raw('22 клика')), sanitizeData(remote)))
+
+    expect(() => payload(raw('28 кликов'))).toThrow(/provenance неизвестной версии/)
+    expect(payload(raw('22 клика'))).toMatchObject({
+      logs: [{ grind: { setting: '22 клика', size: 'medium' }, provenance }],
+    })
+  })
+
+  it.each([false, true])('serializes the actual ordinary LWW winner grind, malformed=%s', incomingDamaged => {
+    const clean = { setting: '22 клика', size: 'medium' }
+    const damaged = { ...clean, grinder: { id: 123 } }
+    const older = { id: 'cup', updatedAt: 10, grind: incomingDamaged ? clean : damaged }
+    const newer = { ...older, updatedAt: 20, grind: incomingDamaged ? damaged : clean }
+    const merged = mergeData(sanitizeData({ logs: [older] }), sanitizeData({ logs: [newer] }))
+    expect(merged.logs[0].grind).toEqual(clean)
+    const payload = buildPayload({ logs: [newer] }, merged)
+    expect(JSON.parse(JSON.stringify(payload)).logs).toEqual([newer])
+  })
+
+  it('permits identical retained raw grind and equivalent valid legacy representations with opaque provenance', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    for (const [a, b] of [
+      [{ setting: '22', grinder: { id: 123 } }, { grinder: { id: 123 }, setting: '22' }],
+      ['22', { setting: '22' }],
+    ]) {
+      const local = sanitizeData({ logs: [{ id: 'cup', updatedAt: 10, grind: a, provenance }] })
+      const remote = sanitizeData({ logs: [{ id: 'cup', updatedAt: 20, grind: b, provenance }] })
+      expect(mergeData(local, remote).logs[0].updatedAt).toBe(20)
+    }
+  })
+
+  it('honors a winning tombstone for conflicting retained raw grind', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    const local = sanitizeData({ logs: [{ id: 'cup', updatedAt: 10, grind: { setting: '22', grinder: { id: 123 } }, provenance }], deleted: { cup: 30 } })
+    const remote = sanitizeData({ logs: [{ id: 'cup', updatedAt: 20, grind: { setting: '22', grinder: { id: 456 } }, provenance }] })
+    expect(mergeData(local, remote).logs).toEqual([])
+  })
+
   it('принимает старый формат сервера без deleted и logs', () => {
     const d = sanitizeData({ recipes: [{ id: 'x' }], sessions: [], beans: [] })
     expect(d.deleted).toEqual({})

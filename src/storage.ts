@@ -1,6 +1,8 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
+import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
@@ -33,6 +35,41 @@ function writeJSON(key: string, value: unknown): boolean {
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
+export function prependRepeatedRecipe(
+  recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
+  pendingUnrelated: ReadonlyMap<string, number>,
+): { recipes: Recipe[]; deleted: Tombstones } | { error: string } {
+  try {
+    // Read confirmed markers together with the fresh source and recipe list.
+    // Never promote unconfirmed React state or retry a rejected marker here.
+    const deleted = readStoredDeleted()
+    if (!canRepeatStoredPlan(source, deleted)) {
+      return { error: 'Не удалось подтвердить сохранённый помол или план записи. Обновите экран перед повтором.' }
+    }
+    const confirmed = ([id, at]: [string, number]) => Number.isFinite(at) &&
+      Object.hasOwn(deleted, id) && deleted[id] >= at
+    if (!Object.entries(localDeleted).every(confirmed) || !Array.from(pendingUnrelated).every(confirmed)) {
+      return { error: 'Есть неподтверждённые или изменившиеся метки удаления. Сначала разрешите ошибку сохранения и обновите данные.' }
+    }
+    if (!recipe.id || recipe.id === source.id || Object.hasOwn(deleted, recipe.id) ||
+      !Number.isFinite(recipe.createdAt) || !Number.isFinite(recipe.updatedAt)) throw new Error()
+    const stored: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+    if (!Array.isArray(stored)) throw new Error()
+    const ids = new Set<string>([recipe.id])
+    for (const item of stored as unknown[]) {
+      if (!item || typeof item !== 'object' || !('id' in item) ||
+        typeof item.id !== 'string' || !item.id || ids.has(item.id)) throw new Error()
+      ids.add(item.id)
+    }
+    // Keep existing records as stored. This read/modify/write is not atomic
+    // with another tab's write between getItem and setItem.
+    const next = [recipe, ...(stored as Recipe[])]
+    const recipes = next.map(migrateGrind)
+    if (saveRecipes(next)) return { recipes, deleted }
+  } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
+  return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
+}
+
 export const loadSessions = (): CuppingSession[] => readList<CuppingSession>(CKEY)
 export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 
@@ -43,34 +80,58 @@ export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(
 export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
 export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
 
-/* Read the original bytes, not the sanitized projection that App renders.
-   Invalid JSON is also protected: a failed read must never become an empty save. */
-export function readProtectedJournal(): string | null {
+function readJournalSource(): { raw: string | null; entries: unknown } {
   let raw: string | null
   try { raw = localStorage.getItem(LKEY) }
   catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
-  if (raw === null) return null
-  let logs: unknown
-  try { logs = JSON.parse(raw) }
-  catch { return raw }
-  return !Array.isArray(logs) || wouldDiscardOpaqueCurveEvidence({ logs }) ? raw : null
+  try { return { raw, entries: JSON.parse(raw ?? '[]') } }
+  catch { return { raw, entries: null } }
+}
+
+/* Read the original bytes, not the sanitized projection that App renders.
+   Invalid JSON is also protected: a failed read must never become an empty save. */
+export function readProtectedJournal(): string | null {
+  const { raw, entries } = readJournalSource()
+  return !Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }) ? raw : null
 }
 
 export function assertLocalJournalWritable(): void {
   if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
 }
 
-function writeJournalData(key: string, value: unknown): boolean {
+type StoredLogId = { id: string }
+const hasStoredId = (entry: unknown): entry is StoredLogId =>
+  !!entry && typeof entry === 'object' && 'id' in entry && typeof entry.id === 'string'
+
+export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones): boolean {
+  try {
+    const displayed = repeatPlanFromLog(log)
+    if (!displayed) return false
+    const { entries } = readJournalSource()
+    if (!Array.isArray(entries)) return false
+    const matches = entries.filter(hasStoredId).filter(entry => entry.id === log.id)
+    if (matches.length !== 1) return false
+    // Validate raw data, not a projection that could hide damaged plan fields.
+    const current = matches[0] as BrewLog
+    if (current.updatedAt !== undefined && !Number.isFinite(current.updatedAt)) return false
+    const deleted = confirmedDeleted ?? readStoredDeleted()
+    if (Object.hasOwn(deleted, current.id) && deleted[current.id] >= (current.updatedAt ?? 0)) return false
+    const actual = repeatPlanFromLog(current)
+    // Both plans have a fixed allowlist and canonical grind/step field order.
+    // Notes, ratings, measurements and timestamps are not plan fields.
+    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed)
+  } catch { return false }
+}
+
+export function saveLogs(logs: BrewLog[]): boolean {
   try {
     assertLocalJournalWritable()
-    return writeJSON(key, value)
+    return writeJSON(LKEY, logs.map(logForStorage))
   } catch (error) {
-    reportStorageError(key, error)
+    reportStorageError(LKEY, error)
     return false
   }
 }
-
-export const saveLogs = (l: BrewLog[]): boolean => writeJournalData(LKEY, l)
 
 export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }
@@ -161,7 +222,7 @@ function assertJournalSnapshot(expected: BrewLog[]): void {
   }
   const current = sanitizeData({ logs: parsed }).logs
   const projected = sanitizeData({ logs: expected }).logs
-  if (JSON.stringify(current) !== JSON.stringify(projected)) {
+  if (JSON.stringify(current.map(logForStorage)) !== JSON.stringify(projected.map(logForStorage))) {
     throw new Error('Журнал изменился в другой вкладке. Перезагрузите страницу перед сохранением.')
   }
 }

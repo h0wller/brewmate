@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
-  deleteJournalEntry, saveJournalChange,
+  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -39,6 +39,8 @@ import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
+import { carryLogGrindSource } from './brewlog/grindSource'
+import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
@@ -64,7 +66,12 @@ export default function App() {
   const tab = tabOf(route)
 
   const [recipes, setRecipes] = useState<Recipe[]>(loadRecipes)
-  useEffect(() => { saveRecipes(recipes) }, [recipes])
+  // Do not write the initial projection: loadRecipes may have fallen back to [].
+  const savedRecipes = useRef(recipes)
+  const repeatDestination = useRef<string | null>(null)
+  useEffect(() => {
+    if (savedRecipes.current !== recipes && saveRecipes(recipes)) savedRecipes.current = recipes
+  }, [recipes])
 
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
@@ -117,6 +124,20 @@ export default function App() {
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
   }
+  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
+    if (repeatDestination.current) return
+    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.'
+    const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
+    if ('error' in result) return result.error
+    // Publish the confirmed deletion map alongside the fresh recipes. Do not
+    // re-write either key through an effect or acknowledge unconfirmed intent.
+    publishSavedDeleted(result.deleted)
+    savedRecipes.current = result.recipes
+    setRecipes(result.recipes)
+    repeatDestination.current = recipe.id
+    navigate({ name: 'timer', id: recipe.id })
+  }
   const delRecipe = (id: string) => {
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
@@ -145,8 +166,11 @@ export default function App() {
     return true
   }
   const changeLog = (updated: BrewLog): boolean => {
-    if (!logs.some(log => log.id === updated.id)) return false
-    const next = logs.map(log => log.id === updated.id ? stamp(updated) : log)
+    const previous = logs.find(log => log.id === updated.id)
+    if (!previous) return false
+    const edited = stamp(updated)
+    const saved = previous.grind === edited.grind ? carryLogGrindSource(previous, edited) : edited
+    const next = logs.map(log => log === previous ? saved : log)
     if (!saveJournalChange(logs, next)) return false
     publishSavedLogs(next)
     return true
@@ -227,7 +251,12 @@ export default function App() {
         return r ? (
           <div>
             <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
-            <h1>{r.title}</h1>
+            <h1 tabIndex={-1} ref={heading => {
+              if (heading && repeatDestination.current === r.id) {
+                repeatDestination.current = null
+                heading.focus()
+              }
+            }}>{r.title}</h1>
             <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
@@ -319,11 +348,11 @@ export default function App() {
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}
             beans={beans}
-            canRepeat={!!l.recipeId && recipes.some(r => r.id === l.recipeId)}
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
-            onRepeat={() => l.recipeId && navigate({ name: 'timer', id: l.recipeId })}
+            repeatPlanAvailable={canRepeatStoredPlan(l)}
+            onRepeat={saveRepeatedRecipe}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
             onDelete={delLog}

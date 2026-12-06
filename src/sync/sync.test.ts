@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { emptyData } from './merge'
+import { emptyData, sanitizeData } from './merge'
 import { syncAll, syncWithStore } from './sync'
 import type { BrewLog, Recipe } from '../types'
 
@@ -543,4 +543,31 @@ describe('syncWithStore preserves opaque evidence before curve sanitization (#12
       .rejects.toThrow(/provenance неизвестной версии/)
     expect(store.update).not.toHaveBeenCalled()
   })
+})
+
+describe('retained raw grind with opaque provenance (#132 M-01)', () => {
+  const opaque = { version: 2, fields: { opaque: true } }
+  const clean = { setting: '22' }
+  const damagedA = { ...clean, grinder: { id: 123 } }
+  const damagedB = { ...clean, grinder: { id: 456 } }
+  const cases = [
+    { local: damagedA, remote: damagedB, label: 'two malformed values' },
+    { local: damagedA, remote: clean, label: 'malformed versus valid' },
+    { local: clean, remote: damagedA, label: 'valid versus malformed' },
+  ]
+  for (const { local, remote, label } of cases) {
+    it.each([5, 10, 20])('rejects ' + label + ' at remote timestamp %s before any write', async remoteAt => {
+      const localData = sanitizeData({ logs: [{ id: 'cup', updatedAt: 10, grind: local, provenance: opaque }] })
+      const remoteData = { logs: [{ id: 'cup', updatedAt: remoteAt, grind: remote, provenance: opaque }] }
+      const store = {
+        read: async () => ({ data: remoteData, updatedAt: '2026-12-01T00:00:00.000Z' }),
+        insert: vi.fn(async () => ({ inserted: true })),
+        update: vi.fn(async () => ({ updated: true })),
+      }
+      await expect(syncWithStore('BM-CODE', localData, store)).rejects.toThrow(/provenance неизвестной версии/)
+      expect(store.update).not.toHaveBeenCalled()
+      expect(store.insert).not.toHaveBeenCalled()
+      expect(remoteData.logs[0].grind).toEqual(remote)
+    })
+  }
 })

@@ -67,6 +67,8 @@ jobs:
         run: npm run test:e2e:vision-bench
       - name: Run protected journal recovery browser tests
         run: npx playwright test --config playwright.journal-recovery.config.ts
+      - name: Run saved brew plan repeat browser tests
+        run: npm run test:e2e -- --config playwright.repeat-snapshot.config.ts
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4
