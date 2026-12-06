@@ -437,16 +437,34 @@ describe('sanitizeData', () => {
     })
   })
 
-  it.each([false, true])('serializes the actual merge winner grind, malformed=%s, without changing the opaque comparison', incomingDamaged => {
+  it.each([false, true])('serializes the actual ordinary LWW winner grind, malformed=%s', incomingDamaged => {
     const clean = { setting: '22 клика', size: 'medium' }
     const damaged = { ...clean, grinder: { id: 123 } }
-    const provenance = { version: 2, fields: { opaque: true } }
-    const older = { id: 'cup', updatedAt: 10, grind: incomingDamaged ? clean : damaged, provenance }
+    const older = { id: 'cup', updatedAt: 10, grind: incomingDamaged ? clean : damaged }
     const newer = { ...older, updatedAt: 20, grind: incomingDamaged ? damaged : clean }
     const merged = mergeData(sanitizeData({ logs: [older] }), sanitizeData({ logs: [newer] }))
     expect(merged.logs[0].grind).toEqual(clean)
     const payload = buildPayload({ logs: [newer] }, merged)
     expect(JSON.parse(JSON.stringify(payload)).logs).toEqual([newer])
+  })
+
+  it('permits identical retained raw grind and equivalent valid legacy representations with opaque provenance', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    for (const [a, b] of [
+      [{ setting: '22', grinder: { id: 123 } }, { grinder: { id: 123 }, setting: '22' }],
+      ['22', { setting: '22' }],
+    ]) {
+      const local = sanitizeData({ logs: [{ id: 'cup', updatedAt: 10, grind: a, provenance }] })
+      const remote = sanitizeData({ logs: [{ id: 'cup', updatedAt: 20, grind: b, provenance }] })
+      expect(mergeData(local, remote).logs[0].updatedAt).toBe(20)
+    }
+  })
+
+  it('honors a winning tombstone for conflicting retained raw grind', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    const local = sanitizeData({ logs: [{ id: 'cup', updatedAt: 10, grind: { setting: '22', grinder: { id: 123 } }, provenance }], deleted: { cup: 30 } })
+    const remote = sanitizeData({ logs: [{ id: 'cup', updatedAt: 20, grind: { setting: '22', grinder: { id: 456 } }, provenance }] })
+    expect(mergeData(local, remote).logs).toEqual([])
   })
 
   it('принимает старый формат сервера без deleted и logs', () => {

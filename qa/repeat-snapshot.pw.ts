@@ -272,3 +272,117 @@ test('a damaged historical trial is excluded without changing the verdict for va
   await repeat(page).press('Enter')
   await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
 })
+
+const deletionKey = 'brewmate.deleted.v1'
+const readMarkers = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), deletionKey)
+
+for (const kind of ['changed', 'invalid', 'deleted', 'notes'] as const) {
+  test('repeat checks the current full stored plan and deletion state: ' + kind, async ({ page, context }) => {
+    await openEntry(page, [original], log)
+    await expect(repeat(page)).toBeVisible()
+    const other = await context.newPage()
+    await other.goto('/')
+    await expect(other.getByRole('heading', { name: /BrewMate/ })).toBeVisible()
+    await other.evaluate(({ logKey, deletionKey, log, kind }) => {
+      if (kind === 'deleted') {
+        localStorage.setItem(deletionKey, JSON.stringify({ [log.id]: 100 }))
+      } else {
+        const updated = kind === 'notes' ? { ...log, notes: 'Updated notes', updatedAt: 100 } :
+          { ...log, waterG: 300, steps: kind === 'invalid' ? null : [{ duration: 60, pourTo: 300 }], updatedAt: 100 }
+        localStorage.setItem(logKey, JSON.stringify([updated]))
+      }
+    }, { logKey, deletionKey, log, kind })
+    await other.close()
+    const before = await page.evaluate(({ logKey, deletionKey }) => [localStorage.getItem(logKey), localStorage.getItem(deletionKey)], { logKey, deletionKey })
+    await repeat(page).press('Enter')
+    if (kind === 'notes') {
+      await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
+      expect((await readRecipes(page))[0].waterG).toBe(250)
+    } else {
+      await expect(page.getByRole('status').filter({ hasText: /Не удалось подтвердить|Обновите/ })).toBeVisible()
+      await expect(page).toHaveURL('/#/journal/' + log.id)
+      expect(await readRecipes(page)).toEqual([original])
+    }
+    expect(await page.evaluate(({ logKey, deletionKey }) => [localStorage.getItem(logKey), localStorage.getItem(deletionKey)], { logKey, deletionKey })).toEqual(before)
+  })
+}
+
+test('opaque import refuses different retained raw grind without local writes (M-01)', async ({ page }) => {
+  const provenance = { version: 2, fields: { opaque: true } }
+  const local = { ...log, updatedAt: 10, grind: { setting: '22', grinder: { id: 123 } }, provenance } as unknown as BrewLog
+  const incoming = { ...local, updatedAt: 20, grind: { setting: '22', grinder: { id: 456 } } }
+  await openEntry(page, [original], local)
+  await page.goto('/#/settings')
+  const snapshot = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('brewmate.')).map(k => [k, localStorage.getItem(k)])))
+  const before = await snapshot()
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'opaque-conflict.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [incoming], recipes: [{ ...original, id: 'must-not-import' }] })),
+  })
+  await expect(page.getByText(/❌ Импорт:.*provenance неизвестной версии/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+})
+
+test('repeat after a second-tab UI deletion preserves confirmed markers in backup and stale-remote sync (M-03)', async ({ page, context }, testInfo) => {
+  await openEntry(page, [original], log)
+  await expect(repeat(page)).toBeVisible()
+  await page.evaluate(() => localStorage.setItem('brewmate.sync.v1', JSON.stringify({
+    url: 'https://repeat-snapshot.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
+  })))
+  const other = await context.newPage()
+  await other.goto('/#/brew/' + original.id + '/edit')
+  await expect(other.getByPlaceholder('V60 15 г')).toHaveValue(original.title)
+  await other.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(other).toHaveURL('/#/')
+  await expect.poll(() => readRecipes(other)).toEqual([])
+  await expect.poll(async () => (await readMarkers(other))[original.id]).toBeGreaterThanOrEqual(original.updatedAt!)
+  const confirmed = await readMarkers(other)
+  await other.close()
+
+  await repeat(page).press('Enter')
+  await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
+  const [created] = await readRecipes(page)
+  expect(await readRecipes(page)).toEqual([created])
+  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию$/ }).click(),
+  ])
+  const path = testInfo.outputPath('repeat-marker-backup.json')
+  await download.saveAs(path)
+  const backup = JSON.parse(await readFile(path, 'utf8'))
+  expect(backup.deleted).toEqual(confirmed)
+  expect(backup.recipes).toEqual([created])
+  const writes: unknown[] = []
+  await context.route('https://repeat-snapshot.invalid/**', async route => {
+    const method = route.request().method()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+      'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (method === 'GET') return route.fulfill({
+      json: [{ data: { recipes: [original], logs: [log], deleted: {} }, updated_at: '2026-01-01T00:00:00.000Z' }], headers,
+    })
+    if (method === 'PATCH') {
+      writes.push(route.request().postDataJSON().data)
+      return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+    }
+    return route.abort()
+  })
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect(page.getByText(/Готово: данные синхронизированы с сервером/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ recipes: [created], deleted: confirmed })
+  expect(await readMarkers(page)).toEqual(confirmed)
+  expect(await readRecipes(page)).toEqual([created])
+  await page.reload()
+  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
+})
