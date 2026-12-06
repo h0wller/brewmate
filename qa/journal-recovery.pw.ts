@@ -18,19 +18,20 @@ const recipe = {
   doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 2, updatedAt: 2,
 }
 
-async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted) {
-  await context.addInitScript(({ key, raw, deletedKey, deleted }) => {
+async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted, recipes: (typeof recipe)[] = []) {
+  await context.addInitScript(({ key, raw, deletedKey, deleted, recipes }) => {
     // Shared origin marker: never reseed on reload or in a second tab.
     // Otherwise an overwrite bug could be hidden by the test fixture.
     if (location.origin !== 'http://127.0.0.1:4173' ||
         localStorage.getItem('__recovery_e2e_seeded') === 'yes') return
     localStorage.setItem(key, raw)
     localStorage.setItem(deletedKey, deleted)
+    if (recipes.length) localStorage.setItem('brewmate.recipes.v1', JSON.stringify(recipes))
     localStorage.setItem('__recovery_e2e_seeded', 'yes')
     localStorage.setItem('brewmate.sync.v1', JSON.stringify({
       url: 'https://journal-recovery.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
     }))
-  }, { key: logsKey, raw, deletedKey, deleted })
+  }, { key: logsKey, raw, deletedKey, deleted, recipes })
 }
 
 const readJournal = (page: Page) => page.evaluate(key => localStorage.getItem(key), logsKey)
@@ -287,3 +288,82 @@ test('healthy journal deletion commits both keys before navigating', async ({ co
   expect(JSON.parse((await readJournal(page))!)).toEqual([])
   expect(JSON.parse((await readDeleted(page))!)[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
 })
+
+for (const partial of [false, true]) {
+  test('pending recipe tombstone survives ' + (partial ? 'marker-only' : 'complete') + ' journal deletion (M-04)', async ({ context, page }, testInfo) => {
+    const historical = { historical: 50 }
+    await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
+    await injectWriteFailure(context)
+    await page.goto('/#/brew/' + recipe.id + '/edit')
+    await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
+    await failWrites(page, deletedKey)
+    await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(warning(page)).toContainText('Не удалось сохранить данные')
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+    expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
+
+    // Stay in the same document: reloading here would erase the pending intent
+    // before the operation under test.
+    await allowWrites(page)
+    await page.getByRole('button', { name: /Журнал/ }).click()
+    await page.getByText(log.title, { exact: true }).click()
+    await expect(notes(page)).toHaveValue('saved note')
+    if (partial) await failWrites(page, logsKey)
+    await page.getByRole('button', { name: 'Удалить запись' }).click()
+    if (partial) {
+      await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
+      await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
+    } else {
+      await expect(page).toHaveURL(/#\/journal$/)
+      expect(JSON.parse((await readJournal(page))!)).toEqual([])
+    }
+    const committed = JSON.parse((await readDeleted(page))!)
+    expect(committed.historical).toBe(50)
+    expect(committed[recipe.id]).toBeGreaterThanOrEqual(recipe.updatedAt)
+    expect(committed[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
+    await allowWrites(page)
+
+    // Ordinary backup must reflect the confirmed marker map.
+    await page.getByRole('button', { name: /Заваривание/ }).click()
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Скачать копию$/ }).click(),
+    ])
+    const path = testInfo.outputPath('pending-marker-backup.json')
+    await download.saveAs(path)
+    expect(JSON.parse(await readFile(path, 'utf8')).deleted).toEqual(committed)
+
+    // Exercise the real sync client against a synthetic stale remote snapshot.
+    // The .invalid host is fully intercepted, never a production service.
+    const writes: unknown[] = []
+    await context.route('https://journal-recovery.invalid/**', async route => {
+      const method = route.request().method()
+      const headers = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+        'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+      }
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (method === 'GET') return route.fulfill({
+        json: [{ data: { recipes: [recipe], logs: [healthyLog], deleted: historical }, updated_at: '2026-01-01T00:00:00.000Z' }],
+        headers,
+      })
+      if (method === 'PATCH') {
+        writes.push(route.request().postDataJSON().data)
+        return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+      }
+      return route.abort()
+    })
+    await page.getByRole('button', { name: /Синхронизировать/ }).click()
+    await expect(page.getByText(/Готово: данные синхронизированы с сервером/)).toBeVisible()
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({ recipes: [], logs: [], deleted: committed })
+    expect(JSON.parse((await readDeleted(page))!)).toEqual(committed)
+    expect(JSON.parse((await readJournal(page))!)).toEqual([])
+    await page.reload()
+    await page.getByRole('button', { name: /Заваривание/ }).click()
+    await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
+  })
+}
