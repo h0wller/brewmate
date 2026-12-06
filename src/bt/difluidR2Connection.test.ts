@@ -23,9 +23,9 @@ function fake() {
   const characteristic = Object.assign(new EventTarget(), {
     properties: { notify: true, write: true },
     value: new DataView(new ArrayBuffer(0)),
-    startNotifications: vi.fn(async () => undefined),
-    stopNotifications: vi.fn(async () => undefined),
-    writeValueWithResponse: vi.fn(async (_bytes: Uint8Array) => undefined),
+    startNotifications: vi.fn(async (): Promise<void> => undefined),
+    stopNotifications: vi.fn(async (): Promise<void> => undefined),
+    writeValueWithResponse: vi.fn(async (_bytes: Uint8Array): Promise<void> => undefined),
   })
   const emit = (bytes: Uint8Array) => {
     // Offset view catches accidental consumption of the whole backing buffer.
