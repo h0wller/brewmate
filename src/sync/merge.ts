@@ -1,5 +1,5 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from '../types'
-import { migrateGrind } from '../grinders/grind'
+import { migrateBrewLogGrind, migrateGrind } from '../grinders/grind'
 import { capChecks, sanitizeChecks } from '../grind/store'
 import type { GrindCheck, PhotoGrindProfile } from '../grind/store'
 import { sanitizePhotoProfiles } from '../grind/store'
@@ -96,7 +96,7 @@ export function sanitizeData(raw: unknown): AppData {
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
     logs: cleanList<BrewLog>(r.logs).map(item =>
-      sanitizeBrewLogProvenance(sanitizeBrewLogCurve(migrateGrind(sanitizeBrewLogWaterTdsBand(item))))),
+      sanitizeBrewLogProvenance(sanitizeBrewLogCurve(migrateBrewLogGrind(sanitizeBrewLogWaterTdsBand(item))))),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),

@@ -1,4 +1,4 @@
-import type { Grind } from '../types'
+import type { BrewLog, Grind } from '../types'
 import { SIZE_LABEL, isGrindSize } from './size'
 import { findGrinder } from './catalog'
 
@@ -32,6 +32,26 @@ export const migrateGrind = <T extends object>(x: T): T =>
   (x as { grind?: unknown }).grind === undefined
     ? x
     : { ...x, grind: normalizeGrind((x as { grind?: unknown }).grind) }
+
+/* Do not turn partially broken journal settings into a usable snapshot. */
+export function readSnapshotGrind(value: unknown): Grind | undefined {
+  if (typeof value === 'string') return normalizeGrind(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const { size, setting, grinder } = value as Record<string, unknown>
+  if ((size !== undefined && !isGrindSize(size)) ||
+    (setting !== undefined && !str(setting))) return
+  if (grinder !== undefined) {
+    if (!grinder || typeof grinder !== 'object' || Array.isArray(grinder)) return
+    const { id, label } = grinder as Record<string, unknown>
+    if (!str(id) || (label !== undefined && typeof label !== 'string')) return
+  }
+  return normalizeGrind(value)
+}
+
+/* Empty Grind keeps a broken snapshot distinguishable from absence after
+   serialization, without exposing invalid values to UI or adding a field. */
+export const migrateBrewLogGrind = (log: BrewLog): BrewLog =>
+  log.grind === undefined ? log : { ...log, grind: readSnapshotGrind(log.grind) ?? {} }
 
 export const grinderLabel = (g: Grind | undefined): string | undefined =>
   g?.grinder ? (findGrinder(g.grinder.id)?.label ?? g.grinder.label ?? g.grinder.id) : undefined

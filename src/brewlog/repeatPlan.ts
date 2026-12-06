@@ -1,5 +1,6 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
 import { isWaterTdsBand } from '../water/tds'
+import { readSnapshotGrind } from '../grinders/grind'
 
 export type RepeatPlan = Pick<Recipe,
   'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand'>
@@ -17,12 +18,14 @@ export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
 
 export function repeatPlanFromLog(log: BrewLog): RepeatPlan | undefined {
   const { title, method, doseG, waterG, tempC, steps, grind, beanId, beanRoastDate, waterTdsBand } = log
+  const snapshotGrind = readSnapshotGrind(grind)
   if (typeof title !== 'string' || !title.trim() || typeof method !== 'string' || !method.trim() ||
     !Number.isFinite(doseG) || doseG <= 0 || !Number.isFinite(waterG) || waterG <= 0 ||
     !Number.isFinite(tempC) || tempC < 0 ||
     (beanId !== undefined && typeof beanId !== 'string') ||
     (beanRoastDate !== undefined && typeof beanRoastDate !== 'string') ||
     (waterTdsBand !== undefined && !isWaterTdsBand(waterTdsBand)) ||
+    (grind !== undefined && !snapshotGrind) ||
     !hasReadableSteps(steps) || !steps.length) return undefined
 
   let total = 0
@@ -35,10 +38,7 @@ export function repeatPlanFromLog(log: BrewLog): RepeatPlan | undefined {
 
   return {
     title: `Повтор · ${title}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
-    grind: grind ? {
-      size: grind.size, setting: grind.setting,
-      grinder: grind.grinder ? { id: grind.grinder.id, label: grind.grinder.label } : undefined,
-    } : undefined,
+    grind: snapshotGrind,
     steps: steps.map(({ duration, pourTo, note }) => ({ duration, pourTo, note })),
   }
 }

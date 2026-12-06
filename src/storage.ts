@@ -33,6 +33,25 @@ function writeJSON(key: string, value: unknown): boolean {
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
+export function prependRepeatedRecipe(recipe: Recipe): { recipes: Recipe[] } | { error: string } {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+    if (!Array.isArray(stored)) throw new Error()
+    const ids = new Set<string>([recipe.id])
+    for (const item of stored as unknown[]) {
+      if (!item || typeof item !== 'object' || !('id' in item) ||
+        typeof item.id !== 'string' || !item.id || ids.has(item.id)) throw new Error()
+      ids.add(item.id)
+    }
+    // Keep existing records as stored. This read/modify/write is not atomic
+    // with another tab's write between getItem and setItem.
+    const next = [recipe, ...(stored as Recipe[])]
+    const recipes = next.map(migrateGrind)
+    if (saveRecipes(next)) return { recipes }
+  } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
+  return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
+}
+
 export const loadSessions = (): CuppingSession[] => readList<CuppingSession>(CKEY)
 export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 

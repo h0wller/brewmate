@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
-  deleteJournalEntry, saveJournalChange,
+  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -65,7 +65,8 @@ export default function App() {
   const tab = tabOf(route)
 
   const [recipes, setRecipes] = useState<Recipe[]>(loadRecipes)
-  const savedRecipes = useRef<Recipe[] | null>(null)
+  // Do not write the initial projection: loadRecipes may have fallen back to [].
+  const savedRecipes = useRef(recipes)
   const repeatDestination = useRef<string | null>(null)
   useEffect(() => {
     if (savedRecipes.current !== recipes && saveRecipes(recipes)) savedRecipes.current = recipes
@@ -122,16 +123,15 @@ export default function App() {
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
   }
-  const saveRepeatedRecipe = (plan: RepeatPlan): boolean => {
-    if (repeatDestination.current) return true
+  const saveRepeatedRecipe = (plan: RepeatPlan): string | undefined => {
+    if (repeatDestination.current) return
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
-    const next = [recipe, ...recipes]
-    if (!saveRecipes(next)) return false
-    savedRecipes.current = next
-    setRecipes(next)
+    const result = prependRepeatedRecipe(recipe)
+    if ('error' in result) return result.error
+    savedRecipes.current = result.recipes
+    setRecipes(result.recipes)
     repeatDestination.current = recipe.id
     navigate({ name: 'timer', id: recipe.id })
-    return true
   }
   const delRecipe = (id: string) => {
     try { clearActiveBrewSession(window.localStorage, id) }

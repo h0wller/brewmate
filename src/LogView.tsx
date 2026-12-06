@@ -24,7 +24,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   pendingDeletion?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
-  onRepeat: (plan: RepeatPlan) => boolean
+  onRepeat: (plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean
   onMakeTrial: (recipe: Recipe) => void
@@ -32,10 +32,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
-  const [repeatSaveFailed, setRepeatSaveFailed] = useState(false)
+  const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanFromLog(log)
   const readableSteps = hasReadableSteps(log.steps)
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
+  const stepHistory = history.filter(item => hasReadableSteps(item.steps))
   const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
   const reportedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
   const rawProvenanceVersion = (log as unknown as { provenance?: { version?: unknown } }).provenance?.version
@@ -64,7 +65,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     setNotesDraft(set({ notes: value }) ? null : value)
   }
   const dialIn = diagnoseNextCup(log)
-  const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, history) : undefined
+  const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
   const trial = nextExperiment?.recipe
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
@@ -75,9 +76,9 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     waterTdsBand: log.waterTdsBand,
   })
   const repeatabilitySource = log.trial && sourceLog ? sourceLog : log
-  const repeatability = canCompareSteps ? assessTrialRepeatability(repeatabilitySource, history) : undefined
+  const repeatability = canCompareSteps ? assessTrialRepeatability(repeatabilitySource, stepHistory) : undefined
   const evidenceConfidence = canCompareSteps && log.trial && sourceLog
-    ? assessTrialEvidenceConfidence(sourceLog, history, log)
+    ? assessTrialEvidenceConfidence(sourceLog, stepHistory, log)
     : undefined
   const candidateProfile = evidenceConfidence ? profileFromRepeatableEvidence(log, evidenceConfidence) : undefined
   const [profiles, setProfiles] = useState(loadDialInProfiles)
@@ -86,7 +87,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     matchBean: true, beanId: log.beanId, matchRoastDate: true, roastDate: log.beanRoastDate,
     matchWaterTdsBand: true, waterTdsBand: log.waterTdsBand,
   })
-  const relatedTrials = history.filter(item =>
+  const relatedTrials = stepHistory.filter(item =>
     item.trial?.sourceLogId === log.id &&
     item.method === log.method &&
     item.waterTdsBand === log.waterTdsBand
@@ -124,13 +125,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={() => setRepeatSaveFailed(!onRepeat(repeatPlan))}>
+        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(repeatPlan))}>
             Создать рецепт по плану записи
           </button>
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
-      <div role="status" className={repeatSaveFailed ? 'small' : undefined}>
-        {repeatSaveFailed && 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.'}
-      </div>
+      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
 
       {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>

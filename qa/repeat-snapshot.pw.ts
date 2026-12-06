@@ -23,13 +23,13 @@ const log: BrewLog = {
   reference: { sourceLogId: 'older', sourceRating: 5 },
 }
 
-async function openEntry(page: Page, recipes: Recipe[], entry: BrewLog) {
-  await page.addInitScript(({ recipeKey, logKey, recipes, entry }) => {
-    if (sessionStorage.getItem('repeat-test-seeded')) return
+async function openEntry(page: Page, recipes: Recipe[], entry: BrewLog, history = [entry]) {
+  await page.addInitScript(({ recipeKey, logKey, recipes, history }) => {
+    if (localStorage.getItem('repeat-test-seeded')) return
     localStorage.setItem(recipeKey, JSON.stringify(recipes))
-    localStorage.setItem(logKey, JSON.stringify([entry]))
-    sessionStorage.setItem('repeat-test-seeded', 'yes')
-  }, { recipeKey, logKey, recipes, entry })
+    localStorage.setItem(logKey, JSON.stringify(history))
+    localStorage.setItem('repeat-test-seeded', 'yes')
+  }, { recipeKey, logKey, recipes, history })
   await page.goto(`/#/journal/${entry.id}`)
   await expect(page.getByRole('heading', { name: entry.title })).toBeVisible()
 }
@@ -103,4 +103,93 @@ test('a failed local write keeps the entry open and allows retry', async ({ page
   await repeat(page).press('Enter')
   await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
   expect(await readRecipes(page)).toHaveLength(2)
+})
+
+test('repeat does not write over a deletion, edit or addition committed by another tab', async ({ page, context }) => {
+  const editable = { ...original, id: 'editable', title: 'Editable' }
+  await openEntry(page, [original, editable], log)
+  const other = await context.newPage()
+  await other.goto('/')
+  await expect(other.getByText('Editable', { exact: true })).toBeVisible()
+  const changed = { ...editable, title: 'Edited by the other tab' }
+  const added = { ...original, id: 'added', title: 'Added by the other tab' }
+  await other.evaluate(({ key, recipes }) => localStorage.setItem(key, JSON.stringify(recipes)),
+    { key: recipeKey, recipes: [changed, added] })
+  await repeat(page).press('Enter')
+
+  await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
+  expect((await readRecipes(page)).slice(1)).toEqual([changed, added])
+})
+
+test('repeat refuses invalid persisted recipes without replacing them', async ({ page }) => {
+  await openEntry(page, [original], log)
+  await page.evaluate(key => localStorage.setItem(key, '{broken'), recipeKey)
+  await repeat(page).press('Enter')
+  expect(await page.evaluate(key => localStorage.getItem(key), recipeKey)).toBe('{broken')
+  await expect(page.getByRole('status').filter({ hasText: 'Не удалось сохранить рецепт' })).toBeVisible()
+  await expect(page).toHaveURL(`/#/journal/${log.id}`)
+  await page.reload()
+  await repeat(page).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'Не удалось сохранить рецепт' })).toBeVisible()
+  expect(await page.evaluate(key => localStorage.getItem(key), recipeKey)).toBe('{broken')
+})
+
+test('repeat does not substitute an empty list when the recipe read throws', async ({ page }) => {
+  await openEntry(page, [original], log)
+  await page.evaluate(key => {
+    const getItem = Storage.prototype.getItem
+    Storage.prototype.getItem = function (k) {
+      if (k === key) {
+        Storage.prototype.getItem = getItem
+        throw new DOMException('test read failure', 'SecurityError')
+      }
+      return getItem.call(this, k)
+    }
+  }, recipeKey)
+  await repeat(page).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'Не удалось сохранить рецепт' })).toBeVisible()
+  expect(await readRecipes(page)).toEqual([original])
+})
+
+for (const [name, grind, expected] of [
+  ['invalid', { setting: 22 }, undefined],
+  ['partly invalid', { size: 'medium', grinder: { id: 123 } }, undefined],
+  ['legacy', '22 клика', { setting: '22 клика' }],
+  ['absent', undefined, undefined],
+] as const) {
+  test(`repeat distinguishes ${name} saved grind after reload`, async ({ page }) => {
+    const entry = { ...log, grind } as BrewLog
+    await openEntry(page, [original], entry)
+    await page.reload()
+    if (name === 'invalid' || name === 'partly invalid') {
+      await expect(page.getByText('План записи неполный или повреждён — повтор недоступен.')).toBeVisible()
+      await expect(repeat(page)).toHaveCount(0)
+      expect(await readRecipes(page)).toEqual([original])
+      return
+    }
+    await repeat(page).press('Enter')
+    await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
+    expect((await readRecipes(page))[0].grind).toEqual(expected)
+  })
+}
+
+test('a damaged historical trial is excluded without changing the verdict for valid trials', async ({ page }) => {
+  const source: BrewLog = {
+    ...log, trial: undefined, reference: undefined, taste: 'bitter', rating: 3,
+    provenance: { version: 1, fields: {
+      taste: { kind: 'user_reported', capturedAtMs: 2 },
+      rating: { kind: 'user_reported', capturedAtMs: 2 },
+    } },
+  }
+  const validTrials = ['a', 'b', 'c'].map(id => ({
+    ...source, id, taste: 'balanced' as const, rating: 4,
+    grind: { ...plan.grind, size: 'medium_coarse' as const },
+    trial: { sourceLogId: source.id, variable: 'grind' as const, baselineTaste: 'bitter' as const },
+  }))
+  const damaged = { ...validTrials[0], id: 'damaged', steps: null } as unknown as BrewLog
+  await openEntry(page, [original], source, [source, damaged, ...validTrials])
+  await expect(page.getByText('3 проб с сенсорными отметками · положительных 3', { exact: false })).toBeVisible()
+  await expect(page.getByText('Повторяемый практический сигнал (эвристика BrewMate)')).toBeVisible()
+  await repeat(page).press('Enter')
+  await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
 })
