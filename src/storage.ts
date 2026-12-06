@@ -186,6 +186,7 @@ export type JournalDeletionResult =
    marker and the visible entry. Retry, do not roll back a stale marker map. */
 export function deleteJournalEntry(
   expected: BrewLog[], id: string, now = Date.now(),
+  pendingUnrelated: ReadonlyMap<string, number> = new Map(),
 ): JournalDeletionResult {
   const log = expected.find(item => item.id === id)
   if (!log) return { status: 'failed' }
@@ -196,7 +197,18 @@ export function deleteJournalEntry(
     const old = Object.hasOwn(previous, id) ? previous[id] : 0
     const timestamp = Math.max(now, old, log.updatedAt ?? 0)
     if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления записи.')
-    deleted = { ...previous, [id]: timestamp }
+    const next = new Map(Object.entries(previous))
+    const journalIds = new Set(expected.map(item => item.id))
+    // Retry only explicit unrelated deletion intents, after the journal
+    // preflight. Never merge an arbitrary optimistic deletion snapshot.
+    for (const [pendingId, pendingAt] of pendingUnrelated) {
+      if (journalIds.has(pendingId) || !Number.isFinite(pendingAt)) {
+        throw new Error('Не удалось безопасно подтвердить ожидающие метки удаления.')
+      }
+      next.set(pendingId, Math.max(next.get(pendingId) ?? 0, pendingAt))
+    }
+    next.set(id, timestamp)
+    deleted = Object.fromEntries(next)
     if (!saveDeleted(deleted)) return { status: 'failed' }
   } catch (error) {
     reportStorageError(DKEY, error)

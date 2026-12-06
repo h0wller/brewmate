@@ -284,6 +284,58 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(JSON.parse(store[key])).toEqual([])
   })
 
+  it.each([false, true])('retries explicit pending unrelated deletions against persisted markers, partial=%s', partial => {
+    install(120)
+    const expected = loadLogs()
+    store[deletionKey] = '{"historical":50,"newer":90}'
+    const pending = new Map([['recipe', 25], ['bean', 28], ['newer', 70]])
+    const before = store[key]
+    if (partial) {
+      ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(key)
+    }
+    const result = deleteJournalEntry(expected, log.id, 30, pending)
+    expect(result.status).toBe(partial ? 'marker_only' : 'deleted')
+    expect(JSON.parse(store[deletionKey])).toEqual({
+      historical: 50, newer: 90, recipe: 25, bean: 28, [log.id]: 30,
+    })
+    expect(result).toHaveProperty('deleted', JSON.parse(store[deletionKey]))
+    if (partial) expect(store[key]).toBe(before)
+    else expect(JSON.parse(store[key])).toEqual([])
+  })
+
+  it('keeps pending unrelated intent and both persisted keys on a failed marker write', () => {
+    install(120)
+    store[deletionKey] = '{"historical":50}'
+    const pending = new Map([['recipe', 25]])
+    const expected = loadLogs()
+    const before = { ...store }
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(deletionKey)
+    expect(deleteJournalEntry(expected, log.id, 30, pending)).toEqual({ status: 'failed' })
+    expect(store).toEqual(before)
+    expect([...pending]).toEqual([['recipe', 25]])
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage()
+    expect(deleteJournalEntry(expected, log.id, 40, pending).status).toBe('deleted')
+    expect(JSON.parse(store[deletionKey])).toEqual({ historical: 50, recipe: 25, [log.id]: 40 })
+  })
+
+  it('refuses to promote a pending marker that collides with a journal ID', () => {
+    install(120)
+    store[deletionKey] = '{"historical":50}'
+    const expected = loadLogs()
+    const before = { ...store }
+    expect(deleteJournalEntry(expected, log.id, 30, new Map([[log.id, 25]]))).toEqual({ status: 'failed' })
+    expect(store).toEqual(before)
+  })
+
+  it('does not retry unrelated intent through a rejected protected journal deletion', () => {
+    install()
+    store[deletionKey] = '{"historical":50}'
+    const expected = loadLogs()
+    const before = { ...store }
+    expect(deleteJournalEntry(expected, log.id, 30, new Map([['recipe', 25]]))).toEqual({ status: 'failed' })
+    expect(store).toEqual(before)
+  })
+
   it('continues saving valid opaque evidence', () => {
     install(120)
     const projected = loadLogs()

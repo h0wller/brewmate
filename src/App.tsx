@@ -51,6 +51,14 @@ function NotFound({ to, label }: { to: Route; label: string }) {
   )
 }
 
+/* Only explicitly requested non-journal deletions can be retried by
+   journal deletion. Do not infer pending intent from a whole React snapshot. */
+function acknowledgeDeletionIntents(pending: Map<string, number>, saved: Tombstones): void {
+  for (const [id, timestamp] of pending) {
+    if (Object.hasOwn(saved, id) && saved[id] >= timestamp) pending.delete(id)
+  }
+}
+
 export default function App() {
   const route = useRoute()
   const tab = tabOf(route)
@@ -86,14 +94,23 @@ export default function App() {
   /* метки удалений: без них синхронизация вернёт удалённое обратно */
   const [deleted, setDeleted] = useState<Tombstones>(loadDeleted)
   const savedDeleted = useRef<Tombstones | null>(null)
+  const pendingUnrelatedDeletes = useRef(new Map<string, number>())
   useEffect(() => {
-    if (savedDeleted.current !== deleted && saveDeleted(deleted)) savedDeleted.current = deleted
+    if (savedDeleted.current !== deleted && saveDeleted(deleted)) {
+      savedDeleted.current = deleted
+      acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, deleted)
+    }
   }, [deleted])
   const publishSavedDeleted = (next: Tombstones) => {
+    acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
     savedDeleted.current = next
     setDeleted(next)
   }
-  const markDeleted = (id: string) => setDeleted(d => ({ ...d, [id]: Date.now() }))
+  const markDeleted = (id: string) => {
+    const timestamp = Math.max(Date.now(), pendingUnrelatedDeletes.current.get(id) ?? 0)
+    pendingUnrelatedDeletes.current.set(id, timestamp)
+    setDeleted(d => ({ ...d, [id]: Math.max(Object.hasOwn(d, id) ? d[id] : 0, timestamp) }))
+  }
 
   const upsertRecipe = (r: Recipe) => {
     const s = stamp(r)
@@ -135,7 +152,7 @@ export default function App() {
     return true
   }
   const delLog = (id: string): boolean => {
-    const result = deleteJournalEntry(logs, id)
+    const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
     if (result.status === 'failed') return false
     // A marker may be committed even when removing the entry fails.
     // Publish only the confirmed marker; keep the entry and route in place.
