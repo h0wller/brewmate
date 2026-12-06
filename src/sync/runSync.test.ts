@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runSync } from './runSync'
+import { applyLocalData } from './applyLocal'
+import { emptyData, type AppData } from './merge'
+import { assertLocalJournalWritable } from '../storage'
 
 const success = '✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.'
 const localFailureWarning = 'Серверная синхронизация завершена, но локально не сохранены'
@@ -117,5 +120,70 @@ describe('runSync', () => {
     expect(order).toEqual([])
     expect(onMerged).not.toHaveBeenCalled()
     expect(saveConfig).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes confirmed cloud commit from a real late opaque journal rejection', async () => {
+    const key = 'brewmate.logs.v1'
+    const store: Record<string, string> = { [key]: '[]', 'brewmate.deleted.v1': '{}' }
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, value: string) => { store[k] = value },
+    })
+    try {
+      assertLocalJournalWritable()
+      let resolveFetch!: (value: AppData) => void
+      const fetchMerged = vi.fn(() => new Promise<AppData>(resolve => { resolveFetch = resolve }))
+      const onMerged = vi.fn()
+      const saveConfig = vi.fn(() => true)
+      const pending = runSync({ fetchMerged, applyLocal: applyLocalData, onMerged, saveConfig })
+
+      // Another writer introduces opaque evidence after preflight but before the server confirms.
+      store[key] = JSON.stringify([{
+        id: 'opaque-local', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+        tempC: 93, steps: [], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+        curve: [{ t: 0, g: 0 }, { t: null, g: 240, evidence: { version: 2, kind: 'future', proof: 'opaque-local' } }],
+      }])
+      const before = { ...store }
+      resolveFetch(emptyData())
+      const result = await pending
+
+      expect(result.apply).toBe(false)
+      expect(result.message).toContain('⚠️ Серверная синхронизация завершена, но локальное применение остановлено:')
+      expect(result.message).toContain('provenance неизвестной версии')
+      expect(result.message).not.toContain('✅')
+      expect(store).toEqual(before)
+      expect(fetchMerged).toHaveBeenCalledTimes(1)
+      expect(onMerged).not.toHaveBeenCalled()
+      expect(saveConfig).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports a local application exception after cloud success without retrying', async () => {
+    const fetchMerged = vi.fn(async () => ({ n: 7 }))
+    const saveConfig = vi.fn(() => true)
+    const result = await runSync({
+      fetchMerged, applyLocal: () => [],
+      onMerged: () => { throw new Error('local projection failed') },
+      saveConfig,
+    })
+    expect(result.apply).toBe(false)
+    expect(result.message).toContain('Серверная синхронизация завершена, но локальное применение остановлено:')
+    expect(result.message).toContain('local projection failed')
+    expect(fetchMerged).toHaveBeenCalledTimes(1)
+    expect(saveConfig).not.toHaveBeenCalled()
+  })
+
+  it('keeps data success with a config warning if reading or writing config throws', async () => {
+    const onMerged = vi.fn()
+    const result = await runSync({
+      fetchMerged: async () => ({ n: 8 }), applyLocal: () => [], onMerged,
+      saveConfig: () => { throw new Error('config unavailable') },
+    })
+    expect(result.apply).toBe(true)
+    expect(result.message).toContain(success)
+    expect(result.message).toContain(configWarning)
+    expect(onMerged).toHaveBeenCalledTimes(1)
   })
 })
