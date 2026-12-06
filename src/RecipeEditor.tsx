@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useQueuedJournalAction } from './useQueuedJournalAction'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -19,13 +20,15 @@ export function RecipeEditor({
   onSave,
   onCancel,
   onDelete,
+  onDeleteCommitted,
   pendingDeletion = false,
 }: {
   initial?: Recipe
   profile: GrinderProfile
   onSave: (r: Recipe) => void
   onCancel: () => void
-  onDelete?: (id: string, isCurrent: () => boolean) => Promise<string | undefined>
+  onDelete?: (id: string, requestedAt: number) => string | undefined
+  onDeleteCommitted?: () => void
   pendingDeletion?: boolean
 }) {
   /* ленивая инициализация: новый id и время считаются один раз, а не на каждый рендер */
@@ -44,26 +47,15 @@ export function RecipeEditor({
 
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const deletion = useRef<object | null>(null)
-  useLayoutEffect(() => () => { deletion.current = null }, [])
-  const remove = async () => {
-    if (!onDelete || deletion.current) return
-    const token = {}
-    const hash = location.hash
-    deletion.current = token
-    const isCurrent = () => deletion.current === token && location.hash === hash
-    setDeleting(true)
+  const { busy: deleting, run } = useQueuedJournalAction()
+  const remove = () => {
+    if (!onDelete || deleting) return
+    const requestedAt = Date.now()
     setErrorMsg('')
-    try {
-      const error = await onDelete(r.id, isCurrent)
-      if (isCurrent() && error) setErrorMsg(error)
-    } finally {
-      if (deletion.current === token) {
-        deletion.current = null
-        setDeleting(false)
-      }
-    }
+    void run(() => onDelete(r.id, requestedAt), error => {
+      if (error) setErrorMsg(error)
+      else onDeleteCommitted?.()
+    }, error => setErrorMsg(error instanceof Error ? error.message : String(error)))
   }
 
   const set = (p: Partial<Recipe>) => {

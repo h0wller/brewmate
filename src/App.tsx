@@ -129,47 +129,36 @@ export default function App() {
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
   }
-  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, requestedAt: number): string | undefined => {
-    if (repeatDestination.current) return
-    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.'
+  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, requestedAt: number): { recipeId: string } | { error: string } => {
+    if (savedRecipes.current !== recipes) return { error: 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.' }
     const recipe = stamp({ ...plan, id: uid(), createdAt: requestedAt })
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
-    if ('error' in result) return result.error
+    if ('error' in result) return result
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
     savedRecipes.current = result.recipes
     setRecipes(result.recipes)
-    repeatDestination.current = recipe.id
-    navigate({ name: 'timer', id: recipe.id })
+    return { recipeId: recipe.id }
   }
-  const delRecipe = async (id: string, isCurrent: () => boolean): Promise<string | undefined> => {
+  const delRecipe = (id: string, requestedAt: number): string | undefined => {
     const expected = recipes.find(recipe => recipe.id === id)
     if (!expected) return 'Рецепт не найден. Обновите страницу.'
-    const requestedAt = Date.now()
-    try {
-      return await withJournalMutation(() => {
-        if (!isCurrent()) return
-        if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов.'
-        const result = deleteRecipeEntry(expected, requestedAt)
-        if (result.status === 'failed') {
-          // Existing same-session recovery can retry explicit failed markers;
-          // the recipe itself is still intact if the document is reloaded.
-          if (result.pendingAt !== undefined) pendingUnrelatedDeletes.current.set(id,
-            Math.max(result.pendingAt, pendingUnrelatedDeletes.current.get(id) ?? 0))
-          return 'Удаление не подтверждено. Рецепт оставлен; повторите после проверки хранилища.'
-        }
-        publishSavedDeleted(result.deleted)
-        if (result.status === 'marker_only') return 'Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.'
-        savedRecipes.current = result.recipes
-        setRecipes(result.recipes)
-        try { clearActiveBrewSession(window.localStorage, id) }
-        catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
-        if (isCurrent()) navigate({ name: 'brew' }, { replace: true })
-      })
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов.'
+    const result = deleteRecipeEntry(expected, requestedAt)
+    if (result.status === 'failed') {
+      // Existing same-session recovery can retry explicit failed markers;
+      // the recipe itself is still intact if the document is reloaded.
+      if (result.pendingAt !== undefined) pendingUnrelatedDeletes.current.set(id,
+        Math.max(result.pendingAt, pendingUnrelatedDeletes.current.get(id) ?? 0))
+      return 'Удаление не подтверждено. Рецепт оставлен; повторите после проверки хранилища.'
     }
+    publishSavedDeleted(result.deleted)
+    if (result.status === 'marker_only') return 'Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.'
+    savedRecipes.current = result.recipes
+    setRecipes(result.recipes)
+    try { clearActiveBrewSession(window.localStorage, id) }
+    catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
@@ -217,7 +206,6 @@ export default function App() {
     publishSavedDeleted(result.deleted)
     if (result.status === 'marker_only') return false
     publishLogs(result.logs)
-    navigate({ name: 'journal' }, { replace: true })
     return true
   }
 
@@ -319,6 +307,7 @@ export default function App() {
             onSave={upsertRecipe}
             onCancel={() => goBack({ name: 'brew' })}
             onDelete={delRecipe}
+            onDeleteCommitted={() => navigate({ name: 'brew' }, { replace: true })}
             pendingDeletion={!!r && Object.hasOwn(deleted, r.id) && deleted[r.id] >= (r.updatedAt ?? 0)}
           />
         )
@@ -399,9 +388,14 @@ export default function App() {
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
             onRepeat={saveRepeatedRecipe}
+            onRepeatCommitted={id => {
+              repeatDestination.current = id
+              navigate({ name: 'timer', id })
+            }}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
             onDelete={delLog}
+            onDeleteCommitted={() => navigate({ name: 'journal' }, { replace: true })}
             onMakeTrial={r => {
               const saved = stamp(r)
               setRecipes(rs => [saved, ...rs])

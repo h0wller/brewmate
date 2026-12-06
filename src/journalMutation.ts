@@ -12,23 +12,34 @@ function manager(): LockManager | undefined {
   return locks && typeof locks.request === 'function' ? locks : undefined
 }
 
-export async function withJournalMutation<T>(operation: () => T): Promise<T> {
+export async function withJournalMutation<T>(operation: () => T, signal?: AbortSignal): Promise<T> {
   const locks = manager()
   if (!locks) throw new Error(UNSUPPORTED)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 10000)
+  let timedOut = false
+  const cancel = () => controller.abort()
+  const cancelled = () => new DOMException('Операция отменена.', 'AbortError')
+  if (signal?.aborted) throw cancelled()
+  signal?.addEventListener('abort', cancel, { once: true })
+  const timeout = setTimeout(() => { timedOut = true; controller.abort() }, 10000)
   try {
     return await locks.request(JOURNAL_MUTATION_LOCK, { mode: 'exclusive', signal: controller.signal }, lock => {
       clearTimeout(timeout)
-      if (!lock) throw new Error(TIMEOUT)
+      signal?.removeEventListener('abort', cancel)
+      if (timedOut || !lock) throw new Error(TIMEOUT)
+      if (controller.signal.aborted) throw cancelled()
       held = true
       try { return operation() }
       finally { held = false }
     })
   } catch (error) {
-    if (controller.signal.aborted) throw new Error(TIMEOUT)
+    if (timedOut) throw new Error(TIMEOUT)
+    if (controller.signal.aborted) throw cancelled()
     throw error
-  } finally { clearTimeout(timeout) }
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', cancel)
+  }
 }
 
 /** Backup remains available when safe writes are unsupported. */

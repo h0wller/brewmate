@@ -23,6 +23,27 @@ describe('browser journal mutation gate', () => {
     await expect(withJournalMutation(() => { throw new Error('write failed') })).rejects.toThrow('write failed')
     expect(() => assertJournalMutationHeld()).toThrow(/блокировка/)
   })
+  it('cancels a queued external intent and permits a later request', async () => {
+    const request = vi.fn()
+      .mockImplementationOnce((_name: string, options: LockOptions) =>
+        new Promise((_resolve, reject) => options.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })))
+      .mockImplementationOnce(async (name: string, _options: LockOptions, callback: LockGrantedCallback<unknown>) =>
+        callback({ name, mode: 'exclusive' }))
+    vi.stubGlobal('navigator', { locks: { request } })
+    const controller = new AbortController()
+    const operation = vi.fn()
+    const pending = expect(withJournalMutation(operation, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    controller.abort()
+    await pending
+    expect(operation).not.toHaveBeenCalled()
+    await expect(withJournalMutation(() => 42)).resolves.toBe(42)
+  })
+  it('does not reclassify a synchronous committed operation as cancelled', async () => {
+    const controller = new AbortController()
+    vi.stubGlobal('navigator', { locks: { request: async (name: string, _options: LockOptions, callback: LockGrantedCallback<unknown>) =>
+      callback({ name, mode: 'exclusive' }) } })
+    await expect(withJournalMutation(() => { controller.abort(); return 'committed' }, controller.signal)).resolves.toBe('committed')
+  })
   it('aborts a blocked request rather than executing an unlocked write', async () => {
     vi.useFakeTimers()
     vi.stubGlobal('navigator', { locks: { request: (_name: string, options: LockOptions) =>

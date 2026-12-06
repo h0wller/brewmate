@@ -11,13 +11,14 @@ import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useRef, useState } from 'react'
 import { withJournalMutation } from './journalMutation'
+import { useQueuedJournalAction } from './useQueuedJournalAction'
 import { ExtractionPanel } from './extraction/ExtractionPanel'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onRepeatCommitted, onCheckGrind, onDelete, onDeleteCommitted, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
@@ -27,9 +28,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   repeatPlanAvailable?: boolean
   onChange: (expected: BrewLog, patch: Partial<BrewLog>) => boolean
   onBack: () => void
-  onRepeat: (log: BrewLog, plan: RepeatPlan, requestedAt: number) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan, requestedAt: number) => { recipeId: string } | { error: string }
+  onRepeatCommitted: (id: string) => void
   onCheckGrind: () => void
   onDelete: (log: BrewLog, requestedAt: number) => boolean
+  onDeleteCommitted: () => void
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -37,8 +40,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [notesSaving, setNotesSaving] = useState(false)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
-  const [deleting, setDeleting] = useState(false)
-  const deletionInFlight = useRef(false)
+  const { busy, run } = useQueuedJournalAction()
   const noteSequence = useRef(0)
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
@@ -83,16 +85,15 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       if (success) setNotesDraft(null)
     }
   }
-  const removeLog = async () => {
-    if (deletionInFlight.current) return
-    deletionInFlight.current = true
-    setDeleting(true)
+  const removeLog = () => {
     const requestedAt = Date.now()
-    try { if (!await withJournalMutation(() => onDelete(log, requestedAt))) setDeleteWarning(true) }
-    catch (error) {
+    void run(() => onDelete(log, requestedAt), success => {
+      if (success) onDeleteCommitted()
+      else setDeleteWarning(true)
+    }, error => {
       setDeleteWarning(true)
       setProvenanceWarning(error instanceof Error ? error.message : String(error))
-    } finally { deletionInFlight.current = false; setDeleting(false) }
+    })
   }
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
@@ -155,15 +156,18 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={async () => {
+        ? <button type="button" className="btn" disabled={busy} onClick={() => {
             const requestedAt = Date.now()
-            try { setRepeatError(await withJournalMutation(() => onRepeat(log, repeatPlan, requestedAt))) }
-            catch (error) { setRepeatError(error instanceof Error ? error.message : String(error)) }
+            setRepeatError(undefined)
+            void run(() => onRepeat(log, repeatPlan, requestedAt), result => {
+              if ('error' in result) setRepeatError(result.error)
+              else onRepeatCommitted(result.recipeId)
+            }, error => setRepeatError(error instanceof Error ? error.message : String(error)))
           }}>
             Создать рецепт по плану записи
           </button>
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
-      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+      <div role="status" className={repeatError ? 'small' : undefined}>{busy ? 'Ожидание безопасной записи…' : repeatError}</div>
 
       {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
@@ -403,7 +407,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
         </div>
       )}
-      <button className="btn danger" disabled={deleting} onClick={() => void removeLog()}>Удалить запись</button>
+      <button className="btn danger" disabled={busy} onClick={removeLog}>Удалить запись</button>
     </div>
   )
 }
