@@ -47,12 +47,23 @@ describe('independent immutable extraction record contract', () => {
     expect(mergeExtractionRecords(undefined, input, [log], {})).toEqual(input)
     expect(JSON.stringify(input)).toBe(before)
   })
+  // Wrap array-valued fixtures: Vitest otherwise spreads each array as args.
   it.each([null, {}, 1, '[]', [null], [{ ...record, version: 2 }],
     [{ ...record, id: '' }], [{ ...record, logId: 7 }],
     [{ ...record, measurement: undefined }], [{ ...record, measurement: { x: Infinity } }],
     [record, { ...record, measurement: { version: 2 } }],
-  ])('fails closed on a malformed envelope or divergent duplicate %j', raw => {
+  ].map(raw => ({ raw })))('fails closed on a malformed envelope or divergent duplicate $raw', ({ raw }) => {
     expect(() => readExtractionRecords(raw)).toThrow(/измерен/)
+  })
+  it('rejects sparse arrays, inherited IDs and non-JSON nested values without dropping them', () => {
+    const inherited = Object.create({ id: record.id })
+    Object.assign(inherited, { version: 1, logId: record.logId, measurement: reading })
+    const cyclic: Record<string, unknown> = {}
+    cyclic.self = cyclic
+    for (const raw of [new Array(1), [inherited], [{ ...record, measurement: cyclic }],
+      [{ ...record, measurement: Object.assign(new Array(3), { 0: 1, 2: 2 }) }], [{ ...record, measurement: new Date(0) }]]) {
+      expect(() => readExtractionRecords(raw)).toThrow(/измерен/)
+    }
   })
   it('deduplicates equivalent immutable records independent of object key order', () => {
     const reordered = { measurement: reading, logId: log.id, id: record.id, version: 1 as const }
@@ -119,6 +130,16 @@ describe('extraction at sync and backup boundaries', () => {
       expect(recordsOf(call.data)).toEqual(recordsOf(merged))
       expect(recordsOf(merged)).toHaveLength(existing ? 2 : 1)
     }
+  })
+  it('prunes a deleted parent on first insert, without writing a surviving observation as a new log', async () => {
+    const local = data([log], [record], { cup: 20 })
+    const insert = vi.fn(async (_row: unknown) => ({ inserted: true }))
+    const update = vi.fn(async () => ({ updated: true }))
+    const merged = await syncWithStore('synthetic', local, { read: async () => null, insert, update })
+    expect(merged.logs).toEqual([])
+    expect(recordsOf(merged)).toEqual([])
+    expect(insert.mock.calls[0][0]).toMatchObject({ data: { logs: [], extractionRecords: [], deleted: { cup: 20 } } })
+    expect(update).not.toHaveBeenCalled()
   })
   it('blocks remote updates for contradictory IDs or unsupported outer envelopes', async () => {
     for (const incoming of [[{ ...record, measurement: { version: 2, opaque: true } }], { version: 9, opaque: true }]) {

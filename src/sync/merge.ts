@@ -8,6 +8,8 @@ import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
 import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 import { carryLogGrindSource, logForStorage } from '../brewlog/grindSource'
+import { mergeExtractionRecords, readExtractionRecords } from '../extraction/records'
+import type { ExtractionRecord } from '../extraction/records'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -21,6 +23,8 @@ export interface AppData {
   dialInProfiles: DialInProfile[]
   photoProfiles: PhotoGrindProfile[]
   deleted: Tombstones
+  /** Optional for pre-feature data; absence must never erase remote records. */
+  extractionRecords?: ExtractionRecord[]
 }
 
 interface Item { id: string; createdAt?: number; updatedAt?: number }
@@ -92,7 +96,9 @@ function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
 
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const extractionRecords = readExtractionRecords(Object.hasOwn(r, 'extractionRecords') ? r.extractionRecords : undefined)
   return {
+    ...(extractionRecords === undefined ? {} : { extractionRecords }),
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
@@ -240,11 +246,14 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
 export function mergeData(local: AppData, remote: AppData): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
   assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
+  const logs = mergeList(local.logs, remote.logs, deleted)
+  const extractionRecords = mergeExtractionRecords(local.extractionRecords, remote.extractionRecords, logs, deleted)
   return {
+    ...(extractionRecords === undefined ? {} : { extractionRecords }),
     recipes: mergeList(local.recipes, remote.recipes, deleted),
     sessions: mergeList(local.sessions, remote.sessions, deleted),
     beans: mergeList(local.beans, remote.beans, deleted),
-    logs: mergeList(local.logs, remote.logs, deleted),
+    logs,
     grindChecks: capChecks(mergeList(local.grindChecks, remote.grindChecks, deleted)),
     dialInProfiles: mergeDialInProfiles(local.dialInProfiles, remote.dialInProfiles, deleted),
     photoProfiles: mergePhotoProfiles(local.photoProfiles, remote.photoProfiles),

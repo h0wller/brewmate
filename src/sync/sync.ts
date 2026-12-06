@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { buildPayload, mergeData, sanitizeData } from './merge'
+import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
@@ -71,7 +71,8 @@ export async function syncWithStore(
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
-    const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
+    const merged = remote ? mergeData(local, sanitizeData(remote.data))
+      : local.extractionRecords === undefined ? local : mergeData(local, emptyData())
     const write: SyncWrite = {
       id: code,
       data: buildPayload(remote?.data, merged),
