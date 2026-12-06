@@ -13,7 +13,7 @@ describe('browser journal mutation gate', () => {
   })
   it('uses the single exclusive name and permits browser persistence only inside the callback', async () => {
     vi.stubGlobal('window', {})
-    const request = vi.fn(async (name: string, _options: LockOptions, callback: LockGrantedCallback) =>
+    const request = vi.fn(async (name: string, _options: LockOptions, callback: LockGrantedCallback<unknown>) =>
       callback({ name, mode: 'exclusive' }))
     vi.stubGlobal('navigator', { locks: { request } })
     expect(() => assertJournalMutationHeld()).toThrow(/блокировка/)

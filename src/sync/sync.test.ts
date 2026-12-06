@@ -8,7 +8,7 @@ import type { BrewLog, Recipe } from '../types'
 // LockManager test double; actual cross-context ordering is covered in Chromium.
 beforeEach(() => vi.stubGlobal('navigator', {
   userAgent: globalThis.navigator?.userAgent,
-  locks: { request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) =>
+  locks: { request: async (name: string, _options: LockOptions, callback: LockGrantedCallback<unknown>) =>
     callback({ name, mode: 'exclusive' }) },
 }))
 afterEach(() => vi.unstubAllGlobals())
