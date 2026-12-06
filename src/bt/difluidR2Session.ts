@@ -1,5 +1,6 @@
 import { createR2FrameStream, decodeR2Packet } from './difluidR2'
 import type { R2Packet } from './difluidR2'
+import { isR2BeverageTds, isR2NativeSample } from './difluidR2Evidence'
 
 /** One-shot, explicitly armed measurement session. No device I/O or persistence. */
 export type R2Sample = Readonly<{
@@ -26,7 +27,6 @@ type Failure = Extract<R2SessionState, { kind: 'failed' }>['reason']
 
 export const R2_SESSION_TIMEOUT_MS = 120_000
 const validClock = (value: number) => Number.isSafeInteger(value) && value >= 0
-const validConcentration = (value: number) => Number.isFinite(value) && value > 0 && value <= 30
 
 /**
  * One arm accepts exactly one complete documented sequence. Construct only after
@@ -129,8 +129,10 @@ export function createR2MeasurementSession(armedAtMs: number): {
         break
       case 'singleReading':
         if (packet.kind === 'reading' && packet.mode === 'single' && temperature) {
-          if (!validConcentration(packet.tdsPercent)) return fail('concentration')
-          samples.push(sampleOf(packet, temperature))
+          if (!isR2BeverageTds(packet.tdsPercent)) return fail('concentration')
+          const sample = sampleOf(packet, temperature)
+          if (!isR2NativeSample(sample)) return fail('protocol')
+          samples.push(sample)
           return complete('single', packet.tdsPercent)
         }
         break
@@ -156,15 +158,16 @@ export function createR2MeasurementSession(armedAtMs: number): {
         break
       case 'roundReading':
         if (packet.kind === 'reading' && packet.mode === 'average' && temperature) {
-          if (!validConcentration(packet.tdsPercent)) return fail('concentration')
+          if (!isR2BeverageTds(packet.tdsPercent)) return fail('concentration')
           roundSample = sampleOf(packet, temperature)
+          if (!isR2NativeSample(roundSample)) return fail('protocol')
           phase = 'roundAverage'
           return state
         }
         break
       case 'roundAverage':
         if (packet.kind === 'running-average') {
-          if (!validConcentration(packet.tdsPercent)) return fail('concentration')
+          if (!isR2BeverageTds(packet.tdsPercent)) return fail('concentration')
           runningAverage = packet.tdsPercent
           phase = 'roundProgress'
           return state

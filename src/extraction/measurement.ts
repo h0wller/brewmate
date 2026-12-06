@@ -1,5 +1,6 @@
 /** Versioned per-cup measurement, independently stored from BrewLog. */
 import type { R2Sample } from '../bt/difluidR2Session'
+import { isR2BeverageTds, isR2NativeSample } from '../bt/difluidR2Evidence'
 export interface ManualTdsReading {
   tdsPercent: number
   source: 'manual'
@@ -80,18 +81,9 @@ function isManualReading(value: unknown): value is ManualTdsReading {
   return temperature === undefined || isTemperature(temperature)
 }
 
-const validR2Tds = (value: unknown): value is number => isPositiveNumber(value) && value <= 30
-function isR2Sample(value: unknown): value is R2Sample {
-  if (!isRecord(value) || !validR2Tds(own(value, 'tdsPercent')) ||
-      !isTemperature(own(value, 'sampleTemperature'))) return false
-  const ri = own(value, 'refractiveIndex')
-  // Decoder returns a uint32 scaled by 100000; this is protocol validity,
-  // not a statement of optical accuracy or an independent RI measurement.
-  return isFiniteNumber(ri) && ri >= 0 && ri <= 0xffffffff / 100000
-}
 function isBleReading(value: unknown): value is BleTdsReading {
   if (!isRecord(value) || own(value, 'source') !== 'ble' ||
-      own(value, 'instrument') !== 'difluid-r2' || !validR2Tds(own(value, 'tdsPercent'))) return false
+      own(value, 'instrument') !== 'difluid-r2' || !isR2BeverageTds(own(value, 'tdsPercent'))) return false
   const received = own(value, 'recordedAtMs')
   const evidence = own(value, 'evidence')
   if (!isTimestamp(received) || !isRecord(evidence) || own(evidence, 'version') !== 1 ||
@@ -104,7 +96,7 @@ function isBleReading(value: unknown): value is BleTdsReading {
   if ((mode !== 'single' && mode !== 'average') || !Array.isArray(samples) ||
       samples.length < 1 || samples.length > 10 || (mode === 'single' && samples.length !== 1)) return false
   for (let i = 0; i < samples.length; i++) {
-    if (!Object.hasOwn(samples, i) || !isR2Sample(samples[i])) return false
+    if (!Object.hasOwn(samples, i) || !isR2NativeSample(samples[i])) return false
   }
   const temperature = own(value, 'sampleTemperature')
   if (mode === 'average') return temperature === undefined && own(value, 'refractiveIndex') === undefined
