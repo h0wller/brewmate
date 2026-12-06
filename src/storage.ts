@@ -46,6 +46,62 @@ function writeJSON(key: string, value: unknown): boolean {
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
+/** Strict read at coordinated mutation boundaries: a failed read is not an empty list. */
+export function readStoredRecipes(): Recipe[] {
+  const raw: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+  if (!Array.isArray(raw)) throw new Error('Исходные рецепты повреждены.')
+  const ids = new Set<string>()
+  for (const item of raw) {
+    if (!hasStoredId(item) || !item.id || ids.has(item.id)) throw new Error('Исходные рецепты повреждены.')
+    ids.add(item.id)
+  }
+  return raw as Recipe[]
+}
+
+export type RecipeDeletionResult =
+  | { status: 'failed'; pendingAt?: number }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; deleted: Tombstones; recipes: Recipe[] }
+
+/** No entity removal before a confirmed marker. A failed second write leaves
+ * the recipe and marker available for retry or a subsequent merge. */
+export function deleteRecipeEntry(expected: Recipe, requestedAt: number): RecipeDeletionResult {
+  try {
+    assertJournalMutationHeld()
+    const recipes = readStoredRecipes()
+    const previous = readStoredDeleted()
+    const current = recipes.find(recipe => recipe.id === expected.id)
+    const old = Object.hasOwn(previous, expected.id) ? previous[expected.id] : undefined
+    if (!current) {
+      return old !== undefined && old >= (expected.updatedAt ?? 0)
+        ? { status: 'deleted', deleted: previous, recipes: recipes.map(migrateGrind) }
+        : { status: 'failed' }
+    }
+    if (!Number.isFinite(current.createdAt) || current.createdAt !== expected.createdAt ||
+      current.updatedAt !== expected.updatedAt || !Number.isFinite(current.updatedAt ?? 0)) {
+      throw new Error('Рецепт изменился в другой вкладке. Обновите страницу.')
+    }
+    const { entries } = readJournalSource()
+    // A shared tombstone must never accidentally target a journal entry.
+    if (!Array.isArray(entries) || !entries.every(hasStoredId) ||
+      entries.some(entry => entry.id === expected.id)) throw new Error(LOCAL_JOURNAL_PROTECTED)
+    const timestamp = Math.max(requestedAt, old ?? 0, current.updatedAt ?? 0)
+    if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления рецепта.')
+    const deleted = { ...previous, [expected.id]: timestamp }
+    if (!saveDeleted(deleted)) return { status: 'failed', pendingAt: timestamp }
+    const confirmed = readStoredDeleted()
+    if (!Object.hasOwn(confirmed, expected.id) || confirmed[expected.id] < timestamp) {
+      throw new Error('Не удалось подтвердить метку удаления рецепта.')
+    }
+    const next = recipes.filter(recipe => recipe.id !== expected.id)
+    if (!saveRecipes(next)) return { status: 'marker_only', deleted: confirmed }
+    return { status: 'deleted', deleted: confirmed, recipes: next.map(migrateGrind) }
+  } catch (error) {
+    reportStorageError(RKEY, error)
+    return { status: 'failed' }
+  }
+}
+
 export function prependRepeatedRecipe(
   recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
   pendingUnrelated: ReadonlyMap<string, number>,

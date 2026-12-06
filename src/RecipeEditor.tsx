@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -19,12 +19,14 @@ export function RecipeEditor({
   onSave,
   onCancel,
   onDelete,
+  pendingDeletion = false,
 }: {
   initial?: Recipe
   profile: GrinderProfile
   onSave: (r: Recipe) => void
   onCancel: () => void
-  onDelete?: (id: string) => void
+  onDelete?: (id: string, isCurrent: () => boolean) => Promise<string | undefined>
+  pendingDeletion?: boolean
 }) {
   /* ленивая инициализация: новый id и время считаются один раз, а не на каждый рендер */
   const [r, setR] = useState<Recipe>(
@@ -42,6 +44,27 @@ export function RecipeEditor({
 
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const deletion = useRef<object | null>(null)
+  useLayoutEffect(() => () => { deletion.current = null }, [])
+  const remove = async () => {
+    if (!onDelete || deletion.current) return
+    const token = {}
+    const hash = location.hash
+    deletion.current = token
+    const isCurrent = () => deletion.current === token && location.hash === hash
+    setDeleting(true)
+    setErrorMsg('')
+    try {
+      const error = await onDelete(r.id, isCurrent)
+      if (isCurrent() && error) setErrorMsg(error)
+    } finally {
+      if (deletion.current === token) {
+        deletion.current = null
+        setDeleting(false)
+      }
+    }
+  }
 
   const set = (p: Partial<Recipe>) => {
     setErrorMsg('')
@@ -248,11 +271,12 @@ export function RecipeEditor({
         </div>
       )}
 
-      <button className="btn" onClick={save}>Сохранить</button>
+      {pendingDeletion && <div className="small" role="alert">Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.</div>}
+      <button className="btn" disabled={deleting || pendingDeletion} onClick={save}>Сохранить</button>
 
       {initial && onDelete && (
-        <button className="btn danger" onClick={() => onDelete(r.id)}>
-          Удалить рецепт
+        <button className="btn danger" disabled={deleting} onClick={() => void remove()}>
+          {deleting ? 'Удаление…' : 'Удалить рецепт'}
         </button>
       )}
     </div>

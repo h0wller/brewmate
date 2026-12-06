@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveRecipes, saveSessions, uid,
-  readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
+  readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, deleteRecipeEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -143,12 +143,33 @@ export default function App() {
     repeatDestination.current = recipe.id
     navigate({ name: 'timer', id: recipe.id })
   }
-  const delRecipe = (id: string) => {
-    try { clearActiveBrewSession(window.localStorage, id) }
-    catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
-    markDeleted(id)
-    setRecipes(rs => rs.filter(x => x.id !== id))
-    navigate({ name: 'brew' }, { replace: true })
+  const delRecipe = async (id: string, isCurrent: () => boolean): Promise<string | undefined> => {
+    const expected = recipes.find(recipe => recipe.id === id)
+    if (!expected) return 'Рецепт не найден. Обновите страницу.'
+    const requestedAt = Date.now()
+    try {
+      return await withJournalMutation(() => {
+        if (!isCurrent()) return
+        if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов.'
+        const result = deleteRecipeEntry(expected, requestedAt)
+        if (result.status === 'failed') {
+          // Existing same-session recovery can retry explicit failed markers;
+          // the recipe itself is still intact if the document is reloaded.
+          if (result.pendingAt !== undefined) pendingUnrelatedDeletes.current.set(id,
+            Math.max(result.pendingAt, pendingUnrelatedDeletes.current.get(id) ?? 0))
+          return 'Удаление не подтверждено. Рецепт оставлен; повторите после проверки хранилища.'
+        }
+        publishSavedDeleted(result.deleted)
+        if (result.status === 'marker_only') return 'Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.'
+        savedRecipes.current = result.recipes
+        setRecipes(result.recipes)
+        try { clearActiveBrewSession(window.localStorage, id) }
+        catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
+        if (isCurrent()) navigate({ name: 'brew' }, { replace: true })
+      })
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
@@ -223,6 +244,7 @@ export default function App() {
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
+            savedRecipes.current = d.recipes
             setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
             publishLogs(d.logs); setGrindChecks(d.grindChecks)
             if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
@@ -297,6 +319,7 @@ export default function App() {
             onSave={upsertRecipe}
             onCancel={() => goBack({ name: 'brew' })}
             onDelete={delRecipe}
+            pendingDeletion={!!r && Object.hasOwn(deleted, r.id) && deleted[r.id] >= (r.updatedAt ?? 0)}
           />
         )
       }

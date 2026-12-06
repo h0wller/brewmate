@@ -302,9 +302,10 @@ for (const partial of [false, true]) {
     await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
     await failWrites(page, deletedKey)
     await page.getByRole('button', { name: 'Удалить рецепт' }).click()
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.getByText(/Удаление не подтверждено/)).toBeVisible()
+    await expect(page).toHaveURL(/\/edit$/)
     await expect(warning(page)).toContainText('Не удалось сохранить данные')
-    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([recipe])
     expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
 
     // Stay in the same document: reloading here would erase the pending intent
@@ -381,10 +382,11 @@ for (const operation of ['sync', 'import'] as const) {
     await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
     await failWrites(page, deletedKey)
     await page.getByRole('button', { name: 'Удалить рецепт' }).click()
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.getByText(/Удаление не подтверждено/)).toBeVisible()
+    await expect(page).toHaveURL(/\/edit$/)
     await expect(warning(page)).toContainText('Не удалось сохранить данные')
     const readRecipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
-    await expect.poll(readRecipes).toEqual([])
+    expect(await readRecipes()).toEqual([recipe])
     expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
     await allowWrites(page)
     const calls: string[] = []
@@ -404,6 +406,7 @@ for (const operation of ['sync', 'import'] as const) {
       if (method === 'PATCH') return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
       return route.abort()
     })
+    await page.getByRole('button', { name: /Заваривание/ }).click()
     await page.getByRole('button', { name: 'Настройки' }).click()
     const before = await storageSnapshot(page)
     const invoke = async () => {
@@ -412,7 +415,7 @@ for (const operation of ['sync', 'import'] as const) {
     }
     await invoke()
     await expect(page.getByText(/неподтверждённые или изменившиеся метки удаления|Готово: данные синхронизированы|Импортировано: рецептов/)).toBeVisible()
-    expect(await readRecipes()).toEqual([])
+    expect(await readRecipes()).toEqual([recipe])
     expect(await storageSnapshot(page)).toEqual(before)
     expect(calls).toEqual([])
     await expect(page.getByText(/неподтверждённые или изменившиеся метки удаления/)).toBeVisible()
@@ -464,4 +467,46 @@ test('R2-02: recipe deletion waiting for a lock is not persisted before reload',
   await expect.poll(readRecipes).toEqual([recipe])
   expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
   await barrier.close()
+})
+
+test('R2-02: marker-only recipe deletion survives reload, retry and stale remote sync', async ({ context, page }) => {
+  const historical = { historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
+  await injectWriteFailure(context)
+  await page.goto('/#/brew/' + recipe.id + '/edit')
+  await failWrites(page, 'brewmate.recipes.v1')
+  await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(page.getByText(/Метка удаления сохранена, но рецепт ещё остался/).first()).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([recipe])
+  const confirmed = JSON.parse((await readDeleted(page))!)
+  expect(confirmed[recipe.id]).toBeGreaterThanOrEqual(recipe.updatedAt)
+  expect(confirmed.historical).toBe(50)
+  await page.reload()
+  await expect(page.getByRole('alert').filter({ hasText: /Метка удаления сохранена/ })).toBeVisible()
+  await allowWrites(page)
+  await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  const writes: unknown[] = []
+  await context.route('https://journal-recovery.invalid/**', async route => {
+    const method = route.request().method()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+      'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (method === 'GET') return route.fulfill({ json: [{ data: { recipes: [recipe], logs: [healthyLog], deleted: historical }, updated_at: '2026-01-01T00:00:00.000Z' }], headers })
+    if (method === 'PATCH') {
+      writes.push(route.request().postDataJSON().data)
+      return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+    }
+    return route.abort()
+  })
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect(page.getByText(/Готово: данные синхронизированы/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ recipes: [], deleted: expect.objectContaining({ [recipe.id]: expect.any(Number), historical: 50 }) })
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+  expect(JSON.parse((await readJournal(page))!)).toEqual([healthyLog])
 })
