@@ -11,7 +11,7 @@ import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfil
 import { readStoredDeleted, readStoredRecipes, saveRecipes } from './storage'
 import { migrateGrind } from './grinders/grind'
 import { runStorageWrites } from './storageError'
-import { syncConfigSaveWarning } from './sync/uiMessages'
+import { runSync } from './sync/runSync'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 
 export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
@@ -36,30 +36,26 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
 
   const doSync = async () => {
     setBusy(true); setMsg('')
-    let cloudCommitted = false
     try {
       const readLocal = () => {
         assertMergeReady()
         return readLocalSyncData(local)
       }
       await withJournalMutation(readLocal) // Reject protected data before touching the network.
-      const merged = await syncAll(c, readLocal)
-      cloudCommitted = true
-      await withJournalMutation(() => {
-        assertMergeReady()
-        const failed = applyLocalData(merged)
-        if (failed.length) {
-          setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
-        } else {
-          /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
-             и тогда данные на диске новее состояния экрана */
-          onMerged(readLocalSyncData(merged))
-          const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
-          setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
-        }
+      const result = await runSync({
+        fetchMerged: () => syncAll(c, readLocal),
+        withLocalMutation: withJournalMutation,
+        applyLocal: merged => {
+          assertMergeReady()
+          return applyLocalData(merged)
+        },
+        // Publish the confirmed fresh local projection, not the network snapshot.
+        onMerged: merged => onMerged(readLocalSyncData(merged)),
+        saveConfig: () => saveSyncConfig(c),
       })
-    } catch (e) {
-      setMsg((cloudCommitted ? '⚠️ Серверная синхронизация завершена, но локальное применение остановлено: ' : '❌ ') + (e as Error).message)
+      setMsg(result.message)
+    } catch (error) {
+      setMsg('❌ ' + (error instanceof Error ? error.message : String(error)))
     }
     setBusy(false)
   }

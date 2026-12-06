@@ -8,6 +8,8 @@ const success = '✅ Готово: данные синхронизированы
 const localFailureWarning = 'Серверная синхронизация завершена, но локально не сохранены'
 const configWarning = 'Настройки подключения на устройстве не сохранились.'
 
+const immediate = async <T>(operation: () => T): Promise<T> => operation()
+
 describe('runSync', () => {
   it('reports cloud success with a local failure when the protected state changes while the server is delayed', async () => {
     let protectedWritable = true
@@ -17,7 +19,7 @@ describe('runSync', () => {
     const onMerged = vi.fn()
     const saveConfig = vi.fn(() => true)
 
-    const pending = runSync({ fetchMerged, applyLocal, saveConfig, onMerged })
+    const pending = runSync({ withLocalMutation: immediate, fetchMerged, applyLocal, saveConfig, onMerged })
     expect(fetchMerged).toHaveBeenCalledTimes(1)
 
     // The server is still in flight: local protected state becomes unwritable.
@@ -38,7 +40,7 @@ describe('runSync', () => {
 
   it('reports ordinary success and applies the merged data', async () => {
     const merged = { n: 2 }
-    const result = await runSync({
+    const result = await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => merged,
       applyLocal: () => [],
       saveConfig: () => true,
@@ -53,7 +55,7 @@ describe('runSync', () => {
   it('calls onMerged once with the merged data on success', async () => {
     const merged = { n: 3 }
     const onMerged = vi.fn()
-    await runSync({
+    await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => merged,
       applyLocal: () => [],
       saveConfig: () => true,
@@ -66,7 +68,7 @@ describe('runSync', () => {
 
   it('keeps success but warns when the config write fails', async () => {
     const onMerged = vi.fn()
-    const result = await runSync({
+    const result = await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => ({ n: 4 }),
       applyLocal: () => [],
       saveConfig: () => false,
@@ -85,7 +87,7 @@ describe('runSync', () => {
     const onMerged = vi.fn()
     const saveConfig = vi.fn(() => true)
 
-    const pending = runSync({
+    const pending = runSync({ withLocalMutation: immediate,
       fetchMerged: () => Promise.reject(error),
       applyLocal,
       saveConfig,
@@ -100,7 +102,7 @@ describe('runSync', () => {
 
   it('applies the merged data before writing the config, and only on success', async () => {
     const order: string[] = []
-    await runSync({
+    await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => ({ n: 5 }),
       applyLocal: () => [],
       saveConfig: () => { order.push('saveConfig'); return true },
@@ -111,7 +113,7 @@ describe('runSync', () => {
     order.length = 0
     const onMerged = vi.fn(() => { order.push('onMerged') })
     const saveConfig = vi.fn(() => { order.push('saveConfig'); return true })
-    await runSync({
+    await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => ({ n: 6 }),
       applyLocal: () => ['журнал'],
       saveConfig,
@@ -135,7 +137,7 @@ describe('runSync', () => {
       const fetchMerged = vi.fn(() => new Promise<AppData>(resolve => { resolveFetch = resolve }))
       const onMerged = vi.fn()
       const saveConfig = vi.fn(() => true)
-      const pending = runSync({ fetchMerged, applyLocal: applyLocalData, onMerged, saveConfig })
+      const pending = runSync({ withLocalMutation: immediate, fetchMerged, applyLocal: applyLocalData, onMerged, saveConfig })
 
       // Another writer introduces opaque evidence after preflight but before the server confirms.
       store[key] = JSON.stringify([{
@@ -163,7 +165,7 @@ describe('runSync', () => {
   it('reports a local application exception after cloud success without retrying', async () => {
     const fetchMerged = vi.fn(async () => ({ n: 7 }))
     const saveConfig = vi.fn(() => true)
-    const result = await runSync({
+    const result = await runSync({ withLocalMutation: immediate,
       fetchMerged, applyLocal: () => [],
       onMerged: () => { throw new Error('local projection failed') },
       saveConfig,
@@ -177,7 +179,7 @@ describe('runSync', () => {
 
   it('keeps data success with a config warning if reading or writing config throws', async () => {
     const onMerged = vi.fn()
-    const result = await runSync({
+    const result = await runSync({ withLocalMutation: immediate,
       fetchMerged: async () => ({ n: 8 }), applyLocal: () => [], onMerged,
       saveConfig: () => { throw new Error('config unavailable') },
     })
