@@ -8,7 +8,7 @@ import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
-import { matchesExtractionCup, mergeExtractionRecords, readExtractionRecords } from './extraction/records'
+import { assertExtractionRecordParents, matchesExtractionCup, matchesExtractionRecordCup, mergeExtractionRecords, readExtractionRecords } from './extraction/records'
 import type { ExtractionCupAnchor, ExtractionRecord, StagedExtraction } from './extraction/records'
 import { readExtractionMeasurement } from './extraction/measurement'
 
@@ -170,6 +170,7 @@ function visibleExtractions(snapshot: ExtractionSnapshot, logs: readonly BrewLog
 
 export function parseExtractionSource(raw: string | null, logs: readonly BrewLog[]): ExtractionRecord[] | undefined {
   const snapshot = parseExtractionSnapshot(raw)
+  assertExtractionRecordParents(snapshot.records ?? [], logs)
   const visible = visibleExtractions(snapshot, logs)
   // Regular backup JSON has no place for unresolved local identity anchors.
   if (visible?.length !== snapshot.records?.length) throw new Error('Не удалось подтвердить связь измерений с чашкой.')
@@ -208,7 +209,7 @@ export function stageExtractionRecords(
       const cups = new Map(source.logs.map(parent => [parent.id, parent]))
       for (const record of source.extractionRecords ?? []) {
         const parent = cups.get(record.logId)
-        if (parent && Number.isFinite(parent.createdAt) && Number.isFinite(parent.startedAt)) {
+        if (parent && matchesExtractionRecordCup(record, parent)) {
           witnesses.set(record.id, { createdAt: parent.createdAt, startedAt: parent.startedAt })
         }
       }
@@ -222,13 +223,15 @@ export function stageExtractionRecords(
 }
 
 // Prune only after the parent and marker writes; a marker-only deletion still has a parent on disk.
-export function pruneStoredExtractionRecords(previousParents: readonly BrewLog[]): boolean {
+export function pruneStoredExtractionRecords(previousParents: readonly BrewLog[], otherWitnesses: readonly BrewLog[] = []): boolean {
   try {
     const { records, staged } = readStoredExtractionSnapshot()
     if (!records?.length) return true
     const { entries } = readJournalSource()
     if (!Array.isArray(entries) || !entries.every(hasStoredId)) throw new Error(LOCAL_JOURNAL_PROTECTED)
-    const allowed = mergeExtractionRecords(records, undefined, entries, readStoredDeleted()) ?? []
+    const witnesses = [...previousParents, ...otherWitnesses]
+    assertExtractionRecordParents(records, [...entries as BrewLog[], ...witnesses])
+    const allowed = mergeExtractionRecords(records, undefined, entries, readStoredDeleted(), witnesses) ?? []
     const ids = new Set(allowed.map(record => record.id))
     const previous = new Map(previousParents.map(log => [log.id, log]))
     // On restart, marker + absence is insufficient to delete the only recovery copy:
@@ -258,7 +261,7 @@ export function appendExtractionRecord(
   record: ExtractionRecord,
 ): { records: ExtractionRecord[] } | { error: string } {
   try {
-    if (record.logId !== expected.id || !readExtractionMeasurement(record.measurement)) {
+    if (!matchesExtractionRecordCup(record, expected) || record.id === record.logId || !readExtractionMeasurement(record.measurement)) {
       return { error: 'Измерение или ссылка на чашку некорректны.' }
     }
     const { entries } = readJournalSource()
@@ -275,6 +278,7 @@ export function appendExtractionRecord(
       return { error: 'Сохранённая чашка изменилась или удалена. Обновите журнал перед записью измерения.' }
     }
     const stored = readStoredExtractionSnapshot()
+    assertExtractionRecordParents(stored.records ?? [], entries.filter(hasStoredId) as BrewLog[])
     if (stored.staged.has(record.id) && !matchesExtractionCup(stored.staged.get(record.id), current)) {
       return { error: 'Не удалось подтвердить связь измерения с чашкой.' }
     }

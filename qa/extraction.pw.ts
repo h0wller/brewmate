@@ -11,7 +11,7 @@ const cup: BrewLog = {
   steps: [{ duration: 30, pourTo: 250 }], startedAt: 1, createdAt: 2, updatedAt: 3, durationS: 150,
 }
 const reading = { version: 1, readings: [{ source: 'manual', instrument: 'difluid-r2', tdsPercent: 1.38, recordedAtMs: 100 }], selectedReadingIndex: 0 }
-const record = { version: 1, id: 'prior', logId: cup.id, measurement: reading }
+const record = { version: 1, id: 'prior', logId: cup.id, cupAnchor: { createdAt: cup.createdAt, startedAt: cup.startedAt }, measurement: reading }
 
 async function open(page: Page, initial: unknown = []) {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -266,14 +266,15 @@ test('leaving cup invalidates candidate and late packets cannot be saved into an
 })
 
 test('unanchored historical preview measurements remain raw and are never interpreted as the displayed cup (A-02)', async ({ page }) => {
-  await open(page, [record])
+  const { cupAnchor: _ignored, ...legacy } = record
+  await open(page, [legacy])
   await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(0)
-  expect(await disk(page)).toEqual([record])
+  expect(await disk(page)).toEqual([legacy])
   await fill(page, false)
   await save(page).click()
   const records = await disk(page)
   expect(records).toHaveLength(2)
-  expect(records[0]).toEqual(record)
+  expect(records[0]).toEqual(legacy)
   expect(records[1]).toMatchObject({ logId: cup.id, cupAnchor: { createdAt: cup.createdAt, startedAt: cup.startedAt } })
   await page.reload()
   await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(1)
@@ -282,7 +283,7 @@ test('a same-ID replacement cup cannot display the original anchored observation
   const original = { ...record, cupAnchor: { createdAt: 21, startedAt: 21 } }
   await open(page, [original])
   await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(0)
-  await fill(page, false).catch(() => undefined)
+  await expect(panel(page).getByLabel('TDS 1, %', { exact: true })).toBeDisabled()
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([original])
 })

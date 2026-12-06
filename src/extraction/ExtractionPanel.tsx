@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { BrewLog } from '../types'
 import { appendExtractionRecord, EXTRACTION_RECORDS_KEY, readStoredDeleted, readStoredExtractionSnapshot, readStoredLogs, uid } from '../storage'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
-import { matchesExtractionCup } from './records'
+import { assertExtractionRecordParents, matchesExtractionCup, matchesExtractionRecordCup } from './records'
 import type { ExtractionRecord } from './records'
 import { emptyManualDraft, measurementFromDraft } from './manualDraft'
 import type { Instrument, ReadingDraft } from './manualDraft'
@@ -12,8 +12,8 @@ import { measurementFromR2 } from './bleMeasurement'
 import { useR2Capture } from './useR2Capture'
 
 type Cup = Pick<BrewLog, 'id' | 'createdAt' | 'startedAt'>
-type History = { records: ExtractionRecord[]; warning?: string }
-const forCup = (records: ExtractionRecord[], cup: Cup) => records.filter(record => record.logId === cup.id)
+type History = { records: ExtractionRecord[]; warning?: string; unanchored?: boolean }
+const forCup = (records: ExtractionRecord[], cup: Cup) => records.filter(record => matchesExtractionRecordCup(record, cup))
 const numberText = (value: number) => String(value).replace('.', ',')
 const percent = (value: number) => numberText(value) + '%'
 const yieldText = (value: number) => value < 0.005 ? '<0,01%' : value.toFixed(2).replace('.', ',') + '%'
@@ -35,8 +35,11 @@ function readHistory(cup: Cup): History {
       return { records: [], warning: 'Сохранённая чашка изменилась или удалена. Обновите журнал.' }
     }
     const snapshot = readStoredExtractionSnapshot()
-    return { records: forCup(snapshot.records ?? [], cup).filter(record =>
-      !snapshot.staged.has(record.id) || matchesExtractionCup(snapshot.staged.get(record.id), current)) }
+    const related = (snapshot.records ?? []).filter(record => record.logId === cup.id)
+    assertExtractionRecordParents(related, [current])
+    return { records: forCup(related, cup).filter(record =>
+      !snapshot.staged.has(record.id) || matchesExtractionCup(snapshot.staged.get(record.id), current)),
+      unanchored: related.some(record => !Object.hasOwn(record, 'cupAnchor')) }
   } catch {
     return { records: [], warning: 'Не удалось прочитать сохранённые измерения. Проверьте хранилище и скачайте копию данных в настройках.' }
   }
@@ -106,7 +109,7 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
         measurement = measurementFromDraft(draft, Date.now())
       }
       if (!measurement) return
-      record = { version: 1, id: uid(), logId: cup.id, measurement }
+      record = { version: 1, id: uid(), logId: cup.id, cupAnchor: { createdAt: cup.createdAt, startedAt: cup.startedAt }, measurement }
       attempt.current = record
       setPending(record)
       // Explicitly confirmed immutable payload is now the retry unit.
@@ -122,11 +125,11 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
       return
     }
     // Only the persistence boundary may acknowledge the same immutable observation.
-    if (!result.records.some(item => item.id === record.id && item.logId === cup.id)) {
+    if (!result.records.some(item => item.id === record.id && matchesExtractionRecordCup(item, cup))) {
       setError('Не удалось подтвердить сохранение измерения. Повторите попытку.')
       return
     }
-    setHistory({ records: forCup(result.records, cup) })
+    setHistory({ records: forCup(result.records, cup), unanchored: result.records.some(item => item.logId === cup.id && !Object.hasOwn(item, 'cupAnchor')) })
     attempt.current = null
     setPending(null)
     setDraft(emptyManualDraft())
@@ -141,6 +144,7 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
     <h2 id={titleId} style={{ fontSize: 18, margin: '0 0 6px' }}>Экстракция</h2>
     <div className="small" style={{ marginTop: 0 }}>Показания рефрактометра и расчёт экстракции. Работает без сети.</div>
     {pendingDeletion && <div role="note" className="small">Запись ожидает удаления. Добавление измерений недоступно.</div>}
+    {history.unanchored && <div role="note" className="small">Есть измерения без подтверждённой связи с чашкой. Исходные данные сохранены. Скачайте резервную копию.</div>}
     {history.warning && <div role="note" className="small">{history.warning}
       <button type="button" className="btn secondary" onClick={() => setHistory(readHistory(cup))}>Обновить список измерений</button>
     </div>}

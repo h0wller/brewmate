@@ -47,7 +47,7 @@ export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] 
     { key: 'зерно', write: () => saveBeans(d.beans) },
     { key: 'метки удалений', write: () => (markerSaved = saveDeleted(deleted)) },
     { key: 'журнал', write: () => (journalSaved = markerSaved && saveLogs(logs)) },
-    { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs) },
+    { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs, d.logs) },
     { key: 'замеры помола', write: () => saveChecks(d.grindChecks) },
     { key: 'dial-in профили', write: () => saveDialInProfiles(d.dialInProfiles) },
     { key: 'фото-профили', write: () => savePhotoProfiles(d.photoProfiles) },

@@ -8,7 +8,7 @@ import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
 import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 import { carryLogGrindSource, logForStorage } from '../brewlog/grindSource'
-import { matchesExtractionCup, mergeExtractionRecords, readExtractionRecords } from '../extraction/records'
+import { assertExtractionRecordParents, matchesExtractionCup, matchesExtractionRecordCup, mergeExtractionRecords, readExtractionRecords } from '../extraction/records'
 import type { ExtractionRecord, StagedExtraction } from '../extraction/records'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
@@ -251,6 +251,7 @@ function assertExtractionCupIdentity(
   const measuredIds = new Set(records.map(record => record.logId))
   const seen = new Map<string, BrewLog>()
   for (const logs of sources) {
+    assertExtractionRecordParents(records, logs)
     for (const log of logs) {
       if (!measuredIds.has(log.id)) continue
       const previous = seen.get(log.id)
@@ -277,13 +278,16 @@ export function mergeData(local: AppData, remote: AppData, staged?: StagedExtrac
   const deleted = mergeDeleted(local.deleted, remote.deleted)
   assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
   const logs = mergeList(local.logs, remote.logs, deleted)
-  const extractionRecords = mergeExtractionRecords(local.extractionRecords, remote.extractionRecords, logs, deleted)
+  const extractionRecords = mergeExtractionRecords(local.extractionRecords, remote.extractionRecords, logs, deleted, [...local.logs, ...remote.logs])
   if (extractionRecords !== undefined) {
     assertExtractionCupIdentity([...(local.extractionRecords ?? []), ...(remote.extractionRecords ?? [])], local.logs, remote.logs)
     const surviving = new Set(logs.map(log => log.id))
-    const anchored = new Set<string>()
+    const parents = new Map(logs.map(log => [log.id, log]))
+    const anchored = new Set(extractionRecords.filter(record => {
+      const parent = parents.get(record.logId)
+      return !!parent && matchesExtractionRecordCup(record, parent)
+    }).map(record => record.id))
     if (staged?.size) {
-      const parents = new Map(logs.map(log => [log.id, log]))
       for (const record of extractionRecords) {
         const parent = parents.get(record.logId)
         if (!parent || !staged.has(record.id)) continue
@@ -295,7 +299,7 @@ export function mergeData(local: AppData, remote: AppData, staged?: StagedExtrac
     }
     // The immutable union has already verified that any shared ID has identical content.
     assertNoOrphanRebinding(local, remote, surviving, anchored)
-    assertNoOrphanRebinding(remote, local, surviving)
+    assertNoOrphanRebinding(remote, local, surviving, anchored)
   }
   return {
     ...(extractionRecords === undefined ? {} : { extractionRecords }),

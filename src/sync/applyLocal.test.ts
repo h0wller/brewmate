@@ -54,7 +54,7 @@ describe('persisted extraction sidecar', () => {
     id: 'cup', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 92,
     steps: [{ duration: 30, pourTo: 250 }], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
   }
-  const first: ExtractionRecord = { version: 1, id: 'first', logId: log.id, measurement: { version: 9, opaque: [3] } }
+  const first: ExtractionRecord = { version: 1, id: 'first', logId: log.id, cupAnchor: { createdAt: log.createdAt, startedAt: log.startedAt }, measurement: { version: 9, opaque: [3] } }
   const second = { ...first, id: 'second' }
   const manual = { ...second, measurement: {
     version: 1, readings: [{ tdsPercent: 1.38, source: 'manual', instrument: 'difluid-r2', recordedAtMs: 15 }],
@@ -119,7 +119,7 @@ describe('persisted extraction sidecar', () => {
     expect(JSON.parse(store[key])).toEqual([])
   })
 
-  it('distinguishes a completed parent deletion from failed sidecar cleanup', () => {
+  it('retains failed cleanup as raw orphan without a parent witness, and never uploads it anew', async () => {
     install(key)
     expect(deleteJournalEntry(loadLogs(), log.id, 20)).toMatchObject({ status: 'deleted', extractionCleanupPending: true })
     expect(JSON.parse(store[journal])).toEqual([])
@@ -127,7 +127,14 @@ describe('persisted extraction sidecar', () => {
     expect(JSON.parse(store[key])).toEqual([first])
     globalThis.localStorage = fakeStorage()
     expect(applyLocalData(emptyData())).toEqual([])
-    expect(JSON.parse(store[key])).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([first])
+    const insert = vi.fn(async (_row: unknown) => ({ inserted: true }))
+    const outgoing = await syncWithStore('synthetic', readLocalSyncData(emptyData()), {
+      read: async () => null, insert, update: vi.fn(),
+    })
+    expect(outgoing.extractionRecords).toEqual([])
+    expect(insert.mock.calls[0][0]).toMatchObject({ data: { extractionRecords: [], deleted: { cup: 20 } } })
+    expect(JSON.parse(store[key])).toEqual([first])
   })
 
   it('stages imported observations without deleting them if an imported marker fails', () => {
@@ -200,7 +207,8 @@ describe('persisted extraction sidecar', () => {
     install()
     const anchor = { createdAt: log.createdAt, startedAt: log.startedAt }
     const before = { ...store }
-    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    const { cupAnchor: _ignored, ...legacy } = manual
+    expect(appendExtractionRecord(log, legacy)).toHaveProperty('error')
     expect(appendExtractionRecord(log, { ...manual, cupAnchor: { ...anchor, startedAt: 21 } } as ExtractionRecord)).toHaveProperty('error')
     expect(appendExtractionRecord(log, { ...manual, id: log.id, cupAnchor: anchor } as ExtractionRecord)).toHaveProperty('error')
     expect(store).toEqual(before)
@@ -439,9 +447,15 @@ describe('persisted extraction sidecar', () => {
   it('does not silently attach a retained orphan to a newly imported cup with the same ID', () => {
     install()
     store[journal] = '[]'
-    const orphan = { ...emptyData(), extractionRecords: [first] }
+    const { cupAnchor: _ignored, ...legacy } = first
+    store[key] = JSON.stringify([legacy])
+    const orphan = { ...emptyData(), extractionRecords: [legacy] }
     expect(() => mergeLocalBackup(orphan, { ...emptyData(), logs: [log] })).toThrow(/чашк/)
-    expect(mergeLocalBackup(orphan, data()).extractionRecords).toEqual([first])
+    expect(mergeLocalBackup(orphan, data([legacy])).extractionRecords).toEqual([legacy])
+    expect(JSON.parse(store[key])).toEqual([legacy])
+    store[key] = JSON.stringify([first])
+    expect(mergeLocalBackup(orphan, { ...emptyData(), logs: [log] }).extractionRecords).toEqual([first])
+    expect(() => mergeLocalBackup(orphan, { ...emptyData(), logs: [{ ...log, startedAt: 21 }] })).toThrow(/чашк/)
     expect(JSON.parse(store[key])).toEqual([first])
   })
 

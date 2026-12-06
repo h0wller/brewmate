@@ -80,13 +80,15 @@ export async function syncWithStore(
     const incoming = remote ? sanitizeData(remote.data) : emptyData()
     const merged = remote || local.extractionRecords !== undefined ? mergeData(local, incoming, stagedExtraction) : local
     let outgoing = merged
-    if (stagedExtraction?.size && merged.extractionRecords) {
+    if (merged.extractionRecords) {
       const parents = new Set(merged.logs.map(log => log.id))
       const alreadyRemote = new Set(incoming.extractionRecords?.map(record => record.id))
       // Do not publish a local recovery copy without its verified cup.
-      // Keep ordinary orphans and copies already on the server under the usual merge rules.
+      // A tombstone without a matching parent witness must not authorize deletion
+      // or publish a local orphan as a new cloud observation.
       outgoing = { ...merged, extractionRecords: merged.extractionRecords.filter(record =>
-        !stagedExtraction.has(record.id) || parents.has(record.logId) || alreadyRemote.has(record.id),
+        parents.has(record.logId) || alreadyRemote.has(record.id) ||
+        (!stagedExtraction?.has(record.id) && !Object.hasOwn(merged.deleted, record.logId)),
       ) }
     }
     const write: SyncWrite = {

@@ -13,8 +13,9 @@ const log: BrewLog = {
   steps: [{ duration: 30, pourTo: 250 }], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
 }
 const reading = { version: 1, readings: [{ tdsPercent: 1.38, source: 'manual', instrument: 'difluid-r2', recordedAtMs: 10 }], selectedReadingIndex: 0 }
-const record: ExtractionRecord = { version: 1, id: 'measurement-a', logId: log.id, measurement: reading }
-const future: ExtractionRecord = { version: 1, id: 'measurement-future', logId: log.id, measurement: { version: 2, opaque: { bytes: [1, 2, 3] } } }
+const cupAnchor = { createdAt: log.createdAt, startedAt: log.startedAt }
+const record: ExtractionRecord = { version: 1, id: 'measurement-a', logId: log.id, cupAnchor, measurement: reading }
+const future: ExtractionRecord = { version: 1, id: 'measurement-future', logId: log.id, cupAnchor, measurement: { version: 2, opaque: { bytes: [1, 2, 3] } } }
 const second: ExtractionRecord = { ...record, id: 'measurement-b', measurement: { ...reading, selectedReadingIndex: 0, hint: 'separate observation' } }
 const data = (logs: BrewLog[], records?: ExtractionRecord[], deleted = {}) =>
   sanitizeData({ logs, ...(records === undefined ? {} : { extractionRecords: records }), deleted })
@@ -66,7 +67,7 @@ describe('independent immutable extraction record contract', () => {
     }
   })
   it('deduplicates equivalent immutable records independent of object key order', () => {
-    const reordered = { measurement: reading, logId: log.id, id: record.id, version: 1 as const }
+    const reordered = { measurement: reading, cupAnchor: { startedAt: log.startedAt, createdAt: log.createdAt }, logId: log.id, id: record.id, version: 1 as const }
     expect(mergeExtractionRecords([record], [reordered], [log], {})).toEqual([record])
     expect(readExtractionRecords([record, reordered])).toEqual([record])
   })
@@ -82,7 +83,8 @@ describe('independent immutable extraction record contract', () => {
   })
   it('retains orphan data without a confirmed parent tombstone and prunes a deleted parent only', () => {
     expect(mergeExtractionRecords([record, future], undefined, [], {})).toEqual([record, future])
-    expect(mergeExtractionRecords([record, future], undefined, [], { cup: 20 })).toEqual([])
+    expect(mergeExtractionRecords([record, future], undefined, [], { cup: 20 })).toEqual([record, future])
+    expect(mergeExtractionRecords([record, future], undefined, [], { cup: 20 }, [log])).toEqual([])
     expect(mergeExtractionRecords([record, future], undefined, [log], { cup: 5 })).toEqual([record, future])
     expect(mergeExtractionRecords([record], undefined, [], Object.create({ cup: 20 }))).toEqual([record])
   })
@@ -177,8 +179,9 @@ describe('durable observation parent identity (A-02/A-04)', () => {
     expect(mergeData(data([log], [anchored]), data([], undefined, { cup: 40 })).extractionRecords).toEqual([])
   })
   it('preserves unanchored legacy raw data without assigning deletion identity', () => {
-    expect(mergeData(data([log], [record]), data([], undefined, { cup: 40 })).extractionRecords).toEqual([record])
-    expect(readExtractionRecords([record])).toEqual([record])
+    const { cupAnchor: _ignored, ...legacy } = record
+    expect(mergeData(data([log], [legacy]), data([], undefined, { cup: 40 })).extractionRecords).toEqual([legacy])
+    expect(readExtractionRecords([legacy])).toEqual([legacy])
   })
   it.each([{ createdAt: '1', startedAt: 1 }, { createdAt: 1 }, null])('rejects malformed present anchor %j', cupAnchor => {
     expect(() => readExtractionRecords([{ ...record, cupAnchor }])).toThrow(/измерен/)
