@@ -1,4 +1,5 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
+import { assertJournalMutationHeld } from './journalMutation'
 import { mergeDeleted, sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -32,7 +33,13 @@ function readList<T extends { id: string }>(key: string): T[] {
 
 /* запись не должна ронять приложение (переполнение квоты, приватный режим), но о сбое узнаёт экран */
 function writeJSON(key: string, value: unknown): boolean {
-  return safeWrite(localStorage, key, value)
+  try {
+    if (key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
+    return safeWrite(localStorage, key, value)
+  } catch (error) {
+    reportStorageError(key, error)
+    return false
+  }
 }
 
 /* помол раньше был строкой — старые записи приводим к актуальному виду при чтении */

@@ -9,7 +9,8 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { withJournalMutation } from './journalMutation'
 import { ExtractionPanel } from './extraction/ExtractionPanel'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
@@ -24,7 +25,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
   pendingDeletion?: boolean
   repeatPlanAvailable?: boolean
-  onChange: (l: BrewLog) => boolean
+  onChange: (expected: BrewLog, patch: Partial<BrewLog>) => boolean
   onBack: () => void
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
@@ -35,6 +36,9 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
+  const [deleting, setDeleting] = useState(false)
+  const deletionInFlight = useRef(false)
+  const noteSequence = useRef(0)
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
@@ -47,15 +51,20 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     ? sourceLog.rating : undefined
   const sourceReportedTaste = sourceLog && hasUserReportedBrewLogField(sourceLog, 'taste')
     ? sourceLog.taste : undefined
-  const set = (p: Partial<BrewLog>): boolean => {
+  const set = async (p: Partial<BrewLog>): Promise<boolean> => {
     if (pendingDeletion) return false
     const updated = updateBrewLogWithProvenance(log, p)
     if (updated === log) {
       setProvenanceWarning('Эта запись использует более новую версию происхождения данных. Изменение не сохранено, чтобы не перезаписать неизвестный формат. Обновите BrewMate перед редактированием.')
       return false
     }
-    if (!onChange(updated)) {
-      setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+    try {
+      if (!await withJournalMutation(() => onChange(log, p))) {
+        setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+        return false
+      }
+    } catch (error) {
+      setProvenanceWarning('Изменение не сохранено. ' + (error instanceof Error ? error.message : String(error)))
       return false
     }
     setProvenanceWarning('')
@@ -63,8 +72,20 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   }
   // An empty string is a real draft. Retry only the note against the current
   // committed log, never a captured copy of the other fields.
-  const saveNotes = (value: string) => {
-    setNotesDraft(set({ notes: value }) ? null : value)
+  const saveNotes = async (value: string) => {
+    const sequence = ++noteSequence.current
+    setNotesDraft(value)
+    if (await set({ notes: value }) && sequence === noteSequence.current) setNotesDraft(null)
+  }
+  const removeLog = async () => {
+    if (deletionInFlight.current) return
+    deletionInFlight.current = true
+    setDeleting(true)
+    try { if (!await withJournalMutation(() => onDelete(log.id))) setDeleteWarning(true) }
+    catch (error) {
+      setDeleteWarning(true)
+      setProvenanceWarning(error instanceof Error ? error.message : String(error))
+    } finally { deletionInFlight.current = false; setDeleting(false) }
   }
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
@@ -127,7 +148,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(log, repeatPlan))}>
+        ? <button type="button" className="btn" onClick={async () => {
+            try { setRepeatError(await withJournalMutation(() => onRepeat(log, repeatPlan))) }
+            catch (error) { setRepeatError(error instanceof Error ? error.message : String(error)) }
+          }}>
             Создать рецепт по плану записи
           </button>
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
@@ -369,7 +393,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
         </div>
       )}
-      <button className="btn danger" onClick={() => { if (!onDelete(log.id)) setDeleteWarning(true) }}>Удалить запись</button>
+      <button className="btn danger" disabled={deleting} onClick={() => void removeLog()}>Удалить запись</button>
     </div>
   )
 }

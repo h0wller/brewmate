@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withJournalRead } from './journalMutation'
 import type { GrinderProfile } from './types'
 import type { AppData } from './sync/merge'
 import { prepareLocalBackupDownload } from './backup'
@@ -19,9 +20,9 @@ export function StorageWarning({ backup, profile }: { backup: () => AppData; pro
   if (!failure || hidden) return null
 
   const protectedJournal = failure.message === LOCAL_JOURNAL_PROTECTED || failure.message === LOCAL_JOURNAL_UNREADABLE
-  const save = (memoryOnly = false) => {
+  const save = async (memoryOnly = false) => {
     try {
-      const file = prepareLocalBackupDownload(backup(), profile, undefined, undefined, memoryOnly)
+      const file = await withJournalRead(() => prepareLocalBackupDownload(backup(), profile, undefined, undefined, memoryOnly))
       downloadText(file.filename, file.text)
       if (file.recovery) setShowMemoryCopy(true)
       setExportNotice(file.notice)

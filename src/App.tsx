@@ -38,7 +38,8 @@ import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
-import { createBrewLogProvenance } from './brewlog/provenance'
+import { createBrewLogProvenance, updateBrewLogWithProvenance } from './brewlog/provenance'
+import { withJournalMutation } from './journalMutation'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
@@ -85,6 +86,8 @@ export default function App() {
   useEffect(() => { saveProfile(profile) }, [profile])
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
+  const confirmedLogs = useRef(logs)
+  const publishLogs = (next: BrewLog[]) => { confirmedLogs.current = next; setLogs(next) }
   useEffect(() => {
     // Keep the recovery warning on mount without rewriting the journal projection.
     try { assertLocalJournalWritable() }
@@ -100,10 +103,15 @@ export default function App() {
   const savedDeleted = useRef<Tombstones>(deleted)
   const pendingUnrelatedDeletes = useRef(new Map<string, number>())
   useEffect(() => {
-    if (savedDeleted.current !== deleted && saveDeleted(deleted)) {
-      savedDeleted.current = deleted
-      acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, deleted)
-    }
+    if (savedDeleted.current === deleted) return
+    let cancelled = false
+    void withJournalMutation(() => {
+      if (!cancelled && savedDeleted.current !== deleted && saveDeleted(deleted)) {
+        savedDeleted.current = deleted
+        acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, readStoredDeleted())
+      }
+    }).catch(error => reportStorageError('brewmate.deleted.v1', error))
+    return () => { cancelled = true }
   }, [deleted])
   const publishSavedDeleted = (next: Tombstones) => {
     acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
@@ -156,30 +164,36 @@ export default function App() {
       ...draft,
       provenance: createBrewLogProvenance(draft, now),
     })
-    const nextLogs = [l, ...logs]
-    if (!saveJournalChange(logs, nextLogs)) return false
-    setLogs(nextLogs)
+    const current = confirmedLogs.current
+    const nextLogs = [l, ...current]
+    if (!saveJournalChange(current, nextLogs)) return false
+    publishLogs(nextLogs)
     navigate({ name: 'entry', id: l.id })
     return true
   }
-  const changeLog = (updated: BrewLog): boolean => {
-    const previous = logs.find(log => log.id === updated.id)
-    if (!previous) return false
+  const changeLog = (expected: BrewLog, patch: Partial<BrewLog>): boolean => {
+    const current = confirmedLogs.current
+    const previous = current.find(log => log.id === expected.id)
+    if (!previous || previous.createdAt !== expected.createdAt || previous.startedAt !== expected.startedAt) return false
+    const markers = readStoredDeleted()
+    if (Object.hasOwn(markers, previous.id) && markers[previous.id] >= (previous.updatedAt ?? 0)) return false
+    const updated = updateBrewLogWithProvenance(previous, patch)
+    if (updated === previous) return false
     const edited = stamp(updated)
     const saved = previous.grind === edited.grind ? carryLogGrindSource(previous, edited) : edited
-    const next = logs.map(log => log === previous ? saved : log)
-    if (!saveJournalChange(logs, next)) return false
-    setLogs(next)
+    const next = current.map(log => log === previous ? saved : log)
+    if (!saveJournalChange(current, next)) return false
+    publishLogs(next)
     return true
   }
   const delLog = (id: string): boolean => {
-    const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
+    const result = deleteJournalEntry(confirmedLogs.current, id, Date.now(), pendingUnrelatedDeletes.current)
     if (result.status === 'failed') return false
     // A marker may be committed even when removing the entry fails.
     // Publish only the confirmed marker; keep the entry and route in place.
     publishSavedDeleted(result.deleted)
     if (result.status === 'marker_only') return false
-    setLogs(result.logs)
+    publishLogs(result.logs)
     navigate({ name: 'journal' }, { replace: true })
     return true
   }
@@ -208,7 +222,7 @@ export default function App() {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
             setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
-            setLogs(d.logs); setGrindChecks(d.grindChecks)
+            publishLogs(d.logs); setGrindChecks(d.grindChecks)
             if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
           }}
           onClose={() => goBack({ name: 'brew' })}

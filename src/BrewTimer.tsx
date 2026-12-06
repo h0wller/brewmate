@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { withJournalMutation } from './journalMutation'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
@@ -11,11 +12,16 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const inFlight = useRef(false)
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
-  const logBrew = () => {
+  const logBrew = async () => {
+    if (inFlight.current) return
     const curve = getCurve()
-    const saved = onLog?.({
+    const draft: LogDraft = {
       recipeId: recipe.id,
       trial: recipe.trial,
       reference: recipe.reference,
@@ -32,18 +38,25 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       durationS: Math.round(elapsed),
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
-    })
-
-    if (!saved) {
-      setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
-      return
     }
-
-    if (!reset()) {
-      setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
-      return
-    }
-    setActionError('')
+    inFlight.current = true
+    setSaving(true)
+    try {
+      await withJournalMutation(() => {
+        if (!alive.current) return
+        if (!onLog?.(draft)) {
+          setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
+          return
+        }
+        if (!reset()) {
+          setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
+          return
+        }
+        setActionError('')
+      })
+    } catch (error) {
+      setActionError('Не удалось сохранить чашку в журнал. Черновик оставлен. ' + (error instanceof Error ? error.message : String(error)))
+    } finally { inFlight.current = false; setSaving(false) }
   }
 
   const resetTimer = () => {
@@ -135,14 +148,14 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       {canControl && status === 'idle' && <button className="btn" onClick={start}>Старт</button>}
       {canControl && status === 'run' && <button className="btn secondary" onClick={pause}>Пауза</button>}
       {canControl && status === 'pause' && <>
-        <button className="btn" onClick={resume}>Продолжить</button>
-        {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
-        <button className="btn secondary" onClick={resetTimer}>Сброс</button>
+        <button className="btn" disabled={saving} onClick={resume}>Продолжить</button>
+        {onLog && <button className="btn secondary" disabled={saving} onClick={() => void logBrew()}>📓 Закончить и записать в журнал</button>}
+        <button className="btn secondary" disabled={saving} onClick={resetTimer}>Сброс</button>
       </>}
       {canControl && status === 'done' && <>
         <div className="now"><div className="note">Готово ☕️</div></div>
-        {onLog && <button className="btn" onClick={logBrew}>📓 Записать в журнал</button>}
-        <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
+        {onLog && <button className="btn" disabled={saving} onClick={() => void logBrew()}>📓 Записать в журнал</button>}
+        <button className="btn secondary" disabled={saving} onClick={resetTimer}>Ещё раз</button>
       </>}
     </div>
   )

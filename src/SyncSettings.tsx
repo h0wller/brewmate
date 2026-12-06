@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { withJournalMutation, withJournalRead } from './journalMutation'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData } from './sync/merge'
@@ -39,9 +40,10 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         assertMergeReady()
         return readLocalSyncData(local)
       }
-      readLocal() // Reject protected data before touching the network.
+      await withJournalMutation(readLocal) // Reject protected data before touching the network.
       const merged = await syncAll(c, readLocal)
       cloudCommitted = true
+      await withJournalMutation(() => {
       assertMergeReady()
       const failed = applyLocalData(merged)
       if (failed.length) {
@@ -53,15 +55,16 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
         setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
       }
+      })
     } catch (e) {
       setMsg((cloudCommitted ? '⚠️ Серверная синхронизация завершена, но локальное применение остановлено: ' : '❌ ') + (e as Error).message)
     }
     setBusy(false)
   }
 
-  const exportJson = (memoryOnly = false) => {
+  const exportJson = async (memoryOnly = false) => {
     try {
-      const file = prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      const file = await withJournalRead(() => prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly))
       downloadText(file.filename, file.text)
       if (file.recovery) setShowMemoryCopy(true)
       setMsg(file.notice)
@@ -83,6 +86,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
+      await withJournalMutation(() => {
       assertMergeReady()
       const merged = mergeLocalBackup(local, incoming)
       const dialInProfiles = rawProfiles.length
@@ -102,6 +106,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
         `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
       )
+      })
     } catch (e) { setMsg('❌ Импорт: ' + (e as Error).message) }
   }
 
@@ -118,14 +123,15 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
       if (res.recipes.length) {
+        await withJournalMutation(() => {
         assertMergeReady()
         const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
         const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
         if (failed.length) {
-          setMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
-          return
+          throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
         }
         onMerged({ ...local, recipes: merged.recipes })
+        })
       }
       const lines = [
         res.recipes.length ? `✅ Импортировано рецептов: ${res.recipes.length}` : '❌ Ни один рецепт не подошёл',

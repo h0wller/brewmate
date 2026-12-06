@@ -300,7 +300,7 @@ async function holdMutation(page: Page) {
 const releaseMutation = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('test-release-mutation')))
 const pendingMutations = (page: Page) => page.evaluate(async name =>
   (await navigator.locks.query()).pending?.filter(lock => lock.name === name).length ?? 0, mutationLock)
-async function secondCupPage(page: Page, context: import('@playwright/test').BrowserContext, id = cup.id) {
+async function secondCupPage(context: import('@playwright/test').BrowserContext, id = cup.id) {
   const other = await context.newPage()
   await other.goto('/#/journal/' + id)
   await expect(panel(other)).toBeVisible()
@@ -309,7 +309,7 @@ async function secondCupPage(page: Page, context: import('@playwright/test').Bro
 
 test('two actual tabs queue distinct confirmed observations and both survive reload and backup (A-01)', async ({ page, context }, testInfo) => {
   await open(page)
-  const other = await secondCupPage(page, context)
+  const other = await secondCupPage(context)
   const barrier = await context.newPage()
   await barrier.goto('/#/journal')
   await fill(page, false)
@@ -342,7 +342,7 @@ test('two actual tabs queue distinct confirmed observations and both survive rel
 for (const deleteFirst of [true, false]) {
   test('queued same-cup ' + (deleteFirst ? 'deletion then append' : 'append then deletion') + ' never acknowledges a stale parent (A-01)', async ({ page, context }) => {
     await open(page)
-    const other = await secondCupPage(page, context)
+    const other = await secondCupPage(context)
     await fill(page, false)
     const barrier = await context.newPage()
     await barrier.goto('/#/journal')

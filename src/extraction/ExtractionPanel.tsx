@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { withJournalMutation } from '../journalMutation'
 import type { BrewLog } from '../types'
 import { appendExtractionRecord, EXTRACTION_RECORDS_KEY, readStoredDeleted, readStoredExtractionSnapshot, readStoredLogs, uid } from '../storage'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
@@ -65,6 +66,8 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState<ExtractionRecord | null>(null)
   const attempt = useRef<ExtractionRecord | null>(null)
+  const saving = useRef(false)
+  const [isSaving, setIsSaving] = useState(false)
   const cupId = cup.id, createdAt = cup.createdAt, startedAt = cup.startedAt
 
   useEffect(() => {
@@ -94,8 +97,8 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
   const changeReading = (index: number, patch: Partial<ReadingDraft>) => {
     setDraft(old => ({ ...old, readings: old.readings.map((row, i) => i === index ? { ...row, ...patch } : row) }))
   }
-  const save = () => {
-    if (blocked) return
+  const save = async () => {
+    if (blocked || saving.current) return
     let record = attempt.current
     if (!record) {
       let measurement: ReturnType<typeof readExtractionMeasurement>
@@ -119,23 +122,30 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
     }
     setError('')
     setNotice('')
-    const result = appendExtractionRecord(cup, record)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
-    // Only the persistence boundary may acknowledge the same immutable observation.
-    if (!result.records.some(item => item.id === record.id && matchesExtractionRecordCup(item, cup))) {
-      setError('Не удалось подтвердить сохранение измерения. Повторите попытку.')
-      return
-    }
-    setHistory({ records: forCup(result.records, cup), unanchored: result.records.some(item => item.logId === cup.id && !Object.hasOwn(item, 'cupAnchor')) })
-    attempt.current = null
-    setPending(null)
-    setDraft(emptyManualDraft())
-    setConfirmed(null)
-    capture.reset()
-    setNotice('Измерение сохранено на устройстве.')
+    saving.current = true
+    setIsSaving(true)
+    const observation = record
+    try {
+      await withJournalMutation(() => {
+        const result = appendExtractionRecord(cup, observation)
+        if ('error' in result) { setError(result.error); return }
+        // Acknowledge only this immutable observation while the parent and
+        // collection are still protected by the same mutation gate.
+        if (!result.records.some(item => item.id === observation.id && matchesExtractionRecordCup(item, cup))) {
+          setError('Не удалось подтвердить сохранение измерения. Повторите попытку.')
+          return
+        }
+        setHistory({ records: forCup(result.records, cup), unanchored: result.records.some(item => item.logId === cup.id && !Object.hasOwn(item, 'cupAnchor')) })
+        attempt.current = null
+        setPending(null)
+        setDraft(emptyManualDraft())
+        setConfirmed(null)
+        capture.reset()
+        setNotice('Измерение сохранено на устройстве.')
+      })
+    } catch (failure) {
+      setError('Не удалось сохранить измерение. ' + (failure instanceof Error ? failure.message : String(failure)))
+    } finally { saving.current = false; setIsSaving(false) }
   }
   const visible = pendingDeletion ? [] : history.records.filter(record => record.id !== pending?.id)
   const entered = draft.readings.some(row => row.tds.trim() || row.temperature.trim()) || draft.dryDose.trim() || draft.beverageMass.trim()
@@ -177,7 +187,7 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
       {capture.state.kind !== 'idle' && capture.state.kind !== 'disconnected' &&
         <button type="button" className="btn secondary" onClick={() => { capture.reset(); setConfirmed(null) }}>Отключить R2</button>}
     </div>}
-    <form onSubmit={event => { event.preventDefault(); save() }}>
+    <form onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={blocked || !!pending} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {mode === 'manual' && <>
         <label className="small" style={{ display: 'block' }}>Рефрактометр
@@ -212,8 +222,8 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
       {error && <div role="alert" className="small">{error} Черновик остался на этом экране; повторите сохранение перед выходом.</div>}
       {notice && <div role="status" className="small">{notice}</div>}
       {pending
-        ? <button type="button" className="btn" disabled={blocked} onClick={save}>Повторить сохранение измерения</button>
-        : <button type="submit" className="btn" disabled={blocked || !canSave}>Сохранить измерение</button>}
+        ? <button type="button" className="btn" disabled={blocked || isSaving} onClick={() => void save()}>{isSaving ? 'Сохранение…' : 'Повторить сохранение измерения'}</button>
+        : <button type="submit" className="btn" disabled={blocked || isSaving || !canSave}>Сохранить измерение</button>}
     </form>
     <h3 style={{ fontSize: 15, marginBottom: 8 }}>История чашки</h3>
     <ul aria-label="Сохранённые измерения" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
