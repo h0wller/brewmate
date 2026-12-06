@@ -18,7 +18,7 @@ const recipe = {
   doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 2, updatedAt: 2,
 }
 
-async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted, recipes: (typeof recipe)[] = []) {
+async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted, recipes: (Omit<typeof recipe, 'steps'> & { steps: { duration: number; pourTo: number; note?: string }[] })[] = []) {
   await context.addInitScript(({ key, raw, deletedKey, deleted, recipes }) => {
     // Shared origin marker: never reseed on reload or in a second tab.
     // Otherwise an overwrite bug could be hidden by the test fixture.
@@ -707,4 +707,68 @@ test('R3-T07: failed recipe save remains a draft, retry commits only on success'
   await expect(page).toHaveURL(/#\/$/)
   await page.reload()
   expect(await r3Read(page)).toMatchObject([{ id: r3Recipe.id, title: 'R3 retry edit' }])
+})
+
+
+test('R3-T06: stale CoffeeJSON import preserves new recipes and confirmed deletion', async ({ context, page }) => {
+  await r3Seed(context, [r3Recipe, r3Other])
+  const stale = await context.newPage()
+  await page.goto('/#/')
+  await stale.goto('/#/settings')
+  await r3Edit(page, r3Recipe.id)
+  await r3Remove(page)
+  await expect(page).toHaveURL(/#\/$/)
+  await page.getByRole('button', { name: 'Новый рецепт' }).click()
+  await page.getByPlaceholder('V60 15 г').fill('R3 concurrent new')
+  await r3Save(page)
+  await expect(page).toHaveURL(/#\/$/)
+  const [chooser] = await Promise.all([
+    stale.waitForEvent('filechooser'),
+    stale.getByRole('button', { name: /Рецепты из CoffeeJSON/ }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'r3-coffeejson.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ coffeejson: '1.0', recipes: [{
+      title: 'R3 imported recipe', method: 'pour_over', brewer: { id: 'hario-v60' },
+      coffee: { value: 15, unit: 'gram' }, water: { value: 250, unit: 'gram' },
+      steps: [{ kind: 'bloom', at_s: 0, to_water: { value: 45, unit: 'gram' } }], finish_s: 150,
+    }] })),
+  })
+  await expect(stale.getByText(/Импортировано рецептов: 1/)).toBeVisible()
+  expect((await r3Read(stale)).map((r: typeof recipe) => r.title).sort()).toEqual([r3Other.title, 'R3 concurrent new', 'R3 imported recipe'].sort())
+})
+
+test('R3-T06: stale backup export reads current recipes, ordinary restore merges', async ({ context, page }, testInfo) => {
+  await r3Seed(context, [r3Recipe, r3Other])
+  const stale = await context.newPage()
+  await page.goto('/#/')
+  await stale.goto('/#/settings')
+  await r3Edit(page, r3Recipe.id)
+  await r3Remove(page)
+  await expect(page).toHaveURL(/#\/$/)
+  await r3Edit(page, r3Other.id)
+  await page.getByPlaceholder('V60 15 г').fill('R3 preserved edit')
+  await r3Save(page)
+  await expect(page).toHaveURL(/#\/$/)
+  const [file] = await Promise.all([stale.waitForEvent('download'), stale.getByRole('button', { name: /Скачать копию$/ }).click()])
+  const path = testInfo.outputPath('r3-stale-export.json')
+  await file.saveAs(path)
+  const exported = JSON.parse(await readFile(path, 'utf8'))
+  expect.soft(exported.recipes).toMatchObject([{ id: r3Other.id, title: 'R3 preserved edit' }])
+  expect.soft(exported.recipes).toHaveLength(1)
+  await upload(stale, { app: 'brewmate', version: 1, recipes: [r3Recipe, r3Other, { ...r3Recipe, id: 'r3-backup-added', title: 'R3 backup added' }] })
+  await expect(stale.getByText(/Импортировано:/)).toBeVisible()
+  expect((await r3Read(stale)).map((r: typeof recipe) => r.title).sort()).toEqual(['R3 backup added', 'R3 preserved edit'])
+})
+
+test('R3-T07: offline with no Web Locks cannot acknowledge recipe creation', async ({ context, page }) => {
+  await r3Seed(context)
+  await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }))
+  await page.goto('/#/')
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Новый рецепт' }).click()
+  await page.getByPlaceholder('V60 15 г').fill('R3 unavailable lock')
+  await r3Save(page)
+  await expect(page.getByPlaceholder('V60 15 г')).toHaveValue('R3 unavailable lock')
+  expect(await r3Read(page)).toEqual([r3Recipe])
 })
