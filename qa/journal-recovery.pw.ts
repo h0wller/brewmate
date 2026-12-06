@@ -590,6 +590,7 @@ const r3Seed = (context: BrowserContext, recipes = [r3Recipe]) =>
 test('R3-T01: marker-only deletion cannot be undone by ordinary favorite', async ({ context, page }) => {
   await r3Seed(context)
   await injectWriteFailure(context)
+  await page.goto('/#/')
   await r3Edit(page, r3Recipe.id)
   await failWrites(page, 'brewmate.recipes.v1')
   await r3Remove(page)
@@ -598,15 +599,20 @@ test('R3-T01: marker-only deletion cannot be undone by ordinary favorite', async
   expect(marker).toBeGreaterThanOrEqual(r3Recipe.updatedAt)
   expect(await r3Read(page)).toEqual([r3Recipe])
   await allowWrites(page)
+  if (await warning(page).isVisible()) await warning(page).getByRole('button', { name: 'Закрыть' }).click()
   await page.getByRole('button', { name: '← Назад' }).click()
   await expect(page).toHaveURL(/#\/$/)
   const favorite = r3Card(page, r3Recipe.title).getByRole('button', { name: 'В избранное' })
   // A filtered/disabled deleted item is also a valid safe UI.
-  if (await favorite.isVisible() && await favorite.isEnabled()) await favorite.click()
+  if (await favorite.isVisible() && await favorite.isEnabled()) {
+    await favorite.click()
+    await expect(warning(page).or(r3Card(page, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
+  }
   await page.reload()
   const stored = await r3Read(page) as (typeof r3Recipe)[]
-  expect(stored.filter(r => r.id === r3Recipe.id && r.updatedAt > marker)).toEqual([])
+  expect.soft(stored.filter(r => r.id === r3Recipe.id && r.updatedAt > marker)).toEqual([])
   expect(JSON.parse((await readDeleted(page))!)[r3Recipe.id]).toBe(marker)
+  await r3SyncDeleted(context, page)
 })
 
 test('R3-T02: a stale current-build tab cannot favorite a deleted recipe', async ({ context, page }) => {
@@ -620,10 +626,14 @@ test('R3-T02: a stale current-build tab cannot favorite a deleted recipe', async
   await expect(page).toHaveURL(/#\/$/)
   expect(await r3Read(page)).toEqual([])
   const favorite = r3Card(stale, r3Recipe.title).getByRole('button', { name: 'В избранное' })
-  if (await favorite.isVisible() && await favorite.isEnabled()) await favorite.click()
+  if (await favorite.isVisible() && await favorite.isEnabled()) {
+    await favorite.click()
+    await expect(warning(stale).or(r3Card(stale, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
+  }
   await stale.reload()
-  expect(await r3Read(stale)).toEqual([])
-  await expect(r3Card(stale, r3Recipe.title)).toHaveCount(0)
+  expect.soft(await r3Read(stale)).toEqual([])
+  await expect.soft(r3Card(stale, r3Recipe.title)).toHaveCount(0)
+  await r3SyncDeleted(context, stale)
 })
 
 test('R3-T03: a stale editor cannot recreate a deleted recipe', async ({ context, page }) => {
@@ -772,3 +782,92 @@ test('R3-T07: offline with no Web Locks cannot acknowledge recipe creation', asy
   await expect(page.getByPlaceholder('V60 15 г')).toHaveValue('R3 unavailable lock')
   expect(await r3Read(page)).toEqual([r3Recipe])
 })
+
+async function r3SyncDeleted(context: BrowserContext, page: Page) {
+  const writes: unknown[] = []
+  await context.route('https://journal-recovery.invalid/**', async route => {
+    const method = route.request().method()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+      'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (method === 'GET') return route.fulfill({ json: [{ data: { recipes: [r3Recipe], logs: [healthyLog], deleted: {} }, updated_at: '2026-01-01T00:00:00.000Z' }], headers })
+    if (method === 'PATCH') {
+      writes.push(route.request().postDataJSON().data)
+      return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+    }
+    return route.abort()
+  })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect(page.getByText(/Готово: данные синхронизированы/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ recipes: [], deleted: expect.objectContaining({ [r3Recipe.id]: expect.any(Number) }) })
+  expect(await r3Read(page)).toEqual([])
+}
+
+test('R3-T07: failed recipe read leaves bytes and draft intact; offline retry succeeds', async ({ context, page }) => {
+  await r3Seed(context)
+  await context.addInitScript(() => {
+    const original = Storage.prototype.getItem
+    Storage.prototype.getItem = function (key) {
+      if (this === localStorage && key === 'brewmate.recipes.v1' && sessionStorage.getItem('__r3_fail_read') === 'yes') {
+        throw new DOMException('synthetic read failure', 'SecurityError')
+      }
+      return original.call(this, key)
+    }
+  })
+  await r3Edit(page, r3Recipe.id)
+  await page.getByPlaceholder('V60 15 г').fill('R3 read retry')
+  await page.evaluate(() => sessionStorage.setItem('__r3_fail_read', 'yes'))
+  await r3Save(page)
+  await expect(page.getByPlaceholder('V60 15 г')).toHaveValue('R3 read retry')
+  await expect(page.getByText(/(не удалось|ошибка|хранилищ)/i).first()).toBeVisible()
+  await page.evaluate(() => sessionStorage.removeItem('__r3_fail_read'))
+  expect(await r3Read(page)).toEqual([r3Recipe])
+  await context.setOffline(true)
+  await r3Save(page)
+  await expect(page).toHaveURL(/#\/$/)
+  expect(await r3Read(page)).toMatchObject([{ id: r3Recipe.id, title: 'R3 read retry' }])
+})
+
+for (const cancel of [true, false]) {
+  test('R3-T07: queued recipe edit ' + (cancel ? 'cancels on route departure' : 'times out without acknowledgement'), async ({ context, page }) => {
+    test.setTimeout(30000)
+    await r3Seed(context)
+    await r3Edit(page, r3Recipe.id)
+    await page.getByPlaceholder('V60 15 г').fill('R3 queued edit')
+    const barrier = await context.newPage()
+    await barrier.goto('/#/journal')
+    const lockName = 'brewmate:journal-mutation:v1'
+    await barrier.evaluate(name => new Promise<void>((resolve, reject) => {
+      void navigator.locks.request(name, async () => {
+        resolve()
+        await new Promise<void>(done => window.addEventListener('release-r3', () => done(), { once: true }))
+      }).catch(reject)
+    }), lockName)
+    try {
+      await r3Save(page)
+      await expect.poll(() => barrier.evaluate(async name =>
+        (await navigator.locks.query()).pending?.filter(lock => lock.name === name).length ?? 0, lockName)).toBe(1)
+      expect(await r3Read(barrier)).toEqual([r3Recipe])
+      if (cancel) await page.goto('/#/journal')
+      else {
+        await expect(page.getByText(/занят другой вкладкой/)).toBeVisible({ timeout: 13000 })
+        await expect(page.getByPlaceholder('V60 15 г')).toHaveValue('R3 queued edit')
+      }
+    } finally {
+      await barrier.evaluate(() => window.dispatchEvent(new Event('release-r3')))
+    }
+    await barrier.evaluate(name => navigator.locks.request(name, () => undefined), lockName)
+    expect(await r3Read(barrier)).toEqual([r3Recipe])
+    await barrier.close()
+    if (!cancel) {
+      await r3Save(page)
+      await expect(page).toHaveURL(/#\/$/)
+      expect(await r3Read(page)).toMatchObject([{ title: 'R3 queued edit' }])
+    }
+  })
+}
