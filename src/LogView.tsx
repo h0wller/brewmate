@@ -131,11 +131,13 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
   /* если зерно удалили, запись всё равно показывает сохранённое имя */
   const beanKnown = !log.beanId || beans.some(b => b.id === log.beanId)
+  // Keep the ref stable so edits do not move focus back to the heading.
+  const [focusHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
 
   return (
     <div>
       <button className="back" onClick={onBack}>← Журнал</button>
-      <h1>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
+      <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
       <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
       {pendingDeletion

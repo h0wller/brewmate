@@ -10,7 +10,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts"
+    "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts",
+    "test:a11y": "playwright test --config playwright.harness-a11y.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
@@ -18,10 +19,12 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
+    "fast-check": "4.11.0",
     "oxlint": "^1.79.0",
     "typescript": "~6.0.2",
     "vite": "^8.4.1",

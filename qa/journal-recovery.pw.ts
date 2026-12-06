@@ -871,3 +871,75 @@ for (const cancel of [true, false]) {
     }
   })
 }
+
+// #129: exercise the actual settings UI, Supabase client and local apply.
+// Only the synthetic server is intercepted; no real service is contacted.
+for (const outcome of ['late-protection', 'success', 'server-rejection'] as const) {
+  test('#129 distinguishes server and local outcomes: ' + outcome, async ({ context, page }) => {
+    await seedProtected(context, JSON.stringify([healthyLog]), '{}')
+    const requests: string[] = []
+    const writes: unknown[] = []
+    let beforeLocalApply: Awaited<ReturnType<typeof storageSnapshot>> | undefined
+    await context.route('https://journal-recovery.invalid/**', async route => {
+      const method = route.request().method()
+      const headers = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+        'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+      }
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      requests.push(method)
+      if (method === 'GET') return route.fulfill({
+        json: [{ data: { recipes: [recipe], logs: [], deleted: {} }, updated_at: '2026-01-01T00:00:00.000Z' }],
+        headers,
+      })
+      if (method === 'PATCH') {
+        writes.push(route.request().postDataJSON().data)
+        if (outcome === 'server-rejection') return route.fulfill({
+          status: 403, headers, json: { code: '42501', message: 'synthetic rejection' },
+        })
+        if (outcome === 'late-protection') {
+          // The server write is in flight: introduce opaque local evidence
+          // after preflight and after the outgoing payload has been prepared.
+          await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: logsKey, raw: rawJournal })
+          beforeLocalApply = await storageSnapshot(page)
+        }
+        return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+      }
+      return route.abort()
+    })
+
+    await page.goto('/#/settings')
+    const sync = page.getByRole('button', { name: /Синхронизировать/ })
+    await expect(sync).toBeEnabled()
+    const before = await storageSnapshot(page)
+    await sync.click()
+
+    if (outcome === 'late-protection') {
+      await expect(page.getByText(/^⚠️ Серверная синхронизация завершена, но локальное применение остановлено:/)).toContainText('provenance неизвестной версии')
+      expect(beforeLocalApply).toBeDefined()
+      expect(await storageSnapshot(page)).toEqual(beforeLocalApply)
+      expect(await readJournal(page)).toBe(rawJournal)
+      await expect(page.getByText(/^❌ /)).toHaveCount(0)
+    } else if (outcome === 'server-rejection') {
+      await expect(page.getByText(/^❌ Недостаточно прав на запись данных синхронизации/)).toBeVisible()
+      expect(await storageSnapshot(page)).toEqual(before)
+      await expect(page.getByText(/^⚠️ Серверная синхронизация завершена/)).toHaveCount(0)
+    } else {
+      await expect(page.getByText(/^✅ Готово: данные синхронизированы с сервером и сохранены на устройстве/)).toBeVisible()
+      const stored = JSON.parse((await storageSnapshot(page))['brewmate.recipes.v1'] ?? '[]')
+      expect(stored).toEqual(expect.arrayContaining([expect.objectContaining({ id: recipe.id, title: recipe.title })]))
+      expect(JSON.parse((await readJournal(page)) ?? '[]')).toEqual(expect.arrayContaining([expect.objectContaining({ id: healthyLog.id, notes: healthyLog.notes })]))
+    }
+
+    await expect(sync).toBeEnabled()
+    if (outcome !== 'success') await expect(page.getByText(/^✅ Готово: данные синхронизированы/)).toHaveCount(0)
+    expect(requests).toEqual(['GET', 'PATCH'])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      recipes: expect.arrayContaining([expect.objectContaining({ id: recipe.id })]),
+      logs: expect.arrayContaining([expect.objectContaining({ id: healthyLog.id })]),
+    })
+  })
+}
+

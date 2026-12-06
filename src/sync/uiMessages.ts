@@ -2,6 +2,21 @@ export function syncConfigSaveWarning(saved: boolean): string {
   return saved ? '' : ' Настройки подключения на устройстве не сохранились.'
 }
 
+/* Server commit and local apply are separate outcomes: a failed apply must not
+   read as full success even though the server already has the data. */
+export function syncCompletion(failed: string[], configSaved: boolean): { apply: boolean; message: string } {
+  if (failed.length) {
+    return {
+      apply: false,
+      message: '⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.',
+    }
+  }
+  return {
+    apply: true,
+    message: '✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + syncConfigSaveWarning(configSaved),
+  }
+}
+
 export interface SyncFailureLike {
   code?: string
   message: string
