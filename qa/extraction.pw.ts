@@ -379,3 +379,84 @@ test('unavailable cross-context coordination refuses observation without losing 
   expect(await disk(page)).toEqual([])
   await expect(panel(page).getByLabel('TDS 1, %', { exact: true })).toHaveValue('1,38')
 })
+
+test('append and prune of a different cup serialize without losing the new observation (A-01)', async ({ page, context }) => {
+  const otherCup = { ...cup, id: 'other-pruned-cup', title: 'Удаляемая чашка' }
+  const old = { ...record, logId: otherCup.id, id: 'old-other-observation' }
+  await open(page, [old])
+  await page.evaluate(({ cup, otherCup, logKey }) => localStorage.setItem(logKey, JSON.stringify([cup, otherCup])), { cup, otherCup, logKey })
+  const other = await secondCupPage(context, otherCup.id)
+  const barrier = await context.newPage()
+  await barrier.goto('/#/journal')
+  await fill(page, false)
+  await holdMutation(barrier)
+  try {
+    await save(page).click()
+    await expect.poll(() => pendingMutations(barrier)).toBe(1)
+    await other.getByRole('button', { name: 'Удалить запись' }).click()
+    await expect.poll(() => pendingMutations(barrier)).toBe(2)
+    expect(await disk(page)).toEqual([old])
+  } finally { await releaseMutation(barrier) }
+  await expect(other).toHaveURL(/#\/journal$/)
+  await expect.poll(async () => (await disk(page)).map((item: { logId: string }) => item.logId)).toEqual([cup.id])
+  await page.reload()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  await barrier.close()
+  await other.close()
+})
+
+test('an observation appended while cloud PATCH is pending survives local apply and next sync (A-01)', async ({ page, context }) => {
+  await open(page)
+  const other = await secondCupPage(context)
+  await page.evaluate(() => localStorage.setItem('brewmate.sync.v1', JSON.stringify({
+    url: 'https://extraction-concurrency.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
+  })))
+  const remoteCup = { ...cup, id: 'remote-deleted-cup', title: 'Удалённая чашка' }
+  const remoteObservation = { ...record, id: 'remote-pruned-observation', logId: remoteCup.id }
+  let remote: unknown = { logs: [cup, remoteCup], extractionRecords: [remoteObservation], deleted: { [remoteCup.id]: 20 } }
+  const writes: unknown[] = []
+  let resumePatch: () => void = () => undefined
+  const pause = new Promise<void>(resolve => { resumePatch = resolve })
+  await context.route('https://extraction-concurrency.invalid/**', async route => {
+    const method = route.request().method()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+      'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (method === 'GET') return route.fulfill({ json: [{ data: remote, updated_at: '2026-01-01T00:00:00.000Z' }], headers })
+    if (method === 'PATCH') {
+      remote = route.request().postDataJSON().data
+      writes.push(remote)
+      if (writes.length === 1) await pause
+      return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+    }
+    return route.abort()
+  })
+  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  await fill(other, false)
+  try {
+    await page.getByRole('button', { name: /Синхронизировать/ }).click()
+    await expect.poll(() => writes.length).toBe(1)
+    expect(writes[0]).toMatchObject({ extractionRecords: [], deleted: { [remoteCup.id]: 20 } })
+    // The local stage has committed before PATCH and the lock is free.
+    expect(await disk(other)).toMatchObject({ staged: [{ record: remoteObservation }] })
+    await save(other).click()
+    await expect(saved(other).getByText('1,38%', { exact: true })).toBeVisible()
+  } finally { resumePatch() }
+  await expect(page.getByText(/Готово: данные синхронизированы/)).toBeVisible()
+  const after = await disk(other)
+  expect(after.records).toHaveLength(1)
+  expect(after.records[0]).toMatchObject({ logId: cup.id })
+  expect(after.staged).toEqual([{ record: remoteObservation, anchor: remoteObservation.cupAnchor }])
+  await other.reload()
+  await expect(saved(other).getByText('1,38%', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect.poll(() => writes.length).toBe(2)
+  await expect(page.getByText(/Готово: данные синхронизированы/)).toBeVisible()
+  expect(writes[1]).toMatchObject({ extractionRecords: after.records })
+  expect(await disk(other)).toEqual(after)
+  await other.close()
+})

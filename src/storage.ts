@@ -51,6 +51,7 @@ export function prependRepeatedRecipe(
   pendingUnrelated: ReadonlyMap<string, number>,
 ): { recipes: Recipe[]; deleted: Tombstones } | { error: string } {
   try {
+    assertJournalMutationHeld()
     // Read confirmed markers together with the fresh source and recipe list.
     // Never promote unconfirmed React state or retry a rejected marker here.
     const deleted = readStoredDeleted()
@@ -206,6 +207,7 @@ export function stageExtractionRecords(
   incoming: ExtractionRecord[] | undefined,
   sources?: readonly Pick<AppData, 'logs' | 'extractionRecords'>[],
 ): boolean {
+  assertJournalMutationHeld()
   const stored = readStoredExtractionSnapshot()
   const union = mergeExtractionRecords(stored.records, incoming, [], {})
   if (union === undefined) return true
@@ -232,6 +234,7 @@ export function stageExtractionRecords(
 // Prune only after the parent and marker writes; a marker-only deletion still has a parent on disk.
 export function pruneStoredExtractionRecords(previousParents: readonly BrewLog[], otherWitnesses: readonly BrewLog[] = []): boolean {
   try {
+    assertJournalMutationHeld()
     const { records, staged } = readStoredExtractionSnapshot()
     if (!records?.length) return true
     const { entries } = readJournalSource()
@@ -268,6 +271,7 @@ export function appendExtractionRecord(
   record: ExtractionRecord,
 ): { records: ExtractionRecord[] } | { error: string } {
   try {
+    assertJournalMutationHeld()
     if (!matchesExtractionRecordCup(record, expected) || record.id === record.logId || !readExtractionMeasurement(record.measurement)) {
       return { error: 'Измерение или ссылка на чашку некорректны.' }
     }
@@ -321,6 +325,7 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
 
 export function saveLogs(logs: BrewLog[]): boolean {
   try {
+    assertJournalMutationHeld()
     assertLocalJournalWritable()
     return writeJSON(LKEY, logs.map(logForStorage))
   } catch (error) {
@@ -351,6 +356,7 @@ export function readStoredDeleted(): Tombstones {
    A mixed request can persist unrelated markers but must report false. */
 export function saveDeleted(d: Tombstones): boolean {
   try {
+    assertJournalMutationHeld()
     const raw = readProtectedJournal()
     const stored = readStoredDeleted()
 
@@ -421,6 +427,7 @@ function assertJournalSnapshot(expected: BrewLog[]): void {
 
 export function saveJournalChange(expected: BrewLog[], next: BrewLog[]): boolean {
   try {
+    assertJournalMutationHeld()
     assertJournalSnapshot(expected)
     return saveLogs(next)
   } catch (error) {
@@ -445,6 +452,7 @@ export function deleteJournalEntry(
   if (!log) return { status: 'failed' }
   let deleted: Tombstones
   try {
+    assertJournalMutationHeld()
     assertJournalSnapshot(expected)
     readStoredExtractionSnapshot()
     const previous = readStoredDeleted()

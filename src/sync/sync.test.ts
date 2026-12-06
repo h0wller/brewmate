@@ -1,9 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, sanitizeData } from './merge'
 import { syncAll, syncWithStore } from './sync'
 import type { BrewLog, Recipe } from '../types'
 
 
+// The HTTP-contract tests run in Node, not a browser. Supply a single-context
+// LockManager test double; actual cross-context ordering is covered in Chromium.
+beforeEach(() => vi.stubGlobal('navigator', {
+  userAgent: globalThis.navigator?.userAgent,
+  locks: { request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) =>
+    callback({ name, mode: 'exclusive' }) },
+}))
 afterEach(() => vi.unstubAllGlobals())
 
 describe('syncAll request authorization header', () => {
