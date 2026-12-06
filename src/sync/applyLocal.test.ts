@@ -44,6 +44,76 @@ describe('локальная запись импортированных дан�
   })
 })
 
+describe('persisted extraction sidecar', () => {
+  const key = 'brewmate.extraction-records.v1'
+  const journal = 'brewmate.logs.v1'
+  const markers = 'brewmate.deleted.v1'
+  const log: BrewLog = {
+    id: 'cup', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 92,
+    steps: [], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+  }
+  const first = { version: 1 as const, id: 'first', logId: log.id, measurement: { version: 9, opaque: [3] } }
+  const second = { ...first, id: 'second' }
+  const data = (extractionRecords = [first]) => ({ ...emptyData(), logs: [log], extractionRecords })
+  const install = (failOn?: string) => {
+    globalThis.localStorage = fakeStorage(failOn)
+    store[journal] = JSON.stringify([log])
+    store[key] = JSON.stringify([first])
+  }
+
+  it('unions measurements appended after a stale apply snapshot, retaining opaque JSON', () => {
+    install()
+    expect(applyLocalData(data([second]))).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([first, second])
+    expect(applyLocalData({ ...emptyData(), logs: [log] })).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([first, second])
+  })
+
+  it('does not replace conflicting or malformed stored data even partially', () => {
+    install()
+    const before = { ...store }
+    expect(() => applyLocalData(data([{ ...first, measurement: null }]))).toThrow(/измерен/)
+    expect(store).toEqual(before)
+    store[key] = ' { "version":9,"payload":[12] } '
+    expect(() => applyLocalData(data())).toThrow(/измерен/)
+    expect(store).toEqual({ ...before, [key]: ' { "version":9,"payload":[12] } ' })
+    const recovery = prepareLocalBackupDownload(data(), emptyProfile())
+    expect(recovery.recovery).toBe(true)
+    expect(recovery.text).toBe(store[key])
+  })
+
+  it('exports the freshly persisted sidecar without trusting optimistic tombstones', () => {
+    install()
+    const backup = prepareLocalBackupDownload({ ...emptyData(), deleted: { cup: 40 } }, emptyProfile())
+    expect(JSON.parse(backup.text)).toMatchObject({ extractionRecords: [first], deleted: {} })
+  })
+
+  it.each([journal, markers])('retains observations if writing %s fails, then prunes on retry', failOn => {
+    install(failOn)
+    const deletion = { ...emptyData(), deleted: { cup: 20 } }
+    expect(applyLocalData(deletion).length).toBeGreaterThan(0)
+    expect(JSON.parse(store[key])).toEqual([first])
+    expect(JSON.parse(store[journal])).toEqual([log])
+    globalThis.localStorage = fakeStorage()
+    expect(applyLocalData(deletion)).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([])
+    expect(JSON.parse(store[journal])).toEqual([])
+    expect(JSON.parse(store[markers])).toEqual({ cup: 20 })
+    expect(applyLocalData(data())).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([])
+    expect(JSON.parse(store[journal])).toEqual([])
+  })
+
+  it('prunes on local deletion only after both journal and marker writes succeeded', () => {
+    install(journal)
+    expect(deleteJournalEntry(loadLogs(), log.id, 20).status).toBe('marker_only')
+    expect(JSON.parse(store[key])).toEqual([first])
+    globalThis.localStorage = fakeStorage()
+    expect(deleteJournalEntry(loadLogs(), log.id, 20).status).toBe('deleted')
+    expect(JSON.parse(store[key])).toEqual([])
+  })
+})
+
 
 describe('local journal persistence preserves incompatible opaque evidence (#127)', () => {
   const key = 'brewmate.logs.v1'
