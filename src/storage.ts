@@ -3,13 +3,13 @@ import { mergeDeleted, sanitizeData, wouldDiscardOpaqueCurveEvidence } from './s
 import { migrateGrind } from './grinders/grind'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { logForStorage } from './brewlog/grindSource'
-import type { Tombstones } from './sync/merge'
+import type { AppData, Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
-import { mergeExtractionRecords, readExtractionRecords } from './extraction/records'
-import type { ExtractionRecord } from './extraction/records'
+import { matchesExtractionCup, mergeExtractionRecords, readExtractionRecords } from './extraction/records'
+import type { ExtractionCupAnchor, ExtractionRecord, StagedExtraction } from './extraction/records'
 import { readExtractionMeasurement } from './extraction/measurement'
 
 const RKEY = 'brewmate.recipes.v1'
@@ -125,37 +125,123 @@ export function readExtractionSource(): string | null {
   return localStorage.getItem(EXTRACTION_RECORDS_KEY)
 }
 
-export function parseExtractionSource(raw: string | null): ExtractionRecord[] | undefined {
-  if (raw === null) return undefined
+interface ExtractionSnapshot {
+  records?: ExtractionRecord[]
+  staged: StagedExtraction
+}
+
+function parseExtractionSnapshot(raw: string | null): ExtractionSnapshot {
+  if (raw === null) return { staged: new Map() }
   let parsed: unknown
   try { parsed = JSON.parse(raw) }
   catch { throw new Error('Исходные измерения повреждены. Скачайте файл восстановления.') }
-  return readExtractionRecords(parsed)
+  if (Array.isArray(parsed)) return { records: readExtractionRecords(parsed), staged: new Map() }
+  const wrapper = parsed as { version?: unknown; records?: unknown; staged?: unknown } | null
+  const invalid = () => new Error('Исходные измерения имеют несовместимый формат. Скачайте файл восстановления.')
+  if (!wrapper || wrapper.version !== 1 || !Array.isArray(wrapper.records) ||
+      !Array.isArray(wrapper.staged) || !wrapper.staged.length || Object.keys(wrapper).length !== 3) throw invalid()
+  const pending = wrapper.staged.map((entry: unknown) => {
+    if (!entry || typeof entry !== 'object' || !('record' in entry) || !('anchor' in entry) || Object.keys(entry).length !== 2) throw invalid()
+    const anchor = entry.anchor as ExtractionCupAnchor | null
+    if (anchor !== null && (!anchor || typeof anchor !== 'object' ||
+      !Number.isFinite(anchor.createdAt) || !Number.isFinite(anchor.startedAt) || Object.keys(anchor).length !== 2)) throw invalid()
+    return { record: entry.record, anchor }
+  })
+  const standard = wrapper.records
+  const records = readExtractionRecords([...standard, ...pending.map(entry => entry.record)]) ?? []
+  if (records.length !== standard.length + pending.length) throw invalid()
+  const staged = new Map<string, ExtractionCupAnchor | null>()
+  pending.forEach(({ anchor }, i) => staged.set(records[standard.length + i].id, anchor))
+  return { records, staged }
 }
 
-export const readStoredExtractionRecords = () => parseExtractionSource(readExtractionSource())
+export const readStoredExtractionSnapshot = () => parseExtractionSnapshot(readExtractionSource())
+
+function visibleExtractions(snapshot: ExtractionSnapshot, logs: readonly BrewLog[]): ExtractionRecord[] | undefined {
+  if (!snapshot.staged.size) return snapshot.records
+  const cups = new Map<string, BrewLog | null>()
+  for (const log of logs) cups.set(log.id, cups.has(log.id) ? null : log)
+  return snapshot.records?.filter(record => {
+    if (!snapshot.staged.has(record.id)) return true
+    const parent = cups.get(record.logId)
+    return !!parent && matchesExtractionCup(snapshot.staged.get(record.id), parent)
+  })
+}
+
+export function parseExtractionSource(raw: string | null, logs: readonly BrewLog[]): ExtractionRecord[] | undefined {
+  const snapshot = parseExtractionSnapshot(raw)
+  const visible = visibleExtractions(snapshot, logs)
+  // Regular backup JSON has no place for unresolved local identity anchors.
+  if (visible?.length !== snapshot.records?.length) throw new Error('Не удалось подтвердить связь измерений с чашкой.')
+  return snapshot.records
+}
+
 export function loadExtractionRecords(): ExtractionRecord[] | undefined {
-  try { return readStoredExtractionRecords() } catch { return undefined }
+  try {
+    const snapshot = readStoredExtractionSnapshot()
+    return snapshot.staged.size ? visibleExtractions(snapshot, readStoredLogs()) : snapshot.records
+  } catch { return undefined }
 }
 
-const saveExtractionRecords = (records: ExtractionRecord[]): boolean => writeJSON(EXTRACTION_RECORDS_KEY, records)
+function saveExtractionRecords(records: ExtractionRecord[], staged: StagedExtraction): boolean {
+  if (!staged.size) return writeJSON(EXTRACTION_RECORDS_KEY, records)
+  return writeJSON(EXTRACTION_RECORDS_KEY, {
+    version: 1,
+    records: records.filter(record => !staged.has(record.id)),
+    staged: records.filter(record => staged.has(record.id)).map(record => ({ record, anchor: staged.get(record.id) })),
+  })
+}
 
-/** Stage a fresh union without treating a remote/import marker as already persisted. */
-export function stageExtractionRecords(incoming: ExtractionRecord[] | undefined): boolean {
-  const stored = readStoredExtractionRecords()
-  const union = mergeExtractionRecords(stored, incoming, [], {})
-  return union === undefined || union.length === stored?.length || saveExtractionRecords(union)
+/** Before server pruning, preserve an observation and its witnessed parent in one write.
+ * Without parent evidence, record an unknown anchor rather than guessing on retry. */
+export function stageExtractionRecords(
+  incoming: ExtractionRecord[] | undefined,
+  sources?: readonly Pick<AppData, 'logs' | 'extractionRecords'>[],
+): boolean {
+  const stored = readStoredExtractionSnapshot()
+  const union = mergeExtractionRecords(stored.records, incoming, [], {})
+  if (union === undefined) return true
+  const staged = new Map(stored.staged)
+  if (sources) {
+    const witnesses = new Map<string, ExtractionCupAnchor>()
+    for (const source of sources) {
+      const cups = new Map(source.logs.map(parent => [parent.id, parent]))
+      for (const record of source.extractionRecords ?? []) {
+        const parent = cups.get(record.logId)
+        if (parent && Number.isFinite(parent.createdAt) && Number.isFinite(parent.startedAt)) {
+          witnesses.set(record.id, { createdAt: parent.createdAt, startedAt: parent.startedAt })
+        }
+      }
+    }
+    for (const record of incoming ?? []) {
+      if (staged.has(record.id)) continue
+      staged.set(record.id, witnesses.get(record.id) ?? null)
+    }
+  }
+  return (union.length === stored.records?.length && staged.size === stored.staged.size) || saveExtractionRecords(union, staged)
 }
 
 // Prune only after the parent and marker writes; a marker-only deletion still has a parent on disk.
-export function pruneStoredExtractionRecords(): boolean {
+export function pruneStoredExtractionRecords(previousParents: readonly BrewLog[]): boolean {
   try {
-    const stored = readStoredExtractionRecords()
-    if (!stored?.length) return true
+    const { records, staged } = readStoredExtractionSnapshot()
+    if (!records?.length) return true
     const { entries } = readJournalSource()
     if (!Array.isArray(entries) || !entries.every(hasStoredId)) throw new Error(LOCAL_JOURNAL_PROTECTED)
-    const remaining = mergeExtractionRecords(stored, undefined, entries, readStoredDeleted())
-    return !remaining || remaining.length === stored.length || saveExtractionRecords(remaining)
+    const allowed = mergeExtractionRecords(records, undefined, entries, readStoredDeleted()) ?? []
+    const ids = new Set(allowed.map(record => record.id))
+    const previous = new Map(previousParents.map(log => [log.id, log]))
+    // On restart, marker + absence is insufficient to delete the only recovery copy:
+    // keep the staged orphan until a matching local parent is witnessed and removed.
+    const remaining = records.filter(record => {
+      if (ids.has(record.id)) return true
+      if (!staged.has(record.id)) return false
+      const parent = previous.get(record.logId)
+      return !parent || !matchesExtractionCup(staged.get(record.id), parent)
+    })
+    if (remaining.length === records.length) return true
+    const remainingIds = new Set(remaining.map(record => record.id))
+    return saveExtractionRecords(remaining, new Map([...staged].filter(([id]) => remainingIds.has(id))))
   } catch (error) {
     reportStorageError(EXTRACTION_RECORDS_KEY, error)
     return false
@@ -188,9 +274,14 @@ export function appendExtractionRecord(
       (Object.hasOwn(deleted, current.id) && deleted[current.id] >= (current.updatedAt ?? 0))) {
       return { error: 'Сохранённая чашка изменилась или удалена. Обновите журнал перед записью измерения.' }
     }
-    const stored = readStoredExtractionRecords()
-    const records = mergeExtractionRecords(stored, [record], [], {})
-    if (records && (records.length === stored?.length || saveExtractionRecords(records))) return { records }
+    const stored = readStoredExtractionSnapshot()
+    if (stored.staged.has(record.id) && !matchesExtractionCup(stored.staged.get(record.id), current)) {
+      return { error: 'Не удалось подтвердить связь измерения с чашкой.' }
+    }
+    const records = mergeExtractionRecords(stored.records, [record], [], {})
+    if (records && (records.length === stored.records?.length || saveExtractionRecords(records, stored.staged))) {
+      return { records: visibleExtractions({ records, staged: stored.staged }, entries.filter(hasStoredId) as BrewLog[]) ?? [] }
+    }
   } catch (error) {
     reportStorageError(EXTRACTION_RECORDS_KEY, error)
   }
@@ -344,7 +435,7 @@ export function deleteJournalEntry(
   let deleted: Tombstones
   try {
     assertJournalSnapshot(expected)
-    readStoredExtractionRecords()
+    readStoredExtractionSnapshot()
     const previous = readStoredDeleted()
     const old = Object.hasOwn(previous, id) ? previous[id] : 0
     const timestamp = Math.max(now, old, log.updatedAt ?? 0)
@@ -368,7 +459,7 @@ export function deleteJournalEntry(
   }
   const logs = expected.filter(item => item.id !== id)
   if (!saveJournalChange(expected, logs)) return { status: 'marker_only', deleted }
-  if (!pruneStoredExtractionRecords()) return { status: 'deleted', logs, deleted, extractionCleanupPending: true }
+  if (!pruneStoredExtractionRecords([log])) return { status: 'deleted', logs, deleted, extractionCleanupPending: true }
   return { status: 'deleted', logs, deleted }
 }
 

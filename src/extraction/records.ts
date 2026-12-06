@@ -9,6 +9,18 @@ export interface ExtractionRecord {
   measurement: unknown
 }
 
+export interface ExtractionCupAnchor {
+  createdAt: number
+  startedAt: number
+}
+
+/** Storage-only; null means that staging could not witness a parent. */
+export type StagedExtraction = ReadonlyMap<string, ExtractionCupAnchor | null>
+
+export function matchesExtractionCup(anchor: ExtractionCupAnchor | null | undefined, log: ExtractionCupAnchor): boolean {
+  return !!anchor && anchor.createdAt === log.createdAt && anchor.startedAt === log.startedAt
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)

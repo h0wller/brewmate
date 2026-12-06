@@ -8,8 +8,8 @@ import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
 import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 import { carryLogGrindSource, logForStorage } from '../brewlog/grindSource'
-import { mergeExtractionRecords, readExtractionRecords } from '../extraction/records'
-import type { ExtractionRecord } from '../extraction/records'
+import { matchesExtractionCup, mergeExtractionRecords, readExtractionRecords } from '../extraction/records'
+import type { ExtractionRecord, StagedExtraction } from '../extraction/records'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -26,6 +26,8 @@ export interface AppData {
   /** Optional for pre-feature data; absence must never erase remote records. */
   extractionRecords?: ExtractionRecord[]
 }
+
+export type LocalSyncData = AppData & { stagedExtraction?: StagedExtraction }
 
 interface Item { id: string; createdAt?: number; updatedAt?: number }
 
@@ -243,7 +245,7 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
   return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-export function assertExtractionCupIdentity(
+function assertExtractionCupIdentity(
   records: readonly ExtractionRecord[], ...sources: BrewLog[][]
 ): void {
   const measuredIds = new Set(records.map(record => record.logId))
@@ -261,17 +263,17 @@ export function assertExtractionCupIdentity(
   }
 }
 
-function assertNoOrphanRebinding(source: AppData, other: AppData, surviving: Set<string>): void {
+function assertNoOrphanRebinding(source: AppData, other: AppData, surviving: Set<string>, anchored?: Set<string>): void {
   if (!source.extractionRecords?.length) return
   const parents = new Set(source.logs.map(log => log.id))
   const witnessed = new Set(other.extractionRecords?.map(record => record.id))
   if (source.extractionRecords.some(record => surviving.has(record.logId) &&
-    !parents.has(record.logId) && !witnessed.has(record.id))) {
+    !parents.has(record.logId) && !witnessed.has(record.id) && !anchored?.has(record.id))) {
     throw new Error('Слияние измерений остановлено: не удалось подтвердить связь измерения с чашкой. Сохраните исходные данные.')
   }
 }
 
-export function mergeData(local: AppData, remote: AppData): AppData {
+export function mergeData(local: AppData, remote: AppData, staged?: StagedExtraction): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
   assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
   const logs = mergeList(local.logs, remote.logs, deleted)
@@ -279,8 +281,20 @@ export function mergeData(local: AppData, remote: AppData): AppData {
   if (extractionRecords !== undefined) {
     assertExtractionCupIdentity([...(local.extractionRecords ?? []), ...(remote.extractionRecords ?? [])], local.logs, remote.logs)
     const surviving = new Set(logs.map(log => log.id))
+    const anchored = new Set<string>()
+    if (staged?.size) {
+      const parents = new Map(logs.map(log => [log.id, log]))
+      for (const record of extractionRecords) {
+        const parent = parents.get(record.logId)
+        if (!parent || !staged.has(record.id)) continue
+        if (!matchesExtractionCup(staged.get(record.id), parent)) {
+          throw new Error('Слияние измерений остановлено: не удалось подтвердить связь сохранённого измерения с чашкой.')
+        }
+        anchored.add(record.id)
+      }
+    }
     // The immutable union has already verified that any shared ID has identical content.
-    assertNoOrphanRebinding(local, remote, surviving)
+    assertNoOrphanRebinding(local, remote, surviving, anchored)
     assertNoOrphanRebinding(remote, local, surviving)
   }
   return {

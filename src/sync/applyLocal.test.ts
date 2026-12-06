@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './applyLocal'
 import { emptyData } from './merge'
 import { syncWithStore } from './sync'
-import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs, stageExtractionRecords } from '../storage'
+import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadExtractionRecords, loadLogs, prependRepeatedRecipe, readStoredExtractionSnapshot, saveDeleted, saveJournalChange, saveLogs, stageExtractionRecords } from '../storage'
 import { repeatPlanFromLog } from '../brewlog/repeatPlan'
 import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
@@ -210,12 +210,16 @@ describe('persisted extraction sidecar', () => {
   it('keeps the only remote observation when a cup survives an in-flight deletion PATCH', async () => {
     install()
     delete store[key]
+    const writeStorage = vi.spyOn(localStorage, 'setItem')
     let remote: unknown = { ...data(), deleted: { cup: 20 } }
     const merged = await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
       read: async () => ({ data: remote, updatedAt: '2026-01-01T00:00:00Z' }),
       insert: vi.fn(),
       update: async write => {
-        expect(JSON.parse(store[key])).toEqual([first])
+        expect(writeStorage.mock.calls.map(([key]) => key)).toEqual([key])
+        expect(readStoredExtractionSnapshot()).toEqual({
+          records: [first], staged: new Map([[first.id, { createdAt: log.createdAt, startedAt: log.startedAt }]]),
+        })
         expect(write.data.extractionRecords).toEqual([])
         remote = write.data
         store[journal] = JSON.stringify([{ ...log, notes: 'saved while PATCH pending', updatedAt: 30 }])
@@ -224,7 +228,7 @@ describe('persisted extraction sidecar', () => {
     }, Date.now, stageExtractionRecords)
     expect(applyLocalData(merged)).toEqual([])
     expect(JSON.parse(store[journal])).toMatchObject([{ notes: 'saved while PATCH pending' }])
-    expect(JSON.parse(store[key] ?? '[]')).toEqual([first])
+    expect(loadExtractionRecords()).toEqual([first])
   })
 
   it('does not send a destructive PATCH without a durable copy, and recovers after a lost response', async () => {
@@ -243,10 +247,98 @@ describe('persisted extraction sidecar', () => {
     expect(update).not.toHaveBeenCalled()
     globalThis.localStorage = fakeStorage()
     await expect(sync()).rejects.toThrow('simulated lost response')
-    expect(JSON.parse(store[key])).toEqual([first])
+    expect(loadExtractionRecords()).toEqual([first])
     update.mockImplementationOnce(async () => ({ updated: true }))
     expect(applyLocalData(await sync())).toEqual([])
-    expect(JSON.parse(store[key])).toEqual([first])
+    expect(loadExtractionRecords()).toEqual([first])
+  })
+
+  it.each(['same remote parent', 'different local parent'] as const)(
+    'uses durable cup identity on a new sync after a lost PATCH response: %s', async scenario => {
+      install()
+      delete store[key]
+      store[journal] = '[]'
+      let remote = { data: { ...data(), deleted: { cup: 20 } } as unknown, updatedAt: '2026-01-01T00:00:00Z' }
+      await expect(syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+        read: async () => remote,
+        insert: vi.fn(),
+        update: async write => {
+          expect(write.data.extractionRecords).toEqual([])
+          expect(store[key]).toContain(first.id)
+          remote = { data: write.data, updatedAt: write.updated_at }
+          throw new Error('simulated restart after lost response')
+        },
+      }, Date.now, stageExtractionRecords)).rejects.toThrow('simulated restart after lost response')
+
+      // Reconstruct the client from disk only: no old result, callback or in-flight state.
+      globalThis.localStorage = fakeStorage()
+      if (scenario === 'same remote parent') {
+        const onlyCopy = store[key]
+        const deletionRetry = await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+          read: async () => remote, insert: vi.fn(), update: async () => ({ updated: true }),
+        }, Date.now, stageExtractionRecords)
+        expect(applyLocalData(deletionRetry)).toEqual([])
+        expect(store[key]).toBe(onlyCopy)
+        expect(loadExtractionRecords()).toEqual([])
+        globalThis.localStorage = fakeStorage()
+        remote = {
+          data: { ...emptyData(), logs: [{ ...log, notes: 'restored cup', updatedAt: 30 }], deleted: { cup: 20 } },
+          updatedAt: '2026-01-01T00:01:00Z',
+        }
+      } else {
+        store[journal] = JSON.stringify([{ ...log, startedAt: 21, createdAt: 21, updatedAt: 30 }])
+      }
+      const before = store[key]
+      const update = vi.fn(async (_write: unknown) => ({ updated: true }))
+      const retry = syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+        read: async () => remote, insert: vi.fn(), update,
+      }, Date.now, stageExtractionRecords)
+      if (scenario === 'same remote parent') {
+        const merged = await retry
+        expect(applyLocalData(merged)).toEqual([])
+        expect(loadExtractionRecords()).toEqual([first])
+        expect(update.mock.calls[0][0]).toMatchObject({
+          data: { logs: [{ notes: 'restored cup' }], extractionRecords: [first] },
+        })
+        expect((update.mock.calls[0][0] as { data: unknown }).data).not.toHaveProperty('stagedExtraction')
+        const backup = prepareLocalBackupDownload(readLocalSyncData(emptyData()), emptyProfile())
+        expect(JSON.parse(backup.text)).toMatchObject({ extractionRecords: [first] })
+        expect(JSON.parse(backup.text)).not.toHaveProperty('stagedExtraction')
+      } else {
+        await expect(retry).rejects.toThrow(/чашк/)
+        expect(update).not.toHaveBeenCalled()
+        expect(loadExtractionRecords()).toEqual([])
+        expect(prepareLocalBackupDownload(emptyData(), emptyProfile())).toMatchObject({ recovery: true, text: before })
+      }
+      expect(store[key]).toBe(before)
+    },
+  )
+
+  it.each([null, 'missing'] as const)('does not attach a staged observation with a %s anchor', async anchor => {
+    install()
+    store[key] = JSON.stringify({ version: 1, records: [], staged: [
+      anchor === 'missing' ? { record: first } : { record: first, anchor },
+    ] })
+    const raw = store[key]
+    const update = vi.fn()
+    await expect(syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => ({ data: data(), updatedAt: '2026-01-01T00:00:00Z' }),
+      insert: vi.fn(), update,
+    }, Date.now, stageExtractionRecords)).rejects.toThrow(/чашк|формат/)
+    expect(update).not.toHaveBeenCalled()
+    expect(loadExtractionRecords() ?? []).not.toContainEqual(first)
+    expect(prepareLocalBackupDownload(emptyData(), emptyProfile())).toMatchObject({ recovery: true, text: raw })
+    expect(store[key]).toBe(raw)
+  })
+
+  it('does not manufacture an anchor from a same-ID parent in a source without that observation', async () => {
+    install()
+    store[journal] = '[]'
+    const remote = { data: { ...emptyData(), logs: [log], deleted: { cup: 20 } }, updatedAt: '2026-01-01T00:00:00Z' }
+    await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => remote, insert: vi.fn(), update: async () => ({ updated: true }),
+    }, Date.now, stageExtractionRecords)
+    expect(readStoredExtractionSnapshot().staged.get(first.id)).toBeNull()
   })
 
   it('refuses to rebind an observation to a newer import of a different cup with the same ID', () => {
