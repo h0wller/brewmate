@@ -6,9 +6,9 @@ import { saveChecks, savePhotoProfiles } from '../grind/store'
 import { saveDialInProfiles } from '../beans/dialInProfile'
 import { saveProfile } from '../grinders/profile'
 import { runStorageWrites } from '../storageError'
-import { emptyData, mergeData } from './merge'
+import { assertExtractionCupIdentity, emptyData, mergeData } from './merge'
 import type { AppData } from './merge'
-import type { GrinderProfile } from '../types'
+import type { BrewLog, GrinderProfile } from '../types'
 import { mergeExtractionRecords } from '../extraction/records'
 
 /** Journal changes are acknowledged synchronously. Never send a stale render,
@@ -27,12 +27,16 @@ export function mergeLocalBackup(local: AppData, incoming: AppData): AppData {
 /* Локальная запись синхронизированных или импортированных данных.
    Не атомарно: при сбое часть ключей уже записана, поэтому при непустом списке
    вызывающий не сообщает об успехе и не применяет данные в интерфейсе. */
-export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] {
+export function applyLocalData(d: AppData & { prunedExtractionParents?: BrewLog[] }, restored?: GrinderProfile): string[] {
   // Reconcile journal/markers again after the network round trip. A newer
   // surviving cup or a confirmed deletion may not be in the response snapshot.
+  const current = readLocalSyncData(emptyData())
+  if (d.prunedExtractionParents && current.extractionRecords) {
+    assertExtractionCupIdentity(current.extractionRecords, d.prunedExtractionParents, current.logs)
+  }
   const { logs, deleted } = mergeData(
-    { ...emptyData(), logs: readStoredLogs(), deleted: readStoredDeleted() },
-    { ...emptyData(), logs: d.logs, deleted: d.deleted },
+    current,
+    { ...emptyData(), logs: d.logs, deleted: d.deleted, extractionRecords: d.extractionRecords },
   )
   const extraction = 'измерения экстракции'
   if (!stageExtractionRecords(d.extractionRecords)) return [extraction]

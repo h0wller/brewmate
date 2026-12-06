@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './applyLocal'
 import { emptyData } from './merge'
 import { syncWithStore } from './sync'
-import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs } from '../storage'
+import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs, stageExtractionRecords } from '../storage'
 import { repeatPlanFromLog } from '../brewlog/repeatPlan'
 import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
@@ -205,6 +205,109 @@ describe('persisted extraction sidecar', () => {
       .toHaveProperty('recipes')
     expect(write.mock.calls.map(([key]) => key)).toEqual(['brewmate.recipes.v1'])
     expect(JSON.parse(store[key])).toEqual([first])
+  })
+
+  it('keeps the only remote observation when a cup survives an in-flight deletion PATCH', async () => {
+    install()
+    delete store[key]
+    let remote: unknown = { ...data(), deleted: { cup: 20 } }
+    const merged = await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => ({ data: remote, updatedAt: '2026-01-01T00:00:00Z' }),
+      insert: vi.fn(),
+      update: async write => {
+        expect(JSON.parse(store[key])).toEqual([first])
+        expect(write.data.extractionRecords).toEqual([])
+        remote = write.data
+        store[journal] = JSON.stringify([{ ...log, notes: 'saved while PATCH pending', updatedAt: 30 }])
+        return { updated: true }
+      },
+    }, Date.now, stageExtractionRecords)
+    expect(applyLocalData(merged)).toEqual([])
+    expect(JSON.parse(store[journal])).toMatchObject([{ notes: 'saved while PATCH pending' }])
+    expect(JSON.parse(store[key] ?? '[]')).toEqual([first])
+  })
+
+  it('does not send a destructive PATCH without a durable copy, and recovers after a lost response', async () => {
+    install(key)
+    delete store[key]
+    let remote = { data: { ...data(), deleted: { cup: 20 } } as unknown, updatedAt: '2026-01-01T00:00:00Z' }
+    const update = vi.fn(async (write: { data: unknown; updated_at: string }): Promise<{ updated: boolean }> => {
+      remote = { data: write.data, updatedAt: write.updated_at }
+      store[journal] = JSON.stringify([{ ...log, updatedAt: 30 }])
+      throw new Error('simulated lost response')
+    })
+    const sync = () => syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => remote, insert: vi.fn(), update,
+    }, Date.now, stageExtractionRecords)
+    await expect(sync()).rejects.toThrow(/измерения/)
+    expect(update).not.toHaveBeenCalled()
+    globalThis.localStorage = fakeStorage()
+    await expect(sync()).rejects.toThrow('simulated lost response')
+    expect(JSON.parse(store[key])).toEqual([first])
+    update.mockImplementationOnce(async () => ({ updated: true }))
+    expect(applyLocalData(await sync())).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([first])
+  })
+
+  it('refuses to rebind an observation to a newer import of a different cup with the same ID', () => {
+    install()
+    const before = { ...store }
+    const replaced = { ...log, createdAt: 21, startedAt: 21, updatedAt: 40 }
+    expect(() => applyLocalData(mergeLocalBackup(emptyData(), { ...emptyData(), logs: [replaced] }))).toThrow(/чашк/)
+    expect(store).toEqual(before)
+  })
+
+  it('rejects measured cup identity conflicts in either sync direction before PATCH', async () => {
+    install()
+    const replaced = { ...log, startedAt: 21, updatedAt: 40 }
+    const other = { ...emptyData(), logs: [replaced] }
+    for (const [local, remote] of [[data(), other], [other, data()]]) {
+      const update = vi.fn()
+      await expect(syncWithStore('synthetic', local, {
+        read: async () => ({ data: remote, updatedAt: '2026-01-01T00:00:00Z' }),
+        insert: vi.fn(), update,
+      })).rejects.toThrow(/чашк/)
+      expect(update).not.toHaveBeenCalled()
+    }
+  })
+
+  it('checks the pruned parent identity again before publishing the local result', async () => {
+    install()
+    delete store[key]
+    const merged = await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => ({ data: { ...data(), deleted: { cup: 20 } }, updatedAt: '2026-01-01T00:00:00Z' }),
+      insert: vi.fn(),
+      update: async () => {
+        store[journal] = JSON.stringify([{ ...log, startedAt: 21, updatedAt: 30 }])
+        return { updated: true }
+      },
+    }, Date.now, stageExtractionRecords)
+    const before = { ...store }
+    expect(() => applyLocalData(merged)).toThrow(/чашк/)
+    expect(store).toEqual(before)
+  })
+
+  it('does not silently attach a retained orphan to a newly imported cup with the same ID', () => {
+    install()
+    store[journal] = '[]'
+    const orphan = { ...emptyData(), extractionRecords: [first] }
+    expect(() => mergeLocalBackup(orphan, { ...emptyData(), logs: [log] })).toThrow(/чашк/)
+    expect(mergeLocalBackup(orphan, data()).extractionRecords).toEqual([first])
+    expect(JSON.parse(store[key])).toEqual([first])
+  })
+
+  it('can export when a repeated read of the journal would throw after the protected-journal check', () => {
+    install()
+    const getItem = localStorage.getItem
+    let reads = 0
+    vi.spyOn(localStorage, 'getItem').mockImplementation(k => {
+      if (k === journal && ++reads === 2) throw new Error('Second journal read unavailable')
+      return getItem(k)
+    })
+    const backup = prepareLocalBackupDownload(data(), emptyProfile(), '2026-12-06T00:00:00Z')
+    expect(JSON.parse(backup.text)).toMatchObject({ logs: [log], extractionRecords: [first] })
+    expect(backup.filename).toBe('brewmate-2026-12-06.json')
+    expect(reads).toBe(1)
   })
 })
 

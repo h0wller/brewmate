@@ -1,7 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
-import { parseExtractionSource, readExtractionSource, readProtectedJournal, readStoredDeleted, readStoredLogs } from './storage'
+import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -63,9 +63,14 @@ export function prepareLocalBackupDownload(
   let notice = memoryOnly
     ? 'Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.'
     : 'Резервная копия скачана.'
+  const backupData: AppData = { ...data, extractionRecords: undefined }
   if (!memoryOnly) {
     let raw: string | null = null
-    try { raw = readProtectedJournal() }
+    try {
+      const source = readJournalForBackup()
+      if ('logs' in source) backupData.logs = source.logs
+      else raw = source.protectedRaw
+    }
     catch {
       fromMemory = true
       notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
@@ -82,7 +87,6 @@ export function prepareLocalBackupDownload(
 
   let extractionRaw: string | null = null
   let extractionRecovery: string | null = null
-  const backupData: AppData = { ...data, extractionRecords: undefined }
   try {
     extractionRaw = readExtractionSource()
     backupData.extractionRecords = parseExtractionSource(extractionRaw)
@@ -101,7 +105,6 @@ export function prepareLocalBackupDownload(
       ? 'Копия из памяти. Необработанные измерения включены отдельно для восстановления; обычный импорт их не применяет.'
       : 'Копия из памяти. Исходные измерения недоступны; полнота копии не подтверждена.'
   }
-  if (!fromMemory) backupData.logs = readStoredLogs()
   // An unconfirmed marker exported today could delete measurements tomorrow.
   try {
     backupData.deleted = readStoredDeleted()

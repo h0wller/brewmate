@@ -243,11 +243,46 @@ function mergePhotoProfiles(local: PhotoGrindProfile[], remote: PhotoGrindProfil
   return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
+export function assertExtractionCupIdentity(
+  records: readonly ExtractionRecord[], ...sources: BrewLog[][]
+): void {
+  const measuredIds = new Set(records.map(record => record.logId))
+  const seen = new Map<string, BrewLog>()
+  for (const logs of sources) {
+    for (const log of logs) {
+      if (!measuredIds.has(log.id)) continue
+      const previous = seen.get(log.id)
+      if (previous && (!Number.isFinite(log.createdAt) || !Number.isFinite(log.startedAt) ||
+        previous.createdAt !== log.createdAt || previous.startedAt !== log.startedAt)) {
+        throw new Error('Слияние измерений остановлено: один идентификатор относится к разным чашкам. Сохраните исходные данные.')
+      }
+      seen.set(log.id, log)
+    }
+  }
+}
+
+function assertNoOrphanRebinding(source: AppData, other: AppData, surviving: Set<string>): void {
+  if (!source.extractionRecords?.length) return
+  const parents = new Set(source.logs.map(log => log.id))
+  const witnessed = new Set(other.extractionRecords?.map(record => record.id))
+  if (source.extractionRecords.some(record => surviving.has(record.logId) &&
+    !parents.has(record.logId) && !witnessed.has(record.id))) {
+    throw new Error('Слияние измерений остановлено: не удалось подтвердить связь измерения с чашкой. Сохраните исходные данные.')
+  }
+}
+
 export function mergeData(local: AppData, remote: AppData): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted)
   assertNoOpaqueFutureProvenanceConflict(local.logs, remote.logs, deleted)
   const logs = mergeList(local.logs, remote.logs, deleted)
   const extractionRecords = mergeExtractionRecords(local.extractionRecords, remote.extractionRecords, logs, deleted)
+  if (extractionRecords !== undefined) {
+    assertExtractionCupIdentity([...(local.extractionRecords ?? []), ...(remote.extractionRecords ?? [])], local.logs, remote.logs)
+    const surviving = new Set(logs.map(log => log.id))
+    // The immutable union has already verified that any shared ID has identical content.
+    assertNoOrphanRebinding(local, remote, surviving)
+    assertNoOrphanRebinding(remote, local, surviving)
+  }
   return {
     ...(extractionRecords === undefined ? {} : { extractionRecords }),
     recipes: mergeList(local.recipes, remote.recipes, deleted),

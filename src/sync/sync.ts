@@ -1,11 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
-import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
+import { assertExtractionCupIdentity, buildPayload, emptyData, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
+import { mergeExtractionRecords } from '../extraction/records'
+import type { ExtractionRecord } from '../extraction/records'
+import { stageExtractionRecords } from '../storage'
+import type { BrewLog } from '../types'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
+export type SyncResult = SyncData & { prunedExtractionParents?: BrewLog[] }
 
 const KEY = 'brewmate.sync.v1'
 const MAX_SYNC_ATTEMPTS = 5
@@ -66,18 +71,37 @@ export async function syncWithStore(
   localSnapshot: SyncData | (() => SyncData),
   store: SyncStore,
   now: () => number = Date.now,
-): Promise<SyncData> {
+  preserveBeforePrune?: (records: ExtractionRecord[]) => boolean,
+): Promise<SyncResult> {
   let firstInsertConflict = false
+  const prunedParents = new Map<string, BrewLog>()
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
     const local = typeof localSnapshot === 'function' ? localSnapshot() : localSnapshot
-    const merged = remote ? mergeData(local, sanitizeData(remote.data))
-      : local.extractionRecords === undefined ? local : mergeData(local, emptyData())
+    const incoming = remote ? sanitizeData(remote.data) : emptyData()
+    const merged = remote || local.extractionRecords !== undefined ? mergeData(local, incoming) : local
     const write: SyncWrite = {
       id: code,
       data: buildPayload(remote?.data, merged),
       updated_at: nextUpdatedAt(remote?.updatedAt ?? null, now()),
+    }
+    if (preserveBeforePrune) {
+      const union = mergeExtractionRecords(local.extractionRecords, incoming.extractionRecords, [], {})
+      if (union) {
+        assertExtractionCupIdentity(union, [...prunedParents.values()], local.logs, incoming.logs)
+        const remaining = new Set(merged.extractionRecords?.map(record => record.id))
+        const endangered = union.filter(record => !remaining.has(record.id))
+        if (endangered.length) {
+          // A newer cup can survive locally while PATCH is pending. Do not remove
+          // the cloud copy until the endangered observations are durable locally.
+          if (!preserveBeforePrune(endangered)) {
+            throw new Error('Синхронизация остановлена: не удалось сохранить исходные измерения перед обновлением сервера.')
+          }
+          const ids = new Set(endangered.map(record => record.logId))
+          for (const log of [...local.logs, ...incoming.logs]) if (ids.has(log.id)) prunedParents.set(log.id, log)
+        }
+      }
     }
 
     if (!remote) {
@@ -89,7 +113,7 @@ export async function syncWithStore(
         }
         throw new Error(syncFailureMessage(result.error))
       }
-      if (result.inserted) return merged
+      if (result.inserted) return syncResult(merged, prunedParents)
       throw new Error('push: Supabase не подтвердил создание строки синхронизации')
     }
 
@@ -101,7 +125,7 @@ export async function syncWithStore(
       if (result.error.message.startsWith('SYNC_CAS_CONFLICT')) continue
       throw new Error(syncFailureMessage(result.error))
     }
-    if (result.updated) return merged
+    if (result.updated) return syncResult(merged, prunedParents)
 
     /* An empty UPDATE may mean either a stale version or an RLS/permission no-op.
        Re-read once: retry only when the row version actually changed or disappeared. */
@@ -121,7 +145,11 @@ export async function syncWithStore(
   throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
 }
 
-export async function syncAll(cfg: SyncConfig, local: SyncData | (() => SyncData)): Promise<SyncData> {
+function syncResult(data: SyncData, prunedParents: Map<string, BrewLog>): SyncResult {
+  return prunedParents.size ? { ...data, prunedExtractionParents: [...prunedParents.values()] } : data
+}
+
+export async function syncAll(cfg: SyncConfig, local: SyncData | (() => SyncData)): Promise<SyncResult> {
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
@@ -176,5 +204,5 @@ export async function syncAll(cfg: SyncConfig, local: SyncData | (() => SyncData
     },
   }
 
-  return syncWithStore(cfg.code, local, store)
+  return syncWithStore(cfg.code, local, store, Date.now, stageExtractionRecords)
 }
