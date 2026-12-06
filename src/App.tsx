@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
-  saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
-  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
+  loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveRecipes, saveSessions, uid,
+  assertLocalJournalWritable, deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -85,14 +85,11 @@ export default function App() {
   useEffect(() => { saveProfile(profile) }, [profile])
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
-  const savedLogs = useRef<BrewLog[] | null>(null)
   useEffect(() => {
-    if (savedLogs.current !== logs && saveLogs(logs)) savedLogs.current = logs
-  }, [logs])
-  const publishSavedLogs = (next: BrewLog[]) => {
-    savedLogs.current = next
-    setLogs(next)
-  }
+    // Keep the recovery warning on mount without rewriting the journal projection.
+    try { assertLocalJournalWritable() }
+    catch (error) { reportStorageError('brewmate.logs.v1', error) }
+  }, [])
 
   /* замеры помола: входят в копию и синхронизацию, как журнал */
   const [grindChecks, setGrindChecks] = useState<GrindCheck[]>(loadChecks)
@@ -100,7 +97,7 @@ export default function App() {
 
   /* метки удалений: без них синхронизация вернёт удалённое обратно */
   const [deleted, setDeleted] = useState<Tombstones>(loadDeleted)
-  const savedDeleted = useRef<Tombstones | null>(null)
+  const savedDeleted = useRef<Tombstones>(deleted)
   const pendingUnrelatedDeletes = useRef(new Map<string, number>())
   useEffect(() => {
     if (savedDeleted.current !== deleted && saveDeleted(deleted)) {
@@ -161,7 +158,7 @@ export default function App() {
     })
     const nextLogs = [l, ...logs]
     if (!saveJournalChange(logs, nextLogs)) return false
-    publishSavedLogs(nextLogs)
+    setLogs(nextLogs)
     navigate({ name: 'entry', id: l.id })
     return true
   }
@@ -172,7 +169,7 @@ export default function App() {
     const saved = previous.grind === edited.grind ? carryLogGrindSource(previous, edited) : edited
     const next = logs.map(log => log === previous ? saved : log)
     if (!saveJournalChange(logs, next)) return false
-    publishSavedLogs(next)
+    setLogs(next)
     return true
   }
   const delLog = (id: string): boolean => {
@@ -182,7 +179,7 @@ export default function App() {
     // Publish only the confirmed marker; keep the entry and route in place.
     publishSavedDeleted(result.deleted)
     if (result.status === 'marker_only') return false
-    publishSavedLogs(result.logs)
+    setLogs(result.logs)
     navigate({ name: 'journal' }, { replace: true })
     return true
   }
@@ -195,14 +192,15 @@ export default function App() {
           <SkillLevelPicker />
           <SyncSettings
           initial={loadSyncConfig()}
-          local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
+          local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() }}
           profile={profile}
           onProfile={setProfile}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
             setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
-            setLogs(d.logs); setGrindChecks(d.grindChecks); setDeleted(d.deleted)
+            setLogs(d.logs); setGrindChecks(d.grindChecks)
+            if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
           }}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
@@ -418,7 +416,7 @@ export default function App() {
   return (
     <div>
       <StorageWarning
-        backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
+        backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() })}
         profile={profile}
       />
       {content()}

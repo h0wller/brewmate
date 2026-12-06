@@ -1,7 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
-import { readProtectedJournal, readStoredDeleted } from './storage'
+import { parseExtractionSource, readExtractionSource, readProtectedJournal, readStoredDeleted, readStoredLogs } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -80,23 +80,42 @@ export function prepareLocalBackupDownload(
     }
   }
 
-  let backupData = data
-  if (fromMemory) {
-    // Rejected optimistic deletions must never propagate to another client
-    // through an emergency memory export.
-    try {
-      backupData = { ...data, deleted: readStoredDeleted() }
-      notice += ' Включены только сохранённые метки удаления; несохранённые метки исключены.'
-    } catch {
-      backupData = { ...data, deleted: {} }
-      notice += ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены, копия неполная.'
+  let extractionRaw: string | null = null
+  let extractionRecovery: string | null = null
+  const backupData: AppData = { ...data, extractionRecords: undefined }
+  try {
+    extractionRaw = readExtractionSource()
+    backupData.extractionRecords = parseExtractionSource(extractionRaw)
+  } catch {
+    if (extractionRaw !== null && !memoryOnly) {
+      return {
+        filename: `brewmate-extraction-recovery-${exportedAt.slice(0, 10)}.json`,
+        text: extractionRaw,
+        notice: 'Скачаны исходные измерения без изменений. Это файл восстановления, не полная резервная копия.',
+        recovery: true,
+      }
     }
+    extractionRecovery = extractionRaw
+    fromMemory = true
+    notice = extractionRecovery !== null
+      ? 'Копия из памяти. Необработанные измерения включены отдельно для восстановления; обычный импорт их не применяет.'
+      : 'Копия из памяти. Исходные измерения недоступны; полнота копии не подтверждена.'
+  }
+  if (!fromMemory) backupData.logs = readStoredLogs()
+  // An unconfirmed marker exported today could delete measurements tomorrow.
+  try {
+    backupData.deleted = readStoredDeleted()
+    if (fromMemory) notice += ' Включены только сохранённые метки удаления; несохранённые метки исключены.'
+  } catch {
+    backupData.deleted = {}
+    fromMemory = true
+    notice = 'Скачана неполная копия. ' + notice + ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены.'
   }
 
   const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
   return {
     filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
-    text: JSON.stringify(backup, null, 2),
+    text: JSON.stringify(extractionRecovery === null ? backup : { ...backup, rawExtractionRecordsRecovery: extractionRecovery }, null, 2),
     notice,
     recovery: false,
   }

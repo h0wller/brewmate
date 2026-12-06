@@ -7,10 +7,10 @@ import { downloadText } from './download'
 import type { GrinderProfile } from './types'
 import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, saveRecipes } from './storage'
+import { saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { syncConfigSaveWarning } from './sync/uiMessages'
-import { applyLocalData } from './sync/applyLocal'
+import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
@@ -33,15 +33,16 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
   const doSync = async () => {
     setBusy(true); setMsg('')
     try {
-      assertLocalJournalWritable()
-      const merged = await syncAll(c, local)
+      const readLocal = () => readLocalSyncData(local)
+      readLocal() // Reject protected data before touching the network.
+      const merged = await syncAll(c, readLocal)
       const failed = applyLocalData(merged)
       if (failed.length) {
         setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
       } else {
         /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
            и тогда данные на диске новее состояния экрана */
-        onMerged(merged)
+        onMerged(readLocalSyncData(merged))
         const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
         setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
       }
@@ -63,7 +64,6 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setMsg('')
     try {
       const raw = parseBackupJson(await f.text())
-      assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
       const restored = profileToRestore(raw, profile)
       const rawProfiles = raw && typeof raw === 'object'
@@ -71,10 +71,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         : []
       if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
+        && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
-      const merged = mergeData(local, incoming)
+      const merged = mergeLocalBackup(local, incoming)
       const dialInProfiles = rawProfiles.length
         ? dialInProfilesToRestore(raw, loadDialInProfiles())
         : merged.dialInProfiles
@@ -84,7 +84,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
         return
       }
-      onMerged(dataToApply)
+      onMerged(readLocalSyncData(dataToApply))
       if (restored) onProfile(restored)
       setMsg(
         `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
@@ -114,7 +114,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
           setMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           return
         }
-        onMerged(merged)
+        onMerged({ ...local, recipes: merged.recipes })
       }
       const lines = [
         res.recipes.length ? `✅ Импортировано рецептов: ${res.recipes.length}` : '❌ Ни один рецепт не подошёл',

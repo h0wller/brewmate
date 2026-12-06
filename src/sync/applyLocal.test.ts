@@ -1,12 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { applyLocalData } from './applyLocal'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './applyLocal'
 import { emptyData } from './merge'
-import { assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs } from '../storage'
+import { syncWithStore } from './sync'
+import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs } from '../storage'
 import { repeatPlanFromLog } from '../brewlog/repeatPlan'
 import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
 import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
+import type { ExtractionRecord } from '../extraction/records'
 
 const store: Record<string, string> = {}
 
@@ -50,11 +52,15 @@ describe('persisted extraction sidecar', () => {
   const markers = 'brewmate.deleted.v1'
   const log: BrewLog = {
     id: 'cup', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 92,
-    steps: [], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
+    steps: [{ duration: 30, pourTo: 250 }], startedAt: 1, durationS: 120, createdAt: 1, updatedAt: 10,
   }
-  const first = { version: 1 as const, id: 'first', logId: log.id, measurement: { version: 9, opaque: [3] } }
+  const first: ExtractionRecord = { version: 1, id: 'first', logId: log.id, measurement: { version: 9, opaque: [3] } }
   const second = { ...first, id: 'second' }
-  const data = (extractionRecords = [first]) => ({ ...emptyData(), logs: [log], extractionRecords })
+  const manual = { ...second, measurement: {
+    version: 1, readings: [{ tdsPercent: 1.38, source: 'manual', instrument: 'difluid-r2', recordedAtMs: 15 }],
+    selectedReadingIndex: 0,
+  } }
+  const data = (extractionRecords: ExtractionRecord[] = [first]) => ({ ...emptyData(), logs: [log], extractionRecords })
   const install = (failOn?: string) => {
     globalThis.localStorage = fakeStorage(failOn)
     store[journal] = JSON.stringify([log])
@@ -111,6 +117,94 @@ describe('persisted extraction sidecar', () => {
     globalThis.localStorage = fakeStorage()
     expect(deleteJournalEntry(loadLogs(), log.id, 20).status).toBe('deleted')
     expect(JSON.parse(store[key])).toEqual([])
+  })
+
+  it('distinguishes a completed parent deletion from failed sidecar cleanup', () => {
+    install(key)
+    expect(deleteJournalEntry(loadLogs(), log.id, 20)).toMatchObject({ status: 'deleted', extractionCleanupPending: true })
+    expect(JSON.parse(store[journal])).toEqual([])
+    expect(JSON.parse(store[markers])).toEqual({ cup: 20 })
+    expect(JSON.parse(store[key])).toEqual([first])
+    globalThis.localStorage = fakeStorage()
+    expect(applyLocalData(emptyData())).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([])
+  })
+
+  it('stages imported observations without deleting them if an imported marker fails', () => {
+    install(markers)
+    const incoming = { ...data([second]), deleted: { cup: 20 } }
+    const merged = mergeLocalBackup(emptyData(), incoming)
+    expect(merged.logs).toEqual([])
+    expect(applyLocalData(merged)).toContain('метки удалений')
+    expect(JSON.parse(store[key])).toEqual([first, second])
+    expect(JSON.parse(store[journal])).toEqual([log])
+  })
+
+  it('uses the latest persisted journal, observations and markers after a delayed sync read', async () => {
+    install()
+    const stale = { ...emptyData(), deleted: { cup: 50 } }
+    const update = vi.fn(async (_write: unknown) => ({ updated: true }))
+    const merged = await syncWithStore('synthetic', () => readLocalSyncData(stale), {
+      read: async () => {
+        expect(appendExtractionRecord(log, manual)).toEqual({ records: [first, manual] })
+        store[journal] = JSON.stringify([{ ...log, notes: 'newer local note', updatedAt: 30 }])
+        return { data: data(), updatedAt: '2026-01-01T00:00:00Z' }
+      },
+      insert: vi.fn(),
+      update,
+    })
+    expect(update.mock.calls[0][0]).toMatchObject({
+      data: { extractionRecords: [first, manual], logs: [{ notes: 'newer local note' }], deleted: {} },
+    })
+    // A second tab appends after the sync captured its outgoing snapshot.
+    const late = { ...manual, id: 'late' }
+    expect(appendExtractionRecord(log, late)).toHaveProperty('records')
+    expect(applyLocalData(merged)).toEqual([])
+    expect(JSON.parse(store[key])).toEqual([first, manual, late])
+  })
+
+  it('does not acknowledge failed writes, and retries an immutable ID safely', () => {
+    install(key)
+    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    expect(JSON.parse(store[key])).toEqual([first])
+    globalThis.localStorage = fakeStorage()
+    expect(appendExtractionRecord(log, manual)).toEqual({ records: [first, manual] })
+    globalThis.localStorage = fakeStorage(key)
+    expect(appendExtractionRecord(log, manual)).toEqual({ records: [first, manual] })
+    expect(appendExtractionRecord(log, { ...manual, measurement: { ...manual.measurement, selectedReadingIndex: 1 } })).toHaveProperty('error')
+    const different = { ...manual, measurement: { ...manual.measurement, metadata: 'different' } }
+    expect(appendExtractionRecord(log, different)).toHaveProperty('error')
+    expect(JSON.parse(store[key])).toEqual([first, manual])
+    expect(JSON.parse(store[journal])).toEqual([log])
+  })
+
+  it('rejects absent, duplicate, replaced and pending-deletion cups and malformed sidecar bytes', () => {
+    install()
+    for (const logs of [[], [log, log], [{ ...log, createdAt: 2 }], [{ ...log, startedAt: 2 }]]) {
+      store[journal] = JSON.stringify(logs)
+      expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    }
+    store[journal] = JSON.stringify([log])
+    store[markers] = '{"cup":20}'
+    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    store[markers] = '{broken'
+    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    expect(JSON.parse(store[key])).toEqual([first])
+    store[markers] = '{"cup":5}'
+    store[key] = '{broken'
+    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    expect(store[key]).toBe('{broken')
+  })
+
+  it('does not even write the sidecar key when repeating a measured cup', () => {
+    install()
+    const write = vi.spyOn(localStorage, 'setItem')
+    const plan = repeatPlanFromLog(log)
+    if (!plan) throw new Error('test cup must have a repeatable plan')
+    expect(prependRepeatedRecipe({ ...plan, id: 'repeat', createdAt: 20, updatedAt: 20 }, log, {}, new Map()))
+      .toHaveProperty('recipes')
+    expect(write.mock.calls.map(([key]) => key)).toEqual(['brewmate.recipes.v1'])
+    expect(JSON.parse(store[key])).toEqual([first])
   })
 })
 
@@ -303,10 +397,11 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
 
   it('retains the ordinary backup contract with a compatible journal', () => {
     install(120)
-    const data = { ...emptyData(), logs: loadLogs(), deleted: { ordinary: 90 } }
+    store[deletionKey] = '{"ordinary":90}'
+    const data = { ...emptyData(), logs: loadLogs(), deleted: { ordinary: 90, unconfirmed: 99 } }
     const file = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z')
     expect(file.filename).toBe('brewmate-2026-12-05.json')
-    expect(JSON.parse(file.text).deleted).toEqual(data.deleted)
+    expect(JSON.parse(file.text).deleted).toEqual({ ordinary: 90 })
   })
 
   it('exports malformed JSON unchanged instead of pretending it is a full backup', () => {

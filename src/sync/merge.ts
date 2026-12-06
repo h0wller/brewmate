@@ -113,10 +113,10 @@ export function sanitizeData(raw: unknown): AppData {
   }
 }
 
-const mergeDeleted = (a: Tombstones, b: Tombstones): Tombstones => {
-  const out: Tombstones = { ...a }
-  for (const [id, t] of Object.entries(b)) out[id] = Math.max(out[id] ?? 0, t)
-  return out
+export const mergeDeleted = (a: Tombstones, b: Tombstones): Tombstones => {
+  const out = new Map(Object.entries(a))
+  for (const [id, t] of Object.entries(b)) out.set(id, Math.max(out.get(id) ?? t, t))
+  return Object.fromEntries(out)
 }
 
 /* Побеждает более свежая правка (updatedAt); при равенстве — локальная запись.

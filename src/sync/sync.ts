@@ -63,7 +63,7 @@ function nextUpdatedAt(current: string | null, now: number): string {
  */
 export async function syncWithStore(
   code: string,
-  local: SyncData,
+  localSnapshot: SyncData | (() => SyncData),
   store: SyncStore,
   now: () => number = Date.now,
 ): Promise<SyncData> {
@@ -71,6 +71,7 @@ export async function syncWithStore(
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
+    const local = typeof localSnapshot === 'function' ? localSnapshot() : localSnapshot
     const merged = remote ? mergeData(local, sanitizeData(remote.data))
       : local.extractionRecords === undefined ? local : mergeData(local, emptyData())
     const write: SyncWrite = {
@@ -120,7 +121,7 @@ export async function syncWithStore(
   throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
 }
 
-export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncData> {
+export async function syncAll(cfg: SyncConfig, local: SyncData | (() => SyncData)): Promise<SyncData> {
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
