@@ -15,6 +15,15 @@ export function useR2Capture(enabled: boolean) {
   const [state, setState] = useState<CaptureState>({ kind: 'idle' })
   const [identity, setIdentity] = useState<{ model: string; firmware: string } | null>(null)
   const [error, setError] = useState('')
+  const [previousEnabled, setPreviousEnabled] = useState(enabled)
+  // Reset only the render state when availability changes. A disabled capture
+  // must not show a stale result even before the effect cleanup runs.
+  if (previousEnabled !== enabled) {
+    setPreviousEnabled(enabled)
+    setState({ kind: 'idle' })
+    setIdentity(null)
+    setError('')
+  }
   const dispose = useCallback(() => {
     const old = active.current
     active.current = null
@@ -27,10 +36,9 @@ export function useR2Capture(enabled: boolean) {
     setIdentity(null)
     setError('')
   }, [dispose])
-  useEffect(() => {
-    if (!enabled) reset()
-    return dispose
-  }, [enabled, reset, dispose])
+  // Lifecycle cleanup only invalidates the external handle. User events own
+  // reset(); a StrictMode cleanup must not schedule extra state updates.
+  useEffect(() => dispose, [enabled, dispose])
 
   const connect = async () => {
     if (!enabled) return
