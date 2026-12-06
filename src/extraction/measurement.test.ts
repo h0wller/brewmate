@@ -52,7 +52,7 @@ describe('versioned extraction measurement reader', () => {
     for (const input of [
       { ...sample, selectedReadingIndex: -1 }, { ...sample, selectedReadingIndex: 2 },
       { ...sample, selectedReadingIndex: 0.5 }, { ...sample, selectedReadingIndex: '1' },
-      { ...sample, readings: [] }, { ...sample, readings: [ , reading(1.38)] },
+      { ...sample, readings: [] }, { ...sample, readings: Object.assign(new Array(2), { 1: reading(1.38) }) },
       { ...sample, readings: [reading(-1), reading(1.38)] },
     ]) expect(readExtractionMeasurement(input)).toBeNull()
   })
