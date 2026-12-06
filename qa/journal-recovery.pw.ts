@@ -367,3 +367,66 @@ for (const partial of [false, true]) {
     await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
   })
 }
+
+for (const operation of ['sync', 'import'] as const) {
+  test('unconfirmed recipe deletion blocks ' + operation + ' until confirmed (A-03)', async ({ context, page }) => {
+    const historical = { historical: 50 }
+    await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
+    await injectWriteFailure(context)
+    await page.goto('/#/brew/' + recipe.id + '/edit')
+    await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
+    await failWrites(page, deletedKey)
+    await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(warning(page)).toContainText('Не удалось сохранить данные')
+    const readRecipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    await expect.poll(readRecipes).toEqual([])
+    expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
+    await allowWrites(page)
+    const calls: string[] = []
+    const remote = { recipes: [recipe], logs: [healthyLog], deleted: historical }
+    await context.route('https://journal-recovery.invalid/**', async route => {
+      const method = route.request().method()
+      calls.push(method)
+      const headers = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+        'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+      }
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (method === 'GET') return route.fulfill({
+        json: [{ data: remote, updated_at: '2026-01-01T00:00:00.000Z' }], headers,
+      })
+      if (method === 'PATCH') return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+      return route.abort()
+    })
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    const before = await storageSnapshot(page)
+    const invoke = async () => {
+      if (operation === 'sync') await page.getByRole('button', { name: /Синхронизировать/ }).click()
+      else await upload(page, remote)
+    }
+    await invoke()
+    await expect(page.getByText(/неподтверждённые или изменившиеся метки удаления|Готово: данные синхронизированы|Импортировано: рецептов/)).toBeVisible()
+    expect(await readRecipes()).toEqual([])
+    expect(await storageSnapshot(page)).toEqual(before)
+    expect(calls).toEqual([])
+    await expect(page.getByText(/неподтверждённые или изменившиеся метки удаления/)).toBeVisible()
+    // Resolve the original intent using the already supported journal deletion
+    // retry path. Never make a rejected marker confirmed just by importing.
+    await page.getByRole('button', { name: /Журнал/ }).click()
+    await page.getByText(log.title, { exact: true }).click()
+    await page.getByRole('button', { name: 'Удалить запись' }).click()
+    await expect(page).toHaveURL(/#\/journal$/)
+    const committed = JSON.parse((await readDeleted(page))!)
+    expect(committed[recipe.id]).toBeGreaterThanOrEqual(recipe.updatedAt)
+    expect(committed[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
+    await page.getByRole('button', { name: /Заваривание/ }).click()
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    await invoke()
+    await expect(page.getByText(operation === 'sync' ? /Готово: данные синхронизированы/ : /Импортировано: рецептов/)).toBeVisible()
+    expect(await readRecipes()).toEqual([])
+    expect(JSON.parse((await readDeleted(page))!)).toEqual(committed)
+    if (operation === 'sync') expect(calls).toContain('PATCH')
+  })
+}
