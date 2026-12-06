@@ -14,13 +14,14 @@ import { runStorageWrites } from './storageError'
 import { syncConfigSaveWarning } from './sync/uiMessages'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 
-export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
   assertMergeReady: () => void
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
+  onRecipesMerged: (recipes: SyncData['recipes'], deleted: SyncData['deleted']) => void
   onClose: () => void
   onOpenGrinder: () => void
   onOpenAI: () => void
@@ -148,7 +149,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
           if (failed.length) {
             throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           }
-          onMerged({ ...local, recipes: merged.recipes.map(migrateGrind), deleted })
+          onRecipesMerged(merged.recipes.map(migrateGrind), deleted)
         })
       }
       const lines = [

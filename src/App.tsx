@@ -241,6 +241,10 @@ export default function App() {
             }
           }}
           onProfile={setProfile}
+          onRecipesMerged={(next, confirmed) => {
+            setRecipes(next)
+            publishSavedDeleted(confirmed)
+          }}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
