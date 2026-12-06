@@ -1,4 +1,5 @@
-/** Proposed per-cup measurement contract. No BrewLog persistence in this slice. */
+/** Versioned per-cup measurement, independently stored from BrewLog. */
+import type { R2Sample } from '../bt/difluidR2Session'
 export interface ManualTdsReading {
   tdsPercent: number
   source: 'manual'
@@ -6,6 +7,26 @@ export interface ManualTdsReading {
   recordedAtMs: number
   sampleTemperature?: { value: number; unit: 'C' | 'F' }
 }
+export interface BleTdsReading {
+  tdsPercent: number
+  source: 'ble'
+  instrument: 'difluid-r2'
+  /** Host receipt time, not an instrument clock. */
+  recordedAtMs: number
+  sampleTemperature?: { value: number; unit: 'C' | 'F' }
+  evidence: {
+    version: 1
+    transport: 'web_bluetooth'
+    model: 'DFT-R102'
+    firmware: 'V230'
+    mode: 'single' | 'average'
+    receivedAtMs: number
+    confirmedAtMs: number
+    samples: readonly R2Sample[]
+  }
+}
+export type TdsReading = ManualTdsReading | BleTdsReading
+
 export interface ReportedMass {
   grams: number
   source: 'user_reported'
@@ -13,7 +34,7 @@ export interface ReportedMass {
 }
 export interface ExtractionMeasurementV1 {
   version: 1
-  readings: ManualTdsReading[]
+  readings: TdsReading[]
   selectedReadingIndex: number
   actualDryDose?: ReportedMass
   beverageMass?: ReportedMass
@@ -47,7 +68,7 @@ function isTemperature(value: unknown): boolean {
 
 function isManualReading(value: unknown): value is ManualTdsReading {
   if (!isRecord(value) || own(value, 'source') !== 'manual' ||
-      !isTimestamp(own(value, 'recordedAtMs'))) return false
+      !isTimestamp(own(value, 'recordedAtMs')) || own(value, 'evidence') !== undefined) return false
   const instrument = own(value, 'instrument')
   const tds = own(value, 'tdsPercent')
   if (instrument !== 'difluid-r2' && instrument !== 'other-refractometer') return false
@@ -59,6 +80,41 @@ function isManualReading(value: unknown): value is ManualTdsReading {
   return temperature === undefined || isTemperature(temperature)
 }
 
+const validR2Tds = (value: unknown): value is number => isPositiveNumber(value) && value <= 30
+function isR2Sample(value: unknown): value is R2Sample {
+  if (!isRecord(value) || !validR2Tds(own(value, 'tdsPercent')) ||
+      !isTemperature(own(value, 'sampleTemperature'))) return false
+  const ri = own(value, 'refractiveIndex')
+  // Decoder returns a uint32 scaled by 100000; this is protocol validity,
+  // not a statement of optical accuracy or an independent RI measurement.
+  return isFiniteNumber(ri) && ri >= 0 && ri <= 0xffffffff / 100000
+}
+function isBleReading(value: unknown): value is BleTdsReading {
+  if (!isRecord(value) || own(value, 'source') !== 'ble' ||
+      own(value, 'instrument') !== 'difluid-r2' || !validR2Tds(own(value, 'tdsPercent'))) return false
+  const received = own(value, 'recordedAtMs')
+  const evidence = own(value, 'evidence')
+  if (!isTimestamp(received) || !isRecord(evidence) || own(evidence, 'version') !== 1 ||
+      own(evidence, 'transport') !== 'web_bluetooth' || own(evidence, 'model') !== 'DFT-R102' ||
+      own(evidence, 'firmware') !== 'V230' || own(evidence, 'receivedAtMs') !== received) return false
+  const confirmed = own(evidence, 'confirmedAtMs')
+  if (!isTimestamp(confirmed) || confirmed < received) return false
+  const mode = own(evidence, 'mode')
+  const samples = own(evidence, 'samples')
+  if ((mode !== 'single' && mode !== 'average') || !Array.isArray(samples) ||
+      samples.length < 1 || samples.length > 10 || (mode === 'single' && samples.length !== 1)) return false
+  for (let i = 0; i < samples.length; i++) {
+    if (!Object.hasOwn(samples, i) || !isR2Sample(samples[i])) return false
+  }
+  const temperature = own(value, 'sampleTemperature')
+  if (mode === 'average') return temperature === undefined && own(value, 'refractiveIndex') === undefined
+  const sample = samples[0] as R2Sample
+  return own(value, 'tdsPercent') === sample.tdsPercent &&
+    isRecord(temperature) && own(temperature, 'value') === sample.sampleTemperature.value &&
+    own(temperature, 'unit') === sample.sampleTemperature.unit &&
+    own(value, 'refractiveIndex') === undefined
+}
+
 function isReportedMass(value: unknown): value is ReportedMass {
   return isRecord(value) && own(value, 'source') === 'user_reported' &&
     isPositiveNumber(own(value, 'grams')) && isTimestamp(own(value, 'recordedAtMs'))
@@ -68,7 +124,8 @@ function isReportedMass(value: unknown): value is ReportedMass {
  * truncate or sanitize unsupported data. A null result must not be used to
  * erase a stored unknown/invalid payload. Persistence is a separate boundary.
  * Manual readings are transcriptions, not independently authenticated device
- * results. The BLE source is intentionally unsupported until session validation.
+ * results. BLE evidence is a protocol-complete, user-confirmed observation,
+ * not a cryptographically authenticated instrument or proof of calibration.
  */
 export function readExtractionMeasurement(value: unknown): ExtractionMeasurementV1 | null {
   if (!isRecord(value) || own(value, 'version') !== 1) return null
@@ -79,7 +136,12 @@ export function readExtractionMeasurement(value: unknown): ExtractionMeasurement
       index < 0 || index >= readings.length) return null
   // Array.every would skip holes. Validate every stored reading, selected or not.
   for (let i = 0; i < readings.length; i++) {
-    if (!Object.hasOwn(readings, i) || !isManualReading(readings[i])) return null
+    if (!Object.hasOwn(readings, i)) return null
+    if (isBleReading(readings[i])) {
+      // One completed BLE session is one observation; rounds are evidence,
+      // not independently selected readings. Manual series remain unchanged.
+      if (readings.length !== 1 || index !== 0) return null
+    } else if (!isManualReading(readings[i])) return null
   }
   for (const key of ['actualDryDose', 'beverageMass']) {
     const mass = own(value, key)
