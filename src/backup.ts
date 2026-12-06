@@ -1,5 +1,7 @@
 import type { GrinderProfile } from './types'
+import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
+import { readProtectedJournal, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -36,5 +38,65 @@ export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.sli
 
 
 export function parseBackupJson(text: string): unknown {
-  return JSON.parse(text) as unknown
+  const raw: unknown = JSON.parse(text)
+  if (wouldDiscardOpaqueCurveEvidence(raw)) {
+    throw new Error(
+      'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
+      'Импорт остановлен до сохранения данных. Сохраните исходный файл и обновите приложение на совместимую версию.',
+    )
+  }
+  return raw
+}
+
+
+/* A protected journal is exported byte-for-byte, not reserialized as a full backup.
+   The separate memory copy can preserve unsaved UI work but is not a recovery file. */
+export function prepareLocalBackupDownload(
+  data: AppData,
+  profile: GrinderProfile,
+  exportedAt = new Date().toISOString(),
+  dialInProfiles?: DialInProfile[],
+  memoryOnly = false,
+) {
+  let fromMemory = memoryOnly
+  let notice = memoryOnly
+    ? 'Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.'
+    : 'Резервная копия скачана.'
+  if (!memoryOnly) {
+    let raw: string | null = null
+    try { raw = readProtectedJournal() }
+    catch {
+      fromMemory = true
+      notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
+    }
+    if (raw !== null) {
+      return {
+        filename: `brewmate-journal-recovery-${exportedAt.slice(0, 10)}.json`,
+        text: raw,
+        notice: 'Скачан исходный журнал без изменений. Это файл восстановления журнала, не полная резервная копия. Не удаляйте его; для других данных скачайте отдельную копию из памяти.',
+        recovery: true,
+      }
+    }
+  }
+
+  let backupData = data
+  if (fromMemory) {
+    // Rejected optimistic deletions must never propagate to another client
+    // through an emergency memory export.
+    try {
+      backupData = { ...data, deleted: readStoredDeleted() }
+      notice += ' Включены только сохранённые метки удаления; несохранённые метки исключены.'
+    } catch {
+      backupData = { ...data, deleted: {} }
+      notice += ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены, копия неполная.'
+    }
+  }
+
+  const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
+  return {
+    filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
+    text: JSON.stringify(backup, null, 2),
+    notice,
+    recovery: false,
+  }
 }

@@ -1,4 +1,4 @@
-import { saveBeans, saveDeleted, saveLogs, saveRecipes, saveSessions } from '../storage'
+import { assertLocalJournalWritable, saveBeans, saveDeleted, saveLogs, saveRecipes, saveSessions } from '../storage'
 import { saveChecks, savePhotoProfiles } from '../grind/store'
 import { saveDialInProfiles } from '../beans/dialInProfile'
 import { saveProfile } from '../grinders/profile'
@@ -10,6 +10,8 @@ import type { GrinderProfile } from '../types'
    Не атомарно: при сбое часть ключей уже записана, поэтому при непустом списке
    вызывающий не сообщает об успехе и не применяет данные в интерфейсе. */
 export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] {
+  // Reject known incompatibility before the first of the non-atomic writes.
+  assertLocalJournalWritable()
   return runStorageWrites([
     { key: 'рецепты', write: () => saveRecipes(d.recipes) },
     { key: 'каппинги', write: () => saveSessions(d.sessions) },

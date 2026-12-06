@@ -75,14 +75,17 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function isFiniteCurveSample(sample: unknown): boolean {
+  return !!sample && typeof sample === 'object' &&
+    isFiniteNumber((sample as { t?: unknown }).t) &&
+    isFiniteNumber((sample as { g?: unknown }).g)
+}
+
 /* A point without finite timer/gram coordinates cannot be plotted or compared; drop it at the data boundary. */
 function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
   if (log.curve === undefined) return log
   if (!Array.isArray(log.curve)) return { ...log, curve: undefined }
-  const curve = log.curve.filter(sample =>
-    !!sample && typeof sample === 'object' &&
-    isFiniteNumber((sample as { t?: unknown }).t) &&
-    isFiniteNumber((sample as { g?: unknown }).g))
+  const curve = log.curve.filter(isFiniteCurveSample)
   return curve.length === log.curve.length ? log : { ...log, curve }
 }
 
@@ -243,9 +246,45 @@ export function mergeData(local: AppData, remote: AppData): AppData {
   }
 }
 
+/* Inspect raw data, before sanitization can erase an unknown evidence version.
+   Only a completed merge can establish that a tombstone wins with no surviving copy.
+   A backup preflight has no merged state and therefore accepts no deletion exception. */
+export function wouldDiscardOpaqueCurveEvidence(raw: unknown, merged?: AppData): boolean {
+  const root = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown> : {}
+  const activeIds = merged ? new Set(merged.logs.map(log => log.id)) : undefined
+  if (!Array.isArray(root.logs)) return false
+  return root.logs.some(entry => {
+    if (!entry || typeof entry !== 'object') return false
+    const log = entry as BrewLog
+    // cleanList would discard the entire record, including otherwise valid
+    // coordinates and log-level provenance. An invalid ID cannot authorize
+    // deletion via a coerced tombstone key.
+    if (typeof log.id !== 'string') return hasOpaqueFutureMetadata(log)
+    const deletedAt = merged && Object.hasOwn(merged.deleted, log.id)
+      ? merged.deleted[log.id] : undefined
+    if (activeIds && !activeIds.has(log.id) && isFiniteNumber(deletedAt) &&
+        isFiniteNumber(log.updatedAt ?? 0) && deletedAt >= (log.updatedAt ?? 0)) {
+      return false
+    }
+    return Array.isArray(log.curve) && log.curve.some(sample =>
+      !isFiniteCurveSample(sample) && !!sample && typeof sample === 'object' &&
+      hasOpaqueVersion((sample as { evidence?: unknown }).evidence))
+  })
+}
+
 /* Что кладём на сервер: слитые данные поверх того, что там уже лежало. Поля, которых эта версия приложения
    не знает (их записало более новое приложение на другом устройстве), сохраняем, а не затираем. */
 export function buildPayload(remoteRaw: unknown, merged: AppData): Record<string, unknown> {
-  const base = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw) ? remoteRaw : {}
+  const base = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw)
+    ? remoteRaw as Record<string, unknown> : {}
+
+  if (wouldDiscardOpaqueCurveEvidence(base, merged)) {
+    throw new Error(
+      'Синхронизация остановлена: повреждённая запись журнала содержит provenance неизвестной версии. ' +
+      'Данные на сервере не перезаписаны; обновите приложение на совместимую версию.',
+    )
+  }
+
   return { ...base, ...merged }
 }

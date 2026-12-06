@@ -5,9 +5,9 @@ import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
-import { backupFileName, dialInProfilesToRestore, makeBackup, parseBackupJson, profileToRestore } from './backup'
+import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { saveRecipes } from './storage'
+import { assertLocalJournalWritable, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { syncConfigSaveWarning } from './sync/uiMessages'
 import { applyLocalData } from './sync/applyLocal'
@@ -25,6 +25,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
   const [c, setC] = useState<SyncConfig>(initial ?? { url: '', anonKey: '', code: '' })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
   const ready = c.url && c.anonKey && c.code
@@ -32,6 +33,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
   const doSync = async () => {
     setBusy(true); setMsg('')
     try {
+      assertLocalJournalWritable()
       const merged = await syncAll(c, local)
       const failed = applyLocalData(merged)
       if (failed.length) {
@@ -47,10 +49,13 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setBusy(false)
   }
 
-  const exportJson = () => {
-    const b = makeBackup(local, profile, new Date().toISOString(), loadDialInProfiles())
-    downloadText(backupFileName(b.exportedAt), JSON.stringify(b, null, 2))
-    setMsg('✅ Резервная копия скачана')
+  const exportJson = (memoryOnly = false) => {
+    try {
+      const file = prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      downloadText(file.filename, file.text)
+      if (file.recovery) setShowMemoryCopy(true)
+      setMsg(file.notice)
+    } catch { setMsg('❌ Не удалось скачать копию данных.') }
   }
 
   /* импорт сливается с текущими данными (как синхронизация), а не заменяет их */
@@ -58,6 +63,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setMsg('')
     try {
       const raw = parseBackupJson(await f.text())
+      assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
       const restored = profileToRestore(raw, profile)
       const rawProfiles = raw && typeof raw === 'object'
@@ -161,7 +167,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
       <div className="small">Резервная копия (JSON: рецепты, зерно, каппинги, журнал, замеры помола, «Моя кофемолка» и профили настройки)</div>
       <input ref={fileRef} type="file" accept="application/json,.json" hidden
         onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
-      <button className="btn secondary" onClick={exportJson}>⬇️ Скачать копию</button>
+      <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>
+      {showMemoryCopy && <button className="btn secondary" onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
       <button className="btn secondary" onClick={() => fileRef.current?.click()}>⬆️ Загрузить из файла</button>
 
       <div className="small">
