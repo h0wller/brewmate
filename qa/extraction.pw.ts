@@ -287,3 +287,95 @@ test('a same-ID replacement cup cannot display the original anchored observation
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([original])
 })
+
+const mutationLock = 'brewmate:journal-mutation:v1'
+async function holdMutation(page: Page) {
+  await page.evaluate(name => new Promise<void>((resolve, reject) => {
+    void navigator.locks.request(name, async () => {
+      resolve()
+      await new Promise<void>(done => window.addEventListener('test-release-mutation', () => done(), { once: true }))
+    }).catch(reject)
+  }), mutationLock)
+}
+const releaseMutation = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('test-release-mutation')))
+const pendingMutations = (page: Page) => page.evaluate(async name =>
+  (await navigator.locks.query()).pending?.filter(lock => lock.name === name).length ?? 0, mutationLock)
+async function secondCupPage(page: Page, context: import('@playwright/test').BrowserContext, id = cup.id) {
+  const other = await context.newPage()
+  await other.goto('/#/journal/' + id)
+  await expect(panel(other)).toBeVisible()
+  return other
+}
+
+test('two actual tabs queue distinct confirmed observations and both survive reload and backup (A-01)', async ({ page, context }, testInfo) => {
+  await open(page)
+  const other = await secondCupPage(page, context)
+  const barrier = await context.newPage()
+  await barrier.goto('/#/journal')
+  await fill(page, false)
+  await fill(other, false)
+  await panel(other).getByLabel('TDS 1, %', { exact: true }).fill('1,42')
+  await holdMutation(barrier)
+  try {
+    await Promise.all([save(page).click(), save(other).click()])
+    await expect.poll(() => pendingMutations(barrier)).toBe(2)
+    expect(await disk(page)).toEqual([])
+  } finally { await releaseMutation(barrier) }
+  await expect.poll(async () => (await disk(page)).length).toBe(2)
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  await expect(saved(other).getByText('1,42%', { exact: true })).toBeVisible()
+  const records = await disk(page)
+  expect(new Set(records.map((r: { id: string }) => r.id)).size).toBe(2)
+  await page.reload()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  await expect(saved(page).getByText('1,42%', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Скачать копию$/ }).click()])
+  const path = testInfo.outputPath('concurrent-observations.json')
+  await download.saveAs(path)
+  expect(JSON.parse(await readFile(path, 'utf8')).extractionRecords).toEqual(records)
+  await other.close()
+  await barrier.close()
+})
+
+for (const deleteFirst of [true, false]) {
+  test('queued same-cup ' + (deleteFirst ? 'deletion then append' : 'append then deletion') + ' never acknowledges a stale parent (A-01)', async ({ page, context }) => {
+    await open(page)
+    const other = await secondCupPage(page, context)
+    await fill(page, false)
+    const barrier = await context.newPage()
+    await barrier.goto('/#/journal')
+    const remove = () => other.getByRole('button', { name: 'Удалить запись' }).click()
+    await holdMutation(barrier)
+    try {
+      await (deleteFirst ? remove() : save(page).click())
+      await expect.poll(() => pendingMutations(barrier)).toBe(1)
+      await (deleteFirst ? save(page).click() : remove())
+      await expect.poll(() => pendingMutations(barrier)).toBe(2)
+      expect(await disk(page)).toEqual([])
+      expect(await page.evaluate(logKey => JSON.parse(localStorage.getItem(logKey) ?? '[]').length, logKey)).toBe(1)
+    } finally { await releaseMutation(barrier) }
+    await expect(other).toHaveURL(/#\/journal$/)
+    await expect.poll(() => pendingMutations(barrier)).toBe(0)
+    expect(await disk(page)).toEqual([])
+    if (deleteFirst) {
+      await expect(panel(page).getByText('Измерение сохранено на устройстве.', { exact: true })).toHaveCount(0)
+      await expect(panel(page).getByRole('alert')).toContainText('чашка')
+    }
+    await page.reload()
+    await expect(panel(page)).toHaveCount(0)
+    await other.close()
+    await barrier.close()
+  })
+}
+
+test('unavailable cross-context coordination refuses observation without losing its draft (A-01)', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }))
+  await open(page)
+  await fill(page, false)
+  await save(page).click()
+  await expect(panel(page).getByRole('alert')).toContainText('Не удалось')
+  expect(await disk(page)).toEqual([])
+  await expect(panel(page).getByLabel('TDS 1, %', { exact: true })).toHaveValue('1,38')
+})
