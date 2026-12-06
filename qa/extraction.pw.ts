@@ -264,3 +264,25 @@ test('leaving cup invalidates candidate and late packets cannot be saved into an
   await expect(confirmR2(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
 })
+
+test('unanchored historical preview measurements remain raw and are never interpreted as the displayed cup (A-02)', async ({ page }) => {
+  await open(page, [record])
+  await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(0)
+  expect(await disk(page)).toEqual([record])
+  await fill(page, false)
+  await save(page).click()
+  const records = await disk(page)
+  expect(records).toHaveLength(2)
+  expect(records[0]).toEqual(record)
+  expect(records[1]).toMatchObject({ logId: cup.id, cupAnchor: { createdAt: cup.createdAt, startedAt: cup.startedAt } })
+  await page.reload()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(1)
+})
+test('a same-ID replacement cup cannot display the original anchored observation (A-02)', async ({ page }) => {
+  const original = { ...record, cupAnchor: { createdAt: 21, startedAt: 21 } }
+  await open(page, [original])
+  await expect(saved(page).getByText('1,38%', { exact: true })).toHaveCount(0)
+  await fill(page, false).catch(() => undefined)
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([original])
+})

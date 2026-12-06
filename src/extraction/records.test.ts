@@ -154,3 +154,36 @@ describe('extraction at sync and backup boundaries', () => {
     }
   })
 })
+
+describe('durable observation parent identity (A-02/A-04)', () => {
+  const anchored = { ...record, cupAnchor: { createdAt: log.createdAt, startedAt: log.startedAt } }
+  const replacement = { ...log, createdAt: 21, startedAt: 21, updatedAt: 30 }
+  it('refuses a fresh client receiving a legacy-replaced parent and an unchanged observation before PATCH', async () => {
+    const remote = data([replacement], [anchored])
+    const update = vi.fn(async () => ({ updated: true }))
+    const insert = vi.fn(async () => ({ inserted: true }))
+    await expect(syncWithStore('synthetic', emptyData(), {
+      read: async () => ({ data: remote, updatedAt: '2026-01-01T00:00:00.000Z' }), update, insert,
+    })).rejects.toThrow(/чашк/)
+    expect(update).not.toHaveBeenCalled()
+    expect(insert).not.toHaveBeenCalled()
+  })
+  it('refuses mismatched parent even if a tombstone would remove it', () => {
+    expect(() => mergeData(emptyData(), data([replacement], [anchored], { cup: 40 }))).toThrow(/чашк/)
+  })
+  it('does not prune an orphan whose parent identity is no longer witnessed', () => {
+    const orphan = data([], [anchored], { cup: 40 })
+    expect(mergeData(orphan, emptyData()).extractionRecords).toEqual([anchored])
+    expect(mergeData(data([log], [anchored]), data([], undefined, { cup: 40 })).extractionRecords).toEqual([])
+  })
+  it('preserves unanchored legacy raw data without assigning deletion identity', () => {
+    expect(mergeData(data([log], [record]), data([], undefined, { cup: 40 })).extractionRecords).toEqual([record])
+    expect(readExtractionRecords([record])).toEqual([record])
+  })
+  it.each([{ createdAt: '1', startedAt: 1 }, { createdAt: 1 }, null])('rejects malformed present anchor %j', cupAnchor => {
+    expect(() => readExtractionRecords([{ ...record, cupAnchor }])).toThrow(/измерен/)
+  })
+  it('rejects a reused parent ID as observation ID without silently cleaning it', () => {
+    expect(() => readExtractionRecords([{ ...anchored, id: log.id }])).toThrow(/измерен/)
+  })
+})

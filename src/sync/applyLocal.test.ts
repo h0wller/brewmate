@@ -196,6 +196,27 @@ describe('persisted extraction sidecar', () => {
     expect(store[key]).toBe('{broken')
   })
 
+  it('requires an immutable matching parent anchor and distinct observation ID at append (A-02/A-04)', () => {
+    install()
+    const anchor = { createdAt: log.createdAt, startedAt: log.startedAt }
+    const before = { ...store }
+    expect(appendExtractionRecord(log, manual)).toHaveProperty('error')
+    expect(appendExtractionRecord(log, { ...manual, cupAnchor: { ...anchor, startedAt: 21 } } as ExtractionRecord)).toHaveProperty('error')
+    expect(appendExtractionRecord(log, { ...manual, id: log.id, cupAnchor: anchor } as ExtractionRecord)).toHaveProperty('error')
+    expect(store).toEqual(before)
+    const anchored = { ...manual, cupAnchor: anchor }
+    expect(appendExtractionRecord(log, anchored)).toHaveProperty('records')
+    expect(JSON.parse(store[key])).toContainEqual(anchored)
+  })
+  it('exports raw recovery rather than a normal backup when an anchored observation has a replacement parent (A-02)', () => {
+    install()
+    const anchored = { ...first, cupAnchor: { createdAt: log.createdAt, startedAt: log.startedAt } }
+    store[key] = JSON.stringify([anchored], null, 2)
+    store[journal] = JSON.stringify([{ ...log, createdAt: 21, startedAt: 21, updatedAt: 30 }])
+    const before = { ...store }
+    expect(prepareLocalBackupDownload(emptyData(), emptyProfile())).toMatchObject({ recovery: true, text: store[key] })
+    expect(store).toEqual(before)
+  })
   it('does not even write the sidecar key when repeating a measured cup', () => {
     install()
     const write = vi.spyOn(localStorage, 'setItem')
