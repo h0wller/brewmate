@@ -624,3 +624,30 @@ test('unverified R2 firmware is refused without blocking offline manual measurem
   await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
   expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
 })
+
+for (const action of ['repeat', 'delete'] as const) {
+  test('R2-01: leaving the cup cancels queued ' + action + ' before the lock is granted', async ({ page, context }) => {
+    await open(page, [record])
+    const barrier = await context.newPage()
+    await barrier.goto('/#/journal')
+    const keys = [logKey, key, 'brewmate.recipes.v1', 'brewmate.deleted.v1']
+    const snapshot = () => page.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
+    const before = await snapshot()
+    await holdMutation(barrier)
+    try {
+      await page.getByRole('button', { name: action === 'repeat' ? 'Создать рецепт по плану записи' : 'Удалить запись' }).click()
+      await expect.poll(() => pendingMutations(barrier)).toBe(1)
+      await page.getByRole('button', { name: /Заваривание/ }).click()
+      await expect(page).toHaveURL(/#\/$/)
+      expect(await snapshot()).toEqual(before)
+    } finally { await releaseMutation(barrier) }
+    // A subsequent exclusive request is a barrier: earlier queued operations
+    // have either completed or been cancelled, not merely delayed.
+    await barrier.evaluate(name => navigator.locks.request(name, () => undefined), mutationLock)
+    await expect.soft(page).toHaveURL(/#\/$/)
+    expect(await snapshot()).toEqual(before)
+    await page.reload()
+    expect(await snapshot()).toEqual(before)
+    await barrier.close()
+  })
+}

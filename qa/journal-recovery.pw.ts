@@ -434,3 +434,34 @@ for (const operation of ['sync', 'import'] as const) {
     if (operation === 'sync') expect(calls).toContain('PATCH')
   })
 }
+
+test('R2-02: recipe deletion waiting for a lock is not persisted before reload', async ({ context, page }) => {
+  const historical = { historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
+  await page.goto('/#/brew/' + recipe.id + '/edit')
+  await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
+  const barrier = await context.newPage()
+  await barrier.goto('/#/journal')
+  const lockName = 'brewmate:journal-mutation:v1'
+  await barrier.evaluate(name => new Promise<void>((resolve, reject) => {
+    void navigator.locks.request(name, async () => {
+      resolve()
+      await new Promise<void>(done => window.addEventListener('release-recipe-delete', () => done(), { once: true }))
+    }).catch(reject)
+  }), lockName)
+  const readRecipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  try {
+    await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+    await expect.poll(() => barrier.evaluate(async name =>
+      (await navigator.locks.query()).pending?.filter(lock => lock.name === name).length ?? 0, lockName)).toBe(1)
+    expect.soft(await readRecipes()).toEqual([recipe])
+    expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
+    await page.reload()
+  } finally {
+    await barrier.evaluate(() => window.dispatchEvent(new Event('release-recipe-delete')))
+  }
+  await barrier.evaluate(name => navigator.locks.request(name, () => undefined), lockName)
+  await expect.poll(readRecipes).toEqual([recipe])
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
+  await barrier.close()
+})
