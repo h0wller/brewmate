@@ -238,6 +238,10 @@ test('failed empty-note draft retries only the note after another confirmed edit
   await expect(notes(page)).toHaveValue('')
   await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
   await page.getByRole('button', { name: 'Повторить сохранение заметки' }).click()
+  // The missing failure message alone is not acknowledgement: the lock may
+  // still be queued. Require both the persisted result and the completed UI.
+  await expect.poll(async () => JSON.parse((await readJournal(page))!)[0]).toMatchObject({ notes: '', rating: 4 })
+  await expect(page.getByText('Сохранение заметки…', { exact: true })).toHaveCount(0)
   await expect(page.getByText(/Заметка не сохранена/)).toHaveCount(0)
   const stored = JSON.parse((await readJournal(page))!)[0]
   expect(stored.notes).toBe('')
