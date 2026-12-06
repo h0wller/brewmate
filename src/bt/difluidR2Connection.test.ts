@@ -208,7 +208,9 @@ describe('R2 Web Bluetooth connection (synthetic GATT transport)', () => {
     await assertion
     await expect(connectR2()).rejects.toThrow()
     pending.resolve()
-    await vi.waitFor(() => expect(f.gatt.connected).toBe(false))
+    // connected is initially false, so wait for the late connection's actual cleanup.
+    await vi.waitFor(() => expect(f.gatt.disconnect).toHaveBeenCalledTimes(1))
+    expect(f.gatt.connected).toBe(false)
     await open()
   })
   it('does not accept notifications during a pending arm or after cancelling it', async () => {
