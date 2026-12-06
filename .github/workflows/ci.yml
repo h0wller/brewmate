@@ -69,6 +69,8 @@ jobs:
         run: npx playwright test --config playwright.journal-recovery.config.ts
       - name: Run saved brew plan repeat browser tests
         run: npm run test:e2e -- --config playwright.repeat-snapshot.config.ts
+      - name: Run extraction measurement browser tests
+        run: npx playwright test --config playwright.extraction.config.ts
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4
