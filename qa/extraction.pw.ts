@@ -127,3 +127,140 @@ test('new measurement is included in actual backup without local staging metadat
   expect(backup.extractionRecords).toEqual(await disk(page))
   expect(backup).not.toHaveProperty('stagedExtraction')
 })
+
+
+// Synthetic Web Bluetooth transport; byte sequences from the pinned R2 guide
+// and C1/C2 tests. No physical device or network access.
+async function installR2(page: Page) {
+  await page.addInitScript(() => {
+    const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
+    const device = Object.assign(new EventTarget(), { name: 'DiFluid R2 test' })
+    const characteristic = Object.assign(new EventTarget(), {
+      properties: { notify: true, write: true },
+      value: new DataView(new ArrayBuffer(0)),
+      startNotifications: async () => undefined,
+      stopNotifications: async () => undefined,
+      writeValueWithResponse: async (bytes: Uint8Array) => {
+        emit(bytes[3] === 1 ? 'DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7' : 'DF DF 00 02 04 56 32 33 30 AF')
+      },
+    })
+    function emit(text: string) {
+      const bytes = hex(text)
+      characteristic.value = new DataView(bytes.buffer)
+      characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+    }
+    const gatt = {
+      connected: false,
+      connect: async () => { gatt.connected = true },
+      disconnect: () => { gatt.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')) },
+      getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
+    }
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async () => Object.assign(device, { gatt }),
+    } })
+    window.addEventListener('test-r2-result', () => emit('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D'))
+    window.addEventListener('test-r2-disconnect', () => gatt.disconnect())
+    window.addEventListener('test-r2-error', () => emit('DF DF 03 FE 03 00 02 03 C7'))
+  })
+}
+async function armR2(page: Page) {
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await expect(panel(page).getByText('Нажмите кнопку измерения на R2.', { exact: true })).toBeVisible()
+}
+const confirmR2 = (page: Page) => panel(page).getByLabel('Показание совпадает с экраном R2')
+const emitR2 = (page: Page, name = 'test-r2-result') => page.evaluate(name => window.dispatchEvent(new Event(name)), name)
+
+test('BLE requires explicit screen confirmation, then saves source and actual masses, reload preserves evidence', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await expect(save(page)).toBeDisabled()
+  await emitR2(page)
+  await expect(confirmR2(page)).toBeVisible()
+  expect(await disk(page)).toEqual([])
+  await expect(save(page)).toBeDisabled()
+  await panel(page).getByLabel('Фактическая доза, г').fill('18')
+  await panel(page).getByLabel('Масса напитка, г').fill('36')
+  await confirmR2(page).check()
+  await save(page).click()
+  const records = await disk(page)
+  expect(records).toHaveLength(1)
+  expect(records[0]).toMatchObject({ logId: cup.id, measurement: {
+    readings: [{ source: 'ble', instrument: 'difluid-r2', tdsPercent: 8.11, evidence: {
+      transport: 'web_bluetooth', model: 'DFT-R102', firmware: 'V230', mode: 'single',
+      samples: [{ tdsPercent: 8.11, refractiveIndex: 1.34741, sampleTemperature: { value: 17.9, unit: 'C' } }],
+    } }], actualDryDose: { grams: 18 }, beverageMass: { grams: 36 },
+  } })
+  expect(records[0].measurement.readings[0].evidence.confirmedAtMs).toBeGreaterThanOrEqual(records[0].measurement.readings[0].recordedAtMs)
+  await expect(saved(page).getByText('16,22%', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(saved(page).getByText('16,22%', { exact: true })).toBeVisible()
+  await expect(saved(page).getByText(/Bluetooth/)).toBeVisible()
+})
+
+test('disconnect and device error invalidate unconfirmed candidates; manual mode stays usable', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await emitR2(page)
+  await confirmR2(page).check()
+  await emitR2(page, 'test-r2-disconnect')
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await emitR2(page, 'test-r2-error')
+  await expect(save(page)).toBeDisabled()
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await fill(page, false)
+  await save(page).click()
+  expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
+})
+
+test('BLE save acknowledgement loss retries the exact confirmed observation without a live device', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await emitR2(page)
+  await confirmR2(page).check()
+  await page.evaluate(key => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function(k, v) {
+      original.call(this, k, v)
+      if (k === key) { Storage.prototype.setItem = original; throw new Error('lost acknowledgement') }
+    }
+  }, key)
+  await save(page).click()
+  await expect(panel(page).getByRole('alert')).toContainText('Не удалось сохранить')
+  const first = await disk(page)
+  expect(first).toHaveLength(1)
+  await expect(saved(page).getByText('8,11%', { exact: true })).toHaveCount(0)
+  await emitR2(page, 'test-r2-disconnect')
+  await panel(page).getByRole('button', { name: 'Повторить сохранение измерения' }).click()
+  await expect(saved(page).getByText('8,11%', { exact: true })).toBeVisible()
+  expect(await disk(page)).toEqual(first)
+})
+
+test('leaving cup invalidates candidate and late packets cannot be saved into another cup', async ({ page }) => {
+  await installR2(page)
+  await open(page)
+  await armR2(page)
+  await emitR2(page)
+  await confirmR2(page).check()
+  await page.evaluate(({ cup, logKey }) => {
+    localStorage.setItem(logKey, JSON.stringify([cup, { ...cup, id: 'other-cup', title: 'Другая чашка' }]))
+    location.hash = '#/journal'
+  }, { cup, logKey })
+  await expect(panel(page)).toHaveCount(0)
+  // Reload to pick up the separately seeded second cup.
+  await page.goto('/#/journal/other-cup')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Другая чашка' })).toBeVisible()
+  await emitR2(page)
+  expect(await disk(page)).toEqual([])
+  await expect(confirmR2(page)).toHaveCount(0)
+  await expect(save(page)).toBeDisabled()
+})
