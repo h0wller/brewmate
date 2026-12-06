@@ -387,12 +387,13 @@ describe('repeat plan persistence and confirmed markers (#132)', () => {
     expect([...pending]).toEqual([['olderIntent', 50]])
   })
 
-  it.each([
-    { local: { missing: 20 }, pending: new Map<string, number>() },
+  const unconfirmedCases: { local: Record<string, number>; pending: Map<string, number> }[] = [
+    { local: { missing: 20 }, pending: new Map() },
     { local: {}, pending: new Map([['missing', 20]]) },
-    { local: { historical: 100 }, pending: new Map<string, number>() },
+    { local: { historical: 100 }, pending: new Map() },
     { local: {}, pending: new Map([['historical', 100]]) },
-  ])('refuses unconfirmed or newer local intent without any writes', ({ local, pending }) => {
+  ]
+  it.each(unconfirmedCases)('refuses unconfirmed or newer local intent without any writes', ({ local, pending }) => {
     installRepeat([source], { historical: 90 })
     const before = { ...store }
     const pendingBefore = [...pending]
