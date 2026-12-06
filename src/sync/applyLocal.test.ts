@@ -266,6 +266,18 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(store[deletionKey]).toBe('{"historical":50}')
   })
 
+  it('rejects a stale local edit when only the underlying malformed grind was repaired', () => {
+    install(120)
+    const [stored] = JSON.parse(store[key])
+    const grind = { setting: '22 клика' }
+    store[key] = JSON.stringify([{ ...stored, grind: { ...grind, grinder: { id: 123 } } }])
+    const previous = loadLogs()
+    const corrected = JSON.stringify([{ ...stored, grind }])
+    store[key] = corrected
+    expect(saveJournalChange(previous, [{ ...previous[0], notes: 'stale note' }])).toBe(false)
+    expect(store[key]).toBe(corrected)
+  })
+
   it('keeps the confirmed marker and entry if the second deletion write fails', () => {
     install(120)
     const expected = loadLogs()

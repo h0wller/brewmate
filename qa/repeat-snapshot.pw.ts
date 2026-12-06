@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { BrewLog, Recipe } from '../src/types'
 
 const recipeKey = 'brewmate.recipes.v1'
@@ -203,6 +204,53 @@ test('repeat rechecks the raw grind when storage changes after opening the entry
   expect(await readRecipes(page)).toEqual([original])
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), logKey)).toEqual(changed)
 })
+
+for (const incomingDamaged of [false, true]) {
+  test(`import keeps the ${incomingDamaged ? 'damaged' : 'corrected'} grind of the newer winner`, async ({ page }, testInfo) => {
+    const cleanGrind = { size: 'medium', setting: '22 клика' } as const
+    const damagedGrind = { ...cleanGrind, grinder: { id: 123, label: 'bad grinder ID' } }
+    const local = {
+      ...log, updatedAt: 10, notes: 'Local copy',
+      grind: incomingDamaged ? cleanGrind : damagedGrind,
+    } as BrewLog
+    const incoming = {
+      ...log, updatedAt: 20, notes: 'Incoming winner',
+      grind: incomingDamaged ? damagedGrind : cleanGrind,
+    }
+    await openEntry(page, [original], local)
+    await page.goto('/#/settings')
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+    ])
+    await chooser.setFiles({
+      name: 'synthetic-grind-backup.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [incoming] })),
+    })
+    await expect(page.getByText(/✅ Импортировано:.*завариваний 1/)).toBeVisible()
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), logKey)).toEqual([incoming])
+    if (incomingDamaged) {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: /Скачать копию$/ }).click(),
+      ])
+      const path = testInfo.outputPath('winner-backup.json')
+      await download.saveAs(path)
+      expect(JSON.parse(await readFile(path, 'utf8')).logs).toEqual([incoming])
+    }
+    await page.goto(`/#/journal/${log.id}`)
+    await page.reload()
+    await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+    if (incomingDamaged) {
+      await expect(page.getByText('План записи неполный или повреждён — повтор недоступен.')).toBeVisible()
+      await expect(repeat(page)).toHaveCount(0)
+    } else {
+      await repeat(page).press('Enter')
+      await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
+      expect((await readRecipes(page))[0].grind).toEqual(cleanGrind)
+    }
+  })
+}
 
 test('a damaged historical trial is excluded without changing the verdict for valid trials', async ({ page }) => {
   const source: BrewLog = {

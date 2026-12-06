@@ -437,6 +437,18 @@ describe('sanitizeData', () => {
     })
   })
 
+  it.each([false, true])('serializes the actual merge winner grind, malformed=%s, without changing the opaque comparison', incomingDamaged => {
+    const clean = { setting: '22 клика', size: 'medium' }
+    const damaged = { ...clean, grinder: { id: 123 } }
+    const provenance = { version: 2, fields: { opaque: true } }
+    const older = { id: 'cup', updatedAt: 10, grind: incomingDamaged ? clean : damaged, provenance }
+    const newer = { ...older, updatedAt: 20, grind: incomingDamaged ? damaged : clean }
+    const merged = mergeData(sanitizeData({ logs: [older] }), sanitizeData({ logs: [newer] }))
+    expect(merged.logs[0].grind).toEqual(clean)
+    const payload = buildPayload({ logs: [newer] }, merged)
+    expect(JSON.parse(JSON.stringify(payload)).logs).toEqual([newer])
+  })
+
   it('принимает старый формат сервера без deleted и logs', () => {
     const d = sanitizeData({ recipes: [{ id: 'x' }], sessions: [], beans: [] })
     expect(d.deleted).toEqual({})

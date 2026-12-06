@@ -1,6 +1,7 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind, normalizeGrind, readSnapshotGrind } from './grinders/grind'
+import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
@@ -100,22 +101,8 @@ export function canRepeatStoredGrind(log: BrewLog): boolean {
 
 export function saveLogs(logs: BrewLog[]): boolean {
   try {
-    const { entries } = readJournalSource()
-    if (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries })) {
-      throw new Error(LOCAL_JOURNAL_PROTECTED)
-    }
-    const originals = new Map<string, StoredGrind | null>()
-    for (const entry of entries.filter(hasStoredId)) {
-      originals.set(entry.id, originals.has(entry.id) ? null : entry)
-    }
-    // A journal edit must not overwrite the raw grind with its display
-    // projection. Preserve it unless the new record actually changes grind.
-    const next = logs.map(log => {
-      const grind = originals.get(log.id)?.grind
-      return grind !== undefined && !readSnapshotGrind(grind) &&
-        grindSignature(grind) === grindSignature(log.grind) ? { ...log, grind } : log
-    })
-    return writeJSON(LKEY, next)
+    assertLocalJournalWritable()
+    return writeJSON(LKEY, logs.map(logForStorage))
   } catch (error) {
     reportStorageError(LKEY, error)
     return false
@@ -211,7 +198,7 @@ function assertJournalSnapshot(expected: BrewLog[]): void {
   }
   const current = sanitizeData({ logs: parsed }).logs
   const projected = sanitizeData({ logs: expected }).logs
-  if (JSON.stringify(current) !== JSON.stringify(projected)) {
+  if (JSON.stringify(current.map(logForStorage)) !== JSON.stringify(projected.map(logForStorage))) {
     throw new Error('Журнал изменился в другой вкладке. Перезагрузите страницу перед сохранением.')
   }
 }

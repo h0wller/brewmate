@@ -39,6 +39,7 @@ import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
+import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 
@@ -162,8 +163,11 @@ export default function App() {
     return true
   }
   const changeLog = (updated: BrewLog): boolean => {
-    if (!logs.some(log => log.id === updated.id)) return false
-    const next = logs.map(log => log.id === updated.id ? stamp(updated) : log)
+    const previous = logs.find(log => log.id === updated.id)
+    if (!previous) return false
+    const edited = stamp(updated)
+    const saved = previous.grind === edited.grind ? carryLogGrindSource(previous, edited) : edited
+    const next = logs.map(log => log === previous ? saved : log)
     if (!saveJournalChange(logs, next)) return false
     publishSavedLogs(next)
     return true

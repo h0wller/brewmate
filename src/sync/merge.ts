@@ -7,6 +7,7 @@ import type { DialInProfile } from '../beans/dialInProfile'
 import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
 import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
+import { carryLogGrindSource, logForStorage } from '../brewlog/grindSource'
 
 /* id → время удаления (мс). Нужны, чтобы удалённое не «воскресало» при синхронизации */
 export type Tombstones = Record<string, number>
@@ -95,8 +96,10 @@ export function sanitizeData(raw: unknown): AppData {
     recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
-    logs: cleanList<BrewLog>(r.logs).map(item =>
-      sanitizeBrewLogProvenance(sanitizeBrewLogCurve(migrateGrind(sanitizeBrewLogWaterTdsBand(item))))),
+    logs: cleanList<BrewLog>(r.logs).map(item => {
+      const projected = sanitizeBrewLogProvenance(sanitizeBrewLogCurve(migrateGrind(sanitizeBrewLogWaterTdsBand(item))))
+      return carryLogGrindSource(item, projected)
+    }),
     grindChecks: sanitizeChecks(r.grindChecks),   // нет в старых копиях и на сервере — тогда пусто
     dialInProfiles: sanitizeDialInProfiles(r.dialInProfiles),
     photoProfiles: sanitizePhotoProfiles(r.photoProfiles),
@@ -286,5 +289,5 @@ export function buildPayload(remoteRaw: unknown, merged: AppData): Record<string
     )
   }
 
-  return { ...base, ...merged }
+  return { ...base, ...merged, logs: merged.logs.map(logForStorage) }
 }
