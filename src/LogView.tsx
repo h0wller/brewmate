@@ -10,6 +10,7 @@ import { fmt } from './useBrewTimer'
 import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
+import { ExtractionPanel } from './extraction/ExtractionPanel'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -290,6 +291,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           <div className="small">Время и выход фиксируются как контекст, а не как оценка вкуса. Повтори удачную пробу, прежде чем считать настройку устойчивой.</div>
         </div>
       )}
+
+      <ExtractionPanel key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
 
       <div className="small">Оценка</div>
       {log.rating !== undefined && reportedRating === undefined && (
