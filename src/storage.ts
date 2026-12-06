@@ -1,6 +1,6 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { assertJournalMutationHeld } from './journalMutation'
-import { mergeDeleted, sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import { mergeDeleted, sanitizeData, stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { logForStorage } from './brewlog/grindSource'
@@ -34,7 +34,7 @@ function readList<T extends { id: string }>(key: string): T[] {
 /* запись не должна ронять приложение (переполнение квоты, приватный режим), но о сбое узнаёт экран */
 function writeJSON(key: string, value: unknown): boolean {
   try {
-    if (key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
+    if (key === RKEY || key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
     return safeWrite(localStorage, key, value)
   } catch (error) {
     reportStorageError(key, error)
@@ -56,6 +56,62 @@ export function readStoredRecipes(): Recipe[] {
     ids.add(item.id)
   }
   return raw as Recipe[]
+}
+
+export type RecipeMutation =
+  | { kind: 'create'; recipe: Recipe }
+  | { kind: 'edit'; expected: Recipe; recipe: Recipe }
+  | { kind: 'favorite'; expected: Recipe; favorite: boolean }
+
+export type RecipeMutationResult = { recipes: Recipe[] } | { error: string }
+
+/** Ordinary intent, never a whole UI snapshot. Both reads and the write occur
+ * under the existing origin-wide lock. A deleted ID cannot become a creation,
+ * and an edit of the same version must still match its original content. */
+export function mutateStoredRecipe(change: RecipeMutation): RecipeMutationResult {
+  try {
+    assertJournalMutationHeld()
+    const recipes = readStoredRecipes()
+    const deleted = readStoredDeleted()
+    const id = change.kind === 'create' ? change.recipe.id : change.expected.id
+    const current = recipes.find(recipe => recipe.id === id)
+    const hasMarker = Object.hasOwn(deleted, id)
+    let next: Recipe[]
+    if (change.kind === 'create') {
+      if (!id || current || hasMarker || !Number.isFinite(change.recipe.createdAt)) {
+        return { error: 'Рецепт нельзя создать: идентификатор уже использован или данные некорректны.' }
+      }
+      const updatedAt = Date.now()
+      if (!Number.isFinite(updatedAt)) throw new Error('Некорректное время сохранения.')
+      next = [{ ...change.recipe, updatedAt }, ...recipes]
+    } else {
+      if (!current || (hasMarker && deleted[id] >= (current.updatedAt ?? 0))) {
+        return { error: 'Рецепт удалён или не найден. Обновите список; изменения не сохранены.' }
+      }
+      if (!Number.isFinite(current.createdAt) || !Number.isFinite(current.updatedAt ?? 0) ||
+          current.createdAt !== change.expected.createdAt ||
+          current.updatedAt !== change.expected.updatedAt ||
+          stableJson(migrateGrind(current)) !== stableJson(migrateGrind(change.expected))) {
+        return { error: 'Рецепт изменился в другой вкладке. Сохранение остановлено; обновите рецепт перед повтором.' }
+      }
+      const previous = current.updatedAt ?? 0
+      const updatedAt = Math.max(Date.now(), previous + 1)
+      if (!Number.isFinite(updatedAt) || updatedAt <= previous) throw new Error('Некорректное время сохранения.')
+      if (change.kind === 'edit' &&
+          (change.recipe.id !== id || change.recipe.createdAt !== current.createdAt)) {
+        return { error: 'Рецепт изменился: не удалось подтвердить идентичность.' }
+      }
+      const saved = change.kind === 'favorite'
+        ? { ...current, favorite: change.favorite, updatedAt }
+        : { ...current, ...change.recipe, updatedAt }
+      next = recipes.map(recipe => recipe.id === id ? saved : recipe)
+    }
+    const projection = next.map(migrateGrind)
+    if (saveRecipes(next)) return { recipes: projection }
+  } catch (error) {
+    reportStorageError(RKEY, error)
+  }
+  return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
 }
 
 export type RecipeDeletionResult =
@@ -130,8 +186,8 @@ export function prependRepeatedRecipe(
         typeof item.id !== 'string' || !item.id || ids.has(item.id)) throw new Error()
       ids.add(item.id)
     }
-    // Keep existing records as stored. This read/modify/write is not atomic
-    // with another tab's write between getItem and setItem.
+    // Keep existing records as stored. Cooperating current clients share the
+    // same lock; this does not protect against legacy clients ignoring it.
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
     if (saveRecipes(next)) return { recipes, deleted }

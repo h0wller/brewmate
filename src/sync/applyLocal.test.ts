@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './applyLocal'
 import { emptyData } from './merge'
 import { syncWithStore } from './sync'
-import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadExtractionRecords, loadLogs, prependRepeatedRecipe, readStoredExtractionSnapshot, saveDeleted, saveJournalChange, saveLogs, stageExtractionRecords } from '../storage'
+import { appendExtractionRecord, assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadExtractionRecords, loadLogs, mutateStoredRecipe, prependRepeatedRecipe, readStoredExtractionSnapshot, saveDeleted, saveJournalChange, saveLogs, stageExtractionRecords } from '../storage'
 import { repeatPlanFromLog } from '../brewlog/repeatPlan'
 import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
@@ -873,5 +873,70 @@ describe('repeat plan persistence and confirmed markers (#132)', () => {
     expect(prependRepeatedRecipe(recipe, source, {}, new Map())).toHaveProperty('error')
     expect(prependRepeatedRecipe({ ...recipe, id: 'another', updatedAt: Infinity }, source, {}, new Map())).toHaveProperty('error')
     expect(store).toEqual(before)
+  })
+})
+
+describe('R3-01 recipe mutation kernel', () => {
+  const key = 'brewmate.recipes.v1'
+  const markerKey = 'brewmate.deleted.v1'
+  const first: Recipe = { id: 'r3-a', title: 'A', method: 'v60', doseG: 15, waterG: 250, tempC: 92,
+    steps: [{ duration: 30, pourTo: 250 }], createdAt: 1, updatedAt: 10 }
+  const second: Recipe = { ...first, id: 'r3-b', title: 'B' }
+  const install = (recipes: Recipe[] = [first, second], deleted: Record<string, number> = {}, failOn?: string) => {
+    store[key] = JSON.stringify(recipes)
+    store[markerKey] = JSON.stringify(deleted)
+    globalThis.localStorage = fakeStorage(failOn)
+  }
+
+  it('refuses ordinary edit/favorite of a marker-only deletion without any writes', () => {
+    install([first, second], { [first.id]: 10 })
+    const before = { ...store }
+    expect(mutateStoredRecipe({ kind: 'favorite', expected: first, favorite: true })).toHaveProperty('error')
+    expect(mutateStoredRecipe({ kind: 'edit', expected: first, recipe: { ...first, title: 'changed' } })).toHaveProperty('error')
+    expect(store).toEqual(before)
+  })
+
+  it('refuses a duplicate ID and any confirmed tombstone ID on create', () => {
+    install([first], { [second.id]: 5 })
+    const before = { ...store }
+    expect(mutateStoredRecipe({ kind: 'create', recipe: first })).toHaveProperty('error')
+    expect(mutateStoredRecipe({ kind: 'create', recipe: second })).toHaveProperty('error')
+    expect(store).toEqual(before)
+  })
+
+  it('rejects same-timestamp but different persisted content and creation identity', () => {
+    install([{ ...first, title: 'other writer' }, second])
+    const before = { ...store }
+    expect(mutateStoredRecipe({ kind: 'edit', expected: first, recipe: { ...first, title: 'stale edit' } })).toHaveProperty('error')
+    expect(mutateStoredRecipe({ kind: 'favorite', expected: { ...second, createdAt: 5 }, favorite: true })).toHaveProperty('error')
+    expect(store).toEqual(before)
+  })
+
+  it('preserves unrelated raw records and uses a strictly newer revision for the target', () => {
+    install([first, { ...second, updatedAt: Number.MAX_SAFE_INTEGER - 1 }])
+    const result = mutateStoredRecipe({ kind: 'favorite', expected: { ...second, updatedAt: Number.MAX_SAFE_INTEGER - 1 }, favorite: true })
+    expect(result).toHaveProperty('recipes')
+    expect(JSON.parse(store[key])).toEqual([first, { ...second, favorite: true, updatedAt: Number.MAX_SAFE_INTEGER }])
+    expect(mutateStoredRecipe({ kind: 'edit', expected: first, recipe: { ...first, title: 'A edited' } })).toHaveProperty('recipes')
+    expect(JSON.parse(store[key])[1]).toMatchObject({ favorite: true, updatedAt: Number.MAX_SAFE_INTEGER })
+  })
+
+  it('never promotes an inaccessible or malformed recipe list to an empty list', () => {
+    install()
+    store[key] = '{broken'
+    const before = { ...store }
+    expect(mutateStoredRecipe({ kind: 'create', recipe: { ...first, id: 'new' } })).toHaveProperty('error')
+    expect(store).toEqual(before)
+  })
+
+  it('failed write retains exact data and can retry the same draft', () => {
+    install([first, second], {}, key)
+    const before = { ...store }
+    const change = { kind: 'edit' as const, expected: first, recipe: { ...first, title: 'retry' } }
+    expect(mutateStoredRecipe(change)).toHaveProperty('error')
+    expect(store).toEqual(before)
+    globalThis.localStorage = fakeStorage()
+    expect(mutateStoredRecipe(change)).toHaveProperty('recipes')
+    expect(JSON.parse(store[key])).toMatchObject([{ id: first.id, title: 'retry' }, second])
   })
 })

@@ -606,7 +606,7 @@ test('R3-T01: marker-only deletion cannot be undone by ordinary favorite', async
   // A filtered/disabled deleted item is also a valid safe UI.
   if (await favorite.isVisible() && await favorite.isEnabled()) {
     await favorite.click()
-    await expect(warning(page).or(r3Card(page, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: /Рецепт.*удалён/ }).or(r3Card(page, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
   }
   await page.reload()
   const stored = await r3Read(page) as (typeof r3Recipe)[]
@@ -628,7 +628,7 @@ test('R3-T02: a stale current-build tab cannot favorite a deleted recipe', async
   const favorite = r3Card(stale, r3Recipe.title).getByRole('button', { name: 'В избранное' })
   if (await favorite.isVisible() && await favorite.isEnabled()) {
     await favorite.click()
-    await expect(warning(stale).or(r3Card(stale, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
+    await expect(stale.getByRole('alert').filter({ hasText: /Рецепт.*удалён/ }).or(r3Card(stale, r3Recipe.title).getByRole('button', { name: 'Убрать из избранного' })).first()).toBeVisible()
   }
   await stale.reload()
   expect.soft(await r3Read(stale)).toEqual([])

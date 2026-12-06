@@ -118,3 +118,39 @@ The pre-feature client has no Web Lock participation, no sidecar in its exported
 Proposed release gate: complete or deliberately discard any active brew, update every browser tab, installed PWA and syncing device to a compatible version before allowing extraction writes; export from the new version only. The existing deferred SW reload is not a version fence. This operational contract cannot technically prevent remote/offline legacy writes; if mixed-version protection is mandatory, require a separately agreed enforcement design before release. Do not mark this policy approved by the owner.
 
 Manual measurements and core protected journal writes require secure context and Web Locks; Bluetooth is optional. No unsafe fallback. Unsupported locks allow reading and recovery export, not protected mutations. API availability alone (e.g. Safari 15.4+, Firefox 96+, Chromium 69+) is not the application minimum; confirm actual browser/PWA runtime and build compatibility before promising support. Current stable browser policy, minimum versions, and any restrictions on existing users require owner approval. Physical R2 and installed-device PWA checks remain independent release gates.
+
+## R3-01: coordinated recipe writes (Judge v3 remediation)
+
+The existing origin-wide `brewmate:journal-mutation:v1` lock also protects the
+recipe key. A React recipe array is only a projection. Manual editor create and
+edit, favorites, bean/AI/historical recipe creation and trial creation submit
+a concrete mutation. No mount/effect writes the recipe array. The synchronous
+storage boundary reads the strict stored recipe list and confirmed tombstones
+under the lock. New IDs must be unused and have no tombstone. Existing edits and
+favorites require a live matching ID, creation time, revision and canonical
+content; same-recipe concurrent edits (including equal timestamps with different
+content) are rejected explicitly. No silent overwrite/rebase. A target dominated
+by a tombstone cannot be stamped anew. Unrelated records remain as stored.
+A successful edit advances only its own revision. The editor retains a failed
+draft, disables form changes while queued, and navigates only after success;
+leaving the screen cancels waiting, not an already committed write.
+
+- Delete remains marker-first, with marker-only state recoverable and retryable.
+  Repeat retains its fresh recipe-list, confirmed marker and immutable source-plan
+  guard. All actual recipe writes go through the same low-level lock assertion.
+- CoffeeJSON import creates new IDs, checks collisions and merges with fresh
+  persisted recipes/markers under the lock, not the settings render. CoffeeJSON
+  export reads the current collection and excludes dominated recipe IDs, because
+  this format has no tombstones. Ordinary BrewMate backup reads persisted
+  recipes (including a recoverable marker-only pair) and confirmed markers;
+  inaccessible reads yield a labelled incomplete memory copy. The explicit
+  memory copy remains separate. Backup import remains a merge, not a destructive
+  restore, and does not restamp imported data. Sync/backup retain the existing
+  LWW rule for independently newer versions; no new undelete operation or
+  version fence is introduced.
+- Mixed-client risk remains: old clients ignore the lock; neither the gate nor
+  LWW proves safety against old/offline clients or arbitrary external backups
+  with independently newer timestamps. Controlled experimental use requires
+  owner approval, upgrade all devices, finish brewing, close old tabs, fresh
+  backup and initial experimental data. Public production requires separately
+  proven compatibility or approved version enforcement. No change to BLE or EY.

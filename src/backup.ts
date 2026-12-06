@@ -1,7 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData, LocalSyncData } from './sync/merge'
-import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted } from './storage'
+import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted, readStoredRecipes } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -83,6 +83,14 @@ export function prepareLocalBackupDownload(
         notice: 'Скачан исходный журнал без изменений. Это файл восстановления журнала, не полная резервная копия. Не удаляйте его; для других данных скачайте отдельную копию из памяти.',
         recovery: true,
       }
+    }
+  }
+
+  if (!memoryOnly) {
+    try { backupData.recipes = readStoredRecipes() }
+    catch {
+      fromMemory = true
+      notice = 'Скачана копия из памяти. Сохранённые рецепты недоступны; полнота копии не подтверждена. ' + notice
     }
   }
 

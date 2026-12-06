@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
-  loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveRecipes, saveSessions, uid,
+  loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveSessions, uid, mutateStoredRecipe,
   readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, deleteRecipeEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
+import type { RecipeMutation } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { stamp } from './sync/merge'
@@ -40,6 +41,7 @@ import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { withJournalMutation } from './journalMutation'
+import { useQueuedJournalAction } from './useQueuedJournalAction'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
@@ -67,12 +69,10 @@ export default function App() {
   const tab = tabOf(route)
 
   const [recipes, setRecipes] = useState<Recipe[]>(loadRecipes)
-  // Do not write the initial projection: loadRecipes may have fallen back to [].
-  const savedRecipes = useRef(recipes)
+  // Recipes are a projection of acknowledged writes, never persisted by an effect.
   const repeatDestination = useRef<string | null>(null)
-  useEffect(() => {
-    if (savedRecipes.current !== recipes && saveRecipes(recipes)) savedRecipes.current = recipes
-  }, [recipes])
+  const { busy: recipeActionBusy, run: runRecipeAction } = useQueuedJournalAction()
+  const [recipeActionError, setRecipeActionError] = useState<{ hash: string; message: string } | null>(null)
 
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
@@ -124,27 +124,41 @@ export default function App() {
     setDeleted(d => ({ ...d, [id]: Math.max(Object.hasOwn(d, id) ? d[id] : 0, timestamp) }))
   }
 
-  const upsertRecipe = (r: Recipe) => {
-    const s = stamp(r)
-    setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
-    navigate({ name: 'brew' }, { replace: true })
+  const commitRecipeChange = (change: RecipeMutation): string | undefined => {
+    const id = change.kind === 'create' ? change.recipe.id : change.expected.id
+    if (pendingUnrelatedDeletes.current.has(id)) {
+      return 'Рецепт имеет неподтверждённое удаление. Разрешите ошибку удаления перед сохранением.'
+    }
+    const result = mutateStoredRecipe(change)
+    if ('error' in result) return result.error
+    setRecipes(result.recipes)
+  }
+  const saveEditorRecipe = (recipe: Recipe, expected?: Recipe) =>
+    commitRecipeChange(expected ? { kind: 'edit', recipe, expected } : { kind: 'create', recipe })
+
+  // Non-editor actions use the same screen-bound cancellation as repeat/delete.
+  const queueRecipeChange = (change: RecipeMutation, destination?: Route) => {
+    if (recipeActionBusy) return
+    const hash = location.hash
+    setRecipeActionError(null)
+    void runRecipeAction(() => commitRecipeChange(change), error => {
+      if (error) setRecipeActionError({ hash, message: error })
+      else if (destination) navigate(destination)
+    }, error => setRecipeActionError({ hash, message: error instanceof Error ? error.message : String(error) }))
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, requestedAt: number): { recipeId: string } | { error: string } => {
-    if (savedRecipes.current !== recipes) return { error: 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.' }
     const recipe = stamp({ ...plan, id: uid(), createdAt: requestedAt })
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
     if ('error' in result) return result
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
-    savedRecipes.current = result.recipes
     setRecipes(result.recipes)
     return { recipeId: recipe.id }
   }
   const delRecipe = (id: string, requestedAt: number): string | undefined => {
     const expected = recipes.find(recipe => recipe.id === id)
     if (!expected) return 'Рецепт не найден. Обновите страницу.'
-    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов.'
     const result = deleteRecipeEntry(expected, requestedAt)
     if (result.status === 'failed') {
       // Existing same-session recovery can retry explicit failed markers;
@@ -155,7 +169,6 @@ export default function App() {
     }
     publishSavedDeleted(result.deleted)
     if (result.status === 'marker_only') return 'Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.'
-    savedRecipes.current = result.recipes
     setRecipes(result.recipes)
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
@@ -226,13 +239,11 @@ export default function App() {
             if (!Object.entries(deleted).every(covered) || !Array.from(pendingUnrelatedDeletes.current).every(covered)) {
               throw new Error('Есть неподтверждённые или изменившиеся метки удаления. Сначала разрешите ошибку сохранения и обновите данные.')
             }
-            if (savedRecipes.current !== recipes) throw new Error('Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.')
           }}
           onProfile={setProfile}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
-            savedRecipes.current = d.recipes
             setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
             publishLogs(d.logs); setGrindChecks(d.grindChecks)
             if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
@@ -304,7 +315,8 @@ export default function App() {
             key={route.id ?? 'new'}
             initial={r}
             profile={profile}
-            onSave={upsertRecipe}
+            onSave={saveEditorRecipe}
+            onSaveCommitted={() => navigate({ name: 'brew' }, { replace: true })}
             onCancel={() => goBack({ name: 'brew' })}
             onDelete={delRecipe}
             onDeleteCommitted={() => navigate({ name: 'brew' }, { replace: true })}
@@ -341,10 +353,7 @@ export default function App() {
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
-            onMakeRecipe={r => {
-              setRecipes(rs => [stamp(r), ...rs])
-              navigate({ name: 'edit', id: r.id })
-            }}
+            onMakeRecipe={r => queueRecipeChange({ kind: 'create', recipe: r }, { name: 'edit', id: r.id })}
           />
         ) : <NotFound to={{ name: 'beans' }} label="Зерно" />
       }
@@ -396,11 +405,7 @@ export default function App() {
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
             onDelete={delLog}
             onDeleteCommitted={() => navigate({ name: 'journal' }, { replace: true })}
-            onMakeTrial={r => {
-              const saved = stamp(r)
-              setRecipes(rs => [saved, ...rs])
-              navigate({ name: 'timer', id: saved.id })
-            }}
+            onMakeTrial={r => queueRecipeChange({ kind: 'create', recipe: r }, { name: 'timer', id: r.id })}
           />
         ) : <NotFound to={{ name: 'journal' }} label="Журнал" />
       }
@@ -433,9 +438,10 @@ export default function App() {
               </div>
               <button className={'heart' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
+                disabled={recipeActionBusy}
                 onClick={e => {
                   e.stopPropagation()
-                  setRecipes(rs => rs.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x))
+                  queueRecipeChange({ kind: 'favorite', expected: r, favorite: !r.favorite })
                 }}>
                 {r.favorite ? '♥' : '♡'}
               </button>
@@ -461,6 +467,8 @@ export default function App() {
         backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() })}
         profile={profile}
       />
+      {recipeActionBusy && <div className="small" role="status">Сохранение рецепта…</div>}
+      {recipeActionError?.hash === location.hash && <div className="small" role="alert">{recipeActionError.message}</div>}
       {content()}
       <Companion context={companionContext}
         recipe={companionRecipe} recipeSelection={activeBeanSelection}

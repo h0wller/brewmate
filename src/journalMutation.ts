@@ -1,5 +1,5 @@
-/** One origin-wide gate for the current application's journal, deletion markers
- * and extraction sidecar. Callback is synchronous; never hold across network I/O.
+/** One origin-wide gate for the current application's recipes, journal,
+ * deletion markers and extraction sidecar. Callback is synchronous; never hold across network I/O.
  * This serializes cooperating contexts, not a transaction across localStorage keys.
  */
 export const JOURNAL_MUTATION_LOCK = 'brewmate:journal-mutation:v1'

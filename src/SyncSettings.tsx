@@ -8,7 +8,8 @@ import { downloadText } from './download'
 import type { GrinderProfile } from './types'
 import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { saveRecipes } from './storage'
+import { readStoredDeleted, readStoredRecipes, saveRecipes } from './storage'
+import { migrateGrind } from './grinders/grind'
 import { runStorageWrites } from './storageError'
 import { syncConfigSaveWarning } from './sync/uiMessages'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
@@ -111,10 +112,16 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
   }
 
   /* обмен рецептами с другими приложениями (формат CoffeeJSON) */
-  const exportCoffeeJSON = () => {
-    if (!local.recipes.length) { setMsg('❌ Нет рецептов для экспорта'); return }
-    downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(local.recipes), COFFEEJSON_MEDIA_TYPE)
-    setMsg(`✅ Экспортировано рецептов: ${local.recipes.length} (CoffeeJSON)`)
+  const exportCoffeeJSON = async () => {
+    try {
+      const recipes = await withJournalRead(() => {
+        const deleted = readStoredDeleted()
+        return readStoredRecipes().filter(r => !Object.hasOwn(deleted, r.id) || (r.updatedAt ?? 0) > deleted[r.id]).map(migrateGrind)
+      })
+      if (!recipes.length) { setMsg('❌ Нет рецептов для экспорта'); return }
+      downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(recipes), COFFEEJSON_MEDIA_TYPE)
+      setMsg(`✅ Экспортировано рецептов: ${recipes.length} (CoffeeJSON)`)
+    } catch { setMsg('❌ Не удалось прочитать сохранённые рецепты для экспорта.') }
   }
 
   const importCoffeeJSON = async (f: File) => {
@@ -125,12 +132,23 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       if (res.recipes.length) {
         await withJournalMutation(() => {
           assertMergeReady()
-          const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
+          // CoffeeJSON creates new IDs. Reject collisions; never overwrite a
+          // current entity or reuse a confirmed deletion ID as a new recipe.
+          const recipes = readStoredRecipes()
+          const deleted = readStoredDeleted()
+          const ids = new Set(recipes.map(r => r.id))
+          for (const recipe of res.recipes) {
+            if (!recipe.id || ids.has(recipe.id) || Object.hasOwn(deleted, recipe.id)) {
+              throw new Error('конфликт идентификаторов рецептов; импорт остановлен')
+            }
+            ids.add(recipe.id)
+          }
+          const merged = mergeData({ ...emptyData(), recipes, deleted }, { ...emptyData(), recipes: res.recipes })
           const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
           if (failed.length) {
             throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           }
-          onMerged({ ...local, recipes: merged.recipes })
+          onMerged({ ...local, recipes: merged.recipes.map(migrateGrind), deleted })
         })
       }
       const lines = [
