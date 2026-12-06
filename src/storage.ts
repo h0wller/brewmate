@@ -85,10 +85,11 @@ export function deleteRecipeEntry(expected: Recipe, requestedAt: number): Recipe
     // A shared tombstone must never accidentally target a journal entry.
     if (!Array.isArray(entries) || !entries.every(hasStoredId) ||
       entries.some(entry => entry.id === expected.id)) throw new Error(LOCAL_JOURNAL_PROTECTED)
-    const timestamp = Math.max(requestedAt, old ?? 0, current.updatedAt ?? 0)
+    const timestamp = old !== undefined && old >= (current.updatedAt ?? 0)
+      ? old : Math.max(requestedAt, old ?? 0, current.updatedAt ?? 0)
     if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления рецепта.')
     const deleted = { ...previous, [expected.id]: timestamp }
-    if (!saveDeleted(deleted)) return { status: 'failed', pendingAt: timestamp }
+    if (old !== timestamp && !saveDeleted(deleted)) return { status: 'failed', pendingAt: timestamp }
     const confirmed = readStoredDeleted()
     if (!Object.hasOwn(confirmed, expected.id) || confirmed[expected.id] < timestamp) {
       throw new Error('Не удалось подтвердить метку удаления рецепта.')

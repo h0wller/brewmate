@@ -7,6 +7,7 @@ import { saveDialInProfiles } from '../beans/dialInProfile'
 import { saveProfile } from '../grinders/profile'
 import { runStorageWrites } from '../storageError'
 import { emptyData, mergeData } from './merge'
+import { migrateGrind } from '../grinders/grind'
 import type { AppData, LocalSyncData } from './merge'
 import type { GrinderProfile } from '../types'
 import { mergeExtractionRecords } from '../extraction/records'
@@ -15,7 +16,7 @@ import { mergeExtractionRecords } from '../extraction/records'
  * permissive read fallback or optimistic deletion marker across this boundary. */
 export function readLocalSyncData(data: AppData): LocalSyncData {
   const { records, staged } = readStoredExtractionSnapshot()
-  return { ...data, recipes: readStoredRecipes(), logs: readStoredLogs(), deleted: readStoredDeleted(), extractionRecords: records, stagedExtraction: staged }
+  return { ...data, recipes: readStoredRecipes().map(migrateGrind), logs: readStoredLogs(), deleted: readStoredDeleted(), extractionRecords: records, stagedExtraction: staged }
 }
 
 export function mergeLocalBackup(local: AppData, incoming: AppData): AppData {

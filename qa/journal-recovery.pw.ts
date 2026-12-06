@@ -486,6 +486,7 @@ test('R2-02: marker-only recipe deletion survives reload, retry and stale remote
   await allowWrites(page)
   await page.getByRole('button', { name: 'Удалить рецепт' }).click()
   await expect(page).toHaveURL(/#\/$/)
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(confirmed)
   const writes: unknown[] = []
   await context.route('https://journal-recovery.invalid/**', async route => {
     const method = route.request().method()
@@ -509,4 +510,24 @@ test('R2-02: marker-only recipe deletion survives reload, retry and stale remote
   expect(writes[0]).toMatchObject({ recipes: [], deleted: expect.objectContaining({ [recipe.id]: expect.any(Number), historical: 50 }) })
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
   expect(JSON.parse((await readJournal(page))!)).toEqual([healthyLog])
+})
+
+test('R2-02: no Web Locks means no recipe removal or tombstone and backup remains available', async ({ context, page }, testInfo) => {
+  const historical = { historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
+  await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }))
+  await page.goto('/#/brew/' + recipe.id + '/edit')
+  await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(page.getByText(/Браузер не поддерживает безопасную совместную запись/)).toBeVisible()
+  await expect(page).toHaveURL(/\/edit$/)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([recipe])
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
+  await page.goto('/#/settings')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию$/ }).click(),
+  ])
+  const path = testInfo.outputPath('no-lock-backup.json')
+  await download.saveAs(path)
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ recipes: [recipe], deleted: historical })
 })

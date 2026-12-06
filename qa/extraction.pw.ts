@@ -639,6 +639,7 @@ for (const action of ['repeat', 'delete'] as const) {
       await expect.poll(() => pendingMutations(barrier)).toBe(1)
       await page.getByRole('button', { name: /Заваривание/ }).click()
       await expect(page).toHaveURL(/#\/$/)
+      await expect.poll(() => pendingMutations(barrier)).toBe(0)
       expect(await snapshot()).toEqual(before)
     } finally { await releaseMutation(barrier) }
     // A subsequent exclusive request is a barrier: earlier queued operations
@@ -651,3 +652,45 @@ for (const action of ['repeat', 'delete'] as const) {
     await barrier.close()
   })
 }
+
+test('R2-01: duplicate and opposing intents cannot queue while repeat is waiting', async ({ page, context }) => {
+  await open(page, [record])
+  const barrier = await context.newPage()
+  await barrier.goto('/#/journal')
+  const repeat = page.getByRole('button', { name: 'Создать рецепт по плану записи' })
+  const remove = page.getByRole('button', { name: 'Удалить запись' })
+  await holdMutation(barrier)
+  try {
+    await repeat.click()
+    await expect.poll(() => pendingMutations(barrier)).toBe(1)
+    await expect(repeat).toBeDisabled()
+    await expect(remove).toBeDisabled()
+    await repeat.evaluate((button: HTMLButtonElement) => button.click())
+    await remove.evaluate((button: HTMLButtonElement) => button.click())
+    expect(await pendingMutations(barrier)).toBe(1)
+  } finally { await releaseMutation(barrier) }
+  await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toHaveLength(1)
+  expect(await disk(page)).toEqual([record])
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!), logKey)).toEqual([cup])
+})
+
+test('R2-01: lock timeout leaves route and data unchanged; retry succeeds', async ({ page, context }) => {
+  test.setTimeout(30000)
+  await open(page, [record])
+  const barrier = await context.newPage()
+  await barrier.goto('/#/journal')
+  const repeat = page.getByRole('button', { name: 'Создать рецепт по плану записи' })
+  await holdMutation(barrier)
+  try {
+    await repeat.click()
+    await expect(page.getByRole('status').filter({ hasText: /Журнал занят другой вкладкой/ })).toBeVisible({ timeout: 15000 })
+    await expect(page).toHaveURL(new RegExp(cup.id + '$'))
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+    expect(await disk(page)).toEqual([record])
+    await expect.poll(() => pendingMutations(barrier)).toBe(0)
+  } finally { await releaseMutation(barrier) }
+  await repeat.click()
+  await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toHaveLength(1)
+})
