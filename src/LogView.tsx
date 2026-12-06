@@ -15,14 +15,14 @@ import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brew
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatGrindAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
   pendingDeletion?: boolean
-  repeatGrindAvailable?: boolean
+  repeatPlanAvailable?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
@@ -34,7 +34,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
-  const repeatPlan = repeatGrindAvailable ? repeatPlanFromLog(log) : undefined
+  const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))

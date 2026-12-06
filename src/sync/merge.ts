@@ -144,7 +144,10 @@ function stableJson(value: unknown): string {
 }
 
 function brewLogContentSignature(log: BrewLog): string {
-  const { updatedAt: _updatedAt, ...content } = log
+  // Compare the same retained values that a winning log will serialize.
+  // Valid legacy grind has already been canonicalized; malformed retained
+  // grind must not be hidden from the opaque conflict guard.
+  const { updatedAt: _updatedAt, ...content } = logForStorage(log)
   return stableJson(content)
 }
 

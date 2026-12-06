@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
-  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredGrind,
+  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -126,10 +126,13 @@ export default function App() {
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
-    if (!canRepeatStoredGrind(log)) return 'Не удалось подтвердить сохранённый помол. Повтор недоступен.'
+    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.'
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
-    const result = prependRepeatedRecipe(recipe)
+    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
     if ('error' in result) return result.error
+    // Publish the confirmed deletion map alongside the fresh recipes. Do not
+    // re-write either key through an effect or acknowledge unconfirmed intent.
+    publishSavedDeleted(result.deleted)
     savedRecipes.current = result.recipes
     setRecipes(result.recipes)
     repeatDestination.current = recipe.id
@@ -348,7 +351,7 @@ export default function App() {
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
-            repeatGrindAvailable={canRepeatStoredGrind(l)}
+            repeatPlanAvailable={canRepeatStoredPlan(l)}
             onRepeat={saveRepeatedRecipe}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}

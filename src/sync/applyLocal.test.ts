@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocalData } from './applyLocal'
 import { emptyData } from './merge'
-import { assertLocalJournalWritable, deleteJournalEntry, loadLogs, saveDeleted, saveJournalChange, saveLogs } from '../storage'
+import { assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs } from '../storage'
+import { repeatPlanFromLog } from '../brewlog/repeatPlan'
+import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
 import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
@@ -353,5 +355,91 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     const projected = loadLogs()
     expect(saveLogs(projected)).toBe(true)
     expect(JSON.parse(store[key])[0].curve[1].evidence).toEqual(opaque)
+  })
+})
+
+describe('repeat plan persistence and confirmed markers (#132)', () => {
+  const logKey = 'brewmate.logs.v1'
+  const recipesKey = 'brewmate.recipes.v1'
+  const deletedKey = 'brewmate.deleted.v1'
+  const source: BrewLog = {
+    id: 'repeat-source', title: 'V60', method: 'v60', doseG: 15,
+    waterG: 250, tempC: 92, steps: [{ duration: 30, pourTo: 250 }],
+    grind: { setting: '22' }, createdAt: 1, startedAt: 1, durationS: 120, updatedAt: 10,
+  }
+  const recipe: Recipe = { ...repeatPlanFromLog(source)!, id: 'new-recipe', createdAt: 30, updatedAt: 30 }
+  const installRepeat = (entries: unknown = [source], markers: unknown = {}) => {
+    store[logKey] = JSON.stringify(entries)
+    store[recipesKey] = '[]'
+    store[deletedKey] = JSON.stringify(markers)
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage()
+  }
+
+  it('uses the confirmed marker map without writing the journal or markers', () => {
+    installRepeat([source], { historical: 90, olderIntent: 60 })
+    const pending = new Map([['olderIntent', 50]])
+    const before = { ...store }
+    const result = prependRepeatedRecipe(recipe, source, { historical: 80 }, pending)
+    expect(result).toEqual({ recipes: [recipe], deleted: { historical: 90, olderIntent: 60 } })
+    expect(JSON.parse(store[recipesKey])).toEqual([recipe])
+    expect(store[logKey]).toBe(before[logKey])
+    expect(store[deletedKey]).toBe(before[deletedKey])
+    expect([...pending]).toEqual([['olderIntent', 50]])
+  })
+
+  it.each([
+    { local: { missing: 20 }, pending: new Map<string, number>() },
+    { local: {}, pending: new Map([['missing', 20]]) },
+    { local: { historical: 100 }, pending: new Map<string, number>() },
+    { local: {}, pending: new Map([['historical', 100]]) },
+  ])('refuses unconfirmed or newer local intent without any writes', ({ local, pending }) => {
+    installRepeat([source], { historical: 90 })
+    const before = { ...store }
+    const pendingBefore = [...pending]
+    expect(prependRepeatedRecipe(recipe, source, local, pending)).toHaveProperty('error')
+    expect(store).toEqual(before)
+    expect([...pending]).toEqual(pendingBefore)
+  })
+
+  it('does not acknowledge unconfirmed protected-journal intent', () => {
+    const incompatible = { ...source, curve: [{ t: null, g: 240, evidence: { version: 2, opaque: true } }] }
+    installRepeat([incompatible], { historical: 90 })
+    const before = { ...store }
+    expect(prependRepeatedRecipe(recipe, source, { [source.id]: 20 }, new Map())).toHaveProperty('error')
+    expect(store).toEqual(before)
+    expect(prependRepeatedRecipe(recipe, source, {}, new Map())).toHaveProperty('deleted', { historical: 90 })
+    expect(store[logKey]).toBe(before[logKey])
+    expect(store[deletedKey]).toBe(before[deletedKey])
+  })
+
+  it.each([
+    [source, source],
+    [{ ...source, waterG: 300, steps: null }],
+    [{ ...source, waterG: 300, steps: [{ duration: 30, pourTo: 300 }] }],
+    [{ ...source, grind: { setting: '22', grinder: { id: 123 } } }],
+  ])('rejects duplicate or invalid/changed raw plans without any writes', (...entries) => {
+    installRepeat(entries)
+    const before = { ...store }
+    expect(canRepeatStoredPlan(source)).toBe(false)
+    expect(prependRepeatedRecipe(recipe, source, {}, new Map())).toHaveProperty('error')
+    expect(store).toEqual(before)
+  })
+
+  it('allows a notes-only edit and a losing marker, but rejects a winning source deletion', () => {
+    installRepeat([{ ...source, notes: 'new note', updatedAt: 20 }], { [source.id]: 10 })
+    expect(canRepeatStoredPlan(source)).toBe(true)
+    const before = { ...store }
+    store[deletedKey] = JSON.stringify({ [source.id]: 20 })
+    expect(canRepeatStoredPlan(source)).toBe(false)
+    expect(prependRepeatedRecipe(recipe, source, {}, new Map())).toHaveProperty('error')
+    expect(store[recipesKey]).toBe(before[recipesKey])
+  })
+
+  it('refuses a reused tombstone ID and nonfinite creation timestamps', () => {
+    installRepeat([source], { [recipe.id]: 100 })
+    const before = { ...store }
+    expect(prependRepeatedRecipe(recipe, source, {}, new Map())).toHaveProperty('error')
+    expect(prependRepeatedRecipe({ ...recipe, id: 'another', updatedAt: Infinity }, source, {}, new Map())).toHaveProperty('error')
+    expect(store).toEqual(before)
   })
 })

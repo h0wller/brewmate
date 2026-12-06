@@ -1,6 +1,7 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
-import { migrateGrind, normalizeGrind, readSnapshotGrind } from './grinders/grind'
+import { migrateGrind } from './grinders/grind'
+import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
@@ -34,8 +35,24 @@ function writeJSON(key: string, value: unknown): boolean {
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
-export function prependRepeatedRecipe(recipe: Recipe): { recipes: Recipe[] } | { error: string } {
+export function prependRepeatedRecipe(
+  recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
+  pendingUnrelated: ReadonlyMap<string, number>,
+): { recipes: Recipe[]; deleted: Tombstones } | { error: string } {
   try {
+    // Read confirmed markers together with the fresh source and recipe list.
+    // Never promote unconfirmed React state or retry a rejected marker here.
+    const deleted = readStoredDeleted()
+    if (!canRepeatStoredPlan(source, deleted)) {
+      return { error: 'Не удалось подтвердить сохранённый помол или план записи. Обновите экран перед повтором.' }
+    }
+    const confirmed = ([id, at]: [string, number]) => Number.isFinite(at) &&
+      Object.hasOwn(deleted, id) && deleted[id] >= at
+    if (!Object.entries(localDeleted).every(confirmed) || !Array.from(pendingUnrelated).every(confirmed)) {
+      return { error: 'Есть неподтверждённые или изменившиеся метки удаления. Сначала разрешите ошибку сохранения и обновите данные.' }
+    }
+    if (!recipe.id || recipe.id === source.id || Object.hasOwn(deleted, recipe.id) ||
+      !Number.isFinite(recipe.createdAt) || !Number.isFinite(recipe.updatedAt)) throw new Error()
     const stored: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
     if (!Array.isArray(stored)) throw new Error()
     const ids = new Set<string>([recipe.id])
@@ -48,7 +65,7 @@ export function prependRepeatedRecipe(recipe: Recipe): { recipes: Recipe[] } | {
     // with another tab's write between getItem and setItem.
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
-    if (saveRecipes(next)) return { recipes }
+    if (saveRecipes(next)) return { recipes, deleted }
   } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
   return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
 }
@@ -82,20 +99,27 @@ export function assertLocalJournalWritable(): void {
   if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
 }
 
-type StoredGrind = { id: string; grind?: unknown }
-const hasStoredId = (entry: unknown): entry is StoredGrind =>
+type StoredLogId = { id: string }
+const hasStoredId = (entry: unknown): entry is StoredLogId =>
   !!entry && typeof entry === 'object' && 'id' in entry && typeof entry.id === 'string'
-const grindSignature = (grind: unknown) => JSON.stringify(normalizeGrind(grind))
 
-export function canRepeatStoredGrind(log: BrewLog): boolean {
+export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones): boolean {
   try {
+    const displayed = repeatPlanFromLog(log)
+    if (!displayed) return false
     const { entries } = readJournalSource()
     if (!Array.isArray(entries)) return false
     const matches = entries.filter(hasStoredId).filter(entry => entry.id === log.id)
     if (matches.length !== 1) return false
-    const { grind } = matches[0]
-    return (grind === undefined || !!readSnapshotGrind(grind)) &&
-      grindSignature(grind) === grindSignature(log.grind)
+    // Validate raw data, not a projection that could hide damaged plan fields.
+    const current = matches[0] as BrewLog
+    if (current.updatedAt !== undefined && !Number.isFinite(current.updatedAt)) return false
+    const deleted = confirmedDeleted ?? readStoredDeleted()
+    if (Object.hasOwn(deleted, current.id) && deleted[current.id] >= (current.updatedAt ?? 0)) return false
+    const actual = repeatPlanFromLog(current)
+    // Both plans have a fixed allowlist and canonical grind/step field order.
+    // Notes, ratings, measurements and timestamps are not plan fields.
+    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed)
   } catch { return false }
 }
 

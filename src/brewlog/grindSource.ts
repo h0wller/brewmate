@@ -2,7 +2,8 @@ import type { BrewLog } from '../types'
 import { readSnapshotGrind } from '../grinders/grind'
 
 // Keep malformed input on its own projected record, not on a journal ID.
-// The merge selects that object unchanged; comparison sees only the projection.
+// The merge selects that object unchanged; opaque comparison and persistence
+// both consult logForStorage so retained malformed values cannot be hidden.
 const malformedGrind = new WeakMap<BrewLog, unknown>()
 
 export function carryLogGrindSource(source: BrewLog, projection: BrewLog): BrewLog {
