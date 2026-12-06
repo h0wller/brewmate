@@ -467,9 +467,34 @@ test('R2-02: recipe deletion waiting for a lock is not persisted before reload',
   await expect.poll(readRecipes).toEqual([recipe])
   expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
   await barrier.close()
+  // The stale cloud still has the recipe. A cancelled operation must leave
+  // both sides live, not publish or reconstruct a deletion on synchronization.
+  const writes: unknown[] = []
+  await context.route('https://journal-recovery.invalid/**', async route => {
+    const method = route.request().method()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+      'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (method === 'GET') return route.fulfill({ json: [{ data: { recipes: [recipe], logs: [healthyLog], deleted: historical }, updated_at: '2026-01-01T00:00:00.000Z' }], headers })
+    if (method === 'PATCH') {
+      writes.push(route.request().postDataJSON().data)
+      return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+    }
+    return route.abort()
+  })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await expect(page.getByText(/Готово: данные синхронизированы/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ recipes: [recipe], logs: [healthyLog], deleted: historical })
+  expect(await readRecipes()).toEqual([recipe])
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
 })
 
-test('R2-02: marker-only recipe deletion survives reload, retry and stale remote sync', async ({ context, page }) => {
+test('R2-02: marker-only recipe deletion survives reload, retry and stale remote sync', async ({ context, page, browser }, testInfo) => {
   const historical = { historical: 50 }
   await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(historical), [recipe])
   await injectWriteFailure(context)
@@ -484,6 +509,24 @@ test('R2-02: marker-only recipe deletion survives reload, retry and stale remote
   await page.reload()
   await expect(page.getByRole('alert').filter({ hasText: /Метка удаления сохранена/ })).toBeVisible()
   await allowWrites(page)
+  // Export the recoverable intermediate state before retrying the entity write.
+  await page.goto('/#/settings')
+  const [backupFile] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Скачать копию$/ }).click()])
+  const backupPath = testInfo.outputPath('marker-only-recipe.json')
+  await backupFile.saveAs(backupPath)
+  const backup = JSON.parse(await readFile(backupPath, 'utf8'))
+  expect(backup).toMatchObject({ recipes: [recipe], logs: [healthyLog], deleted: confirmed })
+  const restored = await browser.newContext({ baseURL: 'http://127.0.0.1:4173', serviceWorkers: 'block' })
+  try {
+    const clean = await restored.newPage()
+    await clean.goto('/#/settings')
+    await upload(clean, backup)
+    await expect(clean.getByText(/Импортировано:/)).toBeVisible()
+    expect(await clean.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+    expect(JSON.parse((await readDeleted(clean))!)).toEqual(confirmed)
+    expect(JSON.parse((await readJournal(clean))!)).toEqual([healthyLog])
+  } finally { await restored.close() }
+  await page.goto('/#/brew/' + recipe.id + '/edit')
   await page.getByRole('button', { name: 'Удалить рецепт' }).click()
   await expect(page).toHaveURL(/#\/$/)
   expect(JSON.parse((await readDeleted(page))!)).toEqual(confirmed)

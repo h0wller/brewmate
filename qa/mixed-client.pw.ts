@@ -127,14 +127,43 @@ test.describe('actual pre-feature and current bundles, same origin', () => {
     await old.getByRole('button', { name: 'Удалить запись' }).click()
     await expect(old).toHaveURL(/#\/journal$/)
     expect(await stored(current, logsKey)).toEqual([])
-    expect((await stored(current, deletedKey))[cup.id]).toBeGreaterThanOrEqual(cup.updatedAt)
+    const markers = await stored(current, deletedKey)
+    expect(markers[cup.id]).toBeGreaterThanOrEqual(cup.updatedAt)
     expect(await stored(current, recordsKey)).toEqual(observations)
+    // Legacy server merge keeps the unknown collection even when its parent is
+    // removed. Without a matching parent witness a new client retains raw data.
+    let remote = { logs: [cup], recipes: [recipe], deleted: {}, extractionRecords: observations }
+    let updatedAt = '2026-01-01T00:00:00.000Z'
+    const writes: unknown[] = []
+    await context.route('https://mixed-client.invalid/**', async route => {
+      const method = route.request().method()
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+        'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*' }
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (method === 'GET') return route.fulfill({ json: [{ data: remote, updated_at: updatedAt }], headers })
+      if (method === 'PATCH') {
+        const body = route.request().postDataJSON()
+        remote = body.data
+        updatedAt = body.updated_at
+        writes.push(remote)
+        return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+      }
+      return route.abort()
+    })
+    await sync(old)
+    expect(writes).toHaveLength(1)
+    expect(remote).toMatchObject({ logs: [], deleted: markers, extractionRecords: observations })
     await current.reload()
     await expect(panel(current)).toHaveCount(0)
     expect(await stored(current, recordsKey)).toEqual(observations)
+    await sync(current)
+    expect(writes).toHaveLength(2)
+    expect(remote).toMatchObject({ logs: [], deleted: markers, extractionRecords: observations })
+    expect(await stored(current, logsKey)).toEqual([])
+    expect(await stored(current, recordsKey)).toEqual(observations)
   })
 
-  test('J-05: legacy import can replace parent identity; current client refuses attribution and exposes recovery', async ({ page: old, context, request }) => {
+  test('J-05: legacy import can replace parent identity; current client refuses attribution and exposes recovery', async ({ page: old, context, request }, testInfo) => {
     await switchBuild(request, 'v1')
     await seed(context)
     await openCup(old)
@@ -151,6 +180,15 @@ test.describe('actual pre-feature and current bundles, same origin', () => {
     await expect(panel(current)).toBeVisible()
     await expect(panel(current).getByText('1,38%', { exact: true })).toHaveCount(0)
     expect(await stored(current, recordsKey)).toEqual(observations)
+    await current.goto('/#/settings')
+    const [recovery] = await Promise.all([
+      current.waitForEvent('download'),
+      current.getByRole('button', { name: /Скачать копию$/ }).click(),
+    ])
+    expect(recovery.suggestedFilename()).toMatch(/^brewmate-extraction-recovery-/)
+    const path = testInfo.outputPath('legacy-conflict-recovery.json')
+    await recovery.saveAs(path)
+    expect(await readFile(path, 'utf8')).toBe(await current.evaluate(k => localStorage.getItem(k), recordsKey))
   })
 })
 
