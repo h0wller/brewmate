@@ -39,6 +39,7 @@ import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
+import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
@@ -64,7 +65,11 @@ export default function App() {
   const tab = tabOf(route)
 
   const [recipes, setRecipes] = useState<Recipe[]>(loadRecipes)
-  useEffect(() => { saveRecipes(recipes) }, [recipes])
+  const savedRecipes = useRef<Recipe[] | null>(null)
+  const repeatDestination = useRef<string | null>(null)
+  useEffect(() => {
+    if (savedRecipes.current !== recipes && saveRecipes(recipes)) savedRecipes.current = recipes
+  }, [recipes])
 
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
@@ -116,6 +121,17 @@ export default function App() {
     const s = stamp(r)
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
+  }
+  const saveRepeatedRecipe = (plan: RepeatPlan): boolean => {
+    if (repeatDestination.current) return true
+    const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const next = [recipe, ...recipes]
+    if (!saveRecipes(next)) return false
+    savedRecipes.current = next
+    setRecipes(next)
+    repeatDestination.current = recipe.id
+    navigate({ name: 'timer', id: recipe.id })
+    return true
   }
   const delRecipe = (id: string) => {
     try { clearActiveBrewSession(window.localStorage, id) }
@@ -227,7 +243,12 @@ export default function App() {
         return r ? (
           <div>
             <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
-            <h1>{r.title}</h1>
+            <h1 tabIndex={-1} ref={heading => {
+              if (heading && repeatDestination.current === r.id) {
+                repeatDestination.current = null
+                heading.focus()
+              }
+            }}>{r.title}</h1>
             <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
@@ -319,11 +340,10 @@ export default function App() {
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}
             beans={beans}
-            canRepeat={!!l.recipeId && recipes.some(r => r.id === l.recipeId)}
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
-            onRepeat={() => l.recipeId && navigate({ name: 'timer', id: l.recipeId })}
+            onRepeat={saveRepeatedRecipe}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
             onDelete={delLog}
