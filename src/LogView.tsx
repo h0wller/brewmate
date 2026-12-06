@@ -15,16 +15,17 @@ import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brew
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatGrindAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
   pendingDeletion?: boolean
+  repeatGrindAvailable?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
-  onRepeat: (plan: RepeatPlan) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean
   onMakeTrial: (recipe: Recipe) => void
@@ -33,7 +34,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
-  const repeatPlan = repeatPlanFromLog(log)
+  const repeatPlan = repeatGrindAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))
@@ -125,7 +126,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(repeatPlan))}>
+        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(log, repeatPlan))}>
             Создать рецепт по плану записи
           </button>
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}

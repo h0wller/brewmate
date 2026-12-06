@@ -407,18 +407,34 @@ describe('sanitizeData', () => {
     expect(d.logs[0].grind).toEqual({ setting: 'мелко' })
   })
 
-  it('keeps broken journal grind distinct from absent grind across a JSON round trip', () => {
+  it('preserves usable journal grind and opaque evidence across a JSON round trip', () => {
     const provenance = { version: 2, fields: { opaque: true } }
     const evidence = { version: 3, opaque: 'preserve' }
     const d = sanitizeData({ logs: [
       { id: 'absent' },
       { id: 'legacy', grind: '24 клика' },
       { id: 'invalid', grind: null },
-      { id: 'partial', grind: { size: 'medium', grinder: { id: 12 } }, provenance, curve: [{ t: 1, g: 10, evidence }] },
+      { id: 'partial', grind: { setting: '22 клика', size: 'medium', grinder: { id: 12 } }, provenance, curve: [{ t: 1, g: 10, evidence }] },
     ] })
-    expect(d.logs.map(log => log.grind)).toEqual([undefined, { setting: '24 клика' }, {}, {}])
+    expect(d.logs.map(log => log.grind)).toEqual([undefined, { setting: '24 клика' }, undefined, { setting: '22 клика', size: 'medium' }])
     expect(d.logs[3]).toMatchObject({ provenance, curve: [{ t: 1, g: 10, evidence }] })
     expect(sanitizeData(JSON.parse(JSON.stringify(d)))).toEqual(d)
+  })
+
+  it('rejects a sync payload when partially damaged grind snapshots differ in an opaque log', () => {
+    const provenance = { version: 2, fields: { opaque: true } }
+    const raw = (setting: string) => ({ logs: [{
+      id: 'opaque-grind', updatedAt: 2,
+      grind: { setting, size: 'medium', grinder: { id: 12 } },
+      provenance,
+    }] })
+    const payload = (remote: ReturnType<typeof raw>) =>
+      buildPayload(remote, mergeData(sanitizeData(raw('22 клика')), sanitizeData(remote)))
+
+    expect(() => payload(raw('28 кликов'))).toThrow(/provenance неизвестной версии/)
+    expect(payload(raw('22 клика'))).toMatchObject({
+      logs: [{ grind: { setting: '22 клика', size: 'medium' }, provenance }],
+    })
   })
 
   it('принимает старый формат сервера без deleted и logs', () => {

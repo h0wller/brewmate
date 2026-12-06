@@ -1,6 +1,6 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
-import { migrateGrind } from './grinders/grind'
+import { migrateGrind, normalizeGrind, readSnapshotGrind } from './grinders/grind'
 import type { Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
@@ -62,34 +62,65 @@ export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(
 export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
 export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
 
-/* Read the original bytes, not the sanitized projection that App renders.
-   Invalid JSON is also protected: a failed read must never become an empty save. */
-export function readProtectedJournal(): string | null {
+function readJournalSource(): { raw: string | null; entries: unknown } {
   let raw: string | null
   try { raw = localStorage.getItem(LKEY) }
   catch { throw new Error(LOCAL_JOURNAL_UNREADABLE) }
-  if (raw === null) return null
-  let logs: unknown
-  try { logs = JSON.parse(raw) }
-  catch { return raw }
-  return !Array.isArray(logs) || wouldDiscardOpaqueCurveEvidence({ logs }) ? raw : null
+  try { return { raw, entries: JSON.parse(raw ?? '[]') } }
+  catch { return { raw, entries: null } }
+}
+
+/* Read the original bytes, not the sanitized projection that App renders.
+   Invalid JSON is also protected: a failed read must never become an empty save. */
+export function readProtectedJournal(): string | null {
+  const { raw, entries } = readJournalSource()
+  return !Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }) ? raw : null
 }
 
 export function assertLocalJournalWritable(): void {
   if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
 }
 
-function writeJournalData(key: string, value: unknown): boolean {
+type StoredGrind = { id: string; grind?: unknown }
+const hasStoredId = (entry: unknown): entry is StoredGrind =>
+  !!entry && typeof entry === 'object' && 'id' in entry && typeof entry.id === 'string'
+const grindSignature = (grind: unknown) => JSON.stringify(normalizeGrind(grind))
+
+export function canRepeatStoredGrind(log: BrewLog): boolean {
   try {
-    assertLocalJournalWritable()
-    return writeJSON(key, value)
+    const { entries } = readJournalSource()
+    if (!Array.isArray(entries)) return false
+    const matches = entries.filter(hasStoredId).filter(entry => entry.id === log.id)
+    if (matches.length !== 1) return false
+    const { grind } = matches[0]
+    return (grind === undefined || !!readSnapshotGrind(grind)) &&
+      grindSignature(grind) === grindSignature(log.grind)
+  } catch { return false }
+}
+
+export function saveLogs(logs: BrewLog[]): boolean {
+  try {
+    const { entries } = readJournalSource()
+    if (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries })) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+    const originals = new Map<string, StoredGrind | null>()
+    for (const entry of entries.filter(hasStoredId)) {
+      originals.set(entry.id, originals.has(entry.id) ? null : entry)
+    }
+    // A journal edit must not overwrite the raw grind with its display
+    // projection. Preserve it unless the new record actually changes grind.
+    const next = logs.map(log => {
+      const grind = originals.get(log.id)?.grind
+      return grind !== undefined && !readSnapshotGrind(grind) &&
+        grindSignature(grind) === grindSignature(log.grind) ? { ...log, grind } : log
+    })
+    return writeJSON(LKEY, next)
   } catch (error) {
-    reportStorageError(key, error)
+    reportStorageError(LKEY, error)
     return false
   }
 }
-
-export const saveLogs = (l: BrewLog[]): boolean => writeJournalData(LKEY, l)
 
 export const loadDeleted = (): Tombstones => {
   try { return sanitizeData({ deleted: JSON.parse(localStorage.getItem(DKEY) ?? 'null') }).deleted }

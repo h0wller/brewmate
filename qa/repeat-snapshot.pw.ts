@@ -173,6 +173,37 @@ for (const [name, grind, expected] of [
   })
 }
 
+test('opening or editing a cup preserves the usable and damaged parts of saved grind', async ({ page }) => {
+  const grind = { setting: '22 клика', size: 'medium', grinder: { id: 123, label: 'legacy' } }
+  const entry = { ...log, grind } as unknown as BrewLog
+  const readStoredLog = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]')[0], logKey)
+  await openEntry(page, [original], entry)
+  await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+  expect(await readStoredLog()).toEqual(entry)
+  await expect(repeat(page)).toHaveCount(0)
+
+  await page.getByRole('textbox').fill('Новая заметка')
+  expect(await readStoredLog()).toMatchObject({ grind, notes: 'Новая заметка' })
+  await page.reload()
+  await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+  await expect(repeat(page)).toHaveCount(0)
+  expect(await readRecipes(page)).toEqual([original])
+})
+
+test('repeat rechecks the raw grind when storage changes after opening the entry', async ({ page }) => {
+  const entry: BrewLog = { ...log, grind: { setting: '22 клика' } }
+  await openEntry(page, [original], entry)
+  await expect(repeat(page)).toBeVisible()
+  const changed = [{ ...entry, grind: { ...entry.grind, grinder: { id: 123 } } }]
+  await page.evaluate(({ key, logs }) => localStorage.setItem(key, JSON.stringify(logs)), { key: logKey, logs: changed })
+
+  await repeat(page).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'Не удалось подтвердить сохранённый помол' })).toBeVisible()
+  await expect(page).toHaveURL(`/#/journal/${log.id}`)
+  expect(await readRecipes(page)).toEqual([original])
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), logKey)).toEqual(changed)
+})
+
 test('a damaged historical trial is excluded without changing the verdict for valid trials', async ({ page }) => {
   const source: BrewLog = {
     ...log, trial: undefined, reference: undefined, taste: 'bitter', rating: 3,

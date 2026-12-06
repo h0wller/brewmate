@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
-  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe,
+  deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredGrind,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -123,8 +123,9 @@ export default function App() {
     setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
     navigate({ name: 'brew' }, { replace: true })
   }
-  const saveRepeatedRecipe = (plan: RepeatPlan): string | undefined => {
+  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
+    if (!canRepeatStoredGrind(log)) return 'Не удалось подтвердить сохранённый помол. Повтор недоступен.'
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
     const result = prependRepeatedRecipe(recipe)
     if ('error' in result) return result.error
@@ -343,6 +344,7 @@ export default function App() {
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
+            repeatGrindAvailable={canRepeatStoredGrind(l)}
             onRepeat={saveRepeatedRecipe}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
