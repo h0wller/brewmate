@@ -77,3 +77,39 @@ describe('confirmed BLE extraction observations', () => {
     }
   })
 })
+
+describe('native BLE evidence validation', () => {
+  it.each([
+    { refractiveIndex: 0 }, { refractiveIndex: 1.33298 }, { refractiveIndex: 1.38661 },
+    { refractiveIndex: 1.334567 }, { tdsPercent: 1.234567 },
+    { sampleTemperature: { value: -17.9, unit: 'C' as const } },
+    { sampleTemperature: { value: 17.91, unit: 'C' as const } },
+    { sampleTemperature: { value: 6553.6, unit: 'F' as const } },
+  ])('rejects non-native or out-of-range evidence %j without mutating raw data', patch => {
+    const bad = { ...sample, ...patch }
+    const result = { ...single, tdsPercent: bad.tdsPercent, samples: [bad] }
+    const reading = raw.readings[0]
+    const stored = { ...raw, readings: [{ ...reading, tdsPercent: bad.tdsPercent,
+      sampleTemperature: bad.sampleTemperature, evidence: { ...reading.evidence, samples: [bad] } }] }
+    const before = JSON.stringify(stored)
+    expect(readExtractionMeasurement(stored)).toBeNull()
+    expect(JSON.stringify(stored)).toBe(before)
+    expect(measurementFromR2(result, identity, 110, masses)).toBeNull()
+  })
+  it('rejects a non-native device average even when every round is valid', () => {
+    const reading = raw.readings[0]
+    expect(readExtractionMeasurement({ ...raw, readings: [{ ...reading,
+      tdsPercent: 1.411, sampleTemperature: undefined,
+      evidence: { ...reading.evidence, mode: 'average', samples: avg.samples } }] })).toBeNull()
+    expect(measurementFromR2({ ...avg, tdsPercent: 1.411 }, identity, 110, masses)).toBeNull()
+  })
+  it('retains the native wire precision and does not apply BLE restrictions to manual input', () => {
+    const native = { ...sample, refractiveIndex: 1.33299, sampleTemperature: { value: 6553.5, unit: 'F' as const } }
+    expect(measurementFromR2({ ...single, samples: [native] }, identity, 110, masses)?.readings[0])
+      .toMatchObject({ evidence: { samples: [native] } })
+    expect(readExtractionMeasurement({ version: 1, selectedReadingIndex: 0, readings: [{
+      source: 'manual', instrument: 'other-refractometer', tdsPercent: 1.234567,
+      recordedAtMs: 100, sampleTemperature: { value: -17.12345, unit: 'C' },
+    }] })).not.toBeNull()
+  })
+})

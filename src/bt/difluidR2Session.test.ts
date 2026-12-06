@@ -131,3 +131,23 @@ describe('explicitly armed R2 one-shot session', () => {
     expect(t.getState()).toEqual({ kind: 'failed', reason: 'aborted' })
   })
 })
+
+describe('R2 beverage evidence bounds (synthetic checksum-valid packets)', () => {
+  const reading = (cmd: number, rawRi: number) => frame(cmd, [2, 0, 138,
+    (rawRi >>> 24) & 255, (rawRi >>> 16) & 255, (rawRi >>> 8) & 255, rawRi & 255])
+  it.each([0, 133298, 138661, 0xffffffff])('rejects invalid single RI %s before publishing a candidate', rawRi => {
+    const s = createR2MeasurementSession(100)
+    expect(s.push(join(start, finish, temp, reading(0, rawRi)), 200)).toEqual({ kind: 'failed', reason: 'protocol' })
+  })
+  it.each([0, 133298, 138661])('rejects invalid average round RI %s', rawRi => {
+    const s = createR2MeasurementSession(100)
+    expect(s.push(join(averageStart, roundOne[0], roundOne[1], reading(1, rawRi)), 200))
+      .toEqual({ kind: 'failed', reason: 'protocol' })
+  })
+  it.each([133299, 138660])('retains the declared RI endpoint %s without rounding', rawRi => {
+    const s = createR2MeasurementSession(100)
+    expect(s.push(join(start, finish, temp, reading(0, rawRi)), 200)).toMatchObject({
+      kind: 'complete', result: { samples: [{ tdsPercent: 1.38, refractiveIndex: rawRi / 100000 }] },
+    })
+  })
+})
