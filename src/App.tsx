@@ -3,7 +3,7 @@ import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './t
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
   loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveRecipes, saveSessions, uid,
-  assertLocalJournalWritable, deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
+  readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
@@ -194,6 +194,15 @@ export default function App() {
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() }}
           profile={profile}
+          assertMergeReady={() => {
+            const confirmed = readStoredDeleted()
+            const covered = ([id, at]: [string, number]) => Number.isFinite(at) &&
+              Object.hasOwn(confirmed, id) && confirmed[id] >= at
+            if (!Object.entries(deleted).every(covered) || !Array.from(pendingUnrelatedDeletes.current).every(covered)) {
+              throw new Error('Есть неподтверждённые или изменившиеся метки удаления. Сначала разрешите ошибку сохранения и обновите данные.')
+            }
+            if (savedRecipes.current !== recipes) throw new Error('Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.')
+          }}
           onProfile={setProfile}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь

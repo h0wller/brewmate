@@ -12,10 +12,11 @@ import { runStorageWrites } from './storageError'
 import { syncConfigSaveWarning } from './sync/uiMessages'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 
-export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
+  assertMergeReady: () => void
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
   onClose: () => void
@@ -32,10 +33,16 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
 
   const doSync = async () => {
     setBusy(true); setMsg('')
+    let cloudCommitted = false
     try {
-      const readLocal = () => readLocalSyncData(local)
+      const readLocal = () => {
+        assertMergeReady()
+        return readLocalSyncData(local)
+      }
       readLocal() // Reject protected data before touching the network.
       const merged = await syncAll(c, readLocal)
+      cloudCommitted = true
+      assertMergeReady()
       const failed = applyLocalData(merged)
       if (failed.length) {
         setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
@@ -46,7 +53,9 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
         setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
       }
-    } catch (e) { setMsg('❌ ' + (e as Error).message) }
+    } catch (e) {
+      setMsg((cloudCommitted ? '⚠️ Серверная синхронизация завершена, но локальное применение остановлено: ' : '❌ ') + (e as Error).message)
+    }
     setBusy(false)
   }
 
@@ -74,6 +83,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
+      assertMergeReady()
       const merged = mergeLocalBackup(local, incoming)
       const dialInProfiles = rawProfiles.length
         ? dialInProfilesToRestore(raw, loadDialInProfiles())
@@ -108,6 +118,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
       if (res.recipes.length) {
+        assertMergeReady()
         const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
         const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
         if (failed.length) {
