@@ -331,6 +331,42 @@ describe('persisted extraction sidecar', () => {
     expect(store[key]).toBe(raw)
   })
 
+  it.each(['INSERT', 'PATCH'] as const)('does not publish a recovery-only orphan on %s after restart', async method => {
+    install()
+    store[journal] = '[]'
+    const ordinary = { ...second, logId: 'ordinary-orphan' }
+    const raw = JSON.stringify({
+      version: 1, records: [ordinary],
+      staged: [{ record: first, anchor: { createdAt: log.createdAt, startedAt: log.startedAt } }],
+    })
+    store[key] = raw
+    globalThis.localStorage = fakeStorage()
+    const insert = vi.fn(async (_write: unknown) => ({ inserted: true }))
+    const update = vi.fn(async (_write: unknown) => ({ updated: true }))
+    const merged = await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => method === 'PATCH' ? { data: emptyData(), updatedAt: '2026-01-01T00:00:00Z' } : null,
+      insert, update,
+    }, Date.now, stageExtractionRecords)
+    const write = method === 'PATCH' ? update : insert
+    expect(write.mock.calls[0][0]).toMatchObject({ data: { logs: [], extractionRecords: [ordinary] } })
+    expect(applyLocalData(merged)).toEqual([])
+    expect(store[key]).toBe(raw)
+  })
+
+  it('does not remove an orphan already present on the server without a confirmed deletion', async () => {
+    install()
+    store[journal] = '[]'
+    expect(stageExtractionRecords([first], [data()])).toBe(true)
+    const raw = store[key]
+    const update = vi.fn(async (_write: unknown) => ({ updated: true }))
+    await syncWithStore('synthetic', () => readLocalSyncData(emptyData()), {
+      read: async () => ({ data: { ...emptyData(), extractionRecords: [first] }, updatedAt: '2026-01-01T00:00:00Z' }),
+      insert: vi.fn(), update,
+    }, Date.now, stageExtractionRecords)
+    expect(update.mock.calls[0][0]).toMatchObject({ data: { logs: [], extractionRecords: [first] } })
+    expect(store[key]).toBe(raw)
+  })
+
   it('does not manufacture an anchor from a same-ID parent in a source without that observation', async () => {
     install()
     store[journal] = '[]'

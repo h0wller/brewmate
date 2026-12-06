@@ -79,9 +79,19 @@ export async function syncWithStore(
     const { stagedExtraction, ...local } = typeof localSnapshot === 'function' ? localSnapshot() : localSnapshot
     const incoming = remote ? sanitizeData(remote.data) : emptyData()
     const merged = remote || local.extractionRecords !== undefined ? mergeData(local, incoming, stagedExtraction) : local
+    let outgoing = merged
+    if (stagedExtraction?.size && merged.extractionRecords) {
+      const parents = new Set(merged.logs.map(log => log.id))
+      const alreadyRemote = new Set(incoming.extractionRecords?.map(record => record.id))
+      // Do not publish a local recovery copy without its verified cup.
+      // Keep ordinary orphans and copies already on the server under the usual merge rules.
+      outgoing = { ...merged, extractionRecords: merged.extractionRecords.filter(record =>
+        !stagedExtraction.has(record.id) || parents.has(record.logId) || alreadyRemote.has(record.id),
+      ) }
+    }
     const write: SyncWrite = {
       id: code,
-      data: buildPayload(remote?.data, merged),
+      data: buildPayload(remote?.data, outgoing),
       updated_at: nextUpdatedAt(remote?.updatedAt ?? null, now()),
     }
     if (preserveBeforePrune) {
@@ -108,7 +118,7 @@ export async function syncWithStore(
         }
         throw new Error(syncFailureMessage(result.error))
       }
-      if (result.inserted) return merged
+      if (result.inserted) return outgoing
       throw new Error('push: Supabase не подтвердил создание строки синхронизации')
     }
 
@@ -120,7 +130,7 @@ export async function syncWithStore(
       if (result.error.message.startsWith('SYNC_CAS_CONFLICT')) continue
       throw new Error(syncFailureMessage(result.error))
     }
-    if (result.updated) return merged
+    if (result.updated) return outgoing
 
     /* An empty UPDATE may mean either a stale version or an RLS/permission no-op.
        Re-read once: retry only when the row version actually changed or disappeared. */
