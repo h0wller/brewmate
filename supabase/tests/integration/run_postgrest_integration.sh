@@ -192,6 +192,13 @@ POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
 DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/protected_http_write_postgrest.mjs
 
+# Remove only the C2c2 disposable fixture before the existing global ACL
+# audit. Its production-shaped prohibition on exposed client RPC is unchanged.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_http_write_cleanup.sql
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_acl.test.sql
+
 # Real PostgREST DELETE as service_role: the revoked privilege must fail with
 # SQLSTATE 42501 (not RLS filtering) and leave the row intact.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
