@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { loadAIConfig } from '../ai/client'
 
 /* Плавающий «компаньон»: чат с AI по контексту. Работает со своим ключом;
@@ -28,6 +28,21 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   const [msgs, setMsgs] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
   const [busy, setBusy] = useState(false)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
+
+  // Returning focus to the recipe editor must not leave the focused control
+  // hidden behind the fixed panel. Collapse only the panel, not its draft or
+  // conversation, and let the browser keep the focus it has already placed.
+  useEffect(() => {
+    if (!open) return
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.closest('.recipeEditor')) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [open])
+
 
   const say = (text: string) => setMsgs(m => [...m, { role: 'assistant', text }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {

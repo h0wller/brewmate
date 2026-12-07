@@ -192,7 +192,7 @@ export function VisionBench() {
   const verifiedCount = records.filter(record => record.verified).length
 
   return (
-    <main className="visionBench">
+    <div className="visionBench">
       <header className="header">
         <div>
           <h1>AI Test Bench</h1>
@@ -338,6 +338,6 @@ export function VisionBench() {
           </article>
         ))}
       </section>
-    </main>
+    </div>
   )
 }
