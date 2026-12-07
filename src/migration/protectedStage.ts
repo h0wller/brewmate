@@ -1,4 +1,7 @@
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
+import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePhotoProfiles } from '../grind/store'
+import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
+import { isGrindSize } from '../grinders/size'
 import { matchesExtractionRecordCup, readExtractionRecords } from '../extraction/records'
 import { inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight } from './legacyPreflight'
 
@@ -359,6 +362,79 @@ export type ProtectedGrindInspection =
   | { status: 'blocked'; reason: 'invalid_grind_checks' | 'invalid_photo_profiles' |
       'duplicate_photo_profile' | 'invalid_grinder_profile' }
 
-export function inspectProtectedGrind(_raw: string | null): ProtectedGrindInspection {
-  return { status: 'corrupt' }
+function dataObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** The ordinary profile reader normalizes known fields. Compare only those
+ * fields to detect loss, never use its output as the imported snapshot.
+ * Unknown metadata is kept in the original raw bytes. */
+function hasExactGrinderFields(value: unknown): boolean {
+  if (!dataObject(value) || !dataObject(value.calibration)) return false
+  const projected = sanitizeProfile(value)
+  if (Object.hasOwn(value, 'grinder')) {
+    if (!dataObject(value.grinder) || typeof value.grinder.id !== 'string' ||
+      !projected.grinder || projected.grinder.id !== value.grinder.id) return false
+    if (Object.hasOwn(value.grinder, 'label') &&
+      (typeof value.grinder.label !== 'string' || projected.grinder.label !== value.grinder.label)) return false
+  }
+  if (Object.hasOwn(value, 'redClix') &&
+    (typeof value.redClix !== 'boolean' || projected.redClix !== value.redClix)) return false
+  for (const [size, setting] of Object.entries(value.calibration)) {
+    if (!isGrindSize(size) || typeof setting !== 'string' || projected.calibration[size] !== setting) return false
+  }
+  return true
+}
+
+/**
+ * Inspect only collection survival and known profile identities/fields.
+ * Reuse existing reader constraints (including caps) to detect loss without
+ * rewriting, normalizing or choosing a winner. A historical photo check may
+ * have fallen out of the capped checks collection, so its existence is not
+ * inferred or required here. Optional grind-check field validity, unknown
+ * fields, source drift and activation remain separate concerns.
+ */
+export function inspectProtectedGrind(raw: string | null): ProtectedGrindInspection {
+  const prior = inspectProtectedExtraction(raw)
+  if (prior.status !== 'extraction_identity_checked') return prior
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind !== 'valid') return { status: 'corrupt' }
+  const read = (key: string) => parsed.envelope.entries.find(entry => entry.key === key)?.raw
+  const checksRaw = read(GRIND_CHECKS_KEY)
+  const photoRaw = read(PHOTO_GRIND_PROFILES_KEY)
+  const grinderRaw = read(GRINDER_KEY)
+  if (checksRaw === undefined || photoRaw === undefined || grinderRaw === undefined) return { status: 'corrupt' }
+
+  try {
+    if (checksRaw !== null) {
+      const checks: unknown = JSON.parse(checksRaw)
+      if (!Array.isArray(checks) || sanitizeChecks(checks).length !== checks.length) {
+        return { status: 'blocked', reason: 'invalid_grind_checks' }
+      }
+    }
+  } catch { return { status: 'blocked', reason: 'invalid_grind_checks' } }
+
+  try {
+    if (photoRaw !== null) {
+      const photos: unknown = JSON.parse(photoRaw)
+      if (!Array.isArray(photos)) return { status: 'blocked', reason: 'invalid_photo_profiles' }
+      const accepted = sanitizePhotoProfiles(photos)
+      if (accepted.length !== photos.length) return { status: 'blocked', reason: 'invalid_photo_profiles' }
+      const identities = new Set<string>()
+      for (const profile of accepted) {
+        if (!profile.grinderId.trim() || !profile.checkId.trim()) return { status: 'blocked', reason: 'invalid_photo_profiles' }
+        // Match mergePhotoProfiles' composite identity, not a joined string.
+        const identity = JSON.stringify([profile.grinderId, profile.size])
+        if (identities.has(identity)) return { status: 'blocked', reason: 'duplicate_photo_profile' }
+        identities.add(identity)
+      }
+    }
+  } catch { return { status: 'blocked', reason: 'invalid_photo_profiles' } }
+
+  try {
+    if (grinderRaw !== null && !hasExactGrinderFields(JSON.parse(grinderRaw))) {
+      return { status: 'blocked', reason: 'invalid_grinder_profile' }
+    }
+  } catch { return { status: 'blocked', reason: 'invalid_grinder_profile' } }
+  return { status: 'grind_profile_checked' }
 }
