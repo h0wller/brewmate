@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
@@ -11,6 +11,12 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+
+  // A held keyboard gesture belongs to the action visible at keydown, not
+  // a new action displayed when the same native button is reused.
+  const primaryAction = status === 'done' ? (onLog ? 'save' : 'reset') : status
+  const spacePress = useRef<{ action: typeof primaryAction; button: HTMLButtonElement } | null>(null)
+
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
@@ -141,7 +147,28 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       {canControl && (
         <button
           className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
-          onClick={status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault()
+            if (event.key === ' ') {
+              if (event.repeat) {
+                event.preventDefault()
+              } else {
+                spacePress.current = { action: primaryAction, button: event.currentTarget }
+              }
+            }
+          }}
+          onKeyUp={event => {
+            if (event.key !== ' ') return
+            const press = spacePress.current
+            spacePress.current = null
+            if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
+          }}
+          onBlur={() => { spacePress.current = null }}
+          onClick={() => {
+            spacePress.current = null
+            const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+            act()
+          }}
         >
           {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
         </button>
