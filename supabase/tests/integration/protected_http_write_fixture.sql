@@ -29,12 +29,39 @@ VALUES
  ('QA-C2C2-A',1,'{"recipes":[],"sessions":[],"beans":[],"logs":[],"grindChecks":[],"dialInProfiles":[],"deleted":{"old-recipe":50}}','11111111-1111-4111-8111-111111111111'),
  ('QA-C2C2-B',1,'{"recipes":[],"sessions":[],"beans":[],"logs":[],"grindChecks":[],"dialInProfiles":[],"deleted":{}}','22222222-2222-4222-8222-222222222222');
 
--- RED scaffold: privileges and actual HTTP boundary exist but no write.
+-- Only this RPC is exposed. The dedicated executor remains subject to RLS
+-- and cannot change code/owner_subject, create rows or bypass the CAS helper.
+-- Signed claims are trusted only in the disposable PostgREST request context;
+-- the model does not establish a production Auth/session lifecycle.
 CREATE FUNCTION public.protected_write_probe(
  p_code text, p_contract_version integer, p_expected_generation integer,
  p_expected_updated_at timestamptz, p_data jsonb
-) RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
-AS $function$ SELECT 'not_found'::text; $function$;
+) RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+AS $function$
+DECLARE
+ claims jsonb;
+BEGIN
+ IF session_user <> 'authenticator'
+    OR current_setting('role',true) IS DISTINCT FROM 'authenticated'
+    OR current_setting('request.method',true) IS DISTINCT FROM 'POST' THEN
+   RETURN 'not_found';
+ END IF;
+ claims := nullif(current_setting('request.jwt.claims',true),'')::jsonb;
+ IF (claims ->> 'role') IS DISTINCT FROM 'authenticated'
+    OR jsonb_typeof(claims -> 'sub') IS DISTINCT FROM 'string'
+    OR btrim(claims ->> 'sub') = '' THEN
+   RETURN 'not_found';
+ END IF;
+ -- Do not reveal contract/validation errors or tokens for inaccessible rows.
+ -- The helper acquires its own row lock and checks current RLS/CAS state.
+ IF NOT EXISTS (SELECT 1 FROM public.protected_dataset AS d
+                WHERE d.code=p_code AND d.owner_subject=claims ->> 'sub') THEN
+   RETURN 'not_found';
+ END IF;
+ RETURN protected_contract_test.guarded_protected_write(
+   p_code,p_contract_version,p_expected_generation,p_expected_updated_at,p_data);
+END;
+$function$;
 ALTER FUNCTION public.protected_write_probe(text,integer,integer,timestamptz,jsonb)
  OWNER TO brewmate_protected_rpc_executor;
 REVOKE ALL ON FUNCTION public.protected_write_probe(text,integer,integer,timestamptz,jsonb)
