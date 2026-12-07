@@ -417,17 +417,19 @@ export default function App() {
 
   return (
     <div>
-      <StorageWarning
-        backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
-        profile={profile}
-      />
-      {content()}
-      <Companion context={companionContext}
-        recipe={companionRecipe} recipeSelection={activeBeanSelection}
-        bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
-        log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
-        profile={profile} />
-      <nav className="tabs">
+      <main>
+        <StorageWarning
+          backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
+          profile={profile}
+        />
+        {content()}
+        <Companion context={companionContext}
+          recipe={companionRecipe} recipeSelection={activeBeanSelection}
+          bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
+          log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
+          profile={profile} />
+      </main>
+      <nav className="tabs" aria-label="Основная навигация">
         <button className={tab === 'brew' ? 'on' : ''} onClick={() => navigate({ name: 'brew' })}>☕ Заваривание</button>
         <button className={tab === 'bean' ? 'on' : ''} onClick={() => navigate({ name: 'beans' })}>🫘 Зерно</button>
         <button className={tab === 'cup' ? 'on' : ''} onClick={() => navigate({ name: 'cupping' })}>🧪 Каппинг</button>

@@ -107,6 +107,7 @@ export function RecipeEditor({
   return (
     <div>
       <button className="back" onClick={onCancel}>← Назад</button>
+      <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="row">
         <label>Название</label>
@@ -178,7 +179,7 @@ export function RecipeEditor({
         <button
           type="button"
           className="chip"
-          style={{ background: '#2c2c31', color: '#4b8ef1', fontSize: 13, padding: '5px 12px' }}
+          style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
           onClick={() => setShowConverter(s => !s)}
         >
           {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
