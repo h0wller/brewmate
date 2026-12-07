@@ -116,6 +116,14 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_delete_insert_bypass.test.sql
 
+# C1 (#146/#158): provision the disposable protected dataset with trusted owner
+# SQL, then audit its catalog/ACL/generation fence. No client write path exists.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_fixture.sql
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_acl.test.sql
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
@@ -132,6 +140,11 @@ POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
 
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/sync_cas_supabase_client.mjs
+
+# C1 (#146/#158): real anon/authenticated/service_role HTTP checks. The store is
+# read-only for anon by row code; every client write must fail closed.
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/protected_dataset_postgrest.mjs
 
 # Real PostgREST DELETE as service_role: the revoked privilege must fail with
 # SQLSTATE 42501 (not RLS filtering) and leave the row intact.
