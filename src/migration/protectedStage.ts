@@ -285,3 +285,14 @@ export function inspectProtectedStage(raw: string | null): ProtectedStageInspect
   if (findings.length > 0) return { status: 'blocked', reason: 'legacy_conflicts', findings }
   return { status: 'shared_identity_checked' }
 }
+
+/** B2b2a: still a limited diagnostic; never an activation grant. */
+export type ProtectedExtractionInspection =
+  | Exclude<ProtectedStageInspection, { status: 'shared_identity_checked' }>
+  | { status: 'extraction_identity_checked' }
+  | { status: 'blocked'; reason: 'invalid_extraction' | 'pending_or_unsupported_extraction' |
+      'duplicate_extraction_id' | 'unverified_cup' }
+
+export function inspectProtectedExtraction(_raw: string | null): ProtectedExtractionInspection {
+  return { status: 'corrupt' }
+}
