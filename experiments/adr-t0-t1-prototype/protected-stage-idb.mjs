@@ -70,3 +70,10 @@ export function stageEnvelope(db, raw) {
     } catch (error) { abort(error) }
   })
 }
+
+// B2b3b: synthetic experiment only, not an application activation marker.
+export const ACTIVE_COPY_SLOT = 'experimental-active-copy-v1'
+export const ACTIVATION_SLOT = 'experimental-activation-marker-v1'
+export const ACTIVATION_MARKER = 'experimental-marker-v1'
+
+export async function commitExperimentalMarker() { return { status: 'storage_failed' } }

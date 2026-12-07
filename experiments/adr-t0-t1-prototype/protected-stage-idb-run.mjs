@@ -37,7 +37,7 @@ try {
   })
   console.log('Chromium ' + browser.version())
   for (const result of results) console.log('PASS: ' + result)
-  console.log('PASS: B2a ' + results.length + ' checks')
+  console.log('PASS: B2a/B2b3b ' + results.length + ' checks')
 } finally {
   if (browser) await browser.close()
   await new Promise(resolve => server.close(resolve))
