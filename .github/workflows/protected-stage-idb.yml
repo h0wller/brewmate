@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: node --test experiments/adr-t0-t1-prototype/protected-stage-idb.test-node.mjs
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: node experiments/adr-t0-t1-prototype/protected-stage-idb-run.mjs
