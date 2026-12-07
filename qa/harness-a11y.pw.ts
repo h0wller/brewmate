@@ -71,3 +71,46 @@ for (const width of [320, 390]) {
     expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Keyboard recipe ' + width })]))
   })
 }
+
+test('J150-01: AI Test Bench exposes exactly one main landmark', async ({ page }, testInfo) => {
+  await page.goto('/#/bench')
+  await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
+  await expect.soft(page.getByRole('main')).toHaveCount(1)
+  await expect.soft(page.locator('main main')).toHaveCount(0)
+  const results = await new AxeBuilder({ page }).analyze()
+  const report = testInfo.outputPath('axe-bench.json')
+  await writeFile(report, JSON.stringify(results, null, 2))
+  await testInfo.attach('axe-bench', { path: report, contentType: 'application/json' })
+  // This route has historical accessibility debt. Gate landmark regressions
+  // introduced by the global main, without suppressing any rules in the scan.
+  expect(results.violations.filter(({ id }) => id === 'landmark-one-main' ||
+    id === 'landmark-main-is-top-level' || id === 'landmark-no-duplicate-main')).toEqual([])
+})
+
+test('J150-02: expanded calibration help is readable and retains the linked field name', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/brew/new')
+  const help = page.getByRole('button', { name: 'Что такое Калибровка кофемолки?', exact: true })
+  await help.click()
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Настройка', exact: true })).toBeVisible()
+  const contrast = await tip.evaluate(el => {
+    const rgb = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+    const luminance = (color: string) => rgb(color).map(x => x / 255)
+      .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0)
+    const style = getComputedStyle(el)
+    const foreground = luminance(style.color)
+    const background = luminance(style.backgroundColor)
+    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+  })
+  expect.soft(contrast).toBeGreaterThanOrEqual(4.5)
+  const results = await new AxeBuilder({ page }).analyze()
+  const report = testInfo.outputPath('axe-calibration-open.json')
+  await writeFile(report, JSON.stringify(results, null, 2))
+  await testInfo.attach('axe-calibration-open', { path: report, contentType: 'application/json' })
+  expect(results.violations.map(({ id, impact, nodes }) => ({
+    id, impact, targets: nodes.map(({ target }) => target),
+  }))).toEqual([])
+})
