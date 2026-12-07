@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
 import { activeBrewSessionKey } from '../brewlog/activeSession'
-import { captureLegacySource } from './legacyPreflight'
+import { captureLegacySource, inspectLegacyConflicts } from './legacyPreflight'
 
 function fixture(initial: [string, string][] = []) {
   const values = new Map(initial)
@@ -98,5 +98,79 @@ describe('read-only legacy migration preflight spike', () => {
       ...source,
       key() { return null },
     })).toEqual({ status: 'blocked', reason: 'source_changed' })
+  })
+})
+
+
+describe('read-only shared tombstone diagnostics', () => {
+  function inspect(initial: [string, string][]) {
+    const { source, values } = fixture(initial)
+    const capture = captureLegacySource(source)
+    expect(capture.status).toBe('captured')
+    if (capture.status !== 'captured') throw new Error('test fixture did not capture')
+    const before = JSON.stringify(capture)
+    const report = inspectLegacyConflicts(capture)
+    expect(JSON.stringify(capture)).toBe(before)
+    expect([...values]).toEqual(initial)
+    return report
+  }
+
+  it('distinguishes records newer than a tombstone from covered records, without changing either', () => {
+    expect(inspect([
+      ['brewmate.recipes.v1', '[{"id":"stale","updatedAt":10},{"id":"covered","updatedAt":3},{"id":"equal","updatedAt":5},{"id":"legacy"}]'],
+      ['brewmate.deleted.v1', '{"stale":5,"covered":5,"equal":5,"legacy":0}'],
+    ])).toEqual([
+      { key: 'brewmate.recipes.v1', index: 0, code: 'record_newer_than_marker' },
+      { key: 'brewmate.recipes.v1', index: 1, code: 'marker_covers_record' },
+      { key: 'brewmate.recipes.v1', index: 2, code: 'marker_covers_record' },
+      { key: 'brewmate.recipes.v1', index: 3, code: 'marker_covers_record' },
+    ])
+  })
+
+  it('uses savedAt for dial-in and detects duplicates across the shared ID namespace', () => {
+    expect(inspect([
+      ['brewmate.recipes.v1', '[{"id":"same"},{"id":"same"}]'],
+      ['brewmate.logs.v1', '[{"id":"same"}]'],
+      ['brewmate.dial-in-profiles.v1', '[{"id":"dial","savedAt":11}]'],
+      ['brewmate.deleted.v1', '{"dial":10}'],
+    ])).toEqual([
+      { key: 'brewmate.recipes.v1', index: 1, code: 'duplicate_id' },
+      { key: 'brewmate.logs.v1', index: 0, code: 'duplicate_id' },
+      { key: 'brewmate.dial-in-profiles.v1', index: 0, code: 'record_newer_than_marker' },
+    ])
+  })
+
+  it('flags malformed shapes, invalid ID and invalid revision instead of sanitizing', () => {
+    expect(inspect([
+      ['brewmate.recipes.v1', '{}'],
+      ['brewmate.cupping.v1', '[null,{"id":""},{"id":"valid","updatedAt":"7"}]'],
+      ['brewmate.beans.v1', '[{"id":"bean","updatedAt":1e999}]'],
+      ['brewmate.deleted.v1', '{"bad":"5"}'],
+    ])).toEqual([
+      { key: 'brewmate.deleted.v1', code: 'invalid_markers' },
+      { key: 'brewmate.recipes.v1', code: 'invalid_collection' },
+      { key: 'brewmate.cupping.v1', index: 0, code: 'invalid_id' },
+      { key: 'brewmate.cupping.v1', index: 1, code: 'invalid_id' },
+      { key: 'brewmate.cupping.v1', index: 2, code: 'invalid_revision' },
+      { key: 'brewmate.beans.v1', index: 0, code: 'invalid_revision' },
+    ])
+  })
+
+  it('uses own marker properties, not inherited prototype names', () => {
+    expect(inspect([
+      ['brewmate.grindchecks.v1', '[{"id":"constructor"},{"id":"__proto__","updatedAt":1}]'],
+      ['brewmate.deleted.v1', '{"__proto__":0}'],
+    ])).toEqual([
+      { key: 'brewmate.grindchecks.v1', index: 1, code: 'record_newer_than_marker' },
+    ])
+  })
+
+  it('does not imply semantic validation of measurements, grinder, or photo profiles', () => {
+    expect(inspect([
+      [EXTRACTION_RECORDS_KEY, '{"version":999,"opaque":true}'],
+      ['brewmate.grinder.v1', 'null'],
+      ['brewmate.photo-grind-profiles.v1', '[{"grinderId":"test","size":"fine"}]'],
+      ['brewmate.logs.v1', '[{"id":"cup","provenance":{"version":999}}]'],
+    ])).toEqual([])
   })
 })

@@ -62,3 +62,16 @@ export function captureLegacySource(source: LegacySourceReader): LegacyPreflight
     return { status: 'blocked', reason: 'read_failed' }
   }
 }
+
+type CapturedLegacySource = Extract<LegacyPreflight, { status: 'captured' }>
+export type LegacyConflict = {
+  key: string
+  index?: number
+  code: 'invalid_collection' | 'invalid_id' | 'invalid_revision' | 'invalid_markers' |
+    'duplicate_id' | 'marker_covers_record' | 'record_newer_than_marker'
+}
+
+/** Diagnostic only; a clean report is not permission to migrate. */
+export function inspectLegacyConflicts(_capture: CapturedLegacySource): LegacyConflict[] {
+  return []
+}
