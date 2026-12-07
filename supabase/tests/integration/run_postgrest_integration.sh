@@ -130,6 +130,13 @@ cat supabase/tests/integration/protected_shared_transition.sql \
     supabase/tests/integration/protected_shared_transition.test.sql \
   | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
 
+# C2b1 (#169): compose the shared validator and immutable observation
+# validator in a fresh disposable transaction; rollback before HTTP.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
