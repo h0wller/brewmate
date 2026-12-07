@@ -162,6 +162,14 @@ DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
 
+# C2c2 (#181): install disposable authenticated HTTP fixture before schema cache.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.sql \
+    supabase/tests/integration/protected_guarded_write.sql \
+    supabase/tests/integration/protected_http_write_fixture.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
 docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
@@ -179,6 +187,10 @@ POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
 # read-only for anon by row code; every client write must fail closed.
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/protected_dataset_postgrest.mjs
+
+# C2c2: synthetic authenticated JWTs on the real disposable HTTP endpoint.
+DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/protected_http_write_postgrest.mjs
 
 # Real PostgREST DELETE as service_role: the revoked privilege must fail with
 # SQLSTATE 42501 (not RLS filtering) and leave the row intact.
