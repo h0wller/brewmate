@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
@@ -16,6 +16,21 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   // a new action displayed when the same native button is reused.
   const primaryAction = status === 'done' ? (onLog ? 'save' : 'reset') : status
   const spacePress = useRef<{ action: typeof primaryAction; button: HTMLButtonElement } | null>(null)
+  const primaryButton = useRef<HTMLButtonElement>(null)
+
+  // A native focused node does not automatically scroll again when the
+  // completion banner moves it under the fixed navigation. Re-expose it
+  // only when it already owns focus and its center is obstructed.
+  useLayoutEffect(() => {
+    const button = primaryButton.current
+    if (!canControl || !button || document.activeElement !== button) return
+    const rect = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    if (hit !== button && !button.contains(hit)) {
+      button.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  }, [primaryAction, canControl])
+
 
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
@@ -146,6 +161,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
           another control when a brew finishes automatically. */}
       {canControl && (
         <button
+          ref={primaryButton}
           className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
           onKeyDown={event => {
             if (event.key === 'Enter' && event.repeat) event.preventDefault()
