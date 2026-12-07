@@ -24,6 +24,7 @@ import { SyncSettings } from './SyncSettings'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
 import { loadSyncConfig } from './sync/sync'
+import { EXPERIMENT_SYNC_DISABLED, isExperimentalLocalOnly } from './experimentalMode'
 import { GrinderSettings } from './GrinderSettings'
 import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
@@ -467,6 +468,11 @@ export default function App() {
 
   return (
     <div>
+      {isExperimentalLocalOnly() && (
+        <div className="small" role="note">
+          <strong>Экспериментальная версия.</strong> {EXPERIMENT_SYNC_DISABLED} Используйте только тестовые данные.
+        </div>
+      )}
       <StorageWarning
         backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() })}
         profile={profile}
