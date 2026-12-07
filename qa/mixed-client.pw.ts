@@ -208,3 +208,66 @@ test('J-05: actual pre-feature worker defers reload while brewing, then loads cu
   await openCup(page)
   await expect(panel(page)).toBeVisible()
 })
+
+// #146: characterization, NOT a claim that the legacy client is safe.
+// Both cases use the same persisted starting recipe and real UI operations.
+// The only difference is whether the already-open stale document is v1 or v2.
+test.describe('MV-01: stale recipe favorite after acknowledged delete and create', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  for (const staleBuild of ['v1', 'v2'] as const) {
+    test('MV-01 ' + staleBuild + ': observe legacy loss or current-client protection', async ({ context, page: stale, request }) => {
+      await switchBuild(request, staleBuild)
+      await seed(context)
+      await stale.goto('/#/')
+      const favorite = stale.locator('.card').filter({ hasText: recipe.title })
+        .getByRole('button', { name: 'В избранное', exact: true })
+      await expect(favorite).toBeVisible()
+
+      await switchBuild(request, 'v2')
+      const current = await context.newPage()
+      await current.goto('/#/brew/' + recipe.id + '/edit')
+      await current.getByRole('button', { name: 'Удалить рецепт', exact: true }).click()
+      await expect(current).toHaveURL(/#\/$/)
+      const markers = await stored(current, deletedKey)
+      expect(markers[recipe.id]).toBeGreaterThanOrEqual(recipe.updatedAt)
+      expect(await stored(current, 'brewmate.recipes.v1')).toEqual([])
+
+      await current.getByRole('button', { name: 'Новый рецепт', exact: true }).click()
+      const newTitle = 'MV-01 acknowledged new recipe'
+      await current.getByPlaceholder('V60 15 г').fill(newTitle)
+      await current.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(current).toHaveURL(/#\/$/)
+      await expect(current.getByText(newTitle, { exact: true })).toBeVisible()
+      const fresh = await stored(current, 'brewmate.recipes.v1')
+      expect(fresh).toHaveLength(1)
+      expect(fresh[0]).toMatchObject({ title: newTitle })
+      expect(fresh[0].id).not.toBe(recipe.id)
+      expect(await stored(current, deletedKey)).toEqual(markers)
+
+      // Ensure the old favorite's real clock can advance past the confirmed
+      // tombstone without relying on fixed sleeps or modifying stored bytes.
+      await stale.waitForFunction(marker => Date.now() > marker, markers[recipe.id])
+      if (staleBuild === 'v1') {
+        await expect(favorite).toBeVisible()
+        await favorite.click()
+        await expect.poll(() => stored(current, 'brewmate.recipes.v1')).toEqual([
+          expect.objectContaining({ id: recipe.id, title: recipe.title, favorite: true }),
+        ])
+        const overwritten = await stored(current, 'brewmate.recipes.v1')
+        expect(overwritten[0].updatedAt).toBeGreaterThan(markers[recipe.id])
+        expect(overwritten.some((r: { id: string }) => r.id === fresh[0].id)).toBe(false)
+      } else {
+        // A current client may either hide the stale target or reject its
+        // attempted mutation. If still actionable, require explicit rejection.
+        if (await favorite.isVisible() && await favorite.isEnabled()) {
+          await favorite.click()
+          await expect(stale.getByRole('alert').filter({ hasText: /Рецепт.*удалён/ }).first()).toBeVisible()
+        }
+        expect(await stored(current, 'brewmate.recipes.v1')).toEqual(fresh)
+      }
+      expect(await stored(current, deletedKey)).toEqual(markers)
+    })
+  }
+})
+
