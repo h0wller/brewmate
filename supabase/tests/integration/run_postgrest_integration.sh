@@ -153,6 +153,11 @@ cat supabase/tests/integration/protected_shared_transition.sql \
     supabase/tests/integration/protected_guarded_write.test.sql \
   | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
 
+# C2c1 follow-up: actual two-session protected CAS contention, commit
+# and rollback. Private functions and synthetic row removed before HTTP.
+DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
+  node supabase/tests/integration/protected_guarded_write_concurrency.mjs
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
