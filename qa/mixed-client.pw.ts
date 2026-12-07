@@ -271,3 +271,110 @@ test.describe('MV-01: stale recipe favorite after acknowledged delete and create
   }
 })
 
+
+// #146: a row-version token is not proof of fresh user intent. Unlike MV-01,
+// independent storage contexts model devices that never share a localStorage lock.
+// This deliberately characterizes unsafe compatibility with the deployed client;
+// it must not be used as evidence that public rollout is safe.
+test('MV-02: offline legacy favorite resurrects a deleted recipe with a fresh cloud CAS token', async ({ browser, page: old, context, request }) => {
+  await switchBuild(request, 'v1')
+  await seed(context)
+  await old.goto('/#/')
+  const favorite = old.locator('.card').filter({ hasText: recipe.title })
+    .getByRole('button', { name: 'В избранное', exact: true })
+  await expect(favorite).toBeVisible()
+
+  const currentContext = await browser.newContext({
+    serviceWorkers: 'block', baseURL: 'http://127.0.0.1:4173',
+  })
+  // The actual browser clients use their actual Supabase request construction.
+  // This fake server enforces the relevant CAS conditions, not the full DB/RLS contract.
+  let remote: { recipes: typeof recipe[]; logs: typeof cup[]; deleted: Record<string, number> } = {
+    recipes: [recipe], logs: [cup], deleted: {},
+  }
+  let version = '2026-01-01T00:00:00.000Z'
+  const writes: { client: string; expected: string; version: string }[] = []
+  const reads: { client: string; version: string }[] = []
+  let rejected = 0
+  for (const [ctx, client] of [[context, 'legacy'], [currentContext, 'current']] as const) {
+    await ctx.route('https://mixed-client.invalid/**', async route => {
+      const req = route.request()
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,PATCH,OPTIONS',
+        'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '*' }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (req.method() === 'GET') {
+        reads.push({ client, version })
+        return route.fulfill({ json: [{ data: remote, updated_at: version }], headers })
+      }
+      if (req.method() === 'PATCH') {
+        const expected = req.headers()['x-sync-expected-updated-at']
+        const predicate = new URL(req.url()).searchParams.get('updated_at')
+        if (expected !== version || predicate !== 'eq.' + version) {
+          rejected += 1
+          return route.fulfill({ status: 409, json: { code: 'P0001', message: 'SYNC_CAS_CONFLICT' }, headers })
+        }
+        const body = req.postDataJSON()
+        const previous = version
+        remote = body.data
+        // Model the database-owned, strictly advancing row version.
+        version = new Date(Date.parse(previous) + 1).toISOString()
+        writes.push({ client, expected, version: previous })
+        return route.fulfill({ json: [{ id: 'BM-TEST-TEST-TEST' }], headers })
+      }
+      return route.abort()
+    })
+  }
+  try {
+    await sync(old)
+    expect(writes).toHaveLength(1)
+    await old.goto('/#/')
+    await expect(favorite).toBeVisible()
+    await context.setOffline(true)
+
+    await switchBuild(request, 'v2')
+    await seed(currentContext)
+    const current = await currentContext.newPage()
+    await current.goto('/#/brew/' + recipe.id + '/edit')
+    await current.getByRole('button', { name: 'Удалить рецепт', exact: true }).click()
+    await expect(current).toHaveURL(/#\/$/)
+    const markers = await stored(current, deletedKey)
+    expect(markers[recipe.id]).toBeGreaterThanOrEqual(recipe.updatedAt)
+    expect(await stored(current, 'brewmate.recipes.v1')).toEqual([])
+    await sync(current)
+    expect(writes).toHaveLength(2)
+    expect(remote.recipes).toEqual([])
+    expect(remote.deleted).toEqual(markers)
+    const confirmedVersion = version
+
+    // The old context has not seen the deletion. A new wall-clock timestamp
+    // must not be confused with a mutation based on a fresh recipe revision.
+    expect((await stored(old, 'brewmate.recipes.v1'))[0].id).toBe(recipe.id)
+    await old.waitForFunction(marker => Date.now() > marker, markers[recipe.id])
+    await favorite.click()
+    await expect.poll(async () => (await stored(old, 'brewmate.recipes.v1'))[0].favorite).toBe(true)
+    const stale = (await stored(old, 'brewmate.recipes.v1'))[0]
+    expect(stale.updatedAt).toBeGreaterThan(markers[recipe.id])
+    expect(remote.recipes).toEqual([])
+    await context.setOffline(false)
+
+    await sync(old)
+    expect(reads).toContainEqual({ client: 'legacy', version: confirmedVersion })
+    expect(writes).toHaveLength(3)
+    expect(writes[2]).toEqual({ client: 'legacy', expected: confirmedVersion, version: confirmedVersion })
+    expect(rejected).toBe(0)
+    expect(remote.deleted).toEqual(markers)
+    expect(remote.recipes).toEqual([expect.objectContaining({ id: recipe.id, favorite: true, updatedAt: stale.updatedAt })])
+
+    // The current client also accepts the independently newer LWW record:
+    // a successful CAS does not distinguish an intentional restore from stale intent.
+    await sync(current)
+    expect(writes).toHaveLength(4)
+    expect(await stored(current, 'brewmate.recipes.v1')).toEqual(remote.recipes)
+    expect(await stored(current, deletedKey)).toEqual(markers)
+    await current.goto('/#/')
+    await expect(current.getByText(recipe.title, { exact: true })).toBeVisible()
+  } finally {
+    await context.setOffline(false)
+    await currentContext.close()
+  }
+})
