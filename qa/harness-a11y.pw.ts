@@ -114,3 +114,73 @@ test('J150-02: expanded calibration help is readable and retains the linked fiel
     id, impact, targets: nodes.map(({ target }) => target),
   }))).toEqual([])
 })
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  test('J150-04: sequential keyboard navigation applies the converter and saves at ' + viewport.width + 'x' + viewport.height, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/#/brew/new')
+    const main = page.getByRole('main')
+    const title = main.getByRole('textbox', { name: 'Название', exact: true })
+    const setting = main.getByRole('textbox', { name: 'Настройка', exact: true })
+    const toggle = main.getByRole('button', { name: /Перевести из другой кофемолки/ })
+    // Reach controls only through real sequential browser focus navigation.
+    const tabTo = async (target: import('@playwright/test').Locator, key = 'Tab') => {
+      for (let i = 0; i < 80; i++) {
+        if (await target.evaluate(el => el === document.activeElement)) break
+        await page.keyboard.press(key)
+      }
+      await expect(target).toBeFocused()
+    }
+    const unobscured = async (target: import('@playwright/test').Locator) => {
+      await expect(target).toBeInViewport()
+      expect(await target.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        const top = Math.max(0, rect.top)
+        const bottom = Math.min(innerHeight, rect.bottom)
+        const left = Math.max(0, rect.left)
+        const right = Math.min(innerWidth, rect.right)
+        if (bottom <= top || right <= left) return false
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+        return hit === el || el.contains(hit)
+      })).toBe(true)
+    }
+    await tabTo(title)
+    await page.keyboard.type('Keyboard conversion ' + viewport.width)
+    await tabTo(setting)
+    await page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(setting).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    await page.keyboard.press('Space')
+    const expanded = main.getByRole('button', { name: /Скрыть конвертер помола/ })
+    await expect(expanded).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('Tab')
+    await expect(main.getByRole('button', { name: 'Закрыть конвертер', exact: true })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(expanded).toBeFocused()
+    const apply = main.getByRole('button', { name: 'Использовать в рецепте', exact: true })
+    await tabTo(apply)
+    await unobscured(apply)
+    await page.keyboard.press('Space')
+    await expect(toggle).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(setting).toHaveValue(/^≈ /)
+    const converted = await setting.inputValue()
+    await page.keyboard.press('Shift+Tab')
+    await expect(setting).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    const save = main.getByRole('button', { name: 'Сохранить', exact: true })
+    await tabTo(save)
+    await unobscured(save)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/#\/$/)
+    const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({
+      title: 'Keyboard conversion ' + viewport.width,
+      grind: expect.objectContaining({ setting: converted }),
+    })]))
+  })
+}

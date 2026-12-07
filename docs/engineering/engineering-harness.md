@@ -13,7 +13,7 @@
 | Базовый | `npm run lint`, `npm test`, `npm run build` | Exit code и вывод каждой команды, включая предупреждения. |
 | Property | `npm test -- src/sync/merge.property.test.ts` | До 100 наборов для рецептов и tombstones, стандартный seed `138`. Уже входит в `npm test`. |
 | Browser | Существующие E2E из [CI](../../.github/workflows/ci.yml) по затронутым сценариям | Браузер и фактические результаты; отдельно от CI и прогона на устройстве. |
-| Axe / клавиатура | `npm run test:a11y` | Полный скан двух экранов и два сценария редактора (320/390 px); exit code и `axe-results.json` для сканов под `test-results/harness-a11y/`. |
+| Axe / клавиатура | `npm run test:a11y` | Полные сканы списка/редактора, раскрытой подсказки, landmark-проверка AI Bench (полный axe-отчёт), клавиатурные сценарии редактора (320/390 px); exit code и `axe-results.json` для сканов под `test-results/harness-a11y/`. |
 | Ручной / устройство | По релевантному сценарию | Для PWA/BLE/доступности укажи сценарий, ОС, браузер, устройство и наблюдение. |
 
 Для [повтора fast-check](https://v4.fast-check.dev/docs/tutorials/quick-start/read-test-reports/) подставь точные `seed` и `path` из ошибки (ниже пример Git Bash; для PowerShell задай `$env:VITE_FC_SEED` и `$env:VITE_FC_PATH` на один прогон):

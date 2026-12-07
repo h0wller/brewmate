@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
       - 'qa/harness-a11y.pw.ts'
       - 'playwright.harness-a11y.config.ts'
       - '.github/workflows/recipe-accessibility.yml'
@@ -11,6 +17,12 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
       - 'qa/harness-a11y.pw.ts'
       - 'playwright.harness-a11y.config.ts'
       - '.github/workflows/recipe-accessibility.yml'
