@@ -132,18 +132,27 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         ))}
       </ul>
 
-      {canControl && status === 'idle' && <button className="btn" onClick={start}>Старт</button>}
-      {canControl && status === 'run' && <button className="btn secondary" onClick={pause}>Пауза</button>}
+      {canControl && status === 'done' && (
+        <div className="now"><div className="note">Готово ☕️</div></div>
+      )}
+      {/* Keep the primary button mounted across timer states. A focused
+          button retains native keyboard focus, without stealing it from
+          another control when a brew finishes automatically. */}
+      {canControl && (
+        <button
+          className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+          onClick={status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer}
+        >
+          {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
+        </button>
+      )}
       {canControl && status === 'pause' && <>
-        <button className="btn" onClick={resume}>Продолжить</button>
         {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
         <button className="btn secondary" onClick={resetTimer}>Сброс</button>
       </>}
-      {canControl && status === 'done' && <>
-        <div className="now"><div className="note">Готово ☕️</div></div>
-        {onLog && <button className="btn" onClick={logBrew}>📓 Записать в журнал</button>}
+      {canControl && status === 'done' && onLog && (
         <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
-      </>}
+      )}
     </div>
   )
 }
