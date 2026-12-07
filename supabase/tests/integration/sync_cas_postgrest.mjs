@@ -74,6 +74,65 @@ async function patch({ token, value, updatedAt, headers = jsonHeaders }) {
   })
 }
 
+// #146 MV-03: characterize the real database boundary, not a safe release.
+// MV-02 covers actual old/current browser behavior with a fake CAS server.
+// Here the checked-in migrations run in disposable PostgreSQL/PostgREST.
+async function characterizeFreshCasStaleRecipe() {
+  assert.equal(baseUrl, 'http://127.0.0.1:3000', 'MV-03 requires the disposable local integration endpoint')
+  const code = 'QA-SYNTHETIC-MV03'
+  const headers = { 'content-type': 'application/json', 'x-sync-code': code, Prefer: 'return=representation' }
+  const path = '/sync?id=eq.' + encodeURIComponent(code)
+  const recipe = { id: 'mv03-recipe', title: 'Synthetic recipe', createdAt: 2, updatedAt: 3 }
+  const original = { recipes: [recipe], deleted: {}, unknownFuture: { retain: true } }
+  const read = async () => {
+    const result = await request(path + '&select=id,data,updated_at', { headers })
+    assert.equal(result.status, 200, 'MV-03 read failed: ' + JSON.stringify(result.body))
+    assert.equal(result.body.length, 1, 'MV-03 expected exactly one isolated row')
+    return result.body[0]
+  }
+  const write = (data, token, predicate) => request(path + '&updated_at=eq.' + encodeURIComponent(predicate), {
+    method: 'PATCH',
+    headers: { ...headers, 'x-sync-expected-updated-at': token },
+    body: JSON.stringify({ data }),
+  })
+
+  const inserted = await request('/sync', {
+    method: 'POST', headers, body: JSON.stringify({ id: code, data: original }),
+  })
+  assert.equal(inserted.status, 201, 'MV-03 seed failed: ' + JSON.stringify(inserted.body))
+  const before = await read()
+  assert.deepEqual(before.data, original)
+  assert.ok(before.updated_at)
+
+  const deleted = { ...original, recipes: [], deleted: { [recipe.id]: 100 } }
+  const deletion = await write(deleted, before.updated_at, before.updated_at)
+  assert.equal(deletion.status, 200, 'MV-03 deletion failed: ' + JSON.stringify(deletion.body))
+  assert.equal(deletion.body.length, 1)
+  const confirmed = await read()
+  assert.deepEqual(confirmed.data, deleted)
+  assert.notEqual(confirmed.updated_at, before.updated_at)
+
+  // Same stale entity intent in both requests. Only the row CAS header differs;
+  // the current predicate forces the first request to reach the trigger.
+  const staleIntent = { ...deleted, recipes: [{ ...recipe, favorite: true, updatedAt: 101 }] }
+  await expectDatabaseError(
+    await write(staleIntent, before.updated_at, confirmed.updated_at),
+    'SYNC_CAS_CONFLICT:',
+  )
+  assert.deepEqual(await read(), confirmed, 'MV-03 rejected stale token changed the row')
+
+  const fresh = await write(staleIntent, confirmed.updated_at, confirmed.updated_at)
+  assert.equal(fresh.status, 200, 'MV-03 fresh CAS was not accepted: ' + JSON.stringify(fresh.body))
+  assert.equal(fresh.body.length, 1)
+  const resurrected = await read()
+  assert.deepEqual(resurrected.data, staleIntent)
+  assert.notEqual(resurrected.updated_at, confirmed.updated_at)
+  assert.equal(resurrected.data.deleted[recipe.id], 100)
+  assert.equal(resurrected.data.recipes[0].id, recipe.id)
+  assert.ok(resurrected.data.recipes[0].updatedAt > resurrected.data.deleted[recipe.id])
+  console.log('PASS MV-03 characterization: real PostgREST rejects stale CAS but accepts stale recipe intent with fresh CAS; confirmed tombstone remains')
+}
+
 async function main() {
   // Wait for the real PostgREST HTTP endpoint and schema cache.
   let ready = false
@@ -271,6 +330,8 @@ async function main() {
 
   const afterRace = await readRow()
   assert.ok([101, 202].includes(afterRace?.data?.value), 'final row must contain exactly one competing write')
+
+  await characterizeFreshCasStaleRecipe()
 
   console.log('PASS: real PostgREST HTTP CAS, RLS, authenticated role and two-client concurrency checks')
 }
