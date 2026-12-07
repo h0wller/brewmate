@@ -271,65 +271,66 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 }
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
-  test('timer keyboard focus follows the primary action without stealing unrelated focus at ' + viewport.width + 'x' + viewport.height, async ({ page }) => {
-    await page.setViewportSize(viewport)
-    await page.clock.install()
-    await page.goto('/#/brew/new')
-    const title = 'Keyboard timer ' + viewport.width
-    await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
-    await page.getByLabel('Шаг 1: секунды').fill('30')
-    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
-    await page.getByText(title, { exact: true }).click()
-    const main = page.getByRole('main')
-    const start = main.getByRole('button', { name: 'Старт', exact: true })
-    const pause = main.getByRole('button', { name: 'Пауза', exact: true })
-    const resume = main.getByRole('button', { name: 'Продолжить', exact: true })
-    const save = main.getByRole('button', { name: '📓 Записать в журнал', exact: true })
-    const edit = main.getByRole('button', { name: '✏️ Изменить рецепт', exact: true })
-    const tabTo = async (target: import('@playwright/test').Locator, key = 'Tab') => {
-      await expect(target).toBeVisible()
-      for (let i = 0; i < 80; i++) {
-        if (await target.evaluate(el => el === document.activeElement)) break
-        await page.keyboard.press(key)
+  for (const leaveFocus of [false, true]) {
+    test('timer keyboard focus follows the primary action without stealing unrelated focus at ' + viewport.width + 'x' + viewport.height + (leaveFocus ? ' (unrelated focus)' : ' (primary focus)'), async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await page.clock.install()
+      await page.goto('/#/brew/new')
+      const title = 'Keyboard timer ' + viewport.width
+      await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+      await page.getByLabel('Шаг 1: секунды').fill('30')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await page.getByText(title, { exact: true }).click()
+      const main = page.getByRole('main')
+      const start = main.getByRole('button', { name: 'Старт', exact: true })
+      const pause = main.getByRole('button', { name: 'Пауза', exact: true })
+      const resume = main.getByRole('button', { name: 'Продолжить', exact: true })
+      const save = main.getByRole('button', { name: '📓 Записать в журнал', exact: true })
+      const edit = main.getByRole('button', { name: '✏️ Изменить рецепт', exact: true })
+      const tabTo = async (target: import('@playwright/test').Locator, key = 'Tab') => {
+        await expect(target).toBeVisible()
+        for (let i = 0; i < 80; i++) {
+          if (await target.evaluate(el => el === document.activeElement)) break
+          await page.keyboard.press(key)
+        }
+        await expect(target).toBeFocused()
       }
-      await expect(target).toBeFocused()
-    }
-    await tabTo(start)
-    await page.keyboard.press('Enter')
-    await expect(pause).toBeVisible()
-    await expect.soft(pause).toBeFocused({ timeout: 500 })
-    await tabTo(pause)
-    await page.clock.fastForward(1000)
-    await page.keyboard.press('Space')
-    await expect(resume).toBeVisible()
-    await expect.soft(resume).toBeFocused({ timeout: 500 })
-    await tabTo(resume)
-    await page.keyboard.press('Enter')
-    await expect(pause).toBeVisible()
-    await expect.soft(pause).toBeFocused({ timeout: 500 })
-    await tabTo(pause)
-    // On the larger viewport deliberately leave the timer action before
-    // automatic completion. It must not move this unrelated focus.
-    if (viewport.width === 390) await tabTo(edit, 'Shift+Tab')
-    await page.clock.fastForward(31_000)
-    await expect(save).toBeVisible()
-    if (viewport.width === 390) {
-      await expect(edit).toBeFocused()
-    } else {
-      await expect.soft(save).toBeFocused({ timeout: 500 })
-    }
-    await tabTo(save)
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#\/journal\//)
-    const heading = main.getByRole('heading', { name: title, exact: true })
-    await expect(heading).toBeVisible()
-    await expect(heading).toBeFocused()
-    const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
-    expect(logs).toHaveLength(1)
-    expect(logs[0]).toMatchObject({ title, durationS: 30 })
-    expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
-    expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
-  })
+      await tabTo(start)
+      await page.keyboard.press('Enter')
+      await expect(pause).toBeVisible()
+      await expect.soft(pause).toBeFocused({ timeout: 500 })
+      await tabTo(pause)
+      await page.clock.fastForward(1000)
+      await page.keyboard.press('Space')
+      await expect(resume).toBeVisible()
+      await expect.soft(resume).toBeFocused({ timeout: 500 })
+      await tabTo(resume)
+      await page.keyboard.press('Enter')
+      await expect(pause).toBeVisible()
+      await expect.soft(pause).toBeFocused({ timeout: 500 })
+      await tabTo(pause)
+      // Exercise both focus paths at each viewport.
+      if (leaveFocus) await tabTo(edit, 'Shift+Tab')
+      await page.clock.fastForward(31_000)
+      await expect(save).toBeVisible()
+      if (leaveFocus) {
+        await expect(edit).toBeFocused()
+      } else {
+        await expect.soft(save).toBeFocused({ timeout: 500 })
+      }
+      await tabTo(save)
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/#\/journal\//)
+      const heading = main.getByRole('heading', { name: title, exact: true })
+      await expect(heading).toBeVisible()
+      await expect(heading).toBeFocused()
+      const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+      expect(logs).toHaveLength(1)
+      expect(logs[0]).toMatchObject({ title, durationS: 30 })
+      expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
+      expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
+    })
+  }
 }
 
 // Exercise the real primary button with a held key rather than separate press()
@@ -384,7 +385,20 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await expect.soft(page).toHaveURL(/#\/brew\/[^/]+$/, { timeout: 500 })
     expect.soft(await logs()).toEqual([])
     expect(await draft()).toBe(completed)
-    await assertPrimary('📓 Записать в журнал')
+    const save = await assertPrimary('📓 Записать в журнал')
+    await expect(save).toBeInViewport()
+    const hit = await save.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const points = [0.2, 0.5, 0.8].flatMap(y => [0.2, 0.5, 0.8].map(x => {
+        const node = document.elementFromPoint(rect.left + rect.width * x, rect.top + rect.height * y)
+        return { clear: node === el || el.contains(node), target: node?.className ?? null }
+      }))
+      return { rect: rect.toJSON(), points }
+    })
+    console.log('J152-03 focused save geometry ' + JSON.stringify({ viewport, ...hit }))
+    // At least the center must be unobscured; all nine sample points
+    // are recorded for diagnostics. This is not a full overlay audit.
+    expect(hit.points[4].clear, JSON.stringify(hit)).toBe(true)
     // A fresh Space press still has native activation semantics.
     await page.keyboard.press('Space')
     await expect(page).toHaveURL(/#\/journal\//)
@@ -416,6 +430,14 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await assertPrimary('Пауза')
     await page.keyboard.up('Enter')
     expect(JSON.parse((await draft())!).status).toBe('run')
+    // Holding Space on an unchanged action still performs exactly one
+    // native activation, on release, not on a repeated keydown.
+    await page.keyboard.down('Space')
+    await page.keyboard.down('Space')
+    await assertPrimary('Пауза')
+    await page.keyboard.up('Space')
+    await assertPrimary('Продолжить')
+    expect(JSON.parse((await draft())!).status).toBe('pause')
     expect(await logs()).toEqual([])
   })
 }
