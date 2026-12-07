@@ -273,15 +273,25 @@ export function inspectProtectedStage(raw: string | null): ProtectedStageInspect
   if (parsed.kind === 'corrupt') return { status: 'corrupt' }
 
   const entries = parsed.envelope.entries
+  const markerKey = 'brewmate.deleted.v1'
+  let blankMarkerId = false
   try {
     for (const entry of entries) {
-      if (entry.raw !== null) JSON.parse(entry.raw)
+      if (entry.raw === null) continue
+      const value: unknown = JSON.parse(entry.raw)
+      // Match the protected SQL contract without trimming or dropping any stored ID.
+      if (entry.key === markerKey && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        blankMarkerId = Object.keys(value).some(id => !id.trim())
+      }
     }
   } catch {
     return { status: 'blocked', reason: 'invalid_json' }
   }
 
   const findings = inspectLegacyConflicts({ status: 'captured', entries })
+  if (blankMarkerId && !findings.some(finding => finding.code === 'invalid_markers')) {
+    findings.unshift({ key: markerKey, code: 'invalid_markers' })
+  }
   if (findings.length > 0) return { status: 'blocked', reason: 'legacy_conflicts', findings }
   return { status: 'shared_identity_checked' }
 }

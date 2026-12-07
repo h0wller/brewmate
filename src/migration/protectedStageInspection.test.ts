@@ -116,6 +116,24 @@ describe('B2b1 exact B1 envelope and limited inspection', () => {
     })
   })
 
+  it.each(['', ' ', '\u00a0\u2003'])('blocks empty or whitespace-only deletion marker IDs (%j)', async id => {
+    const input = JSON.stringify({ [id]: 50 })
+    const raw = await existingB1Bytes(capture({ 'brewmate.deleted.v1': input }))
+    expect(inspectProtectedStage(raw)).toEqual({
+      status: 'blocked', reason: 'legacy_conflicts',
+      findings: [{ key: 'brewmate.deleted.v1', code: 'invalid_markers' }],
+    })
+    expect(JSON.parse(raw).entries.find((entry: { key: string }) => entry.key === 'brewmate.deleted.v1').raw).toBe(input)
+  })
+
+  it('keeps spaces around a nonblank marker ID as part of its identity', async () => {
+    const raw = await existingB1Bytes(capture({
+      'brewmate.recipes.v1': '[{"id":"a","updatedAt":10}]',
+      'brewmate.deleted.v1': '{" a ":50}',
+    }))
+    expect(inspectProtectedStage(raw)).toEqual({ status: 'shared_identity_checked' })
+  })
+
   it('does not interpret a marker with no live record as a reason to remove the marker', async () => {
     const raw = await existingB1Bytes(capture({ 'brewmate.deleted.v1': '{"__proto__":50,"retired-only":20}' }))
     expect(inspectProtectedStage(raw)).toEqual({ status: 'shared_identity_checked' })
