@@ -137,6 +137,13 @@ cat supabase/tests/integration/protected_shared_transition.sql \
     supabase/tests/integration/protected_extraction_transition.test.sql \
   | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
 
+# C2b2 (#171): measured-cup retirement / terminal observation ledger.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
