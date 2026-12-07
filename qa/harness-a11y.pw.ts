@@ -331,3 +331,91 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
   })
 }
+
+// Exercise the real primary button with a held key rather than separate press()
+// calls. Synthetic time advances the actual timer, not a mock measurement.
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  const openKeyboardTimer = async (page: import('@playwright/test').Page, title: string) => {
+    await page.setViewportSize(viewport)
+    await page.clock.install()
+    await page.goto('/#/brew/new')
+    await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+    await page.getByLabel('Шаг 1: секунды').fill('30')
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await page.getByText(title, { exact: true }).click()
+    const main = page.getByRole('main')
+    const start = main.getByRole('button', { name: 'Старт', exact: true })
+    await expect(start).toBeVisible()
+    for (let i = 0; i < 80; i++) {
+      if (await start.evaluate(el => el === document.activeElement)) break
+      await page.keyboard.press('Tab')
+    }
+    await expect(start).toBeFocused()
+    const node = await start.elementHandle()
+    if (!node) throw new Error('Primary button missing')
+    const activeKey = await page.evaluate(() => 'brewmate.active-brew.v1:' + encodeURIComponent(decodeURIComponent(location.hash.slice('#/brew/'.length))))
+    const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+    const draft = () => page.evaluate(key => localStorage.getItem(key), activeKey)
+    const assertPrimary = async (label: string) => {
+      const current = main.getByRole('button', { name: label, exact: true })
+      await expect(current).toBeFocused()
+      expect(await node.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true)
+      return current
+    }
+    return { main, activeKey, logs, draft, assertPrimary }
+  }
+
+  test('J152-01: Space started on Pause must not save a completed brew at ' + viewport.width + 'x' + viewport.height, async ({ page }) => {
+    const title = 'Held Space ' + viewport.width
+    const { logs, draft, assertPrimary } = await openKeyboardTimer(page, title)
+    await page.keyboard.press('Enter')
+    await assertPrimary('Пауза')
+    await page.clock.fastForward(29_000)
+    await assertPrimary('Пауза')
+    await page.keyboard.down('Space')
+    await assertPrimary('Пауза')
+    await page.clock.fastForward(2_000)
+    await assertPrimary('📓 Записать в журнал')
+    const completed = await draft()
+    expect(completed).not.toBeNull()
+    expect(JSON.parse(completed!).status).toBe('done')
+    await page.keyboard.up('Space')
+    // A held pause gesture must never authorize the new save action.
+    await expect.soft(page).toHaveURL(/#\/brew\/[^/]+$/, { timeout: 500 })
+    expect.soft(await logs()).toEqual([])
+    expect(await draft()).toBe(completed)
+    await assertPrimary('📓 Записать в журнал')
+    // A fresh Space press still has native activation semantics.
+    await page.keyboard.press('Space')
+    await expect(page).toHaveURL(/#\/journal\//)
+    const stored = await logs()
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({ title, durationS: 30 })
+    expect(Object.hasOwn(stored[0], 'finalG')).toBe(false)
+    expect(Object.hasOwn(stored[0], 'curve')).toBe(false)
+    expect(await draft()).toBeNull()
+  })
+
+  test('J152-02: repeated Enter keydown cannot activate a different timer action at ' + viewport.width + 'x' + viewport.height, async ({ page }) => {
+    const { logs, draft, assertPrimary } = await openKeyboardTimer(page, 'Held Enter ' + viewport.width)
+    await page.keyboard.down('Enter')
+    await assertPrimary('Пауза')
+    await page.keyboard.down('Enter')
+    // No keyup yet: the second keydown has repeat=true.
+    await expect.soft(page.getByRole('button', { name: 'Пауза', exact: true })).toBeFocused({ timeout: 500 })
+    expect(JSON.parse((await draft())!).status).toBe('run')
+    await page.keyboard.down('Enter')
+    await assertPrimary('Пауза')
+    await page.keyboard.up('Enter')
+    await page.keyboard.press('Enter')
+    await assertPrimary('Продолжить')
+    expect(JSON.parse((await draft())!).status).toBe('pause')
+    await page.keyboard.down('Enter')
+    await assertPrimary('Пауза')
+    await page.keyboard.down('Enter')
+    await assertPrimary('Пауза')
+    await page.keyboard.up('Enter')
+    expect(JSON.parse((await draft())!).status).toBe('run')
+    expect(await logs()).toEqual([])
+  })
+}
