@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -42,6 +42,13 @@ export function RecipeEditor({
 
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
+  const titleId = useId()
+  const settingId = useId()
+  const converterToggle = useRef<HTMLButtonElement>(null)
+  const closeConverter = () => {
+    setShowConverter(false)
+    converterToggle.current?.focus()
+  }
 
   const set = (p: Partial<Recipe>) => {
     setErrorMsg('')
@@ -110,8 +117,9 @@ export function RecipeEditor({
       <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="row">
-        <label>Название</label>
+        <label htmlFor={titleId}>Название</label>
         <input
+          id={titleId}
           value={r.title}
           onChange={(e) => set({ title: e.target.value })}
           placeholder="V60 15 г"
@@ -169,8 +177,8 @@ export function RecipeEditor({
         ))}
       </div>
       <div className="row">
-        <label>Настройка <HelpTip termId="calibration" /></label>
-        <input value={grind.setting ?? ''}
+        <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
+        <input id={settingId} value={grind.setting ?? ''}
           onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
           placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
       </div>
@@ -180,6 +188,8 @@ export function RecipeEditor({
           type="button"
           className="chip"
           style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+          ref={converterToggle}
+          aria-expanded={showConverter}
           onClick={() => setShowConverter(s => !s)}
         >
           {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
@@ -200,9 +210,9 @@ export function RecipeEditor({
                   grinder: targetGId ? { id: targetGId } : grind.grinder,
                 },
               })
-              setShowConverter(false)
+              closeConverter()
             }}
-            onClose={() => setShowConverter(false)}
+            onClose={closeConverter}
           />
         </div>
       )}
