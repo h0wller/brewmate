@@ -3,7 +3,7 @@ import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePho
 import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
 import { isGrindSize } from '../grinders/size'
 import { matchesExtractionRecordCup, readExtractionRecords } from '../extraction/records'
-import { inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight } from './legacyPreflight'
+import { captureLegacySource, inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight, type LegacySourceReader } from './legacyPreflight'
 
 /**
  * Explicit, non-authoritative migration stage (B1). Not wired to the application.
@@ -445,6 +445,28 @@ export type ProtectedSourceInspection =
   | { status: 'observed_source_match' }
   | Extract<LegacyPreflight, { status: 'blocked' }>
 
-export function inspectProtectedSource(_raw: string | null, _source: import('./legacyPreflight').LegacySourceReader): ProtectedSourceInspection {
-  return { status: 'corrupt' }
+/**
+ * Recheck an inspected stage against the currently observed legacy values.
+ * Do not compare hashes or parsed values: missing, whitespace and unknown
+ * fields are all significant. Capture already performs two reads and active
+ * session scans, without reading credentials or draft contents.
+ *
+ * Matching observations are NOT an atomic snapshot, a lock against an old
+ * client, or permission to activate. ABA and later writes remain possible.
+ * Neither source nor protected copy is modified, and no bytes are returned.
+ */
+export function inspectProtectedSource(raw: string | null, source: LegacySourceReader): ProtectedSourceInspection {
+  const prior = inspectProtectedGrind(raw)
+  if (prior.status !== 'grind_profile_checked') return prior
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind !== 'valid') return { status: 'corrupt' }
+
+  const current = captureLegacySource(source)
+  if (current.status !== 'captured') return current
+  const entries = parsed.envelope.entries
+  if (current.entries.length !== entries.length ||
+    current.entries.some((entry, i) => entry.key !== entries[i].key || entry.raw !== entries[i].raw)) {
+    return { status: 'blocked', reason: 'source_changed' }
+  }
+  return { status: 'observed_source_match' }
 }
