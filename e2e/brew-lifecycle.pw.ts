@@ -187,3 +187,72 @@ test('mobile viewport keeps timer controls and the deferred-update status visibl
   expect(prompt!.x + prompt!.width).toBeLessThanOrEqual(390)
   expect(prompt!.y + prompt!.height).toBeLessThanOrEqual(844)
 })
+
+test('opening a saved profile trial offline focuses its visible heading without stealing edit focus', async ({ browser, baseURL }) => {
+  const bean = { id: 'trial-bean', name: 'Эфиопия', roastDate: '2026-10-01', createdAt: 1 }
+  const grinder = { id: 'comandante-c40' }
+  const plan = { method: 'v60', doseG: 15, waterG: 240, tempC: 93, steps: [{ duration: 180, pourTo: 240 }] }
+  const baseline = {
+    ...plan, id: 'baseline', title: 'Исходная чашка', beanId: bean.id, beanRoastDate: bean.roastDate,
+    grind: { grinder, size: 'medium' }, durationS: 180, startedAt: 1, createdAt: 1,
+  }
+  const trial = {
+    ...baseline, id: 'trial/3', title: 'Проба сохранённого профиля', grind: { grinder, size: 'medium_coarse' },
+    trial: { sourceLogId: baseline.id, variable: 'grind', baselineTaste: 'sour' },
+  }
+  const saved = {
+    ...plan, id: 'saved-profile', grinderId: grinder.id, beanId: bean.id, roastDate: bean.roastDate,
+    sourceLogId: trial.id, positiveTrials: 3, totalTrials: 3, savedAt: 1,
+  }
+
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+    for (const hasBaseline of [true, false]) {
+      await test.step(`${viewport.width}×${viewport.height}, baseline ${hasBaseline ? 'present' : 'missing'}`, async () => {
+        const context = await browser.newContext({ baseURL, viewport })
+        try {
+          const page = await context.newPage()
+          await page.addInitScript(entries => {
+            for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, JSON.stringify(value))
+          }, {
+            'brewmate.beans.v1': [bean],
+            'brewmate.grinder.v1': { grinder, calibration: {} },
+            'brewmate.logs.v1': hasBaseline ? [baseline, trial] : [trial],
+            'brewmate.dial-in-profiles.v1': [saved],
+          })
+          await page.goto('/#/beans/trial-bean')
+          await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+          await dismissOfflineReadyPrompt(page)
+          await page.getByRole('button', { name: 'V60', exact: true }).click()
+          await page.getByRole('button', { name: '15 г', exact: true }).click()
+
+          await context.setOffline(true)
+          expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+          const link = page.getByRole('link', { name: 'Открыть пробу в журнале' })
+          await link.evaluate(element => element.scrollIntoView({ block: 'center' }))
+          expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+          await page.getByRole('button', { name: 'Использовать этот профиль для рецепта' }).focus()
+          await page.keyboard.press('Tab')
+          await expect(link).toBeFocused()
+          await page.keyboard.press('Enter')
+
+          await expect(page).toHaveURL(/#\/journal\/trial%2F3$/)
+          const heading = page.getByRole('heading', { name: trial.title, exact: true })
+          await expect.soft(heading).toBeInViewport({ ratio: 1, timeout: 1000 })
+          await expect.soft(heading).toBeFocused({ timeout: 1000 })
+          await expect(page.getByText(hasBaseline
+            ? `Исходная чашка: ${baseline.title}.`
+            : 'Исходная чашка: запись недоступна.', { exact: false })).toBeVisible()
+
+          const notes = page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+          await notes.fill('Заметка')
+          await expect(notes).toBeFocused()
+          await page.keyboard.type(' о пробе')
+          await expect(notes).toHaveValue('Заметка о пробе')
+          await expect(notes).toBeFocused()
+        } finally {
+          await context.close()
+        }
+      })
+    }
+  }
+})
