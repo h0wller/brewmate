@@ -351,3 +351,14 @@ export function inspectProtectedExtraction(raw: string | null): ProtectedExtract
     return { status: 'blocked', reason: 'invalid_extraction' }
   }
 }
+
+/** B2b2b: limited grind evidence and profile shape inspection. */
+export type ProtectedGrindInspection =
+  | Exclude<ProtectedExtractionInspection, { status: 'extraction_identity_checked' }>
+  | { status: 'grind_profile_checked' }
+  | { status: 'blocked'; reason: 'invalid_grind_checks' | 'invalid_photo_profiles' |
+      'duplicate_photo_profile' | 'invalid_grinder_profile' }
+
+export function inspectProtectedGrind(_raw: string | null): ProtectedGrindInspection {
+  return { status: 'corrupt' }
+}
