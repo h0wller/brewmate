@@ -9,7 +9,7 @@ import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, p
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { assertLocalJournalWritable, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
-import { syncConfigSaveWarning } from './sync/uiMessages'
+import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
@@ -34,17 +34,15 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setBusy(true); setMsg('')
     try {
       assertLocalJournalWritable()
-      const merged = await syncAll(c, local)
-      const failed = applyLocalData(merged)
-      if (failed.length) {
-        setMsg('⚠️ Серверная синхронизация завершена, но локально не сохранены: ' + failed.join(', ') + '. Данные могли сохраниться частично; проверьте резервную копию.')
-      } else {
+      const result = await runSync({
+        fetchMerged: () => syncAll(c, local),
+        applyLocal: applyLocalData,
         /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
            и тогда данные на диске новее состояния экрана */
-        onMerged(merged)
-        const cfgWarning = syncConfigSaveWarning(saveSyncConfig(c))
-        setMsg('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.' + cfgWarning)
-      }
+        onMerged,
+        saveConfig: () => saveSyncConfig(c),
+      })
+      setMsg(result.message)
     } catch (e) { setMsg('❌ ' + (e as Error).message) }
     setBusy(false)
   }
