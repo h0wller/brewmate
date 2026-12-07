@@ -124,6 +124,12 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/protected_dataset_acl.test.sql
 
+# C2a (#165): pure protected shared-ID transition checks in a single
+# transaction. Roll back the private validator schema before starting HTTP.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_shared_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
