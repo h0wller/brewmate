@@ -20,6 +20,7 @@ import { clickableProps } from './a11y'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
+import { formatRoute } from './route'
 import type { BeanRecipeSelection } from './companion/types'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
@@ -80,6 +81,11 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
     : undefined
   const applicableDialIn = savedDialIn && savedDialIn.beanId === bean.id && savedDialIn.roastDate === bean.roastDate
     ? savedDialIn
+    : undefined
+  const sourceLogId = savedDialIn?.sourceLogId
+  // An empty or malformed imported ID cannot be encoded as a journal entry route.
+  const sourceTrial = sourceLogId && !/\p{Surrogate}/u.test(sourceLogId)
+    ? history.find(log => log.id === sourceLogId)
     : undefined
   const grinderName = profile.grinder
     ? (findGrinder(profile.grinder.id)?.label ?? profile.grinder.label ?? profile.grinder.id)
@@ -366,6 +372,11 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
                 }}>Использовать этот профиль для рецепта</button>
               ) : (
                 <div className="small">Профиль сохранён для другой партии или даты обжарки. Он не будет автоматически применён к этому зерну.</div>
+              )}
+              {sourceTrial?.trial ? (
+                <a className="btn secondary" href={formatRoute({ name: 'entry', id: sourceTrial.id })}>Открыть пробу в журнале</a>
+              ) : (
+                <div className="small">Проба, по которой сохранён профиль, недоступна на этом устройстве.</div>
               )}
               <div className="small">Профиль хранится отдельно от ручной калибровки и не переносит настройку на другие кофемолки.</div>
             </div>

@@ -1,17 +1,21 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
-import type { BeanProfile, GrinderProfile } from './types'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BeanProfile, BrewLog, GrinderProfile } from './types'
 import type { BeanRecipeSelection } from './companion/types'
+import { DIAL_IN_PROFILES_KEY, type DialInProfile } from './beans/dialInProfile'
 import { BeanView } from './BeanView'
 
-function renderBean(bean: BeanProfile, selection?: BeanRecipeSelection): string {
-  const profile: GrinderProfile = { calibration: {} }
-
+function renderBean(
+  bean: BeanProfile,
+  selection?: BeanRecipeSelection,
+  history: BrewLog[] = [],
+  profile: GrinderProfile = { calibration: {} },
+): string {
   return renderToStaticMarkup(
     <BeanView
       bean={bean}
       profile={profile}
-      history={[]}
+      history={history}
       selection={selection}
       onChange={() => undefined}
       onBack={() => undefined}
@@ -60,5 +64,65 @@ describe('BeanView selection persistence', () => {
 
     expect(html).toContain('Выбери метод и дозу')
     expect(html).not.toContain('Подсказка без фото')
+  })
+})
+
+describe('BeanView saved profile source trial', () => {
+  const bean: BeanProfile = { id: 'bean-1', name: 'Эфиопия', roastDate: '2026-10-01', createdAt: 0 }
+  const grinder = { id: 'comandante-c40' }
+  const baseline: BrewLog = {
+    id: 'baseline', title: 'Исходная чашка', method: 'v60',
+    beanId: bean.id, beanRoastDate: bean.roastDate, grind: { grinder, size: 'medium' },
+    doseG: 15, waterG: 240, tempC: 93, steps: [{ duration: 180, pourTo: 240 }],
+    durationS: 180, startedAt: 1, createdAt: 1,
+  }
+  const trial: BrewLog = {
+    ...baseline, id: 'trial/3', title: 'Проба 3', grind: { grinder, size: 'medium_coarse' },
+    trial: { sourceLogId: baseline.id, variable: 'grind', baselineTaste: 'sour' },
+  }
+  const otherTrial = { ...trial, id: 'trial/2' }
+  const sourceLink = /<a\b[^>]* href="#\/journal\/trial%2F3"[^>]*>Открыть пробу в журнале<\/a>/
+  const missingCopy = 'Проба, по которой сохранён профиль, недоступна на этом устройстве.'
+
+  function renderSavedProfile(history: BrewLog[], sourceLogId = trial.id): string {
+    const saved: DialInProfile = {
+      id: 'profile-1', grinderId: grinder.id, method: trial.method,
+      beanId: bean.id, roastDate: bean.roastDate, sourceLogId,
+      doseG: trial.doseG, waterG: trial.waterG, tempC: trial.tempC, steps: trial.steps,
+      positiveTrials: 3, totalTrials: 3, savedAt: 1,
+    }
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === DIAL_IN_PROFILES_KEY ? JSON.stringify([saved]) : null,
+    })
+    return renderBean(bean, { beanId: bean.id, method: 'v60', dose: 15, water: null }, history, { grinder, calibration: {} })
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('links to the exact source trial, not its baseline or another trial', () => {
+    const html = renderSavedProfile([baseline, otherTrial, trial])
+
+    expect(html).toMatch(sourceLink)
+    expect(html).not.toContain(missingCopy)
+    expect(html).not.toContain('href="#/journal/baseline"')
+    expect(html).not.toContain('href="#/journal/trial%2F2"')
+  })
+
+  it('still links to the source trial when its baseline is missing', () => {
+    expect(renderSavedProfile([trial])).toMatch(sourceLink)
+  })
+
+  it.each([
+    ['is absent', [baseline, otherTrial], trial.id],
+    ['is not a trial', [{ ...baseline, id: trial.id }, otherTrial], trial.id],
+    ['has an empty ID', [{ ...trial, id: '' }], ''],
+    ['has a malformed Unicode ID', [{ ...trial, id: '\uD800' }], '\uD800'],
+  ] as const)('shows a reason without a replacement link when the source %s', (_case, history, sourceLogId) => {
+    const html = renderSavedProfile([...history], sourceLogId)
+
+    expect(html).toContain(missingCopy)
+    expect(html).not.toContain('Открыть пробу в журнале')
+    expect(html).not.toContain('href="#/journal/')
+    expect(html).toContain('Использовать этот профиль для рецепта')
   })
 })
