@@ -197,6 +197,8 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await expect(target).toBeFocused()
     }
     const exercise = async (legacyScroll: boolean) => {
+      // A fresh document for each CSS comparison; same-hash navigation retains React state.
+      await page.goto('about:blank')
       await page.goto('/#/brew/new')
       const title = page.getByRole('textbox', { name: 'Название', exact: true })
       const fab = page.getByRole('button', { name: 'Открыть компаньона', exact: true })
