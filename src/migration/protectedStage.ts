@@ -438,3 +438,13 @@ export function inspectProtectedGrind(raw: string | null): ProtectedGrindInspect
   } catch { return { status: 'blocked', reason: 'invalid_grinder_profile' } }
   return { status: 'grind_profile_checked' }
 }
+
+/** B2b3a: observed source equality is not permission to activate. */
+export type ProtectedSourceInspection =
+  | Exclude<ProtectedGrindInspection, { status: 'grind_profile_checked' }>
+  | { status: 'observed_source_match' }
+  | Extract<LegacyPreflight, { status: 'blocked' }>
+
+export function inspectProtectedSource(_raw: string | null, _source: import('./legacyPreflight').LegacySourceReader): ProtectedSourceInspection {
+  return { status: 'corrupt' }
+}
