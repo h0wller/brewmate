@@ -1,4 +1,5 @@
-import { DATA_KEYS } from '../storage'
+import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
+import { matchesExtractionRecordCup, readExtractionRecords } from '../extraction/records'
 import { inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight } from './legacyPreflight'
 
 /**
@@ -293,6 +294,60 @@ export type ProtectedExtractionInspection =
   | { status: 'blocked'; reason: 'invalid_extraction' | 'pending_or_unsupported_extraction' |
       'duplicate_extraction_id' | 'unverified_cup' }
 
-export function inspectProtectedExtraction(_raw: string | null): ProtectedExtractionInspection {
-  return { status: 'corrupt' }
+/**
+ * Inspect immutable observation identities without promoting ambiguous local
+ * staging witnesses. Reuse the ordinary extraction envelope parser and exact
+ * cup matcher, but reject even identical duplicate records instead of
+ * deduplicating. Unknown nested measurement JSON is not interpreted.
+ *
+ * The stage remains untouched. Orphans, retired parents, unsupported outer
+ * formats and staged recovery envelopes must be explicitly resolved; a clean
+ * result checks only the documented identities, not readiness to activate.
+ */
+export function inspectProtectedExtraction(raw: string | null): ProtectedExtractionInspection {
+  const prior = inspectProtectedStage(raw)
+  if (prior.status !== 'shared_identity_checked') return prior
+
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind !== 'valid') return { status: 'corrupt' }
+  const extractionRaw = parsed.envelope.entries.find(entry => entry.key === EXTRACTION_RECORDS_KEY)?.raw
+  if (extractionRaw === null) return { status: 'extraction_identity_checked' }
+  if (extractionRaw === undefined) return { status: 'corrupt' }
+
+  try {
+    const value: unknown = JSON.parse(extractionRaw)
+    if (!Array.isArray(value)) return { status: 'blocked', reason: 'pending_or_unsupported_extraction' }
+
+    const seen = new Set<string>()
+    for (const candidate of value as unknown[]) {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+        return { status: 'blocked', reason: 'invalid_extraction' }
+      }
+      const id = (candidate as Record<string, unknown>).id
+      if (typeof id !== 'string' || !id.trim()) return { status: 'blocked', reason: 'invalid_extraction' }
+      if (seen.has(id)) return { status: 'blocked', reason: 'duplicate_extraction_id' }
+      seen.add(id)
+    }
+    const records = readExtractionRecords(value)
+    if (!records || records.length !== value.length) return { status: 'blocked', reason: 'invalid_extraction' }
+
+    // Earlier shared-identity inspection established array shape, string IDs
+    // and uniqueness. Witness fields must still match exact finite numbers;
+    // matchesExtractionRecordCup rejects absent/invalid record anchors.
+    const logsRaw = parsed.envelope.entries.find(entry => entry.key === 'brewmate.logs.v1')?.raw
+    if (logsRaw === undefined) return { status: 'corrupt' }
+    const logs = JSON.parse(logsRaw ?? '[]') as { id: string; createdAt: number; startedAt: number }[]
+    const parents = new Map(logs.map(log => [log.id, log]))
+    for (const record of records) {
+      const parent = parents.get(record.logId)
+      if (!parent || !matchesExtractionRecordCup(record, parent)) {
+        return { status: 'blocked', reason: 'unverified_cup' }
+      }
+    }
+    return { status: 'extraction_identity_checked' }
+  } catch {
+    // Existing parsers may throw on invalid outer or non-JSON nested values.
+    // Never surface raw input, IDs or exception details.
+    return { status: 'blocked', reason: 'invalid_extraction' }
+  }
 }
