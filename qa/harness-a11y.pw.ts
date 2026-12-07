@@ -133,16 +133,17 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     }
     const unobscured = async (target: import('@playwright/test').Locator) => {
       await expect(target).toBeInViewport()
-      expect(await target.evaluate(el => {
+      const hitTest = await target.evaluate(el => {
         const rect = el.getBoundingClientRect()
         const top = Math.max(0, rect.top)
         const bottom = Math.min(innerHeight, rect.bottom)
         const left = Math.max(0, rect.left)
         const right = Math.min(innerWidth, rect.right)
-        if (bottom <= top || right <= left) return false
+        if (bottom <= top || right <= left) return { clear: false, hit: null, rect: rect.toJSON() }
         const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
-        return hit === el || el.contains(hit)
-      })).toBe(true)
+        return { clear: hit === el || el.contains(hit), hit: hit?.outerHTML.slice(0, 300) ?? null, rect: rect.toJSON() }
+      })
+      expect(hitTest, JSON.stringify(hitTest)).toMatchObject({ clear: true })
     }
     await tabTo(title)
     await page.keyboard.type('Keyboard conversion ' + viewport.width)

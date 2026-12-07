@@ -112,7 +112,7 @@ export function RecipeEditor({
   }
 
   return (
-    <div>
+    <div className="recipeEditor">
       <button className="back" onClick={onCancel}>← Назад</button>
       <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
