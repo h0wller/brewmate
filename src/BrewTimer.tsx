@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
@@ -11,6 +11,27 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+
+  // A held keyboard gesture belongs to the action visible at keydown, not
+  // a new action displayed when the same native button is reused.
+  const primaryAction = status === 'done' ? (onLog ? 'save' : 'reset') : status
+  const spacePress = useRef<{ action: typeof primaryAction; button: HTMLButtonElement } | null>(null)
+  const primaryButton = useRef<HTMLButtonElement>(null)
+
+  // A native focused node does not automatically scroll again when the
+  // completion banner moves it under the fixed navigation. Re-expose it
+  // only when it already owns focus and its center is obstructed.
+  useLayoutEffect(() => {
+    const button = primaryButton.current
+    if (!canControl || !button || document.activeElement !== button) return
+    const rect = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    if (hit !== button && !button.contains(hit)) {
+      button.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  }, [primaryAction, canControl])
+
+
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
@@ -132,18 +153,49 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         ))}
       </ul>
 
-      {canControl && status === 'idle' && <button className="btn" onClick={start}>Старт</button>}
-      {canControl && status === 'run' && <button className="btn secondary" onClick={pause}>Пауза</button>}
+      {canControl && status === 'done' && (
+        <div className="now"><div className="note">Готово ☕️</div></div>
+      )}
+      {/* Keep the primary button mounted across timer states. A focused
+          button retains native keyboard focus, without stealing it from
+          another control when a brew finishes automatically. */}
+      {canControl && (
+        <button
+          ref={primaryButton}
+          className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault()
+            if (event.key === ' ') {
+              if (event.repeat) {
+                event.preventDefault()
+              } else {
+                spacePress.current = { action: primaryAction, button: event.currentTarget }
+              }
+            }
+          }}
+          onKeyUp={event => {
+            if (event.key !== ' ') return
+            const press = spacePress.current
+            spacePress.current = null
+            if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
+          }}
+          onBlur={() => { spacePress.current = null }}
+          onClick={() => {
+            spacePress.current = null
+            const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+            act()
+          }}
+        >
+          {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
+        </button>
+      )}
       {canControl && status === 'pause' && <>
-        <button className="btn" onClick={resume}>Продолжить</button>
         {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
         <button className="btn secondary" onClick={resetTimer}>Сброс</button>
       </>}
-      {canControl && status === 'done' && <>
-        <div className="now"><div className="note">Готово ☕️</div></div>
-        {onLog && <button className="btn" onClick={logBrew}>📓 Записать в журнал</button>}
+      {canControl && status === 'done' && onLog && (
         <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
-      </>}
+      )}
     </div>
   )
 }
