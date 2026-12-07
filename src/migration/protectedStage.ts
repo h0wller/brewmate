@@ -217,3 +217,24 @@ export async function stageProtectedCapture(
     return { status: 'write_failed' }
   }
 }
+
+/** B2b1: byte encoding and limited inspection only; not an activation grant. */
+export type ProtectedStageEncoding =
+  | { status: 'encoded'; raw: string }
+  | { status: 'invalid_capture' }
+  | { status: 'invalid_clock' }
+
+export type ProtectedStageInspection =
+  | { status: 'absent' }
+  | { status: 'corrupt' }
+  | { status: 'shared_identity_checked' }
+  | { status: 'blocked'; reason: 'invalid_json' }
+  | { status: 'blocked'; reason: 'legacy_conflicts'; findings: import('./legacyPreflight').LegacyConflict[] }
+
+export function encodeProtectedCapture(_capture: LegacyCapture, _capturedAtMs: number): ProtectedStageEncoding {
+  return { status: 'invalid_capture' }
+}
+
+export function inspectProtectedStage(_raw: string | null): ProtectedStageInspection {
+  return { status: 'corrupt' }
+}
