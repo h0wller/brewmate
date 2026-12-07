@@ -133,10 +133,14 @@ export function inspectLegacyConflicts(capture: CapturedLegacySource): LegacyCon
       seen.add(value.id)
 
       // Dial-in profiles use savedAt; other collections use updatedAt.
-      // An absent updatedAt has historically meant zero, not an observed time.
+      // sanitizeChecks replaces an absent GrindCheck updatedAt with at, so merge
+      // compares a legacy check by at. For the rest an absent updatedAt has
+      // historically meant zero, not an observed time.
       const revision = key === 'brewmate.dial-in-profiles.v1'
         ? value.savedAt
-        : Object.hasOwn(value, 'updatedAt') ? value.updatedAt : 0
+        : key === 'brewmate.grindchecks.v1' && !Object.hasOwn(value, 'updatedAt')
+          ? value.at
+          : Object.hasOwn(value, 'updatedAt') ? value.updatedAt : 0
       if (!finiteNumber(revision)) {
         findings.push({ key, index, code: 'invalid_revision' })
         return

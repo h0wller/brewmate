@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
 import { activeBrewSessionKey } from '../brewlog/activeSession'
+import { emptyData, mergeData, sanitizeData } from '../sync/merge'
 import { captureLegacySource, inspectLegacyConflicts } from './legacyPreflight'
 
 function fixture(initial: [string, string][] = []) {
@@ -156,9 +157,37 @@ describe('read-only shared tombstone diagnostics', () => {
     ])
   })
 
+  it('uses the GrindCheck at revision that merge actually uses when updatedAt is absent', () => {
+    const check = { id: 'check', at: 100, setting: 5, size: 'medium', d10: 200, d50: 500, d90: 900, n: 1000 }
+    const sanitized = sanitizeData({ grindChecks: [check] })
+    expect(sanitized.grindChecks.map(c => c.updatedAt)).toEqual([100])
+    expect(mergeData(
+      { ...emptyData(), grindChecks: sanitized.grindChecks },
+      { ...emptyData(), deleted: { check: 50 } },
+    ).grindChecks.map(c => c.id)).toEqual(['check'])
+
+    expect(inspect([
+      ['brewmate.grindchecks.v1', JSON.stringify([check])],
+      ['brewmate.deleted.v1', '{"check":50}'],
+    ])).toEqual([
+      { key: 'brewmate.grindchecks.v1', index: 0, code: 'record_newer_than_marker' },
+    ])
+  })
+
+  it('still flags explicit invalid GrindCheck revisions and keeps other malformed checks', () => {
+    expect(inspect([
+      ['brewmate.grindchecks.v1', '[{"id":"bad","at":100,"updatedAt":"7"},{"id":"noRevision"},null]'],
+      ['brewmate.deleted.v1', '{"bad":50,"noRevision":50}'],
+    ])).toEqual([
+      { key: 'brewmate.grindchecks.v1', index: 0, code: 'invalid_revision' },
+      { key: 'brewmate.grindchecks.v1', index: 1, code: 'invalid_revision' },
+      { key: 'brewmate.grindchecks.v1', index: 2, code: 'invalid_id' },
+    ])
+  })
+
   it('uses own marker properties, not inherited prototype names', () => {
     expect(inspect([
-      ['brewmate.grindchecks.v1', '[{"id":"constructor"},{"id":"__proto__","updatedAt":1}]'],
+      ['brewmate.grindchecks.v1', '[{"id":"constructor","at":1},{"id":"__proto__","updatedAt":1}]'],
       ['brewmate.deleted.v1', '{"__proto__":0}'],
     ])).toEqual([
       { key: 'brewmate.grindchecks.v1', index: 1, code: 'record_newer_than_marker' },
