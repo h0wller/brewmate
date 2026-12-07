@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { syncConfigSaveWarning, syncFailureMessage } from './uiMessages'
+import { syncCompletion, syncConfigSaveWarning, syncFailureMessage } from './uiMessages'
 
 describe('syncConfigSaveWarning', () => {
   it('does not show a warning when the config was persisted', () => {
@@ -8,6 +8,40 @@ describe('syncConfigSaveWarning', () => {
 
   it('warns when server sync succeeded but local config persistence failed', () => {
     expect(syncConfigSaveWarning(false)).toContain('Настройки подключения на устройстве не сохранились')
+  })
+})
+
+describe('syncCompletion', () => {
+  const success = '✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.'
+  const configWarning = 'Настройки подключения на устройстве не сохранились.'
+
+  it('reports cloud success with a local write failure without a false full success', () => {
+    const result = syncCompletion(['рецепты', 'журнал'], true)
+    expect(result.apply).toBe(false)
+    expect(result.message).toContain('Серверная синхронизация завершена, но локально не сохранены')
+    expect(result.message).toContain('рецепты, журнал')
+    expect(result.message).not.toContain(success)
+    expect(result.message).not.toContain('✅')
+  })
+
+  it('reports ordinary success when the config was saved', () => {
+    const result = syncCompletion([], true)
+    expect(result.apply).toBe(true)
+    expect(result.message).toBe(success)
+    expect(result.message).not.toContain(configWarning)
+  })
+
+  it('keeps success but warns when local config persistence failed', () => {
+    const result = syncCompletion([], false)
+    expect(result.apply).toBe(true)
+    expect(result.message).toContain(success)
+    expect(result.message).toContain(configWarning)
+  })
+
+  it('does not warn for an empty failed list', () => {
+    const result = syncCompletion([], true)
+    expect(result.message).not.toContain('⚠️')
+    expect(result.message).not.toContain('локально не сохранены')
   })
 })
 
