@@ -253,11 +253,10 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 
     // The user can reopen the companion without losing its unsent question
     // or the deterministic answer. No external AI request is necessary.
-    if (!(await current.panel.isVisible())) {
-      await page.keyboard.press('Tab')
-      await expect(current.fab).toBeFocused()
-      await page.keyboard.press('Space')
-    }
+    await expect(current.panel).toBeHidden()
+    await page.keyboard.press('Tab')
+    await expect(current.fab).toBeFocused()
+    await page.keyboard.press('Space')
     await expect(current.panel).toBeVisible()
     await expect(current.input).toHaveValue('Несохранённый вопрос')
     await expect(current.panel.locator('.companion-msg.assistant').last()).toHaveText(current.reply)
@@ -268,5 +267,67 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await expect(page).toHaveURL(/#\/$/)
     const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
     expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Companion focus ' + viewport.width })]))
+  })
+}
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  test('timer keyboard focus follows the primary action without stealing unrelated focus at ' + viewport.width + 'x' + viewport.height, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.clock.install()
+    await page.goto('/#/brew/new')
+    const title = 'Keyboard timer ' + viewport.width
+    await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+    await page.getByLabel('Шаг 1: секунды').fill('30')
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await page.getByText(title, { exact: true }).click()
+    const main = page.getByRole('main')
+    const start = main.getByRole('button', { name: 'Старт', exact: true })
+    const pause = main.getByRole('button', { name: 'Пауза', exact: true })
+    const resume = main.getByRole('button', { name: 'Продолжить', exact: true })
+    const save = main.getByRole('button', { name: '📓 Записать в журнал', exact: true })
+    const edit = main.getByRole('button', { name: '✏️ Изменить рецепт', exact: true })
+    const tabTo = async (target: import('@playwright/test').Locator, key = 'Tab') => {
+      await expect(target).toBeVisible()
+      for (let i = 0; i < 80; i++) {
+        if (await target.evaluate(el => el === document.activeElement)) break
+        await page.keyboard.press(key)
+      }
+      await expect(target).toBeFocused()
+    }
+    await tabTo(start)
+    await page.keyboard.press('Enter')
+    await expect(pause).toBeVisible()
+    await expect.soft(pause).toBeFocused({ timeout: 500 })
+    await tabTo(pause)
+    await page.clock.fastForward(1000)
+    await page.keyboard.press('Space')
+    await expect(resume).toBeVisible()
+    await expect.soft(resume).toBeFocused({ timeout: 500 })
+    await tabTo(resume)
+    await page.keyboard.press('Enter')
+    await expect(pause).toBeVisible()
+    await expect.soft(pause).toBeFocused({ timeout: 500 })
+    await tabTo(pause)
+    // On the larger viewport deliberately leave the timer action before
+    // automatic completion. It must not move this unrelated focus.
+    if (viewport.width === 390) await tabTo(edit, 'Shift+Tab')
+    await page.clock.fastForward(31_000)
+    await expect(save).toBeVisible()
+    if (viewport.width === 390) {
+      await expect(edit).toBeFocused()
+    } else {
+      await expect.soft(save).toBeFocused({ timeout: 500 })
+    }
+    await tabTo(save)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/#\/journal\//)
+    const heading = main.getByRole('heading', { name: title, exact: true })
+    await expect(heading).toBeVisible()
+    await expect(heading).toBeFocused()
+    const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ title, durationS: 30 })
+    expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
+    expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
   })
 }
