@@ -77,7 +77,7 @@ jobs:
         if: github.event_name == 'pull_request' && (github.event.pull_request.number == 135 || github.event.pull_request.number == 143 || github.event.pull_request.head.ref == 'qa/mixed-version-release-146')
         env:
           BREWMATE_E2E_BASE_DIR: ${{ runner.temp }}/brewmate-pre-r2
-          BREWMATE_PRE_FEATURE_SHA: ${{ github.event.pull_request.head.ref == 'qa/mixed-version-release-146' && '05f81275a119e00857dc8df48ca9d9c1629dc189' || 'e1be83f9eddb7227abe4def81a05a420ea14f1af' }}
+          BREWMATE_PRE_FEATURE_SHA: ${{ github.event.pull_request.head.ref == 'qa/mixed-version-release-146' && '5c3bf9804bc7bbfaea78dd27d740ee578dafb34b' || 'e1be83f9eddb7227abe4def81a05a420ea14f1af' }}
         run: |
           git fetch --depth=1 origin "$BREWMATE_PRE_FEATURE_SHA"
           git worktree add --detach "$BREWMATE_E2E_BASE_DIR" "$BREWMATE_PRE_FEATURE_SHA"

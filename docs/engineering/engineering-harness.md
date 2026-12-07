@@ -13,7 +13,7 @@
 | Базовый | `npm run lint`, `npm test`, `npm run build` | Exit code и вывод каждой команды, включая предупреждения. |
 | Property | `npm test -- src/sync/merge.property.test.ts` | До 100 наборов для рецептов и tombstones, стандартный seed `138`. Уже входит в `npm test`. |
 | Browser | Существующие E2E из [CI](../../.github/workflows/ci.yml) по затронутым сценариям | Браузер и фактические результаты; отдельно от CI и прогона на устройстве. |
-| Axe (opt-in) | `npm run test:a11y` | Полный скан двух экранов, exit code и `axe-results.json` по каждому тесту под `test-results/harness-a11y/`. |
+| Axe / клавиатура | `npm run test:a11y` | Полные сканы списка/редактора, раскрытой подсказки, landmark-проверка AI Bench (полный axe-отчёт), клавиатурные сценарии редактора (320/390 px); exit code и `axe-results.json` для сканов под `test-results/harness-a11y/`. |
 | Ручной / устройство | По релевантному сценарию | Для PWA/BLE/доступности укажи сценарий, ОС, браузер, устройство и наблюдение. |
 
 Для [повтора fast-check](https://v4.fast-check.dev/docs/tutorials/quick-start/read-test-reports/) подставь точные `seed` и `path` из ошибки (ниже пример Git Bash; для PowerShell задай `$env:VITE_FC_SEED` и `$env:VITE_FC_PATH` на один прогон):
@@ -24,7 +24,7 @@ VITE_FC_SEED=138 VITE_FC_PATH='0:1' npm test -- src/sync/merge.property.test.ts
 
 Для axe установи Chromium один раз (`npx playwright install chromium`) и выполни `npm run test:a11y`: конфиг сам поднимает dev-сервер этого worktree на `127.0.0.1:4188` (уже запущенный переиспользуется). Сохрани JSON до запуска других Playwright-проверок, которые могут очистить общий `test-results/`.
 
-**Исходный axe baseline**, Chromium 159.0.8154.6 на Windows, viewport 390×844, dev-сервер: оба сценария падают. Список рецептов: `landmark-one-main`, `region`. Новый рецепт: те же нарушения плюс `page-has-heading-one` и `color-contrast` (кнопка, серьёзность `serious`). Пилот сохраняет нарушения и ненулевой exit code; он не включён в существующие E2E и CI. [Автоматическая проверка](https://playwright.dev/docs/accessibility-testing) не покрывает весь ручной аудит.
+**Исходный axe baseline**, Chromium 159.0.8154.6 на Windows, viewport 390×844, dev-сервер: оба сценария падают. Список рецептов: `landmark-one-main`, `region`. Новый рецепт: те же нарушения плюс `page-has-heading-one` и `color-contrast` (кнопка, серьёзность `serious`). Это исторический baseline, не ожидаемый результат текущей проверки. В #150 воспроизведены нарушения в [RED CI](https://github.com/h0wller/brewmate/actions/runs/47764968283); после исправления [оба исходных скана прошли](https://github.com/h0wller/brewmate/actions/runs/47765155485). Отдельный workflow `Recipe accessibility` запускает неизменённые axe-сканы и клавиатурные сценарии при изменениях исходников/тестов/конфигурации; существующий CI не заменяется. При нарушении проверка завершается с ненулевым кодом, артефакты сохраняются. [Автоматическая проверка](https://playwright.dev/docs/accessibility-testing) не покрывает весь ручной аудит.
 
 ## Экономия токенов
 
