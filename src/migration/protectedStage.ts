@@ -1,5 +1,5 @@
 import { DATA_KEYS } from '../storage'
-import type { LegacyPreflight } from './legacyPreflight'
+import { inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight } from './legacyPreflight'
 
 /**
  * Explicit, non-authoritative migration stage (B1). Not wired to the application.
@@ -165,6 +165,13 @@ function parseEnvelope(raw: string | null): Parsed {
   return { kind: 'valid', envelope: parsed }
 }
 
+/** The same exact B1 representation is used by both storage paths. */
+function serializeEnvelope(entries: Entry[], capturedAtMs: number): string {
+  const stageId = stageIdOf(entries)
+  const withoutChecksum = { version: 1 as const, stageId, capturedAtMs, entries }
+  return JSON.stringify({ ...withoutChecksum, checksum: checksumOf(withoutChecksum) })
+}
+
 function isQuota(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const name = 'name' in error ? error.name : undefined
@@ -201,9 +208,7 @@ export async function stageProtectedCapture(
         return { status: same ? 'verified_repeat' : 'divergent' } as const
       }
 
-      const stageId = stageIdOf(entries)
-      const withoutChecksum = { version: 1 as const, stageId, capturedAtMs, entries: entries as Entry[] }
-      const serialized = JSON.stringify({ ...withoutChecksum, checksum: checksumOf(withoutChecksum) })
+      const serialized = serializeEnvelope(entries, capturedAtMs)
       try { store.setItem(PROTECTED_STAGE_KEY, serialized) }
       catch (error) { return isQuota(error) ? { status: 'quota' } as const : { status: 'write_failed' } as const }
 
@@ -229,12 +234,54 @@ export type ProtectedStageInspection =
   | { status: 'corrupt' }
   | { status: 'shared_identity_checked' }
   | { status: 'blocked'; reason: 'invalid_json' }
-  | { status: 'blocked'; reason: 'legacy_conflicts'; findings: import('./legacyPreflight').LegacyConflict[] }
+  | { status: 'blocked'; reason: 'legacy_conflicts'; findings: LegacyConflict[] }
 
-export function encodeProtectedCapture(_capture: LegacyCapture, _capturedAtMs: number): ProtectedStageEncoding {
-  return { status: 'invalid_capture' }
+/**
+ * Encode once for explicit non-authoritative staging. Keep the returned raw
+ * string unchanged for a retry (the timestamp is part of the exact bytes).
+ * Encoding is not semantic validation. Raw can contain private user data;
+ * never log it or include it in diagnostics.
+ */
+export function encodeProtectedCapture(capture: LegacyCapture, capturedAtMs: number): ProtectedStageEncoding {
+  if (!Number.isFinite(capturedAtMs) || capturedAtMs < 0) return { status: 'invalid_clock' }
+  try {
+    const entries = normalizeCapture(capture)
+    if (!entries) return { status: 'invalid_capture' }
+    return { status: 'encoded', raw: serializeEnvelope(entries, capturedAtMs) }
+  } catch {
+    // Foreign input or getters can throw. Do not expose their values/errors.
+    return { status: 'invalid_capture' }
+  }
 }
 
-export function inspectProtectedStage(_raw: string | null): ProtectedStageInspection {
-  return { status: 'corrupt' }
+/**
+ * Inspect the persisted envelope, without writing or returning its contents.
+ * This only verifies the B1 format/checksum, JSON syntax of the allowlisted
+ * raw strings and the six shared-ID collections. Under the protected retired-ID
+ * policy, even a live record newer than its marker is ambiguous. Keep the
+ * source and stage unchanged; do not choose a winner or silently sanitize.
+ *
+ * A clean result is NOT full semantic validation or permission to activate:
+ * extraction/cup anchors, photo profiles, grinder, duplicate JSON members,
+ * source drift, storage durability and the activation marker are separate.
+ * The B1 checksum detects accidental damage; it is not authentication.
+ */
+export function inspectProtectedStage(raw: string | null): ProtectedStageInspection {
+  if (raw !== null && typeof raw !== 'string') return { status: 'corrupt' }
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind === 'absent') return { status: 'absent' }
+  if (parsed.kind === 'corrupt') return { status: 'corrupt' }
+
+  const entries = parsed.envelope.entries
+  try {
+    for (const entry of entries) {
+      if (entry.raw !== null) JSON.parse(entry.raw)
+    }
+  } catch {
+    return { status: 'blocked', reason: 'invalid_json' }
+  }
+
+  const findings = inspectLegacyConflicts({ status: 'captured', entries })
+  if (findings.length > 0) return { status: 'blocked', reason: 'legacy_conflicts', findings }
+  return { status: 'shared_identity_checked' }
 }
