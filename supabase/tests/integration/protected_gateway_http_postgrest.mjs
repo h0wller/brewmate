@@ -135,6 +135,62 @@ try{
     same(results[0],results[1])&&row().generation===g+1&&receipts().length===beforeParallel.receipts.length+1)
   console.log('#221 C3b1 gateway checks '+(checks-failures)+'/'+checks)
   assert.equal(failures,0,'gateway HTTP boundary mismatches')
+
+  // #221 C3b2a: field arithmetic must be checked before invoking the writer.
+  // Independent of lexical decimal fidelity and SQL transition semantics.
+  checks=0
+  failures=0
+  const max=Number.MAX_SAFE_INTEGER
+  const unsafe=max+1
+  const base=row().data
+  // Use one existing or new synthetic record without removing live IDs.
+  const appendField=(key,fields)=>({[key]:[...(base[key]??[]),{id:'clock-test-'+key,...fields}]})
+  const clockCases=[
+    ['recipe successor exhausted',appendField('recipes',{updatedAt:max})],
+    ['recipe unsafe revision',appendField('recipes',{updatedAt:unsafe})],
+    ['recipe fractional revision',appendField('recipes',{updatedAt:1.5})],
+    ['recipe negative creation',appendField('recipes',{createdAt:-1})],
+    ['recipe string revision',appendField('recipes',{updatedAt:'100'})],
+    ['bean unsafe revision',appendField('beans',{updatedAt:unsafe})],
+    ['session fractional creation',appendField('sessions',{createdAt:100.5})],
+    ['log unsafe identity',appendField('logs',{createdAt:unsafe,startedAt:90})],
+    ['log fractional start',appendField('logs',{createdAt:100,startedAt:90.5})],
+    ['grind unsafe fallback',appendField('grindChecks',{at:unsafe,updatedAt:10})],
+    ['grind fractional revision',appendField('grindChecks',{at:100,updatedAt:10.5})],
+    ['dial-in unsafe savedAt',appendField('dialInProfiles',{savedAt:unsafe})],
+    ['photo profile unsafe revision',appendField('photoProfiles',{updatedAt:unsafe})],
+    ['marker unsafe', {deleted:{...base.deleted,'clock-marker':unsafe}}],
+    ['marker fractional', {deleted:{...base.deleted,'clock-marker':0.5}}],
+    ['marker negative', {deleted:{...base.deleted,'clock-marker':-1}}],
+    ['extraction anchor unsafe',appendField('extractionRecords',{cupAnchor:{createdAt:unsafe,startedAt:90}})],
+    ['retirement anchor fractional',{retiredExtractionIds:{...base.retiredExtractionIds,'clock-retired':{logId:'retired-log',cupAnchor:{createdAt:100,startedAt:90.5},deletedAt:100}}}],
+    ['retirement deletion unsafe',{retiredExtractionIds:{...base.retiredExtractionIds,'clock-retired':{logId:'retired-log',cupAnchor:{createdAt:100,startedAt:90},deletedAt:unsafe}}}],
+  ]
+  let n=100
+  for(const [label,patch] of clockCases){
+    // Re-read before each case: RED may commit a synthetic unsafe write.
+    // Restore the original snapshot only after the experiment ends via
+    // existing disposable fixture cleanup; do not overwrite DB in tests.
+    const current=row()
+    await unchanged(label,bytes({...args(n++,current),p_data:{...current.data,...patch}}),aliceAuth,400,'unsafe_timestamp')
+  }
+  // Separate positive control on a pristine second owner row to avoid
+  // contamination from any RED writes on the first owner.
+  const other=rows().find(r=>r.code==='QA-C2C2-B')
+  const goodData={...other.data,recipes:[...other.data.recipes,{
+    id:'clock-control',createdAt:0,updatedAt:max-1,doseG:15.5,tempC:93.5,
+    opaque:{updatedAt:0.125,startedAt:-1,createdAt:unsafe,tds:9.18,finalG:35.25}
+  }]}
+  const good={...args(200,other),p_code:other.code,p_data:goodData}
+  const goodBefore=snapshot(),goodCount=forwards
+  const result=await call(bytes(good),bobAuth)
+  const goodAfter=snapshot(),stored=goodAfter.rows.find(r=>r.code===other.code)
+  check('ordinary fractions and opaque metadata preserved',result.status===200&&result.body.status==='committed'&&
+    forwards===goodCount+1&&stored.generation===other.generation+1&&same(stored.data,goodData)&&
+    goodAfter.receipts.length===goodBefore.receipts.length+1&&
+    same(goodBefore.rows.filter(r=>r.code!==other.code),goodAfter.rows.filter(r=>r.code!==other.code)))
+  console.log('#221 C3b2a wire clock checks '+(checks-failures)+'/'+checks)
+  assert.equal(failures,0,'wire clock admission mismatches')
 }finally{
   await new Promise(resolve=>gateway.close(resolve))
 }
