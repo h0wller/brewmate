@@ -86,10 +86,10 @@ class IntegratedTests(unittest.TestCase):
         l,ei,arts,index,items=a;ld=binding.plan_digest(l,ei)
         return evaluate_audited_b0(l,ei,ld,arts,index,expected or annotation_plan_digest(ld,index),items,synthetic=True)
     def test_exact_consensus_from_audit_flows_to_benchmark(self):
-        a=setup();r=self.evaluate(a);self.assertEqual(r['status'],'scored',r.get('reason'));h=next(iter(a[3]));self.assertEqual(r['benchmark']['frames'][h]['sides'][0]['annotation_sha256'],a[3][h]['consensus'][0]);self.assertFalse(r['r1_gate_passed'])
+        a=setup();r=self.evaluate(a);self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'));self.assertIsNone(r['benchmark']);self.assertIsNone(r['admitted_benchmark']);h=next(iter(a[3]));self.assertEqual(r['diagnostic_benchmark']['frames'][h]['sides'][0]['annotation_sha256'],a[3][h]['consensus'][0]);self.assertFalse(r['r1_gate_passed'])
     def test_tampered_reader_prevents_all_benchmark_scores(self):
-        a=setup();h=next(iter(a[4]));a[4][h]['a'][0]['annotator_id']='changed';r=self.evaluate(a);self.assertEqual(r['status'],'refused');self.assertIsNone(r['benchmark'])
+        a=setup();h=next(iter(a[4]));a[4][h]['a'][0]['annotator_id']='changed';r=self.evaluate(a);self.assertEqual(r['status'],'refused');self.assertIsNone(r['benchmark']);self.assertIsNone(r['diagnostic_benchmark'])
     def test_only_refused_capture_keeps_empty_selected_set(self):
-        r=self.evaluate(setup(True));self.assertEqual(r['status'],'scored',r.get('reason'));self.assertEqual(r['benchmark']['frames'],{});self.assertEqual(len(r['benchmark']['directions']['slots']),12);self.assertFalse(r['r1_gate_passed'])
+        r=self.evaluate(setup(True));self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'));self.assertIsNone(r['benchmark']);self.assertIsNone(r['admitted_benchmark']);self.assertEqual(r['diagnostic_benchmark']['frames'],{});self.assertEqual(len(r['diagnostic_benchmark']['directions']['slots']),12);self.assertFalse(r['r1_gate_passed'])
     def test_all_ignored_not_agreement(self):
         a=setup();h=next(iter(a[4]));d=a[4][h]['a'][0];d['objects'][0]['class']='ambiguous';rehash(a,'a');r=run(a);s=r['frames'][h]['sides'][0];self.assertIsNone(s['median_symmetric_relative_ecd_difference']);self.assertFalse(s['nominal_agreement_gate_passed'])

@@ -1,0 +1,130 @@
+test_equal_but_tiny_reference_not_admitted (test_j224.JudgeAdmissionTests.test_equal_but_tiny_reference_not_admitted) ... FAIL
+test_j224_01_empty_match_never_admitted (test_j224.JudgeAdmissionTests.test_j224_01_empty_match_never_admitted) ... FAIL
+test_j224_01_size_failure_is_only_diagnostic (test_j224.JudgeAdmissionTests.test_j224_01_size_failure_is_only_diagnostic) ... FAIL
+test_mutual_exclusions_explicit (test_j224.JudgeAdmissionTests.test_mutual_exclusions_explicit) ... FAIL
+test_annotation_hash_error_keeps_acquisition_receipts (test_j224.JudgeJournalTests.test_annotation_hash_error_keeps_acquisition_receipts) ... ERROR
+test_j224_02_invalid_layout_retains_verified_retry_and_slots (test_j224.JudgeJournalTests.test_j224_02_invalid_layout_retains_verified_retry_and_slots) ... ERROR
+test_missing_annotation_set_retains_journal (test_j224.JudgeJournalTests.test_missing_annotation_set_retains_journal) ... FAIL
+test_no_mutation_and_deterministic_digest (test_j224.JudgeJournalTests.test_no_mutation_and_deterministic_digest) ... ok
+test_raw_hash_failure_preserves_only_verified_records (test_j224.JudgeJournalTests.test_raw_hash_failure_preserves_only_verified_records) ... ERROR
+test_unknown_unavailability_cannot_be_accepted (test_j224.JudgeJournalTests.test_unknown_unavailability_cannot_be_accepted) ... FAIL
+test_unverified_ledger_hash_no_declared_history (test_j224.JudgeJournalTests.test_unverified_ledger_hash_no_declared_history) ... ERROR
+
+======================================================================
+ERROR: test_annotation_hash_error_keeps_acquisition_receipts (test_j224.JudgeJournalTests.test_annotation_hash_error_keeps_acquisition_receipts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 93, in test_annotation_hash_error_keeps_acquisition_receipts
+    r=evaluate(a,d);q=r['annotation_audit'];self.assertEqual(r['reason'],'annotation-plan-hash');self.assertTrue(q['ledger_verified']);self.assertEqual(len(q['slots']),12);self.assertEqual(q['slots']['S1/O1'][0]['source_sha256'],h);self.assertIsNone(r['diagnostic_benchmark'])
+                                                                                                                 ~^^^^^^^^^^^^^^^^^^^
+KeyError: 'ledger_verified'
+
+======================================================================
+ERROR: test_j224_02_invalid_layout_retains_verified_retry_and_slots (test_j224.JudgeJournalTests.test_j224_02_invalid_layout_retains_verified_retry_and_slots)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 77, in test_j224_02_invalid_layout_retains_verified_retry_and_slots
+    r=evaluate(a);self.assertEqual(r['status'],'refused');self.assertIsNone(r['diagnostic_benchmark'])
+                                                                            ~^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'diagnostic_benchmark'
+
+======================================================================
+ERROR: test_raw_hash_failure_preserves_only_verified_records (test_j224.JudgeJournalTests.test_raw_hash_failure_preserves_only_verified_records)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 89, in test_raw_hash_failure_preserves_only_verified_records
+    q=r['annotation_audit'];self.assertFalse(q['ledger_verified']);self.assertEqual(len(q['slots']),12);self.assertEqual([x['source_sha256'] for x in q['slots']['S1/O1']],[good]);self.assertFalse(q['slots']['S1/O1'][0]['selected']);self.assertIn('S1/O1/1:source-hash',q['ledger_errors']);self.assertIsNone(r['diagnostic_benchmark'])
+                                             ~^^^^^^^^^^^^^^^^^^^
+KeyError: 'ledger_verified'
+
+======================================================================
+ERROR: test_unverified_ledger_hash_no_declared_history (test_j224.JudgeJournalTests.test_unverified_ledger_hash_no_declared_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 96, in test_unverified_ledger_hash_no_declared_history
+    r=evaluate(setup(),ledger_digest='0'*64);q=r['annotation_audit'];self.assertFalse(q['ledger_verified']);self.assertEqual(q['slots'],{});self.assertIsNone(r['diagnostic_benchmark'])
+                                                                                      ~^^^^^^^^^^^^^^^^^^^
+KeyError: 'ledger_verified'
+
+======================================================================
+FAIL: test_equal_but_tiny_reference_not_admitted (test_j224.JudgeAdmissionTests.test_equal_but_tiny_reference_not_admitted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 56, in test_equal_but_tiny_reference_not_admitted
+    a=setup();h=next(iter(a[4]));r=evaluate(a);self.assert_diagnostic(r)
+                                               ~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 26, in assert_diagnostic
+    self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'scored' != 'diagnostic-scored'
+- scored
++ diagnostic-scored
+
+
+======================================================================
+FAIL: test_j224_01_empty_match_never_admitted (test_j224.JudgeAdmissionTests.test_j224_01_empty_match_never_admitted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 49, in test_j224_01_empty_match_never_admitted
+    r=evaluate(a);self.assert_diagnostic(r)
+                  ~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 26, in assert_diagnostic
+    self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'scored' != 'diagnostic-scored'
+- scored
++ diagnostic-scored
+
+
+======================================================================
+FAIL: test_j224_01_size_failure_is_only_diagnostic (test_j224.JudgeAdmissionTests.test_j224_01_size_failure_is_only_diagnostic)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 36, in test_j224_01_size_failure_is_only_diagnostic
+    r=evaluate(a);self.assert_diagnostic(r)
+                  ~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 26, in assert_diagnostic
+    self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'scored' != 'diagnostic-scored'
+- scored
++ diagnostic-scored
+
+
+======================================================================
+FAIL: test_mutual_exclusions_explicit (test_j224.JudgeAdmissionTests.test_mutual_exclusions_explicit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 67, in test_mutual_exclusions_explicit
+    r=evaluate(a);self.assert_diagnostic(r);s=r['annotation_audit']['frames'][h]['sides'][0]
+                  ~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 26, in assert_diagnostic
+    self.assertEqual(r['status'],'diagnostic-scored',r.get('reason'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'scored' != 'diagnostic-scored'
+- scored
++ diagnostic-scored
+
+
+======================================================================
+FAIL: test_missing_annotation_set_retains_journal (test_j224.JudgeJournalTests.test_missing_annotation_set_retains_journal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 99, in test_missing_annotation_set_retains_journal
+    a=setup();a[4].clear();r=evaluate(a);q=r['annotation_audit'];self.assertEqual(r['reason'],'annotation-artifact-set');self.assertEqual(len(q['slots']),12);self.assertEqual(len(q['slots']['S1/O1']),1)
+                                                                                                                         ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 12
+
+======================================================================
+FAIL: test_unknown_unavailability_cannot_be_accepted (test_j224.JudgeJournalTests.test_unknown_unavailability_cannot_be_accepted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a11/grindlab-v2/tests/test_j224.py", line 84, in test_unknown_unavailability_cannot_be_accepted
+    r=evaluate(a);self.assertEqual(r['status'],'refused');self.assertEqual(len(r['annotation_audit']['slots']),12)
+                                                          ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 12
+
+----------------------------------------------------------------------
+Ran 11 tests in 11.630s
+
+FAILED (failures=6, errors=4)

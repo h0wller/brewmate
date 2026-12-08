@@ -59,3 +59,10 @@ Tests: `python -m unittest discover -s tests -p test_annotation_audit.py -v`.
 Local regression completed in four disjoint groups (208+19+22+23); exact 272
 IDs checked once each, all successful; see test-results-r1a10.txt. Synthetic
 fixtures only; no previous owner photographs processed.
+
+## R1a.11 output contract supersedes R1a.10 reporting behavior
+
+See [J224_REMEDIATION.md](J224_REMEDIATION.md). `evaluate_audited_b0` exposes
+only an explicitly diagnostic benchmark, with legacy/admitted benchmark fields
+null. A verified acquisition journal survives annotation refusal. The
+proposed addendum requires independent review; R1 is still blocked.
