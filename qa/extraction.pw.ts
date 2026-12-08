@@ -906,3 +906,57 @@ test('retaking a photo while analysis is pending cannot publish a stale result (
   await expect(page.getByRole('button', { name: 'Сохранить замер', exact: true })).toHaveCount(0)
   expect(await snapshot()).toEqual(before)
 })
+
+test('changing coin denomination while analysis is pending invalidates the old scale (#203)', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const before = await snapshot()
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  // Same separated synthetic grains as the existing accepted-frame test.
+  const png = await page.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 800; cv.height = 800
+    const c = cv.getContext('2d')!
+    c.fillStyle = '#f0f0f0'; c.fillRect(0, 0, 800, 800)
+    const disc = (x: number, y: number, r: number, color: string) => {
+      c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+    }
+    disc(400, 200, 120, '#929292')
+    for (let y = 380; y <= 740; y += 24) for (let x = 65; x <= 735; x += 24) disc(x, y, 6, '#50351f')
+    for (let x = 70; x <= 730; x += 35) disc(x, 350, 4, '#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-retake.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await page.getByRole('button', { name: '5 ₽', exact: true }).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox', { name: /Кольцо совпадает с краями монеты/ }).check()
+  const measure = page.getByRole('button', { name: 'Измерить помол', exact: true })
+  await expect(measure).toBeEnabled()
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  // Dispatch the visible, enabled controls without wall-clock races while
+  // the mocked clock is paused. The actual analysis callback is not mocked.
+  await measure.dispatchEvent('click')
+  await expect(page.getByRole('button', { name: 'Считаю…', exact: true })).toBeDisabled()
+  const secondCoin = page.getByRole('button', { name: '2 ₽', exact: true })
+  await expect(secondCoin).toBeVisible()
+  await expect(secondCoin).toBeEnabled()
+  await secondCoin.dispatchEvent('click')
+  const confirmation = page.getByRole('checkbox', { name: /Кольцо совпадает/ })
+  await expect(confirmation).not.toBeChecked()
+  await page.clock.runFor(100)
+  await expect(confirmation).toBeVisible()
+  await expect(confirmation).toBeEnabled()
+  await expect(confirmation).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Измерить помол', exact: true })).toBeDisabled()
+  await expect(page.getByText(/Оценка помола ≈/)).toHaveCount(0)
+  expect(await snapshot()).toEqual(before)
+  // Reconfirm the original scale and verify a fresh measurement is possible.
+  await page.getByRole('button', { name: '5 ₽', exact: true }).dispatchEvent('click')
+  await confirmation.dispatchEvent('click')
+  await expect(confirmation).toBeChecked()
+  await expect(measure).toBeEnabled()
+  await measure.dispatchEvent('click')
+  await page.clock.runFor(100)
+  await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+})
