@@ -79,10 +79,10 @@ jobs:
       - name: Verify extraction capture lifecycle in React development StrictMode
         run: npx playwright test --config playwright.extraction-dev.config.ts
       - name: Build and test actual pre-feature and current clients (J-05)
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 135 || github.event.pull_request.number == 143 || github.event.pull_request.head.ref == 'qa/mixed-version-release-146')
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 135 || github.event.pull_request.number == 143 || github.event.pull_request.head.ref == 'qa/mixed-version-release-146' || github.event.pull_request.head.ref == 'integration/protected-bc-experiment')
         env:
           BREWMATE_E2E_BASE_DIR: ${{ runner.temp }}/brewmate-pre-r2
-          BREWMATE_PRE_FEATURE_SHA: ${{ github.event.pull_request.head.ref == 'qa/mixed-version-release-146' && '099eda7b247d3675ba2956f3c87a2babe36e1cb2' || 'e1be83f9eddb7227abe4def81a05a420ea14f1af' }}
+          BREWMATE_PRE_FEATURE_SHA: ${{ (github.event.pull_request.head.ref == 'qa/mixed-version-release-146' || github.event.pull_request.head.ref == 'integration/protected-bc-experiment') && '099eda7b247d3675ba2956f3c87a2babe36e1cb2' || 'e1be83f9eddb7227abe4def81a05a420ea14f1af' }}
         run: |
           git fetch --depth=1 origin "$BREWMATE_PRE_FEATURE_SHA"
           git worktree add --detach "$BREWMATE_E2E_BASE_DIR" "$BREWMATE_PRE_FEATURE_SHA"
