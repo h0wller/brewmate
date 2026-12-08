@@ -250,8 +250,8 @@ $receipt_audit$;
 
 -- #221 C1: disposable, read-only raw request transport probe.
 -- No data/receipt access, no elevated role, no request body in response.
--- RED baseline deliberately performs ordinary jsonb conversion without
--- unique-member validation, to demonstrate that actual raw HTTP can lose keys.
+-- Validate syntax and unique decoded member names before jsonb can erase
+-- repeated keys. This is diagnostic only; numeric fidelity is a separate slice.
 CREATE FUNCTION public.protected_raw_probe(bytea)
  RETURNS text LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog
  AS $raw$
@@ -279,6 +279,7 @@ BEGIN
  END;
  BEGIN
    IF NOT (decoded IS JSON OBJECT) THEN RETURN 'invalid_json'; END IF;
+   IF NOT (decoded IS JSON OBJECT WITH UNIQUE KEYS) THEN RETURN 'ambiguous_json'; END IF;
    PERFORM decoded::jsonb;
  EXCEPTION WHEN data_exception THEN
    RETURN 'unsupported_jsonb';
