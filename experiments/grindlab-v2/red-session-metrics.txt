@@ -1,0 +1,21 @@
+test_session_metrics (unittest.loader._FailedTest.test_session_metrics) ... ERROR
+
+======================================================================
+ERROR: test_session_metrics (unittest.loader._FailedTest.test_session_metrics)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_session_metrics
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.13/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/brew-r1a6/grindlab-v2/tests/test_session_metrics.py", line 6, in <module>
+    from src.session_metrics import evaluate_primary
+ModuleNotFoundError: No module named 'src.session_metrics'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
