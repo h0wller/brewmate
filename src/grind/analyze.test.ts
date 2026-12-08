@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SINGLE_UM, visibleCandidateBands, foregroundPileFraction, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
+import { MAX_SINGLE_UM, visibleCandidateBands, inspectPhotoCandidates, foregroundPileFraction, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
 import type { Img } from './analyze'
 
 interface Disc { x: number; y: number; r: number }
@@ -320,5 +320,45 @@ describe('foreground and limited observation (#201)', () => {
     ])
     expect(visibleCandidateBands(s,0)).toEqual([])
     expect(visibleCandidateBands({...s,particles:[p(100)]},20)).toEqual([])
+  })
+})
+
+describe('photo resolution contract (#203)', () => {
+  const scale=20
+  const clean=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),particleAreaLimits(scale))
+  const tiny={...clean.particles[0],area:4}
+  it('excludes sub-resolution candidates from overlay and all photo percentiles', () => {
+    const mixed={...clean,particles:[...clean.particles,...Array.from({length:500},()=>tiny)]}
+    const r=inspectPhotoCandidates(mixed,scale)
+    expect(r.unresolved).toBe(500)
+    expect(r.seg.particles).toEqual(clean.particles)
+    expect(r.stats).toEqual(summarize(clean,scale))
+    expect(visibleCandidateBands(r.seg,scale).reduce((n,b)=>n+b.count,0)).toBe(r.stats!.n)
+    expect(mixed.particles).toHaveLength(725)
+  })
+  it('cannot manufacture a usable measurement from unresolved spots alone', () => {
+    const r=inspectPhotoCandidates({...clean,particles:Array.from({length:200},()=>tiny)},scale)
+    expect(r.stats).toBeNull()
+    expect(r.seg.particles).toEqual([])
+    expect(r.unresolved).toBe(200)
+  })
+  it('retains prior rejection and does not promote a filtered dense image', () => {
+    const mixed={...clean,particles:[...clean.particles,tiny],foregroundPileFraction:0.91}
+    const r=inspectPhotoCandidates(mixed,scale)
+    expect(r.block).toBe('dominant_clumps')
+    expect(r.seg.foregroundPileFraction).toBe(0.91)
+    expect(r.unresolved).toBe(1)
+  })
+  it('uses qualified count for few-particle refusal', () => {
+    const mixed={...clean,particles:[...clean.particles.slice(0,100),...Array.from({length:100},()=>tiny)]}
+    const r=inspectPhotoCandidates(mixed,scale)
+    expect(r.stats!.n).toBe(100)
+    expect(r.block).not.toBeNull()
+  })
+  it('leaves a clean resolved frame unchanged', () => {
+    const r=inspectPhotoCandidates(clean,scale)
+    expect(r.seg.particles).toEqual(clean.particles)
+    expect(r.unresolved).toBe(0)
+    expect(r.block).toBeNull()
   })
 })

@@ -434,3 +434,9 @@ export function visibleCandidateBands(seg: Segmentation, pxPerMm: number): Candi
   }
   return bands.some(b => b.count > 0) ? bands : []
 }
+
+// RED scaffold: production photo measurement and overlay share one candidate set.
+export function inspectPhotoCandidates(seg: Segmentation, pxPerMm: number) {
+  const stats = summarize(seg, pxPerMm)
+  return { seg, stats, unresolved: 0, block: stats ? photoQualityBlock(seg, stats) : null }
+}
