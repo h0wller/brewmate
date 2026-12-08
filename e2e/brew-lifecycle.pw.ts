@@ -427,3 +427,133 @@ test('full improvement cycle creates and reuses a learned profile offline from f
   expect(await profiles()).toEqual(saved)
 })
 
+
+
+test.describe('Companion water context (#67)', () => {
+  // Routing must see every request, not allow a service worker to bypass the fixture.
+  test.use({ serviceWorkers: 'block' })
+
+  test('water context follows the saved recipe and historical cup into real chat requests', async ({ context, page, baseURL }) => {
+    const localOrigin = new URL(baseURL!).origin
+    const requests: { task?: string; message?: string; context?: string; history?: unknown }[] = []
+    const external: string[] = []
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url())
+      if (url.origin !== localOrigin) {
+        external.push(url.origin)
+        return route.abort()
+      }
+      if (url.pathname === '/api/vision') {
+        expect(route.request().method()).toBe('POST')
+        requests.push(route.request().postDataJSON())
+        return route.fulfill({ json: { result: { reply: 'Synthetic QA reply' } } })
+      }
+      return route.continue()
+    })
+
+    // Actual UI creates the bean, recipe and journal entry. Only the equipment
+    // is a fixture; no real user data, AI keys or provider responses are used.
+    await page.addInitScript(() => {
+      if (localStorage.getItem('__water_context_equipment')) return
+      localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+        grinder: { id: 'comandante-c40' }, calibration: {},
+      }))
+      localStorage.setItem('__water_context_equipment', 'yes')
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    const companion = page.locator('.companion-panel')
+    const visibleContext = companion.locator('.companion-context')
+    const open = async () => {
+      await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+      await expect(companion).toBeVisible()
+    }
+    const close = async () => {
+      await companion.getByRole('button', { name: 'Закрыть', exact: true }).click()
+      await expect(companion).toHaveCount(0)
+    }
+    const ask = async (question: string, category: RegExp, label: string) => {
+      await open()
+      await expect(visibleContext).toContainText(category)
+      await expect(visibleContext).toContainText('не измерение')
+      await expect(visibleContext).toContainText('не определяет GH/жёсткость или KH/щёлочность')
+      const count = requests.length
+      const questionField = companion.getByRole('textbox', { name: 'Вопрос компаньону' })
+      await questionField.fill(question)
+      await questionField.press('Enter')
+      await expect.poll(() => requests.length).toBe(count + 1)
+      const sent = requests[count]
+      expect(sent.task).toBe('chat')
+      expect(sent.message).toBe(question)
+      expect(sent.context).toMatch(category)
+      expect(sent.context).toContain(label)
+      expect(sent.context).toContain('не измерение')
+      expect(sent.context).toContain('не определяет GH/жёсткость или KH/щёлочность')
+      expect(sent.context).not.toContain('Высокий TDS')
+      expect(Object.keys(sent).sort()).toEqual(['context', 'history', 'message', 'task'])
+      await expect(companion.getByText('Synthetic QA reply', { exact: true })).toHaveCount(count + 1)
+      await close()
+    }
+
+    await page.goto('/#/beans')
+    await page.getByRole('button', { name: 'Добавить зерно' }).click()
+    await page.getByPlaceholder('Эфиопия Иргачефф').fill('QA water context bean')
+    for (const chip of [
+      page.getByRole('button', { name: 'V60', exact: true }),
+      page.getByRole('button', { name: '15 г', exact: true }),
+      page.getByRole('button', { name: /Низкий TDS/ }),
+    ]) {
+      if (!(await chip.getAttribute('class'))?.split(' ').includes('on')) await chip.click()
+      await expect(chip).toHaveClass(/\bon\b/)
+    }
+    expect(requests).toHaveLength(0)
+    await open()
+    await expect(visibleContext).toContainText('QA water context bean')
+    await expect(visibleContext).toContainText('Низкий TDS')
+    await close()
+
+    await page.getByRole('button', { name: 'Сделать рецепт → в таймер' }).click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+    const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
+    await ask('QA edit context', /Выбранная категория TDS: Низкий TDS/, 'Активный рецепт (план)')
+    await page.getByPlaceholder('V60 15 г').fill('QA water context cup')
+    const durations = page.getByLabel(/^Шаг \d+: секунды$/)
+    const stepCount = await durations.count()
+    expect(stepCount).toBeGreaterThan(0)
+    for (let i = 0; i < stepCount; i++) await durations.nth(i).fill('1')
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    await page.getByText('QA water context cup', { exact: true }).click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    await ask('QA timer context', /Выбранная категория TDS: Низкий TDS/, 'QA water context cup')
+    const start = page.getByRole('button', { name: 'Старт', exact: true })
+    await expect(start).toBeEnabled()
+    await start.click()
+    const save = page.getByRole('button', { name: /Записать в журнал/ })
+    await expect(save).toBeVisible({ timeout: 12_000 })
+    await save.click()
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    const journalUrl = page.url()
+    const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ title: 'QA water context cup', waterTdsBand: 'low' })
+    expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
+    expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
+    await ask('QA journal context', /Сохранённая категория TDS: Низкий TDS/, 'Запись BrewLog: QA water context cup')
+
+    // A later recipe edit must not retroactively alter the historical cup.
+    // Hash navigation keeps the same document, so the chat history is retained.
+    await page.evaluate(id => { location.hash = '#/brew/' + encodeURIComponent(id) + '/edit' }, recipeId)
+    await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+    await page.getByRole('button', { name: 'Высокий TDS', exact: true }).click()
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    expect(recipes.find((recipe: { id: string }) => recipe.id === recipeId)?.waterTdsBand).toBe('high')
+    await page.evaluate(hash => { location.hash = hash }, new URL(journalUrl).hash)
+    await expect(page).toHaveURL(journalUrl)
+    await ask('QA historical context after recipe edit', /Сохранённая категория TDS: Низкий TDS/, 'QA water context cup')
+    expect(requests).toHaveLength(4)
+    expect(external).toEqual([])
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toEqual(logs)
+  })
+})
