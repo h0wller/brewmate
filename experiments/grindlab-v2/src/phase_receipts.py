@@ -54,20 +54,17 @@ def _decisions(docs,decisions,reviewer):
     _require(all(seen[role]==set(inventory[role]) for role in ROLES),'incomplete-decisions')
 
 
-def verify_dry_run(scope,documents,decisions,receipts,anchors):
-    """Check externally anchored, exhaustive *declared* synthetic scope.
-
-    Return only structural consistency. Never accept physical inputs by this
-    API; synthetic marker is a declaration, not authentication. QA must create
-    and hold each expected hash separately. No self-issued receipt is evidence
-    of independence. Full acquisition binding remains a separate future task.
+def _verify_chain(scope,documents,decisions,receipts,anchors,*,synthetic):
+    """Structural consistency only. The caller must independently verify
+    acquisition scope and retrieve the expected anchors from QA custody.
+    This internal helper authenticates neither custody nor chronology.
     """
-    report={'kind':'qa-phase-proposal-synthetic-only','status':'refused','reason':None,
+    report={'kind':'qa-phase-structural-only','status':'refused','reason':None,
             'receipt_chain_consistent':False,'tiles_checked':0,'independence_verified':False,
             'reference_admitted':False,'r1_gate_passed':False}
     try:
         _keys(scope,('version','synthetic','ledger_sha256','codebook_sha256','disposition_sha256','roster','contexts'),'scope-contract')
-        _require(scope['version']=='qa-scope-proposal-v1' and scope['synthetic'] is True,'synthetic-only')
+        _require(type(synthetic) is bool and scope['version']=='qa-scope-proposal-v1' and scope['synthetic'] is synthetic,'scope-mode')
         _require(all(manifest._digest(scope[k]) for k in ('ledger_sha256','codebook_sha256','disposition_sha256')),'scope-digests')
         _keys(anchors,('scope',*ROLES),'anchors-contract');_hash(scope,anchors['scope'],'scope-hash')
         roster=scope['roster'];_keys(roster,(*ROLES,'qa'),'roster-contract')
@@ -94,5 +91,12 @@ def verify_dry_run(scope,documents,decisions,receipts,anchors):
     except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,RecursionError,MemoryError) as exc:
         report['reason']=str(exc) if isinstance(exc,ValueError) else 'receipt-contract-or-resource'
         return report
-    report.update(status='dry-run-verified',receipt_chain_consistent=True,tiles_checked=len(contexts))
+    report.update(status='dry-run-verified' if synthetic else 'structurally-verified',receipt_chain_consistent=True,tiles_checked=len(contexts))
     return report
+
+
+def verify_dry_run(scope,documents,decisions,receipts,anchors):
+    """Original synthetic-only entry point; no physical admission."""
+    result=_verify_chain(scope,documents,decisions,receipts,anchors,synthetic=True)
+    result['kind']='qa-phase-proposal-synthetic-only'
+    return result

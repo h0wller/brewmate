@@ -95,3 +95,10 @@ The next implementation step, after scope approval, binds the scope to the
 verified acquisition ledger including layout-unavailable disposition, then
 connects independently held receipts and coverage diagnostics to the audit.
 No model inference, config freeze, new physical acquisition, merge or deploy.
+
+## R1a.14 follow-up
+
+Judge 7518214259 agreed the starting thresholds and the next implementation
+step. See `QA_INTEGRATION.md` for implemented criteria, separate QA journal
+contract, source-bound dry-run and remaining development/independent custody
+requirements. This historical proposal is not the final frozen protocol.

@@ -142,17 +142,22 @@ def score_candidate(annotation,annotation_sha256,predictions,predictions_sha256,
     return r
 
 
-def agreement(a,a_sha256,b,b_sha256,context):
-    w,h=_context(context);ma,ia,_,ea=_read(a,a_sha256,context,True);mb,ib,_,eb=_read(b,b_sha256,context,True)
-    if a['annotator_id']==b['annotator_id']: raise ValueError('distinct annotator declarations required')
-    # Compare mutually resolvable whole objects only; do not score partially
-    # masked objects as perfect. Report exclusions and keep their area ignored.
+def _mutually_resolvable(ma,ia,mb,ib):
+    """Shared whole-mask exclusion; do not mutate the original readers' masks."""
+    ma,mb=dict(ma),dict(mb)
     ignored=ia|ib;removed_a=set();removed_b=set()
     while True:
         ra={k for k,m in ma.items() if m&ignored};rb={k for k,m in mb.items() if m&ignored}
         if not ra and not rb:break
         for k in ra: ignored.update(ma.pop(k));removed_a.add(k)
         for k in rb: ignored.update(mb.pop(k));removed_b.add(k)
+    return ma,mb,ignored,removed_a,removed_b
+
+
+def agreement(a,a_sha256,b,b_sha256,context):
+    w,h=_context(context);ma,ia,_,ea=_read(a,a_sha256,context,True);mb,ib,_,eb=_read(b,b_sha256,context,True)
+    if a['annotator_id']==b['annotator_id']: raise ValueError('distinct annotator declarations required')
+    ma,mb,ignored,removed_a,removed_b=_mutually_resolvable(ma,ia,mb,ib)
     r=_score(ma,mb,w,h,ignored)
     r.update(kind='inter-annotator-instance-only',a_excluded_by_other=len(removed_a),b_excluded_by_other=len(removed_b),a_declared_excluded=len(ea),b_declared_excluded=len(eb),instance_gate_passed=r['precision'] is not None and r['recall'] is not None and r['precision']>=.9 and r['recall']>=.9,agreement_gate_passed=False)
     return r

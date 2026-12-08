@@ -1,0 +1,155 @@
+{
+  "cases": [
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 0.0,
+      "excluded_fine_regions": 0,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.3009011112254701,
+      "reasons": [],
+      "retained_possible_area_fraction": 1.0,
+      "square_side_native_px": 8
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 1.0000000000000142,
+      "excluded_fine_regions": 100,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.3009011112254701,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9494268374915704,
+      "square_side_native_px": 8
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 2.0000000000000284,
+      "excluded_fine_regions": 200,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.3009011112254701,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9037227214377395,
+      "square_side_native_px": 8
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": false,
+      "excluded_below_floor_area_mm2": 2.400000000000034,
+      "excluded_fine_regions": 240,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.3009011112254701,
+      "reasons": [
+        "a:low-retained_area_fraction",
+        "b:low-retained_area_fraction"
+      ],
+      "retained_possible_area_fraction": 0.8866498740554142,
+      "square_side_native_px": 8
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 0.0,
+      "excluded_fine_regions": 0,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.4513516668382051,
+      "reasons": [],
+      "retained_possible_area_fraction": 1.0,
+      "square_side_native_px": 12
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 1.0000000000000142,
+      "excluded_fine_regions": 100,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.4513516668382051,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9768732654949118,
+      "square_side_native_px": 12
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 2.0000000000000284,
+      "excluded_fine_regions": 200,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.4513516668382051,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9547920433996377,
+      "square_side_native_px": 12
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 2.400000000000034,
+      "excluded_fine_regions": 240,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.4513516668382051,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9462365591397842,
+      "square_side_native_px": 12
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 0.0,
+      "excluded_fine_regions": 0,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.6770275002573076,
+      "reasons": [],
+      "retained_possible_area_fraction": 1.0,
+      "square_side_native_px": 18
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 1.0000000000000142,
+      "excluded_fine_regions": 100,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.6770275002573076,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9895876718034151,
+      "square_side_native_px": 18
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 2.0000000000000284,
+      "excluded_fine_regions": 200,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.6770275002573076,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9793899422918382,
+      "square_side_native_px": 18
+    },
+    {
+      "clear_instances": 264,
+      "coverage_checks_passed": true,
+      "excluded_below_floor_area_mm2": 2.400000000000034,
+      "excluded_fine_regions": 240,
+      "excluded_region_contact": "not-applicable-below-floor",
+      "matches": 264,
+      "nominal_ecd_mm": 0.6770275002573076,
+      "reasons": [],
+      "retained_possible_area_fraction": 0.9753694581280785,
+      "square_side_native_px": 18
+    }
+  ],
+  "kind": "synthetic-development-sensitivity-only",
+  "note": "Scripted identical labels, known planar mask geometry, no photos or model inference; counts are not independent samples.",
+  "physical_feasibility_verified": false,
+  "refused": 1
+}

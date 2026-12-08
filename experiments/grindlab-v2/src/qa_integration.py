@@ -1,0 +1,118 @@
+"""J224-03/04 integration, conditional QA checks, not admission.
+
+Trust boundary: expected_qa_sha256 must come from an independently held QA
+journal, not the submitted package. A digest check is not authentication.
+The existing diagnostic evaluator and verified refusal journal are unchanged.
+"""
+import hmac
+from . import annotation_metrics as am, annotation_audit as aa, binding, benchmark, manifest, phase_receipts as pr, qa_coverage, tiles
+
+ROLES=pr.ROLES
+
+
+def derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,roster,codebook_sha256,*,synthetic=False):
+    """Derive both native contexts per readable attempt, not caller declarations.
+
+    All stopped/no-file/undecodable/layout-unavailable cases are bound into a
+    disposition digest. Refused unreadable geometry must have no invented masks.
+    This operation does not adjudicate or admit those cases.
+    """
+    audit=binding.audit(ledger,evidence_index,ledger_digest,artifacts,synthetic=synthetic)
+    pr._require(audit['verified'],'ledger-integrity')
+    pr._keys(index,artifacts,'annotation-index-inventory');pr._keys(inputs,artifacts,'annotation-input-inventory')
+    pr._require(manifest._digest(codebook_sha256),'codebook-hash')
+    pr._keys(roster,(*ROLES,'qa'),'roster-contract')
+    pr._require(all(am._id(v) for v in roster.values()) and len(set(roster.values()))==4,'distinct-declared-roles')
+    contexts={};docs={};geometry={};disposition={'slots':{},'slot_status':{},'stop_reason':ledger.get('stop_reason')}
+    for session in ledger['sessions']:
+        for shot in session['shots']:
+            slot=session['id']+'/'+shot['slot'];rows=[];disposition['slots'][slot]=rows
+            disposition['slot_status'][slot]='recorded' if shot['attempts'] else 'stopped'
+            for attempt in shot['attempts']:
+                key=slot+'/'+str(attempt['number']);h=attempt['sha256'];checked=audit['attempts'][key]
+                row={'attempt':key,'source_sha256':h,'evidence_sha256':evidence_index.get(h),
+                     'layout_sha256':None,'acquisition_status':attempt['status'],'acquisition_reason':attempt['reason'],
+                     'capture_reasons':list(checked.get('reasons',[])), 'status':None,'layout_failure':None,'contexts':[]}
+                rows.append(row)
+                if h is None:
+                    row['status']='declared-no-file';continue
+                ix,item=index[h],inputs[h];size=checked['native_size'];eligible=checked['eligible']
+                if size is None:
+                    pr._require(not eligible and ix is None and item is None,'undecodable-labels')
+                    row['status']='no-native-decode';continue
+                pr._keys(ix,('layout_sha256',*ROLES),'annotation-index-contract');pr._keys(item,('paper_rects',*ROLES),'annotation-input-contract')
+                ld=ix['layout_sha256'];raw,ev=artifacts[h]
+                pr._require(manifest._digest(ld) and hmac.compare_digest(tiles.capture_layout_digest(h,evidence_index[h],item['paper_rects']),ld),'layout-hash')
+                row['layout_sha256']=ld;w,height=size
+                try:
+                    plane,zones,guards,boxes=tiles._layout(ev,w,height,item['paper_rects'])
+                except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
+                    pr._require(not eligible,'eligible-layout-invalid')
+                    pr._require(all(ix[r]==[] and item[r]==[] for r in ROLES),'unavailable-layout-invented-labels')
+                    row['status']='layout-unavailable';row['layout_failure']=str(exc) if isinstance(exc,ValueError) else 'layout-contract';continue
+                row['status']='labeled-eligible' if eligible else 'labeled-capture-refused'
+                for role in ROLES:
+                    pr._require(isinstance(ix[role],list) and len(ix[role])==2 and isinstance(item[role],list) and len(item[role])==2,'both-sides-required')
+                geo=benchmark._geometry_evidence(raw,ev,size) if eligible else None
+                for side,box in enumerate(boxes):
+                    cid=key.replace('/','.')+'.'+str(side);row['contexts'].append(cid)
+                    ctx={'source_sha256':h,'evidence_sha256':evidence_index[h],'layout_sha256':ld,'native_size':size,'box':list(box),'side':side}
+                    contexts[cid]=ctx;docs[cid]={r:item[r][side] for r in ROLES}
+                    for role in ROLES:
+                        am._read(docs[cid][role],ix[role][side],ctx,True)
+                        pr._require(docs[cid][role]['annotator_id']==roster[role],'document-roster')
+                    if eligible:geometry[cid]=(plane,zones[side],guards[side],geo)
+    scope={'version':'qa-scope-proposal-v1','synthetic':synthetic,'ledger_sha256':ledger_digest,
+           'codebook_sha256':codebook_sha256,'disposition_sha256':am.digest(disposition),'roster':dict(roster),'contexts':contexts}
+    return {'scope':scope,'documents':docs,'disposition':disposition,'geometry':geometry,'selected':audit['selected']}
+
+
+def _coverage(derived,index):
+    out={};contexts=derived['scope']['contexts']
+    for cid,(plane,zone,guard,geo) in derived['geometry'].items():
+        ctx=contexts[cid];h=ctx['source_sha256'];side=ctx['side'];docs=derived['documents'][cid];w=ctx['native_size'][0];box=ctx['box']
+        vals={}
+        for role in ('a','b'):
+            masks,_,classes,_=am._read(docs[role],index[h][role][side],ctx,True);v={}
+            for k,mask in masks.items():
+                g=benchmark._measure(benchmark._global(mask,box,w),geo,side,classes[k],plane,guard)
+                pr._require(g['resolved'],'unresolved-clear-label')
+                v[k]=g['ecd_mm']
+            vals[role]=v
+        out.setdefault(h,{})[side]=qa_coverage.evaluate_side(docs['a'],index[h]['a'][side],docs['b'],index[h]['b'][side],ctx,plane,zone,vals['a'],vals['b'])
+    return out
+
+
+def evaluate_qa_b0(ledger,evidence_index,ledger_digest,artifacts,index,expected_digest,inputs,receipts,decisions,*,qa_record,expected_qa_sha256,synthetic=False):
+    """Verify QA anchors before candidate evaluation; keep diagnostics distinct.
+
+    No field is ever admitted, including structurally consistent real inputs.
+    QA must actually hold the expected journal hash independently; recomputing
+    it from untrusted input is outside this API's trust contract.
+    """
+    qa={'kind':'qa-integration-not-admission','reason':None,'receipt_chain_consistent':False,
+        'selected_coverage_passed':False,'structural_checks_passed':False,'coverage':{},'disposition':None,
+        'independence_verified':False,'reference_admitted':False,'r1_gate_passed':False}
+    try:
+        pr._keys(qa_record,('version','ledger_sha256','annotation_plan_sha256','codebook_sha256','roster','anchors'),'qa-journal-contract')
+        pr._hash(qa_record,expected_qa_sha256,'qa-journal-hash')
+        pr._require(qa_record['version']=='qa-journal-v1' and qa_record['ledger_sha256']==ledger_digest and qa_record['annotation_plan_sha256']==expected_digest,'qa-journal-scope')
+        pr._hash({'version':'annotation-audit-v0','ledger_digest':ledger_digest,'index':index},expected_digest,'annotation-plan-hash')
+        derived=derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,qa_record['roster'],qa_record['codebook_sha256'],synthetic=synthetic)
+        chain=pr._verify_chain(derived['scope'],derived['documents'],decisions,receipts,qa_record['anchors'],synthetic=synthetic)
+        qa['disposition']=derived['disposition'];qa['phase_verification']=chain
+        pr._require(chain['receipt_chain_consistent'],chain['reason'] or 'qa-chain')
+        qa['receipt_chain_consistent']=True
+        qa['coverage']=_coverage(derived,index)
+        selected={h for h in derived['selected'].values() if h is not None}
+        qa['selected_coverage_passed']=bool(selected) and all(set(qa['coverage'].get(h,{}))=={0,1} and all(v['passed'] for v in qa['coverage'][h].values()) for h in selected)
+        if not qa['selected_coverage_passed']:qa['reason']='selected-coverage-failed'
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,OSError,RuntimeError,MemoryError,RecursionError) as exc:
+        qa['reason']=str(exc) if isinstance(exc,ValueError) else 'qa-contract-or-resource'
+    # Existing verified journal and explicit diagnostic contract remain
+    # available even when QA fails; never promote an untrusted consensus.
+    out=aa.evaluate_audited_b0(ledger,evidence_index,ledger_digest,artifacts,index,expected_digest,inputs,synthetic=synthetic)
+    qa['structural_checks_passed']=qa['receipt_chain_consistent'] and qa['selected_coverage_passed'] and out['status']=='diagnostic-scored'
+    if not qa['structural_checks_passed'] and qa['reason'] is None:qa['reason']='diagnostic-audit-refused'
+    out.update(qa=qa,independence_verified=False)
+    return out
