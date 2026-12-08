@@ -8,8 +8,8 @@ test('offline Meta-Harness cross-component acceptance suite passes', () => {
   const output = execFileSync(process.execPath, ['--test', '--test-reporter=tap', suite, binding], {
     encoding:'utf8', timeout:30000, maxBuffer:1024*1024,
   });
-  expect(output).toMatch(/^# tests 13\r?$/m);
-  expect(output).toMatch(/^# pass 13\r?$/m);
+  expect(output).toMatch(/^# tests 18\r?$/m);
+  expect(output).toMatch(/^# pass 18\r?$/m);
   expect(output).toMatch(/^# fail 0\r?$/m);
   expect(output).toMatch(/^# skipped 0\r?$/m);
 }, 40000);

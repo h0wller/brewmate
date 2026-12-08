@@ -11,6 +11,16 @@ Use the P0 `metric-bound` command and `node tools/harness-integration/metric-to-
 
 Output is a version 2 `bound-run` envelope with runId, assignmentSha, recordedAt, row (the unchanged legacy comparator row shape) and evidence SUPPLIED_NOT_ATTESTED. Do not feed the envelope directly into the old comparator or strip identity to claim bound benchmark acceptance. The old comparator and its v1 input contract are unchanged. A future QA registry/collector must bind the run before launch, enforce uniqueness/replay/conflict handling, persist assignments and envelopes, and validate actual session/subsession events and independent evidence before authorizing any bound benchmark ingestion. The SHA pin matches supplied assignment fields; it is not a signature, does not authenticate counters, timestamps, runner or evidence, and does not prevent deliberate rewriting with a newly approved pin. No real OpenCode sessions or trusted runner have been integrated. The old bridge's input deadline remains a separate J219-04 gate.
 
+## Offline batch staging (J219-01b first slice)
+
+Run `node tools/harness-integration/metric-to-run.mjs bound-batch < trusted-local-complete-input.json`. Supply exactly a shared `plan`, `approvedDigest` and `runs` (1–64). Each run has exactly `assignment`, `approvedAssignmentSha`, `metric` and `identity` as in bound mode. The existing 1 MiB stdin cap applies to the whole batch; use a trusted complete local file since this bridge does not impose an EOF deadline.
+
+- Exit 0 / STAGED: identical resubmissions in the batch contribute one staged run ID. Counts describe staging, not quality or accepted benchmark runs.
+- Exit 1 / CONFLICT: different contents for the same run ID or competing IDs for the same plan pair/variant withhold all staged IDs; no first/last record is authorized for comparison. Keep original input files and resolve evidence offline. Predeclare separate pair IDs for legitimate repeats.
+- Exit 2 / ERROR: malformed or unpinned input never produces a partial staging result.
+
+This is batch-only; resubmit the complete journal to recheck it. No durable or cross-process registry, atomic persistence, trusted timestamp/counter provenance, comparison rows, or OpenCode event ingestion. All results remain SUPPLIED_NOT_ATTESTED. Do not mix this output with the legacy comparator or use it as live acceptance.
+
 ## Verification
 Run from candidate worktree:
 ```

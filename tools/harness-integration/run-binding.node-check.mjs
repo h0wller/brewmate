@@ -90,3 +90,55 @@ test('legacy P0 metric mode refuses reserved binding fields instead of silently 
   assert.equal(r.code, 2);
   assert.equal(cli('../harness-v2/pilot.mjs', ['metric'], { issue: 218, status: 'PARTIAL' }).body.version, 1);
 });
+
+const batch = (f, runs) => cli('./metric-to-run.mjs', ['bound-batch'], {
+  plan: f.plan, approvedDigest: f.approvedDigest, runs: runs.map(({ assignment, approvedAssignmentSha, metric, identity }) => ({ assignment, approvedAssignmentSha, metric, identity })),
+});
+test('batch treats exact repeats as one run and keeps distinct planned slots', () => {
+  const f = fixture(), a = f.input();
+  const b = f.input({ ...f.assignment, runId: '00000000-0000-4000-8000-000000000002', variant: 'baseline', variantSha: f.plan.baselineSha, position: 1 });
+  const result = batch(f, [a, b, structuredClone(a)]);
+  assert.equal(result.code, 0);
+  assert.equal(result.body.status, 'STAGED');
+  assert.equal(result.body.distinctRuns, 2);
+  assert.equal(result.body.replayedRuns, 1);
+  assert.deepEqual(result.body.stagedRunIds, [a.assignment.runId, b.assignment.runId]);
+  assert.equal(result.body.evidence, 'SUPPLIED_NOT_ATTESTED');
+  assert.equal(Object.hasOwn(result.body, 'rows'), false);
+});
+test('batch detects different evidence under same ID regardless of arrival order', () => {
+  const f = fixture(), a = f.input();
+  for (const b of [
+    { ...a, metric: { ...a.metric, outputTokens: 6 } },
+    { ...a, identity: { ...a.identity, finishedAt: '2025-01-01T00:00:03.000Z' } },
+    { ...a, metric: { ...a.metric, reportedStatus: 'PARTIAL' } },
+  ]) {
+    for (const inputs of [[a, b, a], [b, a]]) {
+      const result = batch(f, inputs);
+      assert.equal(result.code, 1);
+      assert.equal(result.body.status, 'CONFLICT');
+      assert.deepEqual(result.body.stagedRunIds, []);
+      assert.deepEqual(result.body.conflicts, [{ reason: 'RUN_ID_CONFLICT', runIds: [a.assignment.runId] }]);
+    }
+  }
+});
+test('batch with different IDs for the same planned slot refuses to select one', () => {
+  const f = fixture(), a = f.input();
+  const b = f.input({ ...f.assignment, runId: '00000000-0000-4000-8000-000000000002' });
+  const result = batch(f, [a, b]);
+  assert.equal(result.code, 1);
+  assert.equal(result.body.status, 'CONFLICT');
+  assert.deepEqual(result.body.stagedRunIds, []);
+  assert.deepEqual(result.body.conflicts, [{ reason: 'SLOT_CONFLICT', runIds: [a.assignment.runId, b.assignment.runId] }]);
+});
+test('batch rejects invalid later input without a partial success', () => {
+  const f = fixture(), a = f.input(), b = { ...a, identity: { ...a.identity, finishedAt: undefined, data: 'PRIVATE' } };
+  assert.deepEqual(batch(f, [a, b]), { code: 2, body: { status: 'ERROR', reason: 'INVALID_INPUT_OR_RUN' } });
+  assert.equal(batch(f, []).code, 2);
+});
+test('batch has a bounded count and canonical structured replay matching', () => {
+  const f = fixture(), a = f.input(), flipped = structuredClone(a);
+  flipped.metric = Object.fromEntries(Object.entries(flipped.metric).reverse());
+  assert.equal(batch(f, Array.from({ length: 64 }, () => flipped)).body.replayedRuns, 63);
+  assert.equal(batch(f, Array.from({ length: 65 }, () => a)).code, 2);
+});
