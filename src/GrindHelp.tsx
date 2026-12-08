@@ -10,7 +10,7 @@ import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, photoQualityBlock, visibleCandidateBands, FLAG_TEXT, segment, summarize } from './grind/analyze'
+import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, inspectPhotoCandidates, visibleCandidateBands, FLAG_TEXT, segment, summarize } from './grind/analyze'
 import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
@@ -57,6 +57,20 @@ async function loadToCanvas(file: File, canvas: HTMLCanvasElement): Promise<void
   canvas.width = Math.round(src.width * k); canvas.height = Math.round(src.height * k)
   canvas.getContext('2d', { willReadFrequently: true })!.drawImage(src, 0, 0, canvas.width, canvas.height)
   if (revoke) URL.revokeObjectURL(revoke)
+}
+
+function BrewExperimentHint({ taste }: { taste?: Taste }) {
+  return <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+    <b>Следующая чашка без фото</b>
+    <div className="small">{taste === 'sour'
+      ? 'Если кислотность неприятная и чашка недоразвита, попробуй немного мельче. Это гипотеза по вкусу, не доказательство размера.'
+      : taste === 'bitter'
+        ? 'Если чашка чрезмерно горькая или сушит, попробуй немного крупнее. Горечь также может быть связана с обжаркой, температурой и неравномерностью.'
+        : taste === 'ok'
+          ? 'Если чашка устраивает, оставь текущий помол. Фото не обязательно.'
+          : 'Оцени вкус чашки: если нравится, сохрани настройку; неприятная кислота или горечь — повод выбрать один небольшой эксперимент, а не менять всё сразу.'}</div>
+    <div className="small">Оставь дозу, воду и остальные параметры прежними, сравни вкус новой чашки. Это не измерение помола и не калибровка.</div>
+  </div>
 }
 
 export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onBack, onOpenGrinder }: {
@@ -131,7 +145,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setSetting(next.setting)
   }
 
-  const qualityBlock = rawStats && seg ? photoQualityBlock(seg, rawStats) : null
+  const [qualityBlock, setQualityBlock] = useState<ReturnType<typeof inspectPhotoCandidates>['block']>(null)
+  const [unresolved, setUnresolved] = useState(0)
   const candidateBands = useMemo(() => mode === 'photo' && qualityBlock && seg
     ? visibleCandidateBands(seg, pxPerMm) : [], [mode, qualityBlock, seg, pxPerMm])
   const advice = useMemo(() => stats && !qualityBlock ? adviseGrind({
@@ -211,7 +226,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       // Автоматически находим монету на фото
       setCoinCircle(detectCoinCircle(img))
       setCoinId(''); setCoinConfirmed(false)
-      setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setOpinion(null); setAiErr('')
+      setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setOpinion(null); setAiErr('')
       setStep('mark')
     } catch {
       setErr('Не удалось открыть фото. Попробуй снять ещё раз.')
@@ -271,21 +286,22 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setTimeout(() => {
       const { minArea, maxArea } = particleAreaLimits(k)
 
-      const s = segment(img, {
+      const analysis = inspectPhotoCandidates(segment(img, {
         exclude: [coinCircle],
         minArea,
         maxArea,
-      })
-      const raw = summarize(s, k, { calibrationFactor: 1 })
+      }), k)
+      const { seg: s, stats: raw, block: quality } = analysis
+      setQualityBlock(quality)
+      setUnresolved(analysis.unresolved)
       setBusy(false)
       if (!raw) {
         if ((s.foregroundPileFraction ?? 0) >= 0.4) {
           setErr('Снимок непригоден для рекомендации по помолу: слишком большая связанная тёмная область. Пересними рассыпанные частицы.'); return
         }
-        setErr('Не нашёл отдельных крупинок. Рассыпь щепотку помола свободнее на белом листе.')
+        setErr('Не нашёл достаточно различимых частиц. Можно снять ближе или выбрать эксперимент по вкусу без фото.')
         return
       }
-      const quality = photoQualityBlock(s, raw)
       if (quality) {
         // Keep overlay available for inspection, but no recommendation or
         // calibration/profile write for this rejected sample.
@@ -363,7 +379,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setAsking(false)
   }
 
-  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
+  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
 
   return (
     <div>
@@ -380,7 +396,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
           <div className="small">
             {mode === 'sieve'
               ? 'Выбери фракцию, которую реально отделил ситами, затем сфотографируй её на белой бумаге рядом с монетой. Не используй смесь фракций.'
-              : 'Приложение измеряет частицы на фото и скажет, крупнее или мельче. Размер считается по снимку; настройка кофемолки нужна, чтобы привязать замер к её шкале.'}
+              : 'Фото даёт приблизительную оценку видимых частиц. Для рекомендации и калибровки нужен достаточно различимый образец; для следующей чашки можно выбрать эксперимент по вкусу и без фото.'}
           </div>
           {mode === 'photo' && hasSieveCalibration && (
             <div className="card" role="status" style={{ display: 'block', cursor: 'default' }}>
@@ -444,10 +460,11 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             ))}
           </div>}
 
+          {mode === 'photo' && <BrewExperimentHint taste={taste} />}
           <div className="card" style={{ marginTop: 16 }}>
             <b>Как снять для максимальной точности</b>
             <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>Не насыпай горку: возьми одну щепотку и разровняй пальцем по белой бумаге, чтобы крупинки лежали раздельно.</li>
+              <li>Возьми совсем немного кофе (примерно 0,1–0,2 г, если удобно взвесить). Рассыпь с небольшим расстоянием над гладкой матовой бумагой и слегка постучи по листу. Не нужно разделять каждую крупинку вручную.</li>
               <li>Рядом положи монету и сними строго сверху без резкой тени от телефона.</li>
             </ol>
           </div>
@@ -533,9 +550,10 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
                 <div className="small">{qualityBlock === 'dominant_clumps'
                   ? 'Слишком много комков или большая горка: оставшиеся отдельные частицы могут не представлять весь помол.'
                   : FLAG_TEXT[qualityBlock]}</div>
-                <div className="small">Кандидаты: {seg?.particles.length ?? 0} · исключённые комки: {seg?.clumps.length ?? 0}. Цветные отметки — диагностическая оценка, не подтверждение, что это кофе.</div>
+                <div className="small">Различимые кандидаты: {seg?.particles.length ?? 0} · ниже порога разрешения: {unresolved} · исключённые комки: {seg?.clumps.length ?? 0}. Зелёные отметки показывают только различимые кандидаты, не подтверждение, что это кофе.</div>
                 <div className="small">Рассыпь небольшую щепотку на гладкой матовой белой бумаге, отдели крупинки и сними ближе. Настройка и калибровка не сохраняются по этому снимку.</div>
               </div>
+              {mode === 'photo' && <BrewExperimentHint taste={taste} />}
               {mode === 'photo' && (
                 <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
                   <b>Предварительное наблюдение по отдельным частицам</b>
@@ -612,7 +630,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               {advice.expectedD50 !== undefined && (
                 <> Ожидание для настройки {setting}: ≈ {Math.round(advice.expectedD50)} мкм.</>
               )}
-              {' '}Отдельных крупинок учтено: {stats.n}
+              {' '}Различимых кандидатов учтено: {stats.n} · ниже порога разрешения: {unresolved}
               {seg && seg.clumps.length > 0 ? ` (слипшихся комков отброшено: ${seg.clumps.length})` : ''}.
             </div>
           </div>

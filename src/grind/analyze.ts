@@ -435,8 +435,20 @@ export function visibleCandidateBands(seg: Segmentation, pxPerMm: number): Candi
   return bands.some(b => b.count > 0) ? bands : []
 }
 
-// RED scaffold: production photo measurement and overlay share one candidate set.
+/** Use the same minimum projected diameter as visibleCandidateBands.
+ * Keep pre-filter refusals: removing small candidates must not authorize a
+ * previously rejected sample. This is an optical heuristic, not a sieve.
+ */
 export function inspectPhotoCandidates(seg: Segmentation, pxPerMm: number) {
-  const stats = summarize(seg, pxPerMm)
-  return { seg, stats, unresolved: 0, block: stats ? photoQualityBlock(seg, stats) : null }
+  const minUm = Number.isFinite(pxPerMm) && pxPerMm > 0 ? Math.ceil(4000 / pxPerMm) : Infinity
+  const particles = seg.particles.filter(p => {
+    const d = equivDiameterUm(p.area, pxPerMm)
+    return Number.isFinite(d) && d >= minUm
+  })
+  const qualified = { ...seg, particles }
+  const prior = Number.isFinite(minUm) ? summarize(seg, pxPerMm) : null
+  const stats = Number.isFinite(minUm) ? summarize(qualified, pxPerMm) : null
+  const block = (prior ? photoQualityBlock(seg, prior) : null) ??
+    (stats ? photoQualityBlock(qualified, stats) : 'low_resolution')
+  return { seg: qualified, stats, unresolved: seg.particles.length - particles.length, block }
 }
