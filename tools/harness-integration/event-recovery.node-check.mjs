@@ -51,6 +51,7 @@ test('cross-run, cross-session, mismatched seal and altered assignment pin are i
 test('validate the full batch before reporting conflicts; malformed event cannot be masked',()=>{
   const x=input([a,event(1,{outcome:'failed'})],[event(2,{raw:'not permitted'})],seal(all));invalid(x);
   invalid(input([event(0)],[],null));invalid(input([event(257)],[],null));invalid(input([event(1,{outcome:'unknown',state:undefined})],[],null));
+  invalid(input([event({toString:null,valueOf:null})],[],null));
 });
 test('empty sealed session differs from unknown empty session; unknown stays unknown',()=>{
   const r=reconcileEvents(input([],[],seal([])));assert.equal(r.status,'COMPLETE');assert.equal(r.uniqueEvents,0);assert.deepEqual(r.advisory,{status:'NO_SIGNAL'});noAdvisory(reconcileEvents(input([],[],null)),'UNSEALED');
