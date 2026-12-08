@@ -35,7 +35,7 @@ interface R2Device extends EventTarget {
   readonly gatt?: R2Gatt
 }
 interface R2Bluetooth {
-  requestDevice: (options: { filters: { namePrefix: string }[]; optionalServices: number[] }) => Promise<R2Device>
+  requestDevice: (options: { filters: { namePrefix: string; services?: number[] }[]; optionalServices?: number[] }) => Promise<R2Device>
 }
 const bluetooth = () => typeof navigator === 'undefined' ? undefined :
   (navigator as Navigator & { bluetooth?: R2Bluetooth }).bluetooth
@@ -258,9 +258,11 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
   options.signal?.addEventListener('abort', close, { once: true })
   try {
     // No await before the chooser call: preserve transient user activation.
-    const selected = await bounded(() => bt.requestDevice({
-      filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [SERVICE],
-    }))
+    // Explicit compatibility experiment for browsers that reject optionalServices.
+    // No automatic retry, broad scan or relaxation of device identity checks.
+    const selected = await bounded(() => bt.requestDevice(options.discovery === 'service-filter'
+      ? { filters: [{ namePrefix: 'DiFluid R2', services: [SERVICE] }] }
+      : { filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [SERVICE] }))
     ensureOpen()
     stage = 'DEVICE'
     if (!/^DiFluid R2(?: |$)/i.test(selected.name ?? '') || !selected.gatt) throw new R2InternalError('Выберите рефрактометр DiFluid R2.')

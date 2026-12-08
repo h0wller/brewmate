@@ -40,7 +40,7 @@ export function useR2Capture(enabled: boolean) {
   // reset(); a StrictMode cleanup must not schedule extra state updates.
   useEffect(() => dispose, [enabled, dispose])
 
-  const connect = async () => {
+  const connect = async (discovery: 'standard' | 'service-filter' = 'standard') => {
     if (!enabled) return
     reset()
     const token: ActiveCapture = { controller: new AbortController() }
@@ -48,6 +48,7 @@ export function useR2Capture(enabled: boolean) {
     setState({ kind: 'connecting' })
     try {
       const handle = await connectR2({
+        discovery,
         signal: token.controller.signal,
         onChange: next => {
           if (active.current === token && !token.controller.signal.aborted) setState(next)

@@ -166,7 +166,11 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
     {mode === 'ble' && !pending && <div style={{ marginBottom: 12 }}>
       <div className="small">Экспериментальная поддержка DFT-R102 / V230. Сверяйте результат с экраном прибора.</div>
       {(capture.state.kind === 'idle' || capture.state.kind === 'disconnected' || capture.state.kind === 'failed') &&
-        <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect()}>Подключить R2</button>}
+        <>
+          <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect()}>Подключить R2</button>
+          <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect('service-filter')}>Подключить R2 через Bluefy</button>
+          <div className="small">Альтернативный поиск по имени и сервису. Совместимость с Bluefy пока проверяется.</div>
+        </>}
       {capture.state.kind === 'connecting' && <div role="status">Подключение к R2…</div>}
       {capture.identity && <div className="small">{capture.identity.model} · {capture.identity.firmware}</div>}
       {capture.state.kind === 'ready' && <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.arm()}>Принять измерение с R2</button>}
