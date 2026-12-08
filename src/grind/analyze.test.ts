@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SINGLE_UM, foregroundPileFraction, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
+import { MAX_SINGLE_UM, visibleCandidateBands, foregroundPileFraction, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
 import type { Img } from './analyze'
 
 interface Disc { x: number; y: number; r: number }
@@ -271,5 +271,46 @@ describe('independent foreground guard (#199)', () => {
   it('quality gate rejects dense foreground even when accepted clump estimate is deceptively small', () => {
     const seg=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),opts)
     expect(photoQualityBlock({...seg, foregroundPileFraction:0.91},summarize(seg,20)!)).toBe('dominant_clumps')
+  })
+})
+
+describe('foreground and limited observation (#201)', () => {
+  it('does not count moderate neutral shadows as grains, retains warm and very dark grains', () => {
+    const img=makeImage(500,500,[{x:100,y:100,r:8},{x:200,y:100,r:8},{x:300,y:100,r:8}],240,100)
+    const px=img.data as Uint8ClampedArray
+    for(let y=92;y<=108;y++)for(let x=192;x<=208;x++)if((x-200)**2+(y-100)**2<=64){
+      const p=(y*500+x)*4;px[p]=155;px[p+1]=115;px[p+2]=75
+    }
+    for(let y=92;y<=108;y++)for(let x=292;x<=308;x++)if((x-300)**2+(y-100)**2<=64){
+      const p=(y*500+x)*4;px[p]=px[p+1]=px[p+2]=40
+    }
+    expect(segment(img,particleAreaLimits(20)).particles.map(p=>Math.round(p.cx)).sort()).toEqual([200,300])
+  })
+  it('preserves a dense dark interior instead of reporting only its fragments', () => {
+    const img=makeImage(SIZE,SIZE,[{x:300,y:300,r:100}])
+    const s=segment(img,particleAreaLimits(20))
+    expect(s.particles).toHaveLength(0)
+    expect(s.clumps).toHaveLength(1)
+    expect(s.clumps[0].area).toBeGreaterThan(30000)
+    expect(s.coverage).toBeGreaterThan(0.06)
+  })
+  it('excludes the confirmed coin before connected-component labeling', () => {
+    const img=makeImage(500,500,[{x:200,y:200,r:70},{x:280,y:200,r:9}])
+    const s=segment(img,{...particleAreaLimits(20),exclude:[{cx:200,cy:200,r:60}]})
+    expect(s.particles).toHaveLength(1)
+    expect(s.particles[0].cx).toBeGreaterThan(270)
+    expect(s.clumps).toHaveLength(0)
+  })
+  it('reports only resolved candidates in broad uncalibrated projected-size bands', () => {
+    const clean=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),particleAreaLimits(20))
+    const particle=clean.particles[0]
+    const p=(um:number)=>({...particle,area:Math.PI*(um/1000*20/2)**2})
+    const s={...clean,particles:[p(100),p(300),p(550),p(900),p(1100),p(2100)],clumps:[p(3000)]}
+    expect(visibleCandidateBands(s,20)).toEqual([
+      {minUm:200,maxUm:500,count:1},{minUm:500,maxUm:1000,count:2},
+      {minUm:1000,maxUm:2000,count:1},{minUm:2000,maxUm:null,count:1},
+    ])
+    expect(visibleCandidateBands(s,0)).toEqual([])
+    expect(visibleCandidateBands({...s,particles:[p(100)]},20)).toEqual([])
   })
 })

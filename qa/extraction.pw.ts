@@ -813,6 +813,8 @@ test('photo grind requires explicit scale confirmation and refuses a dense sampl
   await confirm.check()
   await measure.click()
   await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toBeVisible()
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам', {exact:true})).toBeVisible()
+  await expect(page.getByText(/Не описывает весь помол и не используется для калибровки/)).toBeVisible()
   await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)

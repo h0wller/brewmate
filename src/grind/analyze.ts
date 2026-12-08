@@ -463,3 +463,6 @@ export function foregroundPileFraction(img: Img, opts: SegmentOptions): number {
   }
   return large / total
 }
+
+export type CandidateBand = { minUm: number; maxUm: number | null; count: number }
+export function visibleCandidateBands(_seg: Segmentation, _pxPerMm: number): CandidateBand[] { return [] }
