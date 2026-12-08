@@ -248,4 +248,59 @@ BEGIN
 END;
 $receipt_audit$;
 
+-- #221 C1: disposable, read-only raw request transport probe.
+-- No data/receipt access, no elevated role, no request body in response.
+-- RED baseline deliberately performs ordinary jsonb conversion without
+-- unique-member validation, to demonstrate that actual raw HTTP can lose keys.
+CREATE FUNCTION public.protected_raw_probe(bytea)
+ RETURNS text LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog
+ AS $raw$
+DECLARE
+ claims jsonb;
+ decoded text;
+BEGIN
+ IF session_user <> 'authenticator'
+    OR current_setting('role',true) IS DISTINCT FROM 'authenticated'
+    OR current_setting('request.method',true) IS DISTINCT FROM 'POST' THEN
+   RETURN 'not_authorized';
+ END IF;
+ claims := nullif(current_setting('request.jwt.claims',true),'')::jsonb;
+ IF (claims->>'role') IS DISTINCT FROM 'authenticated'
+    OR jsonb_typeof(claims->'sub') IS DISTINCT FROM 'string'
+    OR btrim(claims->>'sub')='' THEN
+   RETURN 'not_authorized';
+ END IF;
+ IF $1 IS NULL THEN RETURN 'invalid_json'; END IF;
+ IF octet_length($1) > 1048576 THEN RETURN 'raw_json_limit'; END IF;
+ BEGIN
+   decoded := convert_from($1,'UTF8');
+ EXCEPTION WHEN data_exception THEN
+   RETURN 'invalid_encoding';
+ END;
+ BEGIN
+   IF NOT (decoded IS JSON OBJECT) THEN RETURN 'invalid_json'; END IF;
+   PERFORM decoded::jsonb;
+ EXCEPTION WHEN data_exception THEN
+   RETURN 'unsupported_jsonb';
+ WHEN program_limit_exceeded THEN
+   RETURN 'raw_json_limit';
+ END;
+ RETURN 'ok';
+END;
+$raw$;
+REVOKE ALL ON FUNCTION public.protected_raw_probe(bytea) FROM PUBLIC,anon,authenticated,service_role,authenticator;
+GRANT EXECUTE ON FUNCTION public.protected_raw_probe(bytea) TO authenticated;
+DO $raw_acl$
+BEGIN
+ IF has_function_privilege('anon','public.protected_raw_probe(bytea)','EXECUTE')
+    OR has_function_privilege('service_role','public.protected_raw_probe(bytea)','EXECUTE')
+    OR has_function_privilege('authenticator','public.protected_raw_probe(bytea)','EXECUTE')
+    OR NOT has_function_privilege('authenticated','public.protected_raw_probe(bytea)','EXECUTE')
+    OR EXISTS (SELECT 1 FROM pg_proc WHERE oid='public.protected_raw_probe(bytea)'::regprocedure AND prosecdef) THEN
+   RAISE EXCEPTION 'C1 raw probe ACL invalid';
+ END IF;
+ RAISE NOTICE 'PASS #221 C1 raw probe security invoker and explicit ACL';
+END;
+$raw_acl$;
+
 COMMIT;

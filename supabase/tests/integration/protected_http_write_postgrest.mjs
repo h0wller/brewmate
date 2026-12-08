@@ -202,3 +202,79 @@ const judgePayload = {...judgeCurrent.data,logs:[...judgeCurrent.data.logs,...ju
   extractionRecords:[...(judgeCurrent.data.extractionRecords??[]),...judgeDeep.extractionRecords]}
 await noChange('Judge P2 fresh HTTP rejects deep record with no receipt',()=>writeReceipt(a,writeArgs(judgeCurrent,A,operation(190),judgePayload)),receiptStatus('invalid_extraction'))
 console.log('PASS: Judge P2 shared fixtures '+judgeCases.length+'/'+judgeCases.length+' and HTTP refusal')
+
+
+// #221 C1: send exact raw bytes rather than JSON.stringify(parsedObject).
+// Check only a diagnostic; successful probe is NOT authorization to write.
+const rawEndpoint='/rpc/protected_raw_probe'
+const rawRequest=async (bytes,auth=a,method='POST',contentType='application/octet-stream')=>{
+  const response=await fetch(url+rawEndpoint,{method,headers:{
+    ...(auth?{Authorization:'Bearer '+auth}:{}),
+    ...(bytes===undefined?{}:{'Content-Type':contentType}),
+  },...(bytes===undefined?{}:{body:bytes})})
+  const raw=await response.text()
+  let body
+  try{body=JSON.parse(raw)}catch{body=raw}
+  return {status:response.status,body}
+}
+const bytes=text=>Buffer.from(text,'utf8')
+const atLimit='{"x":"'+'a'.repeat(1048576-8)+'"}'
+assert.equal(Buffer.byteLength(atLimit),1048576)
+const rawCases=[
+  ['ordinary',bytes('{"dose":15.5,"tds":9.18}'),'ok'],
+  ['spaces and distinct scopes',bytes(' {"x":1,"nested":{"x":2},"items":[{"x":3},{"x":4}]} '),'ok'],
+  ['json-like string',bytes('{"text":"{\\"x\\":1,\\"x\\":2}"}'),'ok'],
+  ['distinct Unicode normalization',bytes('{"é":1,"e\\u0301":2}'),'ok'],
+  ['distinct prototype names',bytes('{"__proto__":1,"constructor":2}'),'ok'],
+  ['exact duplicate',bytes('{"x":1,"x":2}'),'ambiguous_json'],
+  ['same value duplicate',bytes('{"x":1,"x":1}'),'ambiguous_json'],
+  ['escaped duplicate',bytes('{"x":1,"\\u0078":2}'),'ambiguous_json'],
+  ['nested duplicate',bytes('{"p_data":{"opaque":[{"x":1,"x":2}]}}'),'ambiguous_json'],
+  ['escaped astral duplicate',bytes('{"🫘":1,"\\ud83e\\uded8":2}'),'ambiguous_json'],
+  ['escaped quote duplicate',bytes('{"a\\"b":1,"a\\u0022b":2}'),'ambiguous_json'],
+  ['prototype duplicate',bytes('{"__proto__":1,"__proto__":2}'),'ambiguous_json'],
+  ['duplicate request parameter',bytes('{"p_data":{},"p_data":{"recipes":[]}}'),'ambiguous_json'],
+  ['invalid UTF-8',Buffer.from([0x7b,0x22,0xff,0x22,0x3a,0x31,0x7d]),'invalid_encoding'],
+  ['raw NUL byte',Buffer.from([0x7b,0x22,0,0x22,0x3a,0x31,0x7d]),'invalid_encoding'],
+  ['malformed syntax',bytes('{"x":1,}'),'invalid_json'],
+  ['non-object root',bytes('[{"x":1}]'),'invalid_json'],
+  ['empty body',bytes(''),'invalid_json'],
+  ['escaped NUL',bytes('{"x":"\\u0000"}'),['invalid_json','ambiguous_json','unsupported_jsonb']],
+  ['lone surrogate',bytes('{"x":"\\ud800"}'),['invalid_json','ambiguous_json','unsupported_jsonb']],
+  ['exact byte limit',bytes(atLimit),'ok'],
+  ['over byte limit',bytes(atLimit+' '),'raw_json_limit'],
+  ['multibyte exceeds byte limit',bytes('{"x":"'+'é'.repeat(524285)+'"}'),'raw_json_limit'],
+  // C1 does not claim JS number fidelity; later C2 must reject this case.
+  ['numeric fidelity not covered',bytes('{"x":9007199254740993}'),'ok'],
+]
+let rawFailures=0
+let rawChecks=0
+for(const [label,payload,expected] of rawCases){
+  const before=rows(), beforeReceipts=receipts()
+  const response=await rawRequest(payload)
+  const expectedCodes=Array.isArray(expected)?expected:[expected]
+  const valid=response.status===200 && expectedCodes.includes(response.body)
+  assert.deepEqual(rows(),before,label+' changed stored rows')
+  assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+  rawChecks++
+  // Never print body or bytes; even unexpected responses are untrusted.
+  if(!valid){rawFailures++;console.log('FAIL #221 C1 '+label+' HTTP '+response.status)}
+  else console.log('PASS #221 C1 '+label)
+}
+for(const [label,call,check] of [
+  ['anonymous',()=>rawRequest(bytes('{}'),null),r=>[400,401,403,404,405].includes(r.status)],
+  ['service role',()=>rawRequest(bytes('{}'),token('service_role',alice)),r=>[400,401,403,404,405].includes(r.status)],
+  ['missing subject',()=>rawRequest(bytes('{}'),token('authenticated')),r=>r.status===200&&r.body==='not_authorized'],
+  ['GET',()=>rawRequest(undefined,a,'GET'),r=>[400,401,403,404,405].includes(r.status)],
+  ['second authenticated subject read-only',()=>rawRequest(bytes('{}'),b),r=>r.status===200&&r.body==='ok'],
+]){
+  const before=rows(), beforeReceipts=receipts()
+  const response=await call()
+  assert.deepEqual(rows(),before,label+' changed stored rows')
+  assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+  rawChecks++
+  if(!check(response)){rawFailures++;console.log('FAIL #221 C1 '+label+' HTTP '+response.status)}
+  else console.log('PASS #221 C1 '+label)
+}
+console.log('#221 C1 raw HTTP checks '+(rawChecks-rawFailures)+'/'+rawChecks)
+assert.equal(rawFailures,0,'raw HTTP boundary mismatches')
