@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const splits = ['tuning', 'holdout'];
@@ -12,9 +12,10 @@ const natural = x => Number.isSafeInteger(x) && x >= 0;
 const positive = x => natural(x) && x > 0;
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const require = (ok, code) => { if (!ok) throw new Error(code); };
-function canonical(x) {
-  if (Array.isArray(x)) return '[' + x.map(canonical).join(',') + ']';
-  if (object(x)) return '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canonical(x[k])).join(',') + '}';
+function canonical(x, depth = 0) {
+  require(depth <= 16, 'PLAN_TOO_DEEP');
+  if (Array.isArray(x)) return '[' + x.map(v => canonical(v, depth + 1)).join(',') + ']';
+  if (object(x)) return '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canonical(x[k], depth + 1)).join(',') + '}';
   return JSON.stringify(x);
 }
 export function digestPlan(plan) {
@@ -89,18 +90,67 @@ export function compare(plan, runs, expectedPlanSha) {
   const states = Object.values(reports).map(r => r.status);
   return { version: 1, planSha: expectedPlanSha, status: states.includes('QUALITY_REGRESSION') ? 'QUALITY_REGRESSION' : states.includes('BUDGET_EXCEEDED') ? 'BUDGET_EXCEEDED' : states.includes('INCOMPLETE') ? 'INCOMPLETE' : 'COMPLETE_NO_OBSERVED_REGRESSION', splits: reports, evidence: 'SUPPLIED_NOT_ATTESTED' };
 }
+const INPUT_LIMIT = 1024 * 1024;
+function decodeInput(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { throw new Error('INVALID_UTF8'); }
+}
+function readPlan(path) {
+  require(statSync(path).isFile(), 'INVALID_PLAN_FILE');
+  const fd = openSync(path, 'r');
+  try {
+    const info = fstatSync(fd);
+    require(info.isFile(), 'INVALID_PLAN_FILE');
+    require(info.size <= INPUT_LIMIT, 'INPUT_TOO_LARGE');
+    const bytes = Buffer.alloc(INPUT_LIMIT + 1);
+    let used = 0;
+    while (used < bytes.length) {
+      const n = readSync(fd, bytes, used, bytes.length - used, null);
+      if (!n) return decodeInput(bytes.subarray(0, used));
+      used += n;
+    }
+    throw new Error('INPUT_TOO_LARGE');
+  } finally { closeSync(fd); }
+}
+function readRuns() {
+  const bytes = Buffer.alloc(INPUT_LIMIT);
+  return new Promise((resolve, reject) => {
+    const stdin = process.stdin;
+    let used = 0;
+    let done = false;
+    const finish = error => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      stdin.removeListener('data', onData);
+      stdin.removeListener('end', onEnd);
+      if (error) { stdin.destroy(); reject(error); return; }
+      try { resolve(decodeInput(bytes.subarray(0, used))); }
+      catch (err) { reject(err); }
+    };
+    const onData = chunk => {
+      if (chunk.length > bytes.length - used) { finish(new Error('INPUT_TOO_LARGE')); return; }
+      chunk.copy(bytes, used); used += chunk.length;
+    };
+    const onEnd = () => finish();
+    const timer = setTimeout(() => finish(new Error('INPUT_TIMEOUT')), 5000);
+    stdin.once('error', error => finish(error));
+    stdin.once('end', onEnd);
+    stdin.on('data', onData);
+  });
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [command, planPath, expected] = process.argv.slice(2);
     require(['digest','compare'].includes(command) && planPath, 'INVALID_COMMAND');
-    const plan = JSON.parse(readFileSync(planPath,'utf8'));
+    const plan = JSON.parse(readPlan(planPath));
     if (command === 'digest') console.log(digestPlan(plan));
     else {
-      const runs = readFileSync(0,'utf8').split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+      const runs = (await readRuns()).split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
       const result = compare(plan,runs,expected); console.log(JSON.stringify(result));
       process.exitCode = result.status === 'COMPLETE_NO_OBSERVED_REGRESSION' ? 0 : 1;
     }
   } catch (error) {
-    console.log(JSON.stringify({status:'ERROR', reason: /^[A-Z_]+$/.test(error.message) ? error.message : 'INPUT_ERROR'})); process.exitCode = 2;
+    console.log(JSON.stringify({status:'ERROR', reason: error.message === 'INVALID_UTF8' || /^[A-Z_]+$/.test(error.message) ? error.message : 'INPUT_ERROR'})); process.exitCode = 2;
   }
 }
