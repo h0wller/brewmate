@@ -1,0 +1,140 @@
+// #221 C3b1: actual HTTP ingress to actual PostgREST/PG receipt writer.
+// Independent opaque test assertions, not a production authentication scheme.
+import assert from 'node:assert/strict'
+import { createHmac,randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { request as httpRequest } from 'node:http'
+import { createProtectedGateway } from './protected_gateway_http.mjs'
+const upstream=process.env.POSTGREST_URL
+const container=process.env.DB_CONTAINER
+const dbSigningKey=process.env.PGRST_JWT_SECRET
+assert.equal(upstream,'http://127.0.0.1:3000')
+assert.ok(container?.startsWith('brewmate-sync-cas-db-'))
+assert.ok(dbSigningKey)
+const A='QA-C2C2-A'
+const alice='11111111-1111-4111-8111-111111111111'
+const bob='22222222-2222-4222-8222-222222222222'
+const tokens=new Map()
+function assertion(subject,overrides={}){
+  const token=randomBytes(32).toString('base64url')
+  tokens.set(token,{subject,role:'authenticated',audience:'protected-test',expires:Date.now()+60000,...overrides})
+  return 'Bearer '+token
+}
+const aliceAuth=assertion(alice),bobAuth=assertion(bob)
+function verifyUser(header){
+  if(typeof header!=='string'||!/^Bearer [A-Za-z0-9_-]{43}$/.test(header))return null
+  const claim=tokens.get(header.slice(7))
+  return claim?.role==='authenticated'&&claim.audience==='protected-test'&&claim.expires>Date.now()?claim.subject:null
+}
+const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
+function dbToken(subject,role='brewmate_protected_gateway'){
+  const body=encode({alg:'HS256',typ:'JWT'})+'.'+encode({role,sub:subject,exp:Math.floor(Date.now()/1000)+60})
+  return body+'.'+createHmac('sha256',dbSigningKey).update(body).digest('base64url')
+}
+const sql=q=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','brewmate'],{input:q,encoding:'utf8'}).trim()
+const rows=()=>JSON.parse(sql("SELECT jsonb_agg(to_jsonb(d) ORDER BY code) FROM public.protected_dataset d;"))
+const receipts=()=>JSON.parse(sql("SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY code,operation_id),'[]'::jsonb) FROM protected_contract_test.operation_receipts r;"))
+const snapshot=()=>({rows:rows(),receipts:receipts()})
+const row=()=>rows().find(r=>r.code===A)
+const same=(a,b)=>{try{assert.deepEqual(a,b);return true}catch{return false}}
+const op=n=>'55555555-5555-4555-8555-'+String(n).padStart(12,'0')
+function args(n,current=row()){
+  return {p_code:A,p_contract_version:1,p_expected_generation:current.generation,
+    p_expected_updated_at:current.updated_at,p_operation_id:op(n),p_data:current.data}
+}
+const bytes=x=>Buffer.from(JSON.stringify(x),'utf8')
+function opaque(n,lexeme){
+  const raw=JSON.stringify(args(n))
+  return Buffer.from(raw.replace('"p_data":{','"p_data":{"opaqueC3b":'+lexeme+','),'utf8')
+}
+let forwards=0,last=null,dropNext=false
+async function forward(subject,raw){
+  forwards++
+  last={subject,raw:Buffer.from(raw)}
+  const r=await fetch(upstream+'/rpc/protected_write_receipt_probe',{
+    method:'POST',headers:{Authorization:'Bearer '+dbToken(subject),'Content-Type':'application/json'},
+    body:raw,signal:AbortSignal.timeout(4000)})
+  const body=await r.json()
+  // Simulate loss AFTER the actual upstream committed response.
+  if(dropNext){dropNext=false;throw new Error('simulated lost acknowledgement')}
+  return {status:r.status,body}
+}
+const gateway=createProtectedGateway({verifyUser,forward})
+gateway.listen(0,'127.0.0.1')
+await once(gateway,'listening')
+const port=gateway.address().port
+function call(raw,auth=aliceAuth,options={}){
+  return new Promise((resolve,reject)=>{
+    const req=httpRequest({host:'127.0.0.1',port,path:options.path??'/protected-write',method:options.method??'POST',
+      headers:{...(auth?{Authorization:auth}:{}),'Content-Type':'application/json',...(!options.chunked?{'Content-Length':raw.length}:{}),...options.headers}},
+      res=>{
+        const parts=[]
+        res.on('data',c=>parts.push(c))
+        res.on('end',()=>{try{resolve({status:res.statusCode,body:JSON.parse(Buffer.concat(parts).toString('utf8'))})}catch(e){reject(e)}})
+        res.on('error',reject)
+      })
+    req.setTimeout(8000,()=>req.destroy(new Error('test HTTP timeout')))
+    req.on('error',reject)
+    if(options.chunked){for(let i=0;i<raw.length;i+=65536)req.write(raw.subarray(i,i+65536));req.end()}
+    else req.end(raw)
+  })
+}
+let checks=0,failures=0
+function check(label,pass){
+  checks++
+  if(pass)console.log('PASS #221 C3b1 '+label)
+  else{failures++;console.log('FAIL #221 C3b1 '+label)}
+}
+async function unchanged(label,raw,auth,status,code,expectedForwards=0,options={}){
+  const before=snapshot(),count=forwards
+  const response=await call(raw,auth,options)
+  check(label,response.status===status&&response.body.status===code&&forwards-count===expectedForwards&&same(before,snapshot()))
+}
+try{
+  await unchanged('missing assertion',bytes(args(1)),null,401,'not_authorized')
+  await unchanged('unknown opaque assertion',bytes(args(2)),'Bearer '+randomBytes(32).toString('base64url'),401,'not_authorized')
+  await unchanged('expired assertion',bytes(args(3)),assertion(alice,{expires:Date.now()-1}),401,'not_authorized')
+  await unchanged('wrong audience',bytes(args(4)),assertion(alice,{audience:'other'}),401,'not_authorized')
+  await unchanged('wrong user role',bytes(args(5)),assertion(alice,{role:'service_role'}),401,'not_authorized')
+  await unchanged('PostgREST credential not a user assertion',bytes(args(6)),'Bearer '+dbToken(alice,'authenticated'),401,'not_authorized')
+  await unchanged('wrong method',Buffer.alloc(0),aliceAuth,404,'not_found',0,{method:'GET'})
+  await unchanged('wrong media type',bytes(args(7)),aliceAuth,415,'unsupported_media',0,{headers:{'Content-Type':'text/plain'}})
+  await unchanged('encoded body refused',bytes(args(8)),aliceAuth,415,'unsupported_media',0,{headers:{'Content-Encoding':'gzip'}})
+  await unchanged('foreign owner despite forged headers',bytes(args(9)),bobAuth,200,'not_found',1,{headers:{'x-user-id':alice,'x-role':'brewmate_protected_gateway'}})
+  await unchanged('client supplied subject rejected',bytes({...args(10),subject:alice}),aliceAuth,400,'invalid_request')
+  await unchanged('missing operation ID',bytes({...args(11),p_operation_id:undefined}),aliceAuth,400,'invalid_request')
+  await unchanged('unsafe generation',bytes({...args(12),p_expected_generation:2147483648}),aliceAuth,400,'invalid_request')
+  await unchanged('malformed JSON',Buffer.from('{"x":1,}'),aliceAuth,400,'invalid_json')
+  await unchanged('duplicate request key',Buffer.from(JSON.stringify(args(13)).replace('{"p_code":','{"p_code":"discarded","p_code":')),aliceAuth,400,'ambiguous_json')
+  await unchanged('duplicate nested opaque keys',opaque(14,'{"x":1,"\\u0078":2}'),aliceAuth,400,'ambiguous_json')
+  await unchanged('precision loss',opaque(15,'26548748360841792'),aliceAuth,400,'numeric_fidelity')
+  await unchanged('underflow',opaque(16,'1e-400'),aliceAuth,400,'numeric_fidelity')
+  await unchanged('negative zero',opaque(17,'-0'),aliceAuth,400,'numeric_fidelity')
+  await unchanged('invalid UTF8',Buffer.concat([Buffer.from(JSON.stringify(args(18)).replace('"p_data":{','"p_data":{"bad":"')),Buffer.from([0xff])]),aliceAuth,400,'invalid_encoding')
+  await unchanged('BOM rejected',Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),bytes(args(19))]),aliceAuth,400,'invalid_json')
+  await unchanged('declared body bound',Buffer.alloc(1024*1024+1,32),aliceAuth,413,'raw_json_limit')
+  await unchanged('streamed body bound',Buffer.alloc(1024*1024+1,32),aliceAuth,413,'raw_json_limit',0,{chunked:true})
+  const before=snapshot(),previous=row(),intent=Buffer.from(' '+JSON.stringify(args(20,previous))+' ')
+  const count=forwards,committed=await call(intent)
+  const after=row(),afterAll=snapshot()
+  check('original bytes and subject reach receipt writer',committed.status===200&&committed.body.status==='committed'&&
+    forwards===count+1&&last.subject===alice&&last.raw.equals(intent)&&after.generation===previous.generation+1&&
+    afterAll.receipts.length===before.receipts.length+1&&same(before.rows.filter(r=>r.code!==A),afterAll.rows.filter(r=>r.code!==A)))
+  await unchanged('exact replay no additional receipt',intent,aliceAuth,200,'committed',1)
+  await unchanged('stale fresh operation',bytes({...JSON.parse(intent),p_operation_id:op(21)}),aliceAuth,200,'conflict',1)
+  const lost=bytes(args(22)),beforeLost=snapshot(),lostGeneration=row().generation
+  dropNext=true
+  const missing=await call(lost),afterLost=snapshot()
+  check('upstream committed but acknowledgement lost',missing.status===502&&missing.body.status==='upstream_failure'&&
+    row().generation===lostGeneration+1&&afterLost.receipts.length===beforeLost.receipts.length+1)
+  await unchanged('lost acknowledgement retry no extra write',lost,aliceAuth,200,'committed',1)
+  const parallel=bytes(args(23)),beforeParallel=snapshot(),g=row().generation
+  const results=await Promise.all([call(parallel),call(parallel)])
+  check('concurrent exact retries commit once',results.every(r=>r.status===200&&r.body.status==='committed')&&
+    same(results[0],results[1])&&row().generation===g+1&&receipts().length===beforeParallel.receipts.length+1)
+  console.log('#221 C3b1 gateway checks '+(checks-failures)+'/'+checks)
+  assert.equal(failures,0,'gateway HTTP boundary mismatches')
+}finally{
+  await new Promise(resolve=>gateway.close(resolve))
+}
