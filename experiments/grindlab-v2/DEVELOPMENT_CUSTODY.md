@@ -38,7 +38,10 @@ for role in ('a', 'b'):
 A/B run the existing editor (`MANUAL_LABEL.md`) independently, supplying the public manifest hash received separately from QA and returning only `blind-submission-v1`. QA reads the separately received submission and commits each individually. The store can be reopened between steps using the task digest from the separate QA log.
 
 ```python
-custody = dc.Custody(root, task_pin)
+# Keep the verified acquisition inputs in QA's private environment. Required
+# for each reader commitment (including after reopening the store).
+custody = dc.Custody(root, task_pin, acquisition=(ledger, evidence_index,
+    ledger_sha, artifacts, layouts))
 a_pin = custody.commit_reader('a', ml.read_json('submission-a.json'))
 # Retain a_pin in the QA log immediately. Do not reveal A to B or reviewer.
 b_pin = custody.commit_reader('b', ml.read_json('submission-b.json'))
@@ -48,6 +51,39 @@ review_packet, reveal_pin = custody.reveal({'a': a_pin, 'b': b_pin})
 # Communicate am.digest(review_packet) separately for reviewer-side integrity.
 ml.save_new('review-packet.json', review_packet)
 ```
+
+### Mandatory early geometry check (J224-R5-01)
+
+Before either reader record is created, QA replays the original development
+ledger, source bytes, evidence and layout, verifies the resulting scope against
+the independently held task commitment, and checks each original clear mask
+using exactly the final coverage `_measure` path. Missing acquisition input,
+changed source/evidence/layout or unresolved clear contours fail before any
+reader receipt is written. The `acquisition` tuple is required for
+`commit_reader`; reopening solely for reveal/final export needs only the task
+pin. Do not send private acquisition inputs to readers.
+
+For `ReaderGeometryError`, give only the corresponding reader `alias`,
+`object_id` and `reason`. Do not send source context, the other reader's data,
+or allocations. QA-only acquisition integrity errors must be resolved at QA.
+The reader may correct their draft and export a new submission file before
+commitment; preserve the rejected submission privately. Do not automatically
+change the class, shrink masks, round measurements or alter thresholds.
+Correctly declared excluded regions remain in their original class. Refused
+captures have no measurable geometry in the final report and remain refusals.
+A previously committed other reader's record is unchanged; neither their mask
+nor the reviewer packet may be disclosed before both valid commitments. The
+final evaluator still repeats its original strict geometry check; this early
+check is not scientific admission.
+
+Before real development collection, rehearse on the intended workstation
+with distinct A, B, reviewer and QA participants and separately controlled
+folders and pins. Deliberately submit a 2×2 px clear contour, ensure QA refuses
+it without a reader record, check that the other record cannot be overwritten
+or disclosed, have the submitting reader correct their draft, then complete
+reveal and final report. Confirm Tk, hard-link publication, file transfers and
+separate QA retention work on that workstation. The local synthetic Linux
+regressions and Xvfb smoke test do not establish this real role separation.
 
 `review_packet` contains `version: blind-adjudication-v1`, the A public manifest digest, and A/B crop-local masks indexed by A aliases. It contains neither scope, original source IDs, allocations, paths, private maps, QA receipts nor reader IDs. The reviewer must compare both outlines, use A's public images and the same manual editor to export consensus (`blind-submission-v1` with A's manifest digest). There is not yet a graphical dual-overlay or decision-log editor; review packet and decisions are JSON. The `decisions` JSON maps every A alias to the list of decision groups from the existing `phase_receipts` contract. Every object and nonempty `@ignore` region for each of A, B and consensus must be included exactly once. `reviewer_id` is the distinct declared consensus pseudonym from QA. `unchanged` requires identical class and runs across the three roles; `reviewed-change` records the affected members and reason. QA must ensure actual review, not merely structural completeness.
 

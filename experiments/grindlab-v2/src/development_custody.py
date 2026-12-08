@@ -8,6 +8,7 @@ rehearsal does not demonstrate independent participants or real chronology.
 from pathlib import Path
 import copy
 from . import annotation_metrics as am, blind_exchange as bx, phase_receipts as pr, manifest
+from . import development_study as dev, qa_integration as qi
 from .manual_label import read_json, save_new
 
 READERS=('a','b')
@@ -52,9 +53,17 @@ def initialize(root,scope,scope_sha,maps,map_hashes):
     return h
 
 
+class ReaderGeometryError(ValueError):
+    """Return this reader's opaque alias, object and failure only, via QA."""
+    def __init__(self,alias,object_id,reason):
+        self.alias=alias;self.object_id=object_id;self.reason=reason
+        super().__init__(f'{alias}: {object_id}: {reason}')
+
+
 class Custody:
-    def __init__(self,root,expected_task_sha256):
+    def __init__(self,root,expected_task_sha256,*,acquisition=None):
         self.root=Path(root);self.expected_task_sha256=expected_task_sha256
+        self.acquisition=acquisition
         self._load_task()
 
     def _load_task(self):
@@ -71,9 +80,31 @@ class Custody:
             pr._require(doc['annotator_id']==s['roster'][role],'document-roster')
         return {'version':'qa-reader-proposal-v1','phase':'before-adjudication','role':role,'scope_sha256':task['scope_sha256'],'qa_id':s['roster']['qa'],'documents':{cid:am.digest(doc) for cid,doc in docs.items()}}
 
+    def _preflight_geometry(self,t,role,docs):
+        # Recheck source/evidence/layout bytes against the already frozen task
+        # before EVERY reader commitment. No caller-supplied geometry, no
+        # reader-supplied calibration, no cached verdict or opt-out.
+        pr._require(isinstance(self.acquisition,(tuple,list)) and len(self.acquisition)==5,'verified-acquisition-required')
+        ledger,index,digest,artifacts,layouts=self.acquisition
+        s=t['scope'];synthetic=s['synthetic']
+        pr._require(digest==s['ledger_sha256'],'acquisition-task-mismatch')
+        audit=dev._replay(ledger,index,digest,artifacts,synthetic)
+        pr._require(audit['verified'],'ledger-integrity')
+        derived=qi._derive_acquisition(ledger,index,digest,artifacts,layouts,s['roster'],s['codebook_sha256'],audit,synthetic=synthetic)
+        pr._hash(derived['scope'],t['scope_sha256'],'acquisition-scope-hash')
+        aliases={row['context_id']:alias for alias,row in t['maps'][role]['mapping'].items()}
+        # Refused captures have no measurable geometry in the final report.
+        # Excluded classes and ignore regions remain unmeasured, not relabeled.
+        for cid,geometry in derived['geometry'].items():
+            doc=docs[cid];ctx=s['contexts'][cid]
+            for key,result in qi._measure_clear(ctx,doc,am.digest(doc),geometry):
+                if not result['resolved']:
+                    raise ReaderGeometryError(aliases[cid],key,result['reason'])
+
     def commit_reader(self,role,submission):
         pr._require(role in READERS,'reader-role');t=self._load_task()
         docs=bx.bind_submission(t['scope'],t['scope_sha256'],t['maps'][role],t['map_hashes'][role],submission)
+        self._preflight_geometry(t,role,docs)
         record={'task_sha256':self.expected_task_sha256,'documents':docs,'receipt':self._receipt(t,role,docs)}
         pin=am.digest(record);save_new(self.root/f'reader-{role}.json',record);return pin
 

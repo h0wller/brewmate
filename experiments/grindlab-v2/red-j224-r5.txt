@@ -1,0 +1,36 @@
+test_subfloor_editor_refused_before_a_commit_and_corrected_retry (test_j224_r5.EarlyGeometryTests.test_subfloor_editor_refused_before_a_commit_and_corrected_retry) ... FAIL
+test_guard_and_centroid_are_not_just_crop_bounds (test_j224_r5.EarlyGeometryTests.test_guard_and_centroid_are_not_just_crop_bounds) ... 
+  test_guard_and_centroid_are_not_just_crop_bounds (test_j224_r5.EarlyGeometryTests.test_guard_and_centroid_are_not_just_crop_bounds) (role='a') ... FAIL
+test_guard_and_centroid_are_not_just_crop_bounds (test_j224_r5.EarlyGeometryTests.test_guard_and_centroid_are_not_just_crop_bounds) ... FAIL
+
+======================================================================
+FAIL: test_subfloor_editor_refused_before_a_commit_and_corrected_retry (test_j224_r5.EarlyGeometryTests.test_subfloor_editor_refused_before_a_commit_and_corrected_retry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a21/grindlab-v2/tests/test_j224_r5.py", line 50, in test_subfloor_editor_refused_before_a_commit_and_corrected_retry
+    with self.assertRaisesRegex(ValueError,rf'{alias}.*{obj}.*below-native-width'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_guard_and_centroid_are_not_just_crop_bounds (test_j224_r5.EarlyGeometryTests.test_guard_and_centroid_are_not_just_crop_bounds) (role='a')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a21/grindlab-v2/tests/test_j224_r5.py", line 75, in test_guard_and_centroid_are_not_just_crop_bounds
+    with self.subTest(role=role),self.assertRaisesRegex(ValueError,rf'{alias}.*{obj}.*{reason}'):c.commit_reader(role,e.export())
+                                 ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_guard_and_centroid_are_not_just_crop_bounds (test_j224_r5.EarlyGeometryTests.test_guard_and_centroid_are_not_just_crop_bounds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a21/grindlab-v2/tests/test_j224_r5.py", line 76, in test_guard_and_centroid_are_not_just_crop_bounds
+    self.assertFalse((root/f'reader-{role}.json').exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.063s
+
+FAILED (failures=3)

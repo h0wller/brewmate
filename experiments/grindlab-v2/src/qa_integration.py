@@ -115,15 +115,27 @@ def derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,rost
     return derived
 
 
+def _measure_clear(ctx,doc,digest,geometry):
+    """Use the final coverage geometry contract for each original clear mask.
+
+    This is also the QA pre-commit check; neither caller may replace source
+    geometry with nominal numbers supplied by a reader.
+    """
+    plane,zone,guard,geo=geometry
+    masks,_,classes,_=am._read(doc,digest,ctx,True)
+    for key,mask in masks.items():
+        yield key,benchmark._measure(benchmark._global(mask,ctx['box'],ctx['native_size'][0]),geo,ctx['side'],classes[key],plane,guard)
+
+
 def _coverage(derived,index):
     out={};contexts=derived['scope']['contexts']
-    for cid,(plane,zone,guard,geo) in derived['geometry'].items():
-        ctx=contexts[cid];h=ctx['source_sha256'];side=ctx['side'];docs=derived['documents'][cid];w=ctx['native_size'][0];box=ctx['box']
+    for cid,geometry in derived['geometry'].items():
+        plane,zone,_,_=geometry
+        ctx=contexts[cid];h=ctx['source_sha256'];side=ctx['side'];docs=derived['documents'][cid]
         vals={}
         for role in ('a','b'):
-            masks,_,classes,_=am._read(docs[role],index[h][role][side],ctx,True);v={}
-            for k,mask in masks.items():
-                g=benchmark._measure(benchmark._global(mask,box,w),geo,side,classes[k],plane,guard)
+            v={}
+            for k,g in _measure_clear(ctx,docs[role],index[h][role][side],geometry):
                 pr._require(g['resolved'],'unresolved-clear-label')
                 v[k]=g['ecd_mm']
             vals[role]=v

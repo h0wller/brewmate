@@ -21,7 +21,7 @@ class CustodyTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)/'qa'
         self.anchor=dc.initialize(self.root,self.scope,self.scope_hash,self.maps,self.map_hashes)
-        self.c=dc.Custody(self.root,self.anchor)
+        self.c=dc.Custody(self.root,self.anchor,acquisition=self.fixture[:5])
 
     def sub(self,role='a',consensus=False):
         m=self.maps[role];it=self.fixture[-1];docs={}
@@ -149,7 +149,7 @@ class SixFrameCustodyTests(unittest.TestCase):
                 docs[alias]={'crop_sha256':row['crop_sha256'],'exhaustive':True,'objects':copy.deepcopy(doc['objects']),'ignore_runs':copy.deepcopy(doc['ignore_runs'])}
             return {'version':'blind-submission-v1','manifest_sha256':m['manifest_sha256'],'annotations':docs}
         with tempfile.TemporaryDirectory() as td:
-            root=Path(td)/'qa';pin=dc.initialize(root,scope,sh,maps,mh);c=dc.Custody(root,pin)
+            root=Path(td)/'qa';pin=dc.initialize(root,scope,sh,maps,mh);c=dc.Custody(root,pin,acquisition=fixture[:5])
             pins={r:c.commit_reader(r,sub(r)) for r in ('a','b')}
             packet,rh=c.reveal(pins);self.assertEqual(len(packet['annotations']),12)
             con=sub('a',True);log={alias:[{'members':{role:[obj['id']] for role in ('a','b','consensus')},'reviewer_id':ROSTER['consensus'],'kind':'unchanged','reason':'synthetic known identical outline'} for obj in row['objects']] for alias,row in con['annotations'].items()}
