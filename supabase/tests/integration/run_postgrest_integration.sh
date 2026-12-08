@@ -192,6 +192,13 @@ POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
 DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/protected_http_write_postgrest.mjs
 
+# I2 (#188): real browser + IndexedDB + real disposable PostgREST.
+# Opt-in in the PR-only CI step, before the existing fixture cleanup.
+if [[ "${BREWMATE_I2_BROWSER:-0}" == 1 ]]; then
+  DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+    node supabase/tests/integration/protected_browser_outbox.mjs
+fi
+
 # Remove only the C2c2 disposable fixture before the existing global ACL
 # audit. Its production-shaped prohibition on exposed client RPC is unchanged.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \

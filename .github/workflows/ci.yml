@@ -41,7 +41,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install Chromium for disposable I2 integration
+        if: github.event_name == 'pull_request'
+        run: npx playwright install --with-deps chromium
       - name: Run SQL and real PostgREST HTTP integration tests
+        env:
+          BREWMATE_I2_BROWSER: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: bash supabase/tests/integration/run_postgrest_integration.sh
       - name: Verify Supabase REST CORS preflight (read-only)
         env:
