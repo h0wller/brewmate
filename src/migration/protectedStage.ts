@@ -1,4 +1,5 @@
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
+import { inspectRawJson } from './rawJsonInspection'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePhotoProfiles } from '../grind/store'
 import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
 import { isGrindSize } from '../grinders/size'
@@ -237,7 +238,7 @@ export type ProtectedStageInspection =
   | { status: 'absent' }
   | { status: 'corrupt' }
   | { status: 'shared_identity_checked' }
-  | { status: 'blocked'; reason: 'invalid_json' }
+  | { status: 'blocked'; reason: 'invalid_json' | 'ambiguous_json' | 'raw_json_limit' }
   | { status: 'blocked'; reason: 'legacy_conflicts'; findings: LegacyConflict[] }
 
 /**
@@ -266,12 +267,17 @@ export function encodeProtectedCapture(capture: LegacyCapture, capturedAtMs: num
  * source and stage unchanged; do not choose a winner or silently sanitize.
  *
  * A clean result is NOT full semantic validation or permission to activate:
- * extraction/cup anchors, photo profiles, grinder, duplicate JSON members,
+ * extraction/cup anchors, photo profiles, grinder, numeric fidelity,
  * source drift, storage durability and the activation marker are separate.
  * The B1 checksum detects accidental damage; it is not authentication.
  */
 export function inspectProtectedStage(raw: string | null): ProtectedStageInspection {
-  if (raw !== null && typeof raw !== 'string') return { status: 'corrupt' }
+  if (raw === null) return { status: 'absent' }
+  if (typeof raw !== 'string') return { status: 'corrupt' }
+  // Check the outer envelope before JSON.parse can erase duplicate members.
+  const envelopeCheck = inspectRawJson(raw)
+  if (envelopeCheck === 'raw_json_limit') return { status: 'blocked', reason: envelopeCheck }
+  if (envelopeCheck !== 'ok') return { status: 'corrupt' }
   const parsed = parseEnvelope(raw)
   if (parsed.kind === 'absent') return { status: 'absent' }
   if (parsed.kind === 'corrupt') return { status: 'corrupt' }
@@ -282,6 +288,8 @@ export function inspectProtectedStage(raw: string | null): ProtectedStageInspect
   try {
     for (const entry of entries) {
       if (entry.raw === null) continue
+      const rawCheck = inspectRawJson(entry.raw)
+      if (rawCheck !== 'ok') return { status: 'blocked', reason: rawCheck }
       const value: unknown = JSON.parse(entry.raw)
       // Match the protected SQL contract without trimming or dropping any stored ID.
       if (entry.key === markerKey && value !== null && typeof value === 'object' && !Array.isArray(value)) {

@@ -58,6 +58,17 @@ describe('protected stage raw JSON ambiguity (#221 A)', () => {
     expect(f.values.get(LOG)).toBe(value)
   })
 
+  it('refuses an excessively deep raw entry without reading or rewriting the source', () => {
+    const deep = '['.repeat(257) + '0' + ']'.repeat(257)
+    const value = '[{"id":"a","opaque":' + deep + '}]'
+    const f = fixture(LOG, value)
+    expect(inspectProtectedStage(f.raw)).toEqual({ status: 'blocked', reason: 'raw_json_limit' })
+    expect(inspectProtectedSource(f.raw, f.source)).toEqual({ status: 'blocked', reason: 'raw_json_limit' })
+    expect(f.reads).toEqual([])
+    expect(f.values.get(LOG)).toBe(value)
+    expect(JSON.parse(f.raw).entries).toEqual(f.capture.entries)
+  })
+
   it('refuses a duplicate outer envelope member even if last value preserves checksum', () => {
     const f = fixture(LOG, '[]')
     const ambiguous = '{"version":0,' + f.raw.slice(1)
