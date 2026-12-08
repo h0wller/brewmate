@@ -782,6 +782,8 @@ test('browser compatibility: secure context without Web Bluetooth retains offlin
 
 test('photo grind requires explicit scale confirmation and refuses a dense sample (#199)', async ({ page }) => {
   await open(page)
+  const grindData = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const beforeGrind = await grindData()
   await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
   const png = await page.evaluate(() => {
     const cv=document.createElement('canvas'); cv.width=800; cv.height=800
@@ -818,4 +820,30 @@ test('photo grind requires explicit scale confirmation and refuses a dense sampl
   await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)
+  expect(await grindData()).toEqual(beforeGrind)
+})
+
+test('photo grind accepts separated resolved grains and retains normal advice (#201)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    for(let y=380;y<=740;y+=24)for(let x=65;x<=735;x+=24)disc(x,y,6,'#50351f')
+    // Moderate neutral texture must not count as coffee.
+    for(let x=70;x<=730;x+=35)disc(x,350,4,'#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-clean-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/}).check()
+  await page.getByRole('button',{name:'Измерить помол',exact:true}).click()
+  await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toBeVisible()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toHaveCount(0)
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам',{exact:true})).toHaveCount(0)
 })

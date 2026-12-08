@@ -223,7 +223,15 @@ describe('physical QA #197: reject neutral background and unreliable photo estim
     }
     const seg=segment(img,particleAreaLimits(20))
     expect(seg.particles.map(p=>Math.round(p.cx)).sort()).toEqual([200,300])
-    expect(seg.dropped.shape).toBeGreaterThanOrEqual(1)
+    // Background is now removed before component labeling, rather than
+    // counted as a shape rejection. Require identical measured candidates
+    // with and without the neutral background defect.
+    const cleanPixels = new Uint8ClampedArray(data)
+    for(let y=94;y<=106;y++)for(let x=94;x<=106;x++){
+      const i=(y*500+x)*4;cleanPixels[i]=cleanPixels[i+1]=cleanPixels[i+2]=240
+    }
+    expect(seg.particles).toEqual(segment({...img,data:cleanPixels},particleAreaLimits(20)).particles)
+    expect(seg.clumps).toHaveLength(0)
   })
   it('rejects a broad field of neutral paper texture with adaptive threshold', () => {
     const img = makeImage(SIZE,SIZE,grid(15,15,40,()=>6),240,145)
