@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 
 const sha = x => typeof x === 'string' && /^[0-9a-f]{40}$/.test(x);
 const id = x => typeof x === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(x);
@@ -15,7 +15,12 @@ function validate(c) {
   return c;
 }
 function git(...args) {
-  return execFileSync('git', ['--no-optional-locks', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 4 * 1024 * 1024 });
+  try {
+    return execFileSync('git', ['--no-optional-locks', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 4 * 1024 * 1024, timeout: 10000, killSignal: 'SIGKILL' });
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw new Error('GIT_TIMEOUT');
+    throw error;
+  }
 }
 function split0(raw) { return raw.split('\0').filter(Boolean); }
 function snapshot(c) {
@@ -23,7 +28,10 @@ function snapshot(c) {
   const head = git('rev-parse', 'HEAD').trim();
   const branch = git('branch', '--show-current').trim();
   if (!sha(head) || branch !== c.branch) throw new Error('BRANCH_MISMATCH');
-  try { git('merge-base', '--is-ancestor', c.base, head); } catch { throw new Error('BASE_NOT_ANCESTOR'); }
+  try { git('merge-base', '--is-ancestor', c.base, head); } catch (error) {
+    if (error.status === 1) throw new Error('BASE_NOT_ANCESTOR');
+    throw error;
+  }
   const changed = split0(git('diff', '--name-only', '-z', '--no-renames', c.base, head, '--')).sort();
   const dirty = split0(git('status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=none')).map(x => x.slice(3)).sort();
   if (![...changed, ...dirty].every(pathOk)) fail();
@@ -80,22 +88,41 @@ function main(cmd, x) {
   fail();
 }
 function readInput() {
-  const bytes = Buffer.alloc(1024 * 1024 + 1);
-  let used = 0;
-  while (used < bytes.length) {
-    const n = readSync(0, bytes, used, bytes.length - used, null);
-    if (!n) {
-      try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, used)); }
-      catch { throw new Error('INVALID_UTF8'); }
-    }
-    used += n;
-  }
-  throw new Error('INPUT_TOO_LARGE');
+  const bytes = Buffer.alloc(1024 * 1024);
+  return new Promise((resolve, reject) => {
+    const stdin = process.stdin;
+    let used = 0;
+    let done = false;
+    const finish = error => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      stdin.removeListener('data', onData);
+      stdin.removeListener('end', onEnd);
+      if (error) {
+        stdin.destroy();
+        reject(error);
+        return;
+      }
+      try { resolve(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, used))); }
+      catch { reject(new Error('INVALID_UTF8')); }
+    };
+    const onData = chunk => {
+      if (chunk.length > bytes.length - used) { finish(new Error('INPUT_TOO_LARGE')); return; }
+      chunk.copy(bytes, used);
+      used += chunk.length;
+    };
+    const onEnd = () => finish();
+    const timer = setTimeout(() => finish(new Error('INPUT_TIMEOUT')), 5000);
+    stdin.once('error', error => finish(error));
+    stdin.once('end', onEnd);
+    stdin.on('data', onData);
+  });
 }
 try {
-  const [code, result] = main(process.argv[2], JSON.parse(readInput()));
+  const [code, result] = main(process.argv[2], JSON.parse(await readInput()));
   console.log(JSON.stringify(result)); process.exitCode = code;
 } catch (err) {
-  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT', 'INPUT_TOO_LARGE', 'INVALID_UTF8'];
+  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT', 'INPUT_TOO_LARGE', 'INVALID_UTF8', 'INPUT_TIMEOUT', 'GIT_TIMEOUT'];
   console.log(JSON.stringify({ status: 'ERROR', reason: known.includes(err.message) ? err.message : 'INPUT_OR_GIT_ERROR' })); process.exitCode = 2;
 }
