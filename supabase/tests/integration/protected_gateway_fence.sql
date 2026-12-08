@@ -1,6 +1,6 @@
 -- #221 C3a: late disposable privilege experiment, NOT a migration.
 -- The preceding legacy HTTP and I2 tests have already finished.
--- RED deliberately retains existing direct authenticated write grants.
+-- Both previous direct write paths must be disabled before gateway use.
 BEGIN;
 CREATE ROLE brewmate_protected_gateway NOLOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT brewmate_protected_gateway TO authenticator;
@@ -47,6 +47,9 @@ ALTER POLICY receipt_owner_insert ON protected_contract_test.operation_receipts
  WITH CHECK (owner_subject=(SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')
     AND (SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role') IN ('authenticated','brewmate_protected_gateway'));
 
+REVOKE EXECUTE ON FUNCTION public.protected_write_probe(text,integer,integer,timestamptz,jsonb),
+ public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role,authenticator;
 GRANT EXECUTE ON FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb)
  TO brewmate_protected_gateway;
 COMMIT;
