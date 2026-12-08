@@ -488,3 +488,16 @@ export function inspectProtectedSource(raw: string | null, source: LegacySourceR
   }
   return { status: 'observed_source_match' }
 }
+
+export type ProtectedImportInspection =
+  | Exclude<ProtectedSourceInspection, { status: 'observed_source_match' }>
+  | { status: 'observed_source_fidelity_checked' }
+  | { status: 'blocked'; reason: 'numeric_fidelity' }
+
+/** Experimental stronger import check; not an activation grant.
+ * RED baseline: delegates to existing source inspection.
+ */
+export function inspectProtectedImportSource(raw: string | null, source: LegacySourceReader): ProtectedImportInspection {
+  const prior = inspectProtectedSource(raw, source)
+  return prior.status === 'observed_source_match' ? { status: 'observed_source_fidelity_checked' } : prior
+}

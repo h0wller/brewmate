@@ -115,3 +115,9 @@ export function inspectRawJson(raw: string): RawJsonInspection {
     return error === 'raw_json_limit' ? 'raw_json_limit' : 'invalid_json'
   }
 }
+
+/** Experimental stronger import check. RED baseline: syntax only. */
+export type RawJsonFidelityInspection = RawJsonInspection | 'numeric_fidelity'
+export function inspectRawJsonFidelity(raw: string): RawJsonFidelityInspection {
+  return inspectRawJson(raw)
+}
