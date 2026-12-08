@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 
-const modules = new Set(['/protected-stage-idb.mjs', '/protected-stage-idb-check.mjs'])
+const modules = new Set(['/protected-stage-idb.mjs', '/protected-stage-idb-check.mjs', '/protected-stage-idb-outbox.mjs'])
 const server = createServer(async (req, res) => {
   try {
     if (req.url === '/') {
@@ -37,7 +37,7 @@ try {
   })
   console.log('Chromium ' + browser.version())
   for (const result of results) console.log('PASS: ' + result)
-  console.log('PASS: B2a/B2b3b ' + results.length + ' checks')
+  console.log('PASS: B2a/B2b3b/I1 ' + results.length + ' checks')
 } finally {
   if (browser) await browser.close()
   await new Promise(resolve => server.close(resolve))

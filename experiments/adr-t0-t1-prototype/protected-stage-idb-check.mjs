@@ -1,3 +1,4 @@
+import { OUTBOX_SLOT, prepareProtectedOperation, readProtectedOperation, resumeProtectedOperation } from './protected-stage-idb-outbox.mjs'
 import { stageEnvelope, STAGE_STORE, STAGE_SLOT, ACTIVE_COPY_SLOT, ACTIVATION_SLOT, ACTIVATION_MARKER, commitExperimentalMarker } from './protected-stage-idb.mjs'
 
 function equal(actual, expected, label) {
@@ -198,6 +199,127 @@ export async function runChecks() {
     equal((await commitExperimentalMarker(closedMarker, first)).status, 'storage_failed', 'closed marker connection')
     equal(localStorage.getItem(legacyKey), first, 'legacy unchanged through all experiments')
     results.push('B2b3b corrupt pairs and closed storage refuse without legacy mutation')
+    // I1: test-only durable single intent, simulated bound transport.
+    const scope = { subject:'synthetic-alice', code:'QA-DATA' }
+    const foreign = { subject:'synthetic-bob', code:'QA-DATA' }
+    const request = { p_code:scope.code,p_contract_version:1,p_expected_generation:7,
+      p_expected_updated_at:'2026-12-08T05:00:00.123456+00:00',
+      p_operation_id:'33333333-3333-4333-8333-000000000001',p_data:{recipes:[{id:'sample',note:'☕'}]} }
+    const raw = ' ' + JSON.stringify(request) + ' '
+    const changed = JSON.stringify({...request,p_data:{recipes:[]}})
+    const receipt = {status:'committed',committed_generation:8,committed_updated_at:'2026-12-08T05:00:00.123457+00:00'}
+    const pending = await open('outbox-pending')
+    equal((await prepareProtectedOperation(pending,scope,raw)).status,'prepared','prepare before send')
+    equal((await prepareProtectedOperation(pending,scope,raw)).status,'verified_repeat','exact repeat')
+    equal((await prepareProtectedOperation(pending,scope,changed)).status,'divergent','changed intent refused')
+    equal((await readProtectedOperation(pending,scope)).raw,raw,'raw request preserved')
+    pending.close()
+    const outboxReopened = await open('outbox-pending')
+    let sends=0
+    const transport=async input=>{
+      sends++
+      equal(input,raw,'transport receives exact stored bytes')
+      throw new Error('simulated lost response')
+    }
+    equal((await resumeProtectedOperation(outboxReopened,scope,transport)).status,'unconfirmed','unknown transport result')
+    equal((await readProtectedOperation(outboxReopened,scope)).raw,raw,'pending after failure')
+    equal((await resumeProtectedOperation(outboxReopened,foreign,transport)).status,'scope_mismatch','wrong subject refused')
+    equal((await resumeProtectedOperation(outboxReopened,{...scope,code:'OTHER'},transport)).status,'scope_mismatch','wrong dataset refused')
+    equal(sends,1,'no foreign transport')
+    results.push('I1 exact pending bytes across reopen, unknown response and scope mismatch')
+
+    for (const bad of [
+      {status:'conflict'},
+      {...receipt,committed_generation:9},
+      {...receipt,committed_updated_at:request.p_expected_updated_at},
+      {...receipt,committed_updated_at:'2026-02-31T05:00:00.123457+00:00'},
+      {...receipt,committed_updated_at:'2026-12-08T05:00:00.123455+00:00'},
+      {...receipt,committed_updated_at:'not a timestamp'},
+      null
+    ]) {
+      equal((await resumeProtectedOperation(outboxReopened,scope,async()=>bad)).status,'unconfirmed','invalid or noncommit response')
+      equal((await readProtectedOperation(outboxReopened,scope)).status,'pending','not acknowledged')
+    }
+    equal((await resumeProtectedOperation(outboxReopened,scope,async input=>{
+      equal(input,raw,'same retry request')
+      return receipt
+    })).status,'committed','receipt accepted')
+    outboxReopened.close()
+    const acknowledged=await open('outbox-pending')
+    const confirmed=await readProtectedOperation(acknowledged,scope)
+    equal(confirmed.status,'committed','committed after reopen')
+    equal(confirmed.raw,raw,'retained intent after receipt')
+    equal(JSON.stringify(confirmed.receipt),JSON.stringify(receipt),'historical exact token')
+    equal((await resumeProtectedOperation(acknowledged,scope,async()=>{sends++;return receipt})).status,'committed','already committed no send')
+    equal(sends,1,'no new network on committed slot')
+    equal((await prepareProtectedOperation(acknowledged,scope,changed)).status,'divergent','no automatic slot rotation')
+    results.push('I1 receipt validation, microsecond precision, historical acknowledgement survives reopen')
+
+    const concurrentA=await open('outbox-race')
+    const concurrentB=await open('outbox-race')
+    const candidates=await Promise.all([prepareProtectedOperation(concurrentA,scope,raw),prepareProtectedOperation(concurrentB,scope,changed)])
+    equal(candidates.filter(r=>r.status==='prepared').length,1,'one prepared intent')
+    equal(candidates.filter(r=>r.status==='divergent').length,1,'one refused intent')
+    const chosen=(await readProtectedOperation(concurrentA,scope)).raw
+    equal(chosen,candidates[0].status==='prepared'?raw:changed,'winning bytes')
+    let arrived=0
+    let release
+    const both=new Promise(resolve=>{release=resolve})
+    const duplicateTransport=async input=>{
+      equal(input,chosen,'both requests same intent')
+      if(++arrived===2)release()
+      await both
+      return receipt
+    }
+    const outcomes=await Promise.all([resumeProtectedOperation(concurrentA,scope,duplicateTransport),resumeProtectedOperation(concurrentB,scope,duplicateTransport)])
+    equal(outcomes.filter(r=>r.status==='committed').length,2,'two matching acknowledgements')
+    equal((await readProtectedOperation(concurrentA,scope)).status,'committed','single durable receipt')
+    results.push('I1 competing prepare and simultaneous exact acknowledgements across two connections')
+
+    const failPrepare=await open('outbox-abort-prepare')
+    const addBefore=IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add=function(...args){
+      const req=addBefore.apply(this,args)
+      if(args[1]===OUTBOX_SLOT)this.transaction.abort()
+      return req
+    }
+    try{
+      equal((await prepareProtectedOperation(failPrepare,scope,raw)).status,'aborted','prepare rollback')
+    } finally {IDBObjectStore.prototype.add=addBefore}
+    equal((await readProtectedOperation(failPrepare,scope)).status,'absent','aborted prepare absent')
+    equal((await resumeProtectedOperation(failPrepare,scope,async()=>{sends++;return receipt})).status,'absent','no intent no transport')
+    equal(sends,1,'no network without intent')
+    equal((await prepareProtectedOperation(failPrepare,scope,raw)).status,'prepared','prepare retry')
+    const putBefore=IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put=function(...args){
+      const req=putBefore.apply(this,args)
+      if(args[1]===OUTBOX_SLOT)this.transaction.abort()
+      return req
+    }
+    try {
+      equal((await resumeProtectedOperation(failPrepare,scope,async()=>receipt)).status,'aborted','receipt persistence abort')
+    } finally {IDBObjectStore.prototype.put=putBefore}
+    equal((await readProtectedOperation(failPrepare,scope)).status,'pending','receipt abort preserves intent')
+    equal((await readProtectedOperation(failPrepare,scope)).raw,raw,'receipt abort preserves exact bytes')
+    equal((await resumeProtectedOperation(failPrepare,scope,async()=>receipt)).status,'committed','retry receipt')
+    results.push('I1 actual IndexedDB prepare and acknowledgement rollback, safe repeat')
+
+    const invalid=await open('outbox-invalid')
+    for (const bad of ['', '{}', JSON.stringify({...request,p_contract_version:2}),
+      JSON.stringify({...request,p_code:'OTHER'}),JSON.stringify({...request,p_expected_generation:2147483647}),
+      JSON.stringify({...request,p_operation_id:'bad'}),JSON.stringify({...request,authorization:'private'})]) {
+      equal((await prepareProtectedOperation(invalid,scope,bad)).status,'invalid','invalid request')
+    }
+    equal((await readProtectedOperation(invalid,scope)).status,'absent','invalid intent not stored')
+    await seed(invalid,{version:999},OUTBOX_SLOT)
+    equal((await resumeProtectedOperation(invalid,scope,async()=>{sends++;return receipt})).status,'corrupt','corrupt slot refused')
+    equal((await prepareProtectedOperation(invalid,scope,raw)).status,'corrupt','corrupt slot not overwritten')
+    equal(JSON.stringify(await readSlot(invalid,OUTBOX_SLOT)),'{"version":999}','corrupt bytes unchanged')
+    invalid.close()
+    equal((await resumeProtectedOperation(invalid,scope,async()=>{sends++;return receipt})).status,'storage_failed','closed storage refusal')
+    equal(sends,1,'no network on corrupt or closed storage')
+    equal(localStorage.getItem(legacyKey),first,'legacy unchanged')
+    results.push('I1 invalid, corrupt and unavailable storage fail closed without transport')
     return results
   } finally {
     for (const db of databases) db.close()
