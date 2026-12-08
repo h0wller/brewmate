@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const cli = fileURLToPath(new URL('./pilot.mjs', import.meta.url));
 function fixture(t) {
@@ -159,4 +159,56 @@ test('P0 preserves refusal of empty, truncated JSON and UTF-8 BOM', () => {
   for (const input of ['', '{"issue":209', '\uFEFF{"issue":209,"status":"DONE"}']) {
     assert.deepEqual(metricInput(Buffer.from(input)), { code: 2, body: { status: 'ERROR', reason: 'INPUT_OR_GIT_ERROR' } });
   }
+});
+
+test('P0 times out on a held-open input stream, even with complete-looking JSON', async t => {
+  const { spawn } = await import('node:child_process');
+  const runOpen = input => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, 'metric'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stdin.on('error', () => {});
+    child.once('error', reject);
+    const guard = setTimeout(() => { child.kill(); reject(new Error('CLI did not exit on its own deadline')); }, 9000);
+    t.after(() => { clearTimeout(guard); if (child.exitCode === null && child.signalCode === null) child.kill(); });
+    child.once('close', (code, signal) => {
+      clearTimeout(guard);
+      try { assert.equal(signal, null); resolve({ code, body: JSON.parse(output) }); }
+      catch (error) { reject(error); }
+    });
+    child.stdin.write(input);
+  });
+  const results = await Promise.all([
+    runOpen('{"issue":209,"status":"DONE"}'),
+    runOpen('{"issue":209'),
+  ]);
+  for (const result of results) assert.deepEqual(result, { code: 2, body: { status: 'ERROR', reason: 'INPUT_TIMEOUT' } });
+});
+test('P0 applies Git subprocess deadline and distinguishes a simulated ancestry timeout', t => {
+  const f = fixture(t);
+  const root = mkdtempSync(join(tmpdir(), 'bm-git-timeout-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const mock = join(root, 'mock.mjs');
+  writeFileSync(mock, `import cp from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+const real = cp.execFileSync;
+cp.execFileSync = function (file, args, options) {
+  if (file === 'git') {
+    if (options.timeout !== 10000 || options.killSignal !== 'SIGKILL') throw new Error('Missing Git deadline');
+    if (args.includes('merge-base')) throw Object.assign(new Error('Synthetic timeout'), { code: 'ETIMEDOUT' });
+  }
+  return real(file, args, options);
+};
+syncBuiltinESMExports();
+`);
+  const p = spawnSync(process.execPath, ['--import', pathToFileURL(mock).href, cli, 'gate'], {
+    cwd: f.root, input: JSON.stringify({ contract: f.contract, evidence: f.evidence }), encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(p.error, undefined); assert.equal(p.signal, null); assert.equal(p.status, 2);
+  assert.deepEqual(JSON.parse(p.stdout), { status: 'ERROR', reason: 'GIT_TIMEOUT' });
+  f.git('switch', '--orphan', 'unrelated'); f.git('commit', '--allow-empty', '-m', 'unrelated');
+  assert.deepEqual(f.run('gate', { contract: { ...f.contract, branch: 'unrelated' }, evidence: f.evidence }), {
+    code: 2, body: { status: 'ERROR', reason: 'BASE_NOT_ANCESTOR' },
+  });
 });
