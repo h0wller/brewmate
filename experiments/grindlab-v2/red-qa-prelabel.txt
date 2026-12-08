@@ -1,0 +1,18 @@
+test_qa_prelabel (unittest.loader._FailedTest.test_qa_prelabel) ... ERROR
+
+======================================================================
+ERROR: test_qa_prelabel (unittest.loader._FailedTest.test_qa_prelabel)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_qa_prelabel
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/tmp/brew-r1a16/grindlab-v2/tests/test_qa_prelabel.py", line 7, in <module>
+    from src.qa_integration import derive_scope, derive_acquisition_scope
+ImportError: cannot import name 'derive_acquisition_scope' from 'src.qa_integration' (/tmp/brew-r1a16/grindlab-v2/src/qa_integration.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

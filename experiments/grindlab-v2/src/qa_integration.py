@@ -10,20 +10,19 @@ from . import annotation_metrics as am, annotation_audit as aa, binding, benchma
 ROLES=pr.ROLES
 
 
-def derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,roster,codebook_sha256,*,synthetic=False):
-    """Derive both native contexts per readable attempt, not caller declarations.
-
-    All stopped/no-file/undecodable/layout-unavailable cases are bound into a
-    disposition digest. Refused unreadable geometry must have no invented masks.
-    This operation does not adjudicate or admit those cases.
-    """
+def _verified_acquisition(ledger,evidence_index,ledger_digest,artifacts,synthetic):
     audit=binding.audit(ledger,evidence_index,ledger_digest,artifacts,synthetic=synthetic)
     pr._require(audit['verified'],'ledger-integrity')
-    pr._keys(index,artifacts,'annotation-index-inventory');pr._keys(inputs,artifacts,'annotation-input-inventory')
+    return audit
+
+
+def _derive_acquisition(ledger,evidence_index,ledger_digest,artifacts,layouts,roster,codebook_sha256,audit,*,synthetic):
+    """One shared derivation for pre-label and post-label scope commitments."""
+    pr._keys(layouts,artifacts,'layout-inventory')
     pr._require(manifest._digest(codebook_sha256),'codebook-hash')
     pr._keys(roster,(*ROLES,'qa'),'roster-contract')
     pr._require(all(am._id(v) for v in roster.values()) and len(set(roster.values()))==4,'distinct-declared-roles')
-    contexts={};docs={};geometry={};disposition={'slots':{},'slot_status':{},'stop_reason':ledger.get('stop_reason')}
+    contexts={};geometry={};disposition={'slots':{},'slot_status':{},'stop_reason':ledger.get('stop_reason')}
     for session in ledger['sessions']:
         for shot in session['shots']:
             slot=session['id']+'/'+shot['slot'];rows=[];disposition['slots'][slot]=rows
@@ -36,35 +35,84 @@ def derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,rost
                 rows.append(row)
                 if h is None:
                     row['status']='declared-no-file';continue
-                ix,item=index[h],inputs[h];size=checked['native_size'];eligible=checked['eligible']
+                layout=layouts[h];size=checked['native_size'];eligible=checked['eligible']
                 if size is None:
-                    pr._require(not eligible and ix is None and item is None,'undecodable-labels')
+                    pr._require(not eligible and layout is None,'undecodable-labels')
                     row['status']='no-native-decode';continue
-                pr._keys(ix,('layout_sha256',*ROLES),'annotation-index-contract');pr._keys(item,('paper_rects',*ROLES),'annotation-input-contract')
-                ld=ix['layout_sha256'];raw,ev=artifacts[h]
-                pr._require(manifest._digest(ld) and hmac.compare_digest(tiles.capture_layout_digest(h,evidence_index[h],item['paper_rects']),ld),'layout-hash')
+                pr._keys(layout,('layout_sha256','paper_rects'),'layout-contract')
+                ld=layout['layout_sha256'];raw,ev=artifacts[h]
+                pr._require(manifest._digest(ld) and hmac.compare_digest(tiles.capture_layout_digest(h,evidence_index[h],layout['paper_rects']),ld),'layout-hash')
                 row['layout_sha256']=ld;w,height=size
                 try:
-                    plane,zones,guards,boxes=tiles._layout(ev,w,height,item['paper_rects'])
+                    plane,zones,guards,boxes=tiles._layout(ev,w,height,layout['paper_rects'])
                 except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
                     pr._require(not eligible,'eligible-layout-invalid')
-                    pr._require(all(ix[r]==[] and item[r]==[] for r in ROLES),'unavailable-layout-invented-labels')
                     row['status']='layout-unavailable';row['layout_failure']=str(exc) if isinstance(exc,ValueError) else 'layout-contract';continue
+                # Historical status names describe the required labeling route,
+                # not the existence or completeness of a pre-label package.
                 row['status']='labeled-eligible' if eligible else 'labeled-capture-refused'
-                for role in ROLES:
-                    pr._require(isinstance(ix[role],list) and len(ix[role])==2 and isinstance(item[role],list) and len(item[role])==2,'both-sides-required')
                 geo=benchmark._geometry_evidence(raw,ev,size) if eligible else None
                 for side,box in enumerate(boxes):
                     cid=key.replace('/','.')+'.'+str(side);row['contexts'].append(cid)
                     ctx={'source_sha256':h,'evidence_sha256':evidence_index[h],'layout_sha256':ld,'native_size':size,'box':list(box),'side':side}
-                    contexts[cid]=ctx;docs[cid]={r:item[r][side] for r in ROLES}
-                    for role in ROLES:
-                        am._read(docs[cid][role],ix[role][side],ctx,True)
-                        pr._require(docs[cid][role]['annotator_id']==roster[role],'document-roster')
+                    am._context(ctx);contexts[cid]=ctx
                     if eligible:geometry[cid]=(plane,zones[side],guards[side],geo)
     scope={'version':'qa-scope-proposal-v1','synthetic':synthetic,'ledger_sha256':ledger_digest,
            'codebook_sha256':codebook_sha256,'disposition_sha256':am.digest(disposition),'roster':dict(roster),'contexts':contexts}
-    return {'scope':scope,'documents':docs,'disposition':disposition,'geometry':geometry,'selected':audit['selected']}
+    return {'scope':scope,'disposition':disposition,'geometry':geometry,'selected':audit['selected']}
+
+
+def derive_acquisition_scope(ledger,evidence_index,ledger_digest,artifacts,layouts,roster,codebook_sha256,*,synthetic=False):
+    """QA-private pre-label inventory for the existing R1-shaped ledger.
+
+    No annotation or candidate input. `layouts` maps each expected source to
+    its layout digest and paper rectangles, or None for undecodable bytes.
+    Caller independently validates and freezes the resulting scope BEFORE
+    labeling. Do not send this private inventory (slot/side/source identifiers)
+    to blinded readers. No admission or evidence of actual custody. A separate
+    development-only ledger is required for a different acquisition schedule.
+    """
+    audit=_verified_acquisition(ledger,evidence_index,ledger_digest,artifacts,synthetic)
+    result=_derive_acquisition(ledger,evidence_index,ledger_digest,artifacts,layouts,roster,codebook_sha256,audit,synthetic=synthetic)
+    return {k:result[k] for k in ('scope','disposition','selected')}
+
+
+def derive_scope(ledger,evidence_index,ledger_digest,artifacts,index,inputs,roster,codebook_sha256,*,synthetic=False):
+    """Derive scope from acquisition, then validate all three label inventories.
+
+    All stopped/no-file/undecodable/layout-unavailable cases are bound into a
+    disposition digest. Refused unreadable geometry must have no invented masks.
+    This operation does not adjudicate or admit those cases.
+    """
+    audit=_verified_acquisition(ledger,evidence_index,ledger_digest,artifacts,synthetic)
+    pr._keys(index,artifacts,'annotation-index-inventory');pr._keys(inputs,artifacts,'annotation-input-inventory')
+    layouts={}
+    for h in artifacts:
+        ix,item=index[h],inputs[h]
+        if ix is None and item is None:
+            layouts[h]=None;continue
+        pr._keys(ix,('layout_sha256',*ROLES),'annotation-index-contract');pr._keys(item,('paper_rects',*ROLES),'annotation-input-contract')
+        layouts[h]={'layout_sha256':ix['layout_sha256'],'paper_rects':item['paper_rects']}
+    derived=_derive_acquisition(ledger,evidence_index,ledger_digest,artifacts,layouts,roster,codebook_sha256,audit,synthetic=synthetic)
+    docs={}
+    for rows in derived['disposition']['slots'].values():
+        for row in rows:
+            h=row['source_sha256']
+            if h is None:continue
+            ix,item=index[h],inputs[h]
+            if row['status']=='no-native-decode':
+                pr._require(ix is None and item is None,'undecodable-labels');continue
+            if row['status']=='layout-unavailable':
+                pr._require(all(ix[r]==[] and item[r]==[] for r in ROLES),'unavailable-layout-invented-labels');continue
+            for role in ROLES:
+                pr._require(isinstance(ix[role],list) and len(ix[role])==2 and isinstance(item[role],list) and len(item[role])==2,'both-sides-required')
+            for cid in row['contexts']:
+                ctx=derived['scope']['contexts'][cid];side=ctx['side'];docs[cid]={r:item[r][side] for r in ROLES}
+                for role in ROLES:
+                    am._read(docs[cid][role],ix[role][side],ctx,True)
+                    pr._require(docs[cid][role]['annotator_id']==roster[role],'document-roster')
+    derived['documents']=docs
+    return derived
 
 
 def _coverage(derived,index):
