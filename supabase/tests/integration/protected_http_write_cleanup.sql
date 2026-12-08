@@ -1,6 +1,8 @@
 -- C2c2 cleanup: disposable integration DB only, not a production migration.
 -- Remove the experimental authorization path before the original ACL audit.
 BEGIN;
+DROP FUNCTION public.protected_raw_probe(bytea);
+DROP FUNCTION public.protected_write_raw_receipt_probe(bytea);
 DROP FUNCTION public.protected_read_probe(text,integer);
 DROP FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb);
 DROP FUNCTION public.protected_write_probe(text,integer,integer,timestamptz,jsonb);
@@ -19,7 +21,9 @@ DROP ROLE brewmate_protected_rpc_executor;
 
 DO $audit$
 BEGIN
- IF to_regprocedure('public.protected_write_probe(text,integer,integer,timestamp with time zone,jsonb)') IS NOT NULL
+ IF to_regprocedure('public.protected_raw_probe(bytea)') IS NOT NULL
+    OR to_regprocedure('public.protected_write_raw_receipt_probe(bytea)') IS NOT NULL
+    OR to_regprocedure('public.protected_write_probe(text,integer,integer,timestamp with time zone,jsonb)') IS NOT NULL
     OR to_regprocedure('public.protected_read_probe(text,integer)') IS NOT NULL
     OR to_regprocedure('public.protected_write_receipt_probe(text,integer,integer,timestamp with time zone,uuid,jsonb)') IS NOT NULL
     OR to_regnamespace('protected_contract_test') IS NOT NULL

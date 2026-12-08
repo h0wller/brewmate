@@ -1,5 +1,6 @@
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
 import { inspectRawJson, inspectRawJsonFidelity } from './rawJsonInspection'
+import { safeCollectionClocks, safeEpochMs, type ClockCollection } from './protectedClockInspection'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePhotoProfiles } from '../grind/store'
 import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
@@ -490,54 +491,23 @@ export function inspectProtectedSource(raw: string | null, source: LegacySourceR
   return { status: 'observed_source_match' }
 }
 
-/** B2 experimental arithmetic admission, not a calendar or future-date limit.
- * Known stored epoch-ms fields are integer clocks. Refuse rather than round
- * ambiguous historical values. Missing optional fields stay absent.
- */
-function safeEpochMs(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
+// Storage-key mapping only; the arithmetic predicate is shared with the
+// protected wire admission experiment. The local scope remains unchanged.
+const importClockCollections = new Map<string, ClockCollection>([
+  ['brewmate.recipes.v1', 'recipes'],
+  ['brewmate.beans.v1', 'beans'],
+  ['brewmate.cupping.v1', 'sessions'],
+  ['brewmate.logs.v1', 'logs'],
+  ['brewmate.deleted.v1', 'deleted'],
+  [GRIND_CHECKS_KEY, 'grindChecks'],
+  [PHOTO_GRIND_PROFILES_KEY, 'photoProfiles'],
+  [DIAL_IN_PROFILES_KEY, 'dialInProfiles'],
+  [EXTRACTION_RECORDS_KEY, 'extractionRecords'],
+])
 
-function safePresentClocks(record: Record<string, unknown>, fields: readonly string[]): boolean {
-  return fields.every(field => !Object.hasOwn(record, field) || safeEpochMs(record[field]))
-}
-
-/** Apply only to known identity/order fields, never to nested opaque
- * measurement/provenance or generic field names in unrelated collections.
- * Existing semantic diagnostics still decide shape and required fields.
- */
 function safeImportClocks(key: string, value: unknown): boolean {
-  if (key === 'brewmate.deleted.v1') {
-    return !dataObject(value) || Object.values(value).every(safeEpochMs)
-  }
-  if (!Array.isArray(value)) return true
-  return value.every(candidate => {
-    if (!dataObject(candidate)) return true
-    switch (key) {
-      case 'brewmate.recipes.v1':
-        // mutateStoredRecipe increments previous + 1; admit one safe successor.
-        // This is not a guarantee of safe arithmetic on future writes.
-        return safePresentClocks(candidate, ['createdAt', 'updatedAt']) &&
-          (!Object.hasOwn(candidate, 'updatedAt') || (candidate.updatedAt as number) < Number.MAX_SAFE_INTEGER)
-      case 'brewmate.beans.v1':
-      case 'brewmate.cupping.v1':
-        return safePresentClocks(candidate, ['createdAt', 'updatedAt'])
-      case 'brewmate.logs.v1':
-        return safePresentClocks(candidate, ['createdAt', 'updatedAt', 'startedAt'])
-      case GRIND_CHECKS_KEY:
-        // at is used both in retention sorting and as a historical revision.
-        return safePresentClocks(candidate, ['at', 'createdAt', 'updatedAt'])
-      case PHOTO_GRIND_PROFILES_KEY:
-        return safePresentClocks(candidate, ['updatedAt'])
-      case DIAL_IN_PROFILES_KEY:
-        return safePresentClocks(candidate, ['savedAt'])
-      case EXTRACTION_RECORDS_KEY:
-        return !Object.hasOwn(candidate, 'cupAnchor') || !dataObject(candidate.cupAnchor) ||
-          safePresentClocks(candidate.cupAnchor, ['createdAt', 'startedAt'])
-      default:
-        return true
-    }
-  })
+  const collection = importClockCollections.get(key)
+  return collection === undefined || safeCollectionClocks(collection, value)
 }
 
 export type ProtectedImportInspection =

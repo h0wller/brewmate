@@ -202,3 +202,271 @@ const judgePayload = {...judgeCurrent.data,logs:[...judgeCurrent.data.logs,...ju
   extractionRecords:[...(judgeCurrent.data.extractionRecords??[]),...judgeDeep.extractionRecords]}
 await noChange('Judge P2 fresh HTTP rejects deep record with no receipt',()=>writeReceipt(a,writeArgs(judgeCurrent,A,operation(190),judgePayload)),receiptStatus('invalid_extraction'))
 console.log('PASS: Judge P2 shared fixtures '+judgeCases.length+'/'+judgeCases.length+' and HTTP refusal')
+
+
+// #221 C1: send exact raw bytes rather than JSON.stringify(parsedObject).
+// Check only a diagnostic; successful probe is NOT authorization to write.
+const rawEndpoint='/rpc/protected_raw_probe'
+const rawRequest=async (bytes,auth=a,method='POST',contentType='application/octet-stream')=>{
+  const response=await fetch(url+rawEndpoint,{method,headers:{
+    ...(auth?{Authorization:'Bearer '+auth}:{}),
+    ...(bytes===undefined?{}:{'Content-Type':contentType}),
+  },...(bytes===undefined?{}:{body:bytes})})
+  const raw=await response.text()
+  let body
+  try{body=JSON.parse(raw)}catch{body=raw}
+  return {status:response.status,body}
+}
+const bytes=text=>Buffer.from(text,'utf8')
+const atLimit='{"x":"'+'a'.repeat(1048576-8)+'"}'
+assert.equal(Buffer.byteLength(atLimit),1048576)
+const rawCases=[
+  ['ordinary',bytes('{"dose":15.5,"tds":9.18}'),'ok'],
+  ['spaces and distinct scopes',bytes(' {"x":1,"nested":{"x":2},"items":[{"x":3},{"x":4}]} '),'ok'],
+  ['json-like string',bytes('{"text":"{\\"x\\":1,\\"x\\":2}"}'),'ok'],
+  ['distinct Unicode normalization',bytes('{"é":1,"e\\u0301":2}'),'ok'],
+  ['distinct prototype names',bytes('{"__proto__":1,"constructor":2}'),'ok'],
+  ['exact duplicate',bytes('{"x":1,"x":2}'),'ambiguous_json'],
+  ['same value duplicate',bytes('{"x":1,"x":1}'),'ambiguous_json'],
+  ['escaped duplicate',bytes('{"x":1,"\\u0078":2}'),'ambiguous_json'],
+  ['nested duplicate',bytes('{"p_data":{"opaque":[{"x":1,"x":2}]}}'),'ambiguous_json'],
+  ['escaped astral duplicate',bytes('{"🫘":1,"\\ud83e\\uded8":2}'),'ambiguous_json'],
+  ['escaped quote duplicate',bytes('{"a\\"b":1,"a\\u0022b":2}'),'ambiguous_json'],
+  ['prototype duplicate',bytes('{"__proto__":1,"__proto__":2}'),'ambiguous_json'],
+  ['duplicate request parameter',bytes('{"p_data":{},"p_data":{"recipes":[]}}'),'ambiguous_json'],
+  ['invalid UTF-8',Buffer.from([0x7b,0x22,0xff,0x22,0x3a,0x31,0x7d]),'invalid_encoding'],
+  ['raw NUL byte',Buffer.from([0x7b,0x22,0,0x22,0x3a,0x31,0x7d]),'invalid_encoding'],
+  ['malformed syntax',bytes('{"x":1,}'),'invalid_json'],
+  ['non-object root',bytes('[{"x":1}]'),'invalid_json'],
+  ['empty body',bytes(''),'invalid_json'],
+  ['escaped NUL',bytes('{"x":"\\u0000"}'),['invalid_json','ambiguous_json','unsupported_jsonb']],
+  ['lone surrogate',bytes('{"x":"\\ud800"}'),['invalid_json','ambiguous_json','unsupported_jsonb']],
+  ['exact byte limit',bytes(atLimit),'ok'],
+  ['over byte limit',bytes(atLimit+' '),'raw_json_limit'],
+  ['multibyte exceeds byte limit',bytes('{"x":"'+'é'.repeat(524285)+'"}'),'raw_json_limit'],
+  // C1 does not claim JS number fidelity; later C2 must reject this case.
+  ['numeric fidelity not covered',bytes('{"x":9007199254740993}'),'ok'],
+]
+let rawFailures=0
+let rawChecks=0
+for(const [label,payload,expected] of rawCases){
+  const before=rows(), beforeReceipts=receipts()
+  const response=await rawRequest(payload)
+  const expectedCodes=Array.isArray(expected)?expected:[expected]
+  const valid=response.status===200 && expectedCodes.includes(response.body)
+  assert.deepEqual(rows(),before,label+' changed stored rows')
+  assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+  rawChecks++
+  // Never print body or bytes; even unexpected responses are untrusted.
+  if(!valid){rawFailures++;console.log('FAIL #221 C1 '+label+' HTTP '+response.status)}
+  else console.log('PASS #221 C1 '+label)
+}
+for(const [label,call,check] of [
+  ['anonymous',()=>rawRequest(bytes('{}'),null),r=>[400,401,403,404,405].includes(r.status)],
+  ['service role',()=>rawRequest(bytes('{}'),token('service_role',alice)),r=>[400,401,403,404,405].includes(r.status)],
+  ['missing subject',()=>rawRequest(bytes('{}'),token('authenticated')),r=>r.status===200&&r.body==='not_authorized'],
+  ['GET',()=>rawRequest(undefined,a,'GET'),r=>[400,401,403,404,405].includes(r.status)],
+  ['second authenticated subject read-only',()=>rawRequest(bytes('{}'),b),r=>r.status===200&&r.body==='ok'],
+]){
+  const before=rows(), beforeReceipts=receipts()
+  const response=await call()
+  assert.deepEqual(rows(),before,label+' changed stored rows')
+  assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+  rawChecks++
+  if(!check(response)){rawFailures++;console.log('FAIL #221 C1 '+label+' HTTP '+response.status)}
+  else console.log('PASS #221 C1 '+label)
+}
+console.log('#221 C1 raw HTTP checks '+(rawChecks-rawFailures)+'/'+rawChecks)
+assert.equal(rawFailures,0,'raw HTTP boundary mismatches')
+
+
+// #221 C2a: characterize, do not authorize a numeric server contract.
+// All tokens are synthetic strings. No JSON.parse of numeric fixture values
+// before inspection. Compare actual B1 against one candidate SQL approach.
+const fixedTokens = [
+  '0','-0','-0.00e5','0.0','0e+999','0e-999','0e+999999','0e-999999',
+  '0.1','9.18','35.0','1.50e+1','-1.2500','1000e-3',
+  '9007199254740991','9007199254740992','9007199254740993',
+  '-9007199254740993','0.10000000000000001','1.0000000000000001',
+  '1e-400','-1e-400','4e-324','5e-324','1e-323',
+  '2.2250738585072014e-308','2.225073858507201e-308',
+  '1.7976931348623157e308','1.7976931348623158e308','1e309','-1e400',
+  '1e20','1e21','1e23','1e-6','1e-7','1000000000000000100',
+  '1e9999999999999999999999999999999999',
+  '1e-9999999999999999999999999999999999',
+  '1e+'+'0'.repeat(100)+'1',
+  '1.'+'0'.repeat(1022),
+]
+let state = 0x221c2a
+const nextWord = () => {
+  state ^= state << 13; state ^= state >>> 17; state ^= state << 5
+  return state >>> 0
+}
+const view = new DataView(new ArrayBuffer(8))
+const generatedTokens = []
+for(let i=0;i<2048;i++){
+  view.setUint32(0,nextWord())
+  view.setUint32(4,nextWord())
+  const n = view.getFloat64(0)
+  if(!Number.isFinite(n))continue
+  generatedTokens.push(JSON.stringify(n),n.toPrecision(17))
+}
+const tokens = [...fixedTokens,...generatedTokens]
+// Synthetic corpus only. Enforce grammar before interpolation into the local
+// SQL session; hex encoding prevents SQL-string quoting issues.
+assert.ok(tokens.every(t=>/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(t)&&t.length<=1024))
+const scannerUrl = new URL('../../../src/migration/rawJsonInspection.ts',import.meta.url).href
+const oracle = JSON.parse(execFileSync(process.execPath,[
+  '--experimental-strip-types','--input-type=module','-e',
+  "import {readFileSync} from 'node:fs'; const {inspectRawJsonFidelity}=await import(process.argv[1]); process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0,'utf8')).map(t=>inspectRawJsonFidelity(t))))",
+  scannerUrl,
+],{input:JSON.stringify(tokens),encoding:'utf8',maxBuffer:2*1024*1024}))
+assert.equal(oracle.length,tokens.length)
+assert.ok(oracle.every(x=>x==='ok'||x==='numeric_fidelity'))
+const beforeC2=rows(), beforeReceiptsC2=receipts()
+const payloadHex=Buffer.from(JSON.stringify(tokens),'utf8').toString('hex')
+const observations=JSON.parse(sql(
+  "BEGIN;\nSET LOCAL extra_float_digits=3;\n"+
+  "CREATE TEMP TABLE c2_session_anchor (unused integer);\n"+
+  "CREATE FUNCTION pg_temp.c2_float_probe(t text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS $c2$\n"+
+  "DECLARE lexeme text; rendered text; v double precision; equal_decimal boolean;\n"+
+  "BEGIN\n"+
+  "  lexeme := (('{' || '\"n\":' || t || '}')::json -> 'n')::text;\n"+
+  "  BEGIN\n"+
+  "    v := lexeme::double precision;\n"+
+  "    rendered := v::text;\n"+
+  "    equal_decimal := lexeme::numeric = rendered::numeric AND NOT (left(lexeme,1)='-' AND v=0);\n"+
+  "    RETURN jsonb_build_object('lexeme',lexeme,'rendered',rendered,'accepted',equal_decimal,'error',false);\n"+
+  "  EXCEPTION WHEN data_exception THEN\n"+
+  "    RETURN jsonb_build_object('lexeme',lexeme,'rendered',rendered,'accepted',false,'error',true);\n"+
+  "  END;\n"+
+  "END;\n$c2$;\n"+
+  "SELECT jsonb_agg(pg_temp.c2_float_probe(t) ORDER BY i) FROM json_array_elements_text(convert_from(decode('"+payloadHex+"','hex'),'UTF8')::json) WITH ORDINALITY AS corpus(t,i);\nROLLBACK;"
+))
+assert.equal(observations.length,tokens.length)
+assert.deepEqual(rows(),beforeC2,'C2 characterization changed rows')
+assert.deepEqual(receipts(),beforeReceiptsC2,'C2 characterization changed receipts')
+let falseAccept=0,falseRefuse=0,lexemeChanges=0,pgErrors=0
+const examples=[]
+for(let i=0;i<tokens.length;i++){
+  const observed=observations[i]
+  assert.equal(typeof observed.accepted,'boolean')
+  assert.equal(typeof observed.error,'boolean')
+  if(observed.lexeme!==tokens[i])lexemeChanges++
+  if(observed.error)pgErrors++
+  const expected=oracle[i]==='ok'
+  if(observed.accepted!==expected){
+    if(observed.accepted)falseAccept++;else falseRefuse++
+    if(examples.length<12)examples.push({token:tokens[i],js:oracle[i],pg:observed.accepted?'ok':'refused',rendered:observed.rendered,error:observed.error})
+  }
+}
+assert.equal(lexemeChanges,0,'PostgreSQL json extraction changed synthetic raw number tokens')
+// Verify harness controls, without asserting unproven engine parity.
+for(const t of ['0','0.1','9.18','35.0']){
+  const i=tokens.indexOf(t)
+  assert.equal(oracle[i],'ok')
+  assert.equal(observations[i].accepted,true)
+}
+for(const t of ['-0','9007199254740993','1e-400','1e309']){
+  const i=tokens.indexOf(t)
+  assert.equal(oracle[i],'numeric_fidelity')
+  assert.equal(observations[i].accepted,false)
+}
+console.log('#221 C2a CHARACTERIZATION '+JSON.stringify({
+  count:tokens.length,fixed:fixedTokens.length,generated:generatedTokens.length,
+  jsAccepted:oracle.filter(x=>x==='ok').length,
+  pgAccepted:observations.filter(x=>x.accepted).length,
+  falseAccept,falseRefuse,lexemeChanges,pgErrors,
+}))
+for(const example of examples)console.log('#221 C2a SYNTHETIC MISMATCH '+JSON.stringify(example))
+// This is deliberately not a parity assertion. The next design must account
+// for every observed mismatch and cannot treat this experiment as admission.
+
+
+// #221 C2b: actual shared JS admission before the real read-only PG probe.
+// No client-supplied attestation and no database mutation.
+const { admitRawRequest } = await import('./protected_raw_admission.mjs')
+const c2bCases = [
+  ['coffee decimals',bytes(' {"dose":15.5,"tds":9.1800,"yield":35.0} '),'ok',1],
+  ['ordinary Unicode',bytes('{"bean":"🫘 é","x":0.1}'),'ok',1],
+  ['exact JS canonical 1',bytes('{"n":26548748360841790}'),'ok',1],
+  ['exact JS canonical 2',bytes('{"n":27267853023724470}'),'ok',1],
+  ['PG false accept 1',bytes('{"n":26548748360841792}'),'numeric_fidelity',0,'ok'],
+  ['PG false accept 2',bytes('{"n":27267853023724472}'),'numeric_fidelity',0,'ok'],
+  ['PG float8 false refusal',bytes('{"n":1e23}'),'ok',1],
+  ['unsafe integer rounded',bytes('{"n":9007199254740993}'),'numeric_fidelity',0,'ok'],
+  ['nested opaque rounded',bytes('{"p_data":{"opaque":[{"v":0.10000000000000001}]}}'),'numeric_fidelity',0,'ok'],
+  ['underflow',bytes('{"n":1e-400}'),'numeric_fidelity',0,'ok'],
+  ['subnormal rounding',bytes('{"n":4e-324}'),'numeric_fidelity',0,'ok'],
+  ['valid subnormal',bytes('{"n":5e-324}'),'ok',1],
+  ['overflow',bytes('{"n":1e400}'),'numeric_fidelity',0],
+  ['negative zero',bytes('{"n":-0.00e5}'),'numeric_fidelity',0,'ok'],
+  ['duplicate',bytes('{"x":1,"x":2}'),'ambiguous_json',0],
+  ['escaped duplicate',bytes('{"x":1,"\\u0078":2}'),'ambiguous_json',0],
+  ['malformed',bytes('{"x":1,}'),'invalid_json',0],
+  ['array root',bytes('[1]'),'invalid_json',0],
+  ['scalar root',bytes('null'),'invalid_json',0],
+  ['BOM not stripped',Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),bytes('{}')]),'invalid_json',0],
+  ['invalid UTF-8',Buffer.from([0x7b,0x22,0xff,0x22,0x3a,0x31,0x7d]),'invalid_encoding',0],
+  ['raw NUL',Buffer.from([0x7b,0x22,0,0x22,0x3a,0x31,0x7d]),'invalid_encoding',0],
+  ['byte limit',bytes(atLimit+' '),'raw_json_limit',0],
+  ['exact byte limit',bytes(atLimit),'ok',1],
+  ['token limit',bytes('{"n":1.'+'0'.repeat(1023)+'}'),'raw_json_limit',0],
+  ['depth limit',bytes('{"x":'+'['.repeat(256)+'0'+']'.repeat(256)+'}'),'raw_json_limit',0],
+  ['depth boundary',bytes('{"x":'+'['.repeat(255)+'0'+']'.repeat(255)+'}'),'ok',1],
+  ['PG Unicode refusal',bytes('{"x":"\\ud800"}'),['invalid_json','ambiguous_json','unsupported_jsonb'],1],
+  ['PG escaped NUL refusal',bytes('{"x":"\\u0000"}'),['invalid_json','ambiguous_json','unsupported_jsonb'],1],
+  ['PG numeric range refusal',bytes('{"n":0e-999999}'),['invalid_json','ambiguous_json','unsupported_jsonb','raw_json_limit'],1],
+  ['not bytes',{},'invalid_json',0],
+]
+let c2bFailures=0,c2bChecks=0,c2bForwarded=0
+const checkC2b=(label,valid)=>{
+  c2bChecks++
+  if(valid)console.log('PASS #221 C2b '+label)
+  else{c2bFailures++;console.log('FAIL #221 C2b '+label)}
+}
+for(const [label,payload,expected,calls,directExpected] of c2bCases){
+  const before=rows(),beforeReceipts=receipts()
+  let forwarded=0,exact=true,result
+  const original=payload instanceof Uint8Array?Buffer.from(payload):null
+  try{
+    result=await admitRawRequest(payload,async raw=>{
+      forwarded++
+      exact &&= original!==null && Buffer.isBuffer(raw) && raw!==payload && raw.equals(original)
+      return rawRequest(raw)
+    })
+  }catch{result='thrown'}
+  const directOk=directExpected===undefined||
+    (await rawRequest(original)).body===directExpected
+  const expectedCodes=Array.isArray(expected)?expected:[expected]
+  c2bForwarded+=forwarded
+  assert.deepEqual(rows(),before,label+' changed stored rows')
+  assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+  checkC2b(label,expectedCodes.includes(result)&&forwarded===calls&&exact&&directOk&&
+    (original===null||Buffer.from(payload).equals(original)))
+}
+// Transport failure must never become an admission or expose raw responses.
+for(const [label,forward,expected] of [
+  ['unexpected upstream code',async()=>({status:200,body:'private-body'}),'upstream_failure'],
+  ['non-200 upstream',async()=>({status:503,body:'ok'}),'upstream_failure'],
+  ['transport exception',async()=>{throw new Error('private-error')},'upstream_failure'],
+  ['upstream refusal',async()=>({status:200,body:'not_authorized'}),'not_authorized'],
+]){
+  let result,calls=0
+  try{result=await admitRawRequest(bytes('{}'),async raw=>{calls++;return forward(raw)})}catch{result='thrown'}
+  checkC2b(label,result===expected&&calls===1)
+}
+const mutable=bytes('{"n":1}')
+let sawOriginal=false
+let snapshotResult
+try{
+  snapshotResult=await admitRawRequest(mutable,async raw=>{
+    mutable.fill(0)
+    await Promise.resolve()
+    sawOriginal=raw.equals(bytes('{"n":1}'))
+    return {status:200,body:'ok'}
+  })
+}catch{snapshotResult='thrown'}
+checkC2b('caller mutation cannot change validated snapshot',sawOriginal&&snapshotResult==='ok')
+console.log('#221 C2b admission checks '+(c2bChecks-c2bFailures)+'/'+c2bChecks+'; actual PG forwards '+c2bForwarded)
+assert.equal(c2bFailures,0,'raw admission boundary mismatches')
