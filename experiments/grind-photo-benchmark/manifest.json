@@ -1,0 +1,146 @@
+{
+  "source": "jantielens/coffee-grind-size-analyzer",
+  "commit": "fba8a07e4b08a244ec144d19fdfd84bf964368d0",
+  "images": [
+    {
+      "id": "flash/setting20-1",
+      "lighting": "flash",
+      "setting": 20,
+      "path": "results/flash/setting20-1/normalized.jpg",
+      "blob": "b926607b4a9f194132c44a4b0c7ebe6b33ed134c"
+    },
+    {
+      "id": "flash/setting20-2",
+      "lighting": "flash",
+      "setting": 20,
+      "path": "results/flash/setting20-2/normalized.jpg",
+      "blob": "af6baed0a4b448e88fb4872bf2fbef542625e20f"
+    },
+    {
+      "id": "flash/setting20-3",
+      "lighting": "flash",
+      "setting": 20,
+      "path": "results/flash/setting20-3/normalized.jpg",
+      "blob": "64b457da2c1ee88122c8e7217fe1f56b850a3442"
+    },
+    {
+      "id": "flash/setting20-4",
+      "lighting": "flash",
+      "setting": 20,
+      "path": "results/flash/setting20-4/normalized.jpg",
+      "blob": "0ed344305cd53e71d00ef8c1015b71d5d31ed037"
+    },
+    {
+      "id": "flash/setting40-1",
+      "lighting": "flash",
+      "setting": 40,
+      "path": "results/flash/setting40-1/normalized.jpg",
+      "blob": "fdd5f41f8ff2236fe14c0834d3f2bd28b04a3d8b"
+    },
+    {
+      "id": "flash/setting40-2",
+      "lighting": "flash",
+      "setting": 40,
+      "path": "results/flash/setting40-2/normalized.jpg",
+      "blob": "b23da561105ab282261ea899d3d9b9a53186afb0"
+    },
+    {
+      "id": "flash/setting40-3",
+      "lighting": "flash",
+      "setting": 40,
+      "path": "results/flash/setting40-3/normalized.jpg",
+      "blob": "25446eaf47e723ea0de5eb3dd60e5cb109956fdd"
+    },
+    {
+      "id": "flash/setting40-4",
+      "lighting": "flash",
+      "setting": 40,
+      "path": "results/flash/setting40-4/normalized.jpg",
+      "blob": "6db25d9605987353203581e9513e6d4fe4edd28b"
+    },
+    {
+      "id": "flash/setting60-1",
+      "lighting": "flash",
+      "setting": 60,
+      "path": "results/flash/setting60-1/normalized.jpg",
+      "blob": "3e8eb5e764e39a5e2d86dd85fe7c0919b55518c7"
+    },
+    {
+      "id": "flash/setting60-2",
+      "lighting": "flash",
+      "setting": 60,
+      "path": "results/flash/setting60-2/normalized.jpg",
+      "blob": "32eca13f1e32c0b9793c702b9c06773ba56d6e21"
+    },
+    {
+      "id": "flash/setting60-3",
+      "lighting": "flash",
+      "setting": 60,
+      "path": "results/flash/setting60-3/normalized.jpg",
+      "blob": "0eaf1a43b1c5195525f97c87bf1505eae736ba7d"
+    },
+    {
+      "id": "flash/setting60-4",
+      "lighting": "flash",
+      "setting": 60,
+      "path": "results/flash/setting60-4/normalized.jpg",
+      "blob": "abf1f56af9a5b8d787550f1c20879152e39b7724"
+    },
+    {
+      "id": "flash/setting80-1",
+      "lighting": "flash",
+      "setting": 80,
+      "path": "results/flash/setting80-1/normalized.jpg",
+      "blob": "7e6f87a8d66d418efcae313bcb2f77cdc2cc06e6"
+    },
+    {
+      "id": "flash/setting80-2",
+      "lighting": "flash",
+      "setting": 80,
+      "path": "results/flash/setting80-2/normalized.jpg",
+      "blob": "7f20ba1d1ee5a30c82cdb10a27234491e0b7d2d1"
+    },
+    {
+      "id": "flash/setting80-3",
+      "lighting": "flash",
+      "setting": 80,
+      "path": "results/flash/setting80-3/normalized.jpg",
+      "blob": "93944d4662b81668fcd71f88d03bdb8d87c48987"
+    },
+    {
+      "id": "flash/setting80-4",
+      "lighting": "flash",
+      "setting": 80,
+      "path": "results/flash/setting80-4/normalized.jpg",
+      "blob": "3622897a46934b2ec7544f613f82d99f36436168"
+    },
+    {
+      "id": "no-flash/setting20",
+      "lighting": "no-flash",
+      "setting": 20,
+      "path": "results/no-flash/setting20/normalized.jpg",
+      "blob": "50893964e525c41ad5ebda35b38e5781f5c51f30"
+    },
+    {
+      "id": "no-flash/setting40",
+      "lighting": "no-flash",
+      "setting": 40,
+      "path": "results/no-flash/setting40/normalized.jpg",
+      "blob": "01375b21019d347e55587421cdcdd3f7f071bbeb"
+    },
+    {
+      "id": "no-flash/setting60",
+      "lighting": "no-flash",
+      "setting": 60,
+      "path": "results/no-flash/setting60/normalized.jpg",
+      "blob": "b8db197b11dac11826c614b9cf657b6c0a68350b"
+    },
+    {
+      "id": "no-flash/setting80",
+      "lighting": "no-flash",
+      "setting": 80,
+      "path": "results/no-flash/setting80/normalized.jpg",
+      "blob": "a167722c8f7a49eeeb878a7cbabe3e1b521a315d"
+    }
+  ]
+}
