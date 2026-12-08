@@ -45,18 +45,21 @@ function safeSum(values) {
 function reportSplit(pairs, records) {
   const joined = pairs.map(p => variants.map(v => records.get(p.id + ':' + v)));
   const observedRuns = joined.flat().filter(Boolean).length;
-  const result = { expectedPairs: pairs.length, observedRuns, acceptance: null, qualityLossPairs: null, criticalCandidateRuns: null, budget: null, metrics: null };
-  if (observedRuns !== pairs.length * 2) return { status: 'INCOMPLETE', ...result };
-  const [b,c] = variants.map((_,i) => joined.map(p => p[i]));
-  const acceptance = { baseline: b.filter(r => r.outcome === 'accepted').length, candidate: c.filter(r => r.outcome === 'accepted').length };
-  const qualityLossPairs = joined.filter(([a,z]) => a.outcome === 'accepted' && z.outcome !== 'accepted').length;
+  const missingRuns = pairs.length * 2 - observedRuns;
+  const [b,c] = variants.map((_,i) => joined.map(p => p[i]).filter(Boolean));
+  const qualityLossPairs = joined.filter(([a,z]) => a?.outcome === 'accepted' && z && z.outcome !== 'accepted').length;
   const criticalCandidateRuns = c.filter(r => r.criticalRegression === true).length;
-  const unknownCritical = joined.flat().some(r => r.criticalRegression === null);
   const budgetFor = (rows) => ({
     exceeded: rows.filter(r => (r.elapsedMs !== null && r.elapsedMs > r.wallMs) || (r.inputTokens !== null && r.inputTokens > r.tokenLimit) || (r.outputTokens !== null && r.outputTokens > r.tokenLimit) || (r.inputTokens !== null && r.outputTokens !== null && BigInt(r.inputTokens) + BigInt(r.outputTokens) > BigInt(r.tokenLimit))).length,
     unknown: rows.filter(r => r.elapsedMs === null || r.inputTokens === null || r.outputTokens === null).length,
   });
   const bb = budgetFor(b), cb = budgetFor(c);
+  const knownViolations = { qualityLossPairs, criticalCandidateRuns, baselineBudgetExceeded: bb.exceeded, candidateBudgetExceeded: cb.exceeded };
+  const result = { expectedPairs: pairs.length, observedRuns, missingRuns, knownViolations, acceptance: null, qualityLossPairs: null, criticalCandidateRuns: null, budget: null, metrics: null };
+  const knownStatus = qualityLossPairs || criticalCandidateRuns ? 'QUALITY_REGRESSION' : bb.exceeded || cb.exceeded ? 'BUDGET_EXCEEDED' : null;
+  if (missingRuns) return { ...result, status: knownStatus ?? 'INCOMPLETE' };
+  const acceptance = { baseline: b.filter(r => r.outcome === 'accepted').length, candidate: c.filter(r => r.outcome === 'accepted').length };
+  const unknownCritical = joined.flat().some(r => r.criticalRegression === null);
   const budget = { baselineExceeded: bb.exceeded, candidateExceeded: cb.exceeded, baselineUnknown: bb.unknown, candidateUnknown: cb.unknown };
   const values = {};
   for (const m of metrics) {
@@ -66,7 +69,7 @@ function reportSplit(pairs, records) {
     const candidateTotal = complete ? safeSum(c.map(r => r[m])) : null;
     values[m] = { coveredPairs, baselineTotal, candidateTotal, delta: complete ? candidateTotal - baselineTotal : null, baselinePerAccepted: complete && acceptance.baseline ? baselineTotal / acceptance.baseline : null, candidatePerAccepted: complete && acceptance.candidate ? candidateTotal / acceptance.candidate : null };
   }
-  return { ...result, status: qualityLossPairs || criticalCandidateRuns ? 'QUALITY_REGRESSION' : bb.exceeded || cb.exceeded ? 'BUDGET_EXCEEDED' : unknownCritical || bb.unknown || cb.unknown ? 'INCOMPLETE' : 'COMPLETE_NO_OBSERVED_REGRESSION', acceptance, qualityLossPairs, criticalCandidateRuns, budget, metrics: values };
+  return { ...result, status: knownStatus ?? (unknownCritical || bb.unknown || cb.unknown ? 'INCOMPLETE' : 'COMPLETE_NO_OBSERVED_REGRESSION'), acceptance, qualityLossPairs, criticalCandidateRuns, budget, metrics: values };
 }
 export function compare(plan, runs, expectedPlanSha) {
   const byId = validatePlan(plan, expectedPlanSha);
