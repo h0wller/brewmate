@@ -8,7 +8,7 @@ import copy
 import hmac
 import io
 from PIL import Image, ImageOps
-from . import annotation_metrics as am, binding, capture, footprint, manifest, session_metrics, tiles
+from . import annotation_metrics as am, binding, capture, footprint, manifest, session_metrics, tiles, coverage
 
 
 def benchmark_plan_digest(ledger_digest, index):
@@ -97,7 +97,9 @@ def evaluate_capture(raw, source_sha256, evidence, evidence_sha256, paper_rects,
             truth,ignore,classes,excluded=am._read(annotations[side],annotation_hashes[side],ctx,True)
             truth_geo={k:_measure(_global(m,box,w),ev,side,classes[k],plane,guards[side]) for k,m in truth.items()}
             if any(not g['resolved'] for g in truth_geo.values()): return fail('clear-reference-unresolved',True)
-            refs.append((ctx,truth_geo,classes,ignore))
+            ref_area=coverage.reference(annotations[side],annotation_hashes[side],ctx,plane,zones[side])
+            refs.append((ctx,truth_geo,classes,ignore,ref_area))
+        calibration=coverage.calibration_diagnostics(evidence,plane)
     except (ValueError,TypeError,ArithmeticError,IndexError,KeyError,AttributeError,OSError,RuntimeError,MemoryError):
         return fail('annotation-or-layout-contract',True)
     result=tiles.run_capture(raw,source_sha256,evidence,evidence_sha256,paper_rects,layout_sha256,synthetic=synthetic)
@@ -106,7 +108,7 @@ def evaluate_capture(raw, source_sha256, evidence, evidence_sha256, paper_rects,
     scores=[];diameters=[]
     try:
         for side,box in enumerate(boxes):
-            ctx,truth_geo,classes,ignore=refs[side];s=result['sides'][side]
+            ctx,truth_geo,classes,ignore,ref_area=refs[side];s=result['sides'][side]
             if s['side']!=side or s['source_rect']!=list(box) or s['pixel_index_space']!='source-native' or s['source_native_size']!=size:
                 raise ValueError('candidate coordinate mismatch')
             masks={a['id']:_local(a['pixels'],box,w) for a in s['candidates']}
@@ -123,12 +125,14 @@ def evaluate_capture(raw, source_sha256, evidence, evidence_sha256, paper_rects,
                 'candidate_classification':'B0-proposal-assumption-not-verified-isolation',
                 'candidate_zone_pixel_occupancy':s['zone_coverage_px'],
                 'candidate_exclusion_reasons':[a['reason'] for a in s['excluded']],
-                'candidate_unresolved_geometry':sum(v is None for v in pv.values())})
+                'candidate_unresolved_geometry':sum(v is None for v in pv.values()),
+                'projected_coverage':{'reference':ref_area,'candidate':coverage.candidate(s,pred_geo,plane,zones[side],w,h)}})
             # Candidate-only resolved values; reference never filters this list.
             diameters.append([v for v in pv.values() if v is not None])
     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError,AttributeError,MemoryError):
         return fail('scoring-contract-or-resource',True)
-    r.update(status='scored',sides=scores,reason=None)
+    r.update(status='scored',sides=scores,reason=None,calibration_diagnostics=calibration,
+             projected_reference_gate_passed=all(s['projected_coverage']['reference']['provisional_gate_passed'] for s in scores))
     if min(map(len,diameters))<session_metrics.MIN_INSTANCES:
         r['direction_input']={'status':'incomparable','reason':'count'}
     elif max(map(len,diameters))>session_metrics.MAX_INSTANCES:
