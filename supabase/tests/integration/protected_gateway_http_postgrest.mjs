@@ -1,7 +1,7 @@
 // #221 C3b1: actual HTTP ingress to actual PostgREST/PG receipt writer.
 // Independent opaque test assertions, not a production authentication scheme.
 import assert from 'node:assert/strict'
-import { createHmac,randomBytes } from 'node:crypto'
+import { createHash,createHmac,randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { request as httpRequest } from 'node:http'
@@ -56,6 +56,8 @@ async function forward(subject,raw){
     method:'POST',headers:{Authorization:'Bearer '+dbToken(subject),'Content-Type':'application/json'},
     body:raw,signal:AbortSignal.timeout(4000)})
   const body=await r.json()
+  last.upstreamStatus=r.status
+  last.upstreamCode=typeof body?.code==='string'?body.code:null
   // Simulate loss AFTER the actual upstream committed response.
   if(dropNext){dropNext=false;throw new Error('simulated lost acknowledgement')}
   return {status:r.status,body}
@@ -191,6 +193,95 @@ try{
     same(goodBefore.rows.filter(r=>r.code!==other.code),goodAfter.rows.filter(r=>r.code!==other.code)))
   console.log('#221 C3b2a wire clock checks '+(checks-failures)+'/'+checks)
   assert.equal(failures,0,'wire clock admission mismatches')
+
+  // #221 C3b2b-1: characterize the current, legacy JSONB receipt digest.
+  // These are observations of a disposable contract, not authorization
+  // to treat changed bytes as an exact retry in a future implementation.
+  checks=0
+  failures=0
+  const identityPrior=row()
+  const identityArgs={...args(300,identityPrior),p_data:{
+    ...identityPrior.data,opaqueReceipt:{dose:15.5,tds:9.18,label:'synthetic'},
+  }}
+  const identityRaw=bytes(identityArgs)
+  const identityBefore=snapshot(),identityCount=forwards
+  const identityCommit=await call(identityRaw)
+  const identityAfter=snapshot(),identityStored=row()
+  check('receipt identity baseline commit',identityCommit.status===200&&identityCommit.body.status==='committed'&&
+    forwards===identityCount+1&&last.raw.equals(identityRaw)&&identityStored.generation===identityPrior.generation+1&&
+    same(identityStored.data,identityArgs.p_data)&&identityAfter.receipts.length===identityBefore.receipts.length+1&&
+    same(identityBefore.rows.filter(r=>r.code!==A),identityAfter.rows.filter(r=>r.code!==A)))
+  const storedDigest=identityAfter.receipts.find(r=>r.operation_id===op(300)&&r.code===A)?.payload_digest
+  const rawDigest=createHash('sha256').update(identityRaw).digest('hex')
+  const jsonbDigest=sql("SELECT encode(sha256(convert_to(data::text,'UTF8')),'hex') FROM public.protected_dataset WHERE code='QA-C2C2-A';")
+  check('receipt stores JSONB digest not whole request bytes',storedDigest==='\\x'+jsonbDigest&&jsonbDigest!==rawDigest)
+
+  // Each variant must reach the database unchanged, return its expected
+  // historical outcome and leave both rows and receipts unchanged.
+  async function identityVariant(label,raw,auth,expected){
+    const before=snapshot(),count=forwards
+    const response=await call(raw,auth)
+    const historical=expected==='committed'?same(response,identityCommit):response.body.status===expected
+    check(label,response.status===200&&historical&&forwards===count+1&&
+      last.raw.equals(raw)&&same(before,snapshot()))
+  }
+  await identityVariant('exact original request replay',identityRaw,aliceAuth,'committed')
+  const whitespace=Buffer.concat([Buffer.from(' \n'),identityRaw,Buffer.from('\t ')])
+  assert.ok(!whitespace.equals(identityRaw))
+  await identityVariant('outer whitespace is ignored by legacy identity',whitespace,aliceAuth,'committed')
+  const reordered=bytes({...identityArgs,p_data:{...identityArgs.p_data,
+    opaqueReceipt:{label:'synthetic',tds:9.18,dose:15.5}}})
+  assert.ok(!reordered.equals(identityRaw))
+  await identityVariant('object member order is ignored by legacy identity',reordered,aliceAuth,'committed')
+  const exponent=Buffer.from(identityRaw.toString('utf8').replace('"tds":9.18','"tds":918e-2'))
+  assert.ok(!exponent.equals(identityRaw))
+  await identityVariant('equivalent exponent with same JSONB scale replays',exponent,aliceAuth,'committed')
+  const scaled=Buffer.from(identityRaw.toString('utf8').replace('"tds":9.18','"tds":9.1800'))
+  assert.ok(!scaled.equals(identityRaw))
+  await identityVariant('equivalent decimal with changed JSONB scale mismatches',scaled,aliceAuth,'operation_mismatch')
+  const originalTime=identityArgs.p_expected_updated_at
+  const alternateTime=originalTime.endsWith('Z')?originalTime.slice(0,-1)+'+00:00':originalTime.replace(/\+00:00$/,'Z')
+  assert.notEqual(alternateTime,originalTime)
+  assert.equal(Date.parse(alternateTime),Date.parse(originalTime))
+  await identityVariant('equivalent UTC token spelling replays',bytes({...identityArgs,p_expected_updated_at:alternateTime}),aliceAuth,'committed')
+  await identityVariant('changed measurement mismatches',bytes({...identityArgs,p_data:{...identityArgs.p_data,
+    opaqueReceipt:{...identityArgs.p_data.opaqueReceipt,tds:9.19}}}),aliceAuth,'operation_mismatch')
+  await identityVariant('changed CAS generation mismatches',bytes({...identityArgs,p_expected_generation:identityStored.generation}),aliceAuth,'operation_mismatch')
+  await identityVariant('foreign owner cannot obtain historical receipt',identityRaw,bobAuth,'not_found')
+  console.log('#221 C3b2b-1 receipt identity checks '+(checks-failures)+'/'+checks)
+  assert.equal(failures,0,'legacy receipt identity characterization mismatches')
+
+  // Force a real receipt INSERT failure in the disposable DB. The guarded
+  // row UPDATE precedes INSERT in the same RPC transaction. The exact
+  // SQLSTATE and unchanged full snapshot are required, not just HTTP 502.
+  checks=0
+  failures=0
+  const rollbackPrior=row()
+  const rollbackArgs={...args(310,rollbackPrior),p_data:{
+    ...rollbackPrior.data,opaqueRollback:{dose:15.5,tds:9.18},
+  }}
+  const rollbackRaw=bytes(rollbackArgs),rollbackBefore=snapshot()
+  const rollbackCount=forwards
+  sql("ALTER TABLE protected_contract_test.operation_receipts ADD CONSTRAINT c3b2b_test_reject_receipt CHECK (operation_id <> '55555555-5555-4555-8555-000000000310'::uuid);")
+  try{
+    const failed=await call(rollbackRaw)
+    check('actual receipt constraint failure rolls back dataset and receipt',failed.status===502&&
+      failed.body.status==='upstream_failure'&&last.upstreamCode==='23514'&&
+      forwards===rollbackCount+1&&last.raw.equals(rollbackRaw)&&same(rollbackBefore,snapshot()))
+  }finally{
+    sql("ALTER TABLE protected_contract_test.operation_receipts DROP CONSTRAINT c3b2b_test_reject_receipt;")
+  }
+  const retried=await call(rollbackRaw),rollbackAfter=snapshot(),rollbackStored=row()
+  check('retry after rollback commits exactly once',retried.status===200&&retried.body.status==='committed'&&
+    rollbackStored.generation===rollbackPrior.generation+1&&same(rollbackStored.data,rollbackArgs.p_data)&&
+    rollbackAfter.receipts.length===rollbackBefore.receipts.length+1&&
+    rollbackAfter.receipts.some(r=>r.code===A&&r.operation_id===op(310))&&
+    same(rollbackBefore.rows.filter(r=>r.code!==A),rollbackAfter.rows.filter(r=>r.code!==A)))
+  await unchanged('retry after successful rollback recovery returns receipt',rollbackRaw,aliceAuth,200,'committed',1)
+  check('temporary failure constraint removed',sql("SELECT count(*) FROM pg_constraint WHERE conrelid='protected_contract_test.operation_receipts'::regclass AND conname='c3b2b_test_reject_receipt';")==='0')
+  console.log('#221 C3b2b-1 rollback checks '+(checks-failures)+'/'+checks)
+  assert.equal(failures,0,'receipt atomicity mismatches')
+
 }finally{
   await new Promise(resolve=>gateway.close(resolve))
 }
