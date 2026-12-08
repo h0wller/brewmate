@@ -199,6 +199,14 @@ if [[ "${BREWMATE_I2_BROWSER:-0}" == 1 ]]; then
     node supabase/tests/integration/protected_browser_outbox.mjs
 fi
 
+# #221 C3a: late privilege fence after the existing HTTP and I2 evidence.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_gateway_fence.sql
+DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/protected_gateway_fence_postgrest.mjs
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_gateway_fence_cleanup.sql
+
 # Remove only the C2c2 disposable fixture before the existing global ACL
 # audit. Its production-shaped prohibition on exposed client RPC is unchanged.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
