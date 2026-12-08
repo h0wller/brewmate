@@ -237,6 +237,12 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await expect(saved(page).getByText(/Bluetooth/)).toBeVisible()
   await expect(saved(page).getByText(/17,9 °C.*RI 1,34741/)).toBeVisible()
   await expect(r2Evidence(page)).toHaveCount(0)
+  const empty = panel(page).getByLabel('TDS 1, %', { exact: true })
+  await expect(empty).toHaveValue('')
+  await expect(empty).toHaveAttribute('placeholder', 'Введите TDS')
+  await expect(panel(page).getByText('Новое измерение вручную. Сохранённые показания находятся в истории чашки.', { exact: true })).toBeVisible()
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual(records)
 })
 
 test('disconnect and device error invalidate unconfirmed candidates; manual mode stays usable', async ({ page }) => {

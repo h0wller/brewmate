@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SINGLE_UM, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
+import { MAX_SINGLE_UM, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
 import type { Img } from './analyze'
 
 interface Disc { x: number; y: number; r: number }
@@ -208,5 +208,46 @@ describe('автопоиск монеты', () => {
     expect(c.cx).toBeGreaterThan(0); expect(c.cx).toBeLessThan(800)
     expect(c.cy).toBeGreaterThan(0); expect(c.cy).toBeLessThan(600)
     expect(c.r).toBeGreaterThan(0)
+  })
+})
+
+describe('physical QA #197: reject neutral background and unreliable photo estimates', () => {
+  it('rejects mid-gray paper texture but preserves dark neutral and brown particles', () => {
+    const img = makeImage(500, 500, [{x:100,y:100,r:6},{x:200,y:100,r:6},{x:300,y:100,r:6}],240,140)
+    const data = img.data as Uint8ClampedArray
+    for(let y=94;y<=106;y++)for(let x=194;x<=206;x++)if((x-200)**2+(y-100)**2<=36){
+      const i=(y*500+x)*4;data[i]=165;data[i+1]=135;data[i+2]=100
+    }
+    for(let y=94;y<=106;y++)for(let x=294;x<=306;x++)if((x-300)**2+(y-100)**2<=36){
+      const i=(y*500+x)*4;data[i]=data[i+1]=data[i+2]=40
+    }
+    const seg=segment(img,particleAreaLimits(20))
+    expect(seg.particles.map(p=>Math.round(p.cx)).sort()).toEqual([200,300])
+    expect(seg.dropped.shape).toBeGreaterThanOrEqual(1)
+  })
+  it('rejects a broad field of neutral paper texture with adaptive threshold', () => {
+    const img = makeImage(SIZE,SIZE,grid(15,15,40,()=>6),240,145)
+    const seg = segment(img,particleAreaLimits(20))
+    expect(seg.particles).toEqual([])
+    expect(summarize(seg,20)).toBeNull()
+  })
+  it('quality gate does not reject a clean separated reference', () => {
+    const seg=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),particleAreaLimits(20))
+    expect(photoQualityBlock(seg,summarize(seg,20)!)).toBeNull()
+  })
+  it('rejects clump burden seen in owner report (435 accepted / 87 rejected)', () => {
+    const clean=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),particleAreaLimits(20))
+    const seg={...clean,particles:Array.from({length:435},()=>clean.particles[0]),clumps:Array.from({length:87},()=>clean.particles[0])}
+    expect(photoQualityBlock(seg,summarize(seg,20)!)).toBe('dominant_clumps')
+  })
+  it('rejects a large pile even if component count is small', () => {
+    const seg=segment(makeImage(SIZE,SIZE,[...grid(15,15,40,()=>6).filter(d=>d.y>250),{x:300,y:120,r:100}]),particleAreaLimits(20))
+    expect(photoQualityBlock(seg,summarize(seg,20)!)).not.toBeNull()
+  })
+  it('rejects few, dense and low-resolution evidence', () => {
+    const seg=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),particleAreaLimits(20))
+    const stats=summarize(seg,20)!
+    for(const flag of ['few_particles','too_dense','low_resolution'] as const)
+      expect(photoQualityBlock(seg,{...stats,flags:[flag]})).toBe(flag)
   })
 })

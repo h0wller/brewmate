@@ -397,3 +397,6 @@ export const FLAG_TEXT: Record<QualityFlag, string> = {
   low_resolution: 'Снимок слишком далёкий — мелочь не видна: сними ближе (монета должна занимать заметную часть кадра).',
   clumps: 'На фото есть слипшиеся комки (обведены жёлтым) — они исключены из расчёта размера.',
 }
+
+// RED scaffold for the new photo quality boundary.
+export function photoQualityBlock(_seg: Segmentation, _stats: GrindStats): 'dominant_clumps' | QualityFlag | null { return null }
