@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
+import { validateAssignment } from './run-binding.mjs';
 
 const sha = x => typeof x === 'string' && /^[0-9a-f]{40}$/.test(x);
 const id = x => typeof x === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(x);
@@ -62,9 +63,20 @@ function metric(x) {
   }
   return result;
 }
+function boundMetric(x) {
+  if (Object.keys(x).some(k => !['assignment', 'approvedAssignmentSha', 'status', ...metricKeys].includes(k))) fail();
+  const a = validateAssignment(x.assignment, x.approvedAssignmentSha);
+  const result = metric({ issue: a.issue, status: x.status, ...Object.fromEntries(metricKeys.map(k => [k, x[k]])) });
+  if (Date.parse(result.recordedAt) < Date.parse(a.startedAt)) throw new Error('INVALID_RUN_BINDING');
+  return { ...result, version: 2, runId: a.runId, assignmentSha: x.approvedAssignmentSha };
+}
 function main(cmd, x) {
   if (!x || typeof x !== 'object' || Array.isArray(x)) fail();
-  if (cmd === 'metric') return [0, metric(x)];
+  if (cmd === 'metric-bound') return [0, boundMetric(x)];
+  if (cmd === 'metric') {
+    if (['assignment', 'approvedAssignmentSha', 'runId', 'assignmentSha'].some(k => Object.hasOwn(x, k))) fail();
+    return [0, metric(x)];
+  }
   const c = validate(x.contract);
   const s = snapshot(c);
   if (cmd === 'gate') { const r = gate(c, x.evidence, s); return [r.status === 'PASS' ? 0 : 1, r]; }
@@ -123,6 +135,6 @@ try {
   const [code, result] = main(process.argv[2], JSON.parse(await readInput()));
   console.log(JSON.stringify(result)); process.exitCode = code;
 } catch (err) {
-  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT', 'INPUT_TOO_LARGE', 'INVALID_UTF8', 'INPUT_TIMEOUT', 'GIT_TIMEOUT'];
+  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT', 'INPUT_TOO_LARGE', 'INVALID_UTF8', 'INPUT_TIMEOUT', 'GIT_TIMEOUT', 'INVALID_RUN_BINDING'];
   console.log(JSON.stringify({ status: 'ERROR', reason: known.includes(err.message) ? err.message : 'INPUT_OR_GIT_ERROR' })); process.exitCode = 2;
 }
