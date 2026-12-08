@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync, renameSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('./pilot.mjs', import.meta.url));
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'bm-harness-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-b', 'pilot');
+  git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid');
+  writeFileSync(join(root, 'allowed.txt'), 'base'); git('add', '.'); git('commit', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  writeFileSync(join(root, 'allowed.txt'), 'change'); git('commit', '-am', 'change');
+  const head = git('rev-parse', 'HEAD');
+  const contract = { issue: 209, branch: 'pilot', base, allowedPaths: ['allowed.txt'], requiredChecks: ['unit'] };
+  const evidence = { head, checks: [{ id: 'unit', head, exitCode: 0 }], judge: { head, verdict: 'PASS' } };
+  const run = (cmd, data) => {
+    const p = spawnSync(process.execPath, [cli, cmd], { cwd: root, input: JSON.stringify(data), encoding: 'utf8' });
+    assert.equal(p.signal, null); return { code: p.status, body: JSON.parse(p.stdout) };
+  };
+  return { root, git, contract, evidence, run };
+}
+test('gate accepts clean in-scope commit with matching supplied evidence', t => {
+  const f = fixture(t); const r = f.run('gate', f);
+  assert.equal(r.code, 0); assert.equal(r.body.status, 'PASS');
+});
+test('gate rejects missing, failing, duplicate or stale required checks and non-PASS Judge', t => {
+  const f = fixture(t);
+  for (const evidence of [
+    { ...f.evidence, checks: [] },
+    { ...f.evidence, checks: [{ ...f.evidence.checks[0], exitCode: 1 }] },
+    { ...f.evidence, checks: [f.evidence.checks[0], f.evidence.checks[0]] },
+    { ...f.evidence, checks: [{ ...f.evidence.checks[0], head: f.contract.base }] },
+    { ...f.evidence, judge: { ...f.evidence.judge, verdict: 'INSUFFICIENT EVIDENCE' } },
+    { ...f.evidence, judge: { ...f.evidence.judge, head: f.contract.base } },
+    { ...f.evidence, head: f.contract.base },
+  ]) assert.equal(f.run('gate', { contract: f.contract, evidence }).code, 1);
+});
+test('gate rejects dirty and untracked files even when in scope', t => {
+  const f = fixture(t); writeFileSync(join(f.root, 'allowed.txt'), 'dirty');
+  assert.equal(f.run('gate', f).code, 1);
+  f.git('restore', 'allowed.txt'); writeFileSync(join(f.root, 'new.txt'), 'new');
+  assert.equal(f.run('gate', f).code, 1);
+});
+test('gate rejects committed rename outside scope and stale HEAD', t => {
+  const f = fixture(t); renameSync(join(f.root, 'allowed.txt'), join(f.root, 'other.txt'));
+  f.git('add', '-A'); f.git('commit', '-m', 'rename');
+  assert.equal(f.run('gate', f).code, 1);
+  const head = f.git('rev-parse', 'HEAD');
+  const evidence = { head, checks: [{ id: 'unit', head, exitCode: 0 }], judge: { head, verdict: 'PASS' } };
+  assert.ok(f.run('gate', { contract: f.contract, evidence }).body.reasons.includes('OUT_OF_SCOPE'));
+});
+test('gate rejects invalid contract, wrong branch and non-ancestor base', t => {
+  const f = fixture(t);
+  for (const contract of [{ ...f.contract, requiredChecks: [] }, { ...f.contract, branch: 'wrong' }, { ...f.contract, base: 'HEAD' }]) {
+    assert.notEqual(f.run('gate', { contract, evidence: f.evidence }).code, 0);
+  }
+  f.git('switch', '--orphan', 'other'); f.git('commit', '--allow-empty', '-m', 'unrelated');
+  assert.notEqual(f.run('gate', { contract: { ...f.contract, branch: 'other' }, evidence: f.evidence }).code, 0);
+});
+test('checkpoint retains only structured data; resume detects drift and refuses dirty recovery', t => {
+  const f = fixture(t);
+  const c = f.run('checkpoint', { contract: f.contract, stage: 'review', notes: 'DO NOT COPY' });
+  assert.equal(c.code, 0); assert.ok(!JSON.stringify(c.body).includes('DO NOT COPY'));
+  assert.equal(f.run('resume', { contract: f.contract, checkpoint: c.body }).code, 0);
+  writeFileSync(join(f.root, 'allowed.txt'), 'dirty');
+  assert.equal(f.run('resume', { contract: f.contract, checkpoint: c.body }).code, 1);
+  const dirty = f.run('checkpoint', { contract: f.contract, stage: 'implement' });
+  assert.equal(dirty.code, 0); assert.equal(f.run('resume', { contract: f.contract, checkpoint: dirty.body }).code, 1);
+  f.git('commit', '-am', 'changed');
+  assert.equal(f.run('resume', { contract: f.contract, checkpoint: c.body }).code, 1);
+});
+test('metric records unknowns as null, excludes extra fields, rejects negative values', t => {
+  const f = fixture(t);
+  const r = f.run('metric', { issue: 209, status: 'PARTIAL', elapsedMs: 0, notes: 'DO NOT COPY' });
+  assert.equal(r.code, 0); assert.equal(r.body.elapsedMs, 0); assert.equal(r.body.inputTokens, null);
+  assert.ok(!JSON.stringify(r.body).includes('DO NOT COPY'));
+  assert.equal(f.run('metric', { issue: 209, status: 'DONE', inputTokens: -1 }).code, 2);
+});
+test('checkpoint binds contract and preserves only current supplied evidence identifiers', t => {
+  const f = fixture(t);
+  const r = f.run('checkpoint', { contract: f.contract, stage: 'review', evidence: { ...f.evidence, raw: 'DO NOT COPY' } });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.body.requiredChecks, ['unit']);
+  assert.deepEqual(r.body.evidence, f.evidence);
+  assert.ok(!JSON.stringify(r.body).includes('DO NOT COPY'));
+  assert.equal(f.run('resume', { contract: { ...f.contract, requiredChecks: ['lint'] }, checkpoint: r.body }).code, 1);
+  writeFileSync(join(f.root, 'allowed.txt'), 'dirty');
+  assert.equal(f.run('checkpoint', { contract: f.contract, stage: 'verify', evidence: f.evidence }).body.evidence, null);
+});

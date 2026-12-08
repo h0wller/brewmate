@@ -1,0 +1,27 @@
+# BrewMate Meta-Harness P0 — opt-in pilot (#209)
+
+Extends Engineering Harness v1 (#138) in a new isolated directory. Node 22 and Git only, no dependencies, network, model calls, production, CI or OpenCode config changes. Run from a dedicated worktree root, with one writer.
+
+## Gate
+
+QA/coordinator approves the contract before implementation and stores it outside the checkout. Exact allowed file paths (not globs), full base SHA, required check IDs determined by risk and v1 policy. Example only (replace dummy SHAs and paths; never use example as evidence):
+
+```json
+{"contract":{"issue":209,"branch":"infra/meta-harness-p0","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","allowedPaths":["tools/harness-v2/pilot.mjs"],"requiredChecks":["unit","lint","build"]},"evidence":{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","checks":[{"id":"unit","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","exitCode":0},{"id":"lint","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","exitCode":0},{"id":"build","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","exitCode":0}],"judge":{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","verdict":"PASS"}}}
+```
+
+Bash: `node tools/harness-v2/pilot.mjs gate < /path/to/gate.json`. PowerShell: `Get-Content -Raw F:\harness-state\gate.json | node tools/harness-v2/pilot.mjs gate`; inspect `$LASTEXITCODE`. Exit 0 = structural PASS, 1 = failed criteria, 2 = input/Git error. PASS is necessary in this pilot, never sufficient for DONE/merge/deploy. PARTIAL/BLOCKED can still stop. Git-derived HEAD/branch/ancestry, net committed changed paths (both rename paths), staged/unstaged/untracked paths (not ignored) and clean worktree are checked. Reads are not atomic; no concurrent writers. Git index flags, config and ignored files are not a security boundary. Evidence is supplied, not authenticated; independent QA verifies logs, approved required check policy and actual Judge findings/SHA. The CLI is bypassable until an independently reviewed enforcement integration exists.
+
+## Checkpoint and resume
+
+`checkpoint` consumes JSON with `contract` (same contract), `stage` (inspect, implement, verify, review, handoff), optional `evidence` (same as gate). Save stdout in a new uniquely named external JSON file; do not overwrite an existing checkpoint. Use at stage boundaries, before context exhaustion and model changes. Records metadata, approved contract and paths, and supplied evidence identifiers only if clean and structurally PASS. Dirty changes are not backed up: preserve separately according to v1. Filenames and branch names can themselves contain confidential data; inspect before sharing. Never publish records, raw prompts, credentials or raw logs. Use existing Issue/PR handoff for next action, PR and log links.
+
+`resume` consumes JSON with `contract` and `checkpoint` (saved JSON object). Exit 0 MATCH means clean HEAD, contract and changed paths match. Exit 1 REINSPECT means no evidence reuse without reinspection. Dirty checkpoints never match. Recheck GitHub HEAD/CI and ownership separately. No file restoration or automatic session restart.
+
+## Metrics
+
+`metric` consumes JSON e.g. `{"issue":209,"status":"PARTIAL","elapsedMs":1200,"toolCalls":3}` and outputs one JSONL record. Append to an external per-run log with one writer. Fields: elapsedMs, inputTokens, outputTokens, toolCalls, reviewRounds, ownerInterventions. Unknown = null, not zero. Reported status is caller supplied, not verified. Keep task/variant, model/version, budget and evidence references in a separate approved manifest; do not log raw conversations or tool arguments/outputs. Do not count repeated checkpoints as independent runs. Baseline not yet measured; use paired tasks/model/budget and held-out tasks before enabling mandatory policy.
+
+## Verification, follow-up and rollback
+
+`node --test tools/harness-v2/pilot.test.mjs` uses disposable Git repositories and Node built-in tests. Explicit run (no package/CI changes). Independent QA: exact HEAD, Windows Node 22 and OpenCode V2 standalone; exercise actual interrupted session, external storage and permissions; then propose opt-in adapter/command. V2 plugin API differs from V1; no unverified hooks installed. Next: measured baseline, benchmark split, bounded loop detection, trusted evidence adapter. No mandatory policy until reviewed. Rollback: stop invoking CLI, revert isolated PR if merged later, delete external state only with owner approval. No product data affected.
