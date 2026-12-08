@@ -1,0 +1,21 @@
+test_capture (unittest.loader._FailedTest.test_capture) ... ERROR
+
+======================================================================
+ERROR: test_capture (unittest.loader._FailedTest.test_capture)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_capture
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.13/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/brew-r1a-next/grindlab-v2/tests/test_capture.py", line 4, in <module>
+    from src.capture import inspect_capture, evidence_digest
+ModuleNotFoundError: No module named 'src.capture'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

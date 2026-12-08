@@ -1,0 +1,153 @@
+{
+  "synthetic": true,
+  "width": 1900,
+  "height": 1300,
+  "target_mm": [
+    60,
+    40
+  ],
+  "anchors_px": [
+    [
+      40,
+      40
+    ],
+    [
+      1840,
+      40
+    ],
+    [
+      1840,
+      1240
+    ],
+    [
+      40,
+      1240
+    ]
+  ],
+  "zones_mm": [
+    [
+      2,
+      5,
+      25,
+      25
+    ],
+    [
+      33,
+      5,
+      25,
+      25
+    ]
+  ],
+  "checks": [
+    {
+      "side": 0,
+      "axis": "x",
+      "a_px": [
+        100,
+        100
+      ],
+      "b_px": [
+        400,
+        100
+      ],
+      "length_mm": 10
+    },
+    {
+      "side": 0,
+      "axis": "y",
+      "a_px": [
+        100,
+        100
+      ],
+      "b_px": [
+        100,
+        400
+      ],
+      "length_mm": 10
+    },
+    {
+      "side": 1,
+      "axis": "x",
+      "a_px": [
+        1060,
+        100
+      ],
+      "b_px": [
+        1360,
+        100
+      ],
+      "length_mm": 10
+    },
+    {
+      "side": 1,
+      "axis": "y",
+      "a_px": [
+        1060,
+        100
+      ],
+      "b_px": [
+        1060,
+        400
+      ],
+      "length_mm": 10
+    }
+  ],
+  "sides": [
+    {
+      "coverage": 0.12,
+      "uncertain_fraction": 0.05,
+      "resolved_count": 80,
+      "profiles_x": [
+        [
+          30,
+          30,
+          30,
+          220,
+          220,
+          220
+        ]
+      ],
+      "profiles_y": [
+        [
+          220,
+          220,
+          220,
+          30,
+          30,
+          30
+        ]
+      ],
+      "no_glare": true,
+      "no_visible_defocus": true,
+      "coplanar_confirmed": true
+    },
+    {
+      "coverage": 0.12,
+      "uncertain_fraction": 0.05,
+      "resolved_count": 80,
+      "profiles_x": [
+        [
+          30,
+          30,
+          30,
+          220,
+          220,
+          220
+        ]
+      ],
+      "profiles_y": [
+        [
+          220,
+          220,
+          220,
+          30,
+          30,
+          30
+        ]
+      ],
+      "no_glare": true,
+      "no_visible_defocus": true,
+      "coplanar_confirmed": true
+    }
+  ]
+}

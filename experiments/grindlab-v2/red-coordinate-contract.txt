@@ -1,0 +1,22 @@
+======================================================================
+ERROR: test_source_and_layout_bound_native_coordinates (test_tiles.CaptureTileTests.test_source_and_layout_bound_native_coordinates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a5/grindlab-v2/tests/test_tiles.py", line 93, in test_source_and_layout_bound_native_coordinates
+    self.assertEqual(r['sides'][0]['pixel_index_space'],'source-native')
+                     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'pixel_index_space'
+
+======================================================================
+ERROR: test_duplicate_complete_object_counted_once (test_tiles.TileTests.test_duplicate_complete_object_counted_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a5/grindlab-v2/tests/test_tiles.py", line 25, in test_duplicate_complete_object_counted_once
+    self.assertEqual(r['pixel_index_space'],'region-native')
+                     ~^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'pixel_index_space'
+
+----------------------------------------------------------------------
+Ran 22 tests in 5.968s
+
+FAILED (errors=2)
