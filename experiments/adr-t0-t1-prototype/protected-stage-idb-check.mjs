@@ -199,6 +199,7 @@ export async function runChecks() {
     equal((await commitExperimentalMarker(closedMarker, first)).status, 'storage_failed', 'closed marker connection')
     equal(localStorage.getItem(legacyKey), first, 'legacy unchanged through all experiments')
     results.push('B2b3b corrupt pairs and closed storage refuse without legacy mutation')
+    {
     // I1: test-only durable single intent, simulated bound transport.
     const scope = { subject:'synthetic-alice', code:'QA-DATA' }
     const foreign = { subject:'synthetic-bob', code:'QA-DATA' }
@@ -320,6 +321,7 @@ export async function runChecks() {
     equal(sends,1,'no network on corrupt or closed storage')
     equal(localStorage.getItem(legacyKey),first,'legacy unchanged')
     results.push('I1 invalid, corrupt and unavailable storage fail closed without transport')
+    }
     return results
   } finally {
     for (const db of databases) db.close()
