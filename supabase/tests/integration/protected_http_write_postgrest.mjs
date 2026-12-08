@@ -178,3 +178,27 @@ assert.equal(receipts().length,3)
 receiptChecks++
 console.log('PASS C2c3 retry after rollback commits exactly once')
 console.log('PASS: C2c3 authenticated read and receipts '+receiptChecks+' checks')
+
+// Judge P2 shared fixtures: same exact JSON blob as the client diagnostics.
+// Test final retirement predicate in both directions and fresh HTTP refusal.
+const { readFile } = await import('node:fs/promises')
+const judgeCases = JSON.parse(await readFile(new URL('../../../experiments/adr-t0-t1-prototype/protected-contract-fixtures.json',import.meta.url),'utf8'))
+const judgeEmpty = {recipes:[],sessions:[],beans:[],logs:[],grindChecks:[],dialInProfiles:[],deleted:{}}
+const literal = value => "'" + JSON.stringify(value).replaceAll("'","''") + "'::jsonb"
+let judgeFailures=0
+for(const f of judgeCases){
+  const before = {...judgeEmpty}
+  const out = sql("SELECT protected_contract_test.validate_retirement_transition("+literal(before)+","+literal(f.snapshot)+");")
+  const self = sql("SELECT protected_contract_test.validate_retirement_transition("+literal(f.snapshot)+","+literal(f.snapshot)+");")
+  if(out!==f.expected||self!==f.expected){
+    judgeFailures++
+    console.log('FAIL Judge P2 '+f.label+' expected '+f.expected+' got '+out+'/'+self)
+  }else console.log('PASS Judge P2 '+f.label)
+}
+assert.equal(judgeFailures,0,'shared B+C fixture mismatches')
+const judgeDeep = judgeCases.find(f=>f.label==='array-130').snapshot
+const judgeCurrent = (await readRpc(a,A)).body
+const judgePayload = {...judgeCurrent.data,logs:[...judgeCurrent.data.logs,...judgeDeep.logs],
+  extractionRecords:[...(judgeCurrent.data.extractionRecords??[]),...judgeDeep.extractionRecords]}
+await noChange('Judge P2 fresh HTTP rejects deep record with no receipt',()=>writeReceipt(a,writeArgs(judgeCurrent,A,operation(190),judgePayload)),receiptStatus('invalid_extraction'))
+console.log('PASS: Judge P2 shared fixtures '+judgeCases.length+'/'+judgeCases.length+' and HTTP refusal')
