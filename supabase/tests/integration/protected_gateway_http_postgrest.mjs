@@ -282,6 +282,65 @@ try{
   console.log('#221 C3b2b-1 rollback checks '+(checks-failures)+'/'+checks)
   assert.equal(failures,0,'receipt atomicity mismatches')
 
+
+  // #221 C3b2b-2: RED against legacy transport, then explicitly switch
+  // final disposable phase to versioned raw-byte receipt identity.
+  // Never reinterpret an old digest or retry a mismatched operation.
+  checks=0
+  failures=0
+  const legacyReceipts=receipts()
+  await unchanged('raw contract cannot replay legacy digest',identityRaw,aliceAuth,200,'receipt_version_mismatch',1)
+  const rawPrior=row()
+  const rawArgs={...args(400,rawPrior),p_data:{...rawPrior.data,
+    opaqueRawReceipt:{tds:9.18,dose:15.5,label:'synthetic'},
+  }}
+  const rawIntent=Buffer.from(' '+JSON.stringify(rawArgs)+'\n','utf8')
+  const rawHash=createHash('sha256').update(rawIntent).digest('hex')
+  const rawBefore=snapshot(),rawCount=forwards
+  const rawCommit=await call(rawIntent)
+  const rawAfter=snapshot(),rawStored=row()
+  const rawReceipt=rawAfter.receipts.find(r=>r.code===A&&r.operation_id===op(400))
+  check('raw contract commits exactly one receipt',rawCommit.status===200&&rawCommit.body.status==='committed'&&
+    forwards===rawCount+1&&last.raw.equals(rawIntent)&&rawStored.generation===rawPrior.generation+1&&
+    same(rawStored.data,rawArgs.p_data)&&rawAfter.receipts.length===rawBefore.receipts.length+1&&
+    same(rawBefore.rows.filter(r=>r.code!==A),rawAfter.rows.filter(r=>r.code!==A)))
+  check('receipt version two binds SHA-256 of exact whole body',rawReceipt?.digest_version===2&&
+    rawReceipt?.payload_digest==='\\x'+rawHash)
+  check('previous receipts preserved and explicitly version one',
+    legacyReceipts.every(r=>r.digest_version===1)&&
+    same(rawAfter.receipts.filter(r=>r.operation_id!==op(400)),legacyReceipts))
+  await unchanged('raw exact replay has no extra write',rawIntent,aliceAuth,200,'committed',1)
+  const variants=[
+    ['raw whitespace change',Buffer.concat([rawIntent,Buffer.from(' ')])],
+    ['raw member order change',bytes({...rawArgs,p_data:{...rawArgs.p_data,
+      opaqueRawReceipt:{label:'synthetic',dose:15.5,tds:9.18}}})],
+    ['raw same-scale exponent change',Buffer.from(rawIntent.toString('utf8').replace('"tds":9.18','"tds":918e-2'))],
+    ['raw decimal scale change',Buffer.from(rawIntent.toString('utf8').replace('"tds":9.18','"tds":9.1800'))],
+    ['raw UTC spelling change',bytes({...rawArgs,p_expected_updated_at:
+      rawArgs.p_expected_updated_at.endsWith('Z')?rawArgs.p_expected_updated_at.slice(0,-1)+'+00:00':
+        rawArgs.p_expected_updated_at.replace(/\+00:00$/,'Z')})],
+    ['raw measurement change',bytes({...rawArgs,p_data:{...rawArgs.p_data,
+      opaqueRawReceipt:{...rawArgs.p_data.opaqueRawReceipt,tds:9.19}}})],
+    ['raw CAS generation change',bytes({...rawArgs,p_expected_generation:rawStored.generation})],
+  ]
+  for(const [label,variant] of variants){
+    assert.ok(!variant.equals(rawIntent))
+    await unchanged(label,variant,aliceAuth,200,'operation_mismatch',1)
+  }
+  await unchanged('raw foreign owner cannot replay',rawIntent,bobAuth,200,'not_found',1)
+  const rawLost=bytes(args(401)),lostRawBefore=snapshot(),rawLostGen=row().generation
+  dropNext=true
+  const rawMissing=await call(rawLost)
+  check('raw receipt survives lost acknowledgement',rawMissing.status===502&&rawMissing.body.status==='upstream_failure'&&
+    row().generation===rawLostGen+1&&receipts().length===lostRawBefore.receipts.length+1)
+  await unchanged('raw retry after lost acknowledgement',rawLost,aliceAuth,200,'committed',1)
+  const rawParallel=bytes(args(402)),parallelRawBefore=snapshot(),rawG=row().generation
+  const rawResults=await Promise.all([call(rawParallel),call(rawParallel)])
+  check('raw concurrent exact retries commit once',rawResults.every(r=>r.status===200&&r.body.status==='committed')&&
+    same(rawResults[0],rawResults[1])&&row().generation===rawG+1&&receipts().length===parallelRawBefore.receipts.length+1)
+  console.log('#221 C3b2b-2 raw receipt checks '+(checks-failures)+'/'+checks)
+  assert.equal(failures,0,'versioned raw receipt identity mismatches')
+
 }finally{
   await new Promise(resolve=>gateway.close(resolve))
 }
