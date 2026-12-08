@@ -121,19 +121,131 @@ CREATE POLICY receipt_owner_insert ON protected_contract_test.operation_receipts
  WITH CHECK (owner_subject=(SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')
     AND (SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role')='authenticated');
 
--- RED stubs: actual transport and grants, no read or receipt semantics yet.
+-- This helper checks the disposable PostgREST request context, not a
+-- production Auth lifecycle. It is not exposed as an RPC.
+CREATE FUNCTION protected_contract_test.request_subject()
+ RETURNS text LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog
+ AS $f$
+DECLARE claims jsonb;
+BEGIN
+ IF session_user <> 'authenticator'
+    OR current_setting('role',true) IS DISTINCT FROM 'authenticated'
+    OR current_setting('request.method',true) IS DISTINCT FROM 'POST' THEN
+   RETURN NULL;
+ END IF;
+ claims := nullif(current_setting('request.jwt.claims',true),'')::jsonb;
+ IF (claims->>'role') IS DISTINCT FROM 'authenticated'
+    OR jsonb_typeof(claims->'sub') IS DISTINCT FROM 'string'
+    OR btrim(claims->>'sub')='' THEN
+   RETURN NULL;
+ END IF;
+ RETURN claims->>'sub';
+END;
+$f$;
+REVOKE ALL ON FUNCTION protected_contract_test.request_subject() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION protected_contract_test.request_subject() TO brewmate_protected_rpc_executor;
+
 CREATE FUNCTION public.protected_read_probe(p_code text,p_contract_version integer)
- RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog
- AS $f$ SELECT '{"status":"not_found"}'::jsonb; $f$;
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog
+ AS $f$
+DECLARE
+ subject text := protected_contract_test.request_subject();
+ snapshot public.protected_dataset%ROWTYPE;
+BEGIN
+ IF subject IS NULL THEN RETURN '{"status":"not_found"}'::jsonb; END IF;
+ SELECT d.* INTO snapshot FROM public.protected_dataset d
+ WHERE d.code=p_code AND d.owner_subject=subject;
+ IF NOT FOUND THEN RETURN '{"status":"not_found"}'::jsonb; END IF;
+ IF p_contract_version IS DISTINCT FROM 1 THEN
+   RETURN '{"status":"unsupported_contract"}'::jsonb;
+ END IF;
+ -- Payload and revision originate from the same MVCC row, not two reads.
+ RETURN jsonb_build_object('status','ok','data',snapshot.data,
+    'generation',snapshot.generation,'updated_at',snapshot.updated_at);
+END;
+$f$;
+
 CREATE FUNCTION public.protected_write_receipt_probe(p_code text,p_contract_version integer,
  p_expected_generation integer,p_expected_updated_at timestamptz,p_operation_id uuid,p_data jsonb)
- RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
- AS $f$ SELECT '{"status":"not_found"}'::jsonb; $f$;
+ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+ AS $f$
+DECLARE
+ subject text := protected_contract_test.request_subject();
+ locked_row public.protected_dataset%ROWTYPE;
+ receipt protected_contract_test.operation_receipts%ROWTYPE;
+ digest bytea;
+ outcome text;
+BEGIN
+ IF subject IS NULL THEN RETURN '{"status":"not_found"}'::jsonb; END IF;
+ -- Same lock as the guarded CAS path, before checking receipt existence.
+ -- Identical concurrent retries serialize with all writes to this dataset.
+ SELECT d.* INTO locked_row FROM public.protected_dataset d
+ WHERE d.code=p_code AND d.owner_subject=subject FOR UPDATE;
+ IF NOT FOUND THEN RETURN '{"status":"not_found"}'::jsonb; END IF;
+ IF p_operation_id IS NULL THEN RETURN '{"status":"invalid_operation"}'::jsonb; END IF;
+ IF p_contract_version IS DISTINCT FROM 1 THEN RETURN '{"status":"unsupported_contract"}'::jsonb; END IF;
+ IF p_expected_generation IS NULL OR p_expected_generation<1
+    OR p_expected_updated_at IS NULL OR NOT isfinite(p_expected_updated_at) THEN
+   RETURN '{"status":"invalid_token"}'::jsonb;
+ END IF;
+ IF p_data IS NULL THEN RETURN '{"status":"invalid_snapshot"}'::jsonb; END IF;
+ -- A digest of PostgreSQL's JSONB text representation, not original
+ -- wire bytes, authentication, or an upgrade-stable canonical format.
+ digest := sha256(convert_to(p_data::text,'UTF8'));
+ SELECT r.* INTO receipt FROM protected_contract_test.operation_receipts r
+ WHERE r.code=p_code AND r.owner_subject=subject AND r.operation_id=p_operation_id;
+ IF FOUND THEN
+   IF receipt.contract_version IS DISTINCT FROM p_contract_version
+      OR receipt.expected_generation IS DISTINCT FROM p_expected_generation
+      OR receipt.expected_updated_at IS DISTINCT FROM p_expected_updated_at
+      OR receipt.payload_digest IS DISTINCT FROM digest THEN
+     RETURN '{"status":"operation_mismatch"}'::jsonb;
+   END IF;
+   -- This is historical acknowledgement, not the current server token.
+   RETURN jsonb_build_object('status','committed',
+      'committed_generation',receipt.committed_generation,
+      'committed_updated_at',receipt.committed_updated_at);
+ END IF;
+
+ outcome := protected_contract_test.guarded_protected_write(
+   p_code,p_contract_version,p_expected_generation,p_expected_updated_at,p_data);
+ IF outcome IS DISTINCT FROM 'ok' THEN RETURN jsonb_build_object('status',outcome); END IF;
+ SELECT d.* INTO STRICT locked_row FROM public.protected_dataset d
+ WHERE d.code=p_code AND d.owner_subject=subject;
+ -- No exception swallowing. Receipt insert failure must abort the UPDATE
+ -- as well. No receipt is created for rejected writes.
+ INSERT INTO protected_contract_test.operation_receipts(
+   code,owner_subject,operation_id,contract_version,expected_generation,
+   expected_updated_at,payload_digest,committed_generation,committed_updated_at)
+ VALUES(p_code,subject,p_operation_id,p_contract_version,p_expected_generation,
+   p_expected_updated_at,digest,locked_row.generation,locked_row.updated_at);
+ RETURN jsonb_build_object('status','committed','committed_generation',locked_row.generation,
+   'committed_updated_at',locked_row.updated_at);
+END;
+$f$;
 ALTER FUNCTION public.protected_read_probe(text,integer) OWNER TO brewmate_protected_rpc_executor;
 ALTER FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) OWNER TO brewmate_protected_rpc_executor;
 REVOKE ALL ON FUNCTION public.protected_read_probe(text,integer),
  public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.protected_read_probe(text,integer),
  public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) TO authenticated;
+
+DO $receipt_audit$
+DECLARE r text;
+BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','authenticator'] LOOP
+   IF has_table_privilege(r,'protected_contract_test.operation_receipts','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      OR has_function_privilege(r,'protected_contract_test.request_subject()','EXECUTE') THEN
+     RAISE EXCEPTION 'C2c3 receipt/helper exposed to %',r;
+   END IF;
+ END LOOP;
+ IF has_table_privilege('brewmate_protected_rpc_executor','protected_contract_test.operation_receipts','UPDATE,DELETE,TRUNCATE')
+    OR NOT has_table_privilege('brewmate_protected_rpc_executor','protected_contract_test.operation_receipts','SELECT')
+    OR NOT has_table_privilege('brewmate_protected_rpc_executor','protected_contract_test.operation_receipts','INSERT') THEN
+   RAISE EXCEPTION 'C2c3 invalid append-only receipt privileges';
+ END IF;
+ RAISE NOTICE 'PASS C2c3 private append-only receipt ACL';
+END;
+$receipt_audit$;
 
 COMMIT;
