@@ -93,3 +93,40 @@ test('checkpoint binds contract and preserves only current supplied evidence ide
   writeFileSync(join(f.root, 'allowed.txt'), 'dirty');
   assert.equal(f.run('checkpoint', { contract: f.contract, stage: 'verify', evidence: f.evidence }).body.evidence, null);
 });
+
+test('clean checkpoint and matching resume never attest supplied or absent evidence', t => {
+  const f = fixture(t);
+  for (const supplied of [undefined, f.evidence]) {
+    const c = f.run('checkpoint', { contract: f.contract, stage: 'review', evidence: supplied });
+    assert.equal(c.code, 0);
+    assert.equal(c.body.evidenceProvenance, supplied ? 'SUPPLIED_NOT_ATTESTED' : 'ABSENT');
+    assert.equal(c.body.recheckEvidenceRequired, true);
+    assert.equal(c.body.dirtyContentSaved, false);
+    const r = f.run('resume', { contract: f.contract, checkpoint: c.body });
+    assert.equal(r.code, 0);
+    assert.equal(r.body.status, 'MATCH');
+    assert.equal(r.body.recheckEvidenceRequired, true);
+  }
+});
+test('legacy v1 checkpoint remains navigable but never authorizes evidence reuse', t => {
+  const f = fixture(t);
+  const c = f.run('checkpoint', { contract: f.contract, stage: 'review', evidence: f.evidence });
+  const { evidenceProvenance, recheckEvidenceRequired, dirtyContentSaved, ...legacy } = c.body;
+  const r = f.run('resume', { contract: f.contract, checkpoint: legacy });
+  assert.equal(r.code, 0); assert.equal(r.body.status, 'MATCH');
+  assert.equal(r.body.recheckEvidenceRequired, true);
+});
+test('dirty checkpoint records no content backup and resume never alters dirty bytes', t => {
+  const f = fixture(t);
+  const path = join(f.root, 'allowed.txt');
+  writeFileSync(path, 'dirty content must survive');
+  const c = f.run('checkpoint', { contract: f.contract, stage: 'implement', evidence: f.evidence });
+  assert.equal(c.code, 0); assert.equal(c.body.evidence, null);
+  assert.equal(c.body.evidenceProvenance, 'ABSENT');
+  assert.equal(c.body.dirtyContentSaved, false);
+  assert.equal(c.body.recheckEvidenceRequired, true);
+  const r = f.run('resume', { contract: f.contract, checkpoint: c.body });
+  assert.equal(r.code, 1); assert.equal(r.body.status, 'REINSPECT');
+  assert.equal(r.body.recheckEvidenceRequired, true);
+  assert.equal(f.git('diff', '--', 'allowed.txt').includes('+dirty content must survive'), true);
+});
