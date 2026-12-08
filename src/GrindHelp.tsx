@@ -10,7 +10,7 @@ import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, photoQualityBlock, FLAG_TEXT, segment, summarize } from './grind/analyze'
+import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, photoQualityBlock, visibleCandidateBands, FLAG_TEXT, segment, summarize } from './grind/analyze'
 import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
@@ -132,6 +132,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }
 
   const qualityBlock = rawStats && seg ? photoQualityBlock(seg, rawStats) : null
+  const candidateBands = useMemo(() => mode === 'photo' && qualityBlock && seg
+    ? visibleCandidateBands(seg, pxPerMm) : [], [mode, qualityBlock, seg, pxPerMm])
   const advice = useMemo(() => stats && !qualityBlock ? adviseGrind({
     stats, size, taste, flow, curve, grinderId, redClix: profile.redClix,
     currentSetting: setting ?? undefined,
@@ -534,6 +536,18 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
                 <div className="small">Кандидаты: {seg?.particles.length ?? 0} · исключённые комки: {seg?.clumps.length ?? 0}. Цветные отметки — диагностическая оценка, не подтверждение, что это кофе.</div>
                 <div className="small">Рассыпь небольшую щепотку на гладкой матовой белой бумаге, отдели крупинки и сними ближе. Настройка и калибровка не сохраняются по этому снимку.</div>
               </div>
+              {mode === 'photo' && (
+                <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+                  <b>Предварительное наблюдение по отдельным частицам</b>
+                  <div className="small">Не описывает весь помол и не используется для калибровки. Это число распознанных кандидатов по размеру проекции на фото, не масса и не ситовой анализ.</div>
+                  {candidateBands.length ? <>
+                    <ul className="small" style={{ paddingInlineStart: 20 }}>
+                      {candidateBands.map(b => <li key={b.minUm}>{b.maxUm === null ? 'От ' + b.minUm : b.minUm + '–<' + b.maxUm} мкм: {b.count}</li>)}
+                    </ul>
+                    <div className="small">Кандидаты меньше предела разрешения не показаны. Масштаб: {pxPerMm.toFixed(1)} пикс/мм.</div>
+                  </> : <div className="small">Недостаточно различимых кандидатов для оценки размеров.</div>}
+                </div>
+              )}
               <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
             </>
           ) : mode === 'sieve' ? (
