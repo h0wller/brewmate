@@ -43,9 +43,43 @@ export const r2BluetoothSupported = () => typeof bluetooth()?.requestDevice === 
 const SERVICE = 0x00ff
 const CHARACTERISTIC = 0xaa01
 const STEP_TIMEOUT_MS = 5000
-const disconnected = () => new Error('Подключение R2 отменено или потеряно.')
-const timeout = () => new Error('R2 не ответил вовремя. Проверьте прибор и подключитесь заново.')
+const disconnected = () => new R2InternalError('Подключение R2 отменено или потеряно.')
+const timeout = () => new R2InternalError('R2 не ответил вовремя. Проверьте прибор и подключитесь заново.')
 const notification = 'characteristicvaluechanged'
+
+// Browser bridges can reject with plain objects or strings rather than an
+// Error. Report only known stage/category, not arbitrary bridge messages,
+// device names, identifiers or raw payloads.
+class R2InternalError extends Error {}
+type ConnectionStage = 'CHOOSER' | 'DEVICE' | 'GATT' | 'SERVICE' |
+  'CHARACTERISTIC' | 'CAPABILITIES' | 'NOTIFICATIONS' | 'MODEL' |
+  'FIRMWARE' | 'STOP-NOTIFICATIONS'
+const stageLabel: Record<ConnectionStage, string> = {
+  CHOOSER: 'выбор устройства', DEVICE: 'проверка устройства',
+  GATT: 'соединение Bluetooth', SERVICE: 'поиск сервиса',
+  CHARACTERISTIC: 'поиск характеристики', CAPABILITIES: 'проверка возможностей Bluetooth',
+  NOTIFICATIONS: 'подписка на уведомления', MODEL: 'чтение модели',
+  FIRMWARE: 'чтение прошивки', 'STOP-NOTIFICATIONS': 'завершение проверки уведомлений',
+}
+const knownBrowserErrors = new Set([
+  'AbortError', 'NotAllowedError', 'NotFoundError', 'NetworkError', 'SecurityError',
+  'NotSupportedError', 'InvalidStateError', 'OperationError', 'TimeoutError', 'TypeError',
+])
+function connectionFailure(stage: ConnectionStage, failure: unknown): Error {
+  let category = 'unknown'
+  let detail = 'Проверьте Bluetooth и доступ к прибору. Можно использовать ручной ввод.'
+  try {
+    if (failure instanceof R2InternalError) {
+      category = 'validation'
+      detail = failure.message
+    } else if (failure !== null && typeof failure === 'object') {
+      const name: unknown = (failure as { name?: unknown }).name
+      if (typeof name === 'string' && knownBrowserErrors.has(name)) category = name
+    }
+  } catch { /* even bridge getters may throw; retain safe defaults */ }
+  return new Error('R2: ' + stageLabel[stage] + ' (R2-' + stage + '/' + category + '). ' + detail)
+}
+
 
 // One lease per module/realm, not a cross-tab lock. A cancelled operation may
 // still be pending in the browser; never let its late completion disconnect a
@@ -59,10 +93,11 @@ let leased = false
  */
 export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Connection> {
   const bt = bluetooth()
-  if (!bt || typeof bt.requestDevice !== 'function') throw new Error('Web Bluetooth недоступен. Используйте ручной ввод.')
+  if (!bt || typeof bt.requestDevice !== 'function') throw new R2InternalError('Web Bluetooth недоступен. Используйте ручной ввод.')
   if (options.signal?.aborted) throw disconnected()
-  if (leased) throw new Error('Подключение R2 уже выполняется или активно. Завершите его перед новым.')
+  if (leased) throw new R2InternalError('Подключение R2 уже выполняется или активно. Завершите его перед новым.')
   leased = true
+  let stage: ConnectionStage = 'CHOOSER'
   let closed = false
   let outstanding = 0
   let device: R2Device | undefined
@@ -164,7 +199,7 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
   }
   const bytesOf = (c: R2Characteristic) => {
     const view = c.value
-    if (!view) throw new Error('R2 прислал пустое уведомление.')
+    if (!view) throw new R2InternalError('R2 прислал пустое уведомление.')
     return new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
   }
 
@@ -181,16 +216,16 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
         const bytes = bytesOf(c)
         const { frames, invalid } = stream.push(bytes)
         buffered += bytes.length - frames.reduce((sum, frame) => sum + frame.length, 0)
-        if (invalid || frames.length > 1 || (received && bytes.length > 0)) throw new Error('Некорректный ответ идентификации R2.')
+        if (invalid || frames.length > 1 || (received && bytes.length > 0)) throw new R2InternalError('Некорректный ответ идентификации R2.')
         if (frames.length === 0) return
         const frame = frames[0]
-        if (buffered !== 0 || frame[2] !== 0 || frame[3] !== cmd || frame[4] === 0) throw new Error('Неожиданный ответ идентификации R2.')
+        if (buffered !== 0 || frame[2] !== 0 || frame[3] !== cmd || frame[4] === 0) throw new R2InternalError('Неожиданный ответ идентификации R2.')
         const payload = frame.slice(5, -1)
-        if (payload.some(b => b < 0x20 || b > 0x7e)) throw new Error('Некорректный текст идентификации R2.')
+        if (payload.some(b => b < 0x20 || b > 0x7e)) throw new R2InternalError('Некорректный текст идентификации R2.')
         received = true
         accept(String.fromCharCode(...payload))
       } catch {
-        reject(new Error('Не удалось подтвердить модель или прошивку R2.'))
+        reject(new R2InternalError('Не удалось подтвердить модель или прошивку R2.'))
         close()
       }
     }
@@ -226,28 +261,37 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
       filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [SERVICE],
     }))
     ensureOpen()
-    if (!/^DiFluid R2(?: |$)/i.test(selected.name ?? '') || !selected.gatt) throw new Error('Выберите рефрактометр DiFluid R2.')
-    if (selected.gatt.connected) throw new Error('R2 уже подключён. Завершите прежнее соединение.')
+    stage = 'DEVICE'
+    if (!/^DiFluid R2(?: |$)/i.test(selected.name ?? '') || !selected.gatt) throw new R2InternalError('Выберите рефрактометр DiFluid R2.')
+    if (selected.gatt.connected) throw new R2InternalError('R2 уже подключён. Завершите прежнее соединение.')
     device = selected
     gatt = selected.gatt
     device.addEventListener('gattserverdisconnected', close)
+    stage = 'GATT'
     await bounded(() => gatt!.connect(), STEP_TIMEOUT_MS)
     ensureConnected()
+    stage = 'SERVICE'
     const service = await bounded(() => gatt!.getPrimaryService(SERVICE), STEP_TIMEOUT_MS)
     ensureConnected()
+    stage = 'CHARACTERISTIC'
     const c = await bounded(() => service.getCharacteristic(CHARACTERISTIC), STEP_TIMEOUT_MS)
     ensureConnected()
     characteristic = c
-    if (!c.properties.notify || !c.properties.write || typeof c.writeValueWithResponse !== 'function') throw new Error('R2: неподдерживаемый GATT-интерфейс.')
+    stage = 'CAPABILITIES'
+    if (!c.properties.notify || !c.properties.write || typeof c.writeValueWithResponse !== 'function') throw new R2InternalError('R2: неподдерживаемый GATT-интерфейс.')
+    stage = 'NOTIFICATIONS'
     await bounded(() => c.startNotifications(), STEP_TIMEOUT_MS)
     ensureConnected()
+    stage = 'MODEL'
     const model = await queryIdentity(c, 1)
-    if (model !== 'DFT-R102') throw new Error('Модель R2 не подтверждена: ' + model)
+    if (model !== 'DFT-R102') throw new R2InternalError('Модель R2 не подтверждена. Используйте ручной ввод.')
+    stage = 'FIRMWARE'
     const firmware = await queryIdentity(c, 2)
     // Conservative initial allowlist: exact captured combination only.
     // The vendor minimum V212 is not a verified general version parser.
-    if (firmware !== 'V230') throw new Error('Прошивка R2 пока не проверена: ' + firmware + '. Используйте ручной ввод.')
+    if (firmware !== 'V230') throw new R2InternalError('Прошивка R2 пока не проверена' + (/^V\d{1,5}$/.test(firmware) ? ': ' + firmware : '') + '. Используйте ручной ввод.')
     // Drain queued information/idle notification events before measurement arm.
+    stage = 'STOP-NOTIFICATIONS'
     await bounded(() => c.stopNotifications(), STEP_TIMEOUT_MS)
     ensureConnected()
     return Object.freeze({
@@ -257,7 +301,7 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
       disconnect: close,
       async arm() {
         ensureConnected()
-        if (armed) throw new Error('Для нового измерения подключите R2 заново.')
+        if (armed) throw new R2InternalError('Для нового измерения подключите R2 заново.')
         armed = true
         try {
           // No listener while the subscription is being established.
@@ -291,6 +335,6 @@ export async function connectR2(options: R2ConnectOptions = {}): Promise<R2Conne
     })
   } catch (error) {
     close()
-    throw error
+    throw connectionFailure(stage, error)
   }
 }
