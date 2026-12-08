@@ -24,7 +24,7 @@ export function reconcileEvents(input) {
     requireValid(exact(seal, ['version', ...bindingKeys, 'finalSeq', 'eventsSha']) && seal.version === 1 && bound(seal) && Number.isSafeInteger(seal.finalSeq) && seal.finalSeq >= 0 && seal.finalSeq <= MAX_EVENTS && digest(seal.eventsSha));
   }
   const validate = row => {
-    requireValid(exact(row, [...bindingKeys, 'event']) && bound(row) && exact(row.event, eventKeys) && row.event.seq <= MAX_EVENTS);
+    requireValid(exact(row, [...bindingKeys, 'event']) && bound(row) && exact(row.event, eventKeys) && Number.isSafeInteger(row.event.seq) && row.event.seq <= MAX_EVENTS);
     // Use the existing detector's event validation, not a second schema.
     try { analyze([row.event]); } catch { invalid(); }
     return Object.fromEntries(eventKeys.map(key => [key, row.event[key]]));
