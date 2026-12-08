@@ -25,15 +25,20 @@ def audit(ledger,index,expected_digest,artifacts,*,synthetic=False):
     is consistency evidence only. Refusal reasons are never relabeled success.
     """
     slots={f'S{i+1}/{s}':None for i,seq in enumerate(manifest.SCHEDULE) for s in seq}
+    return _audit(ledger,index,expected_digest,artifacts,slots,plan_digest,manifest.validate,manifest.selected_attempts,synthetic=synthetic)
+
+
+def _audit(ledger,index,expected_digest,artifacts,slots,digest_plan,validate_plan,select,*,synthetic):
+    """Shared replay for separately validated, domain-separated research ledgers."""
     r={'verified':False,'synthetic':synthetic is True,'errors':[], 'selected':slots,
        'attempts':{},'unverifiable_no_file':[]}
     errors=r['errors']
     if type(synthetic) is not bool or not isinstance(ledger,dict) or ledger.get('synthetic',False) is not synthetic:
         errors.append('synthetic-mode');return r
     try:
-        if not manifest._digest(expected_digest) or not hmac.compare_digest(plan_digest(ledger,index),expected_digest):
+        if not manifest._digest(expected_digest) or not hmac.compare_digest(digest_plan(ledger,index),expected_digest):
             errors.append('plan-hash');return r
-        errors.extend(manifest.validate(ledger))
+        errors.extend(validate_plan(ledger))
     except (ValueError,TypeError,OverflowError,RecursionError):
         errors.append('plan-invalid');return r
     if errors: return r
@@ -79,5 +84,5 @@ def audit(ledger,index,expected_digest,artifacts,*,synthetic=False):
                         errors.append(key+':declared-failure-mismatch')
     if not errors:
         r['verified']=True
-        r['selected']=manifest.selected_attempts(ledger)
+        r['selected']=select(ledger)
     return r
