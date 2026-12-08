@@ -1,0 +1,28 @@
+name: Harness registry Windows
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/harness-registry-windows.yml'
+      - 'tools/harness-integration/**'
+      - 'tools/harness-bench/**'
+      - 'tools/harness-v2/**'
+
+permissions:
+  contents: read
+
+jobs:
+  registry-windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Confirm Windows and Node 22
+        run: node -e "if(process.platform !== 'win32' || process.versions.node.split('.')[0] !== '22') process.exit(1); console.log(process.platform, process.version)"
+      - name: Run offline registry regressions
+        run: node --test --test-reporter=tap tools/harness-integration/bound-registry.node-check.mjs
