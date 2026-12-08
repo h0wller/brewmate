@@ -11,6 +11,10 @@ from . import annotation_metrics as am, benchmark, coverage, metrics
 MIN_MATCHES=50
 MIN_STRATUM_MATCHES=10
 MIN_FRACTION=.90
+# Machine-boundary rule for projected area only (pending independent review).
+# Preserve the actual fraction; no percentage rounding or physical tolerance.
+AREA_BOUNDARY_ULPS=8
+AREA_COMPARISON_FLOOR=MIN_FRACTION-AREA_BOUNDARY_ULPS*math.ulp(MIN_FRACTION)
 MAX_MEDIAN=.10
 MEDIAN_ATOL=1e-12
 SIZE_BINS=('0.30-0.60','0.60-1.20','>=1.20')
@@ -34,6 +38,8 @@ def _reader_summary(reader,matched):
         raise ValueError('reader area contract')
     r.update(retained_count_fraction=_ratio(k,n),matched_count_fraction=_ratio(m,n),
              retained_area_fraction=_ratio(area,total))
+    fraction=r['retained_area_fraction']
+    r['area_boundary_adjusted']=fraction is not None and AREA_COMPARISON_FLOOR<=fraction<MIN_FRACTION
     return r
 
 
@@ -46,7 +52,8 @@ def gate_summary(a,b,n,precision,recall,ecd):
     for role,reader in (('a',a),('b',b)):
         for field in ('retained_count_fraction','retained_area_fraction'):
             if reader[field] is None:reasons.append(role+':insufficient-'+field)
-            elif reader[field]<MIN_FRACTION:reasons.append(role+':low-'+field)
+            elif reader[field]<MIN_FRACTION and not (field=='retained_area_fraction' and reader['area_boundary_adjusted']):
+                reasons.append(role+':low-'+field)
     if precision is None or precision<MIN_FRACTION:reasons.append('precision')
     if recall is None or recall<MIN_FRACTION:reasons.append('recall')
     if ecd is None or ecd>MAX_MEDIAN+MEDIAN_ATOL:reasons.append('median-ecd')

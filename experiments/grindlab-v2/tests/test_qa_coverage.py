@@ -65,6 +65,5 @@ class SideTests(unittest.TestCase):
         for n in (31,32,33):
             a,b=labels('a'),labels('b');a['objects'].append({'id':'fines','class':'below-floor','runs':runs({2*64+j for j in range(1,n+1)})})
             x=self.run_side(a,b);self.assertAlmostEqual(x['a']['retained_area_fraction'],288/(288+n),places=12)
-            # Geometric calculations are finite precision; the 90% comparison
-            # uses the actual computed value without adding a tolerance.
-            self.assertEqual('a:low-retained_area_fraction' in x['reasons'],x['a']['retained_area_fraction']<.9)
+            # Assert the analytical decision, not a comparison of the result to itself.
+            self.assertEqual('a:low-retained_area_fraction' in x['reasons'],n>32)

@@ -25,7 +25,15 @@ count toward coverage, not TP. Retention and match count are distinct.
 Implementation thresholds (Judge approved, not final freeze): 50 pairs,
 per-reader count and area >= .90, precision and recall >= .90, median
 symmetric relative ECD <= .10 (absolute 1e-12 tolerance only for this
-comparison). Other comparisons use computed values with no new tolerance.
+comparison). R1a.15 proposes a separate machine-boundary rule for projected
+area coverage only: the inclusive decision accepts the computed fraction at
+or above `.90 - 8 * math.ulp(.90)` (eight binary64 representable steps,
+approximately 8.88e-16 below the threshold). This is a narrow numerical
+convention, not a proven error bound or physical uncertainty; pending
+independent review before freeze. Raw area and fraction are unchanged and
+`area_boundary_adjusted` is true exactly when this convention changes the
+area decision. Other comparisons (including count and precision/recall)
+are unchanged.
 Report size bins [.30,.60), [.60,1.20), >=1.20 mm and contact types using
 **each reader's own** nominal ECD/class for that reader's summary. A pair
 crossing a size boundary appears once in each applicable reader's group and
@@ -100,3 +108,18 @@ development frames and two genuine independent annotations spanning fine and
 coarse before freeze; report refusal counts, causes, exclusion sizes when
 resolvable and contact/class strata. No extrapolation to physical PSD, and no
 threshold change without reapproval before R1. No physical pilot authorized.
+
+## R1a.15 — J224-R4-01 inclusive projected-area boundary
+
+Judge #224 comment 7519132810 on `fdc29413` reproduced false refusal of
+analytically exact 90% coverage after rescaling. Regression uses 50 disjoint
+12x12 masks (7200 pixels), 799/800/801 disjoint ignored pixels, affine native
+projection at 27/29/30/31/33/40/45 px/mm and fixed translations, analytical
+area/fraction checks and expected decisions, not a test of the computed
+fraction against itself. The 31 px/mm failure was reproduced before editing
+production research code; the legacy boundary assertion is strengthened.
+Machine convention documented above needs Judge approval, not a relaxation
+of the scientific threshold. Values beyond its eight-step band still fail;
+actual reported fractions are not rounded or clipped. No change to J224-04,
+independence, acquisition audit, physical admission, or v2.0. No new physical
+data; development study and independent QA custody still block freeze.

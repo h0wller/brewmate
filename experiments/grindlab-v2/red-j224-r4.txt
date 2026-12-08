@@ -1,0 +1,58 @@
+test_judge_799_800_801_at_30_and_31 (test_j224_r4.ProjectedBoundaryTests.test_judge_799_800_801_at_30_and_31) ... 
+  test_judge_799_800_801_at_30_and_31 (test_j224_r4.ProjectedBoundaryTests.test_judge_799_800_801_at_30_and_31) (scale=31, excluded=800) ... FAIL
+test_real_below_threshold_not_rounded_to_pass (test_j224_r4.ProjectedBoundaryTests.test_real_below_threshold_not_rounded_to_pass) ... ok
+test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) ... 
+  test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=27, dx=31.37, dy=11.19) ... FAIL
+  test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=33, dx=31.37, dy=11.19) ... FAIL
+  test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=45, dx=0.0, dy=0.0) ... FAIL
+  test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=45, dx=0.17, dy=0.17) ... FAIL
+
+======================================================================
+FAIL: test_judge_799_800_801_at_30_and_31 (test_j224_r4.ProjectedBoundaryTests.test_judge_799_800_801_at_30_and_31) (scale=31, excluded=800)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a15/grindlab-v2/tests/test_j224_r4.py", line 35, in test_judge_799_800_801_at_30_and_31
+    self.assertEqual(result['passed'],n<=800)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False != True
+
+======================================================================
+FAIL: test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=27, dx=31.37, dy=11.19)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a15/grindlab-v2/tests/test_j224_r4.py", line 44, in test_translated_and_rescaled_boundary
+    self.assertTrue(result['passed'],result['a']['retained_area_fraction'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : 0.8999999999999996
+
+======================================================================
+FAIL: test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=33, dx=31.37, dy=11.19)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a15/grindlab-v2/tests/test_j224_r4.py", line 44, in test_translated_and_rescaled_boundary
+    self.assertTrue(result['passed'],result['a']['retained_area_fraction'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : 0.8999999999999998
+
+======================================================================
+FAIL: test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=45, dx=0.0, dy=0.0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a15/grindlab-v2/tests/test_j224_r4.py", line 44, in test_translated_and_rescaled_boundary
+    self.assertTrue(result['passed'],result['a']['retained_area_fraction'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : 0.8999999999999999
+
+======================================================================
+FAIL: test_translated_and_rescaled_boundary (test_j224_r4.ProjectedBoundaryTests.test_translated_and_rescaled_boundary) (scale=45, dx=0.17, dy=0.17)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a15/grindlab-v2/tests/test_j224_r4.py", line 44, in test_translated_and_rescaled_boundary
+    self.assertTrue(result['passed'],result['a']['retained_area_fraction'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : 0.8999999999999999
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.637s
+
+FAILED (failures=5)
