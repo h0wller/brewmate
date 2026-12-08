@@ -95,4 +95,45 @@ BEGIN
   RAISE NOTICE 'PASS C2c2 RPC executor role and private helper ACL';
 END;
 $audit$;
+
+-- C2c3 receipt experiment: private, append-only metadata, no duplicate payload.
+CREATE TABLE protected_contract_test.operation_receipts (
+ code text NOT NULL,
+ owner_subject text NOT NULL,
+ operation_id uuid NOT NULL,
+ contract_version integer NOT NULL CHECK(contract_version=1),
+ expected_generation integer NOT NULL,
+ expected_updated_at timestamptz NOT NULL,
+ payload_digest bytea NOT NULL CHECK(octet_length(payload_digest)=32),
+ committed_generation integer NOT NULL,
+ committed_updated_at timestamptz NOT NULL,
+ PRIMARY KEY(code,owner_subject,operation_id)
+);
+REVOKE ALL ON protected_contract_test.operation_receipts FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON protected_contract_test.operation_receipts TO brewmate_protected_rpc_executor;
+ALTER TABLE protected_contract_test.operation_receipts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY receipt_owner_select ON protected_contract_test.operation_receipts
+ FOR SELECT TO brewmate_protected_rpc_executor
+ USING (owner_subject=(SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')
+    AND (SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role')='authenticated');
+CREATE POLICY receipt_owner_insert ON protected_contract_test.operation_receipts
+ FOR INSERT TO brewmate_protected_rpc_executor
+ WITH CHECK (owner_subject=(SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')
+    AND (SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role')='authenticated');
+
+-- RED stubs: actual transport and grants, no read or receipt semantics yet.
+CREATE FUNCTION public.protected_read_probe(p_code text,p_contract_version integer)
+ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog
+ AS $f$ SELECT '{"status":"not_found"}'::jsonb; $f$;
+CREATE FUNCTION public.protected_write_receipt_probe(p_code text,p_contract_version integer,
+ p_expected_generation integer,p_expected_updated_at timestamptz,p_operation_id uuid,p_data jsonb)
+ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+ AS $f$ SELECT '{"status":"not_found"}'::jsonb; $f$;
+ALTER FUNCTION public.protected_read_probe(text,integer) OWNER TO brewmate_protected_rpc_executor;
+ALTER FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) OWNER TO brewmate_protected_rpc_executor;
+REVOKE ALL ON FUNCTION public.protected_read_probe(text,integer),
+ public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.protected_read_probe(text,integer),
+ public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) TO authenticated;
+
 COMMIT;

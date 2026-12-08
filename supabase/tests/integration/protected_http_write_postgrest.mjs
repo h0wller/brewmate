@@ -94,3 +94,87 @@ assert.equal(read(B).generation,other.generation+1)
 checked++
 console.log('PASS C2c2 second subject writes only own row')
 console.log('PASS: C2c2 authenticated HTTP boundary '+checked+' checks')
+
+
+// C2c3: client obtains token through HTTP, never via trusted SQL.
+// SQL only inspects test effects and injects a disposable failure.
+const readEndpoint='/rpc/protected_read_probe'
+const receiptEndpoint='/rpc/protected_write_receipt_probe'
+const readRpc=(auth,code,version=1)=>request(readEndpoint,auth,'POST',{p_code:code,p_contract_version:version})
+const receipts=()=>JSON.parse(sql("SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY code,operation_id),'[]'::jsonb) FROM protected_contract_test.operation_receipts r;"))
+const readExpected=row=>({status:200,body:{status:'ok',data:row.data,generation:row.generation,updated_at:row.updated_at}})
+const receiptStatus=expected=>result=>assert.deepEqual(result,{status:200,body:{status:expected}})
+let receiptChecks=0
+async function noChange(label,operation,check){
+ const before=rows(), beforeReceipts=receipts()
+ check(await operation())
+ assert.deepEqual(rows(),before,label+' changed rows')
+ assert.deepEqual(receipts(),beforeReceipts,label+' changed receipts')
+ receiptChecks++
+ console.log('PASS C2c3 '+label)
+}
+const operation=(n)=>'33333333-3333-4333-8333-'+String(n).padStart(12,'0')
+const writeArgs=(snapshot,code,id,data)=>({p_code:code,p_contract_version:1,p_expected_generation:snapshot.generation,p_expected_updated_at:snapshot.updated_at,p_operation_id:id,p_data:data})
+const writeReceipt=(auth,input)=>request(receiptEndpoint,auth,'POST',input)
+await noChange('anonymous read denied',()=>readRpc(undefined,A),r=>denied(r,'anonymous read'))
+await noChange('service role read denied',()=>readRpc(token('service_role',alice),A),r=>denied(r,'service read'))
+await noChange('foreign read returns no snapshot or token',()=>readRpc(b,A),receiptStatus('not_found'))
+await noChange('unknown read indistinguishable from foreign',()=>readRpc(a,'QA-C2C2-UNKNOWN'),receiptStatus('not_found'))
+await noChange('ownerless legacy read denied',()=>readRpc(a,'QA-PROTECTED-DATASET'),receiptStatus('not_found'))
+await noChange('owner read returns exact snapshot and token',()=>readRpc(a,A),r=>assert.deepEqual(r,readExpected(read(A))))
+await noChange('unsupported read contract refused',()=>readRpc(a,A,2),receiptStatus('unsupported_contract'))
+await noChange('second owner sees only own snapshot',()=>readRpc(b,B),r=>assert.deepEqual(r,readExpected(read(B))))
+const snapshot=(await readRpc(a,A)).body
+const firstPayload={...snapshot.data,recipes:[{...snapshot.data.recipes[0],title:'receipt-write',updatedAt:101}]}
+const firstRequest=writeArgs(snapshot,A,operation(1),firstPayload)
+await noChange('foreign receipt write denied',()=>writeReceipt(b,firstRequest),receiptStatus('not_found'))
+await noChange('invalid operation ID denied',()=>writeReceipt(a,{...firstRequest,p_operation_id:null}),receiptStatus('invalid_operation'))
+await noChange('invalid transition leaves no receipt',()=>writeReceipt(a,{...firstRequest,p_data:{...firstPayload,deleted:{}}}),receiptStatus('retired_marker_removed'))
+await noChange('stale request leaves no receipt',()=>writeReceipt(a,{...firstRequest,p_expected_generation:snapshot.generation-1}),receiptStatus('conflict'))
+// Simulate lost response by discarding response body after HTTP completion.
+// This is not a physical network disconnect.
+const lost=await fetch(url+receiptEndpoint,{method:'POST',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify(firstRequest)})
+assert.equal(lost.status,200)
+await lost.arrayBuffer()
+const afterLost=read(A)
+assert.equal(afterLost.generation,snapshot.generation+1)
+assert.deepEqual(afterLost.data,firstPayload)
+assert.equal(receipts().length,1)
+receiptChecks++
+console.log('PASS C2c3 response discarded after committed write')
+const expectedReceipt={status:200,body:{status:'committed',committed_generation:afterLost.generation,committed_updated_at:afterLost.updated_at}}
+await noChange('exact retry returns historical committed token',()=>writeReceipt(a,firstRequest),r=>assert.deepEqual(r,expectedReceipt))
+await noChange('same operation ID changed payload rejected',()=>writeReceipt(a,{...firstRequest,p_data:snapshot.data}),receiptStatus('operation_mismatch'))
+await noChange('same operation ID changed token rejected',()=>writeReceipt(a,{...firstRequest,p_expected_generation:afterLost.generation,p_expected_updated_at:afterLost.updated_at}),receiptStatus('operation_mismatch'))
+await noChange('foreign owner cannot retrieve receipt',()=>writeReceipt(b,firstRequest),receiptStatus('not_found'))
+const refreshed=(await readRpc(a,A)).body
+assert.deepEqual(refreshed,readExpected(afterLost).body)
+const nextPayload={...refreshed.data,recipes:[{...refreshed.data.recipes[0],title:'later-write',updatedAt:102}]}
+const nextRequest=writeArgs(refreshed,A,operation(2),nextPayload)
+const concurrent=await Promise.all([writeReceipt(a,nextRequest),writeReceipt(a,nextRequest)])
+const afterRace=read(A)
+assert.deepEqual(afterRace.data,nextPayload)
+assert.equal(afterRace.generation,refreshed.generation+1)
+assert.equal(receipts().length,2)
+for(const result of concurrent)assert.deepEqual(result,{status:200,body:{status:'committed',committed_generation:afterRace.generation,committed_updated_at:afterRace.updated_at}})
+receiptChecks++
+console.log('PASS C2c3 concurrent identical requests commit one generation and receipt')
+await noChange('old receipt after later commit does not overwrite',()=>writeReceipt(a,firstRequest),r=>assert.deepEqual(r,expectedReceipt))
+await noChange('read refresh returns newest revision not historical receipt',()=>readRpc(a,A),r=>assert.deepEqual(r,readExpected(afterRace)))
+await noChange('private receipt table not exposed',()=>request('/operation_receipts',a,'GET'),r=>denied(r,'private receipt table'))
+// Fail the receipt insertion after the guarded UPDATE. The whole request
+// must roll back, rather than reporting committed without a receipt.
+sql("CREATE FUNCTION protected_contract_test.fail_receipt_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic receipt failure'; END; $$; CREATE TRIGGER fail_receipt_insert BEFORE INSERT ON protected_contract_test.operation_receipts FOR EACH ROW EXECUTE FUNCTION protected_contract_test.fail_receipt_insert();")
+const failedRequest=writeArgs((await readRpc(a,A)).body,A,operation(3),{...afterRace.data,beans:[{id:'fault-test',updatedAt:1}]})
+try {
+ await noChange('receipt failure rolls back guarded write',()=>writeReceipt(a,failedRequest),r=>assert.ok(r.status>=400))
+} finally {
+ sql("DROP TRIGGER fail_receipt_insert ON protected_contract_test.operation_receipts; DROP FUNCTION protected_contract_test.fail_receipt_insert();")
+}
+const retry=await writeReceipt(a,failedRequest)
+assert.equal(retry.body.status,'committed')
+assert.equal(read(A).generation,afterRace.generation+1)
+assert.equal(receipts().length,3)
+receiptChecks++
+console.log('PASS C2c3 retry after rollback commits exactly once')
+console.log('PASS: C2c3 authenticated read and receipts '+receiptChecks+' checks')
