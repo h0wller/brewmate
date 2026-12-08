@@ -1,0 +1,17 @@
+E
+======================================================================
+ERROR: test_manual_label (unittest.loader._FailedTest.test_manual_label)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_manual_label
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/tmp/brew-r1a19/grindlab-v2/tests/test_manual_label.py", line 9, in <module>
+    from src import annotation_metrics as am, manual_label as ml
+ImportError: cannot import name 'manual_label' from 'src' (/tmp/brew-r1a19/grindlab-v2/src/__init__.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
