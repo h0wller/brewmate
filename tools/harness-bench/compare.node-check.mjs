@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { compare, digestPlan } from './compare.mjs';
 
 const sha = c => c.repeat(40);
@@ -100,4 +105,43 @@ test('unknown budget coverage remains explicit and accepted critical failure is 
 test('rejects identical task revision in both splits even under new task name', () => {
   const f = fixture(); f.plan.pairs[1].taskSha = f.plan.pairs[0].taskSha;
   assert.throws(() => compare(f.plan, [], digestPlan(f.plan)), /CROSS_SPLIT_REVISION/);
+});
+
+
+test('CLI uses real plan file and JSONL stdin, with distinct success, incomplete and error exit codes', t => {
+  const root = mkdtempSync(join(tmpdir(), 'bm-bench-cli-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('./compare.mjs', import.meta.url));
+  const f = fixture();
+  f.plan.pairs[1].order = 'candidate-first';
+  f.planSha = digestPlan(f.plan);
+  for (const r of f.runs) {
+    r.planSha = f.planSha;
+    r.position = f.plan.pairs.find(p => p.id === r.pairId).order === r.variant + '-first' ? 1 : 2;
+  }
+  const path = join(root, 'plan with spaces.json');
+  writeFileSync(path, JSON.stringify(f.plan));
+  const invoke = (args, input = '') => {
+    const result = spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', timeout: 10000 });
+    assert.equal(result.error, undefined);
+    assert.equal(result.signal, null);
+    return result;
+  };
+  const digest = invoke(['digest', path]);
+  assert.equal(digest.status, 0);
+  assert.equal(digest.stdout.trim(), f.planSha);
+  const jsonl = rows => rows.map(r => JSON.stringify(r)).join('\r\n') + '\r\n';
+  const verify = (input, expectedCode, expectedStatus, expectedDigest = f.planSha) => {
+    const result = invoke(['compare', path, expectedDigest], input);
+    assert.equal(result.status, expectedCode);
+    assert.equal(JSON.parse(result.stdout).status, expectedStatus);
+  };
+  verify(jsonl(f.runs), 0, 'COMPLETE_NO_OBSERVED_REGRESSION');
+  verify(jsonl(f.runs.slice(0, -1)), 1, 'INCOMPLETE');
+  verify(jsonl([...f.runs, f.runs[0]]), 2, 'ERROR');
+  verify(jsonl(f.runs), 2, 'ERROR', '0'.repeat(64));
+  verify(jsonl(f.runs) + '{broken\n', 2, 'ERROR');
+  f.runs[3].outcome = 'failed';
+  f.runs[3].criticalRegression = true;
+  verify(jsonl(f.runs), 1, 'QUALITY_REGRESSION');
 });
