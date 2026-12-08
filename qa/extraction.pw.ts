@@ -608,6 +608,32 @@ test('checksum-valid positive TDS with invalid RI never becomes a saveable measu
   expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
 })
 
+test('R2 explicit Bluefy alternative uses a separate gesture and retains strict device checks (#193)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const requests: unknown[] = []
+    Object.defineProperty(window, 'r2TestDiscoveryRequests', { value: requests })
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async (options: unknown) => {
+        requests.push(options)
+        throw { name: 'NotFoundError' }
+      },
+    } })
+  })
+  await open(page)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NotFoundError/)).toBeVisible()
+  const calls = () => page.evaluate(() => (window as unknown as { r2TestDiscoveryRequests: unknown[] }).r2TestDiscoveryRequests)
+  expect(await calls()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [0x00ff] }])
+  await panel(page).getByRole('button', { name: 'Подключить R2 через Bluefy', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NotFoundError/)).toBeVisible()
+  expect(await calls()).toEqual([
+    { filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [0x00ff] },
+    { filters: [{ namePrefix: 'DiFluid R2', services: [0x00ff] }] },
+  ])
+  expect(await disk(page)).toEqual([])
+})
+
 test('R2 bridge rejection reports safe stage and preserves offline manual capture (#193)', async ({ page, context }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {

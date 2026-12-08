@@ -112,6 +112,22 @@ describe('R2 Web Bluetooth connection (synthetic GATT transport)', () => {
     expect(r2BluetoothSupported()).toBe(false)
     await expect(connectR2()).rejects.toThrow()
   })
+  it('explicit alternative discovery requests R2 name and service in one filter, without optionalServices', async () => {
+    const f = fake()
+    const handle = await open({ discovery: 'service-filter' })
+    expect(f.requestDevice).toHaveBeenCalledTimes(1)
+    expect(f.requestDevice).toHaveBeenCalledWith({ filters: [{ namePrefix: 'DiFluid R2', services: [0x00ff] }] })
+    expect(handle.model).toBe('DFT-R102')
+    expect(handle.firmware).toBe('V230')
+  })
+  it('alternate discovery refuses a wrong selected name before GATT', async () => {
+    const f = fake()
+    f.device.name = 'Other device'
+    await expect(connectR2({ discovery: 'service-filter' })).rejects.toThrow()
+    expect(f.gatt.connect).not.toHaveBeenCalled()
+    expect(f.characteristic.writeValueWithResponse).not.toHaveBeenCalled()
+    expect(f.requestDevice).toHaveBeenCalledTimes(1)
+  })
   it('requests only R2 names and service; reads exact identity with response writes only', async () => {
     const f = fake()
     expect(r2BluetoothSupported()).toBe(true)

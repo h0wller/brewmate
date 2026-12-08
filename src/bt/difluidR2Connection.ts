@@ -11,6 +11,7 @@ export interface R2Connection {
 }
 export interface R2ConnectOptions {
   signal?: AbortSignal
+  discovery?: 'standard' | 'service-filter'
   onChange?: (state: R2ConnectionState) => void
 }
 
