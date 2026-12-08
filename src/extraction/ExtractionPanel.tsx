@@ -17,6 +17,8 @@ type History = { records: ExtractionRecord[]; warning?: string; unanchored?: boo
 const forCup = (records: ExtractionRecord[], cup: Cup) => records.filter(record => matchesExtractionRecordCup(record, cup))
 const numberText = (value: number) => String(value).replace('.', ',')
 const percent = (value: number) => numberText(value) + '%'
+const nativeTemperature = (sample: R2Result['samples'][number]) => sample.sampleTemperature.value.toFixed(1).replace('.', ',') + ' °' + sample.sampleTemperature.unit
+const nativeRi = (sample: R2Result['samples'][number]) => sample.refractiveIndex.toFixed(5).replace('.', ',')
 const yieldText = (value: number) => value < 0.005 ? '<0,01%' : value.toFixed(2).replace('.', ',') + '%'
 const instrumentName = (instrument: Instrument) => instrument === 'difluid-r2' ? 'DiFluid R2' : 'Другой рефрактометр'
 
@@ -183,6 +185,17 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
       {liveResult && <div>
         <div className="small">{liveResult.mode === 'single' ? 'Одиночное измерение' : 'Среднее прибора · ' + liveResult.samples.length + ' раундов'}</div>
         <div className="small">Получено с R2: {percent(liveResult.tdsPercent)}. До подтверждения не сохраняется.</div>
+        <div role="group" aria-label="Показания образца R2" className="small" style={{ marginTop: 8 }}>
+          {liveResult.mode === 'single' && liveResult.samples[0] ? <>
+            <div>Температура образца: {nativeTemperature(liveResult.samples[0])}</div>
+            <div>Показатель преломления (RI): {nativeRi(liveResult.samples[0])}</div>
+          </> : <>
+            <div>Отдельные раунды (температура и RI не усредняются):</div>
+            <ul style={{ margin: '4px 0', paddingInlineStart: 20 }}>
+              {liveResult.samples.map((sample, index) => <li key={index}>Раунд {index + 1}: {percent(sample.tdsPercent)} · {nativeTemperature(sample)} · RI {nativeRi(sample)}</li>)}
+            </ul>
+          </>}
+        </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
           <input type="checkbox" checked={confirmed === liveResult} disabled={blocked} onChange={event => setConfirmed(event.target.checked ? liveResult : null)} style={{ width: 'auto' }}/>
           Показание совпадает с экраном R2
