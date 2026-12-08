@@ -63,3 +63,39 @@ describe('controlled same-frame experiment (#213)',()=>{
     expect(compareOneFrame(new Uint8Array(1025*1025),1025,1025,layout)).toEqual({decision:'incomparable',reason:'geometry'})
   })
 })
+
+describe('additional controls and explicit limitations',()=>{
+  it('refuses clipped endpoints and large row-wise illumination drift',()=>{
+    const gray=frame()
+    paint(gray,layout.referenceA,x=>x<16?0:220)
+    expect(compareOneFrame(gray,W,H,layout)).toEqual({decision:'incomparable',reason:'reference'})
+    const other=frame()
+    paint(other,layout.referenceA,(_x,y,v)=>v+Math.floor(y/2))
+    expect(compareOneFrame(other,W,H,layout)).toEqual({decision:'incomparable',reason:'reference'})
+  })
+  it('refuses a high contrast but nonmonotone reference',()=>{
+    const gray=frame()
+    paint(gray,layout.referenceA,x=>x<12||x>=16&&x<20?40:220)
+    expect(compareOneFrame(gray,W,H,layout)).toEqual({decision:'incomparable',reason:'focus'})
+  })
+  it('characterizes packing ambiguity at equal coverage and identical sharp references',()=>{
+    // Each 16-square patch can equally represent four adjacent 8-square
+    // patches; the image cannot encode the hidden identities.
+    const gray=frame(8,16)
+    expect(compareOneFrame(gray,W,H,layout)).toMatchObject({decision:'finer'})
+    // This is a known negative result, not proof of grain-size accuracy.
+  })
+  it('characterizes sample-local smoothing that does not reach reference edges',()=>{
+    const gray=frame(8,8),original=gray.slice()
+    paint(gray,layout.b,(x,y,v)=>{
+      if(x<2||y<2||x>=126||y>=126)return v
+      let sum=0
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)
+        sum+=original[(layout.b.y+y+dy)*W+layout.b.x+x+dx]
+      return Math.round(sum/25)
+    })
+    // The independent reference gate cannot detect arbitrary local blur.
+    const result=compareOneFrame(gray,W,H,layout)
+    expect(result.decision==='incomparable'&&result.reason==='focus').toBe(false)
+  })
+})
