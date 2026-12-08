@@ -145,3 +145,40 @@ test('CLI uses real plan file and JSONL stdin, with distinct success, incomplete
   f.runs[3].criticalRegression = true;
   verify(jsonl(f.runs), 1, 'QUALITY_REGRESSION');
 });
+
+test('partial split exposes critical candidate failure without its baseline', () => {
+  const f = fixture(); f.runs.splice(2, 1);
+  f.runs[2].outcome = 'failed'; f.runs[2].criticalRegression = true;
+  const r = run(f); const h = held(r);
+  assert.equal(r.status, 'QUALITY_REGRESSION');
+  assert.equal(h.missingRuns, 1);
+  assert.equal(h.knownViolations.criticalCandidateRuns, 1);
+  assert.equal(h.knownViolations.qualityLossPairs, 0);
+  assert.equal(h.metrics, null); assert.equal(h.acceptance, null);
+});
+test('partial split exposes observed pair loss and budget breach together', () => {
+  const f = fixture();
+  f.plan.pairs.push({ ...f.plan.pairs[1], id: 'p3' });
+  f.planSha = digestPlan(f.plan);
+  for (const row of f.runs) row.planSha = f.planSha;
+  f.runs[3].outcome = 'failed'; f.runs[3].elapsedMs = 60001;
+  const r = run(f); const h = held(r);
+  assert.equal(r.status, 'QUALITY_REGRESSION');
+  assert.equal(h.missingRuns, 2);
+  assert.equal(h.knownViolations.qualityLossPairs, 1);
+  assert.equal(h.knownViolations.candidateBudgetExceeded, 1);
+  assert.equal(h.knownViolations.criticalCandidateRuns, 0);
+  assert.equal(h.budget, null); assert.equal(h.metrics, null);
+});
+test('partial split exposes baseline or candidate budget breach despite unknown metrics', () => {
+  for (const variant of ['baseline', 'candidate']) {
+    const f = fixture();
+    f.runs = f.runs.filter(r => r.pairId !== 'p2' || r.variant === variant);
+    const row = f.runs[2]; row.inputTokens = 1001; row.outputTokens = null;
+    const r = run(f); const h = held(r);
+    assert.equal(r.status, 'BUDGET_EXCEEDED');
+    assert.equal(h.missingRuns, 1);
+    assert.equal(h.knownViolations[variant + 'BudgetExceeded'], 1);
+    assert.equal(h.metrics, null); assert.equal(h.budget, null);
+  }
+});
