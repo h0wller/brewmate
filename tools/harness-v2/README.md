@@ -2,6 +2,10 @@
 
 Extends Engineering Harness v1 (#138) in a new isolated directory. Node 22 and Git only, no dependencies, network, model calls, production, CI or OpenCode config changes. Run from a dedicated worktree root, with one writer.
 
+## Input limits
+
+All P0 commands accept one JSON value on stdin, at most 1 MiB (1,048,576 bytes, inclusive). Oversized input returns exit 2 with `INPUT_TOO_LARGE`; malformed UTF-8 returns exit 2 with `INVALID_UTF8`. Errors do not echo raw input. Empty/truncated JSON and UTF-8 BOM remain invalid. This bounds bytes read by the CLI before parsing, not the time waiting for EOF, JSON nesting, or Git execution time. Invoke only with a finite input stream; live adapter deadlines remain required.
+
 ## Gate
 
 QA/coordinator approves the contract before implementation and stores it outside the checkout. Exact allowed file paths (not globs), full base SHA, required check IDs determined by risk and v1 policy. Example only (replace dummy SHAs and paths; never use example as evidence):
@@ -24,4 +28,4 @@ Bash: `node tools/harness-v2/pilot.mjs gate < /path/to/gate.json`. PowerShell: `
 
 ## Verification, follow-up and rollback
 
-`node --test tools/harness-v2/pilot.node-check.mjs` uses disposable Git repositories and Node built-in tests. The Vitest-native `pilot.test.mjs` bridge invokes the whole standalone suite from the existing `npm test` CI job and requires all eleven tests to pass without skips. The explicit Node command remains available. No package/CI workflow changes. Independent QA: exact HEAD, Windows Node 22 and OpenCode V2 standalone; exercise actual interrupted session, external storage and permissions; then propose opt-in adapter/command. V2 plugin API differs from V1; no unverified hooks installed. Next: measured baseline, benchmark split, bounded loop detection, trusted evidence adapter. No mandatory policy until reviewed. Rollback: stop invoking CLI, revert isolated PR if merged later, delete external state only with owner approval. No product data affected.
+`node --test tools/harness-v2/pilot.node-check.mjs` uses disposable Git repositories and Node built-in tests. The Vitest-native `pilot.test.mjs` bridge invokes the whole standalone suite from the existing `npm test` CI job and requires all fourteen tests to pass without skips. The explicit Node command remains available. No package/CI workflow changes. Independent QA: exact HEAD, Windows Node 22 and OpenCode V2 standalone; exercise actual interrupted session, external storage and permissions; then propose opt-in adapter/command. V2 plugin API differs from V1; no unverified hooks installed. Next: measured baseline, benchmark split, bounded loop detection, trusted evidence adapter. No mandatory policy until reviewed. Rollback: stop invoking CLI, revert isolated PR if merged later, delete external state only with owner approval. No product data affected.

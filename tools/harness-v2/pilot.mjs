@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readSync, realpathSync } from 'node:fs';
 
 const sha = x => typeof x === 'string' && /^[0-9a-f]{40}$/.test(x);
 const id = x => typeof x === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(x);
@@ -79,10 +79,23 @@ function main(cmd, x) {
   }
   fail();
 }
+function readInput() {
+  const bytes = Buffer.alloc(1024 * 1024 + 1);
+  let used = 0;
+  while (used < bytes.length) {
+    const n = readSync(0, bytes, used, bytes.length - used, null);
+    if (!n) {
+      try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, used)); }
+      catch { throw new Error('INVALID_UTF8'); }
+    }
+    used += n;
+  }
+  throw new Error('INPUT_TOO_LARGE');
+}
 try {
-  const [code, result] = main(process.argv[2], JSON.parse(readFileSync(0, 'utf8')));
+  const [code, result] = main(process.argv[2], JSON.parse(readInput()));
   console.log(JSON.stringify(result)); process.exitCode = code;
 } catch (err) {
-  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT'];
+  const known = ['INVALID_INPUT', 'BRANCH_MISMATCH', 'BASE_NOT_ANCESTOR', 'GIT_DRIFT', 'INPUT_TOO_LARGE', 'INVALID_UTF8'];
   console.log(JSON.stringify({ status: 'ERROR', reason: known.includes(err.message) ? err.message : 'INPUT_OR_GIT_ERROR' })); process.exitCode = 2;
 }
