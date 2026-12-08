@@ -278,3 +278,106 @@ for(const [label,call,check] of [
 }
 console.log('#221 C1 raw HTTP checks '+(rawChecks-rawFailures)+'/'+rawChecks)
 assert.equal(rawFailures,0,'raw HTTP boundary mismatches')
+
+
+// #221 C2a: characterize, do not authorize a numeric server contract.
+// All tokens are synthetic strings. No JSON.parse of numeric fixture values
+// before inspection. Compare actual B1 against one candidate SQL approach.
+const fixedTokens = [
+  '0','-0','-0.00e5','0.0','0e+999','0e-999','0e+999999','0e-999999',
+  '0.1','9.18','35.0','1.50e+1','-1.2500','1000e-3',
+  '9007199254740991','9007199254740992','9007199254740993',
+  '-9007199254740993','0.10000000000000001','1.0000000000000001',
+  '1e-400','-1e-400','4e-324','5e-324','1e-323',
+  '2.2250738585072014e-308','2.225073858507201e-308',
+  '1.7976931348623157e308','1.7976931348623158e308','1e309','-1e400',
+  '1e20','1e21','1e23','1e-6','1e-7','1000000000000000100',
+  '1e9999999999999999999999999999999999',
+  '1e-9999999999999999999999999999999999',
+  '1e+'+'0'.repeat(100)+'1',
+  '1.'+'0'.repeat(1022),
+]
+let state = 0x221c2a
+const nextWord = () => {
+  state ^= state << 13; state ^= state >>> 17; state ^= state << 5
+  return state >>> 0
+}
+const view = new DataView(new ArrayBuffer(8))
+const generatedTokens = []
+for(let i=0;i<2048;i++){
+  view.setUint32(0,nextWord())
+  view.setUint32(4,nextWord())
+  const n = view.getFloat64(0)
+  if(!Number.isFinite(n))continue
+  generatedTokens.push(JSON.stringify(n),n.toPrecision(17))
+}
+const tokens = [...fixedTokens,...generatedTokens]
+// Synthetic corpus only. Enforce grammar before interpolation into the local
+// SQL session; hex encoding prevents SQL-string quoting issues.
+assert.ok(tokens.every(t=>/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(t)&&t.length<=1024))
+const scannerUrl = new URL('../../../src/migration/rawJsonInspection.ts',import.meta.url).href
+const oracle = JSON.parse(execFileSync(process.execPath,[
+  '--experimental-strip-types','--input-type=module','-e',
+  "import {readFileSync} from 'node:fs'; const {inspectRawJsonFidelity}=await import(process.argv[1]); process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0,'utf8')).map(t=>inspectRawJsonFidelity(t))))",
+  scannerUrl,
+],{input:JSON.stringify(tokens),encoding:'utf8',maxBuffer:2*1024*1024}))
+assert.equal(oracle.length,tokens.length)
+assert.ok(oracle.every(x=>x==='ok'||x==='numeric_fidelity'))
+const beforeC2=rows(), beforeReceiptsC2=receipts()
+const payloadHex=Buffer.from(JSON.stringify(tokens),'utf8').toString('hex')
+const observations=JSON.parse(sql(
+  "BEGIN;\nSET LOCAL extra_float_digits=3;\n"+
+  "CREATE TEMP TABLE c2_session_anchor (unused integer);\n"+
+  "CREATE FUNCTION pg_temp.c2_float_probe(t text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS $c2$\n"+
+  "DECLARE lexeme text; rendered text; v double precision; equal_decimal boolean;\n"+
+  "BEGIN\n"+
+  "  lexeme := (('{' || '\"n\":' || t || '}')::json -> 'n')::text;\n"+
+  "  BEGIN\n"+
+  "    v := lexeme::double precision;\n"+
+  "    rendered := v::text;\n"+
+  "    equal_decimal := lexeme::numeric = rendered::numeric AND NOT (left(lexeme,1)='-' AND v=0);\n"+
+  "    RETURN jsonb_build_object('lexeme',lexeme,'rendered',rendered,'accepted',equal_decimal,'error',false);\n"+
+  "  EXCEPTION WHEN data_exception THEN\n"+
+  "    RETURN jsonb_build_object('lexeme',lexeme,'rendered',rendered,'accepted',false,'error',true);\n"+
+  "  END;\n"+
+  "END;\n$c2$;\n"+
+  "SELECT jsonb_agg(pg_temp.c2_float_probe(t) ORDER BY i) FROM json_array_elements_text(convert_from(decode('"+payloadHex+"','hex'),'UTF8')::json) WITH ORDINALITY AS corpus(t,i);\nROLLBACK;"
+))
+assert.equal(observations.length,tokens.length)
+assert.deepEqual(rows(),beforeC2,'C2 characterization changed rows')
+assert.deepEqual(receipts(),beforeReceiptsC2,'C2 characterization changed receipts')
+let falseAccept=0,falseRefuse=0,lexemeChanges=0,pgErrors=0
+const examples=[]
+for(let i=0;i<tokens.length;i++){
+  const observed=observations[i]
+  assert.equal(typeof observed.accepted,'boolean')
+  assert.equal(typeof observed.error,'boolean')
+  if(observed.lexeme!==tokens[i])lexemeChanges++
+  if(observed.error)pgErrors++
+  const expected=oracle[i]==='ok'
+  if(observed.accepted!==expected){
+    if(observed.accepted)falseAccept++;else falseRefuse++
+    if(examples.length<12)examples.push({token:tokens[i],js:oracle[i],pg:observed.accepted?'ok':'refused',rendered:observed.rendered,error:observed.error})
+  }
+}
+assert.equal(lexemeChanges,0,'PostgreSQL json extraction changed synthetic raw number tokens')
+// Verify harness controls, without asserting unproven engine parity.
+for(const t of ['0','0.1','9.18','35.0']){
+  const i=tokens.indexOf(t)
+  assert.equal(oracle[i],'ok')
+  assert.equal(observations[i].accepted,true)
+}
+for(const t of ['-0','9007199254740993','1e-400','1e309']){
+  const i=tokens.indexOf(t)
+  assert.equal(oracle[i],'numeric_fidelity')
+  assert.equal(observations[i].accepted,false)
+}
+console.log('#221 C2a CHARACTERIZATION '+JSON.stringify({
+  count:tokens.length,fixed:fixedTokens.length,generated:generatedTokens.length,
+  jsAccepted:oracle.filter(x=>x==='ok').length,
+  pgAccepted:observations.filter(x=>x.accepted).length,
+  falseAccept,falseRefuse,lexemeChanges,pgErrors,
+}))
+for(const example of examples)console.log('#221 C2a SYNTHETIC MISMATCH '+JSON.stringify(example))
+// This is deliberately not a parity assertion. The next design must account
+// for every observed mismatch and cannot treat this experiment as admission.
