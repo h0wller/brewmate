@@ -1,5 +1,5 @@
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
-import { inspectRawJson } from './rawJsonInspection'
+import { inspectRawJson, inspectRawJsonFidelity } from './rawJsonInspection'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePhotoProfiles } from '../grind/store'
 import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
 import { isGrindSize } from '../grinders/size'
@@ -494,10 +494,28 @@ export type ProtectedImportInspection =
   | { status: 'observed_source_fidelity_checked' }
   | { status: 'blocked'; reason: 'numeric_fidelity' }
 
-/** Experimental stronger import check; not an activation grant.
- * RED baseline: delegates to existing source inspection.
+/** Read-only stronger import check. Validate the original envelope and each
+ * allowlisted raw entry before ordinary domain parsing can lose information.
+ * Only after these checks may the existing source-equality diagnostic run.
+ * Successful decimal roundtrip does not establish safe timestamp arithmetic,
+ * PostgreSQL compatibility, source isolation or permission to activate.
  */
 export function inspectProtectedImportSource(raw: string | null, source: LegacySourceReader): ProtectedImportInspection {
+  if (raw === null) return { status: 'absent' }
+  if (typeof raw !== 'string') return { status: 'corrupt' }
+  const envelopeCheck = inspectRawJsonFidelity(raw)
+  if (envelopeCheck === 'numeric_fidelity' || envelopeCheck === 'raw_json_limit') {
+    return { status: 'blocked', reason: envelopeCheck }
+  }
+  if (envelopeCheck !== 'ok') return { status: 'corrupt' }
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind !== 'valid') return { status: 'corrupt' }
+  for (const entry of parsed.envelope.entries) {
+    if (entry.raw === null) continue
+    const check = inspectRawJsonFidelity(entry.raw)
+    if (check !== 'ok') return { status: 'blocked', reason: check }
+  }
+
   const prior = inspectProtectedSource(raw, source)
   return prior.status === 'observed_source_match' ? { status: 'observed_source_fidelity_checked' } : prior
 }

@@ -1,12 +1,40 @@
 /** Experimental read-only syntax/ambiguity check. Not a data decoder.
  * Limits apply to each input string (UTF-16 code units, not UTF-8 bytes).
  * An oversized/deep input must remain available for recovery, not be trimmed.
- * Numeric fidelity and PostgreSQL wire compatibility are separate #221 slices.
+ * PostgreSQL wire compatibility and field-specific arithmetic domains are
+ * separate #221 slices.
  */
 export const RAW_JSON_MAX_LENGTH = 8 * 1024 * 1024
 export const RAW_JSON_MAX_DEPTH = 256
+const MAX_NUMBER_TOKEN_LENGTH = 1024
 
 export type RawJsonInspection = 'ok' | 'invalid_json' | 'ambiguous_json' | 'raw_json_limit'
+export type RawJsonFidelityInspection = RawJsonInspection | 'numeric_fidelity'
+
+/** Canonical mathematical decimal value, not a binary floating-point value.
+ * The caller bounds token length; a huge exponent is never expanded to zeros.
+ * Zero has a single magnitude; the fidelity check handles negative zero first.
+ */
+function canonicalDecimal(token: string): string {
+  const match = /^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/.exec(token)
+  if (!match) throw 'invalid_json'
+  const [, sign, whole, fraction = '', exponent = '0'] = match
+  const digits = (whole + fraction).replace(/^0+/, '')
+  if (digits.length === 0) return '0'
+  const significant = digits.replace(/0+$/, '')
+  const scale = BigInt(exponent) - BigInt(fraction.length) + BigInt(digits.length - significant.length)
+  return sign + significant + 'e' + scale.toString()
+}
+
+/** Test decimal-value roundtrip through the current JS number/JSON encoder.
+ * Does not establish exact binary representation or safe integer arithmetic.
+ */
+function retainsDecimalValue(token: string): boolean {
+  const number = Number(token)
+  if (!Number.isFinite(number) || Object.is(number, -0)) return false
+  const serialized = JSON.stringify(number)
+  return token === serialized || canonicalDecimal(token) === canonicalDecimal(serialized)
+}
 
 /** Walk the raw grammar before object decoding can erase repeated names.
  * Decode only member-name tokens, so equality is exactly JSON string equality
@@ -14,11 +42,25 @@ export type RawJsonInspection = 'ok' | 'invalid_json' | 'ambiguous_json' | 'raw_
  * Each object has its own set; string values are not interpreted as JSON.
  */
 export function inspectRawJson(raw: string): RawJsonInspection {
+  return walkRawJson(raw)
+}
+
+/** Stronger experimental import diagnostic. Existing syntax-only callers
+ * retain their behavior. The result never contains user tokens or values.
+ */
+export function inspectRawJsonFidelity(raw: string): RawJsonFidelityInspection {
+  return walkRawJson(raw, true)
+}
+
+function walkRawJson(raw: string): RawJsonInspection
+function walkRawJson(raw: string, checkNumbers: true): RawJsonFidelityInspection
+function walkRawJson(raw: string, checkNumbers = false): RawJsonFidelityInspection {
   if (typeof raw !== 'string') return 'invalid_json'
   if (raw.length > RAW_JSON_MAX_LENGTH) return 'raw_json_limit'
 
   let pos = 0
   let duplicate = false
+  let numericLoss = false
   const numberToken = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y
   const invalid = (): never => { throw 'invalid_json' }
 
@@ -103,21 +145,21 @@ export function inspectRawJson(raw: string): RawJsonInspection {
     }
     numberToken.lastIndex = pos
     if (!numberToken.test(raw)) invalid()
-    pos = numberToken.lastIndex
+    const end = numberToken.lastIndex
+    if (checkNumbers) {
+      if (end - pos > MAX_NUMBER_TOKEN_LENGTH) throw 'raw_json_limit'
+      if (!retainsDecimalValue(raw.slice(pos, end))) numericLoss = true
+    }
+    pos = end
   }
 
   try {
     value(0)
     space()
     if (pos !== raw.length) return 'invalid_json'
-    return duplicate ? 'ambiguous_json' : 'ok'
+    if (duplicate) return 'ambiguous_json'
+    return numericLoss ? 'numeric_fidelity' : 'ok'
   } catch (error) {
     return error === 'raw_json_limit' ? 'raw_json_limit' : 'invalid_json'
   }
-}
-
-/** Experimental stronger import check. RED baseline: syntax only. */
-export type RawJsonFidelityInspection = RawJsonInspection | 'numeric_fidelity'
-export function inspectRawJsonFidelity(raw: string): RawJsonFidelityInspection {
-  return inspectRawJson(raw)
 }
