@@ -1,5 +1,1 @@
-{
-  "functions": {
-    "api/vision.ts": { "maxDuration": 60 }
-  }
-}
+{"git":{"deploymentEnabled":false}}

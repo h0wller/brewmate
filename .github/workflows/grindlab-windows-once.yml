@@ -1,0 +1,47 @@
+name: Grind Lab one-off Windows smoke
+on:
+  push:
+    branches:
+      - qa/grindlab-win-smoke-20261208
+    paths:
+      - .github/workflows/grindlab-windows-once.yml
+      - windows_smoke.py
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b319fc184f9e41e6ebaac6ef48616bc5e5ef1c52
+          path: code
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Verify Windows, exact source and Pillow
+        working-directory: code
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne 'b319fc184f9e41e6ebaac6ef48616bc5e5ef1c52') { throw 'Unexpected source SHA' }
+          Get-Volume -DriveLetter ((Get-Location).Drive.Name) | Select-Object DriveLetter,FileSystem
+          python -m pip install --only-binary=:all: -r experiments/grindlab-v2/requirements.capture.txt
+      - name: Open real Tk editor and check exclusive save, hard link and transfer
+        working-directory: code/experiments/grindlab-v2
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = (Get-Location).Path + ';' + (Join-Path (Get-Location).Path 'tests')
+          python -B ../../../probe/windows_smoke.py
+      - name: Run source-bound synthetic custody and refusal tests
+        working-directory: code/experiments/grindlab-v2
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = (Get-Location).Path + ';' + (Join-Path (Get-Location).Path 'tests')
+          python -B -m unittest -v test_j224_r5 test_development_custody
