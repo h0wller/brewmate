@@ -40,8 +40,13 @@ def audit(ledger,index,expected_digest,artifacts,*,synthetic=False):
     required={a['sha256'] for s in ledger['sessions'] for q in s['shots'] for a in q['attempts'] if a['sha256'] is not None}
     if not isinstance(index,dict) or set(index)!=required or not all(manifest._digest(v) for v in index.values()):
         errors.append('evidence-index');return r
-    if not isinstance(artifacts,dict) or set(artifacts)!=required:
+    if not isinstance(artifacts,dict):
         errors.append('artifact-set');return r
+    # Exact inventory is mandatory for selection. A mismatch does not erase
+    # independently verifiable expected siblings from the diagnostic journal.
+    # Never inspect or report unexpected artifacts as acquisition attempts.
+    if set(artifacts)!=required:
+        errors.append('artifact-set')
     for s in ledger['sessions']:
         for q in s['shots']:
             slot=s['id']+'/'+q['slot']
@@ -51,6 +56,8 @@ def audit(ledger,index,expected_digest,artifacts,*,synthetic=False):
                     r['unverifiable_no_file'].append(key)
                     r['attempts'][key]={'status':'declared-no-file','reason':'capture'}
                     continue
+                if h not in artifacts:
+                    errors.append(key+':artifact-missing');continue
                 item=artifacts[h]
                 if not isinstance(item,tuple) or len(item)!=2 or not manifest.verify_bytes(item[0],h):
                     errors.append(key+':source-hash');continue

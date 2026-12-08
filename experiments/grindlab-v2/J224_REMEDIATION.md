@@ -96,3 +96,22 @@ ordering or independence. Receipt authentication/dry-run not implemented.
 R1 stays blocked pending independent review of these decisions, real labeling,
 calibration uncertainty, config freeze and physical pilot readiness. No model
 inference, runtime, merge, production deployment or paid operation.
+
+## R1a.12 — Round 2 J224-R2-01
+
+Round 2 (PR #224 comment 7517459589) accepted J224-01 and the original
+layout-refusal scenario. Exact artifact-set equality remains mandatory for
+selection, annotation audit and all scores. After the frozen ledger and
+its evidence index validate, an artifact-set mismatch now records the global
+`artifact-set` error but verifies available expected attempts individually.
+Each missing expected file records `<slot>/<number>:artifact-missing` in
+`ledger_errors`, not a fabricated verified receipt. Unexpected files are
+never inspected or reported as attempts. Existing per-attempt source/evidence
+hash and recorded-result checks still apply. Verified siblings stay in the
+12-slot journal, always unselected while integrity is blocked. No partial
+metrics; invalid ledger digest/structure still produces no receipts.
+
+Six synthetic regressions cover missing original/retry, extra, combined
+missing/extra/corrupt, unverified plan, and deterministic no-mutation replay.
+The proposed v2.1 coverage and independent adjudication rules above remain
+unapproved; no physical R1 admission or candidate configuration freeze.
