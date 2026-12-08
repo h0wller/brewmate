@@ -63,6 +63,33 @@ BEGIN
     FROM jsonb_array_elements(snapshot -> 'logs') AS item(value);
 
     FOR observation IN SELECT item.value FROM jsonb_array_elements(observations) AS item(value) LOOP
+      -- Match src/extraction/records.ts canonical(entry, 0). The record
+      -- itself is depth 0; each array element or object value adds one.
+      -- Include unknown envelope and anchor metadata, and empty containers.
+      -- Stop expanding at depth 129: no truncation, rewriting or fallback.
+      -- This bound addresses depth only, not JSONB/JS numeric equivalence.
+      IF EXISTS (
+        WITH RECURSIVE nodes(value, depth) AS (
+          SELECT observation, 0
+          UNION ALL
+          SELECT child.value, nodes.depth + 1
+          FROM nodes
+          CROSS JOIN LATERAL (
+            SELECT a.value FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(nodes.value) = 'array' THEN nodes.value ELSE '[]'::jsonb END
+            ) AS a(value)
+            UNION ALL
+            SELECT o.value FROM jsonb_each(
+              CASE WHEN jsonb_typeof(nodes.value) = 'object' THEN nodes.value ELSE '{}'::jsonb END
+            ) AS o(key, value)
+          ) AS child
+          WHERE nodes.depth < 129
+        )
+        SELECT 1 FROM nodes WHERE depth > 128
+      ) THEN
+        RETURN 'invalid_extraction';
+      END IF;
+
       anchor := observation -> 'cupAnchor';
       IF jsonb_typeof(anchor) IS DISTINCT FROM 'object'
          OR jsonb_typeof(anchor -> 'createdAt') IS DISTINCT FROM 'number'
