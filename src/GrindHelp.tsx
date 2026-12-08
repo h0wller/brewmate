@@ -129,6 +129,12 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }, [])
   useEffect(() => cancelMeasurement, [cancelMeasurement])
 
+  const invalidateScale = () => {
+    cancelMeasurement()
+    setBusy(false)
+    setCoinConfirmed(false)
+  }
+
   const grinderId = profile.grinder?.id
   const grinderScale = getGrinderScale(grinderId)
   const grinderName = profile.grinder
@@ -254,7 +260,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (step !== 'mark' || !coinCircle) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = canvasCoords(e)
-    setCoinConfirmed(false)
+    invalidateScale()
     const dist = Math.hypot(p.x - coinCircle.cx, p.y - coinCircle.cy)
     // Если нажали близко к ободку — меняем радиус, иначе двигаем центр кольца туда, куда нажали
     if (Math.abs(dist - coinCircle.r) < Math.max(28, coinCircle.r * 0.28)) {
@@ -269,6 +275,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (step !== 'mark' || !dragMode || !coinCircle) return
     const cv = e.currentTarget
     const p = canvasCoords(e)
+    invalidateScale()
     if (dragMode === 'move') {
       setCoinCircle({
         ...coinCircle,
@@ -529,13 +536,13 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               min={20}
               max={maxRadius}
               value={Math.round(coinCircle.r)}
-              onChange={e => { setCoinConfirmed(false); setCoinCircle({ ...coinCircle, r: Number(e.target.value) }) }}
+              onChange={e => { invalidateScale(); setCoinCircle({ ...coinCircle, r: Number(e.target.value) }) }}
               style={{ flex: 1, padding: 0 }}
             />
           </div>
           <div className="chips">
             {COINS.map(c => (
-              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} aria-pressed={coinId === c.id} onClick={() => { setCoinConfirmed(false); setCoinId(c.id) }}>{c.label}</button>
+              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} aria-pressed={coinId === c.id} onClick={() => { invalidateScale(); setCoinId(c.id) }}>{c.label}</button>
             ))}
           </div>
           <label className="row" style={{ marginTop: 8 }}>
