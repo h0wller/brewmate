@@ -240,13 +240,14 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
     stack[sp++] = start
     mask[start] = 2
     let area = 0, perimeter = 0, sx = 0, sy = 0, minX = W, maxX = 0, minY = H, maxY = 0
-    let sumR = 0, sumB = 0
+    let sumR = 0, sumG = 0, sumB = 0
     while (sp) {
       const p = stack[--sp]
       const x = p % W, y = (p - x) / W
       area++; sx += x; sy += y
       const rgbaIdx = p * 4
       sumR += data[rgbaIdx]
+      sumG += data[rgbaIdx + 1]
       sumB += data[rgbaIdx + 2]
       if (x < minX) minX = x
       if (x > maxX) maxX = x
@@ -291,6 +292,11 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
       const aspect = Math.max(w, h) / Math.max(1, Math.min(w, h))
       const boxFill = area / (w * h)
       const isCold = sumB > sumR + area * 8
+      // Heuristic: moderate near-neutral gray components often belong to
+      // paper texture or shadows. Keep genuinely dark neutral particles.
+      // This is not a coffee classifier or a calibrated optical threshold.
+      const isNeutralTexture = Math.max(sumR, sumG, sumB) - Math.min(sumR, sumG, sumB) <= area * 8 &&
+        sumR * 77 + sumG * 150 + sumB * 29 >= area * 110 * 256
       /* Горка: обе стороны больше предельного диаметра одиночной крупинки. Локальный порог «выедает» середину
          тёмной горки, и она выглядит пустотелой (boxFill мал), поэтому проверяем её раньше формы:
          горка должна попасть в комки (жёлтый контур, предупреждение), а не пропасть молча. */
@@ -300,7 +306,7 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
         clumps.push({ area: Math.max(area, Math.round(Math.PI * (Math.min(w, h) / 2) ** 2)), perimeter, circularity, cx, cy, w, h })
         continue
       }
-      if (aspect > 2.8 || boxFill < 0.28 || isCold) {
+      if (aspect > 2.8 || boxFill < 0.28 || isCold || isNeutralTexture) {
         dropped.shape++; continue
       }
       if (area > maxArea || (area > minArea * 5 && circularity < 0.42)) {
@@ -398,5 +404,17 @@ export const FLAG_TEXT: Record<QualityFlag, string> = {
   clumps: 'На фото есть слипшиеся комки (обведены жёлтым) — они исключены из расчёта размера.',
 }
 
-// RED scaffold for the new photo quality boundary.
-export function photoQualityBlock(_seg: Segmentation, _stats: GrindStats): 'dominant_clumps' | QualityFlag | null { return null }
+/** Conservative UI gate for a photo-derived recommendation/profile/sieve
+ * reference. Count and area are heuristic diagnostics, not mass fractions.
+ * A clump-dominated sample cannot justify a precise grinder adjustment.
+ */
+export function photoQualityBlock(seg: Segmentation, stats: GrindStats): 'dominant_clumps' | QualityFlag | null {
+  const acceptedArea = seg.particles.reduce((sum, p) => sum + p.area, 0)
+  const rejectedArea = seg.clumps.reduce((sum, p) => sum + p.area, 0)
+  if (seg.clumps.length > 0 && (seg.clumps.length * 5 >= seg.particles.length ||
+      rejectedArea >= acceptedArea)) return 'dominant_clumps'
+  for (const flag of ['few_particles', 'too_dense', 'low_resolution'] as const) {
+    if (stats.flags.includes(flag)) return flag
+  }
+  return null
+}

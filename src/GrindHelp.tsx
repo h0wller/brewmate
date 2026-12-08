@@ -10,7 +10,7 @@ import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, segment, summarize } from './grind/analyze'
+import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, photoQualityBlock, FLAG_TEXT, segment, summarize } from './grind/analyze'
 import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
@@ -130,11 +130,12 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setSetting(next.setting)
   }
 
-  const advice = useMemo(() => stats ? adviseGrind({
+  const qualityBlock = rawStats && seg ? photoQualityBlock(seg, rawStats) : null
+  const advice = useMemo(() => stats && !qualityBlock ? adviseGrind({
     stats, size, taste, flow, curve, grinderId, redClix: profile.redClix,
     currentSetting: setting ?? undefined,
     decimals: grinderScale?.decimals ?? (setting !== null && !Number.isInteger(setting) ? 1 : 0),
-  }) : null, [stats, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting])
+  }) : null, [stats, qualityBlock, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting])
 
   const repaint = useCallback(() => {
     const cv = canvas.current
@@ -275,6 +276,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
         setErr('Не нашёл отдельных крупинок. Рассыпь щепотку помола свободнее на белом листе.')
         return
       }
+      const quality = photoQualityBlock(s, raw)
+      if (quality) {
+        // Keep overlay available for inspection, but no recommendation or
+        // calibration/profile write for this rejected sample.
+        setRawStats(raw); setStats(raw); setSeg(s); setPxPerMm(k)
+        setCalibrationFactor(null); setSieveSaved(false); setErr(''); setStep('result')
+        return
+      }
       const factor = mode === 'sieve'
         ? computeSieveCalibrationFactor(raw.d50, sieveBracket)
         : activeFactor
@@ -287,14 +296,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
         setErr('Не удалось рассчитать откалиброванный размер частиц. Попробуй переснять.')
         return
       }
-      setRawStats(mode === 'sieve' ? raw : null)
+      setRawStats(raw)
       setCalibrationFactor(mode === 'sieve' ? factor : activeFactor)
       setSeg(s); setStats(st); setPxPerMm(k); setSieveSaved(false); setErr(''); setStep('result')
     }, 30)
   }
 
   const save = () => {
-    if (!stats || !advice || setting === null) return
+    if (qualityBlock || !stats || !advice || setting === null) return
     const now = Date.now()
     const checkId = uid()
     if (grinderId) {
@@ -315,7 +324,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }
 
   const saveSieveReference = () => {
-    if (mode !== 'sieve' || !rawStats || !stats || calibrationFactor === null) return
+    if (qualityBlock || mode !== 'sieve' || !rawStats || !stats || calibrationFactor === null) return
     const reference = SIEVE_REFERENCES[sieveBracket]
     const now = Date.now()
     const checkId = uid()
@@ -504,7 +513,19 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
       {step === 'result' && stats && (
         <>
-          {mode === 'sieve' ? (
+          {qualityBlock ? (
+            <>
+              <div className="card" role="alert" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+                <b>Снимок непригоден для рекомендации по помолу</b>
+                <div className="small">{qualityBlock === 'dominant_clumps'
+                  ? 'Слишком много комков или большая горка: оставшиеся отдельные частицы могут не представлять весь помол.'
+                  : FLAG_TEXT[qualityBlock]}</div>
+                <div className="small">Кандидаты: {seg?.particles.length ?? 0} · исключённые комки: {seg?.clumps.length ?? 0}. Цветные отметки — диагностическая оценка, не подтверждение, что это кофе.</div>
+                <div className="small">Рассыпь небольшую щепотку на гладкой матовой белой бумаге, отдели крупинки и сними ближе. Настройка и калибровка не сохраняются по этому снимку.</div>
+              </div>
+              <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
+            </>
+          ) : mode === 'sieve' ? (
             <>
               <div className="card" style={{ marginTop: 12, display: 'block', cursor: 'default' }}>
                 <b>Ситовая калибровка по фото</b>
@@ -572,7 +593,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
           </div>
           {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
           <div className="small">
-            🟢 Зелёные кружки — отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
+            🟢 Зелёные кружки — предполагаемые отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
           </div>
           <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
             <b>Второе мнение ИИ</b> <span className="small" style={{ margin: 0 }}>необязательно</span>
