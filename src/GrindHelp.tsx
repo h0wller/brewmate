@@ -120,6 +120,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   const canvas = useRef<HTMLCanvasElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const original = useRef<ImageData | null>(null)
+  const pendingMeasure = useRef<number | null>(null)
+  const cancelMeasurement = useCallback(() => {
+    if (pendingMeasure.current !== null) {
+      window.clearTimeout(pendingMeasure.current)
+      pendingMeasure.current = null
+    }
+  }, [])
+  useEffect(() => cancelMeasurement, [cancelMeasurement])
 
   const grinderId = profile.grinder?.id
   const grinderScale = getGrinderScale(grinderId)
@@ -277,13 +285,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
   const measure = () => {
     const cv = canvas.current, img = original.current
-    if (!cv || !img || !coinCircle || !coinConfirmed || busy) return
+    if (!cv || !img || !coinCircle || !coinConfirmed || busy || pendingMeasure.current !== null) return
     const coin = COINS.find(c => c.id === coinId)
     if (!coin) return
     const k = (coinCircle.r * 2) / coin.mm
     if (!(k > 0)) { setErr('Подгони кольцо под монету.'); return }
     setErr(''); setBusy(true)
-    setTimeout(() => {
+    pendingMeasure.current = window.setTimeout(() => {
+      pendingMeasure.current = null
       const { minArea, maxArea } = particleAreaLimits(k)
 
       const analysis = inspectPhotoCandidates(segment(img, {
@@ -379,7 +388,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setAsking(false)
   }
 
-  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
+  const retake = () => { cancelMeasurement(); setBusy(false); setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
 
   return (
     <div>
