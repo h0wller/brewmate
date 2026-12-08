@@ -1,8 +1,8 @@
 /* Измерение помола по фото: чистые функции над пикселями (без DOM), поэтому проверяются тестами.
    Фото — тёмные частицы на светлом фоне (белая бумага). Масштаб даёт монета известного диаметра.
    Что делает код:
-   1. при заданном maxArea: находит светлый лист (ROI), бинаризует локальным порогом (интегральное изображение)
-      вместе с глобальным (Оцу), иначе — только глобальный порог Оцу;
+   1. при заданном maxArea без явного порога: глобальный порог и консервативный цветовой фильтр,
+      исключение монеты до маркировки; иначе — глобальный порог;
    2. связные компоненты → площадь, периметр, круглость, габариты;
    3. слишком крупные, вытянутые, пустотелые или слишком синие компоненты не считаются частицами
       (комки идут в `clumps` и рисуются на снимке, не входят в статистику);
@@ -27,6 +27,7 @@ export interface Particle {
 export interface Segmentation {
   particles: Particle[]   // верифицированные одиночные крупинки
   clumps: Particle[]      // отсечённые агломераты (комки и куча)
+  foregroundPileFraction?: number // independent diagnostic, not mass fraction
   threshold: number
   coverage: number        // доля тёмных пикселей внутри листа
   dropped: { border: number; tiny: number; excluded: number; clumps: number; shape: number }
@@ -133,57 +134,6 @@ export function otsu(gray: Uint8Array): number {
   return thr
 }
 
-function buildIntegral(gray: Uint8Array, W: number, H: number): Int32Array {
-  const sat = new Int32Array((W + 1) * (H + 1))
-  for (let y = 1; y <= H; y++) {
-    let rowSum = 0
-    const srcOff = (y - 1) * W, dstOff = y * (W + 1), prevOff = (y - 1) * (W + 1)
-    for (let x = 1; x <= W; x++) {
-      rowSum += gray[srcOff + x - 1]
-      sat[dstOff + x] = sat[prevOff + x] + rowSum
-    }
-  }
-  return sat
-}
-
-function boxMean(sat: Int32Array, W: number, H: number, x: number, y: number, r: number): number {
-  const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r)
-  const x1 = Math.min(W, x + r + 1), y1 = Math.min(H, y + r + 1)
-  const stride = W + 1
-  const sum = sat[y1 * stride + x1] - sat[y0 * stride + x1] - sat[y1 * stride + x0] + sat[y0 * stride + x0]
-  return sum / ((x1 - x0) * (y1 - y0))
-}
-
-function findPaperROI(gray: Uint8Array, W: number, H: number): { xMin: number; xMax: number; yMin: number; yMax: number } {
-  const colBright = new Uint8Array(W)
-  const stepY = Math.max(1, Math.floor(H / 64))
-  const samples: number[] = []
-  for (let x = 0; x < W; x++) {
-    samples.length = 0
-    for (let y = 0; y < H; y += stepY) samples.push(gray[y * W + x])
-    samples.sort((a, b) => a - b)
-    colBright[x] = samples[Math.floor(samples.length * 0.8)]
-  }
-  const peak = Math.max(...colBright)
-  const paperCut = Math.max(135, peak * 0.78)
-
-  let cx = Math.floor(W / 2)
-  if (colBright[cx] < paperCut) {
-    const bestIdx = colBright.findIndex(v => v >= paperCut)
-    if (bestIdx >= 0) cx = bestIdx
-  }
-  let xMin = cx, xMax = cx
-  while (xMin > 0 && colBright[xMin - 1] >= paperCut) xMin--
-  while (xMax < W - 1 && colBright[xMax + 1] >= paperCut) xMax++
-
-  const padX = Math.round((xMax - xMin) * 0.035)
-  const padY = Math.round(H * 0.02)
-  if (xMax - xMin > W * 0.35) {
-    return { xMin: xMin + padX, xMax: xMax - padX, yMin: padY, yMax: H - 1 - padY }
-  }
-  return { xMin: padX, xMax: W - 1 - padX, yMin: padY, yMax: H - 1 - padY }
-}
-
 export interface SegmentOptions {
   exclude?: Circle[]
   minArea?: number
@@ -199,11 +149,10 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
   const maxArea = opts.maxArea ?? Infinity
 
   const useAdaptive = opts.maxArea !== undefined
-  const winR = Math.max(14, Math.round(Math.min(W, H) * 0.035))
-  const sat = useAdaptive ? buildIntegral(gray, W, H) : null
-  const roi = useAdaptive && opts.threshold === undefined
-    ? findPaperROI(gray, W, H)
-    : { xMin: 0, xMax: W - 1, yMin: 0, yMax: H - 1 }
+  const useForeground = useAdaptive && opts.threshold === undefined
+  const roi = { xMin: 0, xMax: W - 1, yMin: 0, yMax: H - 1 }
+  const circles = (opts.exclude ?? []).map(c => ({ ...c, r2: (c.r * 1.18) ** 2 }))
+  const darkLimit = Math.min(globalThr + 5, 165)
 
   const mask = new Uint8Array(W * H)
   let dark = 0
@@ -212,13 +161,14 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
   for (let y = roi.yMin; y <= roi.yMax; y++) {
     for (let x = roi.xMin; x <= roi.xMax; x++) {
       const i = y * W + x
-      if (sat) {
-        const localMean = boxMean(sat, W, H, x, y, winR)
-        if (localMean < 128 && opts.threshold === undefined) continue
+      if (useForeground) {
+        if (circles.some(c => (x - c.cx) ** 2 + (y - c.cy) ** 2 <= c.r2)) continue
         paperPixels++
-        const isDarkLocal = gray[i] < localMean - 28
-        const isDarkGlobal = gray[i] <= Math.min(globalThr + 5, 165)
-        if (opts.threshold !== undefined ? gray[i] <= opts.threshold : (isDarkLocal && isDarkGlobal)) {
+        const j = i * 4, r = data[j], g = data[j + 1], b = data[j + 2]
+        // Preserve connected dark interiors; local contrast used to erase
+        // them. Warm or very dark pixels are candidates, not verified coffee.
+        const warm = r - b >= 12 && r >= g - 4 && g >= b - 4
+        if (gray[i] <= darkLimit && (warm || gray[i] <= 90)) {
           mask[i] = 1
           dark++
         }
@@ -240,13 +190,14 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
     stack[sp++] = start
     mask[start] = 2
     let area = 0, perimeter = 0, sx = 0, sy = 0, minX = W, maxX = 0, minY = H, maxY = 0
-    let sumR = 0, sumB = 0
+    let sumR = 0, sumG = 0, sumB = 0
     while (sp) {
       const p = stack[--sp]
       const x = p % W, y = (p - x) / W
       area++; sx += x; sy += y
       const rgbaIdx = p * 4
       sumR += data[rgbaIdx]
+      sumG += data[rgbaIdx + 1]
       sumB += data[rgbaIdx + 2]
       if (x < minX) minX = x
       if (x > maxX) maxX = x
@@ -291,16 +242,20 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
       const aspect = Math.max(w, h) / Math.max(1, Math.min(w, h))
       const boxFill = area / (w * h)
       const isCold = sumB > sumR + area * 8
-      /* Горка: обе стороны больше предельного диаметра одиночной крупинки. Локальный порог «выедает» середину
-         тёмной горки, и она выглядит пустотелой (boxFill мал), поэтому проверяем её раньше формы:
-         горка должна попасть в комки (жёлтый контур, предупреждение), а не пропасть молча. */
+      // Heuristic: moderate near-neutral gray components often belong to
+      // paper texture or shadows. Keep genuinely dark neutral particles.
+      // This is not a coffee classifier or a calibrated optical threshold.
+      const isNeutralTexture = Math.max(sumR, sumG, sumB) - Math.min(sumR, sumG, sumB) <= area * 8 &&
+        sumR * 77 + sumG * 150 + sumB * 29 >= area * 110 * 256
+      // Large components must be treated as clumps before shape filtering.
+      // For the foreground mask use the actual segmented pixel area.
       const maxSide = 2 * Math.sqrt(maxArea / Math.PI)
       if (w > maxSide && h > maxSide) {
         dropped.clumps++
-        clumps.push({ area: Math.max(area, Math.round(Math.PI * (Math.min(w, h) / 2) ** 2)), perimeter, circularity, cx, cy, w, h })
+        clumps.push({ area: useForeground ? area : Math.max(area, Math.round(Math.PI * (Math.min(w, h) / 2) ** 2)), perimeter, circularity, cx, cy, w, h })
         continue
       }
-      if (aspect > 2.8 || boxFill < 0.28 || isCold) {
+      if (aspect > 2.8 || boxFill < 0.28 || isCold || isNeutralTexture) {
         dropped.shape++; continue
       }
       if (area > maxArea || (area > minArea * 5 && circularity < 0.42)) {
@@ -318,7 +273,8 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
   }
 
   const denom = Math.max(1, paperPixels || mask.length)
-  return { particles, clumps, threshold: globalThr, coverage: dark / denom, dropped }
+  return { particles, clumps, threshold: globalThr, coverage: dark / denom, dropped,
+    ...(useAdaptive ? { foregroundPileFraction: foregroundPileFraction(img, opts) } : {}) }
 }
 
 const quantile = (sortedD: number[], cumW: number[], q: number): number => {
@@ -396,4 +352,103 @@ export const FLAG_TEXT: Record<QualityFlag, string> = {
   too_dense: 'Частицы лежат слишком густо и слипаются: рассыпь тонким слоем на белой бумаге.',
   low_resolution: 'Снимок слишком далёкий — мелочь не видна: сними ближе (монета должна занимать заметную часть кадра).',
   clumps: 'На фото есть слипшиеся комки (обведены жёлтым) — они исключены из расчёта размера.',
+}
+
+/** Conservative UI gate for a photo-derived recommendation/profile/sieve
+ * reference. Count and area are heuristic diagnostics, not mass fractions.
+ * A clump-dominated sample cannot justify a precise grinder adjustment.
+ */
+export function photoQualityBlock(seg: Segmentation, stats: GrindStats): 'dominant_clumps' | QualityFlag | null {
+  if ((seg.foregroundPileFraction ?? 0) >= 0.4) return 'dominant_clumps'
+  const acceptedArea = seg.particles.reduce((sum, p) => sum + p.area, 0)
+  const rejectedArea = seg.clumps.reduce((sum, p) => sum + p.area, 0)
+  if (seg.clumps.length > 0 && (seg.clumps.length * 5 >= seg.particles.length ||
+      rejectedArea >= acceptedArea)) return 'dominant_clumps'
+  for (const flag of ['few_particles', 'too_dense', 'low_resolution'] as const) {
+    if (stats.flags.includes(flag)) return flag
+  }
+  return null
+}
+
+/** Independent conservative diagnostic. Unlike the adaptive mask, do not
+ * erode dark interiors or crop the scene to a bright paper ROI. Mask the
+ * confirmed scale coin per pixel before labeling. Large connected regions
+ * are not individual grains; their pixel fraction is NOT a mass fraction.
+ * Thresholds are heuristic and intentionally reject difficult backgrounds.
+ */
+export function foregroundPileFraction(img: Img, opts: SegmentOptions): number {
+  const maxArea = opts.maxArea
+  if (maxArea === undefined || !Number.isFinite(maxArea) || maxArea <= 0) return 0
+  const { width: W, height: H } = img
+  const gray = toGray(img)
+  const threshold = opts.threshold ?? Math.min(otsu(gray) + 5, 165)
+  const mask = new Uint8Array(W * H)
+  const circles = (opts.exclude ?? []).map(c => ({ ...c, r2: (c.r * 1.18) ** 2 }))
+  let total = 0, large = 0
+  for (let p = 0; p < mask.length; p++) {
+    if (gray[p] > threshold) continue
+    const x = p % W, y = (p - x) / W
+    if (circles.some(c => (x - c.cx) ** 2 + (y - c.cy) ** 2 <= c.r2)) continue
+    mask[p] = 1
+    total++
+  }
+  if (!total) return 0
+  const stack = new Int32Array(mask.length)
+  for (let start = 0; start < mask.length; start++) {
+    if (mask[start] !== 1) continue
+    let sp = 0, area = 0
+    stack[sp++] = start
+    mask[start] = 0
+    while (sp) {
+      const p = stack[--sp], x = p % W
+      area++
+      if (x > 0 && mask[p - 1]) { mask[p - 1] = 0; stack[sp++] = p - 1 }
+      if (x < W - 1 && mask[p + 1]) { mask[p + 1] = 0; stack[sp++] = p + 1 }
+      if (p >= W && mask[p - W]) { mask[p - W] = 0; stack[sp++] = p - W }
+      if (p < W * (H - 1) && mask[p + W]) { mask[p + W] = 0; stack[sp++] = p + W }
+    }
+    if (area > 4 * maxArea) large += area
+  }
+  return large / total
+}
+
+export type CandidateBand = { minUm: number; maxUm: number | null; count: number }
+/** Describes visible, resolved candidate projections only. No volume or
+ * mass weighting, no sieve correction, no whole-sample inference.
+ */
+export function visibleCandidateBands(seg: Segmentation, pxPerMm: number): CandidateBand[] {
+  if (!Number.isFinite(pxPerMm) || pxPerMm <= 0) return []
+  const min = Math.ceil(4000 / pxPerMm)
+  if (!Number.isFinite(min)) return []
+  const bands: CandidateBand[] = [
+    { minUm: min, maxUm: 500, count: 0 },
+    { minUm: Math.max(min, 500), maxUm: 1000, count: 0 },
+    { minUm: Math.max(min, 1000), maxUm: 2000, count: 0 },
+    { minUm: Math.max(min, 2000), maxUm: null, count: 0 },
+  ].filter(b => b.maxUm === null || b.minUm < b.maxUm)
+  for (const p of seg.particles) {
+    const d = equivDiameterUm(p.area, pxPerMm)
+    if (!Number.isFinite(d) || d < min) continue
+    const band = bands.find(b => d >= b.minUm && (b.maxUm === null || d < b.maxUm))
+    if (band) band.count++
+  }
+  return bands.some(b => b.count > 0) ? bands : []
+}
+
+/** Use the same minimum projected diameter as visibleCandidateBands.
+ * Keep pre-filter refusals: removing small candidates must not authorize a
+ * previously rejected sample. This is an optical heuristic, not a sieve.
+ */
+export function inspectPhotoCandidates(seg: Segmentation, pxPerMm: number) {
+  const minUm = Number.isFinite(pxPerMm) && pxPerMm > 0 ? Math.ceil(4000 / pxPerMm) : Infinity
+  const particles = seg.particles.filter(p => {
+    const d = equivDiameterUm(p.area, pxPerMm)
+    return Number.isFinite(d) && d >= minUm
+  })
+  const qualified = { ...seg, particles }
+  const prior = Number.isFinite(minUm) ? summarize(seg, pxPerMm) : null
+  const stats = Number.isFinite(minUm) ? summarize(qualified, pxPerMm) : null
+  const block = (prior ? photoQualityBlock(seg, prior) : null) ??
+    (stats ? photoQualityBlock(qualified, stats) : 'low_resolution')
+  return { seg: qualified, stats, unresolved: seg.particles.length - particles.length, block }
 }

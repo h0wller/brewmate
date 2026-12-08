@@ -231,6 +231,12 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await page.reload()
   await expect(saved(page).getByText('16,22%', { exact: true })).toBeVisible()
   await expect(saved(page).getByText(/Bluetooth/)).toBeVisible()
+  const empty = panel(page).getByLabel('TDS 1, %', { exact: true })
+  await expect(empty).toHaveValue('')
+  await expect(empty).toHaveAttribute('placeholder', 'Введите TDS')
+  await expect(panel(page).getByText('Новое измерение вручную. Сохранённые показания находятся в истории чашки.', { exact: true })).toBeVisible()
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual(records)
 })
 
 test('disconnect and device error invalidate unconfirmed candidates; manual mode stays usable', async ({ page }) => {
@@ -714,3 +720,225 @@ test('browser compatibility: secure context without Web Bluetooth retains offlin
   await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
   await expect(page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')).toHaveValue('offline manual')
 })
+
+test('photo grind requires explicit scale confirmation and refuses a dense sample (#199)', async ({ page }) => {
+  await open(page)
+  const grindData = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const beforeGrind = await grindData()
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    disc(400,490,150,'#50351f')
+    for(let y=690;y<=750;y+=15)for(let x=65;x<=735;x+=15)disc(x,y,4,'#50351f')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const measure=page.getByRole('button',{name:'Измерить помол',exact:true})
+  await expect(measure).toBeDisabled()
+  const confirm=page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/})
+  await expect(confirm).toBeDisabled()
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await expect(measure).toBeEnabled()
+  await page.getByRole('button',{name:'2 ₽',exact:true}).click()
+  await expect(confirm).not.toBeChecked()
+  await expect(measure).toBeDisabled()
+  // Move the automatic suggestion to the known synthetic coin center.
+  const canvas = page.locator('canvas')
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('missing photo canvas')
+  await canvas.click({position:{x:box.width/2,y:box.height/4}})
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await measure.click()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toBeVisible()
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам', {exact:true})).toBeVisible()
+  await expect(page.getByText(/Не описывает весь помол и не используется для калибровки/)).toBeVisible()
+  await expect(page.getByText(/ниже порога разрешения:/)).toBeVisible()
+  await expect(page.getByText('Следующая чашка без фото',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)
+  expect(await grindData()).toEqual(beforeGrind)
+})
+
+test('photo grind accepts separated resolved grains and retains normal advice (#201)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    for(let y=380;y<=740;y+=24)for(let x=65;x<=735;x+=24)disc(x,y,6,'#50351f')
+    // Moderate neutral texture must not count as coffee.
+    for(let x=70;x<=730;x+=35)disc(x,350,4,'#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-clean-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/}).check()
+  await page.getByRole('button',{name:'Измерить помол',exact:true}).click()
+  await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toBeVisible()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toHaveCount(0)
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам',{exact:true})).toHaveCount(0)
+})
+
+test('grind help offers a taste-only experiment without changing stored calibration (#203)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const before = await snapshot()
+  await expect(page.getByText('Следующая чашка без фото',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Кисло',exact:true}).click()
+  await expect(page.getByText(/Если кислотность неприятная/)).toBeVisible()
+  await page.getByRole('button',{name:'Горько',exact:true}).click()
+  await expect(page.getByText(/Если чашка чрезмерно горькая/)).toBeVisible()
+  await expect(page.getByText(/Это не измерение помола и не калибровка/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+})
+
+test('retaking a photo while analysis is pending cannot publish a stale result (#203)', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const before = await snapshot()
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  // Same separated synthetic grains as the existing accepted-frame test.
+  const png = await page.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 800; cv.height = 800
+    const c = cv.getContext('2d')!
+    c.fillStyle = '#f0f0f0'; c.fillRect(0, 0, 800, 800)
+    const disc = (x: number, y: number, r: number, color: string) => {
+      c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+    }
+    disc(400, 200, 120, '#929292')
+    for (let y = 380; y <= 740; y += 24) for (let x = 65; x <= 735; x += 24) disc(x, y, 6, '#50351f')
+    for (let x = 70; x <= 730; x += 35) disc(x, 350, 4, '#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-retake.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await page.getByRole('button', { name: '5 ₽', exact: true }).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox', { name: /Кольцо совпадает с краями монеты/ }).check()
+  const measure = page.getByRole('button', { name: 'Измерить помол', exact: true })
+  await expect(measure).toBeEnabled()
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  // Dispatch the visible, enabled controls without wall-clock races while
+  // the mocked clock is paused. The actual analysis callback is not mocked.
+  await measure.dispatchEvent('click')
+  await expect(page.getByRole('button', { name: 'Считаю…', exact: true })).toBeDisabled()
+  const retake = page.getByRole('button', { name: 'Переснять', exact: true })
+  await expect(retake).toBeVisible()
+  await expect(retake).toBeEnabled()
+  await retake.dispatchEvent('click')
+  const setup = page.getByRole('button', { name: /Сфоткать помол/ })
+  await expect(setup).toBeVisible()
+  await page.clock.runFor(100)
+  await expect(setup).toBeVisible()
+  await expect(page.getByText(/Оценка помола ≈/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Сохранить замер', exact: true })).toHaveCount(0)
+  expect(await snapshot()).toEqual(before)
+})
+
+for (const edit of ['coin denomination', 'radius slider', 'ring center', 'ring edge'] as const) {
+  test(`changing ${edit} while analysis is pending invalidates the old scale (#203)`, async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+    const before = await snapshot()
+    await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+    // Same separated synthetic grains as the existing accepted-frame test.
+    const png = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = 800; cv.height = 800
+      const c = cv.getContext('2d')!
+      c.fillStyle = '#f0f0f0'; c.fillRect(0, 0, 800, 800)
+      const disc = (x: number, y: number, r: number, color: string) => {
+        c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+      }
+      disc(400, 200, 120, '#929292')
+      for (let y = 380; y <= 740; y += 24) for (let x = 65; x <= 735; x += 24) disc(x, y, 6, '#50351f')
+      for (let x = 70; x <= 730; x += 35) disc(x, 350, 4, '#888888')
+      return cv.toDataURL('image/png').split(',')[1]
+    })
+    await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-retake.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+    await page.getByRole('button', { name: '5 ₽', exact: true }).click()
+    const canvas = page.locator('canvas')
+    const slider = page.getByRole('slider')
+    const canvasPoint = async (x: number, y: number) => {
+      await canvas.scrollIntoViewIfNeeded()
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('missing photo canvas')
+      return { x: box.x + box.width * x / 800, y: box.y + box.height * y / 800 }
+    }
+    const drag = async (x: number, y: number, toX: number, toY: number) => {
+      const start = await canvasPoint(x, y)
+      const end = await canvasPoint(toX, toY)
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(end.x, end.y, { steps: 3 })
+      await page.mouse.up()
+    }
+    const center = async (x: number, y: number) => {
+      const point = await canvasPoint(x, y)
+      await page.mouse.click(point.x, point.y)
+    }
+    await center(400, 200)
+    await slider.fill('120')
+    await page.getByRole('checkbox', { name: /Кольцо совпадает с краями монеты/ }).check()
+    const measure = page.getByRole('button', { name: 'Измерить помол', exact: true })
+    await expect(measure).toBeEnabled()
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+    // Dispatch the visible, enabled controls without wall-clock races while
+    // the mocked clock is paused. The actual analysis callback is not mocked.
+    await measure.dispatchEvent('click')
+    await expect(page.getByRole('button', { name: 'Считаю…', exact: true })).toBeDisabled()
+    if (edit === 'coin denomination') {
+      const secondCoin = page.getByRole('button', { name: '2 ₽', exact: true })
+      await expect(secondCoin).toBeEnabled()
+      await secondCoin.dispatchEvent('click')
+    } else if (edit === 'radius slider') {
+      await slider.fill('148')
+      await expect(slider).toHaveValue('148')
+    } else if (edit === 'ring center') {
+      await drag(400, 200, 436, 218)
+      await expect(slider).toHaveValue('120')
+      // At the new center the overlay paints an orange cross, not the gray coin.
+      expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+        const px = el.getContext('2d')!.getImageData(434, 216, 5, 5).data
+        return px.some((v, i) => i % 4 === 0 && v > 230 && px[i + 1] > 110 && px[i + 1] < 185 && px[i + 2] < 65)
+      })).toBe(true)
+    } else {
+      await drag(520, 200, 560, 200)
+      expect(Number(await slider.inputValue())).toBeGreaterThan(145)
+    }
+    const confirmation = page.getByRole('checkbox', { name: /Кольцо совпадает/ })
+    await expect(confirmation).not.toBeChecked()
+    await page.clock.runFor(100)
+    await expect(confirmation).toBeVisible()
+    await expect(confirmation).toBeEnabled()
+    await expect(confirmation).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Измерить помол', exact: true })).toBeDisabled()
+    await expect(page.getByText(/Оценка помола ≈/)).toHaveCount(0)
+    expect(await snapshot()).toEqual(before)
+    await expect(page.getByRole('button', { name: 'Сохранить замер', exact: true })).toHaveCount(0)
+    // Reconfirm the original scale and verify a fresh measurement is possible.
+    if (edit === 'ring center') await center(400, 200)
+    await slider.fill('120')
+    await page.getByRole('button', { name: '5 ₽', exact: true }).dispatchEvent('click')
+    await confirmation.dispatchEvent('click')
+    await expect(confirmation).toBeChecked()
+    await expect(measure).toBeEnabled()
+    await measure.dispatchEvent('click')
+    await page.clock.runFor(100)
+    await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+    expect(await snapshot()).toEqual(before)
+  })
+}
