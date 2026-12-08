@@ -130,3 +130,33 @@ test('dirty checkpoint records no content backup and resume never alters dirty b
   assert.equal(r.body.recheckEvidenceRequired, true);
   assert.equal(f.git('diff', '--', 'allowed.txt').includes('+dirty content must survive'), true);
 });
+
+function metricInput(input) {
+  const p = spawnSync(process.execPath, [cli, 'metric'], { input, encoding: 'utf8', timeout: 10000 });
+  assert.equal(p.error, undefined); assert.equal(p.signal, null);
+  return { code: p.status, body: JSON.parse(p.stdout) };
+}
+test('P0 accepts exactly 1 MiB of UTF-8 bytes and refuses one byte more', () => {
+  const limit = 1024 * 1024;
+  const json = Buffer.from('{"issue":209,"status":"PARTIAL","notes":"é"}');
+  const boundary = Buffer.concat([json, Buffer.alloc(limit - json.length, 32)]);
+  assert.equal(boundary.length, limit);
+  const ok = metricInput(boundary);
+  assert.equal(ok.code, 0); assert.equal(ok.body.reportedStatus, 'PARTIAL');
+  assert.ok(!Object.hasOwn(ok.body, 'notes'));
+  assert.deepEqual(metricInput(Buffer.concat([boundary, Buffer.from(' ')])), {
+    code: 2, body: { status: 'ERROR', reason: 'INPUT_TOO_LARGE' },
+  });
+});
+test('P0 refuses malformed UTF-8 even in otherwise valid JSON ignored fields', () => {
+  const prefix = Buffer.from('{"issue":209,"status":"DONE","notes":"PRIVATE');
+  for (const invalid of [Buffer.from([0xc3]), Buffer.from([0xff])]) {
+    const input = Buffer.concat([prefix, invalid, Buffer.from('"}')]);
+    assert.deepEqual(metricInput(input), { code: 2, body: { status: 'ERROR', reason: 'INVALID_UTF8' } });
+  }
+});
+test('P0 preserves refusal of empty, truncated JSON and UTF-8 BOM', () => {
+  for (const input of ['', '{"issue":209', '\uFEFF{"issue":209,"status":"DONE"}']) {
+    assert.deepEqual(metricInput(Buffer.from(input)), { code: 2, body: { status: 'ERROR', reason: 'INPUT_OR_GIT_ERROR' } });
+  }
+});

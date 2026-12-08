@@ -7,8 +7,8 @@ test('Meta-Harness standalone Node suite passes in project CI', () => {
   const output = execFileSync(process.execPath, ['--test', '--test-reporter=tap', suite], {
     encoding: 'utf8', timeout: 20000, maxBuffer: 1024 * 1024,
   });
-  expect(output).toMatch(/^# tests 11\r?$/m);
-  expect(output).toMatch(/^# pass 11\r?$/m);
+  expect(output).toMatch(/^# tests 14\r?$/m);
+  expect(output).toMatch(/^# pass 14\r?$/m);
   expect(output).toMatch(/^# fail 0\r?$/m);
   expect(output).toMatch(/^# skipped 0\r?$/m);
 }, 30000);
