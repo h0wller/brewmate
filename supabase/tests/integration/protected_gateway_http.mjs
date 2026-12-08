@@ -1,8 +1,7 @@
 // #221 C3b1: loopback-only disposable HTTP gateway experiment.
 // Not a deployed route or production auth implementation.
 import { createServer } from 'node:http'
-
-const MAX_BYTES = 1024 * 1024
+import { inspectBufferedRawRequest, MAX_BUFFERED_BYTES as MAX_BYTES } from './protected_raw_admission.mjs'
 const KEYS = ['p_code','p_contract_version','p_expected_generation','p_expected_updated_at','p_operation_id','p_data']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -56,12 +55,15 @@ export function createProtectedGateway({verifyUser,forward}) {
       if(typeof subject!=='string'||!UUID.test(subject))return send(res,401,{status:'not_authorized'})
       const raw=await boundedBody(req)
       if(raw===null)return send(res,413,{status:'raw_json_limit'})
-      // RED: normal JSON decoding can hide duplicates and numeric loss.
-      // Keep forwarding original bytes so actual DB behavior is observable.
+      // Validate original bytes before any full JSON decoding. Only the
+      // owned, validated snapshot may reach the trusted receipt transport.
+      const admission=inspectBufferedRawRequest(raw)
+      if(admission.status!=='ok')
+        return send(res,admission.status==='raw_json_limit'?413:400,{status:admission.status})
       let value
-      try{value=JSON.parse(raw.toString('utf8'))}catch{return send(res,400,{status:'invalid_json'})}
+      try{value=JSON.parse(admission.decoded)}catch{return send(res,400,{status:'invalid_json'})}
       if(!validEnvelope(value))return send(res,400,{status:'invalid_request'})
-      const response=await forward(subject,raw)
+      const response=await forward(subject,admission.snapshot)
       const body=response?.body
       if(response?.status!==200||!object(body))return send(res,502,{status:'upstream_failure'})
       if(body.status==='committed'&&Number.isSafeInteger(body.committed_generation)&&body.committed_generation>=1&&
