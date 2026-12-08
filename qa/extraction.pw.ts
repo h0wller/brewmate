@@ -804,11 +804,15 @@ test('photo grind requires explicit scale confirmation and refuses a dense sampl
   await page.getByRole('button',{name:'2 ₽',exact:true}).click()
   await expect(confirm).not.toBeChecked()
   await expect(measure).toBeDisabled()
-  // The ring is only a suggestion; this test uses the explicit UI gate.
+  // Move the automatic suggestion to the known synthetic coin center.
+  const canvas = page.locator('canvas')
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('missing photo canvas')
+  await canvas.click({position:{x:box.width/2,y:box.height/4}})
   await page.getByRole('button',{name:'5 ₽',exact:true}).click()
   await confirm.check()
   await measure.click()
-  await expect(page.getByText('Снимок непригоден для рекомендации по помолу',{exact:true})).toBeVisible()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toBeVisible()
   await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)

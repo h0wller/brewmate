@@ -87,7 +87,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   })())
   const [taste, setTaste] = useState<Taste | undefined>(() => tasteForGrindLog(log))
   const flow = useMemo(() => (log ? flowSignal(log) : undefined), [log])
-  const [coinId, setCoinId] = useState<string>('rub2')
+  const [coinId, setCoinId] = useState<string>('')
+  const [coinConfirmed, setCoinConfirmed] = useState(false)
   const [coinCircle, setCoinCircle] = useState<Circle | null>(null)
   const [dragMode, setDragMode] = useState<'move' | 'resize' | null>(null)
   const [err, setErr] = useState('')
@@ -207,6 +208,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       original.current = img
       // Автоматически находим монету на фото
       setCoinCircle(detectCoinCircle(img))
+      setCoinId(''); setCoinConfirmed(false)
       setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setOpinion(null); setAiErr('')
       setStep('mark')
     } catch {
@@ -227,6 +229,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (step !== 'mark' || !coinCircle) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = canvasCoords(e)
+    setCoinConfirmed(false)
     const dist = Math.hypot(p.x - coinCircle.cx, p.y - coinCircle.cy)
     // Если нажали близко к ободку — меняем радиус, иначе двигаем центр кольца туда, куда нажали
     if (Math.abs(dist - coinCircle.r) < Math.max(28, coinCircle.r * 0.28)) {
@@ -257,8 +260,9 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
   const measure = () => {
     const cv = canvas.current, img = original.current
-    if (!cv || !img || !coinCircle) return
-    const coin = COINS.find(c => c.id === coinId)!
+    if (!cv || !img || !coinCircle || !coinConfirmed || busy) return
+    const coin = COINS.find(c => c.id === coinId)
+    if (!coin) return
     const k = (coinCircle.r * 2) / coin.mm
     if (!(k > 0)) { setErr('Подгони кольцо под монету.'); return }
     setErr(''); setBusy(true)
@@ -273,6 +277,9 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       const raw = summarize(s, k, { calibrationFactor: 1 })
       setBusy(false)
       if (!raw) {
+        if ((s.foregroundPileFraction ?? 0) >= 0.4) {
+          setErr('Снимок непригоден для рекомендации по помолу: слишком большая связанная тёмная область. Пересними рассыпанные частицы.'); return
+        }
         setErr('Не нашёл отдельных крупинок. Рассыпь щепотку помола свободнее на белом листе.')
         return
       }
@@ -354,7 +361,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setAsking(false)
   }
 
-  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setCoinCircle(null); setErr(''); setOpinion(null); setAiErr('') }
+  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
 
   return (
     <div>
@@ -485,7 +492,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       {step === 'mark' && coinCircle && (
         <>
           <div className="small">
-            Перетащи оранжевое кольцо на монету и подгони его размер ползунком:
+            Оранжевое кольцо — только предположение, оно может попасть на кофе. Перетащи его на монету и точно подгони размер:
           </div>
           <div className="row" style={{ marginTop: 6 }}>
             <label>Размер кольца</label>
@@ -494,17 +501,21 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               min={20}
               max={maxRadius}
               value={Math.round(coinCircle.r)}
-              onChange={e => setCoinCircle({ ...coinCircle, r: Number(e.target.value) })}
+              onChange={e => { setCoinConfirmed(false); setCoinCircle({ ...coinCircle, r: Number(e.target.value) }) }}
               style={{ flex: 1, padding: 0 }}
             />
           </div>
           <div className="chips">
             {COINS.map(c => (
-              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} onClick={() => setCoinId(c.id)}>{c.label}</button>
+              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} aria-pressed={coinId === c.id} onClick={() => { setCoinConfirmed(false); setCoinId(c.id) }}>{c.label}</button>
             ))}
           </div>
-          {err && <div className="small" style={{ color: '#ff6961' }}>{err}</div>}
-          <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={measure}>
+          <label className="row" style={{ marginTop: 8 }}>
+            <input type="checkbox" checked={coinConfirmed} disabled={!coinId || busy} onChange={e => setCoinConfirmed(e.target.checked)} />
+            <span>Кольцо совпадает с краями монеты, номинал выбран верно</span>
+          </label>
+          {err && <div className="small" role="alert" style={{ color: '#ff6961' }}>{err}</div>}
+          <button className="btn" style={{ marginTop: 12 }} disabled={busy || !coinId || !coinConfirmed} onClick={measure}>
             {busy ? 'Считаю…' : 'Измерить помол'}
           </button>
           <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>

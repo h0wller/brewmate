@@ -325,7 +325,8 @@ export function segment(img: Img, opts: SegmentOptions = {}): Segmentation {
   }
 
   const denom = Math.max(1, paperPixels || mask.length)
-  return { particles, clumps, threshold: globalThr, coverage: dark / denom, dropped }
+  return { particles, clumps, threshold: globalThr, coverage: dark / denom, dropped,
+    ...(useAdaptive ? { foregroundPileFraction: foregroundPileFraction(img, opts) } : {}) }
 }
 
 const quantile = (sortedD: number[], cumW: number[], q: number): number => {
@@ -410,6 +411,7 @@ export const FLAG_TEXT: Record<QualityFlag, string> = {
  * A clump-dominated sample cannot justify a precise grinder adjustment.
  */
 export function photoQualityBlock(seg: Segmentation, stats: GrindStats): 'dominant_clumps' | QualityFlag | null {
+  if ((seg.foregroundPileFraction ?? 0) >= 0.4) return 'dominant_clumps'
   const acceptedArea = seg.particles.reduce((sum, p) => sum + p.area, 0)
   const rejectedArea = seg.clumps.reduce((sum, p) => sum + p.area, 0)
   if (seg.clumps.length > 0 && (seg.clumps.length * 5 >= seg.particles.length ||
@@ -420,5 +422,44 @@ export function photoQualityBlock(seg: Segmentation, stats: GrindStats): 'domina
   return null
 }
 
-// RED scaffold: independent foreground guard.
-export function foregroundPileFraction(_img: Img, _opts: SegmentOptions): number { return 0 }
+/** Independent conservative diagnostic. Unlike the adaptive mask, do not
+ * erode dark interiors or crop the scene to a bright paper ROI. Mask the
+ * confirmed scale coin per pixel before labeling. Large connected regions
+ * are not individual grains; their pixel fraction is NOT a mass fraction.
+ * Thresholds are heuristic and intentionally reject difficult backgrounds.
+ */
+export function foregroundPileFraction(img: Img, opts: SegmentOptions): number {
+  const maxArea = opts.maxArea
+  if (maxArea === undefined || !Number.isFinite(maxArea) || maxArea <= 0) return 0
+  const { width: W, height: H } = img
+  const gray = toGray(img)
+  const threshold = opts.threshold ?? Math.min(otsu(gray) + 5, 165)
+  const mask = new Uint8Array(W * H)
+  const circles = (opts.exclude ?? []).map(c => ({ ...c, r2: (c.r * 1.18) ** 2 }))
+  let total = 0, large = 0
+  for (let p = 0; p < mask.length; p++) {
+    if (gray[p] > threshold) continue
+    const x = p % W, y = (p - x) / W
+    if (circles.some(c => (x - c.cx) ** 2 + (y - c.cy) ** 2 <= c.r2)) continue
+    mask[p] = 1
+    total++
+  }
+  if (!total) return 0
+  const stack = new Int32Array(mask.length)
+  for (let start = 0; start < mask.length; start++) {
+    if (mask[start] !== 1) continue
+    let sp = 0, area = 0
+    stack[sp++] = start
+    mask[start] = 0
+    while (sp) {
+      const p = stack[--sp], x = p % W
+      area++
+      if (x > 0 && mask[p - 1]) { mask[p - 1] = 0; stack[sp++] = p - 1 }
+      if (x < W - 1 && mask[p + 1]) { mask[p + 1] = 0; stack[sp++] = p + 1 }
+      if (p >= W && mask[p - W]) { mask[p - W] = 0; stack[sp++] = p - W }
+      if (p < W * (H - 1) && mask[p + W]) { mask[p + W] = 0; stack[sp++] = p + W }
+    }
+    if (area > 4 * maxArea) large += area
+  }
+  return large / total
+}
