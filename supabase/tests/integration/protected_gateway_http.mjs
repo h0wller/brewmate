@@ -2,6 +2,7 @@
 // Not a deployed route or production auth implementation.
 import { createServer } from 'node:http'
 import { inspectBufferedRawRequest, MAX_BUFFERED_BYTES as MAX_BYTES } from './protected_raw_admission.mjs'
+import { safeWireClocks } from '../../../src/migration/protectedClockInspection.ts'
 const KEYS = ['p_code','p_contract_version','p_expected_generation','p_expected_updated_at','p_operation_id','p_data']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -63,6 +64,7 @@ export function createProtectedGateway({verifyUser,forward}) {
       let value
       try{value=JSON.parse(admission.decoded)}catch{return send(res,400,{status:'invalid_json'})}
       if(!validEnvelope(value))return send(res,400,{status:'invalid_request'})
+      if(!safeWireClocks(value.p_data))return send(res,400,{status:'unsafe_timestamp'})
       const response=await forward(subject,admission.snapshot)
       const body=response?.body
       if(response?.status!==200||!object(body))return send(res,502,{status:'upstream_failure'})
