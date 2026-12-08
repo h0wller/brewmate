@@ -68,14 +68,14 @@ function main(cmd, x) {
       checks: c.requiredChecks.map(key => ({ id: key, head: s.head, exitCode: 0 })),
       judge: { head: s.head, verdict: 'PASS' },
     } : null;
-    return [0, { version: 1, type: 'checkpoint', recordedAt: new Date().toISOString(), stage: x.stage, ...s, allowedPaths: [...c.allowedPaths].sort(), requiredChecks: [...c.requiredChecks].sort(), evidence }];
+    return [0, { version: 1, type: 'checkpoint', recordedAt: new Date().toISOString(), stage: x.stage, ...s, allowedPaths: [...c.allowedPaths].sort(), requiredChecks: [...c.requiredChecks].sort(), evidence, evidenceProvenance: evidence ? 'SUPPLIED_NOT_ATTESTED' : 'ABSENT', recheckEvidenceRequired: true, dirtyContentSaved: false }];
   }
   if (cmd === 'resume') {
     const p = x.checkpoint;
     if (!p || p.version !== 1 || p.type !== 'checkpoint' || !stages.includes(p.stage)) fail();
     const equal = ['issue', 'branch', 'base', 'head'].every(k => p[k] === s[k]) && JSON.stringify(p.changed) === JSON.stringify(s.changed) && JSON.stringify(p.allowedPaths) === JSON.stringify([...c.allowedPaths].sort()) && JSON.stringify(p.requiredChecks) === JSON.stringify([...c.requiredChecks].sort());
     const ready = equal && Array.isArray(p.dirty) && p.dirty.length === 0 && s.dirty.length === 0 && s.changed.every(k => c.allowedPaths.includes(k));
-    return [ready ? 0 : 1, { status: ready ? 'MATCH' : 'REINSPECT', stage: p.stage, snapshot: s }];
+    return [ready ? 0 : 1, { status: ready ? 'MATCH' : 'REINSPECT', stage: p.stage, snapshot: s, recheckEvidenceRequired: true }];
   }
   fail();
 }
