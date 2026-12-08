@@ -779,3 +779,37 @@ test('browser compatibility: secure context without Web Bluetooth retains offlin
   await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
   await expect(page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')).toHaveValue('offline manual')
 })
+
+test('photo grind requires explicit scale confirmation and refuses a dense sample (#199)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    disc(400,490,150,'#50351f')
+    for(let y=690;y<=750;y+=15)for(let x=65;x<=735;x+=15)disc(x,y,4,'#50351f')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const measure=page.getByRole('button',{name:'Измерить помол',exact:true})
+  await expect(measure).toBeDisabled()
+  const confirm=page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/})
+  await expect(confirm).toBeDisabled()
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await expect(measure).toBeEnabled()
+  await page.getByRole('button',{name:'2 ₽',exact:true}).click()
+  await expect(confirm).not.toBeChecked()
+  await expect(measure).toBeDisabled()
+  // The ring is only a suggestion; this test uses the explicit UI gate.
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await measure.click()
+  await expect(page.getByText('Снимок непригоден для рекомендации по помолу',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)
+})

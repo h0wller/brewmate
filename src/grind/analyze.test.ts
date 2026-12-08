@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SINGLE_UM, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
+import { MAX_SINGLE_UM, foregroundPileFraction, photoQualityBlock, detectCoinCircle, equivDiameterUm, otsu, particleAreaLimits, scaleFromPoints, segment, summarize, toGray, computeSieveCalibrationFactor } from './analyze'
 import type { Img } from './analyze'
 
 interface Disc { x: number; y: number; r: number }
@@ -249,5 +249,27 @@ describe('physical QA #197: reject neutral background and unreliable photo estim
     const stats=summarize(seg,20)!
     for(const flag of ['few_particles','too_dense','low_resolution'] as const)
       expect(photoQualityBlock(seg,{...stats,flags:[flag]})).toBe(flag)
+  })
+})
+
+describe('independent foreground guard (#199)', () => {
+  const opts = particleAreaLimits(20)
+  it('detects a dense connected pile even when adaptive segmentation erodes its interior', () => {
+    const grains = grid(15, 15, 40, () => 6).filter(d => d.y > 350)
+    const img = makeImage(SIZE, SIZE, [...grains, { x: 300, y: 160, r: 125 }])
+    expect(foregroundPileFraction(img, opts)).toBeGreaterThan(0.4)
+  })
+  it('separated grains do not trigger the pile guard', () => {
+    expect(foregroundPileFraction(makeImage(SIZE, SIZE, grid(15, 15, 40, () => 6)), opts)).toBe(0)
+  })
+  it('excludes the scale coin at the pixel level before labeling', () => {
+    const coin = {x:300,y:300,r:100}
+    const img=makeImage(SIZE,SIZE,[coin,...grid(15,15,40,()=>6).filter(d=>Math.hypot(d.x-300,d.y-300)>140)])
+    expect(foregroundPileFraction(img, {...opts,exclude:[{cx:300,cy:300,r:100}]})).toBe(0)
+    expect(foregroundPileFraction(img, opts)).toBeGreaterThan(0.4)
+  })
+  it('quality gate rejects dense foreground even when accepted clump estimate is deceptively small', () => {
+    const seg=segment(makeImage(SIZE,SIZE,grid(15,15,40,()=>6)),opts)
+    expect(photoQualityBlock({...seg, foregroundPileFraction:0.91},summarize(seg,20)!)).toBe('dominant_clumps')
   })
 })

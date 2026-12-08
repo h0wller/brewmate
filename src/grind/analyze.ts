@@ -27,6 +27,7 @@ export interface Particle {
 export interface Segmentation {
   particles: Particle[]   // верифицированные одиночные крупинки
   clumps: Particle[]      // отсечённые агломераты (комки и куча)
+  foregroundPileFraction?: number // independent diagnostic, not mass fraction
   threshold: number
   coverage: number        // доля тёмных пикселей внутри листа
   dropped: { border: number; tiny: number; excluded: number; clumps: number; shape: number }
@@ -418,3 +419,6 @@ export function photoQualityBlock(seg: Segmentation, stats: GrindStats): 'domina
   }
   return null
 }
+
+// RED scaffold: independent foreground guard.
+export function foregroundPileFraction(_img: Img, _opts: SegmentOptions): number { return 0 }
