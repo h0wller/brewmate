@@ -608,6 +608,26 @@ test('checksum-valid positive TDS with invalid RI never becomes a saveable measu
   expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
 })
 
+test('R2 bridge rejection reports safe stage and preserves offline manual capture (#193)', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async () => { throw { name: 'NetworkError', message: 'private-device-identifier' } },
+    } })
+  })
+  await open(page)
+  await context.setOffline(true)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NetworkError/)).toBeVisible()
+  await expect(panel(page).getByText(/private-device-identifier/)).toHaveCount(0)
+  expect(await disk(page)).toEqual([])
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await fill(page, false)
+  await save(page).click()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
+})
+
 test('unverified R2 firmware is refused without blocking offline manual measurement (J-07)', async ({ page, context }) => {
   await installR2(page, false, 'V240')
   await open(page)

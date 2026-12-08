@@ -64,6 +64,49 @@ afterEach(() => {
 })
 
 describe('R2 Web Bluetooth connection (synthetic GATT transport)', () => {
+  describe('diagnostics for nonstandard browser bridge failures (#193)', () => {
+    it('identifies chooser failure without exposing the bridge payload and permits retry', async () => {
+      const f = fake()
+      f.requestDevice.mockRejectedValueOnce({ name: 'NetworkError', message: 'private-device-identifier' })
+      await expect(connectR2()).rejects.toMatchObject({
+        message: expect.stringContaining('R2-CHOOSER/NetworkError'),
+      })
+      expect(f.gatt.connect).not.toHaveBeenCalled()
+      expect((await open()).getState()).toEqual({ kind: 'ready' })
+    })
+    it.each(['GATT', 'SERVICE', 'CHARACTERISTIC', 'NOTIFICATIONS', 'MODEL', 'STOP-NOTIFICATIONS'] as const)(
+      'reports %s failures as safe errors, releases the connection, and never writes new commands', async stage => {
+        const f = fake()
+        const rejection = { name: 'NetworkError', message: 'private-device-identifier' }
+        if (stage === 'GATT') f.gatt.connect.mockRejectedValueOnce(rejection)
+        if (stage === 'SERVICE') f.gatt.getPrimaryService.mockRejectedValueOnce(rejection)
+        if (stage === 'CHARACTERISTIC') f.service.getCharacteristic.mockRejectedValueOnce(rejection)
+        if (stage === 'NOTIFICATIONS') f.characteristic.startNotifications.mockRejectedValueOnce(rejection)
+        if (stage === 'MODEL') f.characteristic.writeValueWithResponse.mockRejectedValueOnce(rejection)
+        if (stage === 'STOP-NOTIFICATIONS') f.characteristic.stopNotifications.mockRejectedValueOnce(rejection)
+        const failure: unknown = await connectR2().then(() => null, error => error)
+        expect(failure).toBeInstanceOf(Error)
+        expect((failure as Error).message).toContain('R2-' + stage + '/NetworkError')
+        expect((failure as Error).message).not.toContain('private-device-identifier')
+        expect(f.gatt.connected).toBe(false)
+        expect(f.characteristic.writeValueWithResponse.mock.calls.every(([bytes]) =>
+          bytes.length === 6 && (bytes[3] === 1 || bytes[3] === 2))).toBe(true)
+        expect((await open()).getState()).toEqual({ kind: 'ready' })
+      },
+    )
+    it('does not disclose arbitrary rejection names, strings or getters', async () => {
+      const f = fake()
+      for (const rejection of ['private-device-identifier', { name: 'private-device-identifier' },
+        { get name() { throw new Error('private-device-identifier') } }]) {
+        f.requestDevice.mockRejectedValueOnce(rejection)
+        const failure: unknown = await connectR2().then(() => null, error => error)
+        expect(failure).toBeInstanceOf(Error)
+        expect((failure as Error).message).toContain('R2-CHOOSER/unknown')
+        expect((failure as Error).message).not.toContain('private-device-identifier')
+      }
+    })
+  })
+
   it('reports unsupported browser and refuses connection without a chooser', async () => {
     vi.stubGlobal('navigator', {})
     expect(r2BluetoothSupported()).toBe(false)
