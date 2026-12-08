@@ -45,6 +45,7 @@ const refused = new Set([
   'retirement_entry_removed','retirement_entry_changed','extraction_removed_without_parent_retirement',
   'invalid_parent_revision','stale_parent_retirement','missing_observation_retirement',
   'retirement_witness_mismatch','fabricated_observation_retirement','invalid_operation','operation_mismatch',
+  'receipt_version_mismatch','invalid_json','ambiguous_json','invalid_encoding','unsupported_jsonb','raw_json_limit',
 ])
 export function createProtectedGateway({verifyUser,forward}) {
   const server=createServer({requestTimeout:5000,headersTimeout:5000,connectionsCheckingInterval:1000},async(req,res)=>{

@@ -1,6 +1,7 @@
 -- #221 C3a: remove only late disposable gateway privileges and role.
 BEGIN;
-REVOKE EXECUTE ON FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb)
+REVOKE EXECUTE ON FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb),
+ public.protected_write_raw_receipt_probe(bytea)
  FROM brewmate_protected_gateway;
 REVOKE USAGE ON SCHEMA public FROM brewmate_protected_gateway;
 REVOKE brewmate_protected_gateway FROM authenticator;

@@ -48,12 +48,14 @@ function opaque(n,lexeme){
   const raw=JSON.stringify(args(n))
   return Buffer.from(raw.replace('"p_data":{','"p_data":{"opaqueC3b":'+lexeme+','),'utf8')
 }
-let forwards=0,last=null,dropNext=false
+let forwards=0,last=null,dropNext=false,rawReceiptMode=false
 async function forward(subject,raw){
   forwards++
   last={subject,raw:Buffer.from(raw)}
-  const r=await fetch(upstream+'/rpc/protected_write_receipt_probe',{
-    method:'POST',headers:{Authorization:'Bearer '+dbToken(subject),'Content-Type':'application/json'},
+  const endpoint=rawReceiptMode?'protected_write_raw_receipt_probe':'protected_write_receipt_probe'
+  const r=await fetch(upstream+'/rpc/'+endpoint,{
+    method:'POST',headers:{Authorization:'Bearer '+dbToken(subject),
+      'Content-Type':rawReceiptMode?'application/octet-stream':'application/json'},
     body:raw,signal:AbortSignal.timeout(4000)})
   const body=await r.json()
   last.upstreamStatus=r.status
@@ -288,6 +290,10 @@ try{
   // Never reinterpret an old digest or retry a mismatched operation.
   checks=0
   failures=0
+  // Activate the new endpoint exclusively after all historical checks.
+  // This is a disposable privilege change, not a production migration.
+  sql("BEGIN; REVOKE EXECUTE ON FUNCTION public.protected_write_receipt_probe(text,integer,integer,timestamptz,uuid,jsonb) FROM brewmate_protected_gateway; GRANT EXECUTE ON FUNCTION public.protected_write_raw_receipt_probe(bytea) TO brewmate_protected_gateway; COMMIT;")
+  rawReceiptMode=true
   const legacyReceipts=receipts()
   await unchanged('raw contract cannot replay legacy digest',identityRaw,aliceAuth,200,'receipt_version_mismatch',1)
   const rawPrior=row()
