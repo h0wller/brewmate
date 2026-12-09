@@ -34,6 +34,9 @@ jobs:
           test ! -e candidate/src/sync/recovery130Witness.test.ts
           cp experiments/recovery-130/witness.test.ts candidate/src/sync/recovery130Witness.test.ts
           sha256sum candidate/src/sync/recovery130Witness.test.ts
+          test ! -e candidate/src/recovery130Admission.test.ts
+          cp experiments/recovery-130/admission.test.ts candidate/src/recovery130Admission.test.ts
+          sha256sum candidate/src/recovery130Admission.test.ts
 
       - name: Build disposable patched candidate
         working-directory: candidate
@@ -41,6 +44,27 @@ jobs:
           npm ci
           npm run build
           npx playwright install --with-deps chromium
+      - name: RED actual recovery import admission
+        working-directory: candidate
+        run: |
+          set -o pipefail
+          set +e
+          npm test -- src/recovery130Admission.test.ts 2>&1 | tee recovery-130-red-unit.log
+          unit=${PIPESTATUS[0]}
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'refuse incomplete extraction recovery' 2>&1 | tee recovery-130-red-browser.log
+          browser=${PIPESTATUS[0]}
+          set -e
+          test "$unit" = 1
+          test "$browser" = 1
+          grep -E '6 failed.*2 passed' recovery-130-red-unit.log
+          grep -F 'RECOVERY_REFUSAL_REQUIRED' recovery-130-red-browser.log
+          grep -F 'Импортировано:' recovery-130-red-browser.log
+          grep -F '1 failed' recovery-130-red-browser.log
+      - name: Apply narrow admission guard and rebuild
+        run: |
+          python3 experiments/recovery-130/apply-admission-patch.py candidate
+          cd candidate
+          npm run build
       - name: Run real unit regression suite
         working-directory: candidate
         run: |
@@ -50,13 +74,15 @@ jobs:
         working-directory: candidate
         run: |
           set -o pipefail
-          npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion' 2>&1 | tee recovery-130.log
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion|refuse incomplete extraction recovery' 2>&1 | tee recovery-130.log
       - name: Retain raw test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: recovery-130-evidence
           path: |
+            candidate/recovery-130-red-unit.log
+            candidate/recovery-130-red-browser.log
             candidate/recovery-130-unit.log
             candidate/recovery-130.log
             candidate/test-results/

@@ -285,3 +285,50 @@ test('stale-backup replay after explicit cup deletion preserves tombstones and u
     console.log('PASS actual stale-backup replay after deletion and restored tombstone: no resurrected cup or observations, unrelated cup retained')
   } finally { await restored?.context.close(); await dest?.context.close(); await source.context.close() }
 })
+
+test('refuse incomplete extraction recovery before any destination write (#130)', async ({ browser }) => {
+  const source = await contextFor(browser, { ...seed, [mapping.extractionRecords]: brokenExtraction })
+  const otherRecipe = { ...recipe, id: 'qa130-destination-recipe', title: 'Distinct destination' }
+  const otherCup = { ...cup, id: 'qa130-destination-cup', recipeId: otherRecipe.id, title: 'Distinct destination cup', createdAt: 101, startedAt: 100, updatedAt: 102 }
+  const otherObservation = { ...observation, id: 'qa130-destination-measurement', logId: otherCup.id, cupAnchor: { createdAt: 101, startedAt: 100 } }
+  const destinationSeed = { ...seed,
+    [mapping.recipes]: JSON.stringify([otherRecipe]),
+    [mapping.logs]: JSON.stringify([otherCup]),
+    [mapping.extractionRecords]: JSON.stringify([otherObservation]),
+    [mapping.deleted]: JSON.stringify({ 'qa130-destination-retired': 103 }),
+  }
+  const dest = await contextFor(browser, destinationSeed)
+  try {
+    await settings(source.page)
+    const original = await raw(source.page)
+    expect(original[mapping.extractionRecords]).toBe(brokenExtraction)
+    const recovery = await download(source.page, /Скачать копию$/)
+    expect(recovery.bytes.toString('utf8')).toBe(brokenExtraction)
+    const memory = await download(source.page, /Скачать отдельную копию из памяти/)
+    expect(memory.filename).toMatch(/^brewmate-memory-/)
+    const envelope = JSON.parse(memory.bytes.toString('utf8'))
+    expect(envelope.rawExtractionRecordsRecovery).toBe(brokenExtraction)
+    expect(envelope).not.toHaveProperty('extractionRecords')
+    await settings(dest.page)
+    const before = await raw(dest.page)
+    expect(JSON.parse(before[mapping.recipes]!)).toEqual([otherRecipe])
+    expect(JSON.parse(before[mapping.extractionRecords]!)).toEqual([otherObservation])
+    expect(JSON.parse(before[mapping.deleted]!)).toEqual({ 'qa130-destination-retired': 103 })
+    await upload(dest.page, memory)
+    const result = dest.page.getByText(/^(❌ Импорт:|✅ Импортировано:)/).first()
+    await expect(result).toBeVisible()
+    const message = await result.innerText()
+    console.log('recovery refusal outcome:', JSON.stringify({ message, unchanged: JSON.stringify(await raw(dest.page)) === JSON.stringify(before) }))
+    expect(message, 'RECOVERY_REFUSAL_REQUIRED').toMatch(/Импорт:.*необработанные измерения.*Сохраните исходный файл/i)
+    expect(await raw(dest.page)).toEqual(before)
+    await expect(dest.page.getByText(/✅ Импортировано:/)).toHaveCount(0)
+    await dest.page.close()
+    dest.page = await dest.context.newPage()
+    await settings(dest.page)
+    expect(await raw(dest.page)).toEqual(before)
+    expect(await raw(source.page)).toEqual(original)
+    expect(source.unexpected).toEqual([])
+    expect(dest.unexpected).toEqual([])
+    console.log('PASS actual incomplete recovery download refused, populated destination and source raw slots unchanged after reopen')
+  } finally { await dest.context.close(); await source.context.close() }
+})
