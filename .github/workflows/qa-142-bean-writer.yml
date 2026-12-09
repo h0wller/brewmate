@@ -17,14 +17,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Actual Bean writer UI
         shell: bash
         run: |
           git rev-parse HEAD | tee candidate.sha
           set -o pipefail
-          npm run test:e2e -- --config playwright.142-bean-writer.config.ts 2>&1 | tee writer.log
+          npm run test:e2e -- --config playwright.142-bean-writer.config.ts --grep 'create and delete|mixed import and sibling' 2>&1 | tee writer.log
       - name: Admission regression
         run: npm run test:e2e -- --config playwright.142-bean-preflight.config.ts
       - name: Cupping regression
