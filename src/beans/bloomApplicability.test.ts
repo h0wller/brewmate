@@ -26,23 +26,32 @@ describe('method-specific bloom applicability', () => {
     expect(plan.steps.some(step => /блюм|предсмачивание/i.test(step.note ?? ''))).toBe(false)
   })
 
-  it('Moccamaster keeps recommendation and existing optional manual prewet aligned', () => {
+  it.each([[15, 251, 38, 213], [75, 1253, 188, 1065]])('Moccamaster %ig selected manual plan conserves water and does not advertise skipping', (dose, total, prewet, remainder) => {
     const fresh = bean('2026-10-19')
-    const rec = recommend(fresh, 'moccamaster', 'balanced', 75)
-    const plan = recipeFromBean(fresh, 'moccamaster', rec, { size: rec.size }, 75)
+    const rec = recommend(fresh, 'moccamaster', 'balanced', dose)
+    const plan = recipeFromBean(fresh, 'moccamaster', rec, { size: rec.size }, dose)
     expect(rec.bloom).toBe(35)
     expect(rec.tips.join(' ')).not.toContain('блюм дольше')
     expect(plan.steps[1].duration).toBe(rec.bloom)
-    expect(plan.steps[1].note).toContain('Предсмачивание (опционально)')
+    expect(plan.steps[1].note).toContain('Предсмачивание в этом плане')
+    expect(plan.steps[1].note).toContain('до указанного целевого веса')
+    expect(plan.steps[2].note).toContain('оставшиеся до общего целевого веса')
+    expect(plan.steps[2].note).toContain('вычти воду предсмачивания')
+    expect(plan.steps.map(step => step.note).join(' ')).not.toMatch(/опционально|пропусти|\d+\s*г воды/i)
     for (const level of ['beginner', 'enthusiast', 'pro'] as const) {
-      const answer = recipeAdvice(fresh, 'moccamaster', 75, null, level)
-      expect(answer).toContain('Ручное предсмачивание (опционально): 35 с.')
+      const answer = recipeAdvice(fresh, 'moccamaster', dose, null, level)
+      expect(answer).toContain('Ручное предсмачивание в этом плане: 35 с.')
+      expect(answer).toContain('Вода предсмачивания входит в общий объём')
+      expect(answer).toContain('Штатный цикл без ручного предсмачивания — отдельный план')
+      expect(answer).not.toMatch(/опционально|пропусти/i)
       expect(answer).not.toContain('Блюм: 35 с.')
     }
     expect(plan.steps[0].pourTo).toBe(0)
-    expect(plan.steps[1].pourTo).toBe(188)
+    expect(plan.steps[1].pourTo).toBe(prewet)
     expect(plan.steps.at(-1)?.pourTo).toBe(plan.waterG)
-    expect(plan.waterG).toBe(1253)
+    expect(plan.waterG).toBe(total)
+    expect(plan.waterG - plan.steps[1].pourTo).toBe(remainder)
+    expect(plan.steps.map(s => s.duration)).toEqual([30, 35, 240])
   })
 
   it.each([['v60', 45], ['drip', 30]] as const)('%s retains the existing fresh-bean adjustment and date boundary', (method, base) => {

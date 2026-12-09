@@ -1,0 +1,38 @@
+name: QA 237 selected prewet
+on:
+  push:
+    branches: [qa/237-selected-prewet]
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Targeted J237-01 tests
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa237.sha
+          set +e
+          set -o pipefail
+          npm test -- src/beans/bloomApplicability.test.ts src/beans/presetEvidence.test.tsx src/beans/engine.test.ts 2>&1 | tee qa237.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa237.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa237-selected-prewet
+          path: |
+            qa237.sha
+            qa237.log
+            qa237.exit
+          retention-days: 7
