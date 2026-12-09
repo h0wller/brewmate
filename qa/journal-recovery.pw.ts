@@ -482,3 +482,166 @@ for (const scenario of beanImportCases) {
     await reopened.close()
   })
 }
+
+for (const collision of [true, false]) {
+  test('backup after sibling UI bean create: ' + (collision ? 'conflicting ID' : 'independent recipe'), async ({ context, page }) => {
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    expect(JSON.parse((await storageSnapshot(page))[beansKey]!)).toEqual([])
+    const sibling = await context.newPage()
+    await sibling.goto('/#/beans')
+    await sibling.getByRole('button', { name: 'Добавить зерно' }).click()
+    const name = 'Created in sibling tab'
+    await sibling.getByPlaceholder('Эфиопия Иргачефф').fill(name)
+    await expect.poll(async () => JSON.parse((await storageSnapshot(sibling))[beansKey]!)[0]?.name).toBe(name)
+    const before = await storageSnapshot(page)
+    const persisted = JSON.parse(before[beansKey]!)
+    expect(persisted).toHaveLength(1)
+    expect(persisted[0]).toMatchObject({ name, id: expect.any(String), createdAt: expect.any(Number), updatedAt: expect.any(Number) })
+    const imported = { ...persisted[0], createdAt: persisted[0].createdAt + 5000, updatedAt: persisted[0].updatedAt + 6000, name: 'Independent conflicting bean' }
+    await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], beans: collision ? [imported] : [], deleted: {} })
+    await expect(page.getByText(/Импортировано: рецептов 1|записи о зерне с одинаковым ID/)).toBeVisible()
+    const after = await storageSnapshot(page)
+    console.log('Actual sibling outcome', JSON.stringify({ collision, beansBefore: persisted, beansAfter: JSON.parse(after[beansKey]!), recipeImported: !!after['brewmate.recipes.v1']?.includes(recipe.id) }))
+    if (collision) {
+      expect(after).toEqual(before)
+      await expect(page.getByText(/записи о зерне с одинаковым ID/)).toBeVisible()
+    } else {
+      await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+      expect(JSON.parse(after[beansKey]!)).toEqual(persisted)
+      expect(JSON.parse(after['brewmate.recipes.v1']!)).toContainEqual(recipe)
+    }
+    const reopened = await context.newPage()
+    await reopened.goto('/#/settings')
+    await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    expect(await storageSnapshot(reopened)).toEqual(after)
+  })
+}
+
+for (const [label, stored] of [
+  ['malformed JSON', '{invalid'],
+  ['duplicate ID rows', JSON.stringify([localBean, { ...localBean, name: 'Another saved row' }])],
+] as const) {
+  test('refuse backup when persisted Bean list contains ' + label, async ({ page }) => {
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await page.evaluate(({ key, stored }) => localStorage.setItem(key, stored), { key: beansKey, stored })
+    const before = await storageSnapshot(page)
+    expect(before[beansKey]).toBe(stored)
+    await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], deleted: {} })
+    await expect(page.getByText(/Не удалось безопасно прочитать исходные записи о зерне/)).toBeVisible()
+    expect(await storageSnapshot(page)).toEqual(before)
+    await expect(page.getByText(/Импортировано:/)).toHaveCount(0)
+  })
+}
+
+test('backup import cannot discard this tab’s unsaved Bean edit', async ({ context, page }) => {
+  await context.addInitScript(({ key, row }) => {
+    if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__bean_unsaved_seeded')) return
+    localStorage.setItem('__bean_unsaved_seeded', 'yes')
+    localStorage.setItem(key, JSON.stringify([row]))
+  }, { key: beansKey, row: localBean })
+  await page.goto('/#/beans/' + localBean.id)
+  const field = page.getByPlaceholder('Эфиопия Иргачефф')
+  await expect(field).toHaveValue(localBean.name)
+  await page.evaluate(key => {
+    const original = Storage.prototype.setItem
+    Object.defineProperty(window, '__restoreBeanWrite232', { value: () => { Storage.prototype.setItem = original } })
+    Storage.prototype.setItem = function (k, v) {
+      if (k === key) throw new DOMException('Synthetic Bean write quota', 'QuotaExceededError')
+      return original.call(this, k, v)
+    }
+  }, beansKey)
+  const unsaved = 'Preserve my unsaved edit'
+  await field.fill(unsaved)
+  await expect(field).toHaveValue(unsaved)
+  expect(JSON.parse((await storageSnapshot(page))[beansKey]!)).toEqual([localBean])
+  await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: /Зерно/ }).click()
+  await expect(page.getByText(unsaved, { exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    (window as unknown as { __restoreBeanWrite232: () => void }).__restoreBeanWrite232()
+    location.hash = '/settings'
+  })
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  const before = await storageSnapshot(page)
+  await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], deleted: {} })
+  await expect(page.getByText(/Импортировано: рецептов 1|Перед импортом сохраните изменения о зерне/)).toBeVisible()
+  const after = await storageSnapshot(page)
+  console.log('Unsaved Bean import outcome', JSON.stringify({ importedRecipe: !!after['brewmate.recipes.v1']?.includes(recipe.id), beanUnchanged: before[beansKey] === after[beansKey] }))
+  expect(after).toEqual(before)
+  await expect(page.getByText(/Перед импортом сохраните изменения о зерне/)).toBeVisible()
+  await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: /Зерно/ }).click()
+  await expect(page.getByText(unsaved, { exact: true })).toBeVisible()
+})
+
+for (const edit of [false, true]) {
+  test('backup after sibling completed Bean deletion: ' + (edit ? 'possible unsaved draft' : 'stale backup and clean reload'), async ({ page, context }) => {
+    await context.addInitScript(({ key, row }) => {
+      if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__bean_deleted_seed')) return
+      localStorage.setItem('__bean_deleted_seed', 'yes')
+      localStorage.setItem(key, JSON.stringify([row]))
+    }, { key: beansKey, row: localBean })
+
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const sourceDownload = page.waitForEvent('download')
+    await page.getByRole('button', { name: /Скачать копию$/ }).click()
+    const backup = JSON.parse(await readFile((await (await sourceDownload).path())!, 'utf8'))
+    expect(backup).toMatchObject({ version: 1, beans: [localBean], deleted: {} })
+    // An independent recipe keeps the backup admissible even after the stale Bean is filtered out.
+    backup.recipes = [recipe]
+
+    const sibling = await context.newPage()
+    await sibling.goto('/#/beans')
+    if (edit) {
+      await page.evaluate(() => { location.hash = '/beans/' + 'backup-bean-overlap' })
+      const field = page.getByPlaceholder('Эфиопия Иргачефф')
+      await expect(field).toHaveValue(localBean.name)
+      await page.evaluate(key => {
+        const original = Storage.prototype.setItem
+        Object.defineProperty(window, '__restore232', { value: () => { Storage.prototype.setItem = original } })
+        Storage.prototype.setItem = function (k, v) {
+          if (k === key) throw new DOMException('Synthetic Bean write quota', 'QuotaExceededError')
+          return original.call(this, k, v)
+        }
+      }, beansKey)
+      await field.fill('Do not discard this draft')
+      await expect(field).toHaveValue('Do not discard this draft')
+      expect(JSON.parse((await storageSnapshot(page))[beansKey]!)).toEqual([localBean])
+      await page.evaluate(() => {
+        (window as unknown as { __restore232: () => void }).__restore232()
+        location.hash = '/settings'
+      })
+      await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    }
+    await sibling.getByRole('button', { name: 'Удалить: ' + localBean.name, exact: true }).click()
+    await expect.poll(async () => JSON.parse((await storageSnapshot(sibling))[beansKey]!)).toEqual([])
+    await expect.poll(async () => JSON.parse((await storageSnapshot(sibling))[deletedKey] ?? '{}')[localBean.id]).toBeGreaterThan(localBean.updatedAt)
+    const before = await storageSnapshot(page)
+    const tombstone = JSON.parse(before[deletedKey]!)[localBean.id]
+    await upload(page, backup)
+    await expect(page.getByText(/Импортировано: рецептов 1|Перед импортом сохраните изменения о зерне/)).toBeVisible()
+    const after = await storageSnapshot(page)
+    console.log('Sibling deletion + stale backup:', JSON.stringify({ edit, beforeBean: JSON.parse(before[beansKey]!), afterBean: JSON.parse(after[beansKey]!), markerBefore: tombstone, markerAfter: JSON.parse(after[deletedKey] ?? '{}')[localBean.id], recipeImported: !!after['brewmate.recipes.v1']?.includes(recipe.id) }))
+    expect(after).toEqual(before)
+    await expect(page.getByText(/Перед импортом сохраните изменения о зерне/)).toBeVisible()
+    if (edit) {
+      await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: /Зерно/ }).click()
+      await expect(page.getByText('Do not discard this draft', { exact: true })).toBeVisible()
+      expect(await storageSnapshot(page)).toEqual(before)
+    } else {
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+      await upload(page, backup)
+      await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+      const retried = await storageSnapshot(page)
+      expect(JSON.parse(retried[beansKey]!)).toEqual([])
+      expect(JSON.parse(retried[deletedKey]!)[localBean.id]).toBe(tombstone)
+      expect(JSON.parse(retried['brewmate.recipes.v1']!)).toContainEqual(recipe)
+      const reopened = await context.newPage()
+      await reopened.goto('/#/settings')
+      await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+      expect(await storageSnapshot(reopened)).toEqual(retried)
+    }
+  })
+}

@@ -5,9 +5,9 @@ import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
-import { assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertBeanBackupSnapshotContainsDrafts, assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, saveRecipes } from './storage'
+import { assertLocalJournalWritable, readStoredBeans, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
@@ -72,8 +72,12 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
-      assertNoLiveBeanBackupCollision(local, incoming)
-      const merged = mergeData(local, incoming)
+      // A tab can outlive the snapshot it rendered. Verify and merge the same
+      // persisted Bean list rather than overwriting a sibling's saved record.
+      const current = { ...local, beans: readStoredBeans() }
+      assertBeanBackupSnapshotContainsDrafts(local.beans, current.beans)
+      assertNoLiveBeanBackupCollision(current, incoming)
+      const merged = mergeData(current, incoming)
       const dialInProfiles = rawProfiles.length
         ? dialInProfilesToRestore(raw, loadDialInProfiles())
         : merged.dialInProfiles

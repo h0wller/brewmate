@@ -132,7 +132,7 @@ function hasOpaqueFutureMetadata(log: BrewLog): boolean {
 }
 
 /* Compare JSON data independent of object-key order and ordinary JSON omission of undefined properties. */
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (value === null || (typeof value === 'number' && !Number.isFinite(value))) return 'null'
   if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']'
   if (typeof value === 'object') {
