@@ -91,7 +91,7 @@ test('create and delete use confirmed writes with a retained marker', async ({ p
   const created = (await rows(page))[0]
   await expect(page.getByText('Сохранение зерна…')).toHaveCount(0)
   await page.getByRole('button', { name: '← Зерно', exact: true }).click()
-  await page.getByRole('button', { name: 'Удалить: Created' }).click()
+  await page.getByRole('button', { name: 'Удалить: Created', exact: true }).click()
   await expect.poll(async () => (await rows(page)).some(row => row.id === created.id)).toBe(false)
   expect(JSON.parse(await raw(page, markerKey) ?? '{}')[created.id]).toBeGreaterThanOrEqual(created.updatedAt)
   await page.reload()
@@ -104,4 +104,39 @@ test('mount does not rewrite malformed Bean storage', async ({ page }) => {
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
   expect(await raw(page)).toBe('{broken')
+})
+
+test('mixed import and sibling Bean edit serialize through the same lock', async ({ page, context }) => {
+  await page.goto('/#/settings')
+  const sibling = await context.newPage()
+  await sibling.goto('/#/beans/' + bean.id)
+  const holder = await context.newPage()
+  await holder.goto('/#/settings')
+  const incoming = { id: 'qa-imported-bean', name: 'Imported bean', createdAt: 300, updatedAt: 310 }
+  const recipe = { id: 'qa-imported-recipe', title: 'Imported recipe', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [], createdAt: 300, updatedAt: 310 }
+  const pending = () => holder.evaluate(async () => (await navigator.locks.query()).pending?.filter(lock => lock.name === 'brewmate:journal-mutation:v1').length ?? 0)
+  await hold(holder)
+  try {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /Загрузить из файла/ }).click()])
+    await chooser.setFiles({ name: 'mixed.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, beans: [incoming], recipes: [recipe], deleted: {} })) })
+    await expect.poll(pending).toBe(1)
+    await sibling.getByPlaceholder('Эфиопия Иргачефф').fill('Sibling after import')
+    await expect.poll(pending).toBe(2)
+    expect(await rows(holder)).toEqual([bean, other])
+    expect(JSON.parse(await raw(holder, 'brewmate.recipes.v1') ?? '[]')).not.toContainEqual(recipe)
+  } finally { await release(holder) }
+  await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+  await expect.poll(async () => (await rows(holder)).find(row => row.id === bean.id)?.name).toBe('Sibling after import')
+  await expect(sibling.getByText('Сохранение зерна…')).toHaveCount(0)
+  const persisted = await rows(holder)
+  expect(persisted).toContainEqual(incoming)
+  expect(persisted).toContainEqual(other)
+  expect(JSON.parse(await raw(holder, 'brewmate.recipes.v1') ?? '[]')).toContainEqual(recipe)
+  const before = await raw(holder)
+  await page.close()
+  await sibling.close()
+  await holder.reload()
+  await expect(holder.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  expect(await raw(holder)).toBe(before)
+  console.log('BEAN_SERIALIZATION_EVIDENCE', JSON.stringify({ persisted, reopened: await rows(holder) }))
 })
