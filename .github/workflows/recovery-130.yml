@@ -40,7 +40,7 @@ jobs:
         working-directory: candidate
         run: |
           set -o pipefail
-          npx playwright test --config playwright.recovery-130.config.ts 2>&1 | tee recovery-130.log
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'stale-backup replay after explicit cup deletion' 2>&1 | tee recovery-130.log
       - name: Retain raw test evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -203,3 +203,85 @@ test('characterize ordinary import of actual memory backup containing raw extrac
     console.log('OBSERVED incomplete memory backup imported with ordinary success, raw extraction recovery not restored; NOT complete recovery acceptance')
   } finally { await dest?.context.close(); await source.context.close() }
 })
+
+test('stale-backup replay after explicit cup deletion preserves tombstones and unrelated observations (#130)', async ({ browser }) => {
+  // A second independent cup is a positive control for unintended collateral loss.
+  const survivor = { ...cup, id: 'qa130-survivor', title: 'QA surviving cup', createdAt: 31, startedAt: 30, updatedAt: 32 }
+  const survivorObservation = {
+    ...observation, id: 'qa130-survivor-measurement', logId: survivor.id,
+    cupAnchor: { createdAt: survivor.createdAt, startedAt: survivor.startedAt },
+  }
+  const twoCups = {
+    ...fixture,
+    logs: [survivor, cup],
+    extractionRecords: [survivorObservation, observation, opaqueObservation],
+  }
+  const source = await contextFor(browser, Object.fromEntries(fields.map(field => [mapping[field], JSON.stringify(twoCups[field])])))
+  let dest: Awaited<ReturnType<typeof freshDestination>> | undefined
+  let restored: Awaited<ReturnType<typeof freshDestination>> | undefined
+  try {
+    await settings(source.page)
+    const original = await raw(source.page)
+    compareCollections(decoded(original), twoCups)
+    const stale = await download(source.page, /Скачать копию$/)
+    const staleData = JSON.parse(stale.bytes.toString('utf8'))
+    compareCollections(staleData, twoCups)
+    dest = await freshDestination(browser)
+    await upload(dest.page, stale)
+    await expect(dest.page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+    compareCollections(decoded(await raw(dest.page)), twoCups)
+    // Delete through the real application, not by manufacturing a tombstone.
+    await dest.page.goto(origin + '/#/journal/' + cup.id)
+    await expect(dest.page.getByRole('heading', { name: cup.title })).toBeVisible()
+    await dest.page.getByRole('button', { name: 'Удалить запись', exact: true }).click()
+    await expect(dest.page).toHaveURL(/#\/journal$/)
+    const afterDelete = decoded(await raw(dest.page))
+    const deleted = afterDelete.deleted as Record<string, number>
+    expect(deleted['qa130-retired']).toBe(42)
+    expect(Number.isFinite(deleted[cup.id])).toBe(true)
+    expect(deleted[cup.id]).toBeGreaterThan(cup.updatedAt)
+    expect(Object.keys(deleted).sort()).toEqual([cup.id, 'qa130-retired'].sort())
+    expect(afterDelete.logs).toEqual([survivor])
+    expect(afterDelete.extractionRecords).toEqual([survivorObservation])
+    // Check exact expected persisted data, including all unrelated collections.
+    // Historical dial-in/photo references are not rewritten by this test.
+    const expected = { ...twoCups, logs: [survivor], extractionRecords: [survivorObservation], deleted }
+    compareCollections(afterDelete, expected)
+    await dest.page.close()
+    dest.page = await dest.context.newPage()
+    await settings(dest.page)
+    compareCollections(decoded(await raw(dest.page)), expected)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Remount Settings for each attempt to avoid a stale success message.
+      await dest.page.goto(origin + '/#/journal')
+      await settings(dest.page)
+      await expect(dest.page.getByText(/Импортировано: рецептов/)).toHaveCount(0)
+      await upload(dest.page, stale)
+      await expect(dest.page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+      compareCollections(decoded(await raw(dest.page)), expected)
+      console.log('PASS stale file replay ' + (attempt + 1) + ': confirmed marker and surviving observation unchanged')
+    }
+    const current = await download(dest.page, /Скачать копию$/)
+    compareCollections(JSON.parse(current.bytes.toString('utf8')), expected)
+    // Move the confirmed tombstone to another fresh profile using the actual
+    // post-deletion export, then attempt the same stale file there as well.
+    restored = await freshDestination(browser)
+    await upload(restored.page, current)
+    await expect(restored.page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+    compareCollections(decoded(await raw(restored.page)), expected)
+    await restored.page.close()
+    restored.page = await restored.context.newPage()
+    await settings(restored.page)
+    await upload(restored.page, stale)
+    await expect(restored.page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+    compareCollections(decoded(await raw(restored.page)), expected)
+    await restored.page.goto(origin + '/#/journal/' + survivor.id)
+    await expect(restored.page.getByRole('heading', { name: survivor.title })).toBeVisible()
+    await expect(restored.page.getByRole('region', { name: 'Экстракция' }).getByText('1,38%', { exact: true })).toBeVisible()
+    expect(await raw(source.page)).toEqual(original)
+    expect(source.unexpected).toEqual([])
+    expect(dest.unexpected).toEqual([])
+    expect(restored.unexpected).toEqual([])
+    console.log('PASS actual stale-backup replay after deletion and restored tombstone: no resurrected cup or observations, unrelated cup retained')
+  } finally { await restored?.context.close(); await dest?.context.close(); await source.context.close() }
+})
