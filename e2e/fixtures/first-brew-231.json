@@ -1,0 +1,61 @@
+{
+  "coffeejson": "1.0",
+  "generator": {
+    "name": "BrewMate event demonstration",
+    "version": "1.0"
+  },
+  "recipes": [
+    {
+      "id": "event-v60-example",
+      "title": "ДЕМО · V60 / 15 г",
+      "lang": "ru",
+      "method": "pour_over",
+      "brewer": {
+        "id": "hario-v60"
+      },
+      "coffee": {
+        "value": 15,
+        "unit": "gram"
+      },
+      "water": {
+        "value": 250,
+        "unit": "gram"
+      },
+      "water_temp": {
+        "value": 93,
+        "unit": "celsius"
+      },
+      "ratio": 16.666666666666668,
+      "steps": [
+        {
+          "kind": "bloom",
+          "at_s": 0,
+          "to_water": {
+            "value": 45,
+            "unit": "gram"
+          },
+          "instruction": "Блюминг до 45 г"
+        },
+        {
+          "kind": "pour",
+          "at_s": 45,
+          "to_water": {
+            "value": 150,
+            "unit": "gram"
+          },
+          "instruction": "Влить до 150 г"
+        },
+        {
+          "kind": "pour",
+          "at_s": 90,
+          "to_water": {
+            "value": 250,
+            "unit": "gram"
+          },
+          "instruction": "Влить до 250 г и дождаться окончания пролива"
+        }
+      ],
+      "finish_s": 180
+    }
+  ]
+}

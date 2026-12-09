@@ -1,0 +1,42 @@
+name: First brew import 231 isolated QA
+on:
+  push:
+    branches: [qa/231-first-brew-import]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Targeted real browser acceptance
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee first-brew-run.sha
+          sha256sum e2e/fixtures/first-brew-231.json
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.first-brew-import.config.ts 2>&1 | tee first-brew-run.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee first-brew-run.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-brew-231-evidence
+          path: |
+            first-brew-run.sha
+            first-brew-run.log
+            first-brew-run.exit
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
