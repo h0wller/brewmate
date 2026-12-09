@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { BeanView } from '../BeanView'
 import { recipeAdvice } from '../companion/scenarios/recipeFromBean'
 import type { BeanProfile } from '../types'
+import { recommend, recipeFromBean } from './engine'
 import type { MethodKey } from './engine'
 
 const bean: BeanProfile = { id: 'preset-qa', name: 'QA', roastLevel: 'medium', createdAt: 1 }
@@ -50,6 +51,46 @@ describe('generic preset provenance', () => {
       expect(answer).toContain(disclaimer)
       expect(answer).toContain(boundary)
       expect(answer).toContain('Поправки BrewMate по обжарке, возрасту и дозе — эвристики')
+    }
+  })
+})
+
+describe('F-233-01: Moccamaster combined ranges are app guidance, not one source', () => {
+  const range = 'Стартовые диапазоны BrewMate:'
+  const former = 'Источник: Moccamaster USA Support. Стартовый диапазон:'
+  const boundaries = '16.7–18.2 г воды на 1 г кофе, 92–96 °C.'
+  it('BeanView separates app ranges from a grind-size source', () => {
+    const html = renderToStaticMarkup(<BeanView
+      bean={bean} profile={{ calibration: {} }} history={[]}
+      selection={{ beanId: bean.id, method: 'moccamaster', dose: 15, water: null }}
+      onChange={() => undefined} onBack={() => undefined}
+      onMakeRecipe={() => undefined} onOpenGrinder={() => undefined}
+      onOpenGrindHelp={() => undefined} onOpenAI={() => undefined}
+    />)
+    expect(html).not.toContain(former)
+    expect(html).toContain(range)
+    expect(html).toContain(boundaries)
+    expect(html).toContain('Moccamaster USA Support: качественный ориентир только по помолу')
+    expect(html).toContain('Руководство Moccamaster по дозировке')
+    expect(html).toContain('Can grind size make my coffee taste bitter or weak?')
+  })
+  it('Companion separates app ranges at every skill level', () => {
+    for (const level of ['beginner', 'enthusiast', 'pro'] as const) {
+      const answer = recipeAdvice(bean, 'moccamaster', 15, null, level)
+      expect(answer).not.toContain(former)
+      expect(answer).toContain(range)
+      expect(answer).toContain(boundaries)
+      expect(answer).toContain('Moccamaster USA Support: качественный ориентир только по помолу')
+      expect(answer).toContain('55–60 г кофе на литр воды')
+    }
+  })
+  it('preserves all numerical recommendations and actual generated steps', () => {
+    for (const [roastLevel, coarseness, temp] of [['light', 3.6, 96], ['medium', 4, 94], ['dark', 4.4, 92]] as const) {
+      const rec = recommend({ ...bean, roastLevel }, 'moccamaster')
+      expect(rec).toMatchObject({ coarseness, size: 'medium_coarse', ratio: 16.7, temp, bloom: 35 })
+      const plan = recipeFromBean(bean, 'moccamaster', rec, { size: rec.size }, 15)
+      expect(plan).toMatchObject({ doseG: 15, waterG: 251, tempC: temp })
+      expect(plan.steps.map(({ duration, pourTo }) => [duration, pourTo])).toEqual([[30, 0], [35, 38], [240, 251]])
     }
   })
 })
