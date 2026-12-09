@@ -16,16 +16,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Actual legacy import of recovery-only download
+      - name: Concurrent current-tab mutation before confirmed local apply
         shell: bash
         env:
-          BREWMATE_QA146_RECOVERY_IMPORT: '1'
+          BREWMATE_QA146_CONCURRENT_APPLY: '1'
         run: |
           set -o pipefail
-          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-recovery-import.log
+          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-concurrent-apply.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-recovery-import-log
-          path: release-safety-146-recovery-import.log
+          name: release-safety-146-concurrent-apply-log
+          path: release-safety-146-concurrent-apply.log
           retention-days: 7

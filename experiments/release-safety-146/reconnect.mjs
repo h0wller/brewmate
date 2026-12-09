@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHmac, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { runScopedBrowser } from './scoped-browser.mjs'
+import { runConcurrentApply } from './concurrent-apply.mjs'
 import { runLocalNamespace } from './local-namespace.mjs'
 import { runLocalAdmission } from './local-admission.mjs'
 import { runRecoveryImport } from './recovery-import.mjs'
@@ -18,7 +19,8 @@ const CURRENT = '3569702de02a53c09a97cbf8011045ab0d55fbe4'
 const PROTECTED = 'd88440851ec340a58a23112503036e41418b033f'
 const ORIGIN = 'http://127.0.0.1:4173'
 const FAKE = 'https://release-safety-146.invalid'
-const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1'
+const APPLY = process.env.BREWMATE_QA146_CONCURRENT_APPLY === '1'
+const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1' || APPLY
 const RECOVERY_IMPORT = process.env.BREWMATE_QA146_RECOVERY_IMPORT === '1'
 const ADMISSION = process.env.BREWMATE_QA146_LOCAL_ADMISSION === '1' || RECOVERY_IMPORT
 const LOCAL = process.env.BREWMATE_QA146_LOCAL_NAMESPACE === '1' || ADMISSION
@@ -331,6 +333,21 @@ try {
       ["      setMsg(result.message)","      const finalized = !result.apply || (confirmed !== undefined && await qa146MarkApplied(confirmed))\n      setMsg(finalized ? result.message : '⚠️ Серверная синхронизация завершена, но локальное подтверждение операции не сохранено. Повторите синхронизацию.')"]
     ]
     for(const [from,to] of edits){assert.equal(settingsSource.split(from).length,2);settingsSource=settingsSource.replace(from,to)}
+    if(APPLY){
+      const lock='        withLocalMutation: withJournalMutation,'
+      assert.equal(settingsSource.split(lock).length,2)
+      // Test-only scheduling seam: pause after transport returns, before
+      // the actual local mutation lock is acquired. No write-path mock.
+      settingsSource=settingsSource.replace(lock,`        withLocalMutation: async operation => {
+          if (document.documentElement.dataset.qa146PauseApply === 'yes') {
+            delete document.documentElement.dataset.qa146PauseApply
+            document.documentElement.dataset.qa146ApplyWaiting = 'yes'
+            await new Promise<void>(resolve => document.addEventListener('qa146-resume-apply', () => resolve(), { once: true }))
+            delete document.documentElement.dataset.qa146ApplyWaiting
+          }
+          return withJournalMutation(operation)
+        },`)
+    }
     writeFileSync(settings,"import { qa146MarkApplied } from './sync/__qa146/transport'\n"+settingsSource)
     console.log('QA-only current worktree transport wired; not the unchanged #143 artifact')
   }
@@ -416,7 +433,9 @@ try {
   await startBuildServer()
   browser=await chromium.launch()
   if(SCOPED){
-    await runScopedBrowser({sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN})
+    const harness={sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN}
+    if(APPLY)await runConcurrentApply(harness)
+    else await runScopedBrowser(harness)
   }else{
     await scenario('BM-Q146-BASE-TEST',false)
     await scenario('BM-Q146-GARD-TEST',true)
