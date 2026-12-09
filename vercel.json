@@ -8,7 +8,8 @@
     "deploymentEnabled": {
       "qa/131-idb-spike": false,
       "qa/131-recovery-envelope": false,
-      "qa/131-sw-navigation-characterization": false
+      "qa/131-sw-navigation-characterization": false,
+      "qa/131-sw-excluded-route": false
     }
   }
 }
