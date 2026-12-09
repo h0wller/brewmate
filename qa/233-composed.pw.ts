@@ -54,8 +54,30 @@ test('real mobile viewport: method provenance, offline Companion and generated M
   await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
   await expect(page.getByLabel('Шаг 2: секунды', { exact: true })).toHaveValue('35')
   await expect(page.getByLabel('Шаг 2: заметка', { exact: true })).toHaveValue(/Предсмачивание \(опционально\)/)
-  await expect(page.getByLabel('Шаг 1: вес, г', { exact: true })).toHaveValue('0')
+  // NumField deliberately renders zero as an empty field. Assert the raw persisted
+  // numeric zero and all step values as well, so an absent value cannot pass.
+  await expect(page.getByLabel('Шаг 1: вес, г', { exact: true })).toHaveValue('')
   await expect(page.getByLabel('Шаг 2: вес, г', { exact: true })).toHaveValue('38')
   await expect(page.getByLabel('Шаг 3: вес, г', { exact: true })).toHaveValue('251')
+  const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
+  const readPlan = () => page.evaluate(id => {
+    const raw = localStorage.getItem('brewmate.recipes.v1')
+    if (raw === null) throw new Error('missing recipe storage')
+    const matches = JSON.parse(raw).filter((recipe: { id: string }) => recipe.id === id)
+    if (matches.length !== 1) throw new Error('expected one generated recipe')
+    const recipe = matches[0]
+    return { method: recipe.method, doseG: recipe.doseG, waterG: recipe.waterG,
+      steps: recipe.steps.map((step: { duration: number; pourTo: number }) => ({
+        duration: step.duration, pourTo: step.pourTo,
+      })) }
+  }, recipeId)
+  const expected = { method: 'moccamaster', doseG: 15, waterG: 251,
+    steps: [{ duration: 30, pourTo: 0 }, { duration: 35, pourTo: 38 }, { duration: 240, pourTo: 251 }] }
+  await expect.poll(readPlan).toEqual(expected)
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/brew$/)
+  await page.reload()
+  await expect.poll(readPlan).toEqual(expected)
+  console.log('PRESET_PERSISTED_PLAN', JSON.stringify(await readPlan()))
   expect(forbidden).toEqual([])
 })
