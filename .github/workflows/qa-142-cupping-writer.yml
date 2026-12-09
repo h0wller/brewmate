@@ -1,0 +1,42 @@
+name: QA 142 cupping writer integration
+on:
+  push:
+    branches: [qa/142-cupping-writer]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Actual cupping writer UI
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          set -o pipefail
+          npm run test:e2e -- --config playwright.142-cupping-writer.config.ts 2>&1 | tee writer.log
+      - name: Delayed acknowledgement regression
+        run: npm run test:e2e -- --config playwright.142-cupping-late-ack.config.ts
+      - name: Bean UI regression
+        run: npm run test:e2e -- --config playwright.142-bean-writer.config.ts
+      - name: Import preflight regression
+        run: npm run test:e2e -- --config playwright.142-bean-preflight.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-cupping-writer
+          path: |
+            candidate.sha
+            writer.log
+            test-results/
+          retention-days: 7
