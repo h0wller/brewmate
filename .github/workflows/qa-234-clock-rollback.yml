@@ -17,6 +17,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Apply isolated reconstructed candidate only in runner
+        shell: bash
+        run: |
+          test "$(git hash-object src/useBrewTimer.ts)" = 63bc87ca7c43d571b4da89941f5daa9975167943
+          test "$(git hash-object qa/234-clock-candidate.txt)" = c0c04426f4600249627fa64c1b95d63ce04c0bdd
+          cp qa/234-clock-candidate.txt src/useBrewTimer.ts
+          git hash-object src/useBrewTimer.ts | tee qa234.candidate
+          git diff -- src/useBrewTimer.ts | tee qa234.patch
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Native browser timer clock regression
@@ -29,11 +37,19 @@ jobs:
           status=${PIPESTATUS[0]}
           printf '%s\n' "$status" | tee qa234.exit
           exit "$status"
+      - name: Lifecycle pause and restore regression
+        shell: bash
+        run: |
+          set -o pipefail
+          npx playwright test --config playwright.config.ts -g 'recipe → timer → pause/resume|a forced page reload restores' 2>&1 | tee qa234.lifecycle.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: qa234-clock-rollback
           path: |
+            qa234.candidate
+            qa234.patch
+            qa234.lifecycle.log
             qa234.sha
             qa234.log
             qa234.exit
