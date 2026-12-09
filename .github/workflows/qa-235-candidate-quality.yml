@@ -1,0 +1,38 @@
+name: QA 235 candidate quality
+on:
+  push:
+    branches: [qa/235-candidate-quality]
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Exact candidate quality checks
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa235-candidate.sha
+          set +e
+          set -o pipefail
+          npm test -- src/grind/candidateQualityCharacterization.test.ts 2>&1 | tee qa235-candidate.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa235-candidate.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa235-candidate-quality
+          path: |
+            qa235-candidate.sha
+            qa235-candidate.log
+            qa235-candidate.exit
+          retention-days: 7
