@@ -157,6 +157,9 @@ export function createRecordEditQueue<T extends EditableRecord>(
     } finally {
       running = false
       publish()
+      // A new edit may have arrived after the discard callback cleared
+      // blocked but while the lock promise was still settling.
+      if (!blocked && pending.size) void flush()
     }
   }
 

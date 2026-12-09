@@ -1,4 +1,4 @@
-name: QA 142 shared record edit queue
+name: QA 142 shared queue discard race
 on:
   push:
     branches: [qa/142-shared-edit-queue]
@@ -17,18 +17,44 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Shared queue and Bean adapter regression
+      - name: RED before discard settlement correction
         shell: bash
         run: |
           git rev-parse HEAD | tee candidate.sha
+          cp src/recordEditQueue.ts /tmp/recordEditQueue.green.ts
+          git show HEAD:src/recordEditQueue.ts > /tmp/recordEditQueue.expected.ts
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('src/recordEditQueue.ts')
+          text = p.read_text()
+          needle = '      // A new edit may have arrived after the discard callback cleared\n      // blocked but while the lock promise was still settling.\n      if (!blocked && pending.size) void flush()\n'
+          assert text.count(needle) == 1
+          p.write_text(text.replace(needle, ''))
+          PY
+          set +e
+          npm test -- src/recordEditQueue.test.ts -t 'edit after discard callback' > red.log 2>&1
+          status=$?
+          set -e
+          cat red.log
+          echo "$status" > red.exit
+          cp /tmp/recordEditQueue.green.ts src/recordEditQueue.ts
+          test "$status" = 1
+          grep -F 'new edit must request lock after discard settlement' red.log
+          grep -E '2 failed' red.log
+      - name: GREEN both adapters and regressions
+        shell: bash
+        run: |
           set -o pipefail
-          npm test -- src/recordEditQueue.test.ts src/beans/editQueue.test.ts 2>&1 | tee queue.log
-      - run: npm run build
+          npm test -- src/recordEditQueue.test.ts src/beans/editQueue.test.ts 2>&1 | tee green.log
+      - name: Build
+        run: npm run build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa142-shared-edit-queue
+          name: qa142-shared-queue-discard-race
           path: |
             candidate.sha
-            queue.log
+            red.log
+            red.exit
+            green.log
           retention-days: 7
