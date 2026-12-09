@@ -65,6 +65,15 @@ describe('App recipe-list persistence (#137)', () => {
     expect(memory.get(key)).toBe(newer)
   })
 
+  it('lets an unrelated favorite proceed without reviving an already-stored marked sibling', () => {
+    memory.set(deletedKey, JSON.stringify({ a: 3 }))
+    const expected = loadRecipeListSnapshot()
+    const favorite = { ...expected.recipes[1], favorite: true, updatedAt: 4 }
+    expect(saveRecipeListChange(expected, [expected.recipes[0], favorite], 'b')).toBeDefined()
+    expect(JSON.parse(memory.get(key)!)).toEqual([a, { ...b, favorite: true, updatedAt: 4 }])
+    expect(JSON.parse(memory.get(deletedKey)!)).toEqual({ a: 3 })
+  })
+
   it('rejects a confirmed deletion marker even if the old recipe bytes remain', () => {
     const expected = loadRecipeListSnapshot()
     memory.set(deletedKey, JSON.stringify({ a: 2 }))

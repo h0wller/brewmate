@@ -34,12 +34,14 @@ export function prepareRecipeListChange(
   indexRecipes(next)
   return next.map(recipe => {
     const original = stored.get(recipe.id)
+    // An untouched row may already coexist with a confirmed deletion marker
+    // after a partial removal. Preserve it exactly; don't block unrelated edits.
+    if (original && previous.get(recipe.id) === recipe) return original
     if (Object.hasOwn(deleted, recipe.id) &&
       (!original || deleted[recipe.id] >= (original.updatedAt ?? 0))) {
       throw new Error('Рецепт уже удалён. Перезагрузите страницу перед сохранением.')
     }
     if (!original) return recipe
-    if (previous.get(recipe.id) === recipe) return original
     // Only the explicit favorite operation can preserve grind on a changed
     // record. The editor continues to write its intentionally normalized grind.
     if (recipe.id === favoriteId) return { ...recipe, grind: original.grind }
