@@ -9,7 +9,7 @@
   if(!['legacy','integration'].includes(mode))throw new Error('mode')
   const extra=slot(fixed[9]),unexpectedExtraction=mode==='legacy'&&extra.state!=='absent'
   let draftKeys=[],enumerationComplete=true
-  try{draftKeys=[...new Set(Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(prefix)))].sort()}catch{enumerationComplete=false}
+  try{const keys=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i));if(keys.some(k=>k===null)||new Set(keys).size!==keys.length)enumerationComplete=false;draftKeys=[...new Set(keys.filter(k=>k?.startsWith(prefix)))].sort()}catch{enumerationComplete=false}
   const slots=[...fixed.slice(0,9).map(slot),...(mode==='integration'||unexpectedExtraction?[extra]:[]),...draftKeys.map(slot)]
   const payload={version:1,mode,sourceBuild,unexpectedExtraction,enumerationComplete,complete:enumerationComplete&&slots.every(s=>s.state!=='unreadable'),atomicSource:false,canPromote:false,slots}
   return {payload,sha256:await digest(payload)}
@@ -27,6 +27,7 @@
    if(s.state==='present'){if(!exact(s,['key','state','raw'])||typeof s.raw!=='string')throw new Error('slot')}
    else if(!['absent','unreadable'].includes(s.state)||!exact(s,['key','state']))throw new Error('slot')
   }
+  if(p.mode==='legacy'&&p.unexpectedExtraction&&p.slots[9].state==='absent')throw new Error('inventory mismatch')
   if(p.complete!==(p.enumerationComplete&&p.slots.every(s=>s.state!=='unreadable')))throw new Error('completeness')
  }
  const req=r=>new Promise((ok,fail)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error)})
