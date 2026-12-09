@@ -261,6 +261,61 @@ export function mutateStoredBean(change: BeanMutation): BeanMutationResult {
 }
 
 
+export type BeanDeletionResult =
+  | { status: 'failed'; pendingAt?: number }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; deleted: Tombstones; beans: BeanProfile[] }
+
+/** The existing wire tombstone namespace is global. Do not emit a Bean
+ * marker for an ambiguous ID, even if a different local collection owns it.
+ * This only verifies local evidence, not global identity across devices. */
+function assertBeanDeletionIdentity(id: string): void {
+  for (const key of [RKEY, CKEY, LKEY, GRIND_CHECKS_KEY, DIAL_IN_PROFILES_KEY]) {
+    const rows: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    if (!Array.isArray(rows) || !rows.every(row => hasStoredId(row) && !!row.id) ||
+        rows.some(row => row.id === id)) {
+      throw new Error('Не удалось подтвердить уникальность идентификатора зерна. Удаление остановлено.')
+    }
+  }
+}
+
+/** Confirm the deletion marker before removing the row. Retry a partial
+ * deletion against the same expected record without advancing the marker. */
+export function deleteStoredBean(expected: BeanProfile, requestedAt: number): BeanDeletionResult {
+  try {
+    assertJournalMutationHeld()
+    const beans = readStoredBeans()
+    const deleted = readStoredDeleted()
+    const id = expected.id
+    if (!id || !Number.isSafeInteger(expected.createdAt) || expected.createdAt <= 0 ||
+        !Number.isSafeInteger(expected.updatedAt ?? 0) || !Number.isSafeInteger(requestedAt) ||
+        requestedAt <= 0) return { status: 'failed' }
+    assertBeanDeletionIdentity(id)
+    const current = beans.find(bean => bean.id === id)
+    const old = Object.hasOwn(deleted, id) ? deleted[id] : undefined
+    if (!current) {
+      return old !== undefined && old >= (expected.updatedAt ?? 0)
+        ? { status: 'deleted', deleted, beans }
+        : { status: 'failed' }
+    }
+    if (stableJson(current) !== stableJson(expected)) return { status: 'failed' }
+    const timestamp = old !== undefined && old >= (current.updatedAt ?? 0)
+      ? old : Math.max(requestedAt, current.updatedAt ?? 0, old ?? 0)
+    if (!Number.isSafeInteger(timestamp) || timestamp <= 0) return { status: 'failed' }
+    if (old !== timestamp && !saveDeleted({ ...deleted, [id]: timestamp })) {
+      return { status: 'failed', pendingAt: timestamp }
+    }
+    const confirmed = readStoredDeleted()
+    if (!Object.hasOwn(confirmed, id) || confirmed[id] < timestamp) return { status: 'failed' }
+    const next = beans.filter(bean => bean.id !== id)
+    if (!saveBeans(next)) return { status: 'marker_only', deleted: confirmed }
+    return { status: 'deleted', deleted: confirmed, beans: next }
+  } catch (error) {
+    reportStorageError(BKEY, error)
+    return { status: 'failed' }
+  }
+}
+
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
 export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
 export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
