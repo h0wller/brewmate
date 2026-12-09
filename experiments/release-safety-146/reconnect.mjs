@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHmac, randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { runScopedBrowser } from './scoped-browser.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -14,7 +15,8 @@ const CURRENT = '3569702de02a53c09a97cbf8011045ab0d55fbe4'
 const PROTECTED = 'd88440851ec340a58a23112503036e41418b033f'
 const ORIGIN = 'http://127.0.0.1:4173'
 const FAKE = 'https://release-safety-146.invalid'
-const DB = 'brewmate_release_146'
+const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1'
+const DB = SCOPED ? 'brewmate_release_146_scoped' : 'brewmate_release_146'
 const SECRET = 'ci-only-release-146-' + randomUUID()
 const SUBJECT = '11111111-1111-4111-8111-111111111111'
 const logsKey = 'brewmate.logs.v1'
@@ -80,15 +82,17 @@ async function switchBuild(version) {
   const res=await fetch(ORIGIN+'/__e2e/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})})
   assert.ok(res.ok)
 }
-async function device(code) {
+async function device(code, protectedClient=false) {
   const context=await browser.newContext({serviceWorkers:'block'})
   const traffic=[]
+  const loss={dropNext:false,dropped:0}
   // Deny unrelated egress. Actual Supabase-js data calls reach real local
   // PostgREST; only the Supabase prefix and browser CORS are adapted.
   await context.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===ORIGIN)return route.continue()
-    if(u.origin!==FAKE||u.pathname!=='/rest/v1/sync')return route.abort()
+    const rpc = protectedClient && ['/rest/v1/rpc/protected_read_probe','/rest/v1/rpc/protected_write_receipt_probe'].includes(u.pathname)
+    if(u.origin!==FAKE||(!rpc&&u.pathname!=='/rest/v1/sync'))return route.abort()
     const headers=await req.allHeaders()
     const cors={'access-control-allow-origin':ORIGIN,'access-control-allow-methods':'GET,POST,PATCH,OPTIONS',
       'access-control-allow-headers':headers['access-control-request-headers']??'*',
@@ -100,13 +104,18 @@ async function device(code) {
       if(headers[key]!==undefined)forwarded[key]=headers[key]
     }
     const raw=req.postDataBuffer()
-    const res=await fetch(upstream+'/sync'+u.search,{method:req.method(),headers:forwarded,
+    const path=u.pathname.slice('/rest/v1'.length)+u.search
+    const res=await fetch(upstream+path,{method:req.method(),headers:forwarded,
       ...(raw?{body:raw}:{}),signal:AbortSignal.timeout(15000)})
     const body=Buffer.from(await res.arrayBuffer())
     let decoded
     try {decoded=JSON.parse(body.toString('utf8'))}catch {decoded=null}
     traffic.push({method:req.method(),status:res.status,code:decoded?.code,
-      path:'/sync'+u.search,expected:forwarded['x-sync-expected-updated-at'],body:raw?JSON.parse(raw.toString('utf8')):undefined})
+      path,expected:forwarded['x-sync-expected-updated-at'],body:raw?JSON.parse(raw.toString('utf8')):undefined,
+      ...(protectedClient&&raw?{raw:raw.toString('utf8'),reply:decoded}: {})})
+    if(rpc&&u.pathname.endsWith('/protected_write_receipt_probe')&&loss.dropNext&&req.method()==='POST'){
+      loss.dropNext=false;loss.dropped++;return route.abort('failed')
+    }
     for(const k of ['content-type','content-range','location','preference-applied']) {
       if(res.headers.has(k))cors[k]=res.headers.get(k)
     }
@@ -119,11 +128,11 @@ async function device(code) {
     localStorage.setItem(deletedKey,JSON.stringify(marker))
     localStorage.setItem('brewmate.sync.v1',JSON.stringify({url:fake,anonKey:anon,code}))
     localStorage.setItem('__qa146_seeded','yes')
-  },{cup,recipe,marker,code,anon,origin:ORIGIN,fake:FAKE,logsKey,deletedKey})
+  },{cup,recipe,marker,code,anon:protectedClient?auth:anon,origin:ORIGIN,fake:FAKE,logsKey,deletedKey})
   const page=await context.newPage()
   await page.goto(ORIGIN+'/#/journal/'+cup.id)
   await page.getByRole('heading',{name:cup.title}).waitFor()
-  return {context,page,traffic,modules:await modules(page)}
+  return {context,page,traffic,loss,modules:await modules(page)}
 }
 async function networkProof(page,online) {
   const result=await page.evaluate(async()=>{
@@ -271,6 +280,24 @@ try {
   assert.equal(exec('git',['-C',oldTree,'rev-parse','HEAD']),OLD)
   assert.equal(exec('git',['-C',currentTree,'rev-parse','HEAD']),CURRENT)
   console.log(JSON.stringify({old:OLD,current:CURRENT,protectedFixture:PROTECTED,testCommit:git('rev-parse','HEAD')}))
+  if(SCOPED){
+    // Patch only our fresh detached disposable worktree, never a repository branch.
+    const dest=join(currentTree,'src','sync','__qa146')
+    mkdirSync(dest)
+    for(const name of ['protected-stage-idb.mjs','protected-stage-idb-outbox.mjs']){
+      writeFileSync(join(dest,name),source(PROTECTED,'experiments/adr-t0-t1-prototype/'+name),{flag:'wx'})
+    }
+    writeFileSync(join(dest,'transport.ts'),readFileSync(join(root,'experiments/release-safety-146/protected-transport.ts')),{flag:'wx'})
+    const file=join(currentTree,'src','sync','sync.ts')
+    const original=readFileSync(file,'utf8')
+    assert.equal(original,source(CURRENT,'src/sync/sync.ts'))
+    const anchor='export async function syncAll(cfg: SyncConfig, local: LocalSyncData | (() => LocalSyncData)): Promise<SyncData> {'
+    assert.equal(original.split(anchor).length,2)
+    writeFileSync(file,"import { qa146ProtectedSync } from './__qa146/transport'\n"+
+      original.replace(anchor,anchor.replace('function syncAll','function legacySyncAll'))+
+      '\n'+anchor+'\n  return qa146ProtectedSync(cfg, local, syncWithStore)\n}\n')
+    console.log('QA-only current worktree transport wired; not the unchanged #143 artifact')
+  }
   for(const cwd of [oldTree,currentTree])run('npm',['ci'],{cwd})
   run('npm',['exec','--','playwright','install','--with-deps','chromium'],{cwd:currentTree})
   const {chromium}=createRequire(join(currentTree,'package.json'))('@playwright/test')
@@ -286,6 +313,14 @@ try {
   const fixture='supabase/tests/integration/'
   sql(source(PROTECTED,fixture+'protected_dataset_fixture.sql'))
   sql(['protected_shared_transition.sql','protected_extraction_transition.sql','protected_retirement_transition.sql','protected_guarded_write.sql','protected_http_write_fixture.sql'].map(name=>source(PROTECTED,fixture+name)).join('\n'))
+  if(SCOPED){
+    // Reuse the exact DDL from the accepted scoped SQL probe, excluding its
+    // sequential test cases and fault-only CHECK. Do not repeat those tests.
+    const fixtureSQL=readFileSync(join(root,'experiments/release-safety-146/scoped-check.sql'),'utf8')
+    const boundary='-- Inject failure after protected INSERT'
+    assert.equal(fixtureSQL.split(boundary).length,2)
+    sql("SET qa.release146_scoped='yes';\n"+fixtureSQL.split(boundary)[0]+"\nCOMMIT;")
+  }
   docker('run','-d','--name',apiContainer,'--network',network,'-p','127.0.0.1::3000',
     '-e','PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@'+dbContainer+':5432/'+DB,
     '-e','PGRST_DB_SCHEMAS=public','-e','PGRST_DB_ANON_ROLE=anon','-e','PGRST_JWT_SECRET='+SECRET,'postgrest/postgrest:v14.17');owned.api=true
@@ -295,9 +330,13 @@ try {
   server=spawn(process.execPath,['scripts/e2e/pwa-server.mjs'],{cwd:currentTree,env:{...process.env,BREWMATE_E2E_BASE_DIR:oldTree},stdio:'inherit'})
   await until('actual build server',async()=>(await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)})).ok,300000)
   browser=await chromium.launch()
-  await scenario('BM-Q146-BASE-TEST',false)
-  await scenario('BM-Q146-GARD-TEST',true)
-  console.log('PASS #146 isolated fixture: actual old reconnect orphan characterized; global legacy ACL freeze rejects old and direct writes; existing protected RPC commits. NOT release acceptance.')
+  if(SCOPED){
+    await runScopedBrowser({sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN})
+  }else{
+    await scenario('BM-Q146-BASE-TEST',false)
+    await scenario('BM-Q146-GARD-TEST',true)
+    console.log('PASS #146 isolated fixture: actual old reconnect orphan characterized; global legacy ACL freeze rejects old and direct writes; existing protected RPC commits. NOT release acceptance.')
+  }
 } finally {
   await browser?.close()
   if(server&&server.exitCode===null){server.kill('SIGTERM');await Promise.race([new Promise(resolve=>server.once('exit',resolve)),sleep(5000)])}

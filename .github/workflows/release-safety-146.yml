@@ -5,27 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  scoped-retirement:
+  scoped-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch exact fixture commit if necessary
-        run: |
-          git cat-file -e d88440851ec340a58a23112503036e41418b033f^{commit} || git fetch --no-tags origin d88440851ec340a58a23112503036e41418b033f
-      - name: Acquire disposable PostgreSQL image
-        run: docker pull postgres:17.6-alpine
-      - name: Scoped retirement SQL probe only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scoped actual-app browser prototype and isolated PostgREST
         shell: bash
+        env:
+          BREWMATE_QA146_SCOPED_BROWSER: '1'
         run: |
           set -o pipefail
-          bash experiments/release-safety-146/scoped-check.sh 2>&1 | tee release-safety-146-scoped.log
+          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-browser.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-scoped-log
-          path: release-safety-146-scoped.log
+          name: release-safety-146-browser-log
+          path: release-safety-146-browser.log
           retention-days: 7
