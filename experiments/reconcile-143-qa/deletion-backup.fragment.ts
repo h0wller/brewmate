@@ -1,0 +1,76 @@
+
+test('characterize deletion-only backup admission after actual last cup deletion (#130)', async ({ browser }) => {
+  const source = await contextFor(browser, {
+    [mapping.logs]: JSON.stringify([cup]),
+    [mapping.extractionRecords]: JSON.stringify([observation]),
+    [mapping.deleted]: JSON.stringify({ 'qa130-retired': 42 }),
+  })
+  let dest: Awaited<ReturnType<typeof freshDestination>> | undefined
+  try {
+    await settings(source.page)
+    const old = await download(source.page, /Скачать копию$/)
+    const oldData = JSON.parse(old.bytes.toString('utf8'))
+    expect(oldData.logs).toEqual([cup])
+    expect(oldData.extractionRecords).toEqual([observation])
+    expect(oldData.deleted).toEqual({ 'qa130-retired': 42 })
+    await source.page.goto(origin + '/#/journal/' + cup.id)
+    await expect(source.page.getByRole('heading', { name: cup.title })).toBeVisible()
+    await source.page.getByRole('button', { name: 'Удалить запись', exact: true }).click()
+    await expect(source.page).toHaveURL(/#\/journal$/)
+    const deletedState = await raw(source.page)
+    expect(JSON.parse(deletedState[mapping.logs]!)).toEqual([])
+    expect(JSON.parse(deletedState[mapping.extractionRecords]!)).toEqual([])
+    const confirmed = JSON.parse(deletedState[mapping.deleted]!)
+    expect(confirmed['qa130-retired']).toBe(42)
+    expect(confirmed[cup.id]).toBeGreaterThan(cup.updatedAt)
+    await settings(source.page)
+    const latest = await download(source.page, /Скачать копию$/)
+    const latestData = JSON.parse(latest.bytes.toString('utf8'))
+    expect(latest.filename).toMatch(/^brewmate-\d{4}-\d{2}-\d{2}\.json$/)
+    expect(latestData).toMatchObject({ app: 'brewmate', version: 1, deleted: confirmed })
+    for (const field of fields.filter(x => x !== 'deleted' && x !== 'grinderProfile')) {
+      expect(latestData[field] ?? [], field).toEqual([])
+    }
+    expect(latestData.grinderProfile?.grinder).toBeFalsy()
+    expect(await raw(source.page)).toEqual(deletedState)
+    dest = await freshDestination(browser)
+    const before = await raw(dest.page)
+    const empty = await download(dest.page, /Скачать копию$/)
+    const emptyData = JSON.parse(empty.bytes.toString('utf8'))
+    expect(emptyData.deleted).toEqual({})
+    await upload(dest.page, empty)
+    await expect(dest.page.getByText(/Импорт:.*в файле нет данных BrewMate/)).toBeVisible()
+    expect(await raw(dest.page)).toEqual(before)
+    console.log('PASS empty-backup negative control, destination unchanged')
+    await dest.page.goto(origin + '/#/journal')
+    await settings(dest.page)
+    await expect(dest.page.getByText(/Импорт:.*в файле нет данных BrewMate/)).toHaveCount(0)
+    await upload(dest.page, latest)
+    const result = dest.page.getByText(/^(❌ Импорт:|✅ Импортировано:)/).first()
+    await expect(result).toBeVisible()
+    const message = await result.innerText()
+    console.log('DELETION_ONLY_OUTCOME', JSON.stringify({ message, confirmed, unchanged: JSON.stringify(await raw(dest.page)) === JSON.stringify(before) }))
+    // Characterization of existing rejection, NOT successful recovery.
+    expect(message).toMatch(/Импорт:.*в файле нет данных BrewMate/)
+    expect(await raw(dest.page)).toEqual(before)
+    await dest.page.close()
+    dest.page = await dest.context.newPage()
+    await settings(dest.page)
+    expect(await raw(dest.page)).toEqual(before)
+    // Positive ordinary import control also establishes the consequence of
+    // being unable to transfer the newer confirmed tombstone-only snapshot.
+    await upload(dest.page, old)
+    await expect(dest.page.getByText(/Импортировано: рецептов 0/)).toBeVisible()
+    const afterOld = decoded(await raw(dest.page))
+    expect(afterOld.logs).toEqual([cup])
+    expect(afterOld.extractionRecords).toEqual([observation])
+    expect(afterOld.deleted).toEqual(oldData.deleted)
+    await dest.page.goto(origin + '/#/journal/' + cup.id)
+    await expect(dest.page.getByRole('heading', { name: cup.title })).toBeVisible()
+    await expect(dest.page.getByRole('region', { name: 'Экстракция' }).getByText('1,38%', { exact: true })).toBeVisible()
+    expect(await raw(source.page)).toEqual(deletedState)
+    expect(source.unexpected).toEqual([])
+    expect(dest.unexpected).toEqual([])
+    console.log('OBSERVED deletion-only backup rejected without mutation; older supported backup restores deleted source cup to new profile because winning marker could not be transferred; source remains deleted')
+  } finally { await dest?.context.close(); await source.context.close() }
+})

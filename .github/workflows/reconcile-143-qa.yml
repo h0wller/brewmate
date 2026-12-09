@@ -1,11 +1,11 @@
-name: Reconcile 143 QA-only offline cold restart
+name: Reconcile 143 QA-only deletion backup admission
 on:
   push:
     branches: [experiment/143-reconcile-qa]
 permissions:
   contents: read
 jobs:
-  cold-restart:
+  deletion-backup:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -30,35 +30,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Assemble same exact composed tree and append only cold-restart test
+      - name: Assemble same exact composed tree and append only deletion-backup test
         shell: bash
         run: |
           set -o pipefail
           python3 experiments/reconcile-143-qa/assemble.py 2>&1 | tee assembly.log
           test "$(git -C candidate write-tree)" = "1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942"
-          cat experiments/reconcile-143-qa/cold-restart.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
-          cp experiments/reconcile-143-qa/cold-restart.config.ts candidate/playwright.cold-restart.config.ts
-          sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.cold-restart.config.ts
+          cat experiments/reconcile-143-qa/deletion-backup.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
+          sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts
       - name: Build exact composed application
         working-directory: candidate
         run: |
           npm ci
           npm run build
           npx playwright install --with-deps chromium
-      - name: Actual Chromium process restart with origin stopped
+      - name: Actual deletion-only backup export and import
         working-directory: candidate
         shell: bash
         run: |
           set -o pipefail
-          npx playwright test --config playwright.cold-restart.config.ts --grep 'cold browser process restart offline' 2>&1 | tee ../cold-restart.log
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'characterize deletion-only backup admission' 2>&1 | tee ../deletion-backup.log
       - name: Retain raw evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reconcile-143-cold-restart-evidence
+          name: reconcile-143-deletion-backup-evidence
           path: |
             assembly.log
-            cold-restart.log
+            deletion-backup.log
             candidate/test-results/
           if-no-files-found: warn
           retention-days: 7
