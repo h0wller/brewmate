@@ -1,0 +1,26 @@
+name: BMUX exact 42 (isolated QA only)
+on:
+  push:
+    branches:
+      - 'qa/bmux-exact-42'
+    paths:
+      - '.github/workflows/bmux-exact-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: bmux-exact-42
+  cancel-in-progress: false
+jobs:
+  exact-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run pinned overlay in disposable local directories
+        run: python3 qa/bmux-ci/run.py
