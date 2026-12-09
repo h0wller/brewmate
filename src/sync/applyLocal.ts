@@ -1,5 +1,5 @@
 import {
-  pruneStoredExtractionRecords, readStoredDeleted, readStoredExtractionSnapshot, readStoredLogs, readStoredRecipes,
+  pruneStoredExtractionRecords, readStoredDeleted, readStoredExtractionSnapshot, readStoredLogs, readStoredRecipes, readStoredBeans, readStoredSessions,
   saveBeans, saveDeleted, saveLogs, saveRecipes, saveSessions, stageExtractionRecords,
 } from '../storage'
 import { saveChecks, savePhotoProfiles } from '../grind/store'
@@ -11,6 +11,7 @@ import { migrateGrind } from '../grinders/grind'
 import type { AppData, LocalSyncData } from './merge'
 import type { GrinderProfile } from '../types'
 import { mergeExtractionRecords } from '../extraction/records'
+import { assertRecordCollections } from '../recordAdmission'
 
 /** Journal changes are acknowledged synchronously. Never send a stale render,
  * permissive read fallback or optimistic deletion marker across this boundary. */
@@ -34,6 +35,9 @@ export function mergeLocalBackup(local: AppData, incoming: AppData): AppData {
 export function applyLocalData(d: AppData, restored?: GrinderProfile, importedParents: readonly AppData['logs'][number][] = []): string[] {
   // Reconcile journal/markers again after the network round trip. A newer
   // surviving cup or a confirmed deletion may not be in the response snapshot.
+  assertRecordCollections(d)
+  readStoredBeans()
+  readStoredSessions()
   const current = readLocalSyncData(emptyData())
   const { recipes, logs, deleted } = mergeData(
     current,
@@ -47,7 +51,7 @@ export function applyLocalData(d: AppData, restored?: GrinderProfile, importedPa
   return runStorageWrites([
     { key: 'метки удалений', write: () => (markerSaved = saveDeleted(deleted)) },
     { key: 'рецепты', write: () => markerSaved && saveRecipes(recipes) },
-    { key: 'каппинги', write: () => saveSessions(d.sessions) },
+    { key: 'каппинги', write: () => markerSaved && saveSessions(d.sessions) },
     { key: 'зерно', write: () => markerSaved && saveBeans(d.beans) },
     { key: 'журнал', write: () => (journalSaved = markerSaved && saveLogs(logs)) },
     { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs, [...d.logs, ...importedParents]) },

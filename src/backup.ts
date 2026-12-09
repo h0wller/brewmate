@@ -1,4 +1,5 @@
 import type { GrinderProfile } from './types'
+import { assertRecordCollections } from './recordAdmission'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData, LocalSyncData } from './sync/merge'
 import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted, readStoredRecipes } from './storage'
@@ -75,6 +76,7 @@ export function parseBackupJson(text: string): unknown {
       'Импорт остановлен до сохранения данных. Сохраните исходный файл и обновите приложение на совместимую версию.',
     )
   }
+  assertRecordCollections(raw)
   return raw
 }
 

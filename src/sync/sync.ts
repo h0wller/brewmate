@@ -7,6 +7,7 @@ import { stageExtractionRecords } from '../storage'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
 import { withJournalMutation } from '../journalMutation'
+import { assertRecordCollections } from '../recordAdmission'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
@@ -80,6 +81,8 @@ export async function syncWithStore(
     const prepareWrite = () => {
       // The local anchor must never become part of the sync payload.
       const { stagedExtraction, ...local } = typeof localSnapshot === 'function' ? localSnapshot() : localSnapshot
+      assertRecordCollections(local)
+      if (remote) assertRecordCollections(remote.data)
       const incoming = remote ? sanitizeData(remote.data) : emptyData()
       const merged = remote || local.extractionRecords !== undefined ? mergeData(local, incoming, stagedExtraction) : local
       let outgoing = merged

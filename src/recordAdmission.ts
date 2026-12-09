@@ -47,3 +47,20 @@ export function isEditableSession(v: unknown): v is CuppingSession {
     (v.form === 'sca' || v.form === 'coe') && Array.isArray(v.lots) &&
     v.lots.length > 0 && uniqueRows(v.lots, validLot)
 }
+
+/** Validate raw record collections before any permissive sanitizer or merge.
+ * Absent collections are supported in older backups; present incompatible
+ * collections must not be silently projected to empty or lose older evidence. */
+export function assertRecordCollections(raw: unknown): void {
+  if (!object(raw)) return
+  for (const [key, label, check] of [
+    ['beans', 'зерно', isEditableBean],
+    ['sessions', 'каппинг', isEditableSession],
+  ] as const) {
+    if (!Object.hasOwn(raw, key)) continue
+    const rows = raw[key]
+    if (!Array.isArray(rows) || !uniqueRows(rows, check)) {
+      throw new Error('Несовместимые данные: ' + label + '. Операция остановлена до записи. Сохраните исходную копию.')
+    }
+  }
+}
