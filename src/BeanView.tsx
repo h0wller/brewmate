@@ -36,7 +36,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   onOpenGrinder: () => void
   onOpenGrindHelp: () => void
   onOpenAI: () => void
-  onChange: (b: BeanProfile) => void
+  onChange: (b: BeanProfile, expected?: BeanProfile) => void | Promise<boolean>
   onBack: () => void
   onMakeRecipe: (r: Recipe) => void
   onRecommendationChange?: (selection: BeanRecipeSelection) => void
@@ -57,7 +57,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const fileRef = useRef<HTMLInputElement>(null)
   const pkgRef = useRef<HTMLInputElement>(null)
 
-  const set = (p: Partial<BeanProfile>) => onChange({ ...bean, ...p })
+  const set = (p: Partial<BeanProfile>) => onChange({ ...bean, ...p }, bean)
   const doseOk = inRange(dose, 1, 500)
   const ready = method !== null && doseOk
   const rec = ready ? recommend(bean, method, water ?? 'balanced', dose) : null
@@ -110,7 +110,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
     setBusy(true); setErr('')
     try {
       const res = await analyzeBeanPhoto(f)
-      set({ agtron: res.agtron, roastLevel: res.level, photoColor: res.color })
+      if (await set({ agtron: res.agtron, roastLevel: res.level, photoColor: res.color }) === false) {
+        throw new Error('Изменения зерна не подтверждены. Результат фотографии не применён автоматически.')
+      }
     } catch (e) { setErr((e as Error).message) }
     setBusy(false)
   }
@@ -133,7 +135,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
         profile,
       })
-      onChange(res.bean)
+      if (await onChange(res.bean, bean) === false) {
+        throw new Error('Данные зерна изменились или не сохранились. Повторите распознавание после сохранения.')
+      }
       setAiResult(res)
     } catch (e) {
       setErr((e as Error).message)

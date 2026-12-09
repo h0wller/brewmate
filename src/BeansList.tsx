@@ -2,8 +2,9 @@ import type { BeanProfile } from './types'
 import { LEVEL_LABEL } from './beans/engine'
 import { clickableProps } from './a11y'
 
-export function BeansList({ beans, onOpen, onCreate, onDelete }: {
+export function BeansList({ beans, onOpen, onCreate, onDelete, busy = false }: {
   beans: BeanProfile[]
+  busy?: boolean
   onOpen: (id: string) => void
   onCreate: () => void
   onDelete: (id: string) => void
@@ -13,7 +14,7 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
       <div className="header">
         <h1>Зерно 🫘</h1>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-          aria-label="Добавить зерно" onClick={onCreate}>+</button>
+          aria-label="Добавить зерно" disabled={busy} onClick={onCreate}>+</button>
       </div>
 
       {beans.map(b => (
@@ -25,7 +26,7 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
                 .filter(Boolean).join(' · ') || 'нет данных'}
             </div>
           </div>
-          <button className="x" aria-label={`Удалить: ${b.name || 'Без названия'}`}
+          <button className="x" disabled={busy} aria-label={`Удалить: ${b.name || 'Без названия'}`}
             onClick={e => { e.stopPropagation(); onDelete(b.id) }}>×</button>
         </div>
       ))}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
-  loadExtractionRecords, saveBeans, saveChecks, saveDeleted, saveSessions, uid, mutateStoredRecipe,
+  loadExtractionRecords, saveChecks, saveDeleted, saveSessions, uid, mutateStoredRecipe, mutateStoredBean, deleteStoredBean, readStoredBeans,
   readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, deleteRecipeEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import type { RecipeMutation } from './storage'
@@ -45,6 +45,8 @@ import { useQueuedJournalAction } from './useQueuedJournalAction'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
+import { createBeanEditQueue } from './beans/editQueue'
+import type { BeanEditState } from './beans/editQueue'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
 function NotFound({ to, label }: { to: Route; label: string }) {
@@ -77,9 +79,32 @@ export default function App() {
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
 
-  const [beans, setBeans] = useState<BeanProfile[]>(loadBeans)
+  const [beanState, setBeanState] = useState<BeanEditState>(() => ({
+    beans: loadBeans(), pending: 0, saving: false, error: null,
+  }))
+  const [beanQueue] = useState(() => createBeanEditQueue(beanState.beans, {
+    withLock: withJournalMutation,
+    commit: (expected, bean) => mutateStoredBean({ kind: 'edit', expected, bean }),
+    onState: setBeanState,
+  }))
+  const beans = beanState.beans
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
-  useEffect(() => { saveBeans(beans) }, [beans])
+  const beanAction = useRef(false)
+  const [beanActionBusy, setBeanActionBusy] = useState(false)
+  const [beanActionError, setBeanActionError] = useState<string | null>(null)
+  useEffect(() => {
+    try { readStoredBeans() }
+    catch (error) { reportStorageError('brewmate.beans.v1', error) }
+    const warn = (event: BeforeUnloadEvent) => {
+      const current = beanQueue.state()
+      if (current.pending || current.saving || beanAction.current) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [beanQueue])
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
   const [profile, setProfile] = useState(loadProfile)
@@ -122,6 +147,56 @@ export default function App() {
     const timestamp = Math.max(Date.now(), pendingUnrelatedDeletes.current.get(id) ?? 0)
     pendingUnrelatedDeletes.current.set(id, timestamp)
     setDeleted(d => ({ ...d, [id]: Math.max(Object.hasOwn(d, id) ? d[id] : 0, timestamp) }))
+  }
+
+  const assertBeanMergeReady = () => {
+    const current = beanQueue.state()
+    if (current.pending || current.saving || beanAction.current) {
+      throw new Error('Есть несохранённые изменения зерна. Сначала завершите сохранение.')
+    }
+  }
+  const runBeanAction = async (operation: () => void) => {
+    try { assertBeanMergeReady() }
+    catch (error) {
+      setBeanActionError(error instanceof Error ? error.message : String(error))
+      return
+    }
+    beanAction.current = true
+    setBeanActionBusy(true)
+    setBeanActionError(null)
+    try { await withJournalMutation(operation) }
+    catch (error) { setBeanActionError(error instanceof Error ? error.message : String(error)) }
+    finally { beanAction.current = false; setBeanActionBusy(false) }
+  }
+  const createBean = () => {
+    const hash = location.hash
+    const bean: BeanProfile = { id: uid(), name: '', createdAt: Date.now() }
+    void runBeanAction(() => {
+      const result = mutateStoredBean({ kind: 'create', bean })
+      if ('error' in result) throw new Error(result.error)
+      if (!beanQueue.replace(result.beans)) throw new Error('Не удалось обновить список зерна.')
+      if (location.hash === hash) navigate({ name: 'bean', id: bean.id })
+    })
+  }
+  const removeBean = (id: string) => {
+    const expected = beanQueue.state().beans.find(bean => bean.id === id)
+    if (!expected) return
+    const requestedAt = Date.now()
+    void runBeanAction(() => {
+      const result = deleteStoredBean(expected, requestedAt)
+      if (result.status === 'failed') throw new Error('Удаление зерна не подтверждено. Запись оставлена; повторите удаление после проверки хранилища.')
+      publishSavedDeleted(result.deleted)
+      if (result.status === 'marker_only') throw new Error('Метка удаления зерна сохранена, но запись ещё осталась. Повторите удаление.')
+      if (!beanQueue.replace(result.beans)) throw new Error('Не удалось обновить список зерна.')
+    })
+  }
+  const editBean = (expected: BeanProfile, next: BeanProfile): Promise<boolean> => {
+    if (beanAction.current) {
+      setBeanActionError('Дождитесь завершения операции с зерном; изменение не применено.')
+      return Promise.resolve(false)
+    }
+    setBeanActionError(null)
+    return beanQueue.edit(expected, next)
   }
 
   const commitRecipeChange = (change: RecipeMutation): string | undefined => {
@@ -233,6 +308,7 @@ export default function App() {
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() }}
           profile={profile}
           assertMergeReady={() => {
+            assertBeanMergeReady()
             const confirmed = readStoredDeleted()
             const covered = ([id, at]: [string, number]) => Number.isFinite(at) &&
               Object.hasOwn(confirmed, id) && confirmed[id] >= at
@@ -248,7 +324,8 @@ export default function App() {
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
-            setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
+            if (!beanQueue.replace(d.beans)) throw new Error('Не удалось обновить список зерна: есть несохранённый черновик.')
+            setRecipes(d.recipes); setSessions(d.sessions)
             publishLogs(d.logs); setGrindChecks(d.grindChecks)
             if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
           }}
@@ -333,12 +410,9 @@ export default function App() {
         <BeansList
           beans={beans}
           onOpen={id => navigate({ name: 'bean', id })}
-          onCreate={() => {
-            const b: BeanProfile = stamp({ id: uid(), name: '', createdAt: Date.now() })
-            setBeans(bs => [b, ...bs])
-            navigate({ name: 'bean', id: b.id })
-          }}
-          onDelete={id => { markDeleted(id); setBeans(bs => bs.filter(x => x.id !== id)) }}
+          busy={beanActionBusy || beanState.pending > 0 || beanState.saving}
+          onCreate={createBean}
+          onDelete={removeBean}
         />
       )
 
@@ -353,7 +427,7 @@ export default function App() {
             onOpenGrinder={() => navigate({ name: 'grinder' })}
             onOpenGrindHelp={() => navigate({ name: 'grind' })}
             onOpenAI={() => navigate({ name: 'ai' })}
-            onChange={nb => setBeans(bs => bs.map(x => x.id === nb.id ? stamp(nb) : x))}
+            onChange={(nb, expected) => editBean(expected ?? b, nb)}
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
@@ -474,6 +548,13 @@ export default function App() {
         />
         {recipeActionBusy && <div className="small" role="status">Сохранение рецепта…</div>}
         {recipeActionError?.hash === location.hash && <div className="small" role="alert">{recipeActionError.message}</div>}
+        {(beanState.saving || beanActionBusy) && <div className="small" role="status">Сохранение зерна…</div>}
+        {beanState.error && <div className="small" role="alert">{beanState.error}</div>}
+        {beanActionError && <div className="small" role="alert">{beanActionError}</div>}
+        {beanState.pending > 0 && !beanState.saving && <div className="small">
+          Изменения зерна ещё не сохранены. Не закрывайте приложение.
+          <button className="btn secondary" onClick={() => void beanQueue.retry()}>Повторить сохранение зерна</button>
+        </div>}
         {content()}
         <Companion context={companionContext}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}

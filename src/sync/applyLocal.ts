@@ -48,7 +48,7 @@ export function applyLocalData(d: AppData, restored?: GrinderProfile, importedPa
     { key: 'метки удалений', write: () => (markerSaved = saveDeleted(deleted)) },
     { key: 'рецепты', write: () => markerSaved && saveRecipes(recipes) },
     { key: 'каппинги', write: () => saveSessions(d.sessions) },
-    { key: 'зерно', write: () => saveBeans(d.beans) },
+    { key: 'зерно', write: () => markerSaved && saveBeans(d.beans) },
     { key: 'журнал', write: () => (journalSaved = markerSaved && saveLogs(logs)) },
     { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs, [...d.logs, ...importedParents]) },
     { key: 'замеры помола', write: () => saveChecks(d.grindChecks) },
