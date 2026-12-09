@@ -6,6 +6,7 @@ import { createHmac, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { runScopedBrowser } from './scoped-browser.mjs'
 import { runLocalNamespace } from './local-namespace.mjs'
+import { runLocalAdmission } from './local-admission.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -17,7 +18,8 @@ const PROTECTED = 'd88440851ec340a58a23112503036e41418b033f'
 const ORIGIN = 'http://127.0.0.1:4173'
 const FAKE = 'https://release-safety-146.invalid'
 const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1'
-const LOCAL = process.env.BREWMATE_QA146_LOCAL_NAMESPACE === '1'
+const ADMISSION = process.env.BREWMATE_QA146_LOCAL_ADMISSION === '1'
+const LOCAL = process.env.BREWMATE_QA146_LOCAL_NAMESPACE === '1' || ADMISSION
 assert.ok(!(SCOPED&&LOCAL),'choose one experiment mode')
 const DB = SCOPED ? 'brewmate_release_146_scoped' : 'brewmate_release_146'
 const SECRET = 'ci-only-release-146-' + randomUUID()
@@ -367,7 +369,9 @@ try {
   if(LOCAL){
     await startBuildServer()
     browser=await chromium.launch()
-    await runLocalNamespace({device,switchBuild,stored,modules,until,logsKey,recordsKey,deletedKey,cup,recipe,ORIGIN})
+    const harness={device,switchBuild,stored,modules,until,logsKey,recordsKey,deletedKey,cup,recipe,ORIGIN}
+    if(ADMISSION)await runLocalAdmission(harness)
+    else await runLocalNamespace(harness)
   }else{
   docker('network','create',network);owned.network=true
   docker('run','-d','--name',dbContainer,'--label','brewmate.release146=yes','--network',network,

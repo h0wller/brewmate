@@ -16,16 +16,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Same-origin local namespace actual-browser experiment
+      - name: Local namespace startup admission experiment
         shell: bash
         env:
-          BREWMATE_QA146_LOCAL_NAMESPACE: '1'
+          BREWMATE_QA146_LOCAL_ADMISSION: '1'
         run: |
           set -o pipefail
-          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-local.log
+          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-admission.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-local-log
-          path: release-safety-146-local.log
+          name: release-safety-146-admission-log
+          path: release-safety-146-admission.log
           retention-days: 7
