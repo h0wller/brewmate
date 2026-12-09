@@ -22,7 +22,8 @@ for (const mode of ['photo','sieve'] as const) test(mode+' refuses false success
   }, { origin, factor: null })
   await page.goto('/#/grind')
   if (mode === 'sieve') await page.getByRole('button', { name: /Калибровка по ситам/ }).click()
-  await page.getByRole('button', { name: 'средний', exact: true }).click()
+  if (mode === 'photo') await page.getByRole('button', { name: 'средний', exact: true }).click()
+  else await page.getByRole('button', { name: '600–900 мкм', exact: true }).click()
   await page.getByLabel('Настройка кофемолки', { exact: true }).fill('24')
   const bytes = await page.evaluate(({ radius, n }) => {
     const cv = document.createElement('canvas')
@@ -96,5 +97,5 @@ for (const mode of ['photo','sieve'] as const) test(mode+' refuses false success
   expect(unexpected).toEqual([])
   expect.soft(success,'no success label after refused persistence').toBe(0)
   expect.soft(after.profiles,'no newly confirmed dangling profile').toBe(before.profiles)
-  expect.soft(await save.isEnabled().catch(()=>false),'measurement remains available for retry').toBe(true)
+  expect.soft((await save.count()) === 1 && await save.isEnabled({timeout:1000}).catch(()=>false),'measurement remains available for retry').toBe(true)
 })

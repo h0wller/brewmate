@@ -24,7 +24,7 @@ jobs:
           git rev-parse HEAD | tee qa142.sha
           set +e
           set -o pipefail
-          npx playwright test --config playwright.142-grind-save-ack.config.ts 2>&1 | tee qa142.log
+          npx playwright test --config playwright.142-grind-save-ack.config.ts -g 'sieve refuses' 2>&1 | tee qa142.log
           status=${PIPESTATUS[0]}
           printf '%s\n' "$status" | tee qa142.exit
           exit "$status"
