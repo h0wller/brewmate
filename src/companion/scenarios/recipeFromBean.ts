@@ -3,6 +3,7 @@ import { recommend } from '../../beans/engine'
 import type { MethodKey, WaterKey } from '../../beans/engine'
 import { METHODS, WATER_PROFILES } from '../../beans/engine'
 import type { SkillLevel } from '../level'
+import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from '../../beans/presetEvidence'
 
 /* Детерминированный сценарий: рецепт по зерну (без LLM). */
 export function recipeAdvice(
@@ -18,13 +19,20 @@ export function recipeAdvice(
   const water = Math.round(dose * rec.ratio)
   const lines = [
     `Метод: ${METHODS[method].label}.`,
+    PRESET_DISCLAIMER,
+    PRESET_EVIDENCE[method].boundary,
+    PRESET_ADJUSTMENT_LIMIT,
     `Доза ${dose} г, вода ${water} г (пропорция 1:${rec.ratio}).`,
     waterProfile
       ? `Профиль воды: ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`
       : `Базовое допущение (вода не выбрана): ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`,
     `Температура ${rec.temp} °C.`,
     `Помол: ${rec.size}${rec.nudge === -1 ? ' (чуть мельче)' : rec.nudge === 1 ? ' (чуть крупнее)' : ''}.`,
-    `Блюм: ${rec.bloom} с.`,
+    method === 'moccamaster'
+      ? `Ручное предсмачивание в этом плане: ${rec.bloom} с.`
+      : method === 'v60' || method === 'drip'
+        ? `Блюм: ${rec.bloom} с.`
+        : 'Отдельное предсмачивание не предусмотрено этим рецептом.',
   ]
   if (level === 'beginner') {
     lines.push('Начни с этих параметров и меняй за раз только один показатель.')

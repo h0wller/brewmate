@@ -115,7 +115,9 @@ export function recommend(
 
   const days = daysSince(bean.roastDate)
   if (days !== null) {
-    if (days < 7) {
+    // Only these generated plans consume the recommended bloom duration.
+    // Moccamaster uses its separate, fixed manual prewet step in the selected plan.
+    if (days < 7 && (method === 'v60' || method === 'drip')) {
       bloom += 15
       tips.push(`Свежее зерно (${days} дн.) — дегазация: блюм дольше на 15 сек.`)
     } else if (days > 30) {
@@ -138,7 +140,9 @@ export function recommend(
 
   if (method === 'moccamaster') {
     const k = BREW_KNOWLEDGE.moccamaster
-    tips.push(`Источник: ${k.sources[0].publisher}. Стартовый диапазон: ${k.grindDescription}; ${k.ratioMin}–${k.ratioMax} г воды на 1 г кофе, ${k.targetTempMinC}–${k.targetTempMaxC} °C.`)
+    tips.push(`Стартовые диапазоны BrewMate: ${k.grindDescription}; ${k.ratioMin}–${k.ratioMax} г воды на 1 г кофе, ${k.targetTempMinC}–${k.targetTempMaxC} °C.`)
+    tips.push('Moccamaster USA Support: качественный ориентир только по помолу, не калибровка шкалы и не источник всех численных диапазонов.')
+    tips.push('Этот рецепт включает ручное предсмачивание. Вода предсмачивания входит в общий объём. Штатный цикл без ручного предсмачивания — отдельный план.')
     /* Не уводим Moccamaster в условный эспрессо/мока-диапазон из-за общих поправок.
        Для светлой обжарки допускаем небольшой шаг мельче внутри фильтр-диапазона. */
     coarse = Math.max(3.6, coarse)
@@ -178,13 +182,13 @@ export function recipeFromBean(
     { duration: 60, pourTo: water, note: 'сломать корку, снять пену' },
   ]
   else if (method === 'moccamaster') {
-    /* Опциональное ручное предсмачивание перед автоматическим циклом.
+    /* В данном плане ручное предсмачивание включено перед автоматическим циклом.
        В резервуар наливается остаток, чтобы предсмачивание не увеличило общую пропорцию. */
     const prewet = Math.min(Math.round(dose * 2.5), water)
     steps = [
       { duration: 30, pourTo: 0, note: 'Промой бумажный фильтр горячей водой, прогрей корзину и слей воду. Засыпь кофе и выровняй слой.' },
-      { duration: 35, pourTo: prewet, note: `Предсмачивание (опционально): равномерно увлажни весь кофе ${prewet} г воды (около 2,5× дозы). Подожди 30–40 сек для дегазации.` },
-      { duration: 240, pourTo: water, note: `Запусти Moccamaster. В резервуар налей оставшиеся ${water - prewet} г воды, а не полный объём рецепта; дождись завершения цикла и стекания.` },
+      { duration: 35, pourTo: prewet, note: 'Предсмачивание в этом плане: равномерно увлажни весь кофе до указанного целевого веса. Подожди 30–40 сек для дегазации.' },
+      { duration: 240, pourTo: water, note: 'В резервуар налей оставшиеся до общего целевого веса граммы воды: вычти воду предсмачивания из общего объёма рецепта. Запусти Moccamaster и дождись завершения цикла и стекания.' },
     ]
   }
   else if (method === 'aero') steps = [
