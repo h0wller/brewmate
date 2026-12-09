@@ -1,0 +1,46 @@
+name: QA 142 photo profile admission
+on:
+  push:
+    branches: [qa/142-photo-profile-admission]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Expected RED
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa142.sha
+          test "$(git hash-object src/grind/store.ts)" = 9e0ac0f68e517332f84352df1642808f4c4a6b80
+          set +e
+          set -o pipefail
+          npm test -- src/grind/photoAdmissionCharacterization.test.ts 2>&1 | tee qa142.red.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa142.red.exit
+          test "$status" -eq 1
+      - name: Candidate overlay and regression
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git hash-object qa/142-photo-candidate.txt)" = e7c6e031c90f4bc066ef961b53c4892c8033bb65
+          cp qa/142-photo-candidate.txt src/grind/store.ts
+          git hash-object src/grind/store.ts | tee qa142.candidate
+          git diff -- src/grind/store.ts | tee qa142.patch
+          npm test -- src/grind/photoAdmissionCharacterization.test.ts src/grind/store.test.ts src/sync/applyLocal.test.ts src/backup.test.ts 2>&1 | tee qa142.green.log
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-photo-admission
+          path: qa142.*
+          retention-days: 7
