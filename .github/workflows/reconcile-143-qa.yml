@@ -1,17 +1,13 @@
-name: Reconcile 143 QA-only composition
+name: Reconcile 143 QA-only platform checks
 on:
   push:
     branches: [experiment/143-reconcile-qa]
 permissions:
   contents: read
 jobs:
-  verify:
+  assemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [check, browser]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,57 +27,105 @@ jobs:
           ref: '8ce680d9a5490ffe248de41870dd614adc17caeb'
           path: recovery
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Assemble exact disposable tree
+      - name: Assemble exact product tree and archive without test overlays
         shell: bash
         run: |
           set -o pipefail
           python3 experiments/reconcile-143-qa/assemble.py 2>&1 | tee assembly.log
-      - name: Install candidate dependencies
-        working-directory: candidate
-        run: npm ci
-      - name: Lint, build and full Vitest
-        if: matrix.suite == 'check'
-        working-directory: candidate
-        shell: bash
-        run: |
-          set -o pipefail
-          npm run lint 2>&1 | tee ../lint.log
-          npm run build 2>&1 | tee ../build.log
-          npm test 2>&1 | tee ../vitest.log
-      - name: Install Chromium
-        if: matrix.suite == 'browser'
-        working-directory: candidate
-        run: npx playwright install --with-deps chromium
-      - name: Browser suites on composed tree
-        if: matrix.suite == 'browser'
-        working-directory: candidate
-        shell: bash
-        run: |
-          set -o pipefail
-          {
-            npm run test:e2e || exit $?
-            npm run test:e2e:vision-bench || exit $?
-            npx playwright test --config playwright.journal-recovery.config.ts || exit $?
-            npm run test:e2e -- --config playwright.repeat-snapshot.config.ts || exit $?
-            npx playwright test --config playwright.extraction.config.ts || exit $?
-            npx playwright test --config playwright.extraction-dev.config.ts || exit $?
-            npm run test:a11y || exit $?
-            npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion|refuse incomplete extraction recovery' || exit $?
-          } 2>&1 | tee ../browser.log
-      - name: Retain assembly and raw evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+          test "$(git -C candidate write-tree)" = "1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942"
+          git -C candidate archive --format=tar --prefix=candidate/ 1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942 > candidate.tar
+          sha256sum candidate.tar | tee candidate.tar.sha256
+      - uses: actions/upload-artifact@v4
         with:
-          name: reconcile-143-${{ matrix.suite }}-evidence
+          name: composed-product-tree
+          path: |
+            candidate.tar
+            candidate.tar.sha256
+            assembly.log
+          retention-days: 3
+  windows:
+    needs: assemble
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: composed-product-tree
+      - name: Verify exact Linux archive on Windows
+        shell: bash
+        run: |
+          sha256sum -c candidate.tar.sha256
+          tar -xf candidate.tar
+          grep -F 'COMPOSED_PRODUCT_TREE 1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942' assembly.log
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Native Windows build and npm.cmd PWA smoke
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -o pipefail
+          node -p 'process.platform + " " + process.version'
+          npm ci
+          npm run build 2>&1 | tee ../windows-build.log
+          node scripts/e2e/windows-build-smoke.mjs 2>&1 | tee ../windows-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reconcile-143-windows-evidence
           path: |
             assembly.log
-            lint.log
-            build.log
-            vitest.log
-            browser.log
+            candidate.tar.sha256
+            windows-build.log
+            windows-smoke.log
+          if-no-files-found: warn
+          retention-days: 7
+  mixed:
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: composed-product-tree
+      - name: Verify and extract exact composed archive
+        shell: bash
+        run: |
+          sha256sum -c candidate.tar.sha256
+          tar -xf candidate.tar
+          grep -F 'COMPOSED_PRODUCT_TREE 1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942' assembly.log
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e1be83f9eddb7227abe4def81a05a420ea14f1af'
+          path: pre-feature
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify actual legacy checkout and install dependencies
+        shell: bash
+        run: |
+          test "$(git -C pre-feature rev-parse HEAD)" = "e1be83f9eddb7227abe4def81a05a420ea14f1af"
+          git -C pre-feature rev-parse HEAD
+          npm ci --prefix pre-feature
+          npm ci --prefix candidate
+          cd candidate
+          npx playwright install --with-deps chromium
+      - name: Run actual J-05 mixed-client browser cases
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -o pipefail
+          export BREWMATE_E2E_BASE_DIR="$GITHUB_WORKSPACE/pre-feature"
+          npx playwright test --config playwright.mixed-client.config.ts 2>&1 | tee ../mixed.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reconcile-143-mixed-evidence
+          path: |
+            assembly.log
+            candidate.tar.sha256
+            mixed.log
             candidate/test-results/
             candidate/playwright-report/
           if-no-files-found: warn
