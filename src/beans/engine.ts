@@ -140,7 +140,7 @@ export function recommend(
 
   if (method === 'moccamaster') {
     const k = BREW_KNOWLEDGE.moccamaster
-    tips.push(`Источник: ${k.sources[0].publisher}. Стартовый диапазон: ${k.grindDescription}; ${k.ratioMin}–${k.ratioMax} г воды на 1 г кофе, ${k.targetTempMinC}–${k.targetTempMaxC} °C.`)
+    tips.push(`Стартовые диапазоны BrewMate: ${k.grindDescription}; ${k.ratioMin}–${k.ratioMax} г воды на 1 г кофе, ${k.targetTempMinC}–${k.targetTempMaxC} °C.`)
     /* Не уводим Moccamaster в условный эспрессо/мока-диапазон из-за общих поправок.
        Для светлой обжарки допускаем небольшой шаг мельче внутри фильтр-диапазона. */
     coarse = Math.max(3.6, coarse)
