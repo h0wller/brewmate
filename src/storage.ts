@@ -1,5 +1,6 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { assertJournalMutationHeld } from './journalMutation'
+import { isEditableBean, isEditableSession } from './recordAdmission'
 import { mergeDeleted, sanitizeData, stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -217,30 +218,27 @@ interface RecordSlot<T extends MutableRecord> {
   valid: (row: T) => boolean
 }
 
-function readStrictRecords<T extends MutableRecord>(key: string, label: string): T[] {
+function readStrictRecords<T extends MutableRecord>(key: string, label: string, valid: (row: unknown) => row is T): T[] {
   const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
   if (!Array.isArray(raw)) throw new Error('Исходные данные повреждены: ' + label)
   const ids = new Set<string>()
   for (const row of raw) {
-    if (!hasStoredId(row) || !row.id || ids.has(row.id)) throw new Error('Исходные данные повреждены: ' + label)
+    if (!valid(row) || ids.has(row.id)) throw new Error('Исходные данные повреждены или несовместимы: ' + label)
     ids.add(row.id)
   }
   return raw as T[]
 }
 
-export const readStoredBeans = (): BeanProfile[] => readStrictRecords(BKEY, 'зерно')
-export const readStoredSessions = (): CuppingSession[] => readStrictRecords(CKEY, 'каппинг')
+export const readStoredBeans = (): BeanProfile[] => readStrictRecords(BKEY, 'зерно', isEditableBean)
+export const readStoredSessions = (): CuppingSession[] => readStrictRecords(CKEY, 'каппинг', isEditableSession)
 
 const beanSlot: RecordSlot<BeanProfile> = {
   key: BKEY, label: 'зерно', read: readStoredBeans, write: saveBeans,
-  valid: bean => typeof bean.name === 'string',
+  valid: isEditableBean,
 }
 const sessionSlot: RecordSlot<CuppingSession> = {
   key: CKEY, label: 'каппинг', read: readStoredSessions, write: saveSessions,
-  valid: session => typeof session.title === 'string' && (session.form === 'sca' || session.form === 'coe') &&
-    Array.isArray(session.lots) && session.lots.length > 0 &&
-    session.lots.every(lot => hasStoredId(lot) && !!lot.id) &&
-    new Set(session.lots.map(lot => lot.id)).size === session.lots.length,
+  valid: isEditableSession,
 }
 
 /** Cooperating writers share the journal lock. Conservatively refuse any
