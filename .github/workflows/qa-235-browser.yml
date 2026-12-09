@@ -1,0 +1,40 @@
+name: QA 235 browser
+on:
+  push:
+    branches: [qa/235-browser]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Exact browser characterization
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa235-browser.sha
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.235-browser.config.ts 2>&1 | tee qa235-browser.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa235-browser.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa235-browser
+          path: |
+            qa235-browser.sha
+            qa235-browser.log
+            qa235-browser.exit
+            test-results/
+          retention-days: 7
