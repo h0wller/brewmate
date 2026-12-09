@@ -1,0 +1,34 @@
+name: QA 142 record admission
+on:
+  push:
+    branches: [qa/142-record-admission]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Admission and storage regression
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          set -o pipefail
+          npm test -- src/recordAdmission.test.ts src/cupping/sessionMutation.test.ts src/beanMutation.test.ts src/beanDeletion.test.ts 2>&1 | tee admission.log
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-record-admission
+          path: |
+            candidate.sha
+            admission.log
+          retention-days: 7
