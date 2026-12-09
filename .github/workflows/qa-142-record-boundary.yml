@@ -1,0 +1,34 @@
+name: QA 142 record merge boundary
+on:
+  push:
+    branches: [qa/142-record-boundary]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Boundary and affected regression tests
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          set -o pipefail
+          npm test -- src/sync/recordAdmissionBoundary.test.ts src/sync/sync.test.ts src/sync/applyLocal.test.ts src/backup.test.ts src/recordAdmission.test.ts 2>&1 | tee boundary.log
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-record-boundary
+          path: |
+            candidate.sha
+            boundary.log
+          retention-days: 7
