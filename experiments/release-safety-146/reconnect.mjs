@@ -288,6 +288,9 @@ try {
       writeFileSync(join(dest,name),source(PROTECTED,'experiments/adr-t0-t1-prototype/'+name),{flag:'wx'})
     }
     writeFileSync(join(dest,'transport.ts'),readFileSync(join(root,'experiments/release-safety-146/protected-transport.ts')),{flag:'wx'})
+    for(const name of ['protected-stage-idb.d.mts','protected-stage-idb-outbox.d.mts']){
+      writeFileSync(join(dest,name),readFileSync(join(root,'experiments/release-safety-146',name)),{flag:'wx'})
+    }
     const file=join(currentTree,'src','sync','sync.ts')
     const original=readFileSync(file,'utf8')
     assert.equal(original,source(CURRENT,'src/sync/sync.ts'))
@@ -328,7 +331,18 @@ try {
   assert.match(upstream,/^http:\/\/127\.0\.0\.1:\d+$/)
   await until('disposable PostgREST',async()=>(await fetch(upstream+'/',{signal:AbortSignal.timeout(1000)})).ok)
   server=spawn(process.execPath,['scripts/e2e/pwa-server.mjs'],{cwd:currentTree,env:{...process.env,BREWMATE_E2E_BASE_DIR:oldTree},stdio:'inherit'})
-  await until('actual build server',async()=>(await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)})).ok,300000)
+  let serverFailure
+  server.once('error',error=>{serverFailure=error})
+  const buildDeadline=Date.now()+300000
+  for(;;){
+    if(serverFailure)throw serverFailure
+    if(server.exitCode!==null||server.signalCode!==null)throw Error('Build server exited before readiness: '+(server.exitCode??server.signalCode))
+    let ready=false
+    try{ready=(await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)})).ok}catch{}
+    if(ready)break
+    if(Date.now()>=buildDeadline)throw Error('Timed out: actual build server')
+    await sleep(500)
+  }
   browser=await chromium.launch()
   if(SCOPED){
     await runScopedBrowser({sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN})
