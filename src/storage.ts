@@ -201,6 +201,66 @@ export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
+/** Strict current snapshot for coordinated Bean mutations. Never turn a read
+ * failure, malformed list or duplicate identity into an empty collection. */
+export function readStoredBeans(): BeanProfile[] {
+  const raw: unknown = JSON.parse(localStorage.getItem(BKEY) ?? '[]')
+  if (!Array.isArray(raw)) throw new Error('Исходные данные о зерне повреждены.')
+  const ids = new Set<string>()
+  for (const bean of raw) {
+    if (!hasStoredId(bean) || !bean.id || ids.has(bean.id)) throw new Error('Исходные данные о зерне повреждены.')
+    ids.add(bean.id)
+  }
+  return raw as BeanProfile[]
+}
+
+export type BeanMutation =
+  | { kind: 'create'; bean: BeanProfile }
+  | { kind: 'edit'; expected: BeanProfile; bean: BeanProfile }
+
+export type BeanMutationResult = { beans: BeanProfile[] } | { error: string }
+
+/** Single-record create/edit under the existing journal lock. This primitive
+ * does not yet replace legacy UI snapshot writers; no mixed-version guarantee. */
+export function mutateStoredBean(change: BeanMutation): BeanMutationResult {
+  try {
+    assertJournalMutationHeld()
+    const beans = readStoredBeans()
+    const deleted = readStoredDeleted()
+    const id = change.bean.id
+    const current = beans.find(bean => bean.id === id)
+    if (!id || !Number.isSafeInteger(change.bean.createdAt) || change.bean.createdAt <= 0 ||
+        typeof change.bean.name !== 'string') throw new Error('Некорректные данные о зерне.')
+    if (Object.hasOwn(deleted, id)) {
+      return { error: 'Идентификатор зерна имеет метку удаления. Сохранение остановлено.' }
+    }
+    let next: BeanProfile[]
+    if (change.kind === 'create') {
+      if (current) return { error: 'Идентификатор зерна уже используется.' }
+      const updatedAt = Date.now()
+      if (!Number.isSafeInteger(updatedAt) || updatedAt <= 0) throw new Error('Некорректное время сохранения.')
+      next = [{ ...change.bean, updatedAt }, ...beans]
+    } else {
+      if (!current || change.expected.id !== id ||
+          current.createdAt !== change.bean.createdAt ||
+          !Number.isSafeInteger(current.updatedAt ?? 0) ||
+          stableJson(current) !== stableJson(change.expected)) {
+        return { error: 'Данные о зерне изменились. Сохранение остановлено; обновите запись перед повтором.' }
+      }
+      const previous = current.updatedAt ?? 0
+      const updatedAt = Math.max(Date.now(), previous + 1)
+      if (!Number.isSafeInteger(updatedAt) || updatedAt <= previous) throw new Error('Некорректное время сохранения.')
+      const saved = { ...current, ...change.bean, updatedAt }
+      next = beans.map(bean => bean.id === id ? saved : bean)
+    }
+    if (saveBeans(next)) return { beans: next }
+  } catch (error) {
+    reportStorageError(BKEY, error)
+  }
+  return { error: 'Не удалось сохранить зерно. Проверьте хранилище и повторите попытку.' }
+}
+
+
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
 export const LOCAL_JOURNAL_PROTECTED = 'Исходный журнал содержит повреждённые или несовместимые данные (в том числе provenance неизвестной версии). Запись журнала и изменение его меток удаления остановлены. Остальные изменения могли сохраниться. Скачайте исходный журнал и обновите приложение на совместимую версию.'
 export const LOCAL_JOURNAL_UNREADABLE = 'Не удалось прочитать исходный журнал. Запись журнала и меток удаления остановлена до восстановления доступа к хранилищу.'
