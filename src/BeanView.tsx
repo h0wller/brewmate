@@ -6,6 +6,7 @@ import {
 import type { MethodKey, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
+import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
 import { AIError, loadAIConfig, recognizePackage } from './ai/client'
 import { prepareImage } from './ai/image'
@@ -286,6 +287,14 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       {rec && ready ? (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <div className="small" style={{ margin: '0 0 6px' }}>Подсказка без фото: {METHODS[method].label}, {dose} г</div>
+          <div className="tip">
+            <b>{PRESET_DISCLAIMER}</b>
+            <div>{PRESET_EVIDENCE[method].boundary}</div>
+            {PRESET_EVIDENCE[method].source && (
+              <div><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{PRESET_EVIDENCE[method].source?.label}</a></div>
+            )}
+            <div>{PRESET_ADJUSTMENT_LIMIT}</div>
+          </div>
           <div className="recBig">
             <div>
               <div className={'recVal sm'}>{mySetting ?? SIZE_LABEL[rec.size]}</div>
