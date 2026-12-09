@@ -29,7 +29,9 @@ export function mergeLocalBackup(local: AppData, incoming: AppData): AppData {
 /* Локальная запись синхронизированных или импортированных данных.
    Не атомарно: при сбое часть ключей уже записана, поэтому при непустом списке
    вызывающий не сообщает об успехе и не применяет данные в интерфейсе. */
-export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] {
+// Import callers pass original parent witnesses only after mergeLocalBackup
+// validates the incoming backup under the same journal mutation lock.
+export function applyLocalData(d: AppData, restored?: GrinderProfile, importedParents: readonly AppData['logs'][number][] = []): string[] {
   // Reconcile journal/markers again after the network round trip. A newer
   // surviving cup or a confirmed deletion may not be in the response snapshot.
   const current = readLocalSyncData(emptyData())
@@ -48,7 +50,7 @@ export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] 
     { key: 'каппинги', write: () => saveSessions(d.sessions) },
     { key: 'зерно', write: () => saveBeans(d.beans) },
     { key: 'журнал', write: () => (journalSaved = markerSaved && saveLogs(logs)) },
-    { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs, d.logs) },
+    { key: extraction, write: () => !journalSaved || pruneStoredExtractionRecords(current.logs, [...d.logs, ...importedParents]) },
     { key: 'замеры помола', write: () => saveChecks(d.grindChecks) },
     { key: 'dial-in профили', write: () => saveDialInProfiles(d.dialInProfiles) },
     { key: 'фото-профили', write: () => savePhotoProfiles(d.photoProfiles) },

@@ -116,7 +116,54 @@ describe('assessTrialOutcome', () => {
     expect(result.summary).toContain('Повтори пробу')
     expect(result.evidence.some(x => x.includes('+1'))).toBe(true)
     expect(result.evidence.some(x => x.includes('Время:'))).toBe(true)
-    expect(result.evidence.some(x => x.includes('Выход:'))).toBe(true)
+    expect(result.evidence).toContain('Сохранённый вес: 310.0 г (источник не подтверждён) → 300.0 г (источник не подтверждён). Это не подтверждённая масса напитка.')
+    expect(result.evidence.some(x => x.startsWith('Выход:'))).toBe(false)
+  })
+
+  it('distinguishes a validated last curve sample from a stored value of unknown origin', () => {
+    const source = log({
+      finalG: 310, curve: [{ t: 240, g: 310 }],
+      provenance: { version: 1, fields: {
+        finalG: { kind: 'calculated', calculatedAtMs: 1, operation: 'last_curve_sample', version: 1, inputs: ['curve'] },
+      } },
+    })
+    const trial = log({ finalG: 300, curve: [{ t: 225, g: 300 }], provenance: undefined })
+    expect(assessTrialOutcome(source, trial).evidence).toContain(
+      'Сохранённый вес: 310.0 г (последняя точка кривой) → 300.0 г (источник не подтверждён). Это не подтверждённая масса напитка.',
+    )
+  })
+
+  it('does not interpret future metadata or mismatching curve values as confirmed provenance', () => {
+    const source = log({
+      finalG: 310, curve: [{ t: 240, g: 309 }],
+      provenance: { version: 1, fields: {
+        finalG: { kind: 'calculated', calculatedAtMs: 1, operation: 'last_curve_sample', version: 1, inputs: ['curve'] },
+      } },
+    })
+    const trial = log({
+      finalG: 300, curve: [{ t: 225, g: 300 }],
+      provenance: { ...source.provenance, version: 2 } as unknown as BrewLog['provenance'],
+    })
+    expect(assessTrialOutcome(source, trial).evidence).toContain(
+      'Сохранённый вес: 310.0 г (источник не подтверждён) → 300.0 г (источник не подтверждён). Это не подтверждённая масса напитка.',
+    )
+  })
+
+  it('does not present malformed samples as confirmed or display nonfinite values', () => {
+    const source = log({
+      finalG: 310, curve: [{ t: -1, g: 310 }],
+      provenance: { version: 1, fields: {
+        finalG: { kind: 'calculated', calculatedAtMs: 1, operation: 'last_curve_sample', version: 1, inputs: ['curve'] },
+      } },
+    })
+    const trial = log({ finalG: 300, provenance: undefined })
+    expect(assessTrialOutcome(source, trial).evidence).toContain(
+      'Сохранённый вес: 310.0 г (источник не подтверждён) → 300.0 г (источник не подтверждён). Это не подтверждённая масса напитка.',
+    )
+    for (const finalG of [NaN, Infinity, undefined]) {
+      const result = assessTrialOutcome(source, log({ finalG }))
+      expect(result.evidence.some(line => /Сохранённый вес|Выход:|NaN|Infinity/.test(line))).toBe(false)
+    }
   })
 
   it('flags lower rating as worse even when brew time is shorter', () => {
@@ -131,6 +178,8 @@ describe('assessTrialOutcome', () => {
     const result = assessTrialOutcome(source, trial)
     expect(result.verdict).toBe('inconclusive')
     expect(result.summary).toContain('Недостаточно')
+    expect(result.summary).toContain('время и сохранённый вес')
+    expect(result.summary).not.toContain('время и выход')
   })
 
   it('refuses to compare cups from different brewers, beans, roast dates, or grinder models', () => {

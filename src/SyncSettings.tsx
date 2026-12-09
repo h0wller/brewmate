@@ -91,7 +91,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
           ? dialInProfilesToRestore(raw, loadDialInProfiles())
           : merged.dialInProfiles
         const dataToApply = { ...merged, dialInProfiles }
-        const failed = applyLocalData(dataToApply, restored ?? undefined)
+        const failed = applyLocalData(dataToApply, restored ?? undefined, incoming.logs)
         if (failed.length) {
           setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
           return

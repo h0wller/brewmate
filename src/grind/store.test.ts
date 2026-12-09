@@ -10,8 +10,8 @@ const c = (p: Partial<GrindCheck>): GrindCheck => ({
   id: 'a', at: 1, setting: 20, size: 'medium', d10: 400, d50: 600, d90: 900, n: 300, ...p,
 })
 
-describe('эталонные ситовые фракции', () => {
-  it('использует среднегеометрический D50 и точные границы фракций', () => {
+describe('условные ориентиры ситовых фракций', () => {
+  it('сохраняет существующие условные значения для совместимости', () => {
     expect(SIEVE_REFERENCES['under-600']).toEqual({ label: '< 600 мкм (проход 600)', minUm: 250, maxUm: 600, d50Um: 450 })
     expect(SIEVE_REFERENCES['600-900']).toEqual({ label: '600–900 мкм (между 600 и 900)', minUm: 600, maxUm: 900, d50Um: 735 })
     expect(SIEVE_REFERENCES['900-1400']).toEqual({ label: '900–1400 мкм (между 900 и 1400)', minUm: 900, maxUm: 1400, d50Um: 1122 })
@@ -50,6 +50,30 @@ describe('замеры помола', () => {
     expect(activeCalibrationFactor(checks, 'missing')).toBe(1.1)
     expect(activeCalibrationFactor([c({ source: 'photo', calibrationFactor: 0.7 })], 'g')).toBe(1)
     expect(activeCalibrationFactor([], 'g')).toBe(1)
+  })
+
+  it('never trains a grinder curve on nominal sieve D50, even with photo and factor evidence', () => {
+    const photo = c({ id: 'photo', source: 'photo', grinderId: 'g', setting: 20, d50: 520, at: 1 })
+    const sieve = c({
+      id: 'sieve', source: 'sieve', grinderId: 'g', setting: 20, at: 5,
+      sieveBracket: '600-900', rawD50: 810, calibrationFactor: 0.91, d50: 735,
+    })
+    const sieveOnly = { ...sieve, id: 'sieve-only', setting: 30 }
+    const legacy = c({ id: 'legacy', grinderId: 'g', setting: 40, d50: 950, at: 2 })
+    const other = c({ id: 'other', grinderId: 'other', setting: 50, d50: 1000 })
+    const checks = sanitizeChecks([photo, sieve, sieveOnly, legacy, other])
+    const snapshot = JSON.stringify(checks)
+
+    expect(curvePoints(checks, 'g').sort((a, b) => a.setting - b.setting)).toEqual([
+      { setting: 20, d50: 520 },
+      { setting: 40, d50: 950 },
+    ])
+    expect(curvePoints([sieve], 'g')).toEqual([])
+    expect(activeCalibrationFactor(checks, 'g')).toBe(0.91)
+    expect(JSON.stringify(checks)).toBe(snapshot)
+    expect(checks.find(check => check.id === 'sieve')).toMatchObject({
+      source: 'sieve', rawD50: 810, d50: 735, calibrationFactor: 0.91,
+    })
   })
 
   it('точки кривой: только своя кофемолка, по настройке — самый свежий замер', () => {

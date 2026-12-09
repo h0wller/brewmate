@@ -41,6 +41,12 @@ export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.sli
 
 export function parseBackupJson(text: string): unknown {
   const raw: unknown = JSON.parse(text)
+  if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, 'rawExtractionRecordsRecovery')) {
+    throw new Error(
+      'Файл содержит необработанные измерения экстракции. Обычный импорт не может восстановить их. ' +
+      'Импорт остановлен до сохранения данных. Сохраните исходный файл для восстановления.',
+    )
+  }
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +

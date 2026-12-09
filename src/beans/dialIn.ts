@@ -1,7 +1,7 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
 import { GRIND_SIZES } from '../grinders/size'
 import { TASTE_LABEL } from '../brewlog/taste'
-import { hasUserReportedBrewLogField } from '../brewlog/provenance'
+import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField } from '../brewlog/provenance'
 import type { GrindSize } from '../grinders/size'
 import { uid } from '../storage'
 import type { WaterTdsBand } from '../water/tds'
@@ -74,9 +74,15 @@ export function extraTrialChanges(source: BrewLog, trial: BrewLog): TrialParamet
   return changedTrialParameters(source, trial).filter(change => change.key !== trial.trial!.variable)
 }
 
+function describeStoredFinalWeight(log: BrewLog): string | undefined {
+  if (typeof log.finalG !== 'number' || !Number.isFinite(log.finalG)) return undefined
+  const source = hasCalculatedBrewLogFinalG(log) ? 'последняя точка кривой' : 'источник не подтверждён'
+  return `${log.finalG.toFixed(1)} г (${source})`
+}
+
 /**
  * Compare an experimental brew with its source. Never call a single cup proof:
- * rating/taste are sensory evidence, while time/yield are context, not quality scores.
+ * rating/taste are sensory evidence; time and stored weight are context, not quality scores.
  */
 export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog): TrialAssessment {
   if (!source) return {
@@ -124,8 +130,10 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     const delta = trial.durationS - source.durationS
     evidence.push(`Время: ${source.durationS} → ${trial.durationS} с (${delta > 0 ? '+' : ''}${delta} с)`)
   }
-  if (source.finalG !== undefined && trial.finalG !== undefined) {
-    evidence.push(`Выход: ${source.finalG.toFixed(1)} → ${trial.finalG.toFixed(1)} г`)
+  const sourceWeight = describeStoredFinalWeight(source)
+  const trialWeight = describeStoredFinalWeight(trial)
+  if (sourceWeight !== undefined && trialWeight !== undefined) {
+    evidence.push(`Сохранённый вес: ${sourceWeight} → ${trialWeight}. Это не подтверждённая масса напитка.`)
   }
 
   const tasteImproved = Boolean(sourceTaste && trialTaste &&
@@ -154,7 +162,7 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
   }
   return {
     verdict: 'inconclusive',
-    summary: 'Недостаточно сопоставимых сенсорных данных. Отметь вкус и оценку обеих чашек; время и выход сами по себе не говорят, какая чашка вкуснее.',
+    summary: 'Недостаточно сопоставимых сенсорных данных. Отметь вкус и оценку обеих чашек; время и сохранённый вес сами по себе не говорят, какая чашка вкуснее.',
     evidence,
   }
 }
