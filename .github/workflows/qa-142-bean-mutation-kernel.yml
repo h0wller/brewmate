@@ -1,0 +1,35 @@
+name: QA 142 bean mutation kernel
+on:
+  push:
+    branches: [qa/142-bean-mutation-kernel]
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Focused kernel tests
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          set -o pipefail
+          npm test -- src/beanMutation.test.ts 2>&1 | tee kernel.log
+      - name: Build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-bean-mutation-kernel
+          path: |
+            candidate.sha
+            kernel.log
+          retention-days: 7
