@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { withJournalMutation, withJournalRead } from './journalMutation'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
-import { emptyData, mergeData, sanitizeData } from './sync/merge'
+import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
@@ -37,8 +37,27 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
   const doSync = async () => {
     setBusy(true); setMsg('')
     try {
+      // QA-only hypothesis: conservative refusal, never overwrite changed cupping bytes.
+      let expected: { sessions: string | null; deleted: string | null } | undefined
+      const checkCuppingSnapshot = () => {
+        const snapshot = {
+          sessions: localStorage.getItem('brewmate.cupping.v1'),
+          deleted: localStorage.getItem('brewmate.deleted.v1'),
+        }
+        const rows: unknown = JSON.parse(snapshot.sessions ?? '[]')
+        if (!Array.isArray(rows) || rows.some(row => !row || typeof row.id !== 'string' || !row.id) ||
+            new Set(rows.map(row => row.id)).size !== rows.length ||
+            stableJson(rows) !== stableJson(local.sessions)) {
+          throw new Error('Каппинги изменились или не читаются. Обновите данные и повторите синхронизацию.')
+        }
+        if (expected && (expected.sessions !== snapshot.sessions || expected.deleted !== snapshot.deleted)) {
+          throw new Error('Локальные данные изменились. Обновите данные и повторите синхронизацию.')
+        }
+        expected ??= snapshot
+      }
       const readLocal = () => {
         assertMergeReady()
+        checkCuppingSnapshot()
         return readLocalSyncData(local)
       }
       await withJournalMutation(readLocal) // Reject protected data before touching the network.
@@ -47,6 +66,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         withLocalMutation: withJournalMutation,
         applyLocal: merged => {
           assertMergeReady()
+          checkCuppingSnapshot()
           return applyLocalData(merged)
         },
         // Publish the confirmed fresh local projection, not the network snapshot.
