@@ -82,16 +82,15 @@ export const loadChecks = (): GrindCheck[] => {
 
 export const saveChecks = (list: GrindCheck[]): boolean => safeWrite(localStorage, KEY, capChecks(list))
 
-/* Точки кривой: только замеры этой кофемолки; по одной настройке берём самый свежий замер,
-   чтобы старые снимки (другие жернова/износ) не тянули кривую */
+/* Точки кривой: только фотооценки этой кофемолки (включая старые записи без source).
+   Ситовой D50 — номинал таблицы, а не наблюдение конкретной настройки. По одной
+   настройке берём самую свежую допустимую фотооценку. */
 export function curvePoints(list: GrindCheck[], grinderId?: string): CurvePoint[] {
   const bySetting = new Map<number, GrindCheck>()
   for (const c of list) {
     if ((c.grinderId ?? '') !== (grinderId ?? '') || typeof c.setting !== 'number') continue
-    // Ignore legacy placeholder sieve entries from the previous UI; a real reference has a measured photo and factor.
-    if (c.source === 'sieve' && (!(c.n > 0) || !(typeof c.rawD50 === 'number' && c.rawD50 > 0)
-      || !(typeof c.calibrationFactor === 'number' && c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45)
-      || !c.sieveBracket)) continue
+    // Even a complete sieve reference stores the assumed table D50, not the observed photo D50.
+    if (c.source === 'sieve') continue
     const prev = bySetting.get(c.setting)
     if (!prev || prev.at <= c.at) bySetting.set(c.setting, c)
   }

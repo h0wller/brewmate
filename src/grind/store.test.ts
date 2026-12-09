@@ -10,8 +10,8 @@ const c = (p: Partial<GrindCheck>): GrindCheck => ({
   id: 'a', at: 1, setting: 20, size: 'medium', d10: 400, d50: 600, d90: 900, n: 300, ...p,
 })
 
-describe('эталонные ситовые фракции', () => {
-  it('использует среднегеометрический D50 и точные границы фракций', () => {
+describe('условные ориентиры ситовых фракций', () => {
+  it('сохраняет существующие условные значения для совместимости', () => {
     expect(SIEVE_REFERENCES['under-600']).toEqual({ label: '< 600 мкм (проход 600)', minUm: 250, maxUm: 600, d50Um: 450 })
     expect(SIEVE_REFERENCES['600-900']).toEqual({ label: '600–900 мкм (между 600 и 900)', minUm: 600, maxUm: 900, d50Um: 735 })
     expect(SIEVE_REFERENCES['900-1400']).toEqual({ label: '900–1400 мкм (между 900 и 1400)', minUm: 900, maxUm: 1400, d50Um: 1122 })
