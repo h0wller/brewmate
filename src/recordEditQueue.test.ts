@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CuppingSession } from './types'
+import type { BeanProfile, CuppingSession } from './types'
+import { createBeanEditQueue } from './beans/editQueue'
 import { createRecordEditQueue } from './recordEditQueue'
 import { stableJson } from './sync/merge'
 
@@ -16,7 +17,7 @@ function setup() {
   const locks: Array<() => void> = []
   const queue = createRecordEditQueue(stored, {
     label: 'каппинг',
-    withLock: operation => new Promise((resolve, reject) => {
+    withLock: <R>(operation: () => R): Promise<R> => new Promise<R>((resolve, reject) => {
       locks.push(() => { try { resolve(operation()) } catch (error) { reject(error) } })
     }),
     commit: (expected, desired) => {
@@ -63,5 +64,98 @@ describe('shared record edit queue with nested cupping data', () => {
     expect(await discard).toBe(true)
     expect(s.queue.state()).toMatchObject({ records: [newer, other], pending: 0, saving: false })
     expect(s.commits()).toBe(1)
+  })
+})
+
+/** Separates the native-lock callback from completion of its returned
+ * promise. No timers or assumptions about the browser's task scheduling. */
+function delayedLock() {
+  const callbacks: Array<() => () => void> = []
+  const withLock = <R>(operation: () => R): Promise<R> => new Promise<R>((resolve, reject) => {
+    callbacks.push(() => {
+      try {
+        const result = operation()
+        return () => resolve(result)
+      } catch (error) {
+        return () => reject(error)
+      }
+    })
+  })
+  const enter = () => {
+    const callback = callbacks.shift()
+    if (!callback) throw new Error('No requested lock')
+    return callback()
+  }
+  const settle = async () => {
+    enter()()
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+  return { withLock, enter, settle, callbacks }
+}
+
+describe('edit after discard callback but before lock promise settlement', () => {
+  it('shared cupping queue starts the new pending edit after discard settles', async () => {
+    const lock = delayedLock()
+    const newer = { ...session, title: 'Sibling', updatedAt: 130 }
+    let stored = [newer, other]
+    const queue = createRecordEditQueue([session, other], {
+      label: 'каппинг',
+      withLock: lock.withLock,
+      commit: (expected, desired) => {
+        if (stableJson(expected) !== stableJson(stored[0])) return { error: 'conflict' }
+        stored = [{ ...desired, updatedAt: 131 }, stored[1]]
+        return { records: stored }
+      },
+      onState: () => {},
+    })
+    const draft = { ...session, title: 'Old draft' }
+    const rejected = queue.edit(session, draft)
+    await lock.settle()
+    expect(await rejected).toBe(false)
+    const discard = queue.discard(draft, () => stored)
+    const release = lock.enter()
+    expect(queue.state()).toMatchObject({ records: [newer, other], pending: 0, saving: true })
+    const desired = { ...newer, lots: [{ ...newer.lots[0], notes: 'New note' }] }
+    const edit = queue.edit(newer, desired)
+    release()
+    expect(await discard).toBe(true)
+    expect(lock.callbacks, 'new edit must request lock after discard settlement').toHaveLength(1)
+    await lock.settle()
+    expect(await edit).toBe(true)
+    expect(stored).toEqual([{ ...desired, updatedAt: 131 }, other])
+    expect(queue.state()).toMatchObject({ pending: 0, saving: false })
+  })
+
+  it('Bean adapter starts the new pending edit after discard settles', async () => {
+    const lock = delayedLock()
+    const original: BeanProfile = { id: 'bean', name: 'Original', createdAt: 100, updatedAt: 110 }
+    const newer = { ...original, name: 'Sibling', updatedAt: 130 }
+    let stored = [newer]
+    const queue = createBeanEditQueue([original], {
+      withLock: lock.withLock,
+      commit: (expected, desired) => {
+        if (stableJson(expected) !== stableJson(stored[0])) return { error: 'conflict' }
+        stored = [{ ...desired, updatedAt: 131 }]
+        return { beans: stored }
+      },
+      onState: () => {},
+    })
+    const draft = { ...original, name: 'Old draft' }
+    const rejected = queue.edit(original, draft)
+    await lock.settle()
+    expect(await rejected).toBe(false)
+    const discard = queue.discard(draft, () => stored)
+    const release = lock.enter()
+    expect(queue.state()).toMatchObject({ beans: [newer], pending: 0, saving: true })
+    const desired = { ...newer, origin: 'Region' }
+    const edit = queue.edit(newer, desired)
+    release()
+    expect(await discard).toBe(true)
+    expect(lock.callbacks, 'new edit must request lock after discard settlement').toHaveLength(1)
+    await lock.settle()
+    expect(await edit).toBe(true)
+    expect(stored).toEqual([{ ...desired, updatedAt: 131 }])
+    expect(queue.state()).toMatchObject({ pending: 0, saving: false })
   })
 })
