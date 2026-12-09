@@ -23,7 +23,7 @@ export const PRESET_EVIDENCE: Record<MethodKey, PresetEvidence> = {
   },
   french: {
     boundary: 'Bodum (CHAMBORD): ориентир 92–96 °C, крупный помол и 4 минуты настаивания. Массовая пропорция 1:15 и остальные шаги — выбор BrewMate, а не точная копия инструкции.',
-    source: { label: 'Инструкция Bodum CHAMBORD', url: 'https://www.bodum.com/us/en/1928-57-chambord' },
+    source: { label: 'Инструкция Bodum CHAMBORD', url: 'https://www.bodum.com/es/es/1928-913-2-chambord' },
   },
   aero: {
     boundary: 'AeroPress предлагает начинать с 80 °C для тёмной и 85 °C для средней и светлой обжарки. Базовые 90 °C, пропорция и шаги BrewMate — отдельный стартовый вариант.',

@@ -14,6 +14,13 @@ const cases: [MethodKey, string][] = [
   ['aero', 'AeroPress'],
   ['cupping', 'SCA 102-2024'],
 ]
+const sourceLinks: Partial<Record<MethodKey, string>> = {
+  v60: 'https://www.hario.co.uk/blogs/news/how-to-brew-coffee-with-hario-v60-coffee-dripper',
+  moccamaster: 'https://us.moccamaster.com/blogs/blog/how-to-make-a-perfect-cup-of-coffee-with-a-moccamaster',
+  french: 'https://www.bodum.com/es/es/1928-913-2-chambord',
+  aero: 'https://help.aeropress.com/en-US/whats-the-optimal-brewing-temperature-for-aeropress-coffee-makers-123212',
+  cupping: 'https://static1.squarespace.com/static/69fdd798dd17f065f214726e/t/6a56754db5794c71f982106c/1784051021152/AW_SCA-102_Sample-Preparation_28.10.24_Secured.pdf',
+}
 const disclaimer = 'Стартовые параметры BrewMate — не измерение и не стандарт.'
 
 describe('generic preset provenance', () => {
@@ -28,6 +35,13 @@ describe('generic preset provenance', () => {
     expect(html).toContain('Подсказка без фото:')
     expect(html).toContain(disclaimer)
     expect(html).toContain(boundary)
+    expect(html).toContain('Поправки BrewMate по обжарке, возрасту и дозе — эвристики')
+    const source = sourceLinks[method]
+    if (source) expect(html).toContain('href="' + source + '"')
+    else for (const url of Object.values(sourceLinks)) {
+      // General principles already link to Moccamaster support, not these method-specific pages.
+      expect(html).not.toContain('href="' + url + '"')
+    }
   })
 
   it.each(cases)('Companion %s discloses the same boundary at every skill level', (method, boundary) => {
@@ -35,6 +49,7 @@ describe('generic preset provenance', () => {
       const answer = recipeAdvice(bean, method, 15, null, level)
       expect(answer).toContain(disclaimer)
       expect(answer).toContain(boundary)
+      expect(answer).toContain('Поправки BrewMate по обжарке, возрасту и дозе — эвристики')
     }
   })
 })
