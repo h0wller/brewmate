@@ -1,0 +1,35 @@
+name: QA 142 bean edit queue
+on:
+  push:
+    branches: [qa/142-bean-edit-queue]
+permissions:
+  contents: read
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Focused queue and storage tests
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          set -o pipefail
+          npm test -- src/beans/editQueue.test.ts src/beanMutation.test.ts src/beanDeletion.test.ts 2>&1 | tee queue.log
+      - name: Build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-bean-edit-queue
+          path: |
+            candidate.sha
+            queue.log
+          retention-days: 7
