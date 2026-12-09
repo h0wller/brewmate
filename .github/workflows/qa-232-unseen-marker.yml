@@ -1,0 +1,40 @@
+name: QA 232 unseen deletion marker
+on:
+  push:
+    branches: [qa/232-unseen-marker]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Targeted reproduction
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa232.sha
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.232-unseen-marker.config.ts 2>&1 | tee qa232.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa232.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa232-unseen-marker-evidence
+          path: |
+            qa232.sha
+            qa232.log
+            qa232.exit
+            test-results/
+          retention-days: 7
