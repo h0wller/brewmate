@@ -46,6 +46,7 @@ import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 import { createBeanEditQueue } from './beans/editQueue'
+import { downloadText } from './download'
 import type { BeanEditState } from './beans/editQueue'
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
@@ -554,6 +555,21 @@ export default function App() {
         {beanState.pending > 0 && !beanState.saving && <div className="small">
           Изменения зерна ещё не сохранены. Не закрывайте приложение.
           <button className="btn secondary" onClick={() => void beanQueue.retry()}>Повторить сохранение зерна</button>
+          {beanQueue.drafts().map(draft => {
+            const name = draft.desired.name || 'Без названия'
+            return <div key={draft.desired.id}>
+              <div>Несохранённый черновик: {name}</div>
+              <button className="btn secondary" onClick={() => {
+                downloadText('brewmate-bean-draft.json', JSON.stringify({ kind: 'brewmate-bean-draft', version: 1, ...draft }, null, 2))
+              }}>Скачать черновик: {name}</button>
+              <button className="btn secondary" onClick={() => {
+                if (window.confirm('Отбросить только этот несохранённый черновик и загрузить актуальное зерно? Сначала можно скачать черновик отдельно.')) {
+                  void beanQueue.discard(draft.desired, readStoredBeans)
+                }
+              }}>Отбросить черновик: {name}</button>
+              <div className="small">Файл черновика предназначен для просмотра и ручного восстановления, не для обычного импорта.</div>
+            </div>
+          })}
         </div>}
         {content()}
         <Companion context={companionContext}

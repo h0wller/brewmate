@@ -103,3 +103,52 @@ describe('Bean edit intent queue', () => {
     expect(s.queue.state()).toMatchObject({ pending: 1, error: 'conflict' })
   })
 })
+
+describe('explicit draft conflict resolution', () => {
+  it('discards only selected draft and refreshes confirmed rows without committing', async () => {
+    const s = setup()
+    s.fail('conflict')
+    const first = s.queue.edit(bean, { ...bean, name: 'Draft one' })
+    const second = s.queue.edit(other, { ...other, name: 'Draft two' })
+    await s.grant()
+    expect(await Promise.all([first, second])).toEqual([false, false])
+    const newer = { ...bean, name: 'Sibling', updatedAt: 130 }
+    s.external([newer, other])
+    const draft = s.queue.drafts()[0].desired
+    const resolution = s.queue.discard(draft, s.stored)
+    await s.grant()
+    expect(await resolution).toBe(true)
+    expect(s.queue.state().beans).toEqual([newer, { ...other, name: 'Draft two' }])
+    expect(s.queue.state().pending).toBe(1)
+    expect(s.commits).toHaveLength(1)
+    expect(s.queue.drafts()).toEqual([{ expected: other, desired: { ...other, name: 'Draft two' } }])
+  })
+  it('retains draft if the strict read fails', async () => {
+    const s = setup()
+    s.fail('quota')
+    const first = s.queue.edit(bean, { ...bean, name: 'Draft' })
+    await s.grant()
+    expect(await first).toBe(false)
+    const draft = s.queue.drafts()[0].desired
+    const resolution = s.queue.discard(draft, () => { throw new Error('read failed') })
+    await s.grant()
+    expect(await resolution).toBe(false)
+    expect(s.queue.state()).toMatchObject({ pending: 1, error: 'read failed' })
+    expect(s.queue.drafts()[0].desired).toEqual(draft)
+  })
+  it('does not discard edits made after explicit discard was requested', async () => {
+    const s = setup()
+    s.fail('conflict')
+    const first = s.queue.edit(bean, { ...bean, name: 'Draft' })
+    await s.grant()
+    expect(await first).toBe(false)
+    const draft = s.queue.drafts()[0].desired
+    const resolution = s.queue.discard(draft, s.stored)
+    expect(await s.queue.edit(draft, { ...draft, notes: 'New note' })).toBe(false)
+    await s.grant()
+    expect(await resolution).toBe(false)
+    expect(s.queue.drafts()[0].desired).toEqual({ ...draft, notes: 'New note' })
+    expect(s.queue.state().pending).toBe(1)
+    expect(s.commits).toHaveLength(1)
+  })
+})

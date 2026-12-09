@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 const key = 'brewmate.beans.v1'
 const markerKey = 'brewmate.deleted.v1'
 const bean = { id: 'qa-bean-writer', name: 'Original', createdAt: 100, updatedAt: 110 }
@@ -139,4 +140,32 @@ test('mixed import and sibling Bean edit serialize through the same lock', async
   await expect(holder.getByRole('heading', { name: 'Настройки' })).toBeVisible()
   expect(await raw(holder)).toBe(before)
   console.log('BEAN_SERIALIZATION_EVIDENCE', JSON.stringify({ persisted, reopened: await rows(holder) }))
+})
+
+test('conflicting draft can be exported and explicitly discarded without overwriting sibling', async ({ page, context }) => {
+  await page.goto('/#/beans/' + bean.id)
+  const sibling = await context.newPage()
+  await sibling.goto('/#/beans/' + bean.id)
+  await sibling.getByPlaceholder('Эфиопия Иргачефф').fill('Sibling committed')
+  await expect.poll(async () => (await rows(sibling))[0].name).toBe('Sibling committed')
+  await page.getByPlaceholder('Эфиопия Иргачефф').fill('My draft')
+  const discard = page.getByRole('button', { name: 'Отбросить черновик: My draft', exact: true })
+  await expect(discard).toBeVisible()
+  const before = await raw(sibling)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать черновик: My draft', exact: true }).click()])
+  const path = await download.path()
+  expect(path).not.toBeNull()
+  const draft = JSON.parse(await readFile(path!, 'utf8'))
+  expect(draft).toEqual({ kind: 'brewmate-bean-draft', version: 1, expected: bean, desired: { ...bean, name: 'My draft' } })
+  page.once('dialog', dialog => dialog.dismiss())
+  await discard.click()
+  await expect(discard).toBeVisible()
+  expect(await raw(sibling)).toBe(before)
+  page.once('dialog', dialog => dialog.accept())
+  await discard.click()
+  await expect(page.getByPlaceholder('Эфиопия Иргачефф')).toHaveValue('Sibling committed')
+  await expect(discard).toHaveCount(0)
+  expect(await raw(sibling)).toBe(before)
+  await page.getByPlaceholder('Yirgacheffe').fill('New region')
+  await expect.poll(async () => (await rows(sibling))[0]).toMatchObject({ name: 'Sibling committed', origin: 'New region' })
 })

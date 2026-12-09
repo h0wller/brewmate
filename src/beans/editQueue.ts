@@ -107,6 +107,7 @@ export function createBeanEditQueue(
   }
 
   async function retry(): Promise<void> {
+    if (running) return
     blocked = false
     error = null
     await flush()
@@ -122,5 +123,40 @@ export function createBeanEditQueue(
     return true
   }
 
-  return { state, edit, retry, replace }
+  function drafts(): Array<{ expected: BeanProfile; desired: BeanProfile }> {
+    return Array.from(pending.values(), ({ expected, desired }) => ({ expected, desired }))
+  }
+
+  /** Explicitly abandon only the selected draft after a fresh strict read.
+   * Never write storage or discard a changed draft while waiting for the lock. */
+  async function discard(desired: BeanProfile, read: () => BeanProfile[]): Promise<boolean> {
+    const current = pending.get(desired.id)
+    if (running || !blocked || !current || stableJson(current.desired) !== stableJson(desired)) return false
+    running = true
+    publish()
+    try {
+      return await deps.withLock(() => {
+        const edit = pending.get(desired.id)
+        if (!edit || stableJson(edit.desired) !== stableJson(desired)) {
+          error = 'Черновик изменился. Проверьте его перед отменой.'
+          return false
+        }
+        const latest = read()
+        confirmed = latest
+        pending.delete(desired.id)
+        finish(edit, false)
+        blocked = pending.size > 0
+        error = blocked ? 'Остались несохранённые изменения зерна.' : null
+        return true
+      })
+    } catch (reason) {
+      error = reason instanceof Error ? reason.message : String(reason)
+      return false
+    } finally {
+      running = false
+      publish()
+    }
+  }
+
+  return { state, edit, retry, replace, drafts, discard }
 }
