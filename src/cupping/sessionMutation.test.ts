@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CuppingSession } from './types'
-import { emptyLot } from './cupping/sca'
-import { deleteStoredSession, mutateStoredSession, readStoredSessions, mutateStoredBean } from './storage'
+import type { CuppingSession } from '../types'
+import { emptyLot } from './sca'
+import { deleteStoredSession, mutateStoredSession, readStoredSessions, mutateStoredBean } from '../storage'
 
 const key = 'brewmate.cupping.v1'
 const marker = 'brewmate.deleted.v1'

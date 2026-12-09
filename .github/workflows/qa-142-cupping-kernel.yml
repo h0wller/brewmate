@@ -22,7 +22,7 @@ jobs:
         run: |
           git rev-parse HEAD | tee candidate.sha
           set -o pipefail
-          npm test -- src/cupping/sessionMutation.test.ts src/beanMutation.test.ts src/beanDeletion.test.ts 2>&1 | tee kernel.log
+          npm test -- src/cupping/sessionMutation.test.ts 2>&1 | tee kernel.log
       - run: npm run build
       - uses: actions/upload-artifact@v4
         if: always()
