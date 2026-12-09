@@ -8,10 +8,6 @@ jobs:
   scoped-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [concurrent-apply, scoped-regression]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,17 +16,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Protected browser apply and regression
+      - name: Concurrent measured-cup deletion before local apply
         shell: bash
         env:
-          BREWMATE_QA146_CONCURRENT_APPLY: ${{ matrix.mode == 'concurrent-apply' && '1' || '0' }}
-          BREWMATE_QA146_SCOPED_BROWSER: ${{ matrix.mode == 'scoped-regression' && '1' || '0' }}
+          BREWMATE_QA146_CONCURRENT_DELETE: '1'
         run: |
           set -o pipefail
-          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-${{ matrix.mode }}.log
+          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-concurrent-delete.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-${{ matrix.mode }}-log
-          path: release-safety-146-${{ matrix.mode }}.log
+          name: release-safety-146-concurrent-delete-log
+          path: release-safety-146-concurrent-delete.log
           retention-days: 7

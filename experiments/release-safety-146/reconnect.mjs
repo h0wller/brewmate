@@ -19,7 +19,8 @@ const CURRENT = '3569702de02a53c09a97cbf8011045ab0d55fbe4'
 const PROTECTED = 'd88440851ec340a58a23112503036e41418b033f'
 const ORIGIN = 'http://127.0.0.1:4173'
 const FAKE = 'https://release-safety-146.invalid'
-const APPLY = process.env.BREWMATE_QA146_CONCURRENT_APPLY === '1'
+const DELETE_APPLY = process.env.BREWMATE_QA146_CONCURRENT_DELETE === '1'
+const APPLY = process.env.BREWMATE_QA146_CONCURRENT_APPLY === '1' || DELETE_APPLY
 const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1' || APPLY
 const RECOVERY_IMPORT = process.env.BREWMATE_QA146_RECOVERY_IMPORT === '1'
 const ADMISSION = process.env.BREWMATE_QA146_LOCAL_ADMISSION === '1' || RECOVERY_IMPORT
@@ -435,7 +436,7 @@ try {
   browser=await chromium.launch()
   if(SCOPED){
     const harness={sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN}
-    if(APPLY)await runConcurrentApply(harness)
+    if(APPLY)await runConcurrentApply(harness,DELETE_APPLY?'deletion':'measurement')
     else await runScopedBrowser(harness)
   }else{
     await scenario('BM-Q146-BASE-TEST',false)

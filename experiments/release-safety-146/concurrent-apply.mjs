@@ -28,7 +28,8 @@ async function outbox(page,key){
     }
   }),key)
 }
-export async function runConcurrentApply(h){
+export async function runConcurrentApply(h,kind='measurement'){
+  assert.ok(['measurement','deletion'].includes(kind))
   const {sql,snapshot,legacyRow,protectedRow,device,switchBuild,sync,stored,modules,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN}=h
   let old,current,sibling
   try{
@@ -71,6 +72,80 @@ export async function runConcurrentApply(h){
     await sibling.getByRole('heading',{name:cup.title}).waitFor()
     assert.deepEqual(await modules(sibling),current.modules)
     assert.deepEqual(await stored(sibling,recordsKey),firstLocal)
+    if(kind==='deletion'){
+      // A genuine user-confirmed deletion, not a direct storage edit.
+      // Keep the first committed server observation and exact receipt as
+      // controls; the legacy/current fixture has no retirement-ledger writer.
+      await sibling.getByRole('button',{name:'Удалить запись',exact:true}).click()
+      await sibling.waitForURL(/#\/journal$/)
+      await h.until('confirmed current deletion',async()=>JSON.stringify(await stored(sibling,logsKey))==='[]')
+      const deleted=await stored(sibling,deletedKey)
+      assert.ok(deleted[cup.id]>cup.updatedAt)
+      assert.equal(deleted['qa-146-retired-control'],marker['qa-146-retired-control'])
+      assert.deepEqual(await stored(sibling,recordsKey),[])
+      assert.deepEqual(await stored(current.page,logsKey),[])
+      assert.deepEqual(snapshot(),committed)
+      assert.equal(await current.page.evaluate(()=>document.documentElement.dataset.qa146ApplyWaiting),'yes')
+      await current.page.evaluate(()=>document.dispatchEvent(new Event('qa146-resume-apply')))
+      const result=current.page.getByText(outcome).first()
+      await result.waitFor()
+      const message=await result.innerText()
+      const after=await stored(current.page,recordsKey)
+      const archived=await outbox(current.page,archive)
+      console.log(JSON.stringify({phase:'concurrent measured-cup deletion',resultText:message,localLogs:(await stored(current.page,logsKey)).length,localExtraction:after,markerRetained:(await stored(current.page,deletedKey))[cup.id]===deleted[cup.id],archivePresent:archived!==null,writes:writes(current).length,generation:protectedRow(snapshot(),A).generation}))
+      assert.deepEqual(await stored(current.page,logsKey),[],'delayed response must not resurrect deleted cup')
+      assert.deepEqual(await stored(current.page,deletedKey),deleted,'confirmed marker must not be erased or weakened')
+      assert.deepEqual(after,[],'no live orphan observation after intentional local deletion')
+      assert.doesNotMatch(message,success)
+      assert.deepEqual(snapshot(),committed)
+      assert.deepEqual(await outbox(current.page,slot),receipt)
+      assert.equal(writes(current).length,1)
+      assert.equal(ordinary(current).length,0)
+      await current.page.reload()
+      assert.deepEqual(await stored(current.page,logsKey),[])
+      assert.deepEqual(await stored(current.page,deletedKey),deleted)
+      assert.deepEqual(await stored(current.page,recordsKey),[])
+      assert.deepEqual(snapshot(),committed)
+      console.log('PASS delayed local apply cannot resurrect explicitly deleted measured cup or weaken marker; old receipt/server copy intact')
+      // This is a characterization of the existing protected transport,
+      // not approval of a new retirement implementation. It cannot rotate
+      // without a first local-apply witness; otherwise its next operation
+      // must be refused unless it supplies the existing ledger contract.
+      assert.deepEqual(archived,receipt,'first local apply must retain the exact historical receipt')
+      await current.page.getByRole('button',{name:/Синхронизировать/}).click()
+      const secondResult=current.page.getByText(outcome).first()
+      await secondResult.waitFor()
+      const secondText=await secondResult.innerText()
+      const next=writes(current)[1]
+      console.log(JSON.stringify({phase:'explicit measured-cup deletion attempt',resultText:secondText,writes:writes(current).length,serverStatus:next?.reply?.status,hasRetirementLedger:!!next?.body?.p_data?.retiredExtractionIds,generation:protectedRow(snapshot(),A).generation}))
+      assert.equal(writes(current).length,2)
+      assert.notEqual(next.body.p_operation_id,first.body.p_operation_id)
+      assert.equal(next.body.p_expected_generation,2)
+      assert.deepEqual(next.body.p_data.logs,[])
+      assert.equal(next.body.p_data.deleted[cup.id],deleted[cup.id])
+      assert.deepEqual(next.body.p_data.extractionRecords,[])
+      assert.equal(next.reply.status,'missing_observation_retirement','known C2 retirement contract must refuse deletion without observation witness ledger')
+      assert.doesNotMatch(secondText,success)
+      assert.deepEqual(snapshot(),committed)
+      assert.deepEqual(await outbox(current.page,archive),receipt)
+      const pending={version:1,scope:{subject:SUBJECT,code:A},raw:next.raw,receipt:null}
+      assert.deepEqual(await outbox(current.page,slot),pending)
+      assert.equal(await outbox(current.page,'qa146-applied:'+next.body.p_operation_id),null)
+      const staged=await stored(current.page,recordsKey)
+      assert.equal(staged.version,1)
+      assert.deepEqual(staged.records,[])
+      assert.deepEqual(staged.staged,[{record:firstLocal[0],anchor:firstLocal[0].cupAnchor}])
+      await current.page.reload()
+      assert.deepEqual(await stored(current.page,logsKey),[])
+      assert.deepEqual(await stored(current.page,deletedKey),deleted)
+      assert.deepEqual(await stored(current.page,recordsKey),staged)
+      assert.deepEqual(await outbox(current.page,slot),pending)
+      assert.deepEqual(snapshot(),committed)
+      assert.equal(ordinary(current).length,0)
+      console.log('PASS existing server refusal retains original remote cup/observation, exact pending deletion and staged local recovery; retirement writer still absent')
+      console.log('PASS measured-cup deletion characterization only; NOT successful retirement, positive activation or release acceptance')
+      return
+    }
     await save(sibling,'1,42')
     const concurrent=await stored(sibling,recordsKey)
     assert.equal(concurrent.length,2)
