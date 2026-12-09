@@ -645,3 +645,115 @@ for (const edit of [false, true]) {
     }
   })
 }
+
+for (const boundary of ['after-read', 'during-recipe-write']) {
+  test('genuine sibling commit during paused import: ' + boundary, async ({ page, context }) => {
+    await context.addInitScript(({ key, row }) => {
+      if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__bean_race_seed')) return
+      localStorage.setItem('__bean_race_seed', 'yes')
+      localStorage.setItem(key, JSON.stringify([row]))
+    }, { key: beansKey, row: localBean })
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const sibling = await context.newPage()
+    await sibling.goto('/#/beans/' + localBean.id)
+    const field = sibling.getByPlaceholder('Эфиопия Иргачефф')
+    await expect(field).toHaveValue(localBean.name)
+
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'), page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+    ])
+    await page.evaluate(({ key, boundary }) => {
+      const writes: string[] = []
+      Object.defineProperty(window, '__qaImportWrites', { value: writes })
+      const read = Storage.prototype.getItem
+      const write = Storage.prototype.setItem
+      let fired = false
+      const hold = (value: string | null) => {
+        if (fired) return
+        fired = true
+        alert(JSON.stringify({ boundary, value }))
+      }
+      if (boundary === 'after-read') Storage.prototype.getItem = function (k) {
+        const value = read.call(this, k)
+        if (k === key && this === localStorage) hold(value)
+        return value
+      }
+      Storage.prototype.setItem = function (k, v) {
+        if (this === localStorage) {
+          writes.push(k)
+          if (boundary === 'during-recipe-write' && k === 'brewmate.recipes.v1') hold(read.call(this, key))
+        }
+        return write.call(this, k, v)
+      }
+    }, { key: beansKey, boundary })
+    const newer = 'Sibling persisted during ' + boundary
+    let captured: string | undefined
+    let siblingSnapshot: Record<string,string|null> | undefined
+    const dialogRun = page.waitForEvent('dialog', { timeout: 8000 }).then(async dialog => {
+      try {
+        const message = JSON.parse(dialog.message())
+        expect(message.boundary).toBe(boundary)
+        expect(JSON.parse(message.value)).toEqual([localBean])
+        captured = message.value
+        await field.fill(newer, { timeout: 3500 })
+        await expect.poll(async () => JSON.parse((await storageSnapshot(sibling))[beansKey]!)[0]?.name, { timeout: 3500 }).toBe(newer)
+        siblingSnapshot = await storageSnapshot(sibling)
+        expect(JSON.parse(siblingSnapshot[beansKey]!)[0].updatedAt).toBeGreaterThan(localBean.updatedAt)
+      } finally { await dialog.dismiss() }
+    })
+    await Promise.all([dialogRun, chooser.setFiles({name:'race-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+      app:'brewmate', version:1, recipes:[recipe], beans:[], deleted:{},
+    }))})])
+    await expect(page.getByText(/Импортировано: рецептов 1|Данные о зерне изменились/)).toBeVisible()
+    await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+    const writes = await page.evaluate(() => (window as unknown as { __qaImportWrites: string[] }).__qaImportWrites)
+    const persisted = await storageSnapshot(page)
+    await page.close()
+    const reopened = await context.newPage()
+    await reopened.goto('/#/settings')
+    await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const afterReopen = await storageSnapshot(reopened)
+    console.log('Interleave confirmed', JSON.stringify({ boundary, captured, sibling: siblingSnapshot?.[beansKey], persisted: persisted[beansKey], reopened: afterReopen[beansKey], recipeApplied: !!persisted['brewmate.recipes.v1']?.includes(recipe.id) }))
+    expect(afterReopen[beansKey]).toBe(siblingSnapshot?.[beansKey])
+    expect(writes).toEqual(['brewmate.recipes.v1'])
+    expect(JSON.parse(afterReopen['brewmate.recipes.v1']!)).toContainEqual(recipe)
+  })
+}
+
+test('full backup never promotes a failed local recipe deletion marker', async ({ page, context }) => {
+  const history = { historical: 50 }
+  await seedProtected(context, JSON.stringify([healthyLog]), JSON.stringify(history), [recipe])
+  await injectWriteFailure(context)
+  await page.goto('/#/brew/' + recipe.id + '/edit')
+  await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
+  await failWrites(page, deletedKey)
+  await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  await expect(warning(page)).toContainText('Не удалось сохранить данные')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+  expect(JSON.parse((await readDeleted(page))!)).toEqual(history)
+  await allowWrites(page)
+  await page.evaluate(() => { location.hash = '/settings' })
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  const before = await storageSnapshot(page)
+  await upload(page, { app:'brewmate',version:1,recipes:[{ ...recipe, id:'new-pending-control' }],
+    logs:[{...healthyLog,id:'new-journal-control'}], deleted: {} })
+  await expect(page.getByText(/Импортировано: рецептов 1|Состояние удалений изменилось/)).toBeVisible()
+  console.log('PENDING_FULL_IMPORT', JSON.stringify({before: before[deletedKey], after:(await storageSnapshot(page))[deletedKey]}))
+  expect(await storageSnapshot(page)).toEqual(before)
+  await expect(page.getByText(/Состояние удалений изменилось/)).toBeVisible()
+})
+
+test('full backup refuses an unreadable deletion map before any write', async ({ page }) => {
+  await page.goto('/#/settings')
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await page.evaluate(key => localStorage.setItem(key, '{"opaque":null}'), deletedKey)
+  const before = await storageSnapshot(page)
+  await upload(page, { app:'brewmate',version:1,recipes:[recipe],logs:[{...healthyLog,id:'new-journal-control'}],deleted:{} })
+  const outcome = page.getByText(/Импортировано: рецептов 1|❌ Импорт:/)
+  await expect(outcome).toBeVisible()
+  console.log('UNREADABLE_FULL_IMPORT', JSON.stringify({before:before[deletedKey],after:(await storageSnapshot(page))[deletedKey]}))
+  expect(await storageSnapshot(page)).toEqual(before)
+  await expect(outcome).toContainText('❌ Импорт:')
+})
