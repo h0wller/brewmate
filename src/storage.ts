@@ -201,101 +201,114 @@ export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
-/** Strict current snapshot for coordinated Bean mutations. Never turn a read
- * failure, malformed list or duplicate identity into an empty collection. */
-export function readStoredBeans(): BeanProfile[] {
-  const raw: unknown = JSON.parse(localStorage.getItem(BKEY) ?? '[]')
-  if (!Array.isArray(raw)) throw new Error('Исходные данные о зерне повреждены.')
-  const ids = new Set<string>()
-  for (const bean of raw) {
-    if (!hasStoredId(bean) || !bean.id || ids.has(bean.id)) throw new Error('Исходные данные о зерне повреждены.')
-    ids.add(bean.id)
-  }
-  return raw as BeanProfile[]
+type MutableRecord = { id: string; createdAt: number; updatedAt?: number }
+type RecordMutation<T> = { kind: 'create'; record: T } | { kind: 'edit'; expected: T; record: T }
+type RecordMutationResult<T> = { records: T[] } | { error: string }
+type RecordDeletionResult<T> =
+  | { status: 'failed'; pendingAt?: number }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; deleted: Tombstones; records: T[] }
+
+interface RecordSlot<T extends MutableRecord> {
+  key: string
+  label: string
+  read: () => T[]
+  write: (rows: T[]) => boolean
+  valid: (row: T) => boolean
 }
 
-export type BeanMutation =
-  | { kind: 'create'; bean: BeanProfile }
-  | { kind: 'edit'; expected: BeanProfile; bean: BeanProfile }
+function readStrictRecords<T extends MutableRecord>(key: string, label: string): T[] {
+  const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+  if (!Array.isArray(raw)) throw new Error('Исходные данные повреждены: ' + label)
+  const ids = new Set<string>()
+  for (const row of raw) {
+    if (!hasStoredId(row) || !row.id || ids.has(row.id)) throw new Error('Исходные данные повреждены: ' + label)
+    ids.add(row.id)
+  }
+  return raw as T[]
+}
 
-export type BeanMutationResult = { beans: BeanProfile[] } | { error: string }
+export const readStoredBeans = (): BeanProfile[] => readStrictRecords(BKEY, 'зерно')
+export const readStoredSessions = (): CuppingSession[] => readStrictRecords(CKEY, 'каппинг')
 
-/** Single-record create/edit under the existing journal lock. This primitive
- * does not yet replace legacy UI snapshot writers; no mixed-version guarantee. */
-export function mutateStoredBean(change: BeanMutation): BeanMutationResult {
+const beanSlot: RecordSlot<BeanProfile> = {
+  key: BKEY, label: 'зерно', read: readStoredBeans, write: saveBeans,
+  valid: bean => typeof bean.name === 'string',
+}
+const sessionSlot: RecordSlot<CuppingSession> = {
+  key: CKEY, label: 'каппинг', read: readStoredSessions, write: saveSessions,
+  valid: session => typeof session.title === 'string' && (session.form === 'sca' || session.form === 'coe') &&
+    Array.isArray(session.lots) && session.lots.length > 0 &&
+    session.lots.every(lot => hasStoredId(lot) && !!lot.id) &&
+    new Set(session.lots.map(lot => lot.id)).size === session.lots.length,
+}
+
+/** Cooperating writers share the journal lock. Conservatively refuse any
+ * existing marker until the global identity contract is resolved (#133). */
+function mutateRecord<T extends MutableRecord>(slot: RecordSlot<T>, change: RecordMutation<T>): RecordMutationResult<T> {
   try {
     assertJournalMutationHeld()
-    const beans = readStoredBeans()
+    const records = slot.read()
     const deleted = readStoredDeleted()
-    const id = change.bean.id
-    const current = beans.find(bean => bean.id === id)
-    if (!id || !Number.isSafeInteger(change.bean.createdAt) || change.bean.createdAt <= 0 ||
-        typeof change.bean.name !== 'string') throw new Error('Некорректные данные о зерне.')
-    if (Object.hasOwn(deleted, id)) {
-      return { error: 'Идентификатор зерна имеет метку удаления. Сохранение остановлено.' }
+    const record = change.record
+    const id = record.id
+    const current = records.find(row => row.id === id)
+    if (!id || !Number.isSafeInteger(record.createdAt) || record.createdAt <= 0 || !slot.valid(record)) {
+      throw new Error('Некорректные данные: ' + slot.label)
     }
-    let next: BeanProfile[]
+    if (Object.hasOwn(deleted, id)) return { error: 'Идентификатор имеет метку удаления. Сохранение остановлено.' }
+    let next: T[]
     if (change.kind === 'create') {
-      if (current) return { error: 'Идентификатор зерна уже используется.' }
+      if (current) return { error: 'Идентификатор уже используется.' }
       const updatedAt = Date.now()
       if (!Number.isSafeInteger(updatedAt) || updatedAt <= 0) throw new Error('Некорректное время сохранения.')
-      next = [{ ...change.bean, updatedAt }, ...beans]
+      next = [{ ...record, updatedAt }, ...records]
     } else {
-      if (!current || change.expected.id !== id ||
-          current.createdAt !== change.bean.createdAt ||
-          !Number.isSafeInteger(current.updatedAt ?? 0) ||
-          stableJson(current) !== stableJson(change.expected)) {
-        return { error: 'Данные о зерне изменились. Сохранение остановлено; обновите запись перед повтором.' }
+      if (!current || change.expected.id !== id || current.createdAt !== record.createdAt ||
+          !Number.isSafeInteger(current.updatedAt ?? 0) || stableJson(current) !== stableJson(change.expected)) {
+        return { error: 'Запись изменилась. Сохранение остановлено; обновите запись перед повтором.' }
       }
       const previous = current.updatedAt ?? 0
       const updatedAt = Math.max(Date.now(), previous + 1)
       if (!Number.isSafeInteger(updatedAt) || updatedAt <= previous) throw new Error('Некорректное время сохранения.')
-      const saved = { ...current, ...change.bean, updatedAt }
-      next = beans.map(bean => bean.id === id ? saved : bean)
+      const saved = { ...current, ...record, updatedAt }
+      next = records.map(row => row.id === id ? saved : row)
     }
-    if (saveBeans(next)) return { beans: next }
+    if (slot.write(next)) return { records: next }
   } catch (error) {
-    reportStorageError(BKEY, error)
+    reportStorageError(slot.key, error)
   }
-  return { error: 'Не удалось сохранить зерно. Проверьте хранилище и повторите попытку.' }
+  return { error: 'Не удалось сохранить данные: ' + slot.label + '. Проверьте хранилище и повторите попытку.' }
 }
 
-
-export type BeanDeletionResult =
-  | { status: 'failed'; pendingAt?: number }
-  | { status: 'marker_only'; deleted: Tombstones }
-  | { status: 'deleted'; deleted: Tombstones; beans: BeanProfile[] }
-
-/** The existing wire tombstone namespace is global. Do not emit a Bean
- * marker for an ambiguous ID, even if a different local collection owns it.
- * This only verifies local evidence, not global identity across devices. */
-function assertBeanDeletionIdentity(id: string): void {
-  for (const key of [RKEY, CKEY, LKEY, GRIND_CHECKS_KEY, DIAL_IN_PROFILES_KEY]) {
+/** Existing shared wire marker namespace: refuse locally ambiguous identity.
+ * This is not global identity validation across devices. */
+function assertRecordDeletionIdentity(id: string, ownKey: string): void {
+  for (const key of [RKEY, CKEY, BKEY, LKEY, GRIND_CHECKS_KEY, DIAL_IN_PROFILES_KEY]) {
+    if (key === ownKey) continue
     const rows: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (!Array.isArray(rows) || !rows.every(row => hasStoredId(row) && !!row.id) ||
         rows.some(row => row.id === id)) {
-      throw new Error('Не удалось подтвердить уникальность идентификатора зерна. Удаление остановлено.')
+      throw new Error('Не удалось подтвердить уникальность идентификатора. Удаление остановлено.')
     }
   }
 }
 
-/** Confirm the deletion marker before removing the row. Retry a partial
- * deletion against the same expected record without advancing the marker. */
-export function deleteStoredBean(expected: BeanProfile, requestedAt: number): BeanDeletionResult {
+function deleteRecord<T extends MutableRecord>(slot: RecordSlot<T>, expected: T, requestedAt: number): RecordDeletionResult<T> {
   try {
     assertJournalMutationHeld()
-    const beans = readStoredBeans()
+    const records = slot.read()
     const deleted = readStoredDeleted()
     const id = expected.id
     if (!id || !Number.isSafeInteger(expected.createdAt) || expected.createdAt <= 0 ||
         !Number.isSafeInteger(expected.updatedAt ?? 0) || !Number.isSafeInteger(requestedAt) ||
         requestedAt <= 0) return { status: 'failed' }
-    assertBeanDeletionIdentity(id)
-    const current = beans.find(bean => bean.id === id)
+    assertRecordDeletionIdentity(id, slot.key)
+    const current = records.find(row => row.id === id)
     const old = Object.hasOwn(deleted, id) ? deleted[id] : undefined
     if (!current) {
       return old !== undefined && old >= (expected.updatedAt ?? 0)
-        ? { status: 'deleted', deleted, beans }
+        ? { status: 'deleted', deleted, records }
         : { status: 'failed' }
     }
     if (stableJson(current) !== stableJson(expected)) return { status: 'failed' }
@@ -307,13 +320,45 @@ export function deleteStoredBean(expected: BeanProfile, requestedAt: number): Be
     }
     const confirmed = readStoredDeleted()
     if (!Object.hasOwn(confirmed, id) || confirmed[id] < timestamp) return { status: 'failed' }
-    const next = beans.filter(bean => bean.id !== id)
-    if (!saveBeans(next)) return { status: 'marker_only', deleted: confirmed }
-    return { status: 'deleted', deleted: confirmed, beans: next }
+    const next = records.filter(row => row.id !== id)
+    if (!slot.write(next)) return { status: 'marker_only', deleted: confirmed }
+    return { status: 'deleted', deleted: confirmed, records: next }
   } catch (error) {
-    reportStorageError(BKEY, error)
+    reportStorageError(slot.key, error)
     return { status: 'failed' }
   }
+}
+
+export type BeanMutation =
+  | { kind: 'create'; bean: BeanProfile }
+  | { kind: 'edit'; expected: BeanProfile; bean: BeanProfile }
+export type BeanMutationResult = { beans: BeanProfile[] } | { error: string }
+export function mutateStoredBean(change: BeanMutation): BeanMutationResult {
+  const result = mutateRecord(beanSlot, change.kind === 'create'
+    ? { kind: 'create', record: change.bean }
+    : { kind: 'edit', expected: change.expected, record: change.bean })
+  return 'error' in result ? result : { beans: result.records }
+}
+
+export type BeanDeletionResult =
+  | { status: 'failed'; pendingAt?: number }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; deleted: Tombstones; beans: BeanProfile[] }
+export function deleteStoredBean(expected: BeanProfile, requestedAt: number): BeanDeletionResult {
+  const result = deleteRecord(beanSlot, expected, requestedAt)
+  return result.status === 'deleted'
+    ? { status: 'deleted', deleted: result.deleted, beans: result.records }
+    : result
+}
+
+export type CuppingMutation = RecordMutation<CuppingSession>
+export type CuppingMutationResult = RecordMutationResult<CuppingSession>
+export type CuppingDeletionResult = RecordDeletionResult<CuppingSession>
+export function mutateStoredSession(change: CuppingMutation): CuppingMutationResult {
+  return mutateRecord(sessionSlot, change)
+}
+export function deleteStoredSession(expected: CuppingSession, requestedAt: number): CuppingDeletionResult {
+  return deleteRecord(sessionSlot, expected, requestedAt)
 }
 
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs
