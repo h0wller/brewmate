@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHmac, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { runScopedBrowser } from './scoped-browser.mjs'
+import { runLocalNamespace } from './local-namespace.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -16,6 +17,8 @@ const PROTECTED = 'd88440851ec340a58a23112503036e41418b033f'
 const ORIGIN = 'http://127.0.0.1:4173'
 const FAKE = 'https://release-safety-146.invalid'
 const SCOPED = process.env.BREWMATE_QA146_SCOPED_BROWSER === '1'
+const LOCAL = process.env.BREWMATE_QA146_LOCAL_NAMESPACE === '1'
+assert.ok(!(SCOPED&&LOCAL),'choose one experiment mode')
 const DB = SCOPED ? 'brewmate_release_146_scoped' : 'brewmate_release_146'
 const SECRET = 'ci-only-release-146-' + randomUUID()
 const SUBJECT = '11111111-1111-4111-8111-111111111111'
@@ -91,6 +94,7 @@ async function device(code, protectedClient=false) {
   await context.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===ORIGIN)return route.continue()
+    if(LOCAL)return route.abort()
     const rpc = protectedClient && ['/rest/v1/rpc/protected_read_probe','/rest/v1/rpc/protected_write_receipt_probe'].includes(u.pathname)
     if(u.origin!==FAKE||(!rpc&&u.pathname!=='/rest/v1/sync'))return route.abort()
     const headers=await req.allHeaders()
@@ -265,9 +269,24 @@ async function scenario(code,fenced) {
     console.log(JSON.stringify({phase:'compatible protected RPC committed',generation:row.generation,operationId,oldEndpointUnchanged:true,recordCount:row.data.extractionRecords.length}))
   } finally {await current?.context.close();await old.context.close()}
 }
+async function startBuildServer(){
+  server=spawn(process.execPath,['scripts/e2e/pwa-server.mjs'],{cwd:currentTree,env:{...process.env,BREWMATE_E2E_BASE_DIR:oldTree},stdio:'inherit'})
+  let serverFailure
+  server.once('error',error=>{serverFailure=error})
+  const buildDeadline=Date.now()+300000
+  for(;;){
+    if(serverFailure)throw serverFailure
+    if(server.exitCode!==null||server.signalCode!==null)throw Error('Build server exited before readiness: '+(server.exitCode??server.signalCode))
+    let ready=false
+    try{ready=(await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)})).ok}catch{}
+    if(ready)break
+    if(Date.now()>=buildDeadline)throw Error('Timed out: actual build server')
+    await sleep(500)
+  }
+}
 try {
   assert.equal(process.platform,'linux','use disposable Linux runner')
-  for(const name of ['git','docker','npm'])run(name,['--version'])
+  for(const name of ['git',...(LOCAL?[]:['docker']),'npm'])run(name,['--version'])
   // No preexisting service at the fixed port used by the checked-in PWA harness.
   let occupied=false
   try {await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)});occupied=true}catch {}
@@ -314,6 +333,11 @@ try {
   for(const cwd of [oldTree,currentTree])run('npm',['ci'],{cwd})
   run('npm',['exec','--','playwright','install','--with-deps','chromium'],{cwd:currentTree})
   const {chromium}=createRequire(join(currentTree,'package.json'))('@playwright/test')
+  if(LOCAL){
+    await startBuildServer()
+    browser=await chromium.launch()
+    await runLocalNamespace({device,switchBuild,stored,modules,until,logsKey,recordsKey,deletedKey,cup,recipe,ORIGIN})
+  }else{
   docker('network','create',network);owned.network=true
   docker('run','-d','--name',dbContainer,'--label','brewmate.release146=yes','--network',network,
     '-e','POSTGRES_USER=postgres','-e','POSTGRES_PASSWORD=ci-only-release-146','-e','POSTGRES_DB='+DB,'postgres:17.6-alpine');owned.db=true
@@ -340,19 +364,7 @@ try {
   upstream='http://'+docker('port',apiContainer,'3000/tcp')
   assert.match(upstream,/^http:\/\/127\.0\.0\.1:\d+$/)
   await until('disposable PostgREST',async()=>(await fetch(upstream+'/',{signal:AbortSignal.timeout(1000)})).ok)
-  server=spawn(process.execPath,['scripts/e2e/pwa-server.mjs'],{cwd:currentTree,env:{...process.env,BREWMATE_E2E_BASE_DIR:oldTree},stdio:'inherit'})
-  let serverFailure
-  server.once('error',error=>{serverFailure=error})
-  const buildDeadline=Date.now()+300000
-  for(;;){
-    if(serverFailure)throw serverFailure
-    if(server.exitCode!==null||server.signalCode!==null)throw Error('Build server exited before readiness: '+(server.exitCode??server.signalCode))
-    let ready=false
-    try{ready=(await fetch(ORIGIN+'/__e2e/health',{signal:AbortSignal.timeout(1000)})).ok}catch{}
-    if(ready)break
-    if(Date.now()>=buildDeadline)throw Error('Timed out: actual build server')
-    await sleep(500)
-  }
+  await startBuildServer()
   browser=await chromium.launch()
   if(SCOPED){
     await runScopedBrowser({sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN})
@@ -360,6 +372,7 @@ try {
     await scenario('BM-Q146-BASE-TEST',false)
     await scenario('BM-Q146-GARD-TEST',true)
     console.log('PASS #146 isolated fixture: actual old reconnect orphan characterized; global legacy ACL freeze rejects old and direct writes; existing protected RPC commits. NOT release acceptance.')
+  }
   }
 } finally {
   await browser?.close()
