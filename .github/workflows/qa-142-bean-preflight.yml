@@ -1,0 +1,55 @@
+name: QA 142 bean preflight
+on:
+  push:
+    branches: [qa/142-bean-preflight]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: RED on exact prior candidate
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee candidate.sha
+          cp src/SyncSettings.tsx /tmp/SyncSettings.candidate.tsx
+          cp src/backup.ts /tmp/backup.candidate.ts
+          git show c629a561ef9b6bc78845d9a57b0860a0626713d4:src/SyncSettings.tsx > src/SyncSettings.tsx
+          git show c629a561ef9b6bc78845d9a57b0860a0626713d4:src/backup.ts > src/backup.ts
+          set +e
+          npm run test:e2e -- --config playwright.142-bean-preflight.config.ts > red.log 2>&1
+          status=$?
+          cat red.log
+          echo "$status" > red.exit
+          cp /tmp/SyncSettings.candidate.tsx src/SyncSettings.tsx
+          cp /tmp/backup.candidate.ts src/backup.ts
+          test "$status" = 1
+      - name: GREEN on candidate
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:e2e -- --config playwright.142-bean-preflight.config.ts 2>&1 | tee green.log
+      - name: Cupping regression
+        run: npm run test:e2e -- --config playwright.142-cupping-late-ack.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-bean-preflight
+          path: |
+            candidate.sha
+            red.log
+            red.exit
+            green.log
+            test-results/
+          retention-days: 7
