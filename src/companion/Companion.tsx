@@ -57,7 +57,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
         return
       }
-      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel()))
+      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode))
     }
     else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else say(explainTerm('dose'))
