@@ -1,13 +1,13 @@
 // #146 disposable browser transport experiment. Never included in the product
 // except by the isolated runner's temporary worktree patch. No production Auth,
-// local namespace activation, raw-v2, automatic rotation or general endpoint support.
+// local namespace activation, raw-v2, or general endpoint support.
 import type { SyncConfig, SyncData, SyncStore, syncWithStore } from '../sync'
 import type { LocalSyncData } from '../merge'
 import { buildPayload, mergeData, sanitizeData, stableJson } from '../merge'
 import { stageExtractionRecords } from '../../storage'
 import { withJournalMutation } from '../../journalMutation'
 import { STAGE_STORE } from './protected-stage-idb.mjs'
-import { prepareProtectedOperation, readProtectedOperation, resumeProtectedOperation } from './protected-stage-idb-outbox.mjs'
+import { OUTBOX_SLOT, prepareProtectedOperation, readProtectedOperation, resumeProtectedOperation } from './protected-stage-idb-outbox.mjs'
 
 const ORIGIN='http://127.0.0.1:4173'
 const ENDPOINT='https://release-safety-146.invalid'
@@ -16,6 +16,68 @@ const DB='brewmate-qa146-protected-v1'
 const pendingMessage='Защищённая синхронизация не подтверждена. Исходная операция сохранена; повторите синхронизацию.'
 const stopMessage='Защищённая синхронизация остановлена. Сохраните локальные данные; автоматическая замена не выполнена.'
 type Revision={status:'ok';data:Record<string,unknown>;generation:number;updated_at:string}
+type Committed=Extract<Awaited<ReturnType<typeof readProtectedOperation>>, {status:'committed'}>
+const appliedCandidates=new WeakMap<SyncData,Committed>()
+
+// The immutable archive is also the local-apply witness. A receipt alone
+// does not authorize retirement. Never overwrite an archive, delete a pending
+// slot, or retire a different active operation. All comparisons and mutations
+// use the same IDB readwrite transaction and acknowledge only on completion.
+function archiveApplied(db:IDBDatabase,done:Committed,retire:boolean):Promise<boolean>{
+  const expected=JSON.stringify({version:1,scope,raw:done.raw,receipt:done.receipt})
+  const key='qa146-applied:'+JSON.parse(done.raw).p_operation_id
+  return new Promise(resolve=>{
+    let tx:IDBTransaction
+    try{tx=db.transaction(STAGE_STORE,'readwrite')}catch{resolve(false);return}
+    let success=false
+    tx.oncomplete=()=>resolve(success)
+    tx.onabort=()=>resolve(false)
+    const abort=()=>{try{tx.abort()}catch{/* already aborted */}}
+    try{
+      const store=tx.objectStore(STAGE_STORE)
+      const active=store.openCursor(OUTBOX_SLOT)
+      active.onsuccess=()=>{
+        try{
+          // Active bytes must be those verified by the pinned outbox reader.
+          if(active.result?.value!==expected)return
+          const archived=store.openCursor(key)
+          archived.onsuccess=()=>{
+            try{
+              const existing=archived.result
+              if(existing&&existing.value!==expected)return
+              if(retire){
+                if(!existing)return
+                const removed=store.delete(OUTBOX_SLOT)
+                removed.onsuccess=()=>{
+                  const check=store.openCursor(OUTBOX_SLOT)
+                  check.onsuccess=()=>{if(check.result!==null)abort();else success=true}
+                }
+              }else if(existing){success=true}
+              else{
+                const added=store.add(expected,key)
+                added.onsuccess=()=>{
+                  const check=store.openCursor(key)
+                  check.onsuccess=()=>{if(check.result?.value!==expected)abort();else success=true}
+                }
+              }
+            }catch{abort()}
+          }
+        }catch{abort()}
+      }
+    }catch{abort()}
+  })
+}
+
+// Called only by the disposable Settings integration after runSync.apply
+// confirms local application, not when the server merely returns a receipt.
+export async function qa146MarkApplied(merged:SyncData):Promise<boolean>{
+  const done=appliedCandidates.get(merged)
+  if(!done)return false
+  let db:IDBDatabase|undefined
+  try{db=await openOutbox();return await archiveApplied(db,done,false)}
+  catch{return false}
+  finally{db?.close();appliedCandidates.delete(merged)}
+}
 
 function openOutbox():Promise<IDBDatabase>{
   return new Promise((resolve,reject)=>{
@@ -48,7 +110,7 @@ export async function qa146ProtectedSync(cfg:SyncConfig,local:LocalSyncData|(()=
   const db=await openOutbox()
   try{
     const initial=await readProtectedOperation(db,scope)
-    if(initial.status==='absent'){
+    const submitNew=async()=>{
       // Reuse the current app's existing merge/build/preserve path rather than
       // inventing a second payload format or accepting an injected server write.
       let rev:Revision|undefined
@@ -68,25 +130,40 @@ export async function qa146ProtectedSync(cfg:SyncConfig,local:LocalSyncData|(()=
         }
       }
       await run(scope.code,local,store,Date.now,stageExtractionRecords,withJournalMutation)
-    }else if(initial.status==='pending'){
+    }
+    if(initial.status==='absent')await submitNew()
+    else if(initial.status==='pending'){
       // Explicit Settings click resumes only the original durable bytes.
       const sent=await resumeProtectedOperation(db,scope,transport)
       if(sent.status!=='committed')throw Error(pendingMessage)
     }else if(initial.status!=='committed')throw Error(stopMessage)
-    // A receipt is historical. Never apply the old payload blindly after a
-    // newer remote commit or after divergent local changes.
-    const done=await readProtectedOperation(db,scope)
-    if(done.status!=='committed')throw Error(pendingMessage)
-    const intent=JSON.parse(done.raw)
-    const current=await read()
-    if(current.generation!==done.receipt.committed_generation||
-      current.updated_at!==done.receipt.committed_updated_at||
-      stableJson(current.data)!==stableJson(intent.p_data))throw Error(stopMessage)
-    return await withJournalMutation(()=>{
-      const {stagedExtraction,...snapshot}=typeof local==='function'?local():local
-      const merged=mergeData(snapshot,sanitizeData(current.data),stagedExtraction)
-      if(stableJson(buildPayload(current.data,merged))!==stableJson(current.data))throw Error(stopMessage)
-      return merged
-    })
+    // Only a later explicit click can start a new intent, and only if
+    // the previous exact receipt was durably marked locally applied.
+    let mayRotate=initial.status==='committed'
+    for(;;){
+      const done=await readProtectedOperation(db,scope)
+      if(done.status!=='committed')throw Error(pendingMessage)
+      const intent=JSON.parse(done.raw)
+      const current=await read()
+      // Same-A newer remote revision recovery is a separate gate; refuse
+      // rather than apply a historical receipt or rotate against stale data.
+      if(current.generation!==done.receipt.committed_generation||
+        current.updated_at!==done.receipt.committed_updated_at||
+        stableJson(current.data)!==stableJson(intent.p_data))throw Error(stopMessage)
+      const candidate=await withJournalMutation(()=>{
+        const {stagedExtraction,...snapshot}=typeof local==='function'?local():local
+        const merged=mergeData(snapshot,sanitizeData(current.data),stagedExtraction)
+        return {merged,changed:stableJson(buildPayload(current.data,merged))!==stableJson(current.data)}
+      })
+      if(!candidate.changed){
+        appliedCandidates.set(candidate.merged,done)
+        return candidate.merged
+      }
+      if(!mayRotate||!await archiveApplied(db,done,true))throw Error(stopMessage)
+      // The old exact bytes are still archived. A crash here leaves an
+      // empty active slot, not an unconfirmed overwritten intent.
+      mayRotate=false
+      await submitNew()
+    }
   }finally{db.close()}
 }

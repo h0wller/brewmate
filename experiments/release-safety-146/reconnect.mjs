@@ -299,6 +299,16 @@ try {
     writeFileSync(file,"import { qa146ProtectedSync } from './__qa146/transport'\n"+
       original.replace(anchor,anchor.replace('function syncAll','function legacySyncAll'))+
       '\n'+anchor+'\n  return qa146ProtectedSync(cfg, local, syncWithStore)\n}\n')
+    const settings=join(currentTree,'src','SyncSettings.tsx')
+    let settingsSource=readFileSync(settings,'utf8')
+    assert.equal(settingsSource,source(CURRENT,'src/SyncSettings.tsx'))
+    const edits=[
+      ["      const result = await runSync({","      let confirmed: SyncData | undefined\n      const result = await runSync({"],
+      ["        fetchMerged: () => syncAll(c, readLocal),","        fetchMerged: async () => (confirmed = await syncAll(c, readLocal)),"],
+      ["      setMsg(result.message)","      const finalized = !result.apply || (confirmed !== undefined && await qa146MarkApplied(confirmed))\n      setMsg(finalized ? result.message : '⚠️ Серверная синхронизация завершена, но локальное подтверждение операции не сохранено. Повторите синхронизацию.')"]
+    ]
+    for(const [from,to] of edits){assert.equal(settingsSource.split(from).length,2);settingsSource=settingsSource.replace(from,to)}
+    writeFileSync(settings,"import { qa146MarkApplied } from './sync/__qa146/transport'\n"+settingsSource)
     console.log('QA-only current worktree transport wired; not the unchanged #143 artifact')
   }
   for(const cwd of [oldTree,currentTree])run('npm',['ci'],{cwd})

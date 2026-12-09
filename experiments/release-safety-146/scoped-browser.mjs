@@ -6,21 +6,21 @@ const B='BM-Q146-OTHR-TEST'
 const writes=d=>d.traffic.filter(x=>x.method==='POST'&&x.path==='/rpc/protected_write_receipt_probe')
 const ordinary=d=>d.traffic.filter(x=>x.path.startsWith('/sync'))
 const success=/Готово: данные синхронизированы/
-async function outbox(page){
-  return page.evaluate(()=>new Promise((resolve,reject)=>{
+async function outbox(page,key='experimental-protected-outbox-v1'){
+  return page.evaluate(key=>new Promise((resolve,reject)=>{
     const req=indexedDB.open('brewmate-qa146-protected-v1',1)
     req.onupgradeneeded=()=>{req.transaction.abort();reject(Error('missing outbox'))}
     req.onerror=()=>reject(Error('outbox read failed'))
     req.onsuccess=()=>{
       const db=req.result
       const tx=db.transaction('protected-stage','readonly')
-      const get=tx.objectStore('protected-stage').get('experimental-protected-outbox-v1')
+      const get=tx.objectStore('protected-stage').get(key)
       let value
-      get.onsuccess=()=>{value=JSON.parse(get.result)}
+      get.onsuccess=()=>{value=get.result===undefined?null:JSON.parse(get.result)}
       tx.oncomplete=()=>{db.close();resolve(value)}
       tx.onabort=()=>{db.close();reject(Error('outbox read aborted'))}
     }
-  }))
+  }),key)
 }
 export async function runScopedBrowser(h){
   const {sql,snapshot,legacyRow,protectedRow,device,switchBuild,networkProof,sync,stored,modules,until,logsKey,recordsKey,deletedKey,cup,SUBJECT,ORIGIN}=h
@@ -106,6 +106,25 @@ export async function runScopedBrowser(h){
     await current.page.reload()
     assert.deepEqual(await outbox(current.page),pending)
     assert.deepEqual(await stored(current.page,recordsKey),observed)
+    // Inject a local apply failure after the historical receipt is recovered.
+    // The actual app must not mark the slot applied or create another write.
+    const firstArchive='qa146-applied:'+first.body.p_operation_id
+    await current.page.evaluate(logsKey=>{
+      const set=Storage.prototype.setItem
+      Storage.prototype.setItem=function(k,v){
+        if(k===logsKey)throw new DOMException('QA146 local apply failure','QuotaExceededError')
+        return set.call(this,k,v)
+      }
+    },logsKey)
+    // Stay in this exact document: navigating could remove the injected fault.
+    await current.page.getByRole('button',{name:/Синхронизировать/}).click()
+    await current.page.getByText(/Серверная синхронизация завершена, но локально не сохранены/).waitFor()
+    assert.equal(await current.page.getByText(success).count(),0)
+    assert.equal(writes(current).length,2)
+    assert.deepEqual(await outbox(current.page),{...pending,receipt:first.reply})
+    assert.equal(await outbox(current.page,firstArchive),null)
+    assert.deepEqual(snapshot(),afterB)
+    await current.page.reload()
     await click(current,success)
     assert.equal(writes(current).length,2)
     assert.equal(writes(current)[1].raw,first.raw)
@@ -113,12 +132,17 @@ export async function runScopedBrowser(h){
     assert.deepEqual(snapshot(),afterB,'historical receipt retry must not commit again')
     assert.equal(ordinary(current).length,0)
     assert.deepEqual(await outbox(current.page),{...pending,receipt:first.reply})
+    assert.deepEqual(await outbox(current.page,firstArchive),{...pending,receipt:first.reply})
     assert.deepEqual(await stored(current.page,recordsKey),observed)
     assert.equal((await stored(current.page,logsKey))[0].id,cup.id)
     assert.equal((await stored(current.page,deletedKey))['qa-146-retired-control'],4)
     console.log('PASS reload and explicit retry through actual Settings: same bytes/receipt, one committed generation, one receipt, successful local apply')
     console.log(JSON.stringify({oldModules:old.modules,currentModules:current.modules,generation:protectedRow(afterB,A).generation,receiptsAdded:1,operationId:first.body.p_operation_id,legacyBWritable:true}))
-    // RED: a new measurement after confirmed local apply is a distinct user intent,
+    await click(current,success)
+    assert.equal(writes(current).length,2,'no new operation on an unchanged snapshot')
+    assert.deepEqual(snapshot(),afterB)
+    console.log('PASS failed local apply retained exact committed slot, no archive; successful recovery marked applied, unchanged repeat sent nothing')
+    // A new measurement after confirmed local apply is a distinct user intent,
     // never a replay or replacement of the first committed operation.
     await current.page.goto(ORIGIN+'/#/journal/'+cup.id)
     const secondPanel=current.page.getByRole('region',{name:'Экстракция'})
@@ -158,6 +182,10 @@ export async function runScopedBrowser(h){
     assert.equal(ordinary(current).length,0)
     await current.page.reload()
     assert.deepEqual(await stored(current.page,recordsKey),secondLocal)
+    assert.deepEqual(await outbox(current.page,firstArchive),{...pending,receipt:first.reply})
+    const secondArchived={version:1,scope:{subject:SUBJECT,code:A},raw:second.raw,receipt:second.reply}
+    assert.deepEqual(await outbox(current.page),secondArchived)
+    assert.deepEqual(await outbox(current.page,'qa146-applied:'+second.body.p_operation_id),secondArchived)
     console.log('PASS subsequent explicit intent: new operation ID, exactly one new receipt, both measurements retained')
     console.log('PASS scoped A/B browser transport prototype; NOT production Auth, local activation, raw-v2 or release acceptance')
   }finally{await current?.context.close();await b?.context.close();await old?.context.close()}

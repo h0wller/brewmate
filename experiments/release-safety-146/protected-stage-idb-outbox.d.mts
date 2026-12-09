@@ -1,4 +1,5 @@
 // Type boundary for the pinned, unmodified #220 experimental module.
+export const OUTBOX_SLOT: 'experimental-protected-outbox-v1'
 type Scope = { subject: string; code: string }
 type Receipt = { status: 'committed'; committed_generation: number; committed_updated_at: string }
 type Failure = { status: 'invalid' | 'quota' | 'aborted' | 'storage_failed' | 'corrupt' | 'scope_mismatch' | 'divergent' | 'receipt_mismatch' | 'unconfirmed' }
