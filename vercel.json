@@ -6,7 +6,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "qa/142-cupping-late-ack": false
+      "qa/142-cupping-late-ack": false,
+      "qa/142-cupping-ack-guard": false
     }
   }
 }

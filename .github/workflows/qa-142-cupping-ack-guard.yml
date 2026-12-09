@@ -1,0 +1,41 @@
+name: QA 142 disposable cupping ACK guard
+on:
+  push:
+    branches: [qa/142-cupping-ack-guard]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Apply disposable experiment and execute exact RED cases
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD | tee qa142-guard.sha
+          node qa/142-cupping-ack-guard.mjs | tee qa142-guard.patch.log
+          git diff -- src/SyncSettings.tsx qa/142-cupping-late-ack.pw.ts > qa142-guard.patch
+          sha256sum qa142-guard.patch
+          set +e
+          npm run test:e2e -- --config playwright.142-cupping-late-ack.config.ts 2>&1 | tee qa142-guard.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa142-guard.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-cupping-ack-guard
+          path: |
+            qa142-guard.*
+            test-results/
+          retention-days: 7
