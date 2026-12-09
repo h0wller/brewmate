@@ -340,17 +340,24 @@ try {
       .split('\n').filter(Boolean)
     const runtime=references.filter(path=>!/(?:\.test|\.spec)\.[cm]?[jt]sx?$/.test(path)&&!path.includes('/__tests__/'))
     console.log(JSON.stringify({phase:'namespace literal inventory',references,runtime}))
-    assert.deepEqual(runtime,['src/storage.ts'],'unexpected direct storage-key runtime references; audit before patching')
-    const file=join(currentTree,'src','storage.ts')
-    let original=readFileSync(file,'utf8')
-    assert.equal(original,source(CURRENT,'src/storage.ts'))
-    for(const key of keys){
-      const literal="'"+key+"'"
-      assert.equal(original.split(literal).length,2,'expected exactly one declaration for '+key)
-      original=original.replace(literal,"'qa146.protected."+key+"'")
+    const audited={
+      'src/App.tsx':[logsKey,deletedKey], // error-report labels, not storage writes
+      'src/extraction/ExtractionPanel.tsx':[logsKey,deletedKey], // storage-event subscription
+      'src/storage.ts':keys, // authoritative storage-key declarations
     }
-    writeFileSync(file,original)
-    assert.equal(exec('git',['-C',currentTree,'diff','--name-only']),'src/storage.ts')
+    assert.deepEqual(runtime,Object.keys(audited),'unexpected direct storage-key runtime references; audit before patching')
+    for(const [path,expectedKeys] of Object.entries(audited)){
+      const file=join(currentTree,path)
+      let original=readFileSync(file,'utf8')
+      assert.equal(original,source(CURRENT,path))
+      for(const key of keys){
+        const literal="'"+key+"'"
+        assert.equal(original.split(literal).length,expectedKeys.includes(key)?2:1,'unexpected key occurrence in '+path+': '+key)
+        if(expectedKeys.includes(key))original=original.replace(literal,"'qa146.protected."+key+"'")
+      }
+      writeFileSync(file,original)
+    }
+    assert.deepEqual(exec('git',['-C',currentTree,'diff','--name-only']).split('\n'),Object.keys(audited))
     assert.equal(exec('git',['-C',oldTree,'status','--porcelain']),'')
     console.log('QA-only four-key namespace in disposable current worktree; old build unchanged; no migration')
   }
