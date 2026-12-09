@@ -15,9 +15,34 @@ const scope={subject:'11111111-1111-4111-8111-111111111111',code:'BM-Q146-PROT-T
 const DB='brewmate-qa146-protected-v1'
 const pendingMessage='Защищённая синхронизация не подтверждена. Исходная операция сохранена; повторите синхронизацию.'
 const stopMessage='Защищённая синхронизация остановлена. Сохраните локальные данные; автоматическая замена не выполнена.'
+const committedConflict='Сервер подтвердил предыдущую операцию, но локальное согласование с новой версией требует проверки. Исходные данные сохранены. Новая запись не отправлена.'
 type Revision={status:'ok';data:Record<string,unknown>;generation:number;updated_at:string}
 type Committed=Extract<Awaited<ReturnType<typeof readProtectedOperation>>, {status:'committed'}>
 const appliedCandidates=new WeakMap<SyncData,Committed>()
+
+// Narrow same-A recovery: only independently identifiable, immutable
+// observations added to an otherwise identical snapshot. Do not equate
+// arbitrary array reorderings, unknown field loss, or changed cup/tombstone
+// data. The comparison is parsed JSON value equality, not raw-v2 evidence.
+function observationSignatures(value:unknown):Map<string,string>|null{
+  if(!Array.isArray(value))return null
+  const records=new Map<string,string>()
+  for(const record of value){
+    if(!record||typeof record!=='object'||Array.isArray(record)||
+      typeof record.id!=='string'||!record.id||records.has(record.id))return null
+    records.set(record.id,stableJson(record))
+  }
+  return records
+}
+function compareObservations(previous:Record<string,unknown>,fresh:Record<string,unknown>,added:boolean):boolean{
+  const {extractionRecords:before,...oldRest}=previous
+  const {extractionRecords:after,...freshRest}=fresh
+  if(stableJson(oldRest)!==stableJson(freshRest))return false
+  const oldMap=observationSignatures(before),newMap=observationSignatures(after)
+  if(!oldMap||!newMap||(added?newMap.size<=oldMap.size:newMap.size!==oldMap.size))return false
+  for(const [id,signature] of oldMap)if(newMap.get(id)!==signature)return false
+  return true
+}
 
 // The immutable archive is also the local-apply witness. A receipt alone
 // does not authorize retirement. Never overwrite an archive, delete a pending
@@ -145,20 +170,31 @@ export async function qa146ProtectedSync(cfg:SyncConfig,local:LocalSyncData|(()=
       if(done.status!=='committed')throw Error(pendingMessage)
       const intent=JSON.parse(done.raw)
       const current=await read()
-      // Same-A newer remote revision recovery is a separate gate; refuse
-      // rather than apply a historical receipt or rotate against stale data.
-      if(current.generation!==done.receipt.committed_generation||
-        current.updated_at!==done.receipt.committed_updated_at||
-        stableJson(current.data)!==stableJson(intent.p_data))throw Error(stopMessage)
+      const sameRevision=current.generation===done.receipt.committed_generation&&
+        current.updated_at===done.receipt.committed_updated_at&&
+        stableJson(current.data)===stableJson(intent.p_data)
+      const newer=current.generation>done.receipt.committed_generation&&
+        current.updated_at!==done.receipt.committed_updated_at
+      const additiveRecovery=newer&&compareObservations(intent.p_data,current.data,true)
+      if(!sameRevision&&!additiveRecovery)throw Error(committedConflict)
       const candidate=await withJournalMutation(()=>{
         const {stagedExtraction,...snapshot}=typeof local==='function'?local():local
         const merged=mergeData(snapshot,sanitizeData(current.data),stagedExtraction)
-        return {merged,changed:stableJson(buildPayload(current.data,merged))!==stableJson(current.data)}
-      })
+        const proposed=buildPayload(current.data,merged)
+        // mergeData retains the local observation insertion order. For
+        // additive recovery only, compare full unique records by ID, never
+        // use order as a reason to write back or replace newer server data.
+        const identical=stableJson(proposed)===stableJson(current.data)||
+          (additiveRecovery&&compareObservations(proposed,current.data,false))
+        return {merged,changed:!identical}
+      }).catch(error=>{if(additiveRecovery)throw Error(committedConflict);throw error})
       if(!candidate.changed){
         appliedCandidates.set(candidate.merged,done)
         return candidate.merged
       }
+      // A newer revision may be read and locally reconciled, but this slice
+      // never auto-rotates it into a new write when a local edit differs.
+      if(additiveRecovery)throw Error(committedConflict)
       if(!mayRotate||!await archiveApplied(db,done,true))throw Error(stopMessage)
       // The old exact bytes are still archived. A crash here leaves an
       // empty active slot, not an unconfirmed overwritten intent.
