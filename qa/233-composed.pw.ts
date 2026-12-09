@@ -66,18 +66,20 @@ test('real mobile viewport: method provenance, offline Companion and generated M
     const matches = JSON.parse(raw).filter((recipe: { id: string }) => recipe.id === id)
     if (matches.length !== 1) throw new Error('expected one generated recipe')
     const recipe = matches[0]
-    return { method: recipe.method, doseG: recipe.doseG, waterG: recipe.waterG,
+    return { title: recipe.title, method: recipe.method, doseG: recipe.doseG, waterG: recipe.waterG,
       steps: recipe.steps.map((step: { duration: number; pourTo: number }) => ({
         duration: step.duration, pourTo: step.pourTo,
       })) }
   }, recipeId)
-  const expected = { method: 'moccamaster', doseG: 15, waterG: 251,
+  const expected = { title: 'QA preset provenance · Moccamaster', method: 'moccamaster', doseG: 15, waterG: 251,
     steps: [{ duration: 30, pourTo: 0 }, { duration: 35, pourTo: 38 }, { duration: 240, pourTo: 251 }] }
   await expect.poll(readPlan).toEqual(expected)
+  const savedTitle = 'QA preset provenance saved'
+  await page.getByPlaceholder('V60 15 г').fill(savedTitle)
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
-  await expect(page).toHaveURL(/#\/brew$/)
+  await expect(page).toHaveURL(/#\/$/)
   await page.reload()
-  await expect.poll(readPlan).toEqual(expected)
+  await expect.poll(readPlan).toEqual({ ...expected, title: savedTitle })
   console.log('PRESET_PERSISTED_PLAN', JSON.stringify(await readPlan()))
   expect(forbidden).toEqual([])
 })

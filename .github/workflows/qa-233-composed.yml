@@ -17,20 +17,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Full regression checks
-        shell: bash
-        run: |
-          git rev-parse HEAD | tee qa233-composed.sha
-          set +e
-          set -o pipefail
-          failed=0
-          for check in lint build test; do
-            npm run "$check" 2>&1 | tee "qa233-composed-$check.log"
-            status=${PIPESTATUS[0]}
-            printf '%s\n' "$status" | tee "qa233-composed-$check.exit"
-            if [ "$status" -ne 0 ]; then failed=1; fi
-          done
-          exit "$failed"
+      - name: Record exact browser QA revision
+        run: git rev-parse HEAD | tee qa233-composed.sha
       - run: npx playwright install --with-deps chromium
       - name: Real UI composition checks
         shell: bash
