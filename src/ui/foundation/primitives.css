@@ -1,0 +1,69 @@
+[data-bmux] :where(*, *::before, *::after) { box-sizing: border-box; }
+[data-bmux] :where(h1, h2, p) { margin: 0; }
+[data-bmux] :where(h1) { font: 700 var(--bmux-heading) system-ui, sans-serif; }
+[data-bmux] :where(h2) { font: 650 var(--bmux-subheading) system-ui, sans-serif; }
+[data-bmux] :where(button, input) { font: inherit; }
+[data-bmux] :where(button, input):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 3px;
+}
+[data-bmux] .bmux-muted { color: var(--bmux-muted); }
+[data-bmux] .bmux-mark { inline-size: 2rem; block-size: 2rem; color: var(--bmux-accent); flex: none; }
+
+[data-bmux] .bmux-button {
+  min-inline-size: var(--bmux-target);
+  min-block-size: var(--bmux-target);
+  max-inline-size: 100%;
+  padding: var(--bmux-space-2) var(--bmux-space-4);
+  border: 1px solid var(--bmux-accent);
+  border-radius: var(--bmux-radius-md);
+  color: var(--bmux-accent);
+  background: var(--bmux-surface);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+[data-bmux] .bmux-primary {
+  min-block-size: var(--bmux-primary-target);
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+[data-bmux] .bmux-button:disabled {
+  color: var(--bmux-muted);
+  background: var(--bmux-panel);
+  border-color: var(--bmux-border);
+  cursor: not-allowed;
+}
+
+[data-bmux] .bmux-field { display: grid; gap: var(--bmux-space-1); min-inline-size: 0; }
+[data-bmux] .bmux-field label { font-weight: 650; }
+[data-bmux] .bmux-field input {
+  inline-size: 100%;
+  min-block-size: var(--bmux-target);
+  padding: var(--bmux-space-2) var(--bmux-space-3);
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-sm);
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+}
+[data-bmux] .bmux-field input[aria-invalid="true"] { border-color: var(--bmux-error); }
+[data-bmux] .bmux-field-error { color: var(--bmux-error); font-weight: 600; }
+[data-bmux] .bmux-field .bmux-muted { font-size: .875rem; line-height: 1.25rem; }
+
+[data-bmux] .bmux-surface {
+  min-inline-size: 0;
+  padding: var(--bmux-density-gap);
+  display: grid;
+  align-content: start;
+  gap: var(--bmux-density-gap);
+  background: var(--bmux-surface);
+  border-radius: var(--bmux-radius-lg);
+}
+[data-bmux] .bmux-state {
+  min-inline-size: 0;
+  padding: var(--bmux-space-3);
+  border-inline-start: 2px solid var(--bmux-accent);
+  border-radius: var(--bmux-radius-sm);
+  background: var(--bmux-panel);
+  overflow-wrap: anywhere;
+}

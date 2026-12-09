@@ -1,0 +1,56 @@
+name: BMUX isolated browser QA
+on:
+  push:
+    branches: ['qa/bmux-focus-42']
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install standard Chromium
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Run the three exact suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          status=0
+          for suite in design shell s01; do
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/qa-results/$suite.json" node node_modules/@playwright/test/cli.js test --config="playwright.bmux-$suite.config.ts" --reporter=list,json --retries=0 || status=1
+          done
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'
+          const groups = [['design','bmux-design-system.pw.ts',16],['shell','bmux-shell.pw.ts',14],['s01','bmux-s01.pw.ts',12]]
+          function collect(suites) { return suites.flatMap(s => [...(s.specs ?? []), ...collect(s.suites ?? [])]) }
+          let invalid = false
+          for (const [group, file, count] of groups) {
+            const r = JSON.parse(fs.readFileSync(`qa-results/${group}.json`,'utf8'))
+            const specs = collect(r.suites)
+            const clean = specs.length === count && new Set(specs.map(s=>s.id)).size === count &&
+              specs.every(s=>s.id && [file,'qa/'+file].includes(s.file) && s.tests.length === 1 &&
+                s.tests.every(t => t.expectedStatus === 'passed' && t.status === 'expected' &&
+                  t.results.length === 1 && t.results[0].status === 'passed')) &&
+              r.stats.expected === count && ['skipped','unexpected','flaky'].every(k=>r.stats[k] === 0) && !r.errors.length
+            console.log(`${group}: ${clean ? 'PASS' : 'FAIL'} (${r.stats.expected}/${count}, skipped=${r.stats.skipped}, unexpected=${r.stats.unexpected}, flaky=${r.stats.flaky})`)
+            invalid ||= !clean
+          }
+          if (invalid) process.exitCode = 1
+          JS
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bmux-chromium-json
+          path: qa-results/*.json
+          if-no-files-found: ignore
+          retention-days: 2
