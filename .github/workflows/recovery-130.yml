@@ -1,0 +1,53 @@
+name: Recovery 130 isolated characterization
+on:
+  push:
+    branches: [experiment/130-recovery-roundtrip]
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '3569702de02a53c09a97cbf8011045ab0d55fbe4'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assert pinned source and copy only isolated test files
+        run: |
+          set -eux
+          test "$(git -C candidate rev-parse HEAD)" = "3569702de02a53c09a97cbf8011045ab0d55fbe4"
+          test -z "$(git -C candidate status --porcelain)"
+          test ! -e candidate/qa/recovery-130-roundtrip.pw.ts
+          test ! -e candidate/playwright.recovery-130.config.ts
+          cp experiments/recovery-130/roundtrip.pw.ts candidate/qa/recovery-130-roundtrip.pw.ts
+          cp experiments/recovery-130/playwright.config.ts candidate/playwright.recovery-130.config.ts
+          sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts
+      - name: Build unchanged candidate
+        working-directory: candidate
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Run actual backup export and fresh-profile import
+        working-directory: candidate
+        run: |
+          set -o pipefail
+          npx playwright test --config playwright.recovery-130.config.ts 2>&1 | tee recovery-130.log
+      - name: Retain raw test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-130-evidence
+          path: |
+            candidate/recovery-130.log
+            candidate/test-results/
+          if-no-files-found: warn
+          retention-days: 7
