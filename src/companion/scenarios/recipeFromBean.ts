@@ -28,7 +28,11 @@ export function recipeAdvice(
       : `Базовое допущение (вода не выбрана): ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`,
     `Температура ${rec.temp} °C.`,
     `Помол: ${rec.size}${rec.nudge === -1 ? ' (чуть мельче)' : rec.nudge === 1 ? ' (чуть крупнее)' : ''}.`,
-    `Блюм: ${rec.bloom} с.`,
+    method === 'moccamaster'
+      ? `Ручное предсмачивание (опционально): ${rec.bloom} с.`
+      : method === 'v60' || method === 'drip'
+        ? `Блюм: ${rec.bloom} с.`
+        : 'Отдельное предсмачивание не предусмотрено этим рецептом.',
   ]
   if (level === 'beginner') {
     lines.push('Начни с этих параметров и меняй за раз только один показатель.')
