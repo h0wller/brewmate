@@ -1,4 +1,5 @@
 name: BMUX exact 42 (isolated QA only)
+# S-01 fixture-only native dialog focus correction; original 42 tests unchanged.
 on:
   push:
     branches:

@@ -83,6 +83,25 @@ def payload():
 
 def main():
     overlay = payload()
+    # Preserve the exact RED payload; apply one verified fixture-only correction.
+    path = "src/ui/shell-fixture/main.tsx"
+    original = overlay[path].decode("utf-8")
+    old = "c5ec38d22c5ddd5c27ce1503656352443779d14533abf74ffb0037b1cb30a9d3"
+    new = "a2f8a597cc16a87edeadead926899095b28c60cfd76351a6151163ed9786c63f"
+    check(digest(overlay[path]) == old, "unexpected original dialog fixture")
+    replacements = (
+        ('  const invoker = useRef<HTMLButtonElement | null>(null)\n', ''),
+        ('    invoker.current = event.currentTarget\n', '    // Native modal close restores the element focused immediately before showModal.\n    event.currentTarget.focus()\n'),
+        ('      <dialog ref={dialog} className="bmux-shell-dialog" aria-labelledby="bmux-brew-title"\n        onClose={() => {\n          invoker.current?.focus()\n          invoker.current = null\n        }}>', '      <dialog ref={dialog} className="bmux-shell-dialog" aria-labelledby="bmux-brew-title">'),
+    )
+    patched = original
+    for before, after in replacements:
+        check(patched.count(before) == 1, "unexpected patch target")
+        patched = patched.replace(before, after)
+    overlay[path] = patched.encode("utf-8")
+    check(digest(overlay[path]) == new, "unexpected patched fixture hash")
+    EXPECTED[path] = new
+    print("FIXTURE_PATCH_SHA256", path, old, new, flush=True)
     print("EXACT_OVERLAY_SHA256", json.dumps(EXPECTED, sort_keys=True), flush=True)
     keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH")
     env = {k: os.environ[k] for k in keep if k in os.environ}
