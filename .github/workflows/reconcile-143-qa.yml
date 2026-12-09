@@ -1,4 +1,4 @@
-name: Reconcile 143 QA-only marker-write fault
+name: Reconcile 143 QA-only marker-write gate RED GREEN
 on:
   push:
     branches: [experiment/143-reconcile-qa]
@@ -30,33 +30,60 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Assemble same exact composed tree and append only marker-write fault test
+      - name: Assemble same exact composed tree and append regression tests on exact base
         shell: bash
         run: |
           set -o pipefail
           python3 experiments/reconcile-143-qa/assemble.py 2>&1 | tee assembly.log
           test "$(git -C candidate write-tree)" = "1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942"
-          cat experiments/reconcile-143-qa/marker-write-fault.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
+          cat experiments/reconcile-143-qa/marker-write-gate.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
+          cat experiments/reconcile-143-qa/marker-write-gate.unit.fragment.ts >> candidate/src/sync/applyLocal.test.ts
           sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts
-      - name: Build exact composed application
+      - name: Install pinned dependencies
         working-directory: candidate
+        run: npm ci
+      - name: RED on unchanged product tree
+        working-directory: candidate
+        shell: bash
         run: |
-          npm ci
-          npm run build
-          npx playwright install --with-deps chromium
-      - name: Actual marker write failure during backup import
+          set +e
+          set -o pipefail
+          npm test -- src/sync/applyLocal.test.ts -t 'preserves all four filtered collections' 2>&1 | tee ../red.log
+          rc=${PIPESTATUS[0]}
+          echo "RED_EXIT=$rc" | tee -a ../red.log
+          test "$rc" = 1 || exit 1
+          grep -F 'preserves all four filtered collections' ../red.log >/dev/null || exit 1
+          grep -F 'AssertionError' ../red.log >/dev/null || exit 1
+      - name: Apply scoped experimental patch
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 experiments/reconcile-143-qa/apply-marker-write-gate.py 2>&1 | tee patch.log
+      - name: GREEN full Vitest and build
         working-directory: candidate
         shell: bash
         run: |
           set -o pipefail
-          npx playwright test --config playwright.recovery-130.config.ts --grep 'characterize failed marker persistence' 2>&1 | tee ../marker-write-fault.log
+          npm test 2>&1 | tee ../green.log
+          npm run build 2>&1 | tee ../build.log
+          npx playwright install --with-deps chromium
+      - name: Actual marker failure and explicit retry after scoped patch
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -o pipefail
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'preserve beans on failed marker persistence' 2>&1 | tee ../marker-write-fault.log
       - name: Retain raw evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reconcile-143-marker-write-fault-evidence
+          name: reconcile-143-marker-write-gate-evidence
           path: |
             assembly.log
+            red.log
+            patch.log
+            green.log
+            build.log
             marker-write-fault.log
             candidate/test-results/
           if-no-files-found: warn
