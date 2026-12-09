@@ -330,6 +330,30 @@ try {
     writeFileSync(settings,"import { qa146MarkApplied } from './sync/__qa146/transport'\n"+settingsSource)
     console.log('QA-only current worktree transport wired; not the unchanged #143 artifact')
   }
+  if(LOCAL){
+    // Test-only namespace for four already-preseeded collections. No
+    // automatic copy, marker activation, fallback or production migration.
+    const keys=['brewmate.recipes.v1',logsKey,deletedKey,recordsKey]
+    // Refuse to silently omit a direct runtime reference outside the
+    // known storage module. Inventory the pinned source, not a local guess.
+    const references=exec('git',['-C',currentTree,'grep','-l','-F',...keys.flatMap(key=>['-e',key]),'--','src'])
+      .split('\n').filter(Boolean)
+    const runtime=references.filter(path=>!/(?:\.test|\.spec)\.[cm]?[jt]sx?$/.test(path)&&!path.includes('/__tests__/'))
+    console.log(JSON.stringify({phase:'namespace literal inventory',references,runtime}))
+    assert.deepEqual(runtime,['src/storage.ts'],'unexpected direct storage-key runtime references; audit before patching')
+    const file=join(currentTree,'src','storage.ts')
+    let original=readFileSync(file,'utf8')
+    assert.equal(original,source(CURRENT,'src/storage.ts'))
+    for(const key of keys){
+      const literal="'"+key+"'"
+      assert.equal(original.split(literal).length,2,'expected exactly one declaration for '+key)
+      original=original.replace(literal,"'qa146.protected."+key+"'")
+    }
+    writeFileSync(file,original)
+    assert.equal(exec('git',['-C',currentTree,'diff','--name-only']),'src/storage.ts')
+    assert.equal(exec('git',['-C',oldTree,'status','--porcelain']),'')
+    console.log('QA-only four-key namespace in disposable current worktree; old build unchanged; no migration')
+  }
   for(const cwd of [oldTree,currentTree])run('npm',['ci'],{cwd})
   run('npm',['exec','--','playwright','install','--with-deps','chromium'],{cwd:currentTree})
   const {chromium}=createRequire(join(currentTree,'package.json'))('@playwright/test')
