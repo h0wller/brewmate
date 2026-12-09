@@ -73,6 +73,9 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
     expect(html).toContain('Moccamaster USA Support: качественный ориентир только по помолу')
     expect(html).toContain('Руководство Moccamaster по дозировке')
     expect(html).toContain('Can grind size make my coffee taste bitter or weak?')
+    expect(html).toContain('Этот рецепт включает ручное предсмачивание.')
+    expect(html).toContain('Вода предсмачивания входит в общий объём.')
+    expect(html).toContain('Штатный цикл без ручного предсмачивания — отдельный план.')
   })
   it('Companion separates app ranges at every skill level', () => {
     for (const level of ['beginner', 'enthusiast', 'pro'] as const) {
