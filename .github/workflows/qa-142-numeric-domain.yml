@@ -1,0 +1,47 @@
+name: QA 142 numeric domain
+on:
+  push:
+    branches: [qa/142-numeric-domain]
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Baseline expected RED
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa142.sha
+          test "$(git hash-object src/recordAdmission.ts)" = abd8fe28ed8c5c49a6d68e2c31334af4233c95fc
+          set +e
+          set -o pipefail
+          npm test -- src/numericDomainCharacterization.test.ts 2>&1 | tee qa142.red.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa142.red.exit
+          test "$status" -eq 1
+      - name: Candidate overlay and GREEN
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git hash-object qa/142-numeric-candidate.txt)" = b819c247f07cfffb3d9ceef5d0301edcb5194893
+          cp qa/142-numeric-candidate.txt src/recordAdmission.ts
+          git hash-object src/recordAdmission.ts | tee qa142.candidate
+          git diff -- src/recordAdmission.ts | tee qa142.patch
+          npm test -- src/numericDomainCharacterization.test.ts src/recordAdmission.test.ts src/sync/recordAdmissionBoundary.test.ts src/cupping/sessionMutation.test.ts src/backup.test.ts src/sync/sync.test.ts src/sync/applyLocal.test.ts 2>&1 | tee qa142.green.log
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-numeric-domain
+          path: |
+            qa142.*
+          retention-days: 7
