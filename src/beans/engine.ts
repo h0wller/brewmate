@@ -115,7 +115,9 @@ export function recommend(
 
   const days = daysSince(bean.roastDate)
   if (days !== null) {
-    if (days < 7) {
+    // Only these generated plans consume the recommended bloom duration.
+    // Moccamaster uses its separate, fixed optional manual prewet step.
+    if (days < 7 && (method === 'v60' || method === 'drip')) {
       bloom += 15
       tips.push(`Свежее зерно (${days} дн.) — дегазация: блюм дольше на 15 сек.`)
     } else if (days > 30) {
