@@ -5,24 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  isolated-reconnect:
+  scoped-retirement:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Actual builds, local PostgreSQL/PostgREST and legacy write fence
+          persist-credentials: false
+      - name: Fetch exact fixture commit if necessary
+        run: |
+          git cat-file -e d88440851ec340a58a23112503036e41418b033f^{commit} || git fetch --no-tags origin d88440851ec340a58a23112503036e41418b033f
+      - name: Acquire disposable PostgreSQL image
+        run: docker pull postgres:17.6-alpine
+      - name: Scoped retirement SQL probe only
         shell: bash
         run: |
           set -o pipefail
-          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146.log
+          bash experiments/release-safety-146/scoped-check.sh 2>&1 | tee release-safety-146-scoped.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-log
-          path: release-safety-146.log
+          name: release-safety-146-scoped-log
+          path: release-safety-146-scoped.log
           retention-days: 7
