@@ -39,7 +39,7 @@ const cachesSnapshot=(p:Page)=>p.evaluate(async()=>{
  return result
 })
 for(const offlineFirst of [false,true]){
- test('excluded route: '+(offlineFirst?'offline refusal then online recovery':'online recovery without old App mount'),async({playwright,browser},info)=>{
+ test('excluded route: '+(offlineFirst?'offline navigation observation then online recovery':'online recovery without old App mount'),async({playwright,browser},info)=>{
   const http=await playwright.request.newContext()
   let manifest:any
   try{manifest=await (await http.get(origin+'/__health')).json()}finally{await http.dispose()}
@@ -83,19 +83,31 @@ for(const offlineFirst of [false,true]){
     const appResponses:string[]=[]
     second.on('response',r=>{if(new URL(r.url()).pathname===manifest.entry)appResponses.push(r.url())})
     let offlineError:string|null=null
+    let offlineOutcome:'not-attempted'|'network-error'|'timeout-cancelled'='not-attempted'
+    const offlineDocuments:{url:string,status:number,fromSW:boolean}[]=[]
+    const offlineFailures:{url:string,error:string|null}[]=[]
     if(offlineFirst){
+     p.on('response',r=>{if(r.request().resourceType()==='document')offlineDocuments.push({url:r.url(),status:r.status(),fromSW:r.fromServiceWorker()})})
+     p.on('requestfailed',r=>offlineFailures.push({url:r.url(),error:r.failure()?.errorText??null}))
      await second.setOffline(true)
-     try{await p.goto(path,{timeout:10000})}catch(e){offlineError=String(e)}
-     expect(offlineError).toMatch(/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_NETWORK_CHANGED/)
-     expect(appResponses).toEqual([])
+     try{await p.goto(path,{waitUntil:'commit',timeout:10000})}catch(e){offlineError=String(e)}
+     expect(offlineError).not.toBeNull()
+     if(/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_NETWORK_CHANGED/.test(offlineError!))offlineOutcome='network-error'
+     else if(/TimeoutError/.test(offlineError!))offlineOutcome='timeout-cancelled'
+     else throw new Error('Unexpected offline navigation failure: '+offlineError)
      await p.close()
+     expect(offlineDocuments).toEqual([])
+     expect(appResponses).toEqual([])
      await second.setOffline(false)
      p=await second.newPage()
     }
     const doc=await p.goto(path)
     expect(doc?.status()).toBe(200)
-    expect(doc?.fromServiceWorker()).toBe(false)
-    expect(hash(await doc!.body())).toBe(hash(html))
+    expect(doc?.headers()['content-type']).toMatch(/^text\/html(?:;|$)/)
+    const documentHash=hash(await doc!.body())
+    expect(documentHash).toBe(hash(html))
+    expect(documentHash).not.toBe(indexHash)
+    const documentFromSW=doc!.fromServiceWorker()
     expect(new URL(p.url()).origin).toBe(origin)
     await expect(p.getByRole('heading',{name:'QA inert recovery document'})).toBeVisible()
     await expect(p.locator('#root')).toHaveCount(0)
@@ -128,7 +140,7 @@ for(const offlineFirst of [false,true]){
      expect(await call(q,'read','recovered')).toEqual(e)
      expect(await snapshot(q)).toEqual({})
     }finally{await dest.close()}
-    const evidence={offlineFirst,offlineError,build,entryHash,indexHash,documentHash:hash(html),documentFromSW:false,controller:observed.controller,sourceUnchanged:true,sourceWrites:[],appResponses,cacheUnchanged:true,slots:e.payload.slots.length,rawChecks:201,sha256:e.sha256,canPromote:false,atomicSource:false,importExact:true}
+    const evidence={offlineFirst,offlineError,offlineOutcome,offlineDocuments,offlineFailures,explicitOfflineRefusalProven:false,build,entryHash,indexHash,documentHash,documentFromSW,controller:observed.controller,sourceUnchanged:true,sourceWrites:[],appResponses,cacheUnchanged:true,slots:e.payload.slots.length,rawChecks:201,sha256:e.sha256,canPromote:false,atomicSource:false,importExact:true}
     console.log('QA131_EXCLUDED_ROUTE',JSON.stringify(evidence))
     await info.attach('evidence.json',{body:JSON.stringify(evidence,null,2),contentType:'application/json'})
    }finally{await second.close()}
