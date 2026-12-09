@@ -96,3 +96,82 @@ test('recovery: nonallowlisted entry refused even with recomputed checksum',asyn
  await expect(call(page,'read','foreign')).rejects.toThrow()
  report('allowlist-refusal',{foreignKeyRefused:true})
 })
+
+test('recovery: contradictory legacy extraction manifest refused even with matching checksum',async({page})=>{
+ await setup(page)
+ const e=await call(page,'capture','legacy',sourceBuild)
+ expect(e.payload.unexpectedExtraction).toBe(true)
+ expect(e.payload.slots[9].state).toBe('present')
+ await call(page,'store','existing',e)
+ const altered=structuredClone(e)
+ altered.payload.slots[9]={key:fixed[9],state:'absent'}
+ altered.sha256=createHash('sha256').update(JSON.stringify(altered.payload)).digest('hex')
+ await page.locator('input[type=file]').setInputFiles({name:'contradictory.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(altered))})
+ await expect(page.locator('#import-status')).toHaveText('refused')
+ await expect(call(page,'read','recovered')).rejects.toThrow('missing envelope')
+ expect(await call(page,'read','existing')).toEqual(e)
+ report('legacy-contradiction',{refused:true,existingUnchanged:true})
+})
+for(const fault of ['null','duplicate'] as const){
+ test(`recovery: observed ${fault} enumeration fault marks draft inventory incomplete`,async({page})=>{
+  await setup(page)
+  const healthy=await call(page,'capture','integration',sourceBuild)
+  expect(healthy.payload.complete).toBe(true)
+  expect(healthy.payload.slots.find((s:any)=>s.key===draft)?.raw).toBe(fixtures[draft])
+  const e=await page.evaluate(async({draft,fault,sourceBuild})=>{
+   const native=Storage.prototype.key
+   const keys=Array.from({length:localStorage.length},(_,i)=>native.call(localStorage,i))
+   const target=keys.indexOf(draft),replacement=keys.find(k=>k!==null&&k!==draft)
+   if(target<0||!replacement)throw new Error('fault fixture not established')
+   Storage.prototype.key=function(i){return this===localStorage&&i===target?(fault==='null'?null:replacement):native.call(this,i)}
+   try{return await (window as any).recoveryLab.capture('integration',sourceBuild)}
+   finally{Storage.prototype.key=native}
+  },{draft,fault,sourceBuild})
+  expect(e.payload.slots.some((s:any)=>s.key===draft)).toBe(false)
+  expect(e.payload).toMatchObject({enumerationComplete:false,complete:false,atomicSource:false,canPromote:false})
+  expect(await page.evaluate(k=>localStorage.getItem(k),draft)).toBe(fixtures[draft])
+  await call(page,'store','incomplete',e)
+  expect(await call(page,'read','incomplete')).toEqual(e)
+  report('enumeration-fault',{fault,simulated:true,complete:false,rawDraftUnchanged:true})
+ })
+}
+test('recovery: imported immutable copy survives closing and relaunching persistent Chromium',async({page,playwright,browserName},info)=>{
+ test.skip(browserName!=='chromium','isolated Chromium process gate')
+ const {mkdtemp,rm}=await import('node:fs/promises')
+ const {tmpdir}=await import('node:os')
+ const {join}=await import('node:path')
+ await setup(page)
+ const origin=new URL(page.url()).origin
+ const e=await call(page,'capture','integration',sourceBuild)
+ expect(e.payload.slots.map((s:any)=>s.key)).toEqual([...fixed,draft])
+ for(const s of e.payload.slots)expect(s).toEqual(Object.hasOwn(fixtures,s.key)?{key:s.key,state:'present',raw:fixtures[s.key]}:{key:s.key,state:'absent'})
+ expect(e.sha256).toBe(createHash('sha256').update(JSON.stringify(e.payload)).digest('hex'))
+ const downloading=page.waitForEvent('download');await call(page,'download',e)
+ const path=info.outputPath('restart-recovery.json');await (await downloading).saveAs(path)
+ expect(JSON.parse(readFileSync(path,'utf8'))).toEqual(e)
+ const profile=await mkdtemp(join(tmpdir(),'brewmate-131-recovery-'))
+ const options={baseURL:origin,serviceWorkers:'block' as const,headless:true}
+ try{
+  const first=await playwright.chromium.launchPersistentContext(profile,options)
+  try{
+   const p=first.pages()[0]??await first.newPage();await lab(p)
+   expect(new URL(p.url()).origin).toBe(origin)
+   expect(await p.evaluate(()=>localStorage.length)).toBe(0)
+   await expect(call(p,'read','recovered')).rejects.toThrow('missing envelope')
+   await p.locator('input[type=file]').setInputFiles(path)
+   await expect(p.locator('#import-status')).toHaveText('stored')
+   expect(await call(p,'read','recovered')).toEqual(e)
+   expect(await p.evaluate(()=>localStorage.length)).toBe(0)
+  }finally{await first.close()}
+  const second=await playwright.chromium.launchPersistentContext(profile,options)
+  try{
+   const p=second.pages()[0]??await second.newPage();await lab(p)
+   expect(new URL(p.url()).origin).toBe(origin)
+   expect(await call(p,'read','recovered')).toEqual(e)
+   expect(await p.evaluate(()=>localStorage.length)).toBe(0)
+   await expect(call(p,'store','recovered',e)).rejects.toThrow()
+   expect(await call(p,'read','recovered')).toEqual(e)
+  }finally{await second.close()}
+  report('persistent-relaunch',{origin,sha256:e.sha256,exactRawEquality:true,localStorageEmpty:true,gracefulClose:true,pidObserved:false})
+ }finally{await rm(profile,{recursive:true,force:true})}
+})
