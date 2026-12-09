@@ -7,9 +7,22 @@ const keys = {
   sessions: 'brewmate.cupping.v1',
   grindChecks: 'brewmate.grindchecks.v1',
 } as const
+const lot = {
+  id: 'qa-lot', name: 'QA lot', assessmentVersion: 2,
+  quality: {
+    aroma: 7, flavor: 7, aftertaste: 7, acidity: 7, body: 7, balance: 7, overall: 7,
+    clean: 7, sweet: 7, mouthfeel: 7,
+  },
+  cups: {
+    sweetness: [null, null, null, null, null],
+    uniformity: [null, null, null, null, null],
+    clean: [null, null, null, null, null],
+  },
+  defects: [], defectsReviewed: false, notes: '',
+}
 const before = {
   beans: [{ id: 'qa-bean', name: 'QA old bean', roastDate: '2026-10-01', createdAt: 10, updatedAt: 11 }],
-  sessions: [{ id: 'qa-cupping', title: 'QA old cupping', form: 'sca', lots: [], createdAt: 10, updatedAt: 11 }],
+  sessions: [{ id: 'qa-cupping', title: 'QA old cupping', form: 'sca', lots: [lot], createdAt: 10, updatedAt: 11 }],
   grindChecks: [{ id: 'qa-grind', at: 11, size: 'medium', setting: 12, d10: 200, d50: 500, d90: 900, n: 30 }],
 }
 const committed = {
@@ -66,18 +79,13 @@ test('ordinary backup from a stale tab keeps the sibling revisions (#131)', asyn
 const lockName = 'brewmate:journal-mutation:v1'
 const ordinaryName = /^brewmate-\d{4}-\d{2}-\d{2}\.json$/
 
-async function openSettings(context: BrowserContext, page: Page, baseURL: string, warning = false) {
+async function openSettings(context: BrowserContext, page: Page, baseURL: string) {
   const origin = new URL(baseURL).origin
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.addInitScript(({ origin, seed, warning, key }) => {
+  await context.addInitScript(({ origin, seed }) => {
     if (location.origin !== origin || location.pathname !== '/') return
     for (const [key, value] of seed) localStorage.setItem(key, value)
-    const original = Storage.prototype.setItem
-    if (warning) Storage.prototype.setItem = function (k, value) {
-      if (this === localStorage && k === key) throw new DOMException('QA cupping write refusal', 'QuotaExceededError')
-      return original.call(this, k, value)
-    }
-  }, { origin, seed: entries(before), warning, key: keys.sessions })
+  }, { origin, seed: entries(before) })
   await page.goto('/#/settings')
   await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
 }
@@ -116,8 +124,21 @@ async function readDownload(page: Page, info: TestInfo, name: string) {
 }
 
 test('StorageWarning exports committed rows after waiting for a cooperating writer (#131)', async ({ page, context, baseURL }, info) => {
-  await openSettings(context, page, baseURL!, true)
+  await openSettings(context, page, baseURL!)
+  // Real failed user mutation (Bean name edit) raises the warning; no mount effect.
+  await page.goto('/#/beans/qa-bean')
+  const name = page.getByPlaceholder('Эфиопия Иргачефф')
+  await expect(name).toBeVisible()
+  await page.evaluate(slot => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === slot) throw new DOMException('QA Bean write refusal', 'QuotaExceededError')
+      return setItem.call(this, key, value)
+    }
+  }, keys.beans)
+  await name.fill('QA warning draft')
   const warning = page.locator('.storageWarn')
+  await expect(warning).toBeVisible()
   const button = warning.getByRole('button', { name: 'Скачать копию данных', exact: true })
   await expect(button).toBeVisible()
   const writer = await context.newPage()
