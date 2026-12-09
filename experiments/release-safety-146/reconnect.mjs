@@ -363,6 +363,17 @@ try {
     assert.equal(exec('git',['-C',oldTree,'status','--porcelain']),'')
     console.log('QA-only four-key namespace in disposable current worktree; old build unchanged; no migration')
   }
+  if(ADMISSION){
+    // Separate recovery-only build: do NOT import/mount App before a
+    // validated positive admission contract exists. The other experiment
+    // modes retain their previously reviewed bootstrap and assertions.
+    const entry=join(currentTree,'src','main.tsx')
+    assert.equal(readFileSync(entry,'utf8'),source(CURRENT,'src/main.tsx'))
+    const gate=join(currentTree,'src','__qa146_local_recovery.ts')
+    writeFileSync(gate,readFileSync(join(root,'experiments/release-safety-146/local-recovery.ts')),{flag:'wx'})
+    writeFileSync(entry,"import './index.css'\nimport { mountRecoveryOnly } from './__qa146_local_recovery'\nmountRecoveryOnly()\n")
+    console.log('QA-only recovery bootstrap; writable App deliberately unavailable pending verified activation contract')
+  }
   for(const cwd of [oldTree,currentTree])run('npm',['ci'],{cwd})
   run('npm',['exec','--','playwright','install','--with-deps','chromium'],{cwd:currentTree})
   const {chromium}=createRequire(join(currentTree,'package.json'))('@playwright/test')

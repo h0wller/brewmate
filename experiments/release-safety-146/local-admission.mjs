@@ -17,6 +17,7 @@ export async function runLocalAdmission(h){
     {name:'partial-copy',copy:[keys[0]]},
     {name:'complete-copy-without-admission',copy:keys},
     {name:'marker-with-missing-collection',copy:keys.slice(0,3),mark:true},
+    {name:'complete-copy-with-unverified-marker',copy:keys,mark:true},
   ]
   const results=[]
   for(const sample of cases){
@@ -63,6 +64,7 @@ export async function runLocalAdmission(h){
       await current.getByRole('button',{name:'Скачать исходные данные',exact:true}).click()
       const download=await downloadPromise
       const backup=JSON.parse(readFileSync(await download.path(),'utf8'))
+      assert.deepEqual(Object.keys(backup).sort(),['admission','format','legacy','protected'])
       assert.equal(backup.format,'qa146-raw-recovery-v1')
       assert.deepEqual(backup.legacy,Object.fromEntries(keys.map(k=>[k,before[k]])))
       assert.deepEqual(backup.protected,Object.fromEntries(protectedKeys.map(k=>[k,before[k]])))
@@ -71,6 +73,10 @@ export async function runLocalAdmission(h){
       await current.reload()
       await blocked.waitFor()
       assert.equal(await app.count(),0)
+      assert.deepEqual(await raw(current,allKeys),before)
+      await current.goto(ORIGIN+'/#/journal/'+cup.id)
+      await blocked.waitFor()
+      assert.equal(await current.getByRole('button',{name:'Сохранить измерение',exact:true}).count(),0)
       assert.deepEqual(await raw(current,allKeys),before)
       assert.equal(old.traffic.length,0)
       console.log('PASS admission refusal + exact raw recovery and reload: '+sample.name)
