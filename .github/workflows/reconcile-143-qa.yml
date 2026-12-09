@@ -62,14 +62,14 @@ jobs:
         run: |
           set -o pipefail
           {
-            npm run test:e2e
-            npm run test:e2e:vision-bench
-            npx playwright test --config playwright.journal-recovery.config.ts
-            npm run test:e2e -- --config playwright.repeat-snapshot.config.ts
-            npx playwright test --config playwright.extraction.config.ts
-            npx playwright test --config playwright.extraction-dev.config.ts
-            npm run test:a11y
-            npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion|refuse incomplete extraction recovery'
+            npm run test:e2e || exit $?
+            npm run test:e2e:vision-bench || exit $?
+            npx playwright test --config playwright.journal-recovery.config.ts || exit $?
+            npm run test:e2e -- --config playwright.repeat-snapshot.config.ts || exit $?
+            npx playwright test --config playwright.extraction.config.ts || exit $?
+            npx playwright test --config playwright.extraction-dev.config.ts || exit $?
+            npm run test:a11y || exit $?
+            npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion|refuse incomplete extraction recovery' || exit $?
           } 2>&1 | tee ../browser.log
       - name: Retain assembly and raw evidence
         if: always()
