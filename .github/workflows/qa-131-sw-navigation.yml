@@ -1,0 +1,51 @@
+name: QA 131 old SW navigation characterization
+on:
+  push:
+    branches: [qa/131-sw-navigation-characterization]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build exact released source
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa131-sw-navigation.sha
+          git worktree add --detach "$RUNNER_TEMP/brewmate-legacy" 890e4289465d6ec1156552c251a6e9375bcea1e0
+          git -C "$RUNNER_TEMP/brewmate-legacy" rev-parse HEAD | tee qa131-legacy.sha
+          npm ci --prefix "$RUNNER_TEMP/brewmate-legacy"
+          npm run build --prefix "$RUNNER_TEMP/brewmate-legacy"
+      - name: Old Service Worker navigation characterization
+        shell: bash
+        env:
+          QA_LEGACY_DIST: ${{ runner.temp }}/brewmate-legacy/dist
+        run: |
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.131-sw-navigation.config.ts 2>&1 | tee qa131-sw-navigation.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa131-sw-navigation.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa131-sw-navigation
+          path: |
+            qa131-sw-navigation.sha
+            qa131-legacy.sha
+            qa131-sw-navigation.log
+            qa131-sw-navigation.exit
+            test-results/
+          retention-days: 7
