@@ -175,15 +175,16 @@ async function installR2(page: Page, delayFirstChooser = false, firmware: 'V230'
     window.addEventListener('test-r2-result', () => emit('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D'))
     // Round one is the pinned guide fixture; rounds 2/3 are synthetic protocol-shaped packets.
     window.addEventListener('test-r2-average-rounds', () => {
-      const round = (n: number) => [
-        ...hex('DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21'),
-        ...frame(1, [2, 3, 0x2f, 0, 2, 0x0e, 0x59]),
+      const round = (n: number, sampleTemp: number, riLowByte: number) => [
+        ...frame(1, [0, 5, 0]),
+        ...frame(1, [1, 0, 0xaf, 0, sampleTemp, 0]),
+        ...frame(1, [2, 3, 0x2f, 0, 2, 0x0e, riLowByte]),
         ...frame(1, [3, 3, 0x2f, 0, 0x0c, 0x6c, 0x14]),
-        ...frame(1, [4, 0, 0xaf, 0, 0xa9, n, 3]),
+        ...frame(1, [4, 0, 0xaf, 0, sampleTemp, n, 3]),
       ]
       emitBytes(Uint8Array.from([
         ...hex('DF DF 03 01 03 00 04 00 C9 DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21 DF DF 03 01 07 02 03 2E 00 02 0E 59 65 DF DF 03 01 07 03 03 2E 00 0C 6C 14 89 DF DF 03 01 07 04 00 AF 00 A9 01 03 29'),
-        ...round(2), ...round(3),
+        ...round(2, 0xaa, 0x5a), ...round(3, 0xae, 0x5b),
       ]))
     })
     window.addEventListener('test-r2-average-finish', () => emit('DF DF 03 01 03 00 06 00 CB'))
@@ -201,6 +202,7 @@ async function armR2(page: Page) {
   await panel(page).getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(panel(page).getByText('Нажмите кнопку измерения на R2.', { exact: true })).toBeVisible()
 }
+const r2Evidence = (page: Page) => panel(page).getByRole('group', { name: 'Показания образца R2' })
 const confirmR2 = (page: Page) => panel(page).getByLabel('Показание совпадает с экраном R2')
 const emitR2 = (page: Page, name = 'test-r2-result') => page.evaluate(name => window.dispatchEvent(new Event(name)), name)
 
@@ -211,11 +213,18 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await expect(save(page)).toBeDisabled()
   await emitR2(page)
   await expect(confirmR2(page)).toBeVisible()
+  await expect(panel(page).getByText('Получено с R2: 8,11%. До подтверждения не сохраняется.', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page)).toBeVisible()
+  await expect(r2Evidence(page).getByText('Температура образца: 17,9 °C', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Показатель преломления (RI): 1,34741', { exact: true })).toBeVisible()
   expect(await disk(page)).toEqual([])
   await expect(save(page)).toBeDisabled()
   await panel(page).getByLabel('Фактическая доза, г').fill('18')
   await panel(page).getByLabel('Масса напитка, г').fill('36')
+  await expect(save(page)).toBeDisabled()
   await confirmR2(page).check()
+  await expect(save(page)).toBeEnabled()
+  expect(await disk(page)).toEqual([])
   await save(page).click()
   await expect(panel(page).getByText('Измерение сохранено на устройстве.', { exact: true })).toBeVisible()
   const records = await disk(page)
@@ -231,6 +240,15 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await page.reload()
   await expect(saved(page).getByText('16,22%', { exact: true })).toBeVisible()
   await expect(saved(page).getByText(/Bluetooth/)).toBeVisible()
+  await expect(saved(page).getByText(/17,9 °C.*RI 1,34741/)).toBeVisible()
+  await expect(saved(page).getByRole('listitem')).toHaveCount(1)
+  await expect(r2Evidence(page)).toHaveCount(0)
+  const empty = panel(page).getByLabel('TDS 1, %', { exact: true })
+  await expect(empty).toHaveValue('')
+  await expect(empty).toHaveAttribute('placeholder', 'Введите TDS')
+  await expect(panel(page).getByText('Новое измерение вручную. Сохранённые показания находятся в истории чашки.', { exact: true })).toBeVisible()
+  await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual(records)
 })
 
 test('disconnect and device error invalidate unconfirmed candidates; manual mode stays usable', async ({ page }) => {
@@ -238,15 +256,27 @@ test('disconnect and device error invalidate unconfirmed candidates; manual mode
   await open(page)
   await armR2(page)
   await emitR2(page)
+  await expect(r2Evidence(page)).toBeVisible()
   await confirmR2(page).check()
-  await emitR2(page, 'test-r2-disconnect')
+  await expect(save(page)).toBeEnabled()
+  // Dispatch both in one turn to exercise the live guard before the UI can rerender.
+  const staleButtonEnabled = await save(page).evaluate(button => {
+    const saveButton = button as HTMLButtonElement
+    window.dispatchEvent(new Event('test-r2-disconnect'))
+    const enabled = !saveButton.disabled
+    saveButton.click()
+    return enabled
+  })
+  expect(staleButtonEnabled).toBe(true)
   await expect(confirmR2(page)).toHaveCount(0)
+  await expect(r2Evidence(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([])
   await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
   await panel(page).getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await emitR2(page, 'test-r2-error')
   await expect(save(page)).toBeDisabled()
+  await expect(r2Evidence(page)).toHaveCount(0)
   await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
   await fill(page, false)
   await save(page).click()
@@ -275,6 +305,12 @@ test('BLE save acknowledgement loss retries the exact confirmed observation with
   await emitR2(page, 'test-r2-disconnect')
   await panel(page).getByRole('button', { name: 'Повторить сохранение измерения' }).click()
   await expect(saved(page).getByText('8,11%', { exact: true })).toBeVisible()
+  expect(await disk(page)).toEqual(first)
+  await emitR2(page)
+  await page.reload()
+  await expect(saved(page).getByText('8,11%', { exact: true })).toBeVisible()
+  await expect(saved(page).getByRole('listitem')).toHaveCount(1)
+  await expect(r2Evidence(page)).toHaveCount(0)
   expect(await disk(page)).toEqual(first)
 })
 
@@ -566,29 +602,44 @@ test('three-round device average is available only after finish and persists exa
   await armR2(page)
   await emitR2(page, 'test-r2-average-rounds')
   await expect(panel(page).getByText(/Измерение… 3\/3/)).toBeVisible()
+  await expect(r2Evidence(page)).toHaveCount(0)
   await expect(confirmR2(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([])
   await emitR2(page, 'test-r2-average-finish')
   await expect(confirmR2(page)).toBeVisible()
+  await expect(panel(page).getByText('Получено с R2: 8,15%. До подтверждения не сохраняется.', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByRole('listitem')).toHaveCount(3)
+  await expect(r2Evidence(page).getByText('Раунд 1: 8,14% · 16,9 °C · RI 1,34745', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Раунд 2: 8,15% · 17,0 °C · RI 1,34746', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Раунд 3: 8,15% · 17,4 °C · RI 1,34747', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText(/Средняя температура|Средний RI|Температура образца:|Показатель преломления \(RI\):/)).toHaveCount(0)
+  expect(await disk(page)).toEqual([])
   await expect(save(page)).toBeDisabled()
   await panel(page).getByLabel('Фактическая доза, г').fill('18')
   await panel(page).getByLabel('Масса напитка, г').fill('36')
+  await expect(save(page)).toBeDisabled()
   await confirmR2(page).check()
+  await expect(save(page)).toBeEnabled()
+  expect(await disk(page)).toEqual([])
   await save(page).click()
   await expect(saved(page).getByText('16,30%', { exact: true })).toBeVisible()
   const records = await disk(page)
   expect(records).toHaveLength(1)
   const reading = records[0].measurement.readings[0]
   expect(reading).toMatchObject({ tdsPercent: 8.15, source: 'ble', evidence: {
-    mode: 'average', samples: [8.14, 8.15, 8.15].map(tdsPercent => ({
-      tdsPercent, refractiveIndex: 1.34745, sampleTemperature: { value: 16.9, unit: 'C' },
-    })),
+    mode: 'average', samples: [
+      { tdsPercent: 8.14, refractiveIndex: 1.34745, sampleTemperature: { value: 16.9, unit: 'C' } },
+      { tdsPercent: 8.15, refractiveIndex: 1.34746, sampleTemperature: { value: 17, unit: 'C' } },
+      { tdsPercent: 8.15, refractiveIndex: 1.34747, sampleTemperature: { value: 17.4, unit: 'C' } },
+    ],
   } })
   expect(reading).not.toHaveProperty('sampleTemperature')
   expect(reading).not.toHaveProperty('refractiveIndex')
   await page.reload()
   await expect(saved(page).getByText('16,30%', { exact: true })).toBeVisible()
+  await expect(saved(page).getByRole('listitem')).toHaveCount(1)
+  await expect(r2Evidence(page)).toHaveCount(0)
   expect(await disk(page)).toEqual(records)
 })
 
@@ -702,15 +753,242 @@ test('browser compatibility: secure context without Web Bluetooth retains offlin
     .toMatchObject({ secure: true, locks: 'function', bluetooth: undefined })
   await expect(panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true })).toBeDisabled()
   await expect(panel(page).getByText(/Bluetooth недоступен в этом браузере/)).toBeVisible()
+  await expect(r2Evidence(page)).toHaveCount(0)
   await context.setOffline(true)
   await fill(page, false)
   await save(page).click()
   await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
   await page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…').fill('offline manual')
   await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k)!)[0].notes, logKey)).toBe('offline manual')
-  expect(await disk(page)).toHaveLength(1)
+  const records = await disk(page)
+  expect(records).toHaveLength(1)
+  expect(records[0].measurement.readings[0].source).toBe('manual')
+  expect(records[0].measurement.readings[0]).not.toHaveProperty('evidence')
   await context.setOffline(false)
   await page.reload()
   await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
   await expect(page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')).toHaveValue('offline manual')
+  expect(await disk(page)).toEqual(records)
 })
+
+test('photo grind requires explicit scale confirmation and refuses a dense sample (#199)', async ({ page }) => {
+  await open(page)
+  const grindData = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const beforeGrind = await grindData()
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    disc(400,490,150,'#50351f')
+    for(let y=690;y<=750;y+=15)for(let x=65;x<=735;x+=15)disc(x,y,4,'#50351f')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const measure=page.getByRole('button',{name:'Измерить помол',exact:true})
+  await expect(measure).toBeDisabled()
+  const confirm=page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/})
+  await expect(confirm).toBeDisabled()
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await expect(measure).toBeEnabled()
+  await page.getByRole('button',{name:'2 ₽',exact:true}).click()
+  await expect(confirm).not.toBeChecked()
+  await expect(measure).toBeDisabled()
+  // Move the automatic suggestion to the known synthetic coin center.
+  const canvas = page.locator('canvas')
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('missing photo canvas')
+  await canvas.click({position:{x:box.width/2,y:box.height/4}})
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await confirm.check()
+  await measure.click()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toBeVisible()
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам', {exact:true})).toBeVisible()
+  await expect(page.getByText(/Не описывает весь помол и не используется для калибровки/)).toBeVisible()
+  await expect(page.getByText(/ниже порога разрешения:/)).toBeVisible()
+  await expect(page.getByText('Следующая чашка без фото',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Сохранить как ситовой референс'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Спросить ИИ'})).toHaveCount(0)
+  expect(await grindData()).toEqual(beforeGrind)
+})
+
+test('photo grind accepts separated resolved grains and retains normal advice (#201)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const png = await page.evaluate(() => {
+    const cv=document.createElement('canvas'); cv.width=800; cv.height=800
+    const c=cv.getContext('2d')!
+    c.fillStyle='#f0f0f0'; c.fillRect(0,0,800,800)
+    const disc=(x:number,y:number,r:number,color:string)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    disc(400,200,120,'#929292')
+    for(let y=380;y<=740;y+=24)for(let x=65;x<=735;x+=24)disc(x,y,6,'#50351f')
+    // Moderate neutral texture must not count as coffee.
+    for(let x=70;x<=730;x+=35)disc(x,350,4,'#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({name:'synthetic-clean-grind.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  await page.getByRole('button',{name:'5 ₽',exact:true}).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox',{name:/Кольцо совпадает с краями монеты/}).check()
+  await page.getByRole('button',{name:'Измерить помол',exact:true}).click()
+  await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+  await expect(page.getByRole('button',{name:'Сохранить замер',exact:true})).toBeVisible()
+  await expect(page.getByText(/Снимок непригоден для рекомендации по помолу/)).toHaveCount(0)
+  await expect(page.getByText('Предварительное наблюдение по отдельным частицам',{exact:true})).toHaveCount(0)
+})
+
+test('grind help offers a taste-only experiment without changing stored calibration (#203)', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const before = await snapshot()
+  await expect(page.getByText('Следующая чашка без фото',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Кисло',exact:true}).click()
+  await expect(page.getByText(/Если кислотность неприятная/)).toBeVisible()
+  await page.getByRole('button',{name:'Горько',exact:true}).click()
+  await expect(page.getByText(/Если чашка чрезмерно горькая/)).toBeVisible()
+  await expect(page.getByText(/Это не измерение помола и не калибровка/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+})
+
+test('retaking a photo while analysis is pending cannot publish a stale result (#203)', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+  const before = await snapshot()
+  await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+  // Same separated synthetic grains as the existing accepted-frame test.
+  const png = await page.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 800; cv.height = 800
+    const c = cv.getContext('2d')!
+    c.fillStyle = '#f0f0f0'; c.fillRect(0, 0, 800, 800)
+    const disc = (x: number, y: number, r: number, color: string) => {
+      c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+    }
+    disc(400, 200, 120, '#929292')
+    for (let y = 380; y <= 740; y += 24) for (let x = 65; x <= 735; x += 24) disc(x, y, 6, '#50351f')
+    for (let x = 70; x <= 730; x += 35) disc(x, 350, 4, '#888888')
+    return cv.toDataURL('image/png').split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-retake.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await page.getByRole('button', { name: '5 ₽', exact: true }).click()
+  await page.getByRole('slider').fill('120')
+  await page.getByRole('checkbox', { name: /Кольцо совпадает с краями монеты/ }).check()
+  const measure = page.getByRole('button', { name: 'Измерить помол', exact: true })
+  await expect(measure).toBeEnabled()
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  // Dispatch the visible, enabled controls without wall-clock races while
+  // the mocked clock is paused. The actual analysis callback is not mocked.
+  await measure.dispatchEvent('click')
+  await expect(page.getByRole('button', { name: 'Считаю…', exact: true })).toBeDisabled()
+  const retake = page.getByRole('button', { name: 'Переснять', exact: true })
+  await expect(retake).toBeVisible()
+  await expect(retake).toBeEnabled()
+  await retake.dispatchEvent('click')
+  const setup = page.getByRole('button', { name: /Сфоткать помол/ })
+  await expect(setup).toBeVisible()
+  await page.clock.runFor(100)
+  await expect(setup).toBeVisible()
+  await expect(page.getByText(/Оценка помола ≈/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Сохранить замер', exact: true })).toHaveCount(0)
+  expect(await snapshot()).toEqual(before)
+})
+
+for (const edit of ['coin denomination', 'radius slider', 'ring center', 'ring edge'] as const) {
+  test(`changing ${edit} while analysis is pending invalidates the old scale (#203)`, async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    const snapshot = () => page.evaluate(() => ['brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1'].map(k => localStorage.getItem(k)))
+    const before = await snapshot()
+    await page.getByRole('button', { name: /Проверить помол по фото/ }).click()
+    // Same separated synthetic grains as the existing accepted-frame test.
+    const png = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = 800; cv.height = 800
+      const c = cv.getContext('2d')!
+      c.fillStyle = '#f0f0f0'; c.fillRect(0, 0, 800, 800)
+      const disc = (x: number, y: number, r: number, color: string) => {
+        c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+      }
+      disc(400, 200, 120, '#929292')
+      for (let y = 380; y <= 740; y += 24) for (let x = 65; x <= 735; x += 24) disc(x, y, 6, '#50351f')
+      for (let x = 70; x <= 730; x += 35) disc(x, 350, 4, '#888888')
+      return cv.toDataURL('image/png').split(',')[1]
+    })
+    await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-retake.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+    await page.getByRole('button', { name: '5 ₽', exact: true }).click()
+    const canvas = page.locator('canvas')
+    const slider = page.getByRole('slider')
+    const canvasPoint = async (x: number, y: number) => {
+      await canvas.scrollIntoViewIfNeeded()
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('missing photo canvas')
+      return { x: box.x + box.width * x / 800, y: box.y + box.height * y / 800 }
+    }
+    const drag = async (x: number, y: number, toX: number, toY: number) => {
+      const start = await canvasPoint(x, y)
+      const end = await canvasPoint(toX, toY)
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(end.x, end.y, { steps: 3 })
+      await page.mouse.up()
+    }
+    const center = async (x: number, y: number) => {
+      const point = await canvasPoint(x, y)
+      await page.mouse.click(point.x, point.y)
+    }
+    await center(400, 200)
+    await slider.fill('120')
+    await page.getByRole('checkbox', { name: /Кольцо совпадает с краями монеты/ }).check()
+    const measure = page.getByRole('button', { name: 'Измерить помол', exact: true })
+    await expect(measure).toBeEnabled()
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+    // Dispatch the visible, enabled controls without wall-clock races while
+    // the mocked clock is paused. The actual analysis callback is not mocked.
+    await measure.dispatchEvent('click')
+    await expect(page.getByRole('button', { name: 'Считаю…', exact: true })).toBeDisabled()
+    if (edit === 'coin denomination') {
+      const secondCoin = page.getByRole('button', { name: '2 ₽', exact: true })
+      await expect(secondCoin).toBeEnabled()
+      await secondCoin.dispatchEvent('click')
+    } else if (edit === 'radius slider') {
+      await slider.fill('148')
+      await expect(slider).toHaveValue('148')
+    } else if (edit === 'ring center') {
+      await drag(400, 200, 436, 218)
+      await expect(slider).toHaveValue('120')
+      // At the new center the overlay paints an orange cross, not the gray coin.
+      expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+        const px = el.getContext('2d')!.getImageData(434, 216, 5, 5).data
+        return px.some((v, i) => i % 4 === 0 && v > 230 && px[i + 1] > 110 && px[i + 1] < 185 && px[i + 2] < 65)
+      })).toBe(true)
+    } else {
+      await drag(520, 200, 560, 200)
+      expect(Number(await slider.inputValue())).toBeGreaterThan(145)
+    }
+    const confirmation = page.getByRole('checkbox', { name: /Кольцо совпадает/ })
+    await expect(confirmation).not.toBeChecked()
+    await page.clock.runFor(100)
+    await expect(confirmation).toBeVisible()
+    await expect(confirmation).toBeEnabled()
+    await expect(confirmation).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Измерить помол', exact: true })).toBeDisabled()
+    await expect(page.getByText(/Оценка помола ≈/)).toHaveCount(0)
+    expect(await snapshot()).toEqual(before)
+    await expect(page.getByRole('button', { name: 'Сохранить замер', exact: true })).toHaveCount(0)
+    // Reconfirm the original scale and verify a fresh measurement is possible.
+    if (edit === 'ring center') await center(400, 200)
+    await slider.fill('120')
+    await page.getByRole('button', { name: '5 ₽', exact: true }).dispatchEvent('click')
+    await confirmation.dispatchEvent('click')
+    await expect(confirmation).toBeChecked()
+    await expect(measure).toBeEnabled()
+    await measure.dispatchEvent('click')
+    await page.clock.runFor(100)
+    await expect(page.getByText(/Оценка помола ≈/)).toBeVisible()
+    expect(await snapshot()).toEqual(before)
+  })
+}
