@@ -1,22 +1,27 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
-import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import { assertJournalMutationHeld } from './journalMutation'
+import { mergeDeleted, sanitizeData, stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { logForStorage } from './brewlog/grindSource'
-import type { Tombstones } from './sync/merge'
+import type { AppData, Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
+import { assertExtractionRecordParents, matchesExtractionCup, matchesExtractionRecordCup, mergeExtractionRecords, readExtractionRecords } from './extraction/records'
+import type { ExtractionCupAnchor, ExtractionRecord, StagedExtraction } from './extraction/records'
+import { readExtractionMeasurement } from './extraction/measurement'
 
 const RKEY = 'brewmate.recipes.v1'
 const CKEY = 'brewmate.cupping.v1'
 const BKEY = 'brewmate.beans.v1'
 const LKEY = 'brewmate.logs.v1'
 const DKEY = 'brewmate.deleted.v1'
+export const EXTRACTION_RECORDS_KEY = 'brewmate.extraction-records.v1'
 
 /* ключи с пользовательскими данными (без ключей AI и синхронизации — там секреты) */
-export const DATA_KEYS = [RKEY, CKEY, BKEY, LKEY, DKEY, GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, DIAL_IN_PROFILES_KEY, GRINDER_KEY]
+export const DATA_KEYS = [RKEY, CKEY, BKEY, LKEY, DKEY, EXTRACTION_RECORDS_KEY, GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, DIAL_IN_PROFILES_KEY, GRINDER_KEY]
 export { loadChecks, saveChecks }
 
 function readList<T extends { id: string }>(key: string): T[] {
@@ -28,18 +33,138 @@ function readList<T extends { id: string }>(key: string): T[] {
 
 /* запись не должна ронять приложение (переполнение квоты, приватный режим), но о сбое узнаёт экран */
 function writeJSON(key: string, value: unknown): boolean {
-  return safeWrite(localStorage, key, value)
+  try {
+    if (key === RKEY || key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
+    return safeWrite(localStorage, key, value)
+  } catch (error) {
+    reportStorageError(key, error)
+    return false
+  }
 }
 
 /* помол раньше был строкой — старые записи приводим к актуальному виду при чтении */
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
+/** Strict read at coordinated mutation boundaries: a failed read is not an empty list. */
+export function readStoredRecipes(): Recipe[] {
+  const raw: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+  if (!Array.isArray(raw)) throw new Error('Исходные рецепты повреждены.')
+  const ids = new Set<string>()
+  for (const item of raw) {
+    if (!hasStoredId(item) || !item.id || ids.has(item.id)) throw new Error('Исходные рецепты повреждены.')
+    ids.add(item.id)
+  }
+  return raw as Recipe[]
+}
+
+export type RecipeMutation =
+  | { kind: 'create'; recipe: Recipe }
+  | { kind: 'edit'; expected: Recipe; recipe: Recipe }
+  | { kind: 'favorite'; expected: Recipe; favorite: boolean }
+
+export type RecipeMutationResult = { recipes: Recipe[] } | { error: string }
+
+/** Ordinary intent, never a whole UI snapshot. Both reads and the write occur
+ * under the existing origin-wide lock. A deleted ID cannot become a creation,
+ * and an edit of the same version must still match its original content. */
+export function mutateStoredRecipe(change: RecipeMutation): RecipeMutationResult {
+  try {
+    assertJournalMutationHeld()
+    const recipes = readStoredRecipes()
+    const deleted = readStoredDeleted()
+    const id = change.kind === 'create' ? change.recipe.id : change.expected.id
+    const current = recipes.find(recipe => recipe.id === id)
+    const hasMarker = Object.hasOwn(deleted, id)
+    let next: Recipe[]
+    if (change.kind === 'create') {
+      if (!id || current || hasMarker || !Number.isFinite(change.recipe.createdAt)) {
+        return { error: 'Рецепт нельзя создать: идентификатор уже использован или данные некорректны.' }
+      }
+      const updatedAt = Date.now()
+      if (!Number.isFinite(updatedAt)) throw new Error('Некорректное время сохранения.')
+      next = [{ ...change.recipe, updatedAt }, ...recipes]
+    } else {
+      if (!current || (hasMarker && deleted[id] >= (current.updatedAt ?? 0))) {
+        return { error: 'Рецепт удалён или не найден. Обновите список; изменения не сохранены.' }
+      }
+      if (!Number.isFinite(current.createdAt) || !Number.isFinite(current.updatedAt ?? 0) ||
+          current.createdAt !== change.expected.createdAt ||
+          current.updatedAt !== change.expected.updatedAt ||
+          stableJson(migrateGrind(current)) !== stableJson(migrateGrind(change.expected))) {
+        return { error: 'Рецепт изменился в другой вкладке. Сохранение остановлено; обновите рецепт перед повтором.' }
+      }
+      const previous = current.updatedAt ?? 0
+      const updatedAt = Math.max(Date.now(), previous + 1)
+      if (!Number.isFinite(updatedAt) || updatedAt <= previous) throw new Error('Некорректное время сохранения.')
+      if (change.kind === 'edit' &&
+          (change.recipe.id !== id || change.recipe.createdAt !== current.createdAt)) {
+        return { error: 'Рецепт изменился: не удалось подтвердить идентичность.' }
+      }
+      const saved = change.kind === 'favorite'
+        ? { ...current, favorite: change.favorite, updatedAt }
+        : { ...current, ...change.recipe, updatedAt }
+      next = recipes.map(recipe => recipe.id === id ? saved : recipe)
+    }
+    const projection = next.map(migrateGrind)
+    if (saveRecipes(next)) return { recipes: projection }
+  } catch (error) {
+    reportStorageError(RKEY, error)
+  }
+  return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
+}
+
+export type RecipeDeletionResult =
+  | { status: 'failed'; pendingAt?: number }
+  | { status: 'marker_only'; deleted: Tombstones }
+  | { status: 'deleted'; deleted: Tombstones; recipes: Recipe[] }
+
+/** No entity removal before a confirmed marker. A failed second write leaves
+ * the recipe and marker available for retry or a subsequent merge. */
+export function deleteRecipeEntry(expected: Recipe, requestedAt: number): RecipeDeletionResult {
+  try {
+    assertJournalMutationHeld()
+    const recipes = readStoredRecipes()
+    const previous = readStoredDeleted()
+    const current = recipes.find(recipe => recipe.id === expected.id)
+    const old = Object.hasOwn(previous, expected.id) ? previous[expected.id] : undefined
+    if (!current) {
+      return old !== undefined && old >= (expected.updatedAt ?? 0)
+        ? { status: 'deleted', deleted: previous, recipes: recipes.map(migrateGrind) }
+        : { status: 'failed' }
+    }
+    if (!Number.isFinite(current.createdAt) || current.createdAt !== expected.createdAt ||
+      current.updatedAt !== expected.updatedAt || !Number.isFinite(current.updatedAt ?? 0)) {
+      throw new Error('Рецепт изменился в другой вкладке. Обновите страницу.')
+    }
+    const { entries } = readJournalSource()
+    // A shared tombstone must never accidentally target a journal entry.
+    if (!Array.isArray(entries) || !entries.every(hasStoredId) ||
+      entries.some(entry => entry.id === expected.id)) throw new Error(LOCAL_JOURNAL_PROTECTED)
+    const timestamp = old !== undefined && old >= (current.updatedAt ?? 0)
+      ? old : Math.max(requestedAt, old ?? 0, current.updatedAt ?? 0)
+    if (!Number.isFinite(timestamp)) throw new Error('Некорректное время удаления рецепта.')
+    const deleted = { ...previous, [expected.id]: timestamp }
+    if (old !== timestamp && !saveDeleted(deleted)) return { status: 'failed', pendingAt: timestamp }
+    const confirmed = readStoredDeleted()
+    if (!Object.hasOwn(confirmed, expected.id) || confirmed[expected.id] < timestamp) {
+      throw new Error('Не удалось подтвердить метку удаления рецепта.')
+    }
+    const next = recipes.filter(recipe => recipe.id !== expected.id)
+    if (!saveRecipes(next)) return { status: 'marker_only', deleted: confirmed }
+    return { status: 'deleted', deleted: confirmed, recipes: next.map(migrateGrind) }
+  } catch (error) {
+    reportStorageError(RKEY, error)
+    return { status: 'failed' }
+  }
+}
+
 export function prependRepeatedRecipe(
   recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
   pendingUnrelated: ReadonlyMap<string, number>,
 ): { recipes: Recipe[]; deleted: Tombstones } | { error: string } {
   try {
+    assertJournalMutationHeld()
     // Read confirmed markers together with the fresh source and recipe list.
     // Never promote unconfirmed React state or retry a rejected marker here.
     const deleted = readStoredDeleted()
@@ -61,8 +186,8 @@ export function prependRepeatedRecipe(
         typeof item.id !== 'string' || !item.id || ids.has(item.id)) throw new Error()
       ids.add(item.id)
     }
-    // Keep existing records as stored. This read/modify/write is not atomic
-    // with another tab's write between getItem and setItem.
+    // Keep existing records as stored. Cooperating current clients share the
+    // same lock; this does not protect against legacy clients ignoring it.
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
     if (saveRecipes(next)) return { recipes, deleted }
@@ -91,17 +216,205 @@ function readJournalSource(): { raw: string | null; entries: unknown } {
 /* Read the original bytes, not the sanitized projection that App renders.
    Invalid JSON is also protected: a failed read must never become an empty save. */
 export function readProtectedJournal(): string | null {
+  const source = checkedJournalSource()
+  return 'protectedRaw' in source ? source.protectedRaw : null
+}
+
+function checkedJournalSource(): { protectedRaw: string | null } | { entries: unknown[] } {
   const { raw, entries } = readJournalSource()
-  return !Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }) ? raw : null
+  return !Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries })
+    ? { protectedRaw: raw }
+    : { entries }
+}
+
+export function readJournalForBackup(): { protectedRaw: string | null } | { logs: BrewLog[] } {
+  const source = checkedJournalSource()
+  return 'entries' in source ? { logs: sanitizeData({ logs: source.entries }).logs } : source
 }
 
 export function assertLocalJournalWritable(): void {
   if (readProtectedJournal() !== null) throw new Error(LOCAL_JOURNAL_PROTECTED)
 }
 
+export function readStoredLogs(): BrewLog[] {
+  const source = readJournalForBackup()
+  if ('protectedRaw' in source) throw new Error(LOCAL_JOURNAL_PROTECTED)
+  return source.logs
+}
+
+export function readExtractionSource(): string | null {
+  return localStorage.getItem(EXTRACTION_RECORDS_KEY)
+}
+
+interface ExtractionSnapshot {
+  records?: ExtractionRecord[]
+  staged: StagedExtraction
+}
+
+function parseExtractionSnapshot(raw: string | null): ExtractionSnapshot {
+  if (raw === null) return { staged: new Map() }
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) }
+  catch { throw new Error('Исходные измерения повреждены. Скачайте файл восстановления.') }
+  if (Array.isArray(parsed)) return { records: readExtractionRecords(parsed), staged: new Map() }
+  const wrapper = parsed as { version?: unknown; records?: unknown; staged?: unknown } | null
+  const invalid = () => new Error('Исходные измерения имеют несовместимый формат. Скачайте файл восстановления.')
+  if (!wrapper || wrapper.version !== 1 || !Array.isArray(wrapper.records) ||
+      !Array.isArray(wrapper.staged) || !wrapper.staged.length || Object.keys(wrapper).length !== 3) throw invalid()
+  const pending = wrapper.staged.map((entry: unknown) => {
+    if (!entry || typeof entry !== 'object' || !('record' in entry) || !('anchor' in entry) || Object.keys(entry).length !== 2) throw invalid()
+    const anchor = entry.anchor as ExtractionCupAnchor | null
+    if (anchor !== null && (!anchor || typeof anchor !== 'object' ||
+      !Number.isFinite(anchor.createdAt) || !Number.isFinite(anchor.startedAt) || Object.keys(anchor).length !== 2)) throw invalid()
+    return { record: entry.record, anchor }
+  })
+  const standard = wrapper.records
+  const records = readExtractionRecords([...standard, ...pending.map(entry => entry.record)]) ?? []
+  if (records.length !== standard.length + pending.length) throw invalid()
+  const staged = new Map<string, ExtractionCupAnchor | null>()
+  pending.forEach(({ anchor }, i) => staged.set(records[standard.length + i].id, anchor))
+  return { records, staged }
+}
+
+export const readStoredExtractionSnapshot = () => parseExtractionSnapshot(readExtractionSource())
+
+function visibleExtractions(snapshot: ExtractionSnapshot, logs: readonly BrewLog[]): ExtractionRecord[] | undefined {
+  if (!snapshot.staged.size) return snapshot.records
+  const cups = new Map<string, BrewLog | null>()
+  for (const log of logs) cups.set(log.id, cups.has(log.id) ? null : log)
+  return snapshot.records?.filter(record => {
+    if (!snapshot.staged.has(record.id)) return true
+    const parent = cups.get(record.logId)
+    return !!parent && matchesExtractionCup(snapshot.staged.get(record.id), parent)
+  })
+}
+
+export function parseExtractionSource(raw: string | null, logs: readonly BrewLog[]): ExtractionRecord[] | undefined {
+  const snapshot = parseExtractionSnapshot(raw)
+  assertExtractionRecordParents(snapshot.records ?? [], logs)
+  const visible = visibleExtractions(snapshot, logs)
+  // Regular backup JSON has no place for unresolved local identity anchors.
+  if (visible?.length !== snapshot.records?.length) throw new Error('Не удалось подтвердить связь измерений с чашкой.')
+  return snapshot.records
+}
+
+export function loadExtractionRecords(): ExtractionRecord[] | undefined {
+  try {
+    const snapshot = readStoredExtractionSnapshot()
+    return snapshot.staged.size ? visibleExtractions(snapshot, readStoredLogs()) : snapshot.records
+  } catch { return undefined }
+}
+
+function saveExtractionRecords(records: ExtractionRecord[], staged: StagedExtraction): boolean {
+  if (!staged.size) return writeJSON(EXTRACTION_RECORDS_KEY, records)
+  return writeJSON(EXTRACTION_RECORDS_KEY, {
+    version: 1,
+    records: records.filter(record => !staged.has(record.id)),
+    staged: records.filter(record => staged.has(record.id)).map(record => ({ record, anchor: staged.get(record.id) })),
+  })
+}
+
+/** Before server pruning, preserve an observation and its witnessed parent in one write.
+ * Without parent evidence, record an unknown anchor rather than guessing on retry. */
+export function stageExtractionRecords(
+  incoming: ExtractionRecord[] | undefined,
+  sources?: readonly Pick<AppData, 'logs' | 'extractionRecords'>[],
+): boolean {
+  assertJournalMutationHeld()
+  const stored = readStoredExtractionSnapshot()
+  const union = mergeExtractionRecords(stored.records, incoming, [], {})
+  if (union === undefined) return true
+  const staged = new Map(stored.staged)
+  if (sources) {
+    const witnesses = new Map<string, ExtractionCupAnchor>()
+    for (const source of sources) {
+      const cups = new Map(source.logs.map(parent => [parent.id, parent]))
+      for (const record of source.extractionRecords ?? []) {
+        const parent = cups.get(record.logId)
+        if (parent && matchesExtractionRecordCup(record, parent)) {
+          witnesses.set(record.id, { createdAt: parent.createdAt, startedAt: parent.startedAt })
+        }
+      }
+    }
+    for (const record of incoming ?? []) {
+      if (staged.has(record.id)) continue
+      staged.set(record.id, witnesses.get(record.id) ?? null)
+    }
+  }
+  return (union.length === stored.records?.length && staged.size === stored.staged.size) || saveExtractionRecords(union, staged)
+}
+
+// Prune only after the parent and marker writes; a marker-only deletion still has a parent on disk.
+export function pruneStoredExtractionRecords(previousParents: readonly BrewLog[], otherWitnesses: readonly BrewLog[] = []): boolean {
+  try {
+    assertJournalMutationHeld()
+    const { records, staged } = readStoredExtractionSnapshot()
+    if (!records?.length) return true
+    const { entries } = readJournalSource()
+    if (!Array.isArray(entries) || !entries.every(hasStoredId)) throw new Error(LOCAL_JOURNAL_PROTECTED)
+    const witnesses = [...previousParents, ...otherWitnesses]
+    assertExtractionRecordParents(records, [...entries as BrewLog[], ...witnesses])
+    const allowed = mergeExtractionRecords(records, undefined, entries, readStoredDeleted(), witnesses) ?? []
+    const ids = new Set(allowed.map(record => record.id))
+    const previous = new Map(previousParents.map(log => [log.id, log]))
+    // On restart, marker + absence is insufficient to delete the only recovery copy:
+    // keep the staged orphan until a matching local parent is witnessed and removed.
+    const remaining = records.filter(record => {
+      if (ids.has(record.id)) return true
+      if (!staged.has(record.id)) return false
+      const parent = previous.get(record.logId)
+      return !parent || !matchesExtractionCup(staged.get(record.id), parent)
+    })
+    if (remaining.length === records.length) return true
+    const remainingIds = new Set(remaining.map(record => record.id))
+    return saveExtractionRecords(remaining, new Map([...staged].filter(([id]) => remainingIds.has(id))))
+  } catch (error) {
+    reportStorageError(EXTRACTION_RECORDS_KEY, error)
+    return false
+  }
+}
+
 type StoredLogId = { id: string }
 const hasStoredId = (entry: unknown): entry is StoredLogId =>
   !!entry && typeof entry === 'object' && 'id' in entry && typeof entry.id === 'string'
+
+/** Reuse the same observation ID after an unacknowledged attempt. */
+export function appendExtractionRecord(
+  expected: Pick<BrewLog, 'id' | 'createdAt' | 'startedAt'>,
+  record: ExtractionRecord,
+): { records: ExtractionRecord[] } | { error: string } {
+  try {
+    assertJournalMutationHeld()
+    if (!matchesExtractionRecordCup(record, expected) || record.id === record.logId || !readExtractionMeasurement(record.measurement)) {
+      return { error: 'Измерение или ссылка на чашку некорректны.' }
+    }
+    const { entries } = readJournalSource()
+    if (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries })) {
+      throw new Error(LOCAL_JOURNAL_PROTECTED)
+    }
+    const matches = entries.filter(entry => hasStoredId(entry) && entry.id === expected.id) as BrewLog[]
+    const current = matches[0]
+    const deleted = readStoredDeleted()
+    if (matches.length !== 1 || !Number.isFinite(current.createdAt) || !Number.isFinite(current.startedAt) ||
+      current.createdAt !== expected.createdAt || current.startedAt !== expected.startedAt ||
+      (current.updatedAt !== undefined && !Number.isFinite(current.updatedAt)) ||
+      (Object.hasOwn(deleted, current.id) && deleted[current.id] >= (current.updatedAt ?? 0))) {
+      return { error: 'Сохранённая чашка изменилась или удалена. Обновите журнал перед записью измерения.' }
+    }
+    const stored = readStoredExtractionSnapshot()
+    assertExtractionRecordParents(stored.records ?? [], entries.filter(hasStoredId) as BrewLog[])
+    if (stored.staged.has(record.id) && !matchesExtractionCup(stored.staged.get(record.id), current)) {
+      return { error: 'Не удалось подтвердить связь измерения с чашкой.' }
+    }
+    const records = mergeExtractionRecords(stored.records, [record], [], {})
+    if (records && (records.length === stored.records?.length || saveExtractionRecords(records, stored.staged))) {
+      return { records: visibleExtractions({ records, staged: stored.staged }, entries.filter(hasStoredId) as BrewLog[]) ?? [] }
+    }
+  } catch (error) {
+    reportStorageError(EXTRACTION_RECORDS_KEY, error)
+  }
+  return { error: 'Не удалось сохранить измерение. Проверьте хранилище и повторите попытку.' }
+}
 
 export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones): boolean {
   try {
@@ -125,6 +438,7 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
 
 export function saveLogs(logs: BrewLog[]): boolean {
   try {
+    assertJournalMutationHeld()
     assertLocalJournalWritable()
     return writeJSON(LKEY, logs.map(logForStorage))
   } catch (error) {
@@ -155,21 +469,18 @@ export function readStoredDeleted(): Tombstones {
    A mixed request can persist unrelated markers but must report false. */
 export function saveDeleted(d: Tombstones): boolean {
   try {
+    assertJournalMutationHeld()
     const raw = readProtectedJournal()
-    if (raw === null) return writeJSON(DKEY, d)
-
-    const logs: unknown = JSON.parse(raw)
-    if (!Array.isArray(logs) || !logs.every(log =>
-      log !== null && typeof log === 'object' && typeof log.id === 'string')) {
-      throw new Error(LOCAL_JOURNAL_PROTECTED)
-    }
-
     const stored = readStoredDeleted()
 
     if (!d || typeof d !== 'object' || Array.isArray(d) ||
       !Object.values(d).every(value => typeof value === 'number' && Number.isFinite(value))) {
       throw new Error(LOCAL_JOURNAL_PROTECTED)
     }
+    if (raw === null) return writeJSON(DKEY, mergeDeleted(stored, d))
+
+    const logs: unknown = JSON.parse(raw)
+    if (!Array.isArray(logs) || !logs.every(hasStoredId)) throw new Error(LOCAL_JOURNAL_PROTECTED)
 
     const previous = new Map(Object.entries(stored))
     const requested = new Map(Object.entries(d))
@@ -229,6 +540,7 @@ function assertJournalSnapshot(expected: BrewLog[]): void {
 
 export function saveJournalChange(expected: BrewLog[], next: BrewLog[]): boolean {
   try {
+    assertJournalMutationHeld()
     assertJournalSnapshot(expected)
     return saveLogs(next)
   } catch (error) {
@@ -240,7 +552,7 @@ export function saveJournalChange(expected: BrewLog[], next: BrewLog[]): boolean
 export type JournalDeletionResult =
   | { status: 'failed' }
   | { status: 'marker_only'; deleted: Tombstones }
-  | { status: 'deleted'; logs: BrewLog[]; deleted: Tombstones }
+  | { status: 'deleted'; logs: BrewLog[]; deleted: Tombstones; extractionCleanupPending?: true }
 
 /* Commit deletion intent before removing the journal entry. Two localStorage
    keys are not transactional: if the second write fails, retain the confirmed
@@ -253,7 +565,9 @@ export function deleteJournalEntry(
   if (!log) return { status: 'failed' }
   let deleted: Tombstones
   try {
+    assertJournalMutationHeld()
     assertJournalSnapshot(expected)
+    readStoredExtractionSnapshot()
     const previous = readStoredDeleted()
     const old = Object.hasOwn(previous, id) ? previous[id] : 0
     const timestamp = Math.max(now, old, log.updatedAt ?? 0)
@@ -277,6 +591,7 @@ export function deleteJournalEntry(
   }
   const logs = expected.filter(item => item.id !== id)
   if (!saveJournalChange(expected, logs)) return { status: 'marker_only', deleted }
+  if (!pruneStoredExtractionRecords([log])) return { status: 'deleted', logs, deleted, extractionCleanupPending: true }
   return { status: 'deleted', logs, deleted }
 }
 

@@ -1,8 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
-import { buildPayload, mergeData, sanitizeData } from './merge'
-import type { AppData } from './merge'
+import { buildPayload, emptyData, mergeData, sanitizeData } from './merge'
+import type { AppData, LocalSyncData } from './merge'
+import { mergeExtractionRecords } from '../extraction/records'
+import type { ExtractionRecord } from '../extraction/records'
+import { stageExtractionRecords } from '../storage'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
+import { withJournalMutation } from '../journalMutation'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
@@ -63,20 +67,56 @@ function nextUpdatedAt(current: string | null, now: number): string {
  */
 export async function syncWithStore(
   code: string,
-  local: SyncData,
+  localSnapshot: LocalSyncData | (() => LocalSyncData),
   store: SyncStore,
   now: () => number = Date.now,
+  preserveBeforePrune?: (records: ExtractionRecord[], sources: AppData[]) => boolean,
+  withLocalMutation?: <T>(operation: () => T) => Promise<T>,
 ): Promise<SyncData> {
   let firstInsertConflict = false
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
-    const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
-    const write: SyncWrite = {
-      id: code,
-      data: buildPayload(remote?.data, merged),
-      updated_at: nextUpdatedAt(remote?.updatedAt ?? null, now()),
+    const prepareWrite = () => {
+      // The local anchor must never become part of the sync payload.
+      const { stagedExtraction, ...local } = typeof localSnapshot === 'function' ? localSnapshot() : localSnapshot
+      const incoming = remote ? sanitizeData(remote.data) : emptyData()
+      const merged = remote || local.extractionRecords !== undefined ? mergeData(local, incoming, stagedExtraction) : local
+      let outgoing = merged
+      if (merged.extractionRecords) {
+        const parents = new Set(merged.logs.map(log => log.id))
+        const alreadyRemote = new Set(incoming.extractionRecords?.map(record => record.id))
+        // Do not publish a local recovery copy without its verified cup.
+        // A tombstone without a matching parent witness must not authorize deletion
+        // or publish a local orphan as a new cloud observation.
+        outgoing = { ...merged, extractionRecords: merged.extractionRecords.filter(record =>
+          parents.has(record.logId) || alreadyRemote.has(record.id) ||
+          (!stagedExtraction?.has(record.id) && !Object.hasOwn(merged.deleted, record.logId)),
+        ) }
+      }
+      const write: SyncWrite = {
+        id: code,
+        data: buildPayload(remote?.data, outgoing),
+        updated_at: nextUpdatedAt(remote?.updatedAt ?? null, now()),
+      }
+      if (preserveBeforePrune) {
+        const union = mergeExtractionRecords(local.extractionRecords, incoming.extractionRecords, [], {})
+        if (union) {
+          const remaining = new Set(merged.extractionRecords?.map(record => record.id))
+          const endangered = union.filter(record => !remaining.has(record.id))
+          if (endangered.length) {
+            // A newer cup can survive locally while PATCH is pending. Do not remove
+            // the cloud copy until the endangered observations are durable locally.
+            if (!preserveBeforePrune(endangered, [local, incoming])) {
+              throw new Error('Синхронизация остановлена: не удалось сохранить исходные измерения перед обновлением сервера.')
+            }
+          }
+        }
+      }
+
+      return { write, outgoing }
     }
+    const { write, outgoing } = withLocalMutation ? await withLocalMutation(prepareWrite) : prepareWrite()
 
     if (!remote) {
       const result = await store.insert(write)
@@ -87,7 +127,7 @@ export async function syncWithStore(
         }
         throw new Error(syncFailureMessage(result.error))
       }
-      if (result.inserted) return merged
+      if (result.inserted) return outgoing
       throw new Error('push: Supabase не подтвердил создание строки синхронизации')
     }
 
@@ -99,7 +139,7 @@ export async function syncWithStore(
       if (result.error.message.startsWith('SYNC_CAS_CONFLICT')) continue
       throw new Error(syncFailureMessage(result.error))
     }
-    if (result.updated) return merged
+    if (result.updated) return outgoing
 
     /* An empty UPDATE may mean either a stale version or an RLS/permission no-op.
        Re-read once: retry only when the row version actually changed or disappeared. */
@@ -119,7 +159,7 @@ export async function syncWithStore(
   throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
 }
 
-export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncData> {
+export async function syncAll(cfg: SyncConfig, local: LocalSyncData | (() => LocalSyncData)): Promise<SyncData> {
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
@@ -174,5 +214,5 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
     },
   }
 
-  return syncWithStore(cfg.code, local, store)
+  return syncWithStore(cfg.code, local, store, Date.now, stageExtractionRecords, withJournalMutation)
 }

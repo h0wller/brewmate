@@ -9,13 +9,16 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { withJournalMutation } from './journalMutation'
+import { useQueuedJournalAction } from './useQueuedJournalAction'
+import { ExtractionPanel } from './extraction/ExtractionPanel'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onRepeatCommitted, onCheckGrind, onDelete, onDeleteCommitted, onMakeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
@@ -23,17 +26,22 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
   pendingDeletion?: boolean
   repeatPlanAvailable?: boolean
-  onChange: (l: BrewLog) => boolean
+  onChange: (expected: BrewLog, patch: Partial<BrewLog>) => boolean
   onBack: () => void
-  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan, requestedAt: number) => { recipeId: string } | { error: string }
+  onRepeatCommitted: (id: string) => void
   onCheckGrind: () => void
-  onDelete: (id: string) => boolean
+  onDelete: (log: BrewLog, requestedAt: number) => boolean
+  onDeleteCommitted: () => void
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const [notesSaving, setNotesSaving] = useState(false)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [repeatError, setRepeatError] = useState<string>()
+  const { busy, run } = useQueuedJournalAction()
+  const noteSequence = useRef(0)
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
@@ -46,15 +54,20 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     ? sourceLog.rating : undefined
   const sourceReportedTaste = sourceLog && hasUserReportedBrewLogField(sourceLog, 'taste')
     ? sourceLog.taste : undefined
-  const set = (p: Partial<BrewLog>): boolean => {
+  const set = async (p: Partial<BrewLog>): Promise<boolean> => {
     if (pendingDeletion) return false
     const updated = updateBrewLogWithProvenance(log, p)
     if (updated === log) {
       setProvenanceWarning('Эта запись использует более новую версию происхождения данных. Изменение не сохранено, чтобы не перезаписать неизвестный формат. Обновите BrewMate перед редактированием.')
       return false
     }
-    if (!onChange(updated)) {
-      setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+    try {
+      if (!await withJournalMutation(() => onChange(log, p))) {
+        setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+        return false
+      }
+    } catch (error) {
+      setProvenanceWarning('Изменение не сохранено. ' + (error instanceof Error ? error.message : String(error)))
       return false
     }
     setProvenanceWarning('')
@@ -62,8 +75,25 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   }
   // An empty string is a real draft. Retry only the note against the current
   // committed log, never a captured copy of the other fields.
-  const saveNotes = (value: string) => {
-    setNotesDraft(set({ notes: value }) ? null : value)
+  const saveNotes = async (value: string) => {
+    const sequence = ++noteSequence.current
+    setNotesDraft(value)
+    setNotesSaving(true)
+    const success = await set({ notes: value })
+    if (sequence === noteSequence.current) {
+      setNotesSaving(false)
+      if (success) setNotesDraft(null)
+    }
+  }
+  const removeLog = () => {
+    const requestedAt = Date.now()
+    void run(() => onDelete(log, requestedAt), success => {
+      if (success) onDeleteCommitted()
+      else setDeleteWarning(true)
+    }, error => {
+      setDeleteWarning(true)
+      setProvenanceWarning(error instanceof Error ? error.message : String(error))
+    })
   }
   const dialIn = diagnoseNextCup(log)
   const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
@@ -128,11 +158,18 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(log, repeatPlan))}>
+        ? <button type="button" className="btn" disabled={busy} onClick={() => {
+            const requestedAt = Date.now()
+            setRepeatError(undefined)
+            void run(() => onRepeat(log, repeatPlan, requestedAt), result => {
+              if ('error' in result) setRepeatError(result.error)
+              else onRepeatCommitted(result.recipeId)
+            }, error => setRepeatError(error instanceof Error ? error.message : String(error)))
+          }}>
             Создать рецепт по плану записи
           </button>
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
-      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+      <div role="status" className={repeatError ? 'small' : undefined}>{busy ? 'Ожидание безопасной записи…' : repeatError}</div>
 
       {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
@@ -293,6 +330,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         </div>
       )}
 
+      <ExtractionPanel key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+
       <div className="small">Оценка</div>
       {log.rating !== undefined && reportedRating === undefined && (
         <div className="small" role="note">
@@ -357,8 +396,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
       {notesDraft !== null && (
         <div className="small">
-          <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-          <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+          {notesSaving ? <div role="status">Сохранение заметки…</div> : <>
+            <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
+            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+          </>}
         </div>
       )}
 
@@ -368,7 +409,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
         </div>
       )}
-      <button className="btn danger" onClick={() => { if (!onDelete(log.id)) setDeleteWarning(true) }}>Удалить запись</button>
+      <button className="btn danger" disabled={busy} onClick={removeLog}>Удалить запись</button>
     </div>
   )
 }

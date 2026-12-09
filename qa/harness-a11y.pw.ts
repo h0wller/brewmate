@@ -441,3 +441,69 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     expect(await logs()).toEqual([])
   })
 }
+
+test('integrated timer: queued save stays disabled, failed write preserves draft, fresh keyboard retry saves once', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.install()
+  await page.goto('/#/brew/new')
+  const title = 'Queued keyboard timer'
+  await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+  await page.getByLabel('Шаг 1: секунды').fill('30')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await page.getByText(title, { exact: true }).click()
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Старт', exact: true }).click()
+  await page.clock.fastForward(31_000)
+  const save = main.getByRole('button', { name: '📓 Записать в журнал', exact: true })
+  const reset = main.getByRole('button', { name: 'Ещё раз', exact: true })
+  await expect(save).toBeEnabled()
+  const activeKey = await page.evaluate(() => 'brewmate.active-brew.v1:' + encodeURIComponent(decodeURIComponent(location.hash.slice('#/brew/'.length))))
+  const draft = () => page.evaluate(key => localStorage.getItem(key), activeKey)
+  const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+  const completed = await draft()
+  expect(completed).not.toBeNull()
+  expect(JSON.parse(completed!).status).toBe('done')
+  const lockName = 'brewmate:journal-mutation:v1'
+  await page.evaluate(name => new Promise<void>(resolve => {
+    void navigator.locks.request(name, async () => {
+      resolve()
+      await new Promise<void>(done => window.addEventListener('release-timer-save', () => done(), { once: true }))
+    })
+  }), lockName)
+  try {
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (this === localStorage && key === 'brewmate.logs.v1' && sessionStorage.getItem('__timer_fail_write') === '1') {
+          throw new DOMException('synthetic write failure', 'QuotaExceededError')
+        }
+        return original.call(this, key, value)
+      }
+      sessionStorage.setItem('__timer_fail_write', '1')
+    })
+    await save.focus()
+    await page.keyboard.down('Enter')
+    await expect(save).toBeDisabled()
+    await expect(reset).toBeDisabled()
+    await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter')
+    await expect.poll(() => page.evaluate(async name =>
+      (await navigator.locks.query()).pending?.filter(lock => lock.name === name).length ?? 0, lockName)).toBe(1)
+    expect(await logs()).toEqual([])
+    expect(await draft()).toBe(completed)
+  } finally {
+    await page.evaluate(() => window.dispatchEvent(new Event('release-timer-save')))
+  }
+  await expect(main.getByText(/Не удалось сохранить чашку в журнал/)).toBeVisible()
+  await expect(save).toBeEnabled()
+  await expect(reset).toBeEnabled()
+  expect(await logs()).toEqual([])
+  expect(await draft()).toBe(completed)
+  await page.evaluate(() => sessionStorage.removeItem('__timer_fail_write'))
+  await save.focus()
+  await page.keyboard.press('Space')
+  await expect(page).toHaveURL(/#\/journal\//)
+  await expect.poll(logs).toHaveLength(1)
+  expect((await logs())[0]).toMatchObject({ title, durationS: 30 })
+  await expect.poll(draft).toBeNull()
+})

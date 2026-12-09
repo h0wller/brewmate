@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { withJournalMutation, withJournalRead } from './journalMutation'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData } from './sync/merge'
@@ -7,17 +8,20 @@ import { downloadText } from './download'
 import type { GrinderProfile } from './types'
 import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, saveRecipes } from './storage'
+import { readStoredDeleted, readStoredRecipes, saveRecipes } from './storage'
+import { migrateGrind } from './grinders/grind'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
-import { applyLocalData } from './sync/applyLocal'
+import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 
-export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
+  assertMergeReady: () => void
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
+  onRecipesMerged: (recipes: SyncData['recipes'], deleted: SyncData['deleted']) => void
   onClose: () => void
   onOpenGrinder: () => void
   onOpenAI: () => void
@@ -33,23 +37,32 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
   const doSync = async () => {
     setBusy(true); setMsg('')
     try {
-      assertLocalJournalWritable()
+      const readLocal = () => {
+        assertMergeReady()
+        return readLocalSyncData(local)
+      }
+      await withJournalMutation(readLocal) // Reject protected data before touching the network.
       const result = await runSync({
-        fetchMerged: () => syncAll(c, local),
-        applyLocal: applyLocalData,
-        /* интерфейс обновляем до записи конфига: сырой setItem конфига может бросить,
-           и тогда данные на диске новее состояния экрана */
-        onMerged,
+        fetchMerged: () => syncAll(c, readLocal),
+        withLocalMutation: withJournalMutation,
+        applyLocal: merged => {
+          assertMergeReady()
+          return applyLocalData(merged)
+        },
+        // Publish the confirmed fresh local projection, not the network snapshot.
+        onMerged: merged => onMerged(readLocalSyncData(merged)),
         saveConfig: () => saveSyncConfig(c),
       })
       setMsg(result.message)
-    } catch (e) { setMsg('❌ ' + (e as Error).message) }
+    } catch (error) {
+      setMsg('❌ ' + (error instanceof Error ? error.message : String(error)))
+    }
     setBusy(false)
   }
 
-  const exportJson = (memoryOnly = false) => {
+  const exportJson = async (memoryOnly = false) => {
     try {
-      const file = prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      const file = await withJournalRead(() => prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly))
       downloadText(file.filename, file.text)
       if (file.recovery) setShowMemoryCopy(true)
       setMsg(file.notice)
@@ -61,7 +74,6 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
     setMsg('')
     try {
       const raw = parseBackupJson(await f.text())
-      assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
       const restored = profileToRestore(raw, profile)
       const rawProfiles = raw && typeof raw === 'object'
@@ -69,35 +81,44 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         : []
       if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
+        && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
-      const merged = mergeData(local, incoming)
-      const dialInProfiles = rawProfiles.length
-        ? dialInProfilesToRestore(raw, loadDialInProfiles())
-        : merged.dialInProfiles
-      const dataToApply = { ...merged, dialInProfiles }
-      const failed = applyLocalData(dataToApply, restored ?? undefined)
-      if (failed.length) {
-        setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
-        return
-      }
-      onMerged(dataToApply)
-      if (restored) onProfile(restored)
-      setMsg(
-        `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
-        `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
-        `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
-        `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
-      )
+      await withJournalMutation(() => {
+        assertMergeReady()
+        const merged = mergeLocalBackup(local, incoming)
+        const dialInProfiles = rawProfiles.length
+          ? dialInProfilesToRestore(raw, loadDialInProfiles())
+          : merged.dialInProfiles
+        const dataToApply = { ...merged, dialInProfiles }
+        const failed = applyLocalData(dataToApply, restored ?? undefined)
+        if (failed.length) {
+          setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
+          return
+        }
+        onMerged(readLocalSyncData(dataToApply))
+        if (restored) onProfile(restored)
+        setMsg(
+          `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
+          `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
+          `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
+          `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
+        )
+      })
     } catch (e) { setMsg('❌ Импорт: ' + (e as Error).message) }
   }
 
   /* обмен рецептами с другими приложениями (формат CoffeeJSON) */
-  const exportCoffeeJSON = () => {
-    if (!local.recipes.length) { setMsg('❌ Нет рецептов для экспорта'); return }
-    downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(local.recipes), COFFEEJSON_MEDIA_TYPE)
-    setMsg(`✅ Экспортировано рецептов: ${local.recipes.length} (CoffeeJSON)`)
+  const exportCoffeeJSON = async () => {
+    try {
+      const recipes = await withJournalRead(() => {
+        const deleted = readStoredDeleted()
+        return readStoredRecipes().filter(r => !Object.hasOwn(deleted, r.id) || (r.updatedAt ?? 0) > deleted[r.id]).map(migrateGrind)
+      })
+      if (!recipes.length) { setMsg('❌ Нет рецептов для экспорта'); return }
+      downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(recipes), COFFEEJSON_MEDIA_TYPE)
+      setMsg(`✅ Экспортировано рецептов: ${recipes.length} (CoffeeJSON)`)
+    } catch { setMsg('❌ Не удалось прочитать сохранённые рецепты для экспорта.') }
   }
 
   const importCoffeeJSON = async (f: File) => {
@@ -106,13 +127,26 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
       if (res.recipes.length) {
-        const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
-        const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
-        if (failed.length) {
-          setMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
-          return
-        }
-        onMerged(merged)
+        await withJournalMutation(() => {
+          assertMergeReady()
+          // CoffeeJSON creates new IDs. Reject collisions; never overwrite a
+          // current entity or reuse a confirmed deletion ID as a new recipe.
+          const recipes = readStoredRecipes()
+          const deleted = readStoredDeleted()
+          const ids = new Set(recipes.map(r => r.id))
+          for (const recipe of res.recipes) {
+            if (!recipe.id || ids.has(recipe.id) || Object.hasOwn(deleted, recipe.id)) {
+              throw new Error('конфликт идентификаторов рецептов; импорт остановлен')
+            }
+            ids.add(recipe.id)
+          }
+          const merged = mergeData({ ...emptyData(), recipes, deleted }, { ...emptyData(), recipes: res.recipes })
+          const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
+          if (failed.length) {
+            throw new Error('не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
+          }
+          onRecipesMerged(merged.recipes.map(migrateGrind), deleted)
+        })
       }
       const lines = [
         res.recipes.length ? `✅ Импортировано рецептов: ${res.recipes.length}` : '❌ Ни один рецепт не подошёл',

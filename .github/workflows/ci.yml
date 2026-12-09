@@ -69,6 +69,21 @@ jobs:
         run: npx playwright test --config playwright.journal-recovery.config.ts
       - name: Run saved brew plan repeat browser tests
         run: npm run test:e2e -- --config playwright.repeat-snapshot.config.ts
+      - name: Run extraction measurement browser tests
+        run: npx playwright test --config playwright.extraction.config.ts
+      - name: Verify extraction capture lifecycle in React development StrictMode
+        run: npx playwright test --config playwright.extraction-dev.config.ts
+      - name: Build and test actual pre-feature and current clients (J-05)
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 135 || github.event.pull_request.number == 143)
+        env:
+          BREWMATE_E2E_BASE_DIR: ${{ runner.temp }}/brewmate-pre-r2
+        run: |
+          git fetch --depth=1 origin e1be83f9eddb7227abe4def81a05a420ea14f1af
+          git worktree add --detach "$BREWMATE_E2E_BASE_DIR" e1be83f9eddb7227abe4def81a05a420ea14f1af
+          git -C "$BREWMATE_E2E_BASE_DIR" rev-parse HEAD
+          git rev-parse HEAD
+          npm ci --prefix "$BREWMATE_E2E_BASE_DIR"
+          npx playwright test --config playwright.mixed-client.config.ts
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4

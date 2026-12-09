@@ -1,16 +1,21 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { withJournalMutation } from './journalMutation'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 
-export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
+export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft, requestedAt: number) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const inFlight = useRef(false)
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   // A held keyboard gesture belongs to the action visible at keydown, not
   // a new action displayed when the same native button is reused.
@@ -31,12 +36,12 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     }
   }, [primaryAction, canControl])
 
-
-
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
-  const logBrew = () => {
+  const logBrew = async () => {
+    if (inFlight.current) return
+    const requestedAt = Date.now()
     const curve = getCurve()
-    const saved = onLog?.({
+    const draft: LogDraft = {
       recipeId: recipe.id,
       trial: recipe.trial,
       reference: recipe.reference,
@@ -53,18 +58,25 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       durationS: Math.round(elapsed),
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
-    })
-
-    if (!saved) {
-      setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
-      return
     }
-
-    if (!reset()) {
-      setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
-      return
-    }
-    setActionError('')
+    inFlight.current = true
+    setSaving(true)
+    try {
+      await withJournalMutation(() => {
+        if (!alive.current) return
+        if (!onLog?.(draft, requestedAt)) {
+          setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
+          return
+        }
+        if (!reset()) {
+          setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
+          return
+        }
+        setActionError('')
+      })
+    } catch (error) {
+      setActionError('Не удалось сохранить чашку в журнал. Черновик оставлен. ' + (error instanceof Error ? error.message : String(error)))
+    } finally { inFlight.current = false; setSaving(false) }
   }
 
   const resetTimer = () => {
@@ -162,6 +174,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       {canControl && (
         <button
           ref={primaryButton}
+          disabled={saving}
           className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
           onKeyDown={event => {
             if (event.key === 'Enter' && event.repeat) event.preventDefault()
@@ -183,18 +196,18 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
           onClick={() => {
             spacePress.current = null
             const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
-            act()
+            void act()
           }}
         >
           {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
         </button>
       )}
       {canControl && status === 'pause' && <>
-        {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
-        <button className="btn secondary" onClick={resetTimer}>Сброс</button>
+        {onLog && <button className="btn secondary" disabled={saving} onClick={() => void logBrew()}>📓 Закончить и записать в журнал</button>}
+        <button className="btn secondary" disabled={saving} onClick={resetTimer}>Сброс</button>
       </>}
       {canControl && status === 'done' && onLog && (
-        <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
+        <button className="btn secondary" disabled={saving} onClick={resetTimer}>Ещё раз</button>
       )}
     </div>
   )

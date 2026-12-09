@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { useQueuedJournalAction } from './useQueuedJournalAction'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -17,16 +18,23 @@ export function RecipeEditor({
   initial,
   profile,
   onSave,
+  onSaveCommitted,
   onCancel,
   onDelete,
+  onDeleteCommitted,
+  pendingDeletion = false,
 }: {
   initial?: Recipe
   profile: GrinderProfile
-  onSave: (r: Recipe) => void
+  onSave: (r: Recipe, expected?: Recipe) => string | undefined
+  onSaveCommitted: () => void
   onCancel: () => void
-  onDelete?: (id: string) => void
+  onDelete?: (id: string, requestedAt: number) => string | undefined
+  onDeleteCommitted?: () => void
+  pendingDeletion?: boolean
 }) {
   /* ленивая инициализация: новый id и время считаются один раз, а не на каждый рендер */
+  const [expected] = useState(initial)
   const [r, setR] = useState<Recipe>(
     () => initial ?? {
       id: uid(),
@@ -48,6 +56,18 @@ export function RecipeEditor({
   const closeConverter = () => {
     setShowConverter(false)
     converterToggle.current?.focus()
+  }
+  const { busy, run } = useQueuedJournalAction()
+  const [action, setAction] = useState<'save' | 'delete'>('save')
+  const remove = () => {
+    if (!onDelete || busy) return
+    setAction('delete')
+    const requestedAt = Date.now()
+    setErrorMsg('')
+    void run(() => onDelete(r.id, requestedAt), error => {
+      if (error) setErrorMsg(error)
+      else onDeleteCommitted?.()
+    }, error => setErrorMsg(error instanceof Error ? error.message : String(error)))
   }
 
   const set = (p: Partial<Recipe>) => {
@@ -101,6 +121,7 @@ export function RecipeEditor({
     update({ ...r, steps: r.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) })
 
   const save = () => {
+    if (busy || pendingDeletion) return
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
@@ -108,13 +129,20 @@ export function RecipeEditor({
     }
     /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
     const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? profile.grinder })
-    onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
+    const candidate = { ...r, title: r.title.trim(), steps, grind: finalGrind }
+    setAction('save')
+    setErrorMsg('')
+    void run(() => onSave(candidate, expected), error => {
+      if (error) setErrorMsg(error)
+      else onSaveCommitted()
+    }, error => setErrorMsg(error instanceof Error ? error.message : String(error)))
   }
 
   return (
     <div className="recipeEditor">
       <button className="back" onClick={onCancel}>← Назад</button>
       <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
+      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 
       <div className="row">
         <label htmlFor={titleId}>Название</label>
@@ -259,13 +287,15 @@ export function RecipeEditor({
         </div>
       )}
 
-      <button className="btn" onClick={save}>Сохранить</button>
+      {pendingDeletion && <div className="small" role="alert">Метка удаления сохранена, но рецепт ещё остался. Повторите удаление.</div>}
+      <button className="btn" disabled={busy || pendingDeletion} onClick={save}>{busy && action === 'save' ? 'Сохранение…' : 'Сохранить'}</button>
 
       {initial && onDelete && (
-        <button className="btn danger" onClick={() => onDelete(r.id)}>
-          Удалить рецепт
+        <button className="btn danger" disabled={busy} onClick={() => void remove()}>
+          {busy && action === 'delete' ? 'Удаление…' : 'Удалить рецепт'}
         </button>
       )}
+      </fieldset>
     </div>
   )
 }

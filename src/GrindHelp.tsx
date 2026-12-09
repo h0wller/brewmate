@@ -10,7 +10,7 @@ import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, segment, summarize } from './grind/analyze'
+import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, inspectPhotoCandidates, visibleCandidateBands, FLAG_TEXT, segment, summarize } from './grind/analyze'
 import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
@@ -59,6 +59,20 @@ async function loadToCanvas(file: File, canvas: HTMLCanvasElement): Promise<void
   if (revoke) URL.revokeObjectURL(revoke)
 }
 
+function BrewExperimentHint({ taste }: { taste?: Taste }) {
+  return <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+    <b>Следующая чашка без фото</b>
+    <div className="small">{taste === 'sour'
+      ? 'Если кислотность неприятная и чашка недоразвита, попробуй немного мельче. Это гипотеза по вкусу, не доказательство размера.'
+      : taste === 'bitter'
+        ? 'Если чашка чрезмерно горькая или сушит, попробуй немного крупнее. Горечь также может быть связана с обжаркой, температурой и неравномерностью.'
+        : taste === 'ok'
+          ? 'Если чашка устраивает, оставь текущий помол. Фото не обязательно.'
+          : 'Оцени вкус чашки: если нравится, сохрани настройку; неприятная кислота или горечь — повод выбрать один небольшой эксперимент, а не менять всё сразу.'}</div>
+    <div className="small">Оставь дозу, воду и остальные параметры прежними, сравни вкус новой чашки. Это не измерение помола и не калибровка.</div>
+  </div>
+}
+
 export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onBack, onOpenGrinder }: {
   profile: GrinderProfile
   log?: BrewLog
@@ -87,7 +101,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   })())
   const [taste, setTaste] = useState<Taste | undefined>(() => tasteForGrindLog(log))
   const flow = useMemo(() => (log ? flowSignal(log) : undefined), [log])
-  const [coinId, setCoinId] = useState<string>('rub2')
+  const [coinId, setCoinId] = useState<string>('')
+  const [coinConfirmed, setCoinConfirmed] = useState(false)
   const [coinCircle, setCoinCircle] = useState<Circle | null>(null)
   const [dragMode, setDragMode] = useState<'move' | 'resize' | null>(null)
   const [err, setErr] = useState('')
@@ -105,6 +120,20 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   const canvas = useRef<HTMLCanvasElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const original = useRef<ImageData | null>(null)
+  const pendingMeasure = useRef<number | null>(null)
+  const cancelMeasurement = useCallback(() => {
+    if (pendingMeasure.current !== null) {
+      window.clearTimeout(pendingMeasure.current)
+      pendingMeasure.current = null
+    }
+  }, [])
+  useEffect(() => cancelMeasurement, [cancelMeasurement])
+
+  const invalidateScale = () => {
+    cancelMeasurement()
+    setBusy(false)
+    setCoinConfirmed(false)
+  }
 
   const grinderId = profile.grinder?.id
   const grinderScale = getGrinderScale(grinderId)
@@ -130,11 +159,15 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setSetting(next.setting)
   }
 
-  const advice = useMemo(() => stats ? adviseGrind({
+  const [qualityBlock, setQualityBlock] = useState<ReturnType<typeof inspectPhotoCandidates>['block']>(null)
+  const [unresolved, setUnresolved] = useState(0)
+  const candidateBands = useMemo(() => mode === 'photo' && qualityBlock && seg
+    ? visibleCandidateBands(seg, pxPerMm) : [], [mode, qualityBlock, seg, pxPerMm])
+  const advice = useMemo(() => stats && !qualityBlock ? adviseGrind({
     stats, size, taste, flow, curve, grinderId, redClix: profile.redClix,
     currentSetting: setting ?? undefined,
     decimals: grinderScale?.decimals ?? (setting !== null && !Number.isInteger(setting) ? 1 : 0),
-  }) : null, [stats, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting])
+  }) : null, [stats, qualityBlock, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting])
 
   const repaint = useCallback(() => {
     const cv = canvas.current
@@ -206,7 +239,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       original.current = img
       // Автоматически находим монету на фото
       setCoinCircle(detectCoinCircle(img))
-      setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setOpinion(null); setAiErr('')
+      setCoinId(''); setCoinConfirmed(false)
+      setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setOpinion(null); setAiErr('')
       setStep('mark')
     } catch {
       setErr('Не удалось открыть фото. Попробуй снять ещё раз.')
@@ -226,6 +260,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (step !== 'mark' || !coinCircle) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = canvasCoords(e)
+    invalidateScale()
     const dist = Math.hypot(p.x - coinCircle.cx, p.y - coinCircle.cy)
     // Если нажали близко к ободку — меняем радиус, иначе двигаем центр кольца туда, куда нажали
     if (Math.abs(dist - coinCircle.r) < Math.max(28, coinCircle.r * 0.28)) {
@@ -240,6 +275,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (step !== 'mark' || !dragMode || !coinCircle) return
     const cv = e.currentTarget
     const p = canvasCoords(e)
+    invalidateScale()
     if (dragMode === 'move') {
       setCoinCircle({
         ...coinCircle,
@@ -256,23 +292,37 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
   const measure = () => {
     const cv = canvas.current, img = original.current
-    if (!cv || !img || !coinCircle) return
-    const coin = COINS.find(c => c.id === coinId)!
+    if (!cv || !img || !coinCircle || !coinConfirmed || busy || pendingMeasure.current !== null) return
+    const coin = COINS.find(c => c.id === coinId)
+    if (!coin) return
     const k = (coinCircle.r * 2) / coin.mm
     if (!(k > 0)) { setErr('Подгони кольцо под монету.'); return }
     setErr(''); setBusy(true)
-    setTimeout(() => {
+    pendingMeasure.current = window.setTimeout(() => {
+      pendingMeasure.current = null
       const { minArea, maxArea } = particleAreaLimits(k)
 
-      const s = segment(img, {
+      const analysis = inspectPhotoCandidates(segment(img, {
         exclude: [coinCircle],
         minArea,
         maxArea,
-      })
-      const raw = summarize(s, k, { calibrationFactor: 1 })
+      }), k)
+      const { seg: s, stats: raw, block: quality } = analysis
+      setQualityBlock(quality)
+      setUnresolved(analysis.unresolved)
       setBusy(false)
       if (!raw) {
-        setErr('Не нашёл отдельных крупинок. Рассыпь щепотку помола свободнее на белом листе.')
+        if ((s.foregroundPileFraction ?? 0) >= 0.4) {
+          setErr('Снимок непригоден для рекомендации по помолу: слишком большая связанная тёмная область. Пересними рассыпанные частицы.'); return
+        }
+        setErr('Не нашёл достаточно различимых частиц. Можно снять ближе или выбрать эксперимент по вкусу без фото.')
+        return
+      }
+      if (quality) {
+        // Keep overlay available for inspection, but no recommendation or
+        // calibration/profile write for this rejected sample.
+        setRawStats(raw); setStats(raw); setSeg(s); setPxPerMm(k)
+        setCalibrationFactor(null); setSieveSaved(false); setErr(''); setStep('result')
         return
       }
       const factor = mode === 'sieve'
@@ -287,14 +337,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
         setErr('Не удалось рассчитать откалиброванный размер частиц. Попробуй переснять.')
         return
       }
-      setRawStats(mode === 'sieve' ? raw : null)
+      setRawStats(raw)
       setCalibrationFactor(mode === 'sieve' ? factor : activeFactor)
       setSeg(s); setStats(st); setPxPerMm(k); setSieveSaved(false); setErr(''); setStep('result')
     }, 30)
   }
 
   const save = () => {
-    if (!stats || !advice || setting === null) return
+    if (qualityBlock || !stats || !advice || setting === null) return
     const now = Date.now()
     const checkId = uid()
     if (grinderId) {
@@ -315,7 +365,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }
 
   const saveSieveReference = () => {
-    if (mode !== 'sieve' || !rawStats || !stats || calibrationFactor === null) return
+    if (qualityBlock || mode !== 'sieve' || !rawStats || !stats || calibrationFactor === null) return
     const reference = SIEVE_REFERENCES[sieveBracket]
     const now = Date.now()
     const checkId = uid()
@@ -345,7 +395,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     setAsking(false)
   }
 
-  const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setCoinCircle(null); setErr(''); setOpinion(null); setAiErr('') }
+  const retake = () => { cancelMeasurement(); setBusy(false); setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setQualityBlock(null); setUnresolved(0); setSaved(false); setSieveSaved(false); setCoinCircle(null); setCoinId(''); setCoinConfirmed(false); setErr(''); setOpinion(null); setAiErr('') }
 
   return (
     <div>
@@ -362,7 +412,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
           <div className="small">
             {mode === 'sieve'
               ? 'Выбери фракцию, которую реально отделил ситами, затем сфотографируй её на белой бумаге рядом с монетой. Не используй смесь фракций.'
-              : 'Приложение измеряет частицы на фото и скажет, крупнее или мельче. Размер считается по снимку; настройка кофемолки нужна, чтобы привязать замер к её шкале.'}
+              : 'Фото даёт приблизительную оценку видимых частиц. Для рекомендации и калибровки нужен достаточно различимый образец; для следующей чашки можно выбрать эксперимент по вкусу и без фото.'}
           </div>
           {mode === 'photo' && hasSieveCalibration && (
             <div className="card" role="status" style={{ display: 'block', cursor: 'default' }}>
@@ -426,10 +476,11 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             ))}
           </div>}
 
+          {mode === 'photo' && <BrewExperimentHint taste={taste} />}
           <div className="card" style={{ marginTop: 16 }}>
             <b>Как снять для максимальной точности</b>
             <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>Не насыпай горку: возьми одну щепотку и разровняй пальцем по белой бумаге, чтобы крупинки лежали раздельно.</li>
+              <li>Возьми совсем немного кофе (примерно 0,1–0,2 г, если удобно взвесить). Рассыпь с небольшим расстоянием над гладкой матовой бумагой и слегка постучи по листу. Не нужно разделять каждую крупинку вручную.</li>
               <li>Рядом положи монету и сними строго сверху без резкой тени от телефона.</li>
             </ol>
           </div>
@@ -476,7 +527,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       {step === 'mark' && coinCircle && (
         <>
           <div className="small">
-            Перетащи оранжевое кольцо на монету и подгони его размер ползунком:
+            Оранжевое кольцо — только предположение, оно может попасть на кофе. Перетащи его на монету и точно подгони размер:
           </div>
           <div className="row" style={{ marginTop: 6 }}>
             <label>Размер кольца</label>
@@ -485,17 +536,21 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               min={20}
               max={maxRadius}
               value={Math.round(coinCircle.r)}
-              onChange={e => setCoinCircle({ ...coinCircle, r: Number(e.target.value) })}
+              onChange={e => { invalidateScale(); setCoinCircle({ ...coinCircle, r: Number(e.target.value) }) }}
               style={{ flex: 1, padding: 0 }}
             />
           </div>
           <div className="chips">
             {COINS.map(c => (
-              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} onClick={() => setCoinId(c.id)}>{c.label}</button>
+              <button key={c.id} className={'chip' + (coinId === c.id ? ' on' : '')} aria-pressed={coinId === c.id} onClick={() => { invalidateScale(); setCoinId(c.id) }}>{c.label}</button>
             ))}
           </div>
-          {err && <div className="small" style={{ color: '#ff6961' }}>{err}</div>}
-          <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={measure}>
+          <label className="row" style={{ marginTop: 8 }}>
+            <input type="checkbox" checked={coinConfirmed} disabled={!coinId || busy} onChange={e => setCoinConfirmed(e.target.checked)} />
+            <span>Кольцо совпадает с краями монеты, номинал выбран верно</span>
+          </label>
+          {err && <div className="small" role="alert" style={{ color: '#ff6961' }}>{err}</div>}
+          <button className="btn" style={{ marginTop: 12 }} disabled={busy || !coinId || !coinConfirmed} onClick={measure}>
             {busy ? 'Считаю…' : 'Измерить помол'}
           </button>
           <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
@@ -504,7 +559,32 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
       {step === 'result' && stats && (
         <>
-          {mode === 'sieve' ? (
+          {qualityBlock ? (
+            <>
+              <div className="card" role="alert" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+                <b>Снимок непригоден для рекомендации по помолу</b>
+                <div className="small">{qualityBlock === 'dominant_clumps'
+                  ? 'Слишком много комков или большая горка: оставшиеся отдельные частицы могут не представлять весь помол.'
+                  : FLAG_TEXT[qualityBlock]}</div>
+                <div className="small">Различимые кандидаты: {seg?.particles.length ?? 0} · ниже порога разрешения: {unresolved} · исключённые комки: {seg?.clumps.length ?? 0}. Зелёные отметки показывают только различимые кандидаты, не подтверждение, что это кофе.</div>
+                <div className="small">Рассыпь небольшую щепотку на гладкой матовой белой бумаге, отдели крупинки и сними ближе. Настройка и калибровка не сохраняются по этому снимку.</div>
+              </div>
+              {mode === 'photo' && <BrewExperimentHint taste={taste} />}
+              {mode === 'photo' && (
+                <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
+                  <b>Предварительное наблюдение по отдельным частицам</b>
+                  <div className="small">Не описывает весь помол и не используется для калибровки. Это число распознанных кандидатов по размеру проекции на фото, не масса и не ситовой анализ.</div>
+                  {candidateBands.length ? <>
+                    <ul className="small" style={{ paddingInlineStart: 20 }}>
+                      {candidateBands.map(b => <li key={b.minUm}>{b.maxUm === null ? 'От ' + b.minUm : b.minUm + '–<' + b.maxUm} мкм: {b.count}</li>)}
+                    </ul>
+                    <div className="small">Кандидаты меньше предела разрешения не показаны. Масштаб: {pxPerMm.toFixed(1)} пикс/мм.</div>
+                  </> : <div className="small">Недостаточно различимых кандидатов для оценки размеров.</div>}
+                </div>
+              )}
+              <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
+            </>
+          ) : mode === 'sieve' ? (
             <>
               <div className="card" style={{ marginTop: 12, display: 'block', cursor: 'default' }}>
                 <b>Ситовая калибровка по фото</b>
@@ -566,13 +646,13 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               {advice.expectedD50 !== undefined && (
                 <> Ожидание для настройки {setting}: ≈ {Math.round(advice.expectedD50)} мкм.</>
               )}
-              {' '}Отдельных крупинок учтено: {stats.n}
+              {' '}Различимых кандидатов учтено: {stats.n} · ниже порога разрешения: {unresolved}
               {seg && seg.clumps.length > 0 ? ` (слипшихся комков отброшено: ${seg.clumps.length})` : ''}.
             </div>
           </div>
           {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
           <div className="small">
-            🟢 Зелёные кружки — отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
+            🟢 Зелёные кружки — предполагаемые отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
           </div>
           <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
             <b>Второе мнение ИИ</b> <span className="small" style={{ margin: 0 }}>необязательно</span>

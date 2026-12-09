@@ -21,10 +21,13 @@ let currentVersion = 'v1'
 let server
 
 function build(version) {
-  markerFile.write(`globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`)
+  const sourceRoot = version === 'v1' && process.env.BREWMATE_E2E_BASE_DIR
+    ? resolve(process.env.BREWMATE_E2E_BASE_DIR) : root
+  if (sourceRoot === root) markerFile.write(`globalThis.__BREWMATE_PWA_E2E_BUILD__ = ${JSON.stringify(version)};\n`)
+  console.log(`Building ${version} from ${sourceRoot}`)
   const invocation = npmBuildInvocation(process.platform, roots[version], process.env.ComSpec, join(dirname(process.execPath), 'npm.cmd'))
   const result = spawnSync(invocation.command, invocation.args, {
-    cwd: root,
+    cwd: sourceRoot,
     env: process.env,
     encoding: 'utf8',
     windowsHide: true,

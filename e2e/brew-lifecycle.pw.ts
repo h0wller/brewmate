@@ -20,7 +20,9 @@ async function createRecipe(page: import('@playwright/test').Page, title = recip
   await dismissOfflineReadyPrompt(page)
   await page.getByRole('button', { name: 'Сохранить' }).scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Сохранить' }).click()
-  expect(new URL(page.url()).hash).toBe('#/')
+  await expect(page).toHaveURL(/#\/$/)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  expect(saved.filter((r: { title: string }) => r.title === title)).toHaveLength(1)
   await expect(page.getByText(title, { exact: true })).toBeVisible()
   await page.getByText(title, { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible()
@@ -256,6 +258,175 @@ test('opening a saved profile trial offline focuses its visible heading without 
     }
   }
 })
+
+test('full improvement cycle creates and reuses a learned profile offline from four actual UI journal entries (#144)', async ({ context, page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Only equipment is a fixture. The bean, recipes, logs, sensory feedback
+  // and learned profile must all be created through the actual UI.
+  await page.addInitScript(() => {
+    if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__cycle_equipment_seeded')) return
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'comandante-c40' }, calibration: {} }))
+    localStorage.setItem('__cycle_equipment_seeded', 'yes')
+  })
+  const beanName = 'E2E improvement bean'
+  const baselineTitle = 'E2E baseline cup'
+  const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]') as import('../src/types').BrewLog[])
+  const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]') as import('../src/types').Recipe[])
+  const profiles = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.dial-in-profiles.v1') ?? '[]') as import('../src/beans/dialInProfile').DialInProfile[])
+  const routeId = () => page.evaluate(() => decodeURIComponent(location.hash.split('/').at(-1)!))
+  const profileButton = page.getByRole('button', { name: 'Сохранить как профиль кофемолка × метод', exact: true })
+  const chooseContext = async () => {
+    for (const chip of [
+      page.getByRole('button', { name: 'V60', exact: true }),
+      page.getByRole('button', { name: '15 г', exact: true }),
+      page.getByRole('button', { name: /Низкий TDS/ }),
+    ]) {
+      await expect(chip).toBeVisible()
+      if (!(await chip.getAttribute('class'))?.split(' ').includes('on')) await chip.click()
+      await expect(chip).toHaveClass(/\bon\b/)
+    }
+  }
+  const openBean = async () => {
+    await page.locator('nav.tabs').getByRole('button', { name: /Зерно/ }).click()
+    await page.getByText(beanName, { exact: true }).click()
+    await expect(page.getByRole('heading', { name: beanName, exact: true })).toBeVisible()
+    await chooseContext()
+  }
+  const finishBrew = async (count: number) => {
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    const start = page.getByRole('button', { name: 'Старт', exact: true })
+    await expect(start).toBeEnabled()
+    await start.click()
+    const save = page.getByRole('button', { name: /Записать в журнал/ })
+    await expect(save).toBeVisible({ timeout: 12_000 })
+    await save.click()
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    const id = await routeId()
+    const saved = await logs()
+    expect(saved).toHaveLength(count)
+    const entry = saved.find(log => log.id === id)
+    expect(entry).toBeDefined()
+    expect(entry!.durationS).toBeGreaterThan(0)
+    expect(Object.hasOwn(entry!, 'finalG')).toBe(false)
+    expect(Object.hasOwn(entry!, 'curve')).toBe(false)
+    return entry!
+  }
+  const evaluateCup = async (id: string, rating: number, taste: 'sour' | 'balanced') => {
+    const stars = page.getByRole('button', { name: 'Оценка: ' + rating + ' из 5', exact: true })
+    const tasteChip = page.getByRole('button', { name: taste === 'sour' ? 'Кисло' : 'Баланс', exact: true })
+    await stars.click()
+    await expect(stars).toHaveAttribute('aria-pressed', 'true')
+    await tasteChip.click()
+    await expect(tasteChip).toHaveAttribute('aria-pressed', 'true')
+    const entry = (await logs()).find(log => log.id === id)!
+    expect(entry.rating).toBe(rating)
+    expect(entry.taste).toBe(taste)
+    expect(entry.provenance?.fields?.rating?.kind).toBe('user_reported')
+    expect(entry.provenance?.fields?.taste?.kind).toBe('user_reported')
+    return entry
+  }
+
+  await page.goto('/#/beans')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await dismissOfflineReadyPrompt(page)
+  await context.setOffline(true)
+  expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+  expect(await logs()).toEqual([])
+  expect(await profiles()).toEqual([])
+
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await page.getByPlaceholder('Эфиопия Иргачефф').fill(beanName)
+  await page.locator('input[type=date]').fill('2026-10-01')
+  await expect(page.getByRole('heading', { name: beanName, exact: true })).toBeVisible()
+  const beanId = await routeId()
+  await chooseContext()
+  await page.getByRole('button', { name: 'Сделать рецепт → в таймер' }).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+  await page.getByPlaceholder('V60 15 г').fill(baselineTitle)
+  // Shorten the timer only through the editor, before the baseline exists.
+  // This is a synthetic workflow test, not a physical coffee experiment.
+  const durations = page.getByLabel(/^Шаг \d+: секунды$/)
+  const stepCount = await durations.count()
+  expect(stepCount).toBeGreaterThan(0)
+  for (let i = 0; i < stepCount; i++) await durations.nth(i).fill('1')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  await page.getByText(baselineTitle, { exact: true }).click()
+  const first = await finishBrew(1)
+  const baseline = await evaluateCup(first.id, 3, 'sour')
+  expect(baseline.beanId).toBe(beanId)
+  expect(baseline.beanRoastDate).toBe('2026-10-01')
+  expect(baseline.waterTdsBand).toBe('low')
+  expect(baseline.grind?.grinder?.id).toBe('comandante-c40')
+  expect(baseline.grind?.size).toBeDefined()
+
+  let latest = baseline
+  let firstTrial: import('../src/types').BrewLog | undefined
+  for (let i = 1; i <= 3; i++) {
+    await page.getByRole('button', {
+      name: i === 1 ? 'Создать отдельный пробный рецепт' : 'Создать рецепт для повторной проверки', exact: true,
+    }).click()
+    const log = await finishBrew(i + 1)
+    latest = await evaluateCup(log.id, 4, 'balanced')
+    expect(latest.trial).toEqual({ sourceLogId: baseline.id, variable: 'grind', baselineTaste: 'sour' })
+    expect(latest.id).not.toBe(baseline.id)
+    expect(latest).toMatchObject({
+      beanId, beanRoastDate: baseline.beanRoastDate, method: baseline.method,
+      waterTdsBand: baseline.waterTdsBand, doseG: baseline.doseG,
+      waterG: baseline.waterG, tempC: baseline.tempC, steps: baseline.steps,
+    })
+    expect(latest.grind?.grinder?.id).toBe(baseline.grind?.grinder?.id)
+    expect(latest.grind?.size).not.toBe(baseline.grind?.size)
+    if (!firstTrial) firstTrial = latest
+    expect(latest.grind).toEqual(firstTrial.grind)
+    await expect(page.getByRole('heading', { name: 'Контролируемая проба' })).toBeVisible()
+    if (i < 3) {
+      await expect(profileButton).toHaveCount(0)
+      expect(await profiles()).toEqual([])
+    }
+  }
+  const beforeProfile = await logs()
+  expect(new Set(beforeProfile.map(log => log.id)).size).toBe(4)
+  expect(beforeProfile.find(log => log.id === baseline.id)).toEqual(baseline)
+  await expect(page.getByText('Уровень доказательности: повторяемый сигнал', { exact: true })).toBeVisible()
+  await profileButton.click()
+  await expect(page.getByRole('button', { name: 'Обновить сохранённый профиль' })).toBeVisible()
+  const saved = await profiles()
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({ beanId, sourceLogId: latest.id, totalTrials: 3, positiveTrials: 3, waterTdsBand: 'low' })
+  expect(await logs()).toEqual(beforeProfile)
+
+  await openBean()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: beanName, exact: true })).toBeVisible()
+  await chooseContext()
+  const link = page.getByRole('link', { name: 'Открыть пробу в журнале' })
+  await expect(link).toBeVisible()
+  expect(await profiles()).toEqual(saved)
+  await link.click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  expect(await routeId()).toBe(latest.id)
+  await expect(page.getByRole('heading', { name: latest.title, exact: true })).toBeFocused()
+  await expect(page.getByText('Исходная чашка: ' + baseline.title + '.', { exact: false })).toBeVisible()
+
+  await openBean()
+  await page.getByRole('button', { name: 'Использовать этот профиль для рецепта', exact: true }).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+  const reusedId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
+  const reused = (await recipes()).find(recipe => recipe.id === reusedId)!
+  expect(reused).toMatchObject({
+    beanId, beanRoastDate: latest.beanRoastDate, method: latest.method,
+    waterTdsBand: latest.waterTdsBand, doseG: latest.doseG,
+    waterG: latest.waterG, tempC: latest.tempC, steps: latest.steps,
+  })
+  expect(reused.grind?.grinder?.id).toBe(latest.grind?.grinder?.id)
+  expect(reused.grind?.size).toBe(latest.grind?.size)
+  expect(reused.grind?.setting).toBe(latest.grind?.setting)
+  expect(await logs()).toEqual(beforeProfile)
+  expect(await profiles()).toEqual(saved)
+})
+
 
 
 test.describe('Companion water context (#67)', () => {
