@@ -328,9 +328,10 @@ try {
     let settingsSource=readFileSync(settings,'utf8')
     assert.equal(settingsSource,source(CURRENT,'src/SyncSettings.tsx'))
     const edits=[
-      ["      const result = await runSync({","      let confirmed: SyncData | undefined\n      const result = await runSync({"],
+      ["      const result = await runSync({","      let confirmed: SyncData | undefined\n      let observationDrift = false\n      const result = await runSync({"],
       ["        fetchMerged: () => syncAll(c, readLocal),","        fetchMerged: async () => (confirmed = await syncAll(c, readLocal)),"],
-      ["      setMsg(result.message)","      const finalized = !result.apply || (confirmed !== undefined && await qa146MarkApplied(confirmed))\n      setMsg(finalized ? result.message : '⚠️ Серверная синхронизация завершена, но локальное подтверждение операции не сохранено. Повторите синхронизацию.')"]
+      ["        onMerged: merged => onMerged(readLocalSyncData(merged)),","        onMerged: merged => {\n          const fresh = readLocalSyncData(merged)\n          observationDrift = qa146ObservationDrift(merged, fresh)\n          onMerged(fresh)\n        },"],
+      ["      setMsg(result.message)","      const finalized = !result.apply || (confirmed !== undefined && await qa146MarkApplied(confirmed))\n      const message = result.apply && observationDrift ? result.message.replace('✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.', '⚠️ Серверная синхронизация завершена для подтверждённой операции. Состояние локальных измерений отличается от подтверждённого сервером; новые локальные изменения не синхронизированы. Повторите синхронизацию.') : result.message\n      setMsg(finalized ? message : '⚠️ Серверная синхронизация завершена, но локальное подтверждение операции не сохранено. Повторите синхронизацию.' + (observationDrift ? ' Состояние локальных измерений отличается от подтверждённого сервером.' : ''))"]
     ]
     for(const [from,to] of edits){assert.equal(settingsSource.split(from).length,2);settingsSource=settingsSource.replace(from,to)}
     if(APPLY){
@@ -348,7 +349,7 @@ try {
           return withJournalMutation(operation)
         },`)
     }
-    writeFileSync(settings,"import { qa146MarkApplied } from './sync/__qa146/transport'\n"+settingsSource)
+    writeFileSync(settings,"import { qa146MarkApplied, qa146ObservationDrift } from './sync/__qa146/transport'\n"+settingsSource)
     console.log('QA-only current worktree transport wired; not the unchanged #143 artifact')
   }
   if(LOCAL){

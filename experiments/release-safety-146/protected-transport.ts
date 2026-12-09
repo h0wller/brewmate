@@ -34,6 +34,18 @@ function observationSignatures(value:unknown):Map<string,string>|null{
   }
   return records
 }
+// Compare the acknowledged projection with the fresh observation state
+// immediately after local apply, while the actual journal lock is held.
+// This is an observation-at-apply check, not a global dirty-state tracker,
+// a proof of raw-byte equality, or a claim about later writes/other stores.
+export function qa146ObservationDrift(confirmed:SyncData,fresh:LocalSyncData):boolean{
+  if(fresh.stagedExtraction?.size)return true
+  const expected=observationSignatures(confirmed.extractionRecords??[])
+  const actual=observationSignatures(fresh.extractionRecords??[])
+  if(!expected||!actual||expected.size!==actual.size)return true
+  for(const [id,signature] of expected)if(actual.get(id)!==signature)return true
+  return false
+}
 function compareObservations(previous:Record<string,unknown>,fresh:Record<string,unknown>,added:boolean):boolean{
   const {extractionRecords:before,...oldRest}=previous
   const {extractionRecords:after,...freshRest}=fresh

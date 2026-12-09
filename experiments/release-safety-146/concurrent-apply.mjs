@@ -105,6 +105,43 @@ export async function runConcurrentApply(h){
     // generic "all data synchronized" while one record remains local.
     assert.doesNotMatch(resultText,success,'must not report full synchronization with unsent concurrent measurement')
     assert.match(resultText,/новые локальные изменения|не отправлен|не синхронизирован|локальное применение остановлено/i)
-    console.log('PASS concurrent apply reports remaining local changes; NOT general concurrency or release acceptance')
+    assert.deepEqual(await outbox(current.page,archive),receipt,'archive attests first operation only, not the concurrent record')
+    console.log('PASS concurrent apply reports remaining local changes; first exact receipt retained')
+    // After reopen, the user explicitly sends the still-local measurement.
+    // No implicit repeat or new write is permitted before this click.
+    assert.equal(writes(current).length,1)
+    await current.page.getByRole('button',{name:/Синхронизировать/}).click()
+    await current.page.getByText(success).waitFor()
+    const reconciled=snapshot()
+    assert.equal(writes(current).length,2)
+    const second=writes(current)[1]
+    assert.equal(second.reply.status,'committed')
+    assert.notEqual(second.body.p_operation_id,first.body.p_operation_id)
+    assert.equal(second.body.p_expected_generation,2)
+    assert.equal(second.reply.committed_generation,3)
+    assert.equal(protectedRow(reconciled,A).generation,3)
+    const remote=protectedRow(reconciled,A).data.extractionRecords
+    assert.equal(remote.length,2)
+    for(const record of concurrent)assert.deepEqual(remote.find(x=>x.id===record.id),record)
+    assert.deepEqual(protectedRow(reconciled,A).data.deleted,marker)
+    assert.deepEqual(reconciled.legacy,committed.legacy)
+    assert.deepEqual(reconciled.protected.filter(x=>x.code!==A),committed.protected.filter(x=>x.code!==A))
+    assert.equal(reconciled.receipts.length,committed.receipts.length+1)
+    assert.deepEqual(reconciled.receipts.filter(x=>x.operation_id!==second.body.p_operation_id),committed.receipts)
+    assert.deepEqual(await outbox(current.page,archive),receipt)
+    const secondReceipt={version:1,scope:{subject:SUBJECT,code:A},raw:second.raw,receipt:second.reply}
+    assert.deepEqual(await outbox(current.page,slot),secondReceipt)
+    assert.deepEqual(await outbox(current.page,'qa146-applied:'+second.body.p_operation_id),secondReceipt)
+    await current.page.reload()
+    const finalLocal=await stored(current.page,recordsKey)
+    assert.equal(finalLocal.length,2)
+    for(const record of concurrent)assert.deepEqual(finalLocal.find(x=>x.id===record.id),record)
+    await current.page.getByRole('button',{name:/Синхронизировать/}).click()
+    await current.page.getByText(success).waitFor()
+    assert.equal(writes(current).length,2)
+    assert.equal(ordinary(current).length,0)
+    assert.deepEqual(snapshot(),reconciled)
+    console.log('PASS explicit subsequent sync commits concurrent record exactly once; both receipts and observations retained, unchanged repeat sends nothing')
+    console.log('PASS focused concurrent-current observation apply only; NOT general concurrency or release acceptance')
   }finally{await sibling?.close();await current?.context.close();await old?.context.close()}
 }

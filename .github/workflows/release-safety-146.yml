@@ -8,6 +8,10 @@ jobs:
   scoped-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [concurrent-apply, scoped-regression]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,16 +20,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Concurrent current-tab mutation before confirmed local apply
+      - name: Protected browser apply and regression
         shell: bash
         env:
-          BREWMATE_QA146_CONCURRENT_APPLY: '1'
+          BREWMATE_QA146_CONCURRENT_APPLY: ${{ matrix.mode == 'concurrent-apply' && '1' || '0' }}
+          BREWMATE_QA146_SCOPED_BROWSER: ${{ matrix.mode == 'scoped-regression' && '1' || '0' }}
         run: |
           set -o pipefail
-          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-concurrent-apply.log
+          node experiments/release-safety-146/reconnect.mjs 2>&1 | tee release-safety-146-${{ matrix.mode }}.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-safety-146-concurrent-apply-log
-          path: release-safety-146-concurrent-apply.log
+          name: release-safety-146-${{ matrix.mode }}-log
+          path: release-safety-146-${{ matrix.mode }}.log
           retention-days: 7
