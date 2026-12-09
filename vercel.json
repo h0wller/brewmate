@@ -1,5 +1,12 @@
 {
   "functions": {
-    "api/vision.ts": { "maxDuration": 60 }
+    "api/vision.ts": {
+      "maxDuration": 60
+    }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "qa/142-bean-writer": false
+    }
   }
 }
