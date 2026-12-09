@@ -386,3 +386,74 @@ test.describe('Companion water context (#67)', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toEqual(logs)
   })
 })
+
+const recipe137Key = 'brewmate.recipes.v1'
+const recipe137Common = {
+  method: 'v60', doseG: 15, waterG: 250, tempC: 92,
+  steps: [{ duration: 30, pourTo: 250 }], createdAt: 1, updatedAt: 2,
+}
+const recipe137A = {
+  ...recipe137Common, id: 'qa-137-a', title: 'QA 137 recipe A',
+  grind: { setting: '22', future: { samples: [1, 2] }, grinder: { id: 'custom', future: { value: 'A' } } },
+}
+const recipe137B = {
+  ...recipe137Common, id: 'qa-137-b', title: 'QA 137 recipe B',
+  grind: { setting: '30', future: { value: 'B' }, grinder: { id: 'custom', future: { value: 'B' } } },
+}
+
+async function openRecipe137List(page: import('@playwright/test').Page) {
+  await page.addInitScript(({ key, records }) => {
+    // Seed only once. A reload must read the actual previous write.
+    if (sessionStorage.getItem('qa-137-seeded')) return
+    localStorage.setItem(key, JSON.stringify(records))
+    sessionStorage.setItem('qa-137-seeded', '1')
+  }, { key: recipe137Key, records: [recipe137A, recipe137B] })
+  await page.goto('/#/')
+  await dismissOfflineReadyPrompt(page)
+  await expect(page.getByText(recipe137A.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(recipe137B.title, { exact: true })).toBeVisible()
+}
+
+test('recipe #137: favoriting B preserves raw nested grind on A and B across reload; deleting A stays deleted', async ({ page }) => {
+  await openRecipe137List(page)
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), recipe137Key)
+  const favorite = page.locator('.card').filter({ hasText: recipe137B.title }).getByRole('button', { name: 'В избранное' })
+  expect(await read()).toEqual([recipe137A, recipe137B])
+  await favorite.click()
+  await expect(page.locator('.card').filter({ hasText: recipe137B.title }).getByRole('button', { name: 'Убрать из избранного' })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(read).toEqual([recipe137A, { ...recipe137B, favorite: true, updatedAt: expect.any(Number) }])
+  const saved = await read()
+  await page.reload()
+  await dismissOfflineReadyPrompt(page)
+  await expect(page.getByText(recipe137A.title, { exact: true })).toBeVisible()
+  await expect(page.locator('.card').filter({ hasText: recipe137B.title }).getByRole('button', { name: 'Убрать из избранного' })).toHaveAttribute('aria-pressed', 'true')
+  expect(await read()).toEqual(saved)
+
+  await page.goto('/#/brew/qa-137-a/edit')
+  await page.getByRole('button', { name: 'Удалить рецепт' }).click()
+  await expect(page.getByText(recipe137A.title, { exact: true })).toHaveCount(0)
+  await expect.poll(read).toEqual([saved[1]])
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.deleted.v1') ?? '{}')['qa-137-a'] ?? 0)).toBeGreaterThan(0)
+  await page.locator('.card').filter({ hasText: recipe137B.title }).getByRole('button', { name: 'Убрать из избранного' }).click()
+  await expect.poll(read).toEqual([{ ...recipe137B, favorite: false, updatedAt: expect.any(Number) }])
+  await page.reload()
+  await dismissOfflineReadyPrompt(page)
+  await expect(page.getByText(recipe137B.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(recipe137A.title, { exact: true })).toHaveCount(0)
+  expect(await read()).toEqual([{ ...recipe137B, favorite: false, updatedAt: expect.any(Number) }])
+})
+
+test('recipe #137: reject stale App snapshot when newer raw grind is written before favorite', async ({ page }) => {
+  await openRecipe137List(page)
+  const newer = JSON.stringify([{ ...recipe137A, grind: { ...recipe137A.grind, future: { samples: [99] } } }, recipe137B])
+  await page.evaluate(({ key, newer }) => localStorage.setItem(key, newer), { key: recipe137Key, newer })
+  const card = page.locator('.card').filter({ hasText: recipe137B.title })
+  await card.getByRole('button', { name: 'В избранное' }).click()
+  await expect(page.locator('.storageWarn')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'В избранное' })).toHaveAttribute('aria-pressed', 'false')
+  expect(await page.evaluate(key => localStorage.getItem(key), recipe137Key)).toBe(newer)
+  await page.reload()
+  await dismissOfflineReadyPrompt(page)
+  await expect(card.getByRole('button', { name: 'В избранное' })).toHaveAttribute('aria-pressed', 'false')
+  expect(await page.evaluate(key => localStorage.getItem(key), recipe137Key)).toBe(newer)
+})

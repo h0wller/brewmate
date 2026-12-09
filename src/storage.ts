@@ -1,6 +1,8 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { migrateGrind } from './grinders/grind'
+import { prepareRecipeListChange } from './recipeListStorage'
+import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
@@ -35,10 +37,42 @@ function writeJSON(key: string, value: unknown): boolean {
 export const loadRecipes = (): Recipe[] => readList<Recipe>(RKEY).map(migrateGrind)
 export const saveRecipes = (r: Recipe[]): boolean => writeJSON(RKEY, r)
 
+/* Read the UI projection and its raw baseline together; never treat an
+   inaccessible or malformed initial value as permission to overwrite it. */
+export function loadRecipeListSnapshot(): RecipeListSnapshot {
+  try {
+    const raw = localStorage.getItem(RKEY)
+    const parsed: unknown = JSON.parse(raw ?? '[]')
+    const recipes = Array.isArray(parsed)
+      ? parsed.filter(x => x && typeof x.id === 'string').map(migrateGrind) as Recipe[]
+      : []
+    return { recipes, raw }
+  } catch { return { recipes: [], raw: undefined } }
+}
+
+/* Only App's local list mutations use this guarded path. Import/sync keep
+   their existing saveRecipes contract. Publish a new baseline only on success. */
+export function saveRecipeListChange(
+  expected: RecipeListSnapshot, next: Recipe[], favoriteId?: string,
+): RecipeListSnapshot | undefined {
+  try {
+    const raw = localStorage.getItem(RKEY)
+    const records = prepareRecipeListChange(expected, next, raw, readStoredDeleted(), favoriteId)
+    const savedRaw = JSON.stringify(records)
+    // Recheck after reading the deletion map and preparing the write.
+    if (localStorage.getItem(RKEY) !== raw) {
+      throw new Error('Рецепты изменились в хранилище. Перезагрузите страницу перед сохранением.')
+    }
+    if (saveRecipes(records)) return { recipes: next, raw: savedRaw }
+  } catch (error) {
+    reportStorageError(RKEY, error)
+  }
+}
+
 export function prependRepeatedRecipe(
   recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
   pendingUnrelated: ReadonlyMap<string, number>,
-): { recipes: Recipe[]; deleted: Tombstones } | { error: string } {
+): { recipes: Recipe[]; deleted: Tombstones; raw: string } | { error: string } {
   try {
     // Read confirmed markers together with the fresh source and recipe list.
     // Never promote unconfirmed React state or retry a rejected marker here.
@@ -65,7 +99,8 @@ export function prependRepeatedRecipe(
     // with another tab's write between getItem and setItem.
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
-    if (saveRecipes(next)) return { recipes, deleted }
+    const raw = JSON.stringify(next)
+    if (saveRecipes(next)) return { recipes, deleted, raw }
   } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
   return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
 }
