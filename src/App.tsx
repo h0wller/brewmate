@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
-  loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
-  saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipes, saveSessions, uid,
+  loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
+  saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
@@ -65,13 +65,17 @@ export default function App() {
   const route = useRoute()
   const tab = tabOf(route)
 
-  const [recipes, setRecipes] = useState<Recipe[]>(loadRecipes)
-  // Do not write the initial projection: loadRecipes may have fallen back to [].
-  const savedRecipes = useRef(recipes)
+  const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
+  const recipes = recipeSnapshot.recipes
   const repeatDestination = useRef<string | null>(null)
-  useEffect(() => {
-    if (savedRecipes.current !== recipes && saveRecipes(recipes)) savedRecipes.current = recipes
-  }, [recipes])
+  // Persist local changes before publishing the next projection. A rejected
+  // stale snapshot must not navigate away or publish deletion intent.
+  const saveRecipeChange = (next: Recipe[], favoriteId?: string): boolean => {
+    const saved = saveRecipeListChange(recipeSnapshot, next, favoriteId)
+    if (!saved) return false
+    setRecipeSnapshot(saved)
+    return true
+  }
 
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
@@ -121,28 +125,26 @@ export default function App() {
 
   const upsertRecipe = (r: Recipe) => {
     const s = stamp(r)
-    setRecipes(rs => rs.some(x => x.id === s.id) ? rs.map(x => x.id === s.id ? s : x) : [s, ...rs])
+    if (!saveRecipeChange(recipes.some(x => x.id === s.id) ? recipes.map(x => x.id === s.id ? s : x) : [s, ...recipes])) return
     navigate({ name: 'brew' }, { replace: true })
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
-    if (savedRecipes.current !== recipes) return 'Есть несохранённые изменения рецептов. Сначала разрешите ошибку сохранения.'
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
     if ('error' in result) return result.error
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
-    savedRecipes.current = result.recipes
-    setRecipes(result.recipes)
+    setRecipeSnapshot({ recipes: result.recipes, raw: result.raw })
     repeatDestination.current = recipe.id
     navigate({ name: 'timer', id: recipe.id })
   }
   const delRecipe = (id: string) => {
+    if (!saveRecipeChange(recipes.filter(x => x.id !== id))) return
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
-    setRecipes(rs => rs.filter(x => x.id !== id))
     navigate({ name: 'brew' }, { replace: true })
   }
 
@@ -201,7 +203,9 @@ export default function App() {
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
-            setRecipes(d.recipes); setSessions(d.sessions); setBeans(d.beans)
+            // Sync/import have already persisted this list before onMerged.
+            setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
+            setSessions(d.sessions); setBeans(d.beans)
             setLogs(d.logs); setGrindChecks(d.grindChecks); setDeleted(d.deleted)
           }}
           onClose={() => goBack({ name: 'brew' })}
@@ -307,7 +311,7 @@ export default function App() {
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             onMakeRecipe={r => {
-              setRecipes(rs => [stamp(r), ...rs])
+              if (!saveRecipeChange([stamp(r), ...recipes])) return
               navigate({ name: 'edit', id: r.id })
             }}
           />
@@ -358,7 +362,7 @@ export default function App() {
             onDelete={delLog}
             onMakeTrial={r => {
               const saved = stamp(r)
-              setRecipes(rs => [saved, ...rs])
+              if (!saveRecipeChange([saved, ...recipes])) return
               navigate({ name: 'timer', id: saved.id })
             }}
           />
@@ -395,7 +399,7 @@ export default function App() {
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
                 onClick={e => {
                   e.stopPropagation()
-                  setRecipes(rs => rs.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x))
+                  saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
                 }}>
                 {r.favorite ? '♥' : '♡'}
               </button>
