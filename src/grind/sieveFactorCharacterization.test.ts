@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sanitizeChecks, activeCalibrationFactor, curvePoints } from './store'
 import type { GrindCheck } from './store'
-import { computeSieveCalibrationFactor, summarize } from './analyze'
+import { MIN_PARTICLES, computeSieveCalibrationFactor, summarize } from './analyze'
 import type { Segmentation } from './analyze'
 import { adviseGrind } from './advise'
 
@@ -46,9 +46,9 @@ describe('characterization only: existing sieve correction eligibility', () => {
     const rows = sanitizeChecks([ref({ setting: 12 }), ref({ id: 'photo', source: 'photo', setting: 12, d50: 800 })])
     expect(curvePoints(rows, 'A')).toEqual([{ setting: 12, d50: 800 }])
   })
-  it('actual summarize and adviseGrind can reverse direction on identical synthetic segmentation', () => {
+  it.each([128, MIN_PARTICLES, MIN_PARTICLES * 2])('actual advice direction with %i synthetic particles', n => {
     const seg: Segmentation = {
-      particles: Array.from({ length: 128 }, (_, i) => ({
+      particles: Array.from({ length: n }, (_, i) => ({
         area: Math.PI * 40 ** 2, perimeter: 2 * Math.PI * 40, circularity: 1,
         cx: i * 100, cy: 100, w: 80, h: 80,
       })),
@@ -62,11 +62,12 @@ describe('characterization only: existing sieve correction eligibility', () => {
       const advice = adviseGrind({ stats, size: 'medium' })
       return { factor: chosen, d50: Math.round(stats.d50), verdict: advice.verdict, flags: stats.flags }
     })
-    console.log('SIEVE_CHARACTERIZATION', JSON.stringify(observed))
+    console.log('SIEVE_CHARACTERIZATION', JSON.stringify({ n, observed }))
+    const flags = n < MIN_PARTICLES ? ['few_particles'] : []
     expect(observed).toEqual([
-      { factor: 0.55, d50: 440, verdict: 'coarser', flags: [] },
-      { factor: 1, d50: 800, verdict: 'ok', flags: [] },
-      { factor: 1.45, d50: 1160, verdict: 'finer', flags: [] },
+      { factor: 0.55, d50: 440, verdict: 'coarser', flags },
+      { factor: 1, d50: 800, verdict: 'ok', flags },
+      { factor: 1.45, d50: 1160, verdict: 'finer', flags },
     ])
   })
 })
