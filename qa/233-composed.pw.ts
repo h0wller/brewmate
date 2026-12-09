@@ -1,0 +1,61 @@
+import { test, expect } from '@playwright/test'
+
+test('real mobile viewport: method provenance, offline Companion and generated Moccamaster plan', async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const forbidden: string[] = []
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin || url.pathname.startsWith('/api/')) {
+      forbidden.push(url.origin === origin ? url.pathname : url.origin)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/beans')
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await page.getByPlaceholder('Эфиопия Иргачефф').fill('QA preset provenance')
+  const roastDate = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10)
+  await page.locator('input[type=date]').fill(roastDate)
+  await expect(page.getByText(/Обжарке: [234] дн\./)).toBeVisible()
+  const dose = page.getByRole('button', { name: '15 г', exact: true })
+  if (!(await dose.getAttribute('class'))?.split(' ').includes('on')) await dose.click()
+  await expect(dose).toHaveClass(/\bon\b/)
+  const methods = [
+    ['V60', 'Hario UK:', 'Блюм: 60 с.'],
+    ['Капельная', 'Для конкретной капельной кофеварки', 'Блюм: 45 с.'],
+    ['Френч-пресс', 'Bodum (CHAMBORD)', 'Отдельное предсмачивание не предусмотрено этим рецептом.'],
+    ['Аэропресс', 'AeroPress предлагает', 'Отдельное предсмачивание не предусмотрено этим рецептом.'],
+    ['Каппинг', 'SCA 102-2024 задаёт', 'Отдельное предсмачивание не предусмотрено этим рецептом.'],
+    ['Moccamaster', 'Ручное предсмачивание — эксперимент BrewMate', 'Ручное предсмачивание (опционально): 35 с.'],
+  ]
+  const disclaimer = 'Стартовые параметры BrewMate — не измерение и не стандарт.'
+  const panel = page.locator('.companion-panel')
+  for (const [method, boundary, bloom] of methods) {
+    const chip = page.getByRole('button', { name: method, exact: true })
+    if (!(await chip.getAttribute('class'))?.split(' ').includes('on')) await chip.click()
+    await expect(chip).toHaveClass(/\bon\b/)
+    await expect(page.getByText(disclaimer, { exact: true })).toBeVisible()
+    await expect(page.getByText(boundary, { exact: false }).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+    const messages = panel.locator('.companion-msg.assistant')
+    const before = await messages.count()
+    await panel.getByRole('button', { name: 'Рецепт по зерну' }).click()
+    await expect(messages).toHaveCount(before + 1)
+    await expect(messages.last()).toContainText(disclaimer)
+    await expect(messages.last()).toContainText(boundary)
+    await expect(messages.last()).toContainText(bloom)
+    await expect(messages.last()).not.toContainText('Блюм: 0 с.')
+    await panel.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    console.log('PRESET_UI', method, bloom)
+  }
+  await page.getByRole('button', { name: 'Сделать рецепт → в таймер' }).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+  await expect(page.getByLabel('Шаг 2: секунды', { exact: true })).toHaveValue('35')
+  await expect(page.getByLabel('Шаг 2: заметка', { exact: true })).toHaveValue(/Предсмачивание \(опционально\)/)
+  await expect(page.getByLabel('Шаг 1: вес, г', { exact: true })).toHaveValue('0')
+  await expect(page.getByLabel('Шаг 2: вес, г', { exact: true })).toHaveValue('38')
+  await expect(page.getByLabel('Шаг 3: вес, г', { exact: true })).toHaveValue('251')
+  expect(forbidden).toEqual([])
+})

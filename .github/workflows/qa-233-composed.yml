@@ -7,7 +7,7 @@ permissions:
 jobs:
   composed:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,22 +17,37 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Targeted composition checks
+      - name: Full regression checks
         shell: bash
         run: |
           git rev-parse HEAD | tee qa233-composed.sha
           set +e
           set -o pipefail
-          npm test -- src/beans/bloomApplicability.test.ts src/beans/presetEvidence.test.tsx 2>&1 | tee qa233-composed.log
+          failed=0
+          for check in lint build test; do
+            npm run "$check" 2>&1 | tee "qa233-composed-$check.log"
+            status=${PIPESTATUS[0]}
+            printf '%s\n' "$status" | tee "qa233-composed-$check.exit"
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
+      - run: npx playwright install --with-deps chromium
+      - name: Real UI composition checks
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.233-composed.config.ts 2>&1 | tee qa233-composed-browser.log
           status=${PIPESTATUS[0]}
-          printf '%s\n' "$status" | tee qa233-composed.exit
+          printf '%s\n' "$status" | tee qa233-composed-browser.exit
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa233-composed
+          name: qa233-composed-full
           path: |
             qa233-composed.sha
-            qa233-composed.log
-            qa233-composed.exit
+            qa233-composed-*.log
+            qa233-composed-*.exit
+            test-results/
           retention-days: 7
