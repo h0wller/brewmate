@@ -1,0 +1,35 @@
+name: QA 142 actual grind apply kernel
+on:
+  push:
+    branches: [qa/142-grind-apply-kernel]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Actual applyLocalData safety assertions
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa142.sha
+          set +e
+          set -o pipefail
+          npm test -- src/sync/grindApplySafety.test.ts 2>&1 | tee qa142.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa142.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-grind-apply-kernel
+          path: qa142.*
+          retention-days: 7
