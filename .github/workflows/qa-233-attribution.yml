@@ -1,0 +1,38 @@
+name: QA 233 attribution
+on:
+  push:
+    branches: [qa/233-attribution]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Exact F-233-01 tests
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa233-attribution.sha
+          set +e
+          set -o pipefail
+          npm test -- src/beans/presetEvidence.test.tsx src/beans/bloomApplicability.test.ts 2>&1 | tee qa233-attribution.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa233-attribution.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa233-attribution
+          path: |
+            qa233-attribution.sha
+            qa233-attribution.log
+            qa233-attribution.exit
+          retention-days: 7
