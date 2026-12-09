@@ -1,11 +1,11 @@
-name: Reconcile 143 QA-only marker-write gate RED GREEN
+name: Reconcile 143 QA-only stale bean import
 on:
   push:
     branches: [experiment/143-reconcile-qa]
 permissions:
   contents: read
 jobs:
-  marker-write-fault:
+  stale-bean-import:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -14,13 +14,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '3569702de02a53c09a97cbf8011045ab0d55fbe4'
+          ref: 'ddc1daef549fa88e28c9cd44808326c0824cecc2'
           path: candidate
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: '4b1be09844d8881d8b1f5083f3e44c7a57dae27a'
-          path: prior-reconciliation
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -30,61 +25,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Assemble same exact composed tree and append regression tests on exact base
+      - name: Verify exact product tree and append browser characterization
         shell: bash
         run: |
           set -o pipefail
-          python3 experiments/reconcile-143-qa/assemble.py 2>&1 | tee assembly.log
-          test "$(git -C candidate write-tree)" = "1bbd1e0990d1d221d6fb44f7e3e62d2adfc73942"
-          cat experiments/reconcile-143-qa/marker-write-gate.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
-          cat experiments/reconcile-143-qa/marker-write-gate.unit.fragment.ts >> candidate/src/sync/applyLocal.test.ts
-          sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts
-      - name: Install pinned dependencies
+          test "$(git -C candidate rev-parse HEAD)" = "ddc1daef549fa88e28c9cd44808326c0824cecc2"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "a29fd0436a0cba935dfe311dcf5fe9bf43e4f4f7"
+          test -z "$(git -C candidate status --porcelain)"
+          echo "PRODUCT_TREE=$(git -C candidate rev-parse HEAD^{tree})" | tee assembly.log
+          mkdir -p candidate/qa
+          test ! -e candidate/qa/recovery-130-roundtrip.pw.ts
+          test ! -e candidate/playwright.recovery-130.config.ts
+          cp recovery/experiments/recovery-130/roundtrip.pw.ts candidate/qa/recovery-130-roundtrip.pw.ts
+          cp recovery/experiments/recovery-130/playwright.config.ts candidate/playwright.recovery-130.config.ts
+          cat experiments/reconcile-143-qa/stale-bean-import.fragment.ts >> candidate/qa/recovery-130-roundtrip.pw.ts
+          sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts | tee -a assembly.log
+      - name: Build exact candidate
         working-directory: candidate
-        run: npm ci
-      - name: RED on unchanged product tree
-        working-directory: candidate
-        shell: bash
         run: |
-          set +e
-          set -o pipefail
-          npm test -- src/sync/applyLocal.test.ts -t 'preserves all four filtered collections' 2>&1 | tee ../red.log
-          rc=${PIPESTATUS[0]}
-          echo "RED_EXIT=$rc" | tee -a ../red.log
-          test "$rc" = 1 || exit 1
-          grep -F 'preserves all four filtered collections' ../red.log >/dev/null || exit 1
-          grep -F 'AssertionError' ../red.log >/dev/null || exit 1
-      - name: Apply scoped experimental patch
-        shell: bash
-        run: |
-          set -o pipefail
-          python3 experiments/reconcile-143-qa/apply-marker-write-gate.py 2>&1 | tee patch.log
-      - name: GREEN full Vitest and build
-        working-directory: candidate
-        shell: bash
-        run: |
-          set -o pipefail
-          npm test 2>&1 | tee ../green.log
-          npm run build 2>&1 | tee ../build.log
+          npm ci
+          npm run build
           npx playwright install --with-deps chromium
-      - name: Actual marker failure and explicit retry after scoped patch
+      - name: Actual stale-tab import
         working-directory: candidate
         shell: bash
         run: |
           set -o pipefail
-          npx playwright test --config playwright.recovery-130.config.ts --grep 'preserve beans on failed marker persistence' 2>&1 | tee ../marker-write-fault.log
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'characterize stale tab bean overwrite' 2>&1 | tee ../stale-bean-import.log
       - name: Retain raw evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reconcile-143-marker-write-gate-evidence
+          name: reconcile-143-stale-bean-import-evidence
           path: |
             assembly.log
-            red.log
-            patch.log
-            green.log
-            build.log
-            marker-write-fault.log
+            stale-bean-import.log
             candidate/test-results/
           if-no-files-found: warn
           retention-days: 7
