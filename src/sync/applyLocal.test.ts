@@ -380,7 +380,9 @@ describe('repeat plan persistence and confirmed markers (#132)', () => {
     const pending = new Map([['olderIntent', 50]])
     const before = { ...store }
     const result = prependRepeatedRecipe(recipe, source, { historical: 80 }, pending)
-    expect(result).toEqual({ recipes: [recipe], deleted: { historical: 90, olderIntent: 60 } })
+    expect(result).toEqual({
+      recipes: [recipe], deleted: { historical: 90, olderIntent: 60 }, raw: store[recipesKey],
+    })
     expect(JSON.parse(store[recipesKey])).toEqual([recipe])
     expect(store[logKey]).toBe(before[logKey])
     expect(store[deletedKey]).toBe(before[deletedKey])
