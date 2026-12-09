@@ -17,16 +17,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Exact F-233-01 tests
+      - name: Full regression on corrected product blobs
         shell: bash
         run: |
           git rev-parse HEAD | tee qa233-attribution.sha
           set +e
           set -o pipefail
-          npm test -- src/beans/presetEvidence.test.tsx src/beans/bloomApplicability.test.ts 2>&1 | tee qa233-attribution.log
-          status=${PIPESTATUS[0]}
-          printf '%s\n' "$status" | tee qa233-attribution.exit
-          exit "$status"
+          npm test 2>&1 | tee qa233-attribution.log
+          t=${PIPESTATUS[0]}
+          npm run lint 2>&1 | tee -a qa233-attribution.log
+          l=${PIPESTATUS[0]}
+          npm run build 2>&1 | tee -a qa233-attribution.log
+          b=${PIPESTATUS[0]}
+          printf 'test=%s lint=%s build=%s\n' "$t" "$l" "$b" | tee qa233-attribution.exit
+          test "$t" -eq 0 && test "$l" -eq 0 && test "$b" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
