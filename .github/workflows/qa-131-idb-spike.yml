@@ -1,0 +1,52 @@
+name: QA 131 native IndexedDB spike
+on:
+  push:
+    branches: [qa/131-idb-spike]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Deliberately split transaction negative control
+        shell: bash
+        env:
+          QA_SPLIT_CONTROL: '1'
+        run: |
+          git rev-parse HEAD | tee qa131.sha
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.131-idb-spike.config.ts --grep 'rollback invariant after marker' --output test-results-red 2>&1 | tee qa131-red.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa131-red.exit
+          test "$status" -eq 1 && grep -q 'ROLLBACK_INVARIANT' qa131-red.log && grep -q '1 failed' qa131-red.log
+      - name: Native transactional fixture
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.131-idb-spike.config.ts --output test-results-green 2>&1 | tee qa131-green.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa131-green.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa131-idb-spike
+          path: |
+            qa131.sha
+            qa131-*.log
+            qa131-*.exit
+            test-results-red/
+            test-results-green/
+          retention-days: 7
