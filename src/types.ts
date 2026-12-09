@@ -156,7 +156,7 @@ export interface BrewLog {
   waterTdsBand?: WaterTdsBand
   startedAt: number
   durationS: number
-  finalG?: number         // фактический вес в конце (с весов)
+  finalG?: number         // последняя точка кривой при подтверждённом provenance; legacy: источник неизвестен; не масса напитка
   curve?: WeightSample[]  // кривая веса по времени (только если были весы)
   rating?: number         // 1–5
   taste?: BrewTaste       // кисло / горько / водянисто / баланс

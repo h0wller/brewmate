@@ -354,6 +354,24 @@ export function hasUserReportedBrewLogField(
     (['sour', 'bitter', 'weak', 'balanced'] as readonly BrewTaste[]).includes(log.taste)
 }
 
+/**
+ * True only for a valid current v1 calculation from the last saved curve point.
+ * Neither this operation nor instrument evidence establishes beverage mass.
+ */
+export function hasCalculatedBrewLogFinalG(log: BrewLog): boolean {
+  if (typeof log.finalG !== 'number' || !Number.isFinite(log.finalG)) return false
+  const rawProvenance = (log as unknown as { provenance?: unknown }).provenance
+  if (!isRecord(rawProvenance) || !isValidProvenanceV1(rawProvenance, log)) return false
+  if (!isRecord(rawProvenance.fields)) return false
+  const source = rawProvenance.fields.finalG
+  if (!isRecord(source) || source.kind !== 'calculated') return false
+
+  const last = Array.isArray(log.curve) ? log.curve.at(-1) : undefined
+  return isRecord(last) &&
+    typeof last.t === 'number' && Number.isFinite(last.t) && last.t >= 0 &&
+    typeof last.g === 'number' && Number.isFinite(last.g) && last.g === log.finalG
+}
+
 function isValidWeightSampleEvidenceV1(value: UnknownRecord, sampleG: unknown): boolean {
   if (value.version !== 1 || value.kind !== 'instrument_reading' || !isRecord(value.instrument)) {
     return false
