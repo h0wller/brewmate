@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
-  loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipes, loadSessions,
-  loadExtractionRecords, saveChecks, saveDeleted, saveSessions, uid, mutateStoredRecipe, mutateStoredBean, deleteStoredBean, readStoredBeans,
+  loadChecks, loadDeleted, loadLogs, loadRecipes,
+  loadExtractionRecords, saveChecks, saveDeleted, uid, mutateStoredRecipe, mutateStoredBean, deleteStoredBean, readStoredBeans,
+  readStoredSessions, mutateStoredSession, deleteStoredSession,
   readStoredDeleted, assertLocalJournalWritable, deleteJournalEntry, deleteRecipeEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import type { RecipeMutation } from './storage'
@@ -40,12 +41,14 @@ import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from './brewlog/provenance'
-import { withJournalMutation } from './journalMutation'
+import { withJournalMutation, withJournalRead } from './journalMutation'
 import { useQueuedJournalAction } from './useQueuedJournalAction'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 import { createBeanEditQueue } from './beans/editQueue'
+import { createRecordEditQueue } from './recordEditQueue'
+import type { RecordEditState } from './recordEditQueue'
 import { downloadText } from './download'
 import type { BeanEditState } from './beans/editQueue'
 
@@ -67,6 +70,11 @@ function acknowledgeDeletionIntents(pending: Map<string, number>, saved: Tombsto
   }
 }
 
+function initialRecords<T>(read: () => T[]): { records: T[]; error: string | null } {
+  try { return { records: read(), error: null } }
+  catch (error) { return { records: [], error: error instanceof Error ? error.message : String(error) } }
+}
+
 export default function App() {
   const route = useRoute()
   const tab = tabOf(route)
@@ -77,11 +85,22 @@ export default function App() {
   const { busy: recipeActionBusy, run: runRecipeAction } = useQueuedJournalAction()
   const [recipeActionError, setRecipeActionError] = useState<{ hash: string; message: string } | null>(null)
 
-  const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
-  useEffect(() => { saveSessions(sessions) }, [sessions])
-
+  const [sessionBoot] = useState(() => initialRecords(readStoredSessions))
+  const [sessionState, setSessionState] = useState<RecordEditState<CuppingSession>>(() => ({
+    records: sessionBoot.records, pending: 0, saving: false, error: null,
+  }))
+  const [sessionQueue] = useState(() => createRecordEditQueue(sessionState.records, {
+    label: 'каппинг', withLock: withJournalMutation,
+    commit: (expected, record) => mutateStoredSession({ kind: 'edit', expected, record }),
+    onState: setSessionState,
+  }))
+  const sessions = sessionState.records
+  const sessionAction = useRef(false)
+  const [sessionActionBusy, setSessionActionBusy] = useState(false)
+  const [sessionActionError, setSessionActionError] = useState<string | null>(null)
+  const [beanBoot] = useState(() => initialRecords(readStoredBeans))
   const [beanState, setBeanState] = useState<BeanEditState>(() => ({
-    beans: loadBeans(), pending: 0, saving: false, error: null,
+    beans: beanBoot.records, pending: 0, saving: false, error: null,
   }))
   const [beanQueue] = useState(() => createBeanEditQueue(beanState.beans, {
     withLock: withJournalMutation,
@@ -94,18 +113,17 @@ export default function App() {
   const [beanActionBusy, setBeanActionBusy] = useState(false)
   const [beanActionError, setBeanActionError] = useState<string | null>(null)
   useEffect(() => {
-    try { readStoredBeans() }
-    catch (error) { reportStorageError('brewmate.beans.v1', error) }
     const warn = (event: BeforeUnloadEvent) => {
       const current = beanQueue.state()
-      if (current.pending || current.saving || beanAction.current) {
+      const cup = sessionQueue.state()
+      if (current.pending || current.saving || beanAction.current || cup.pending || cup.saving || sessionAction.current) {
         event.preventDefault()
         event.returnValue = ''
       }
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [beanQueue])
+  }, [beanQueue, sessionQueue])
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
   const [profile, setProfile] = useState(loadProfile)
@@ -151,6 +169,7 @@ export default function App() {
   }
 
   const assertBeanMergeReady = () => {
+    if (beanBoot.error) throw new Error('Исходное зерно не прочитано. Сохраните исходный файл и восстановите доступ.')
     const current = beanQueue.state()
     if (current.pending || current.saving || beanAction.current) {
       throw new Error('Есть несохранённые изменения зерна. Сначала завершите сохранение.')
@@ -198,6 +217,67 @@ export default function App() {
     }
     setBeanActionError(null)
     return beanQueue.edit(expected, next)
+  }
+
+  const assertSessionMergeReady = () => {
+    if (sessionBoot.error) throw new Error('Исходные каппинги не прочитаны. Сохраните исходный файл и восстановите доступ.')
+    const current = sessionQueue.state()
+    if (current.pending || current.saving || sessionAction.current) {
+      throw new Error('Есть несохранённые изменения каппинга. Сначала завершите сохранение.')
+    }
+  }
+  const runSessionAction = async (operation: () => void): Promise<boolean> => {
+    try { assertSessionMergeReady() }
+    catch (error) {
+      setSessionActionError(error instanceof Error ? error.message : String(error))
+      return false
+    }
+    sessionAction.current = true
+    setSessionActionBusy(true)
+    setSessionActionError(null)
+    try { await withJournalMutation(operation); return true }
+    catch (error) {
+      setSessionActionError(error instanceof Error ? error.message : String(error))
+      return false
+    } finally { sessionAction.current = false; setSessionActionBusy(false) }
+  }
+  const createSession = (record: CuppingSession) => {
+    const hash = location.hash
+    return runSessionAction(() => {
+      const result = mutateStoredSession({ kind: 'create', record })
+      if ('error' in result) throw new Error(result.error)
+      if (!sessionQueue.replace(result.records)) throw new Error('Не удалось обновить список каппингов.')
+      if (location.hash === hash) navigate({ name: 'session', id: record.id })
+    })
+  }
+  const removeSession = (id: string) => {
+    const expected = sessionQueue.state().records.find(session => session.id === id)
+    if (!expected) return
+    const requestedAt = Date.now()
+    void runSessionAction(() => {
+      const result = deleteStoredSession(expected, requestedAt)
+      if (result.status === 'failed') throw new Error('Удаление каппинга не подтверждено. Запись оставлена.')
+      publishSavedDeleted(result.deleted)
+      if (result.status === 'marker_only') throw new Error('Метка удаления каппинга сохранена, но запись ещё осталась. Повторите удаление.')
+      if (!sessionQueue.replace(result.records)) throw new Error('Не удалось обновить список каппингов.')
+    })
+  }
+  const editSession = (expected: CuppingSession, next: CuppingSession): Promise<boolean> => {
+    if (sessionAction.current || sessionBoot.error) {
+      setSessionActionError('Изменение каппинга не применено: другая операция или ошибка исходных данных.')
+      return Promise.resolve(false)
+    }
+    setSessionActionError(null)
+    return sessionQueue.edit(expected, next)
+  }
+  const [sourceExportNotice, setSourceExportNotice] = useState('')
+  const exportRecordSource = async (key: 'brewmate.beans.v1' | 'brewmate.cupping.v1') => {
+    try {
+      const raw = await withJournalRead(() => localStorage.getItem(key))
+      if (raw === null) throw new Error('Исходный ключ отсутствует.')
+      downloadText(key + '.raw.txt', raw, 'text/plain')
+      setSourceExportNotice('Исходный файл выгружен без исправления данных.')
+    } catch { setSourceExportNotice('Не удалось прочитать исходный файл. Данные не изменены.') }
   }
 
   const commitRecipeChange = (change: RecipeMutation): string | undefined => {
@@ -310,6 +390,7 @@ export default function App() {
           profile={profile}
           assertMergeReady={() => {
             assertBeanMergeReady()
+            assertSessionMergeReady()
             const confirmed = readStoredDeleted()
             const covered = ([id, at]: [string, number]) => Number.isFinite(at) &&
               Object.hasOwn(confirmed, id) && confirmed[id] >= at
@@ -326,7 +407,8 @@ export default function App() {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
             if (!beanQueue.replace(d.beans)) throw new Error('Не удалось обновить список зерна: есть несохранённый черновик.')
-            setRecipes(d.recipes); setSessions(d.sessions)
+            if (!sessionQueue.replace(d.sessions)) throw new Error('Не удалось обновить каппинги: есть несохранённый черновик.')
+            setRecipes(d.recipes)
             publishLogs(d.logs); setGrindChecks(d.grindChecks)
             if (d.deleted !== deleted) publishSavedDeleted(d.deleted)
           }}
@@ -407,7 +489,7 @@ export default function App() {
         )
       }
 
-      case 'beans': return (
+      case 'beans': return beanBoot.error ? <div role="alert">Список зерна недоступен до восстановления исходных данных.</div> : (
         <BeansList
           beans={beans}
           onOpen={id => navigate({ name: 'bean', id })}
@@ -418,6 +500,7 @@ export default function App() {
       )
 
       case 'bean': {
+        if (beanBoot.error) return <div role="alert">Запись зерна недоступна до восстановления исходных данных.</div>
         const b = beans.find(x => x.id === route.id)
         return b ? (
           <BeanView
@@ -437,23 +520,25 @@ export default function App() {
         ) : <NotFound to={{ name: 'beans' }} label="Зерно" />
       }
 
-      case 'cupping': return (
+      case 'cupping': return sessionBoot.error ? <div role="alert">Список каппингов недоступен до восстановления исходных данных.</div> : (
         <CuppingList
           sessions={sessions}
+          busy={sessionActionBusy || sessionState.pending > 0 || sessionState.saving}
           onOpen={id => navigate({ name: 'session', id })}
-          onCreate={s => { setSessions(ss => [stamp(s), ...ss]); navigate({ name: 'session', id: s.id }) }}
-          onDelete={id => { markDeleted(id); setSessions(ss => ss.filter(x => x.id !== id)) }}
+          onCreate={createSession}
+          onDelete={removeSession}
         />
       )
 
       case 'session': {
+        if (sessionBoot.error) return <div role="alert">Сессия каппинга недоступна до восстановления исходных данных.</div>
         const s = sessions.find(x => x.id === route.id)
         return s ? (
           <CuppingSessionView
             key={s.id}
             session={s}
             onBack={() => navigate({ name: 'cupping' })}
-            onChange={ns => setSessions(ss => ss.map(x => x.id === ns.id ? stamp(ns) : x))}
+            onChange={ns => void editSession(s, ns)}
           />
         ) : <NotFound to={{ name: 'cupping' }} label="Каппинги" />
       }
@@ -570,6 +655,36 @@ export default function App() {
               <div className="small">Файл черновика предназначен для просмотра и ручного восстановления, не для обычного импорта.</div>
             </div>
           })}
+        </div>}
+        {beanBoot.error && <div className="small" role="alert">
+          Исходное зерно несовместимо или недоступно. Запись и слияние остановлены.
+          <button className="btn secondary" onClick={() => void exportRecordSource('brewmate.beans.v1')}>Скачать исходное зерно</button>
+        </div>}
+        {sessionBoot.error && <div className="small" role="alert">
+          Исходные каппинги несовместимы или недоступны. Запись и слияние остановлены.
+          <button className="btn secondary" onClick={() => void exportRecordSource('brewmate.cupping.v1')}>Скачать исходные каппинги</button>
+        </div>}
+        {sourceExportNotice && <div role="status">{sourceExportNotice}</div>}
+        {(sessionState.saving || sessionActionBusy) && <div className="small" role="status">Сохранение каппинга…</div>}
+        {sessionState.error && <div className="small" role="alert">{sessionState.error}</div>}
+        {sessionActionError && <div className="small" role="alert">{sessionActionError}</div>}
+        {sessionState.pending > 0 && !sessionState.saving && <div className="small">
+          Изменения каппинга ещё не сохранены. Не закрывайте приложение.
+          <button className="btn secondary" onClick={() => void sessionQueue.retry()}>Повторить сохранение каппинга</button>
+          {sessionQueue.drafts().map(draft => {
+            const name = draft.desired.title || 'Без названия'
+            return <div key={draft.desired.id}>
+              <div>Несохранённый каппинг: {name} · ID {draft.desired.id}</div>
+              <button className="btn secondary" onClick={() => downloadText('brewmate-cupping-draft.json',
+                JSON.stringify({ kind: 'brewmate-cupping-draft', version: 1, ...draft }, null, 2))}>Скачать черновик каппинга: {name}</button>
+              <button className="btn secondary" onClick={() => {
+                if (window.confirm('Отбросить только этот черновик каппинга: ' + name + ' (ID ' + draft.desired.id + ')?')) {
+                  void sessionQueue.discard(draft.desired, readStoredSessions)
+                }
+              }}>Отбросить черновик каппинга: {name}</button>
+            </div>
+          })}
+          <div>Файл черновика предназначен для просмотра и ручного восстановления, не для обычного импорта.</div>
         </div>}
         {content()}
         <Companion context={companionContext}

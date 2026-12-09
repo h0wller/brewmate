@@ -4,10 +4,11 @@ import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
 import { clickableProps } from './a11y'
 
-export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
+export function CuppingList({ sessions, onOpen, onCreate, onDelete, busy = false }: {
   sessions: CuppingSession[]
+  busy?: boolean
   onOpen: (id: string) => void
-  onCreate: (s: CuppingSession) => void
+  onCreate: (s: CuppingSession) => void | Promise<boolean>
   onDelete: (id: string) => void
 }) {
   const [creating, setCreating] = useState(false)
@@ -15,14 +16,15 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [n, setN] = useState(2)
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
 
-  const create = () => {
-    onCreate({
+  const create = async () => {
+    const saved = await onCreate({
       id: uid(),
       title: title.trim() || `Каппинг ${new Date().toLocaleDateString('ru-RU')}`,
       form,
       createdAt: Date.now(),
       lots: Array.from({ length: n }, (_, i) => emptyLot(`Лот ${i + 1}`)),
     })
+    if (saved === false) return
     setCreating(false)
     setTitle('')
   }
@@ -32,7 +34,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <div className="header">
         <h1>Каппинг 🧪</h1>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-          aria-label="Новый каппинг" aria-expanded={creating}
+          aria-label="Новый каппинг" aria-expanded={creating} disabled={busy}
           onClick={() => setCreating(c => !c)}>+</button>
       </div>
 
@@ -40,22 +42,22 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         <div className="card" style={{ display: 'block', cursor: 'default' }}>
           <div className="row">
             <label>Название</label>
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
+            <input disabled={busy} value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
           </div>
           <div className="row">
             <label>Лотов</label>
             <div className="stepper">
-              <button aria-label="Меньше лотов" onClick={() => setN(v => Math.max(1, v - 1))}>−</button>
+              <button disabled={busy} aria-label="Меньше лотов" onClick={() => setN(v => Math.max(1, v - 1))}>−</button>
               <span className="val">{n}</span>
-              <button aria-label="Больше лотов" onClick={() => setN(v => Math.min(8, v + 1))}>+</button>
+              <button disabled={busy} aria-label="Больше лотов" onClick={() => setN(v => Math.min(8, v + 1))}>+</button>
             </div>
           </div>
           <div className="row">
             <label>Форма</label>
-            <button className={'chip' + (form === 'sca' ? ' on' : '')} onClick={() => setForm('sca')}>SCA</button>
-            <button className={'chip' + (form === 'coe' ? ' on' : '')} onClick={() => setForm('coe')}>CoE</button>
+            <button disabled={busy} className={'chip' + (form === 'sca' ? ' on' : '')} onClick={() => setForm('sca')}>SCA</button>
+            <button disabled={busy} className={'chip' + (form === 'coe' ? ' on' : '')} onClick={() => setForm('coe')}>CoE</button>
           </div>
-          <button className="btn" onClick={create}>Создать</button>
+          <button className="btn" disabled={busy} onClick={() => void create()}>Создать</button>
         </div>
       )}
 
@@ -77,7 +79,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
                 </div>
               )}
             </div>
-            <button className="x" aria-label={`Удалить: ${s.title}`}
+            <button className="x" disabled={busy} aria-label={`Удалить: ${s.title}`}
               onClick={e => { e.stopPropagation(); onDelete(s.id) }}>×</button>
           </div>
         )

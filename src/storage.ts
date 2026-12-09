@@ -35,7 +35,7 @@ function readList<T extends { id: string }>(key: string): T[] {
 /* запись не должна ронять приложение (переполнение квоты, приватный режим), но о сбое узнаёт экран */
 function writeJSON(key: string, value: unknown): boolean {
   try {
-    if (key === RKEY || key === BKEY || key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
+    if (key === RKEY || key === BKEY || key === CKEY || key === LKEY || key === DKEY || key === EXTRACTION_RECORDS_KEY) assertJournalMutationHeld()
     return safeWrite(localStorage, key, value)
   } catch (error) {
     reportStorageError(key, error)
