@@ -19,6 +19,28 @@ export function makeBackup(
   return { app: 'brewmate', version: 1, exportedAt, ...publicData, logs: data.logs.map(logForStorage), grinderProfile: profile, dialInProfiles: sanitizeDialInProfiles(dialInProfiles ?? data.dialInProfiles) }
 }
 
+/** Import-only check: differing creation times are not ordinary edits.
+ * Legacy missing or equal times do not establish identity; preserve existing merge behavior. */
+export function assertNoLiveBeanBackupCollision(local: AppData, incoming: AppData): void {
+  const anchoredLiveBean = (data: AppData, bean: AppData['beans'][number]) =>
+    Number.isSafeInteger(bean.createdAt) && bean.createdAt > 0 &&
+    (!Object.hasOwn(data.deleted, bean.id) || (bean.updatedAt ?? 0) > data.deleted[bean.id])
+
+  const localCreationTimes = new Map<string, Set<number>>()
+  for (const bean of local.beans) {
+    if (!anchoredLiveBean(local, bean)) continue
+    const seen = localCreationTimes.get(bean.id)
+    if (seen) seen.add(bean.createdAt)
+    else localCreationTimes.set(bean.id, new Set([bean.createdAt]))
+  }
+  for (const bean of incoming.beans) {
+    const seen = localCreationTimes.get(bean.id)
+    if (seen && anchoredLiveBean(incoming, bean) && (seen.size !== 1 || !seen.has(bean.createdAt))) {
+      throw new Error('В копиях найдены разные записи о зерне с одинаковым ID. Импорт остановлен до записи. Сохраните обе копии.')
+    }
+  }
+}
+
 export function dialInProfilesToRestore(raw: unknown, current: DialInProfile[]): DialInProfile[] {
   const root = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const incoming = sanitizeDialInProfiles(root.dialInProfiles)

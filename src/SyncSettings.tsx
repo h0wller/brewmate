@@ -2,17 +2,18 @@ import { useRef, useState } from 'react'
 import { withJournalMutation, withJournalRead } from './journalMutation'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
-import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
+import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
-import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { readStoredDeleted, readStoredRecipes, saveRecipes } from './storage'
 import { migrateGrind } from './grinders/grind'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
+import { captureMergeInput } from './sync/mergeInputGuard'
 
 export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
@@ -37,27 +38,18 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
   const doSync = async () => {
     setBusy(true); setMsg('')
     try {
-      // QA-only hypothesis: conservative refusal, never overwrite changed cupping bytes.
-      let expected: { sessions: string | null; deleted: string | null } | undefined
-      const checkCuppingSnapshot = () => {
-        const snapshot = {
-          sessions: localStorage.getItem('brewmate.cupping.v1'),
-          deleted: localStorage.getItem('brewmate.deleted.v1'),
-        }
-        const rows: unknown = JSON.parse(snapshot.sessions ?? '[]')
-        if (!Array.isArray(rows) || rows.some(row => !row || typeof row.id !== 'string' || !row.id) ||
-            new Set(rows.map(row => row.id)).size !== rows.length ||
-            stableJson(rows) !== stableJson(local.sessions)) {
-          throw new Error('Каппинги изменились или не читаются. Обновите данные и повторите синхронизацию.')
-        }
-        if (expected && (expected.sessions !== snapshot.sessions || expected.deleted !== snapshot.deleted)) {
+      // Refuse rather than overwrite uncoordinated collections after network I/O.
+      let expected: ReturnType<typeof captureMergeInput> | undefined
+      const checkSnapshot = () => {
+        const snapshot = captureMergeInput(local)
+        if (expected && (expected.sessions !== snapshot.sessions || expected.beans !== snapshot.beans || expected.deleted !== snapshot.deleted)) {
           throw new Error('Локальные данные изменились. Обновите данные и повторите синхронизацию.')
         }
         expected ??= snapshot
       }
       const readLocal = () => {
         assertMergeReady()
-        checkCuppingSnapshot()
+        checkSnapshot()
         return readLocalSyncData(local)
       }
       await withJournalMutation(readLocal) // Reject protected data before touching the network.
@@ -66,7 +58,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
         withLocalMutation: withJournalMutation,
         applyLocal: merged => {
           assertMergeReady()
-          checkCuppingSnapshot()
+          checkSnapshot()
           return applyLocalData(merged)
         },
         // Publish the confirmed fresh local projection, not the network snapshot.
@@ -106,6 +98,8 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       }
       await withJournalMutation(() => {
         assertMergeReady()
+        captureMergeInput(local)
+        assertNoLiveBeanBackupCollision(readLocalSyncData(local), incoming)
         const merged = mergeLocalBackup(local, incoming)
         const dialInProfiles = rawProfiles.length
           ? dialInProfilesToRestore(raw, loadDialInProfiles())
