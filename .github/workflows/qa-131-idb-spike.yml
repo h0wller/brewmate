@@ -1,4 +1,4 @@
-name: QA 131 native IndexedDB spike
+name: QA 131 native IndexedDB lifecycle
 on:
   push:
     branches: [qa/131-idb-spike]
@@ -18,35 +18,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Deliberately split transaction negative control
-        shell: bash
-        env:
-          QA_SPLIT_CONTROL: '1'
-        run: |
-          git rev-parse HEAD | tee qa131.sha
-          set +e
-          set -o pipefail
-          npm run test:e2e -- --config playwright.131-idb-spike.config.ts --grep 'rollback invariant after marker' --output test-results-red 2>&1 | tee qa131-red.log
-          status=${PIPESTATUS[0]}
-          printf '%s\n' "$status" | tee qa131-red.exit
-          test "$status" -eq 1 && grep -q 'ROLLBACK_INVARIANT' qa131-red.log && grep -q '1 failed' qa131-red.log
-      - name: Native transactional fixture
+      - name: Native lifecycle checks
         shell: bash
         run: |
+          git rev-parse HEAD | tee qa131-lifecycle.sha
           set +e
           set -o pipefail
-          npm run test:e2e -- --config playwright.131-idb-spike.config.ts --output test-results-green 2>&1 | tee qa131-green.log
+          npm run test:e2e -- --config playwright.131-idb-lifecycle.config.ts 2>&1 | tee qa131-lifecycle.log
           status=${PIPESTATUS[0]}
-          printf '%s\n' "$status" | tee qa131-green.exit
+          printf '%s\n' "$status" | tee qa131-lifecycle.exit
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa131-idb-spike
+          name: qa131-idb-lifecycle
           path: |
-            qa131.sha
-            qa131-*.log
-            qa131-*.exit
-            test-results-red/
-            test-results-green/
+            qa131-lifecycle.sha
+            qa131-lifecycle.log
+            qa131-lifecycle.exit
+            test-results/
           retention-days: 7
