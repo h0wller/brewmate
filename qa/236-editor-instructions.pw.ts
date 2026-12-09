@@ -1,0 +1,58 @@
+import { test, expect } from '@playwright/test'
+
+test('generated Moccamaster notes retain old amounts after actual dose edit, save and restart', async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const forbidden: string[] = []
+  await context.route('**/*', route => {
+    const u = new URL(route.request().url())
+    if (u.origin !== origin || u.pathname.startsWith('/api/')) {
+      forbidden.push(u.origin === origin ? u.pathname : u.origin)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/beans')
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await page.getByPlaceholder('Эфиопия Иргачефф').fill('QA236 synthetic bean')
+  const dose = page.getByRole('button', { name: '15 г', exact: true })
+  if (!(await dose.getAttribute('class'))?.split(' ').includes('on')) await dose.click()
+  const method = page.getByRole('button', { name: 'Moccamaster', exact: true })
+  if (!(await method.getAttribute('class'))?.split(' ').includes('on')) await method.click()
+  await page.getByRole('button', { name: 'Сделать рецепт → в таймер' }).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
+  const id = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
+  const read = () => page.evaluate(id => {
+    const rows = JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]').filter((r: {id: string}) => r.id === id)
+    if (rows.length !== 1) throw Error('expected one generated recipe')
+    return rows[0]
+  }, id)
+  await expect.poll(read).toMatchObject({ doseG:15, waterG:251 })
+  const before = await read()
+  await expect(page.getByLabel('Шаг 2: заметка', { exact: true })).toHaveValue(/38 г воды/)
+  await expect(page.getByLabel('Шаг 3: заметка', { exact: true })).toHaveValue(/оставшиеся 213 г воды/)
+  await page.getByLabel('Кофе, г', { exact: true }).fill('30')
+  await expect(page.getByLabel('Вода, г', { exact: true })).toHaveValue('502')
+  await expect(page.getByLabel('Шаг 2: вес, г', { exact: true })).toHaveValue('76')
+  await expect(page.getByLabel('Шаг 3: вес, г', { exact: true })).toHaveValue('502')
+  await expect(page.getByLabel('Шаг 2: заметка', { exact: true })).toHaveValue(before.steps[1].note)
+  await expect(page.getByLabel('Шаг 3: заметка', { exact: true })).toHaveValue(before.steps[2].note)
+  expect(await read()).toEqual(before)
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect.poll(read).toMatchObject({ doseG:30, waterG:502 })
+  const after = await read()
+  expect(after.steps.map((s: {pourTo: number}) => s.pourTo)).toEqual([0,76,502])
+  expect(after.steps.map((s: {note: string}) => s.note)).toEqual(before.steps.map((s: {note: string}) => s.note))
+  await page.reload()
+  await expect.poll(read).toEqual(after)
+  await page.goto('/#/brew/' + encodeURIComponent(id))
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeVisible()
+  const rows = page.locator('ul.steps li')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toContainText('76 г')
+  await expect(rows.nth(1)).toContainText('38 г воды')
+  await expect(rows.nth(2)).toContainText('502 г')
+  await expect(rows.nth(2)).toContainText('оставшиеся 213 г воды')
+  console.log('QA236_PERSISTED', JSON.stringify({id,before:{doseG:before.doseG,waterG:before.waterG,steps:before.steps},after:{doseG:after.doseG,waterG:after.waterG,steps:after.steps},timer:await rows.allTextContents()}))
+  expect(forbidden).toEqual([])
+})
