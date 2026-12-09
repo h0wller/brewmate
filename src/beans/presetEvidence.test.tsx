@@ -70,6 +70,7 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
     expect(html).not.toContain(former)
     expect(html).toContain(range)
     expect(html).toContain(boundaries)
+    expect(html).toContain('Moccamaster USA Support: качественный ориентир только по помолу')
     expect(html).toContain('Руководство Moccamaster по дозировке')
     expect(html).toContain('Can grind size make my coffee taste bitter or weak?')
   })
@@ -79,6 +80,7 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
       expect(answer).not.toContain(former)
       expect(answer).toContain(range)
       expect(answer).toContain(boundaries)
+      expect(answer).toContain('Moccamaster USA Support: качественный ориентир только по помолу')
       expect(answer).toContain('55–60 г кофе на литр воды')
     }
   })
