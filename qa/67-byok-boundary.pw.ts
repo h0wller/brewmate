@@ -17,7 +17,7 @@ test('BYOK #67: only explicit sends transmit exact visible water context; histor
       }
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
       expect(req.method()).toBe('POST')
-      requests.push({ body: req.postDataJSON(), authorization: req.headers()['authorization'] })
+      requests.push({ body: req.postDataJSON(), authorization: (await req.allHeaders())['authorization'] })
       return route.fulfill({ status: 200, headers, json: { choices: [{ message: { content: 'Synthetic BYOK reply' } }] } })
     }
     if (url.origin !== origin || url.pathname.startsWith('/api/')) {
@@ -28,7 +28,7 @@ test('BYOK #67: only explicit sends transmit exact visible water context; histor
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/settings')
-  await page.getByRole('button', { name: /Расширенные настройки AI/ }).click()
+  await page.getByRole('button', { name: /AI: свой ключ/ }).click()
   await page.getByRole('button', { name: 'Свой (OpenAI-формат)', exact: true }).click()
   await page.getByPlaceholder('sk-…').fill(fakeKey)
   await page.locator('.row').filter({ has: page.locator('label', { hasText: 'Base URL' }) }).locator('input').fill(provider)
@@ -91,6 +91,8 @@ test('BYOK #67: only explicit sends transmit exact visible water context; histor
   await page.getByRole('button', { name: 'Высокий TDS', exact: true }).click()
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect(page).toHaveURL(/#\/$/)
+  const savedRecipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  expect(savedRecipes.find((r: { id: string }) => r.id === recipeId)?.waterTdsBand).toBe('high')
   await page.evaluate(hash => { location.hash = hash }, historicalHash)
   await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
   await ask('QA historical BYOK', /Сохранённая категория TDS: Низкий TDS/, true)
