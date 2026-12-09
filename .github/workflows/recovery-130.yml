@@ -30,23 +30,34 @@ jobs:
           cp experiments/recovery-130/roundtrip.pw.ts candidate/qa/recovery-130-roundtrip.pw.ts
           cp experiments/recovery-130/playwright.config.ts candidate/playwright.recovery-130.config.ts
           sha256sum candidate/qa/recovery-130-roundtrip.pw.ts candidate/playwright.recovery-130.config.ts
-      - name: Build unchanged candidate
+          python3 experiments/recovery-130/apply-witness-patch.py candidate
+          test ! -e candidate/src/sync/recovery130Witness.test.ts
+          cp experiments/recovery-130/witness.test.ts candidate/src/sync/recovery130Witness.test.ts
+          sha256sum candidate/src/sync/recovery130Witness.test.ts
+
+      - name: Build disposable patched candidate
         working-directory: candidate
         run: |
           npm ci
           npm run build
           npx playwright install --with-deps chromium
+      - name: Run real unit regression suite
+        working-directory: candidate
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee recovery-130-unit.log
       - name: Run actual backup export and fresh-profile import
         working-directory: candidate
         run: |
           set -o pipefail
-          npx playwright test --config playwright.recovery-130.config.ts --grep 'stale-backup replay after explicit cup deletion' 2>&1 | tee recovery-130.log
+          npx playwright test --config playwright.recovery-130.config.ts --grep 'ordinary backup restores all ten|stale-backup replay after explicit cup deletion' 2>&1 | tee recovery-130.log
       - name: Retain raw test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: recovery-130-evidence
           path: |
+            candidate/recovery-130-unit.log
             candidate/recovery-130.log
             candidate/test-results/
           if-no-files-found: warn
