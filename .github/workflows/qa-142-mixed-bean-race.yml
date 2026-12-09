@@ -1,0 +1,40 @@
+name: QA 142 exact composed mixed Bean race
+on:
+  push:
+    branches: [qa/142-mixed-bean-race]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Targeted actual sibling mutation
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee qa142.sha
+          set +e
+          set -o pipefail
+          npm run test:e2e -- --config playwright.142-mixed-bean-race.config.ts 2>&1 | tee qa142.log
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" | tee qa142.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-mixed-bean-race
+          path: |
+            qa142.sha
+            qa142.log
+            qa142.exit
+            test-results/
+          retention-days: 7
