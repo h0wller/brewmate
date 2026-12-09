@@ -1,0 +1,97 @@
+--- a/src/useBrewTimer.ts
++++ b/src/useBrewTimer.ts
+@@ -67,8 +67,25 @@
+   const base = useRef(0)
+   const startAt = useRef(0)
+   const lastPersistAt = useRef(0)
++  const lastObservedWall = useRef(0)
++  const lastObservedElapsed = useRef(0)
+   const prevStep = useRef(-1)
+ 
++  // A backwards wall-clock jump must not erase already observed brew time.
++  // Re-anchor the live run at the last observation; unobserved time during
++  // the correction is unknown. Keep existing forward/cold-start semantics.
++  const elapsedAt = useCallback((now: number) => {
++    if (now < lastObservedWall.current) {
++      base.current = lastObservedElapsed.current
++      startAt.current = now
++    }
++    const next = Math.min(total, Math.max(lastObservedElapsed.current,
++      base.current + Math.max(0, now - startAt.current) / 1000))
++    lastObservedWall.current = now
++    lastObservedElapsed.current = next
++    return next
++  }, [total])
++
+   const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number) => {
+     const savedAt = Date.now()
+     if (!storage) {
+@@ -101,6 +118,7 @@
+       if (!session) return
+       samples.current = session.samples
+       base.current = session.elapsed
++      lastObservedElapsed.current = session.elapsed
+       setRestored(true)
+       setStatus(session.status)
+       setElapsed(session.elapsed)
+@@ -138,7 +156,7 @@
+     if (status !== 'run') return
+     const id = setInterval(() => {
+       const now = Date.now()
+-      const e = base.current + (now - startAt.current) / 1000
++      const e = elapsedAt(now)
+       const reading = liveRef.current
+       if (reading !== null) {
+         recordSample(samples.current, Math.min(e, total), reading)
+@@ -154,11 +172,11 @@
+         beep(3)
+       } else {
+         setElapsed(e)
+-        if (now - lastPersistAt.current >= 1000) persistSession('run', e)
++        if (now < lastPersistAt.current || now - lastPersistAt.current >= 1000) persistSession('run', e)
+       }
+     }, 200)
+     return () => clearInterval(id)
+-  }, [status, total, persistSession, transitionStatus])
++  }, [status, total, elapsedAt, persistSession, transitionStatus])
+ 
+   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
+      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
+@@ -207,6 +225,8 @@
+     setRestored(false)
+     prevStep.current = -1
+     startAt.current = Date.now()
++    lastObservedWall.current = startAt.current
++    lastObservedElapsed.current = 0
+     if (storage) {
+       const savedAt = Date.now()
+       const result = beginActiveBrewSession(storage, {
+@@ -231,10 +251,7 @@
+   const pause = () => {
+     if (!canControl) return
+     const pausedAt = Date.now()
+-    const pausedElapsed = Math.min(
+-      total,
+-      base.current + Math.max(0, pausedAt - startAt.current) / 1000,
+-    )
++    const pausedElapsed = elapsedAt(pausedAt)
+     base.current = pausedElapsed
+     setElapsed(pausedElapsed)
+     persistSession('pause', pausedElapsed)
+@@ -244,6 +261,8 @@
+   const resume = () => {
+     if (!canControl) return
+     startAt.current = Date.now()
++    lastObservedWall.current = startAt.current
++    lastObservedElapsed.current = base.current
+     persistSession('run', base.current)
+     transitionStatus('run')
+   }
+@@ -251,6 +270,7 @@
+   const reset = () => {
+     if (!canControl || !clearSession()) return false
+     base.current = 0
++    lastObservedElapsed.current = 0
+     samples.current = []
+     setElapsed(0)
+     setRestored(false)
