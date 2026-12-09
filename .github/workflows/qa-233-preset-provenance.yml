@@ -17,22 +17,26 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Targeted preset provenance tests
+      - name: Full regression checks
         shell: bash
         run: |
           git rev-parse HEAD | tee qa233.sha
           set +e
           set -o pipefail
-          npm test -- src/beans/presetEvidence.test.tsx 2>&1 | tee qa233.log
-          status=${PIPESTATUS[0]}
-          printf '%s\n' "$status" | tee qa233.exit
-          exit "$status"
+          failed=0
+          for check in lint build test; do
+            npm run "$check" 2>&1 | tee "qa233-$check.log"
+            status=${PIPESTATUS[0]}
+            printf '%s\n' "$status" | tee "qa233-$check.exit"
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa233-preset-provenance
+          name: qa233-full-regression
           path: |
             qa233.sha
-            qa233.log
-            qa233.exit
+            qa233-*.log
+            qa233-*.exit
           retention-days: 7
