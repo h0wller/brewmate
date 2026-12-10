@@ -141,7 +141,7 @@ test('ordinary v1 remains an ordinary flat backup with observed real local write
   expect(file).not.toHaveProperty('payload')
 })
 
-for (const kind of ['shadow', 'future', 'missing', 'raw-recovery'] as const) {
+for (const kind of ['shadow', 'future', 'missing', 'raw-recovery', 'missing-recipe-id', 'null-recipe'] as const) {
   test('malformed v2 ' + kind + ' refuses before any persistent writes', async ({ page, context, browser }, testInfo) => {
     const { value } = await sourceArchive(page, context, testInfo.outputPath('source.json'))
     const target = await browser.newContext({ baseURL: origin, serviceWorkers: 'block' })
@@ -160,6 +160,8 @@ for (const kind of ['shadow', 'future', 'missing', 'raw-recovery'] as const) {
       const malformed = kind === 'shadow' ? { ...value, logs: value.payload.logs } :
         kind === 'future' ? { ...value, version: 3 } :
         kind === 'missing' ? { ...value, payload: { ...value.payload, extractionRecords: undefined } } :
+        kind === 'missing-recipe-id' ? { ...value, payload: { ...value.payload, recipes: [...value.payload.recipes, { title: 'Missing ID' }] } } :
+        kind === 'null-recipe' ? { ...value, payload: { ...value.payload, recipes: [...value.payload.recipes, null] } } :
         { ...value, payload: { ...value.payload, rawExtractionRecordsRecovery: ' { "unknown": 123 } ' } }
       await upload(dest, Buffer.from(JSON.stringify(malformed)))
       await expect(dest.getByText(/❌ Импорт:.*Сохраните исходный файл/)).toBeVisible()

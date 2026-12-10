@@ -95,6 +95,34 @@ describe('R2 nested backup v2 file contract', () => {
     expect(() => decode(value)).toThrow(/Сохраните исходный файл/)
   })
 
+  it.each([
+    { key: 'recipes', row: { title: 'No ID' } },
+    { key: 'recipes', row: null },
+    { key: 'sessions', row: { title: 'No ID' } },
+    { key: 'beans', row: { name: 'No ID' } },
+    { key: 'logs', row: { title: 'No ID' } },
+    { key: 'grindChecks', row: { id: 'invalid-check', d50: 0 } },
+    { key: 'dialInProfiles', row: { id: 'invalid-profile' } },
+    { key: 'photoProfiles', row: { grinderId: 'invalid-photo-profile' } },
+  ] as const)('rejects a row dropped by sanitizer in $key (v2 only)', ({ key, row }) => {
+    const malformed = { ...payload, [key]: [...payload[key], row] }
+    expect(() => decode({ ...envelope, payload: malformed })).toThrow(/Сохраните исходный файл/)
+    // Historical v1 admission remains permissive; existing sanitizer still cleans it.
+    expect(decode(malformed)).toEqual(malformed)
+    expect(sanitizeData(decode(malformed))[key]).toHaveLength(payload[key].length)
+  })
+
+  it('allows supported normalization without dropping the recipe row or opaque observations', () => {
+    const recipe = { id: 'migrated-recipe', title: 'V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [], createdAt: 2, waterTdsBand: 'unsupported-legacy-band' }
+    const normalized = { ...payload, recipes: [recipe] }
+    expect(decode({ ...envelope, payload: normalized })).toEqual(normalized)
+    const result = sanitizeData(decode({ ...envelope, payload: normalized }))
+    expect(result.recipes).toHaveLength(1)
+    expect(result.recipes[0].id).toBe(recipe.id)
+    expect(result.extractionRecords).toEqual(observations)
+  })
+
   it('continues existing opaque curve preflight after unwrapping', () => {
     const bad = { ...payload, logs: [{ ...cup, curve: [{ t: null, g: 220, evidence: { version: 99 } }] }] }
     expect(() => decode({ ...envelope, payload: bad })).toThrow(/provenance неизвестной версии/)
