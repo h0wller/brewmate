@@ -129,7 +129,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
             <input value={input} onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); void send() } }}
               placeholder="Вопрос…" aria-label="Вопрос компаньону" maxLength={500} />
-            <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '8px 12px' }} onClick={send} disabled={busy}>→</button>
+            <button type="button" aria-label="Отправить сообщение компаньону" className="btn" style={{ width: 'auto', marginTop: 0, padding: '8px 12px' }} onClick={send} disabled={busy}>→</button>
           </div>
         </div>
       )}
