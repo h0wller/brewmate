@@ -7,6 +7,7 @@ import { stageExtractionRecords } from '../storage'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
 import { withJournalMutation } from '../journalMutation'
+import { EXPERIMENT_SYNC_DISABLED, isExperimentalLocalOnly } from '../experimentalMode'
 
 export interface SyncConfig { url: string; anonKey: string; code: string }
 export type SyncData = AppData
@@ -15,10 +16,12 @@ const KEY = 'brewmate.sync.v1'
 const MAX_SYNC_ATTEMPTS = 5
 
 export const loadSyncConfig = (): SyncConfig | null => {
+  if (isExperimentalLocalOnly()) return null
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
 
-export const saveSyncConfig = (c: SyncConfig): boolean => safeWrite(localStorage, KEY, c)
+export const saveSyncConfig = (c: SyncConfig): boolean =>
+  !isExperimentalLocalOnly() && safeWrite(localStorage, KEY, c)
 
 /* BM-XXXX-XXXX-XXXX: 12 символов из 32 → 60 бит случайности (crypto, а не Math.random) */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -160,6 +163,7 @@ export async function syncWithStore(
 }
 
 export async function syncAll(cfg: SyncConfig, local: LocalSyncData | (() => LocalSyncData)): Promise<SyncData> {
+  if (isExperimentalLocalOnly()) throw new Error(EXPERIMENT_SYNC_DISABLED)
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })

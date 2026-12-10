@@ -1,4 +1,5 @@
 {
+  "buildCommand": "npm run build:experiment",
   "functions": {
     "api/vision.ts": { "maxDuration": 60 }
   }

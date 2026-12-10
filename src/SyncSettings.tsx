@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { EXPERIMENT_SYNC_DISABLED, isExperimentalLocalOnly } from './experimentalMode'
 import { withJournalMutation, withJournalRead } from './journalMutation'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
@@ -32,9 +33,11 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
   const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
+  const localOnly = isExperimentalLocalOnly()
   const ready = c.url && c.anonKey && c.code
 
   const doSync = async () => {
+    if (localOnly) { setMsg(EXPERIMENT_SYNC_DISABLED); return }
     setBusy(true); setMsg('')
     try {
       const readLocal = () => {
@@ -165,36 +168,42 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
       <button className="btn secondary" style={{ marginTop: 0 }} onClick={onOpenGrinder}>🔧 Моя кофемолка</button>
       <button className="btn secondary" onClick={onOpenAI}>🤖 AI: свой ключ (для продвинутых)</button>
 
-      <div className="small">Данные и синхронизация ☁️</div>
-
-      <div className="small">
-        Один код — общие данные на всех устройствах. На втором телефоне введи те же URL, key и код.
-      </div>
-
-      <div className="row"><label>URL</label>
-        <input value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" /></div>
-      <div className="row"><label>anon key</label>
-        <input value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="eyJ…" /></div>
-      <div className="row"><label>Код</label>
-        <input value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
-        <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
-          aria-label="Сгенерировать код" onClick={() => setC({ ...c, code: genCode() })}>🎲</button>
-      </div>
+      {localOnly ? (
+        <div className="small">{EXPERIMENT_SYNC_DISABLED} Резервные копии доступны. Не импортируйте основные рабочие данные.</div>
+      ) : (
+        <>
+          <div className="small">Данные и синхронизация ☁️</div>
+    
+          <div className="small">
+            Один код — общие данные на всех устройствах. На втором телефоне введи те же URL, key и код.
+          </div>
+    
+          <div className="row"><label>URL</label>
+            <input value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" /></div>
+          <div className="row"><label>anon key</label>
+            <input value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="eyJ…" /></div>
+          <div className="row"><label>Код</label>
+            <input value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
+            <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
+              aria-label="Сгенерировать код" onClick={() => setC({ ...c, code: genCode() })}>🎲</button>
+          </div>
+    
+          <button className="btn" disabled={!ready || busy} onClick={doSync}>
+            {busy ? 'Синхронизирую…' : '🔄 Синхронизировать'}
+          </button>
+          <button className="btn secondary" disabled={!ready}
+            onClick={() => {
+              if (!saveSyncConfig(c)) {
+                setMsg('❌ Настройки подключения не сохранились на устройстве.')
+                return
+              }
+              setMsg('✅ Настройки сохранены') }}>
+            Сохранить настройки
+          </button>
+        </>
+      )}
 
       {msg && <div className="small" style={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}>{msg}</div>}
-
-      <button className="btn" disabled={!ready || busy} onClick={doSync}>
-        {busy ? 'Синхронизирую…' : '🔄 Синхронизировать'}
-      </button>
-      <button className="btn secondary" disabled={!ready}
-        onClick={() => {
-          if (!saveSyncConfig(c)) {
-            setMsg('❌ Настройки подключения не сохранились на устройстве.')
-            return
-          }
-          setMsg('✅ Настройки сохранены') }}>
-        Сохранить настройки
-      </button>
 
       <div className="small">Резервная копия (JSON: рецепты, зерно, каппинги, журнал, замеры помола, «Моя кофемолка» и профили настройки)</div>
       <input ref={fileRef} type="file" accept="application/json,.json" hidden

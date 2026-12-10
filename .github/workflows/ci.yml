@@ -85,6 +85,17 @@ jobs:
           git rev-parse HEAD
           npm ci --prefix "$BREWMATE_E2E_BASE_DIR"
           npx playwright test --config playwright.mixed-client.config.ts
+      - name: Verify experimental build refuses production target
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/experimental-local-only-146'
+        run: |
+          if VERCEL_ENV=production npx vite build --mode experiment > "$RUNNER_TEMP/experiment-production.log" 2>&1; then
+            echo "Unexpected experimental production build success"
+            exit 1
+          fi
+          grep -F 'Experimental build is not allowed in Vercel production' "$RUNNER_TEMP/experiment-production.log"
+      - name: Verify isolated experimental browser build
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/experimental-local-only-146'
+        run: npx playwright test --config playwright.experimental-local.config.ts
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4

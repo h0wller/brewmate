@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, sanitizeData } from './merge'
-import { syncAll, syncWithStore } from './sync'
+import { loadSyncConfig, saveSyncConfig, syncAll, syncWithStore } from './sync'
 import type { BrewLog, Recipe } from '../types'
 
 
@@ -577,4 +577,33 @@ describe('retained raw grind with opaque provenance (#132 M-01)', () => {
       expect(remoteData.logs[0].grind).toEqual(remote)
     })
   }
+})
+
+describe('experimental local-only build (#146)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('refuses cloud synchronization before reading local snapshots or making any network request', async () => {
+    vi.stubEnv('MODE', 'experiment')
+    const cfg = { url: 'https://experiment.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST' }
+    const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === 'GET' ? [] : [{ id: cfg.code }]), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      }))
+    vi.stubGlobal('fetch', fetch)
+    const snapshot = vi.fn(() => emptyData())
+    await expect(syncAll(cfg, snapshot)).rejects.toThrow(/экспериментальном режиме/i)
+    expect(snapshot).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not load or overwrite a stored connection in experimental mode', () => {
+    const raw = JSON.stringify({ url: 'https://experiment.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST' })
+    const storage = { getItem: vi.fn(() => raw), setItem: vi.fn() }
+    vi.stubGlobal('localStorage', storage)
+    vi.stubEnv('MODE', 'experiment')
+    expect.soft(loadSyncConfig()).toBeNull()
+    expect.soft(saveSyncConfig(JSON.parse(raw))).toBe(false)
+    expect(storage.getItem).not.toHaveBeenCalled()
+    expect(storage.setItem).not.toHaveBeenCalled()
+  })
 })
