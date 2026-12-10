@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test'
+
+test.use({ serviceWorkers: 'block' })
+
+const note = 'SYNTHETIC_OLD_CUP_NOTE_67'
+const cup = {
+  id: 'synthetic-67', title: 'Synthetic previous cup', method: 'v60',
+  doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }],
+  startedAt: 1700000000000, createdAt: 1700000001000, updatedAt: 1700000001000,
+  durationS: 180, notes: note,
+}
+const provider = 'https://example.invalid'
+
+for (const mode of ['Free', 'BYOK'] as const) {
+  test(`#67 ${mode}: local extraction advice stays out of later remote history`, async ({ page, context, baseURL }) => {
+    const origin = new URL(baseURL!).origin
+    const requests: { path: string; history: unknown }[] = []
+    const unexpected: string[] = []
+    await context.route('**/*', async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const free = url.origin === origin && url.pathname === '/api/vision'
+      const byok = url.origin === provider && url.pathname === '/v1/chat/completions'
+      if (free || byok) {
+        const headers = {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'POST',
+          'access-control-allow-headers': 'authorization,content-type',
+        }
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+        if (request.method() !== 'POST') {
+          unexpected.push(request.method() + ' ' + url.pathname)
+          return route.abort()
+        }
+        const body = request.postDataJSON()
+        requests.push({ path: url.pathname, history: free ? body.history : body.messages })
+        const reply = 'Synthetic remote reply ' + requests.length
+        return route.fulfill({
+          headers,
+          json: free ? { result: { reply } } : { choices: [{ message: { content: reply } }] },
+        })
+      }
+      if (url.origin === origin) return route.continue()
+      unexpected.push(url.origin)
+      return route.abort()
+    })
+    await page.goto('/#/settings')
+    await page.evaluate(({ cup, mode, provider }) => {
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+      if (mode === 'BYOK') localStorage.setItem('brewmate.ai.v1', JSON.stringify({
+        provider: 'custom', apiKey: 'synthetic-not-a-credential', baseUrl: provider + '/v1', model: 'synthetic-model',
+      }))
+    }, { cup, mode, provider })
+    await page.reload()
+    await page.goto('/#/journal/' + cup.id)
+    await expect(page.getByRole('heading', { name: cup.title, exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+    await page.getByRole('button', { name: 'Совет по экстракции', exact: true }).click()
+    const chat = page.getByRole('log', { name: 'Сообщения компаньона' })
+    await expect(chat.locator('.companion-msg.assistant').filter({ hasText: note })).toBeVisible()
+    await page.getByRole('button', { name: 'Лаборатория', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
+    await expect(chat.getByText(/^Я вижу:/)).toHaveCount(0)
+    expect(requests).toHaveLength(0)
+    const input = page.getByRole('textbox', { name: 'Вопрос компаньону' })
+    await input.fill('Synthetic first remote question')
+    await input.press('Enter')
+    await expect(chat.getByText('Synthetic remote reply 1', { exact: true })).toBeVisible()
+    await input.fill('Synthetic follow-up question')
+    await input.press('Enter')
+    await expect(chat.getByText('Synthetic remote reply 2', { exact: true })).toBeVisible()
+    await expect(chat.locator('.companion-msg.assistant').filter({ hasText: note })).toBeVisible()
+    const path = mode === 'Free' ? '/api/vision' : '/v1/chat/completions'
+    expect(requests.map(request => request.path)).toEqual([path, path])
+    expect(unexpected).toEqual([])
+    const followup = JSON.stringify(requests[1].history)
+    expect(followup).toContain('Synthetic first remote question')
+    expect(followup).toContain('Synthetic remote reply 1')
+    for (const request of requests) expect(JSON.stringify(request.history)).not.toContain(note)
+  })
+}
