@@ -72,3 +72,20 @@ describe('live shell section mapping', () => {
     expect(parseRoute('#/lab')).toEqual({ name: 'lab' })
   })
 })
+
+describe('first brew route', () => {
+  it('round-trips the separate preset route without reserving any new recipe IDs', () => {
+    const preset: Route = { name: 'edit', preset: 'v60-starter' }
+    expect(formatRoute(preset)).toBe('#/first-brew')
+    expect(parseRoute(formatRoute(preset))).toEqual(preset)
+    expect(shellSectionOf(preset)).toBe('today')
+    expect(parseRoute('#/first-brew/extra')).toEqual({ name: 'brew' })
+    expect(parseRoute('#/brew/new')).toEqual({ name: 'edit' })
+    for (const id of ['starter', 'first-brew', 'v60-starter', 'а б/в?#']) {
+      const existing: Route = { name: 'edit', id }
+      const timer: Route = { name: 'timer', id }
+      expect(parseRoute(formatRoute(existing))).toEqual(existing)
+      expect(parseRoute(formatRoute(timer))).toEqual(timer)
+    }
+  })
+})
