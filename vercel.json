@@ -9,6 +9,7 @@
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
       "fix/238-local-history-test": false,
+      "fix/67-keep-scenario-advice-local": false,
       "feat/bmux-01-foundation": false,
       "feat/bmux-02a-shell": false,
       "fix/grind-wrap-320": false,

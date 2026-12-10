@@ -45,26 +45,26 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   }, [open])
 
 
-  const say = (text: string, localOnly = false) => setMsgs(m => [...m, { role: 'assistant', text, localOnly }])
+  // Scenario replies can contain local journal notes or calibration. Keep them on-device.
+  const sayLocal = (text: string) => setMsgs(m => [...m, { role: 'assistant', text, localOnly: true }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {
     setScenario(sc)
     if (sc === 'recipe') {
       if (!bean) {
-        say('Откройте карточку зерна, выберите метод, дозу и воду — соберу рецепт с учётом этих параметров.')
+        sayLocal('Откройте карточку зерна, выберите метод, дозу и воду — соберу рецепт с учётом этих параметров.')
         return
       }
       const selection = recipeSelection?.beanId === bean.id ? recipeSelection : undefined
       if (!isValidBeanRecipeSelection(selection)) {
-        say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
+        sayLocal('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
         return
       }
-      say(
+      sayLocal(
         recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode),
-        selection.method === 'moccamaster',
       )
     }
-    else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
-    else say(explainTerm('dose'))
+    else if (sc === 'extract') sayLocal(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
+    else sayLocal(explainTerm('dose'))
   }
 
   const send = async () => {
@@ -122,8 +122,8 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
             {busy && <div className="companion-msg assistant">…думаю</div>}
           </div>
           <div className="companion-actions">
-            <button className="chip" onClick={() => say(waterAdvice('balanced') + '\n\n' + waterAdvice('soft') + '\n\n' + waterAdvice('hard'))}>Настройка воды</button>
-            <button className="chip" onClick={() => say(grinderCalibrationAdvice(profile ?? { calibration: {} }, recipe))}>Калибровка кофемолки</button>
+            <button className="chip" onClick={() => sayLocal(waterAdvice('balanced') + '\n\n' + waterAdvice('soft') + '\n\n' + waterAdvice('hard'))}>Настройка воды</button>
+            <button className="chip" onClick={() => sayLocal(grinderCalibrationAdvice(profile ?? { calibration: {} }, recipe))}>Калибровка кофемолки</button>
           </div>
           <div className="companion-input">
             <input value={input} onChange={e => setInput(e.target.value)}
