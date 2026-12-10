@@ -1,6 +1,8 @@
 import { DATA_KEYS, EXTRACTION_RECORDS_KEY } from '../storage'
+import { inspectRawJson, inspectRawJsonFidelity } from './rawJsonInspection'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, sanitizeChecks, sanitizePhotoProfiles } from '../grind/store'
 import { GRINDER_KEY, sanitizeProfile } from '../grinders/profile'
+import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
 import { isGrindSize } from '../grinders/size'
 import { matchesExtractionRecordCup, readExtractionRecords } from '../extraction/records'
 import { captureLegacySource, inspectLegacyConflicts, type LegacyConflict, type LegacyPreflight, type LegacySourceReader } from './legacyPreflight'
@@ -237,7 +239,7 @@ export type ProtectedStageInspection =
   | { status: 'absent' }
   | { status: 'corrupt' }
   | { status: 'shared_identity_checked' }
-  | { status: 'blocked'; reason: 'invalid_json' }
+  | { status: 'blocked'; reason: 'invalid_json' | 'ambiguous_json' | 'raw_json_limit' }
   | { status: 'blocked'; reason: 'legacy_conflicts'; findings: LegacyConflict[] }
 
 /**
@@ -266,12 +268,17 @@ export function encodeProtectedCapture(capture: LegacyCapture, capturedAtMs: num
  * source and stage unchanged; do not choose a winner or silently sanitize.
  *
  * A clean result is NOT full semantic validation or permission to activate:
- * extraction/cup anchors, photo profiles, grinder, duplicate JSON members,
+ * extraction/cup anchors, photo profiles, grinder, numeric fidelity,
  * source drift, storage durability and the activation marker are separate.
  * The B1 checksum detects accidental damage; it is not authentication.
  */
 export function inspectProtectedStage(raw: string | null): ProtectedStageInspection {
-  if (raw !== null && typeof raw !== 'string') return { status: 'corrupt' }
+  if (raw === null) return { status: 'absent' }
+  if (typeof raw !== 'string') return { status: 'corrupt' }
+  // Check the outer envelope before JSON.parse can erase duplicate members.
+  const envelopeCheck = inspectRawJson(raw)
+  if (envelopeCheck === 'raw_json_limit') return { status: 'blocked', reason: envelopeCheck }
+  if (envelopeCheck !== 'ok') return { status: 'corrupt' }
   const parsed = parseEnvelope(raw)
   if (parsed.kind === 'absent') return { status: 'absent' }
   if (parsed.kind === 'corrupt') return { status: 'corrupt' }
@@ -282,6 +289,8 @@ export function inspectProtectedStage(raw: string | null): ProtectedStageInspect
   try {
     for (const entry of entries) {
       if (entry.raw === null) continue
+      const rawCheck = inspectRawJson(entry.raw)
+      if (rawCheck !== 'ok') return { status: 'blocked', reason: rawCheck }
       const value: unknown = JSON.parse(entry.raw)
       // Match the protected SQL contract without trimming or dropping any stored ID.
       if (entry.key === markerKey && value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -479,4 +488,99 @@ export function inspectProtectedSource(raw: string | null, source: LegacySourceR
     return { status: 'blocked', reason: 'source_changed' }
   }
   return { status: 'observed_source_match' }
+}
+
+/** B2 experimental arithmetic admission, not a calendar or future-date limit.
+ * Known stored epoch-ms fields are integer clocks. Refuse rather than round
+ * ambiguous historical values. Missing optional fields stay absent.
+ */
+function safeEpochMs(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function safePresentClocks(record: Record<string, unknown>, fields: readonly string[]): boolean {
+  return fields.every(field => !Object.hasOwn(record, field) || safeEpochMs(record[field]))
+}
+
+/** Apply only to known identity/order fields, never to nested opaque
+ * measurement/provenance or generic field names in unrelated collections.
+ * Existing semantic diagnostics still decide shape and required fields.
+ */
+function safeImportClocks(key: string, value: unknown): boolean {
+  if (key === 'brewmate.deleted.v1') {
+    return !dataObject(value) || Object.values(value).every(safeEpochMs)
+  }
+  if (!Array.isArray(value)) return true
+  return value.every(candidate => {
+    if (!dataObject(candidate)) return true
+    switch (key) {
+      case 'brewmate.recipes.v1':
+        // mutateStoredRecipe increments previous + 1; admit one safe successor.
+        // This is not a guarantee of safe arithmetic on future writes.
+        return safePresentClocks(candidate, ['createdAt', 'updatedAt']) &&
+          (!Object.hasOwn(candidate, 'updatedAt') || (candidate.updatedAt as number) < Number.MAX_SAFE_INTEGER)
+      case 'brewmate.beans.v1':
+      case 'brewmate.cupping.v1':
+        return safePresentClocks(candidate, ['createdAt', 'updatedAt'])
+      case 'brewmate.logs.v1':
+        return safePresentClocks(candidate, ['createdAt', 'updatedAt', 'startedAt'])
+      case GRIND_CHECKS_KEY:
+        // at is used both in retention sorting and as a historical revision.
+        return safePresentClocks(candidate, ['at', 'createdAt', 'updatedAt'])
+      case PHOTO_GRIND_PROFILES_KEY:
+        return safePresentClocks(candidate, ['updatedAt'])
+      case DIAL_IN_PROFILES_KEY:
+        return safePresentClocks(candidate, ['savedAt'])
+      case EXTRACTION_RECORDS_KEY:
+        return !Object.hasOwn(candidate, 'cupAnchor') || !dataObject(candidate.cupAnchor) ||
+          safePresentClocks(candidate.cupAnchor, ['createdAt', 'startedAt'])
+      default:
+        return true
+    }
+  })
+}
+
+export type ProtectedImportInspection =
+  | Exclude<ProtectedSourceInspection, { status: 'observed_source_match' }>
+  | { status: 'observed_source_fidelity_checked' }
+  | { status: 'blocked'; reason: 'numeric_fidelity' | 'unsafe_timestamp' }
+
+/** Read-only stronger import check. Validate the original envelope and each
+ * allowlisted raw entry before ordinary domain parsing can lose information.
+ * Then check the selected identity/order clocks before source equality.
+ * This limited admission diagnostic does not establish future write arithmetic,
+ * PostgreSQL compatibility, source isolation or permission to activate.
+ */
+export function inspectProtectedImportSource(raw: string | null, source: LegacySourceReader): ProtectedImportInspection {
+  if (raw === null) return { status: 'absent' }
+  if (typeof raw !== 'string') return { status: 'corrupt' }
+  const envelopeCheck = inspectRawJsonFidelity(raw)
+  if (envelopeCheck === 'numeric_fidelity' || envelopeCheck === 'raw_json_limit') {
+    return { status: 'blocked', reason: envelopeCheck }
+  }
+  if (envelopeCheck !== 'ok') return { status: 'corrupt' }
+  const parsed = parseEnvelope(raw)
+  if (parsed.kind !== 'valid') return { status: 'corrupt' }
+  for (const entry of parsed.envelope.entries) {
+    if (entry.raw === null) continue
+    const check = inspectRawJsonFidelity(entry.raw)
+    if (check !== 'ok') return { status: 'blocked', reason: check }
+  }
+
+  // Keep the entire raw-fidelity pass ahead of interpreting field values.
+  if (!safeEpochMs(parsed.envelope.capturedAtMs)) {
+    return { status: 'blocked', reason: 'unsafe_timestamp' }
+  }
+  try {
+    for (const entry of parsed.envelope.entries) {
+      if (entry.raw !== null && !safeImportClocks(entry.key, JSON.parse(entry.raw))) {
+        return { status: 'blocked', reason: 'unsafe_timestamp' }
+      }
+    }
+  } catch {
+    return { status: 'blocked', reason: 'invalid_json' }
+  }
+
+  const prior = inspectProtectedSource(raw, source)
+  return prior.status === 'observed_source_match' ? { status: 'observed_source_fidelity_checked' } : prior
 }
