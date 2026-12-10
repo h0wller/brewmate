@@ -128,6 +128,15 @@ test('defers a Service Worker update while brewing and reloads once after resett
   const updateStatus = page.getByText('Обновление ожидает завершения заваривания')
   await expect(updateStatus).toBeVisible({ timeout: 15_000 })
 
+  // The pending update notice must never cover the real navigation.
+  const notice = page.locator('.pwa-update')
+  const navigation = page.getByRole('navigation', { name: 'Основная навигация' })
+  const noticeBox = await notice.boundingBox()
+  const navigationBox = await navigation.boundingBox()
+  expect(noticeBox).not.toBeNull()
+  expect(navigationBox).not.toBeNull()
+  expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(navigationBox!.y)
+
   // The current document and the active timer remain interactive while the reload is deferred.
   await page.getByRole('button', { name: 'Пауза' }).click()
   await expect(updateStatus).toBeVisible()
