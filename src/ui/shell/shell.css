@@ -1,0 +1,156 @@
+[data-bmux].bmux-shell {
+  block-size: 100vh;
+  block-size: 100dvh;
+  display: grid;
+  /* When the text makes the chrome tall, keep the content track usable
+     and let the document scroll instead of overlapping the brew action. */
+  --bmux-shell-content-min: 8rem;
+  grid-template: "head" auto "main" minmax(var(--bmux-shell-content-min), 1fr) "rail" auto / minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+[data-bmux].bmux-shell :is(a, h1):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 3px;
+}
+[data-bmux] .bmux-skip:not(:focus) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[data-bmux] .bmux-skip:focus {
+  position: fixed;
+  inset-block-start: max(var(--bmux-space-2), env(safe-area-inset-top));
+  inset-inline-start: max(var(--bmux-space-3), env(safe-area-inset-left));
+  z-index: 1;
+  background: var(--bmux-surface);
+  color: var(--bmux-accent);
+  padding: var(--bmux-space-3);
+}
+[data-bmux] .bmux-shell-header {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: var(--bmux-space-3);
+  padding: max(var(--bmux-space-3), env(safe-area-inset-top))
+    max(var(--bmux-space-4), env(safe-area-inset-right)) var(--bmux-space-3)
+    max(var(--bmux-space-4), env(safe-area-inset-left));
+  background: var(--bmux-surface);
+  border-block-end: 1px solid var(--bmux-panel);
+}
+[data-bmux] .bmux-shell-brand { font-size: 1.125rem; font-weight: 750; line-height: 1.5rem; }
+[data-bmux] .bmux-shell-caption { color: var(--bmux-muted); font: var(--bmux-caption) system-ui, sans-serif; }
+
+[data-bmux] .bmux-shell-rail {
+  grid-area: rail;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+  gap: var(--bmux-space-2);
+  background: var(--bmux-surface);
+  border-block-start: 1px solid var(--bmux-panel);
+  padding: var(--bmux-space-2) max(var(--bmux-space-3), env(safe-area-inset-right))
+    max(var(--bmux-space-2), env(safe-area-inset-bottom)) max(var(--bmux-space-3), env(safe-area-inset-left));
+}
+[data-bmux] .bmux-shell-rail nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bmux-space-1); }
+[data-bmux] .bmux-shell-rail a {
+  min-block-size: var(--bmux-target);
+  min-inline-size: var(--bmux-target);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bmux-space-1);
+  padding: var(--bmux-space-1);
+  border-radius: var(--bmux-radius-sm);
+  border: 2px solid transparent;
+  text-align: center;
+  color: var(--bmux-text);
+  text-decoration: none;
+  font: var(--bmux-small) system-ui, sans-serif;
+}
+[data-bmux] .bmux-shell-rail a[aria-current="page"] {
+  border-color: var(--bmux-accent);
+  background: var(--bmux-panel);
+  font-weight: 750;
+}
+[data-bmux] .bmux-shell-rail svg { flex: none; }
+
+[data-bmux] .bmux-shell-main {
+  grid-area: main;
+  min-inline-size: 0;
+  overflow: auto;
+  padding: var(--bmux-space-6) max(var(--bmux-space-4), env(safe-area-inset-right))
+    var(--bmux-space-8) max(var(--bmux-space-4), env(safe-area-inset-left));
+}
+[data-bmux] .bmux-shell-content { max-inline-size: 62rem; margin-inline: auto; display: grid; gap: var(--bmux-space-4); }
+[data-bmux] .bmux-shell-content > h1 { margin-block-end: var(--bmux-space-1); }
+[data-bmux] .bmux-shell-grid { display: grid; gap: var(--bmux-space-4); }
+[data-bmux] .bmux-shell-hero {
+  padding: var(--bmux-space-6);
+  border-radius: var(--bmux-radius-lg);
+  background: var(--bmux-panel);
+  display: grid;
+  gap: var(--bmux-space-2);
+}
+[data-bmux] .bmux-shell-hero h2 { font: 700 var(--bmux-heading) system-ui, sans-serif; }
+[data-bmux] .bmux-shell-hero button { justify-self: start; margin-block-start: var(--bmux-space-2); }
+[data-bmux] .bmux-shell-kicker { color: var(--bmux-accent); font: 750 var(--bmux-small) system-ui, sans-serif; }
+[data-bmux] .bmux-shell-metrics { display: flex; flex-wrap: wrap; gap: var(--bmux-space-2); font-variant-numeric: tabular-nums; list-style: none; margin: 0; padding: 0; }
+[data-bmux] .bmux-shell-metrics li {
+  padding: var(--bmux-space-1) var(--bmux-space-2);
+  border-radius: var(--bmux-radius-sm);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+}
+[data-bmux] .bmux-shell-history { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bmux-space-2); }
+[data-bmux] .bmux-shell-history li {
+  border-inline-start: 2px solid var(--bmux-accent);
+  padding: var(--bmux-space-2) var(--bmux-space-3);
+  background: var(--bmux-panel);
+  border-radius: var(--bmux-radius-sm);
+}
+
+[data-bmux] .bmux-shell-dialog {
+  box-sizing: border-box;
+  inline-size: min(30rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  margin: auto;
+  padding: var(--bmux-space-4);
+  border-radius: var(--bmux-radius-lg);
+  border: 1px solid var(--bmux-border);
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+  overscroll-behavior: contain;
+}
+[data-bmux] .bmux-shell-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+[data-bmux] .bmux-shell-dialog-body { display: grid; gap: var(--bmux-space-3); padding: var(--bmux-space-1); }
+[data-bmux] .bmux-shell-dialog form { display: flex; flex-wrap: wrap; gap: var(--bmux-space-2); }
+
+@media (min-width: 768px) {
+  [data-bmux].bmux-shell {
+    grid-template: "head head" auto "rail main" minmax(var(--bmux-shell-content-min), 1fr) / clamp(11rem, 24vw, 15rem) minmax(0, 1fr);
+  }
+  [data-bmux] .bmux-shell-rail {
+    align-content: start;
+    overflow: auto;
+    border-block-start: 0;
+    border-inline-end: 1px solid var(--bmux-panel);
+    padding-block-start: var(--bmux-space-6);
+  }
+  [data-bmux] .bmux-shell-rail nav { grid-template-columns: minmax(0, 1fr); gap: var(--bmux-space-2); }
+  [data-bmux] .bmux-shell-rail a { flex-direction: row; justify-content: start; text-align: start; padding: var(--bmux-space-2); }
+  [data-bmux] .bmux-shell-main { padding-inline: var(--bmux-space-8); }
+  [data-bmux] .bmux-shell-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  [data-bmux] .bmux-shell-grid.bmux-lab-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-height: 360px) {
+  [data-bmux].bmux-shell { block-size: auto; min-block-size: 100vh; }
+}
