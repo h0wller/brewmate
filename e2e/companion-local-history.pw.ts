@@ -79,3 +79,39 @@ for (const mode of ['Free', 'BYOK'] as const) {
     for (const request of requests) expect(JSON.stringify(request.history)).not.toContain(note)
   })
 }
+
+
+test('#67 accessibility: named send button supports keyboard activation', async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const requests: unknown[] = []
+  const unexpected: string[] = []
+  await context.route('**/*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.origin === origin && url.pathname === '/api/vision') {
+      if (request.method() !== 'POST') {
+        unexpected.push(request.method())
+        return route.abort()
+      }
+      requests.push(request.postDataJSON())
+      return route.fulfill({ json: { result: { reply: 'Synthetic accessible send reply' } } })
+    }
+    if (url.origin === origin) return route.continue()
+    unexpected.push(url.origin)
+    return route.abort()
+  })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+  await page.getByRole('textbox', { name: 'Вопрос компаньону' }).fill('Synthetic accessible send question')
+  expect(requests).toHaveLength(0)
+  const send = page.getByRole('button', { name: 'Отправить сообщение компаньону', exact: true })
+  await expect(send).toBeVisible()
+  await expect(send).toBeEnabled()
+  await send.focus()
+  await expect(send).toBeFocused()
+  await send.press('Enter')
+  await expect(page.getByRole('log', { name: 'Сообщения компаньона' }).getByText('Synthetic accessible send reply', { exact: true })).toBeVisible()
+  expect(requests).toHaveLength(1)
+  expect(JSON.stringify(requests[0])).toContain('Synthetic accessible send question')
+  expect(unexpected).toEqual([])
+})
