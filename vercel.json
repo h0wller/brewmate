@@ -1,5 +1,12 @@
 {
   "functions": {
-    "api/vision.ts": { "maxDuration": 60 }
+    "api/vision.ts": {
+      "maxDuration": 60
+    }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "qa/131-d4-native-20261210": false
+    }
   }
 }
