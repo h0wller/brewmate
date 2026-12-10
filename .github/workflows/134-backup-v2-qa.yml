@@ -1,0 +1,132 @@
+name: R2 backup v2 isolated acceptance
+on:
+  push:
+    branches:
+      - qa/134-backup-v2
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      RED_SHA: ac08a4ddec9d76b7657e03bcaa631d542f5bbb0f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: RED before implementation (same new unit contract)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r2-v2"
+          git checkout --detach "$RED_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/r2-v2/red-sha.txt"
+          git hash-object src/backupEnvelope.test.ts | tee "$RUNNER_TEMP/r2-v2/red-tests.txt"
+          set +e
+          npm test -- src/backupEnvelope.test.ts 2>&1 | tee "$RUNNER_TEMP/r2-v2/red.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-v2/red-exit.txt"
+          test "$code" -eq 1
+          grep -F 'exports actual persisted known and opaque records only inside the complete v2 payload' "$RUNNER_TEMP/r2-v2/red.log"
+          grep -F 'unwraps a complete nested archive without dropping a single observation or ordinary field' "$RUNNER_TEMP/r2-v2/red.log"
+          grep -F 'AssertionError' "$RUNNER_TEMP/r2-v2/red.log"
+          git checkout --detach "$GITHUB_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/r2-v2/green-sha.txt"
+          git hash-object src/backupEnvelope.test.ts | tee "$RUNNER_TEMP/r2-v2/green-tests.txt"
+          cmp "$RUNNER_TEMP/r2-v2/red-tests.txt" "$RUNNER_TEMP/r2-v2/green-tests.txt"
+      - name: GREEN full unit suite, lint and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint 2>&1 | tee "$RUNNER_TEMP/r2-v2/lint.log"
+          npm run build 2>&1 | tee "$RUNNER_TEMP/r2-v2/build.log"
+          set +e
+          npm test 2>&1 | tee "$RUNNER_TEMP/r2-v2/unit.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-v2/unit-exit.txt"
+          exit "$code"
+      - name: Actual v2 file roundtrip, historical v1 and rejected writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright test --config playwright.134-backup-v2.config.ts --grep-invert 'legacy build rejects actual v2' 2>&1 | tee "$RUNNER_TEMP/r2-v2/backup-ui.log"
+      - name: Retained R2 browser regressions (exclude unrelated grind experiments)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright test --config playwright.extraction.config.ts --grep-invert '#199|#201|#203|StrictMode:' 2>&1 | tee "$RUNNER_TEMP/r2-v2/extraction.log"
+          npx playwright test --config playwright.extraction-dev.config.ts 2>&1 | tee "$RUNNER_TEMP/r2-v2/strict.log"
+      - name: Retained journal recovery and repeat regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright test --config playwright.journal-recovery.config.ts 2>&1 | tee "$RUNNER_TEMP/r2-v2/journal.log"
+          npx playwright test --config playwright.repeat-snapshot.config.ts 2>&1 | tee "$RUNNER_TEMP/r2-v2/repeat.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-backup-v2-current-evidence
+          path: |
+            ${{ runner.temp }}/r2-v2/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
+  legacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - revision: ca7f36e0e6c81a651aa732dbc0d83b4b1c914fdc
+            label: ca7f36e
+          - revision: cf0fcb2da780756944ec083b15e916dc55f515fd
+            label: cf0fcb2
+    env:
+      BREWMATE_E2E_BASE_DIR: ${{ runner.temp }}/legacy-backup
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build exact old production revision and test actual current export
+        shell: bash
+        env:
+          LEGACY_SHA: ${{ matrix.revision }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legacy-evidence"
+          git worktree add --detach "$BREWMATE_E2E_BASE_DIR" "$LEGACY_SHA"
+          git -C "$BREWMATE_E2E_BASE_DIR" rev-parse HEAD | tee "$RUNNER_TEMP/legacy-evidence/legacy-sha.txt"
+          test "$(git -C "$BREWMATE_E2E_BASE_DIR" rev-parse HEAD)" = "$LEGACY_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/legacy-evidence/current-sha.txt"
+          npm ci --prefix "$BREWMATE_E2E_BASE_DIR"
+          set +e
+          npx playwright test --config playwright.134-backup-v2.config.ts --grep 'legacy build rejects actual v2' 2>&1 | tee "$RUNNER_TEMP/legacy-evidence/run.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/legacy-evidence/exit.txt"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-backup-v2-legacy-${{ matrix.label }}
+          path: |
+            ${{ runner.temp }}/legacy-evidence/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
