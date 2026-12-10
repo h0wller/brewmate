@@ -575,3 +575,36 @@ test('active brew persists a small clock rollback before reload without pause (#
   expect.soft(await progress()).toBeCloseTo(lastObservedElapsed, 6)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
 })
+
+test('live BMUX theme and five real destinations remain usable at mobile and desktop widths', async ({ page }) => {
+  await page.goto('/#/')
+  await dismissOfflineReadyPrompt(page)
+  const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+  await expect(page.locator('html')).toHaveAttribute('data-bmux', '')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 27, 23)')
+  await expect(nav).toHaveCSS('background-color', 'rgb(32, 43, 35)')
+  const destinations = [
+    { name: /Заваривание/, hash: '#/' },
+    { name: /Зерно/, hash: '#/beans' },
+    { name: /Каппинг/, hash: '#/cupping' },
+    { name: /Журнал/, hash: '#/journal' },
+    { name: /AI-тест/, hash: '#/bench' },
+  ]
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const destination of destinations) {
+      const button = nav.getByRole('button', { name: destination.name })
+      await expect(button).toBeInViewport({ ratio: 1 })
+      await button.click()
+      await expect.poll(() => new URL(page.url()).hash).toBe(destination.hash)
+      await expect(button).toHaveAttribute('aria-current', 'page')
+      await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+      await expect(button).toHaveCSS('background-color', 'rgb(38, 56, 45)')
+      const bounds = await button.boundingBox()
+      expect(bounds?.height).toBeGreaterThanOrEqual(44)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+  }
+  await nav.getByRole('button', { name: /Заваривание/ }).click()
+  await expect(page.getByRole('button', { name: 'Новый рецепт', exact: true })).toBeVisible()
+})
