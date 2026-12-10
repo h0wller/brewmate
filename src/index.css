@@ -1,10 +1,12 @@
+@import './ui/foundation/tokens.css';
+
 :root { color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
   margin: 0;
-  background: #17171a;
-  color: #f2f2f7;
+  background: var(--bmux-bg);
+  color: var(--bmux-text);
   font: 16px/1.4 -apple-system, system-ui, sans-serif;
 }
 
@@ -21,7 +23,7 @@ html, body {
 html { -webkit-text-size-adjust: 100%; }
 body { overflow-x: hidden; }
 
-h1 { font-size: 26px; margin: 8px 0 14px; }
+h1 { font: 700 var(--bmux-heading) system-ui, sans-serif; margin: 8px 0 14px; }
 
 .header {
   display: flex; align-items: center; justify-content: space-between;
@@ -29,24 +31,24 @@ h1 { font-size: 26px; margin: 8px 0 14px; }
 
 /* --- Cards --- */
 .card {
-  background: #242428; border-radius: 16px;
+  background: var(--bmux-surface); border-radius: var(--bmux-radius-lg);
   padding: 14px 16px; margin-bottom: 10px;
   display: flex; align-items: center; gap: 12px; cursor: pointer;
 }
-.card .meta { color: #98989f; font-size: 13px; margin-top: 2px; }
+.card .meta { color: var(--bmux-muted); font-size: 13px; margin-top: 2px; }
 /* кольцо фокуса видно только при навигации с клавиатуры */
-.card:focus-visible { outline: 2px solid #4b8ef1; outline-offset: 2px; }
+.card:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
 .grow { flex: 1; }
-.heart { background: none; border: 0; font-size: 20px; color: #8e8e93; padding: 6px; }
+.heart { background: none; border: 0; font-size: 20px; color: var(--bmux-muted); padding: 6px; }
 .heart.on { color: #e0565c; }
 
 /* --- Buttons --- */
 .btn {
-  display: block; width: 100%; border: 0; border-radius: 14px;
-  padding: 15px; background: #0a3d91; color: #fff;
+  display: block; width: 100%; min-height: var(--bmux-primary-target); border: 0; border-radius: var(--bmux-radius-md);
+  padding: 15px; background: var(--bmux-accent); color: var(--bmux-on-accent);
   font-size: 17px; font-weight: 600; margin-top: 12px; cursor: pointer;
 }
-.btn.secondary { background: #2c2c31; }
+.btn.secondary { background: var(--bmux-panel); color: var(--bmux-text); }
 .btn.danger { background: #3a1d20; color: #ff6961; }
 
 /* --- Timer --- */
@@ -56,35 +58,35 @@ h1 { font-size: 26px; margin: 8px 0 14px; }
 }
 .bar {
   height: 6px; border-radius: 3px;
-  background: #2c2c31; overflow: hidden; margin: 8px 0 14px;
+  background: var(--bmux-panel); overflow: hidden; margin: 8px 0 14px;
 }
-.fill { height: 100%; background: #4b8ef1; transition: width .2s linear; }
+.fill { height: 100%; background: var(--bmux-accent); transition: width .2s linear; }
 
 .now {
-  background: #0a3d91; border-radius: 16px;
+  background: var(--bmux-accent); color: var(--bmux-on-accent); border-radius: var(--bmux-radius-lg);
   padding: 14px 16px; margin-bottom: 12px;
 }
 .now .note { font-size: 18px; font-weight: 600; }
-.now .sub { color: #cfd6e4; font-size: 14px; margin-top: 2px; }
+.now .sub { color: var(--bmux-on-accent); font-size: 14px; margin-top: 2px; }
 
 /* --- Steps --- */
 .steps { list-style: none; margin: 0 0 8px; padding: 0; }
 .steps li {
   display: flex; gap: 10px; padding: 10px 14px; border-radius: 12px;
-  background: #242428; margin-bottom: 6px; color: #98989f; font-size: 14px;
+  background: var(--bmux-surface); margin-bottom: 6px; color: var(--bmux-muted); font-size: 14px;
 }
 .steps .t { width: 44px; font-variant-numeric: tabular-nums; }
 .steps .w { width: 56px; }
 .steps .n { flex: 1; }
-.steps li.active { background: #0a3d91; color: #fff; }
+.steps li.active { background: var(--bmux-accent); color: var(--bmux-on-accent); }
 .steps li.past { opacity: .45; }
 
 /* --- Editor --- */
 .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
-.row label { color: #98989f; font-size: 14px; white-space: nowrap; }
+.row label { color: var(--bmux-muted); font-size: 14px; white-space: nowrap; }
 
 input {
-  background: #2c2c31; border: 0; border-radius: 10px;
+  background: var(--bmux-panel); border: 0; border-radius: 10px;
   color: #fff; padding: 10px 12px; font-size: 16px; width: 100%;
 }
 input.num { width: 82px; text-align: center; padding: 10px 6px; font-variant-numeric: tabular-nums; }
@@ -94,12 +96,12 @@ input, textarea, select { font-size: 16px; }
 .stepRow input { padding: 9px 8px; } /* не меньше 16px: иначе iOS зумит страницу при фокусе */
 .stepRow .dur, .stepRow .pour { width: 74px; flex: none; text-align: center; }
 .stepRow .note { flex: 1; }
-.x { border: 0; background: none; color: #8e8e93; font-size: 18px; cursor: pointer; }
+.x { border: 0; background: none; color: var(--bmux-muted); font-size: 18px; cursor: pointer; }
 
-.small { color: #98989f; font-size: 13px; margin: 14px 0 6px; }
-.back { background: none; border: 0; color: #4b8ef1; font-size: 16px; padding: 4px 0; cursor: pointer; }
+.small { color: var(--bmux-muted); font-size: 13px; margin: 14px 0 6px; }
+.back { background: none; border: 0; color: var(--bmux-accent); font-size: 16px; padding: 4px 0; cursor: pointer; }
 /* ссылка внутри текста: настоящая кнопка (фокус, Enter/пробел), выглядит как текст */
-.linkBtn { background: none; border: 0; color: #4b8ef1; font: inherit; padding: 0; cursor: pointer; }
+.linkBtn { background: none; border: 0; color: var(--bmux-accent); font: inherit; padding: 0; cursor: pointer; }
 /* ---------- Каппинг + нижние табы ---------- */
 #root { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
@@ -115,19 +117,28 @@ html:has(.recipeEditor):has(.pwa-update) { scroll-padding-bottom: calc(280px + e
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex;
-  background: #1c1c1f; border-top: 1px solid #2c2c31;
-  padding-bottom: env(safe-area-inset-bottom); z-index: 10;
+  max-width: 560px; margin-inline: auto; gap: 2px;
+  background: var(--bmux-surface); border-top: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-lg) var(--bmux-radius-lg) 0 0;
+  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  z-index: 10;
 }
 .tabs button {
-  flex: 1; background: none; border: 0; color: #8e8e93;
-  padding: 12px 0 14px; font-size: 15px; cursor: pointer;
+  flex: 1; min-inline-size: 0; min-block-size: 56px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: transparent; border: 1px solid transparent; border-radius: var(--bmux-radius-sm);
+  color: var(--bmux-text); padding: 3px 1px; font: 500 11px/1.2 system-ui, sans-serif;
+  overflow-wrap: anywhere; cursor: pointer;
 }
-.tabs button.on { color: #fff; font-weight: 600; }
+.tabs button.on { background: var(--bmux-panel); border-color: var(--bmux-accent); color: var(--bmux-accent); font-weight: 700; }
+.tabs button:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: -2px; }
+.tabs .bmux-nav-icon { font-size: 18px; line-height: 1; }
+.tabs .bmux-nav-label { max-inline-size: 100%; }
 
 .lotChips { display: flex; gap: 8px; overflow-x: auto; margin: 10px 0; padding-bottom: 4px; }
 .chip {
-  background: #242428; border: 0; border-radius: 999px; padding: 8px 14px;
-  font-size: 14px; white-space: nowrap; color: #98989f; cursor: pointer;
+  background: var(--bmux-surface); border: 0; border-radius: 999px; padding: 8px 14px;
+  font-size: 14px; white-space: nowrap; color: var(--bmux-muted); cursor: pointer;
 }
 .helptip { display: inline-block; margin-left: 4px; }
 .helptip-btn {
@@ -143,7 +154,7 @@ html:has(.recipeEditor):has(.pwa-update) { scroll-padding-bottom: calc(280px + e
 .companion-fab {
   position: fixed; bottom: calc(70px + env(safe-area-inset-bottom));
   right: calc(14px + env(safe-area-inset-right)); width: 44px; height: 44px;
-  border-radius: 50%; border: 0; background: #0a3d91; color: #fff;
+  border-radius: 50%; border: 0; background: var(--bmux-accent); color: var(--bmux-on-accent);
   font-size: 18px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.2); z-index: 50;
 }
 .companion-panel {
@@ -151,7 +162,7 @@ html:has(.recipeEditor):has(.pwa-update) { scroll-padding-bottom: calc(280px + e
   right: calc(14px + env(safe-area-inset-right));
   width: min(300px, calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   max-height: min(400px, calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-  background: #fff; border: 1px solid #ddd; border-radius: 12px;
+  background: #fff; color: #202B25; border: 1px solid #ddd; border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0,0,0,.15); z-index: 50; display: flex; flex-direction: column;
 }
 .companion-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid #eee; }
@@ -167,13 +178,13 @@ html:has(.recipeEditor):has(.pwa-update) { scroll-padding-bottom: calc(280px + e
 .companion-actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; border-top: 1px solid #eee; }
 .companion-input { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
 .companion-input input { flex: 1; min-width: 0; }
-.chip.on { background: #0a3d91; color: #fff; }
+.chip.on { background: var(--bmux-accent); color: var(--bmux-on-accent); }
 .chip.fault { background: #3a1d20; color: #ff6961; }
 
 .scoreBig { font-size: 46px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 
 .attrRow {
-  background: #242428; border-radius: 12px; padding: 10px 12px;
+  background: var(--bmux-surface); border-radius: 12px; padding: 10px 12px;
   margin-bottom: 8px; display: flex; align-items: center; gap: 10px;
 }
 .attrRow .lbl { flex: 1; font-size: 14px; }
@@ -181,39 +192,39 @@ html:has(.recipeEditor):has(.pwa-update) { scroll-padding-bottom: calc(280px + e
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button {
   width: 34px; height: 34px; border-radius: 10px; border: 0;
-  background: #2c2c31; color: #fff; font-size: 18px; cursor: pointer;
+  background: var(--bmux-panel); color: #fff; font-size: 18px; cursor: pointer;
 }
 .stepper .val { min-width: 40px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .cups { display: flex; gap: 6px; }
 .cupBtn {
   width: 32px; height: 32px; border-radius: 50%; border: 0;
-  background: #2c2c31; color: #8e8e93; font-size: 13px; cursor: pointer;
+  background: var(--bmux-panel); color: var(--bmux-muted); font-size: 13px; cursor: pointer;
 }
-.cupBtn.on { background: #0a3d91; color: #fff; }
+.cupBtn.on { background: var(--bmux-accent); color: var(--bmux-on-accent); }
 
 textarea {
-  width: 100%; background: #242428; border: 0; border-radius: 12px;
+  width: 100%; background: var(--bmux-surface); border: 0; border-radius: 12px;
   color: #fff; padding: 12px; font-size: 16px; min-height: 80px;
   font-family: inherit; margin-bottom: 8px;
 }
 /* ---------- Зерно ---------- */
 .swatch { width: 28px; height: 28px; border-radius: 8px; border: 1px solid #3a3a3f; }
-.swatchLabel { color: #98989f; font-size: 14px; }
+.swatchLabel { color: var(--bmux-muted); font-size: 14px; }
 .recBig {
   display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px; text-align: center; margin: 6px 0 10px; align-items: start;
 }
 .recBig > div { min-width: 0; }
 .recVal { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recVal .u { font-size: 14px; font-weight: 600; color: #98989f; }
+.recVal .u { font-size: 14px; font-weight: 600; color: var(--bmux-muted); }
 
 .doseRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
 .doseOwn { display: inline-flex; align-items: center; gap: 6px; }
 .doseOwn input { width: 84px; text-align: center; padding: 8px 6px; border-radius: 999px; }
-.doseOwn .unit { color: #98989f; font-size: 14px; }
-.aiResult { border: 1px solid #0a3d91; }
-.tip { color: #98989f; font-size: 13px; margin: 4px 0; }
+.doseOwn .unit { color: var(--bmux-muted); font-size: 14px; }
+.aiResult { border: 1px solid var(--bmux-accent); }
+.tip { color: var(--bmux-muted); font-size: 13px; margin: 4px 0; }
 
 .btn:disabled { opacity: .4; }
 
@@ -228,31 +239,30 @@ textarea {
 .scaleRow { display: flex; gap: 8px; flex-wrap: wrap; }
 .scaleWeight {
   margin-top: 10px; text-align: center;
-  background: #242428; border-radius: 12px; padding: 12px;
+  background: var(--bmux-surface); border-radius: 12px; padding: 12px;
 }
 .scaleWeight .val { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.scaleWeight .unit { color: #98989f; font-size: 16px; }
+.scaleWeight .unit { color: var(--bmux-muted); font-size: 16px; }
 .scaleWeight .stab {
   display: inline-block; margin-left: 10px;
-  background: #2c2c31; color: #98989f;
+  background: var(--bmux-panel); color: var(--bmux-muted);
   font-size: 12px; padding: 3px 8px; border-radius: 999px;
 }
 .scaleWeight .stab.ok { background: #0a3d2a; color: #9ff59f; }
 .steps li.done { background: #0a3d2a; color: #9ff59f; }
 /* ---------- Журнал завариваний ---------- */
-.tabs button { font-size: 13px; }
 .stars { color: #f5c542; font-size: 13px; letter-spacing: 1px; }
 .statGrid { display: flex; justify-content: space-around; text-align: center; margin-bottom: 6px; }
 .statGrid .small { margin: 2px 0 0; }
 
-.curve { display: block; width: 100%; height: auto; background: #242428; border-radius: 12px; margin: 8px 0; }
+.curve { display: block; width: 100%; height: auto; background: var(--bmux-surface); border-radius: 12px; margin: 8px 0; }
 .curve .axis { stroke: #3a3a3f; stroke-width: 1; fill: none; }
-.curve .fact { stroke: #4b8ef1; stroke-width: 2.5; fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.curve .plan { stroke: #98989f; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
-.curve .axisLabel { fill: #98989f; font-size: 10px; }
+.curve .fact { stroke: var(--bmux-accent); stroke-width: 2.5; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.curve .plan { stroke: var(--bmux-muted); stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
+.curve .axisLabel { fill: var(--bmux-muted); font-size: 10px; }
 
 .select {
-  width: 100%; background: #2c2c31; border: 0; border-radius: 10px;
+  width: 100%; background: var(--bmux-panel); border: 0; border-radius: 10px;
   color: #fff; padding: 10px 12px; font-size: 16px; margin-bottom: 8px;
 }
 
@@ -264,7 +274,7 @@ textarea {
 
 /* ---------- Редактор рецепта: кофе / вода / температура ---------- */
 .numGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
-.numGrid label { display: flex; flex-direction: column; gap: 4px; color: #98989f; font-size: 13px; }
+.numGrid label { display: flex; flex-direction: column; gap: 4px; color: var(--bmux-muted); font-size: 13px; }
 .numGrid input.num { width: 100%; }
 .row input.num { width: 82px; }
 

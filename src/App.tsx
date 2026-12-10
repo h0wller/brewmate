@@ -434,11 +434,11 @@ export default function App() {
           profile={profile} />
       </main>
       <nav className="tabs" aria-label="Основная навигация">
-        <button className={tab === 'brew' ? 'on' : ''} onClick={() => navigate({ name: 'brew' })}>☕ Заваривание</button>
-        <button className={tab === 'bean' ? 'on' : ''} onClick={() => navigate({ name: 'beans' })}>🫘 Зерно</button>
-        <button className={tab === 'cup' ? 'on' : ''} onClick={() => navigate({ name: 'cupping' })}>🧪 Каппинг</button>
-        <button className={tab === 'log' ? 'on' : ''} onClick={() => navigate({ name: 'journal' })}>📓 Журнал</button>
-        <button className={tab === 'bench' ? 'on' : ''} onClick={() => navigate({ name: 'bench' })}>AI-тест</button>
+        <button className={tab === 'brew' ? 'on' : ''} aria-current={tab === 'brew' ? 'page' : undefined} aria-label="☕ Заваривание" onClick={() => navigate({ name: 'brew' })}><span className="bmux-nav-icon" aria-hidden="true">☕</span><span className="bmux-nav-label">Заваривание</span></button>
+        <button className={tab === 'bean' ? 'on' : ''} aria-current={tab === 'bean' ? 'page' : undefined} aria-label="🫘 Зерно" onClick={() => navigate({ name: 'beans' })}><span className="bmux-nav-icon" aria-hidden="true">🫘</span><span className="bmux-nav-label">Зерно</span></button>
+        <button className={tab === 'cup' ? 'on' : ''} aria-current={tab === 'cup' ? 'page' : undefined} aria-label="🧪 Каппинг" onClick={() => navigate({ name: 'cupping' })}><span className="bmux-nav-icon" aria-hidden="true">🧪</span><span className="bmux-nav-label">Каппинг</span></button>
+        <button className={tab === 'log' ? 'on' : ''} aria-current={tab === 'log' ? 'page' : undefined} aria-label="📓 Журнал" onClick={() => navigate({ name: 'journal' })}><span className="bmux-nav-icon" aria-hidden="true">📓</span><span className="bmux-nav-label">Журнал</span></button>
+        <button className={tab === 'bench' ? 'on' : ''} aria-current={tab === 'bench' ? 'page' : undefined} aria-label="AI-тест" onClick={() => navigate({ name: 'bench' })}><span className="bmux-nav-icon" aria-hidden="true">✦</span><span className="bmux-nav-label">AI-тест</span></button>
       </nav>
     </div>
   )
