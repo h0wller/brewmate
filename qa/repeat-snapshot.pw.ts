@@ -282,7 +282,7 @@ for (const kind of ['changed', 'invalid', 'deleted', 'notes'] as const) {
     await expect(repeat(page)).toBeVisible()
     const other = await context.newPage()
     await other.goto('/')
-    await expect(other.getByRole('heading', { name: /BrewMate/ })).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
     await other.evaluate(({ logKey, deletionKey, log, kind }) => {
       if (kind === 'deleted') {
         localStorage.setItem(deletionKey, JSON.stringify({ [log.id]: 100 }))
@@ -347,7 +347,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
   const [created] = await readRecipes(page)
   expect(await readRecipes(page)).toEqual([created])
-  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
   await page.getByRole('button', { name: 'Настройки' }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -383,6 +383,6 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   expect(await readMarkers(page)).toEqual(confirmed)
   expect(await readRecipes(page)).toEqual([created])
   await page.reload()
-  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
 })

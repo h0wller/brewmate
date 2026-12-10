@@ -285,3 +285,36 @@ textarea {
 .storageWarn { background: #3a1d20; color: #ffb4ae; border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; font-size: 14px; }
 .storageWarnBtns { display: flex; gap: 8px; margin-top: 10px; }
 .storageWarnBtns .btn { margin: 0; flex: 1; }
+
+/* Live BMUX navigation: keep the existing PWA safe-area and overlay geometry. */
+.tabs.bmux-live-tabs button { font-size: 11px; }
+.tabs.bmux-live-tabs button svg { flex: none; }
+.tabs.bmux-live-tabs .bmux-live-brew {
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+  border-color: var(--bmux-accent);
+  font-weight: 700;
+}
+.tabs.bmux-live-tabs .bmux-live-brew:focus-visible { outline-color: var(--bmux-on-accent); }
+.bmux-today-brand h1 { margin-top: 2px; }
+.bmux-kicker { color: var(--bmux-accent); font-size: 12px; font-weight: 700; }
+.bmux-today-overview {
+  border-radius: var(--bmux-radius-lg);
+  background: var(--bmux-panel);
+  padding: var(--bmux-space-4);
+  margin: 0 0 var(--bmux-space-4);
+}
+.bmux-today-overview p { margin: 8px 0 0; color: var(--bmux-text); }
+.bmux-recipes-heading { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 16px 0 10px; }
+.bmux-recipes-heading:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
+.bmux-lab-group { margin-block-end: 20px; }
+.bmux-lab-group h2 { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 14px 0 8px; }
+.bmux-lab-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; text-align: left; min-height: 60px; padding: 12px 16px; margin-block-end: 8px;
+  background: var(--bmux-surface); border: 1px solid var(--bmux-panel);
+  color: var(--bmux-text); border-radius: var(--bmux-radius-md); font: inherit; cursor: pointer;
+}
+.bmux-lab-link strong, .bmux-lab-link small { display: block; overflow-wrap: anywhere; }
+.bmux-lab-link small { color: var(--bmux-muted); font-size: 13px; margin-top: 3px; }
+.bmux-lab-link:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
