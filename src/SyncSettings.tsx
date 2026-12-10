@@ -5,7 +5,7 @@ import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
-import { dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { assertLocalJournalWritable, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
@@ -72,6 +72,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
         && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
+      assertNoLiveBeanBackupCollision(local, incoming)
       const merged = mergeData(local, incoming)
       const dialInProfiles = rawProfiles.length
         ? dialInProfilesToRestore(raw, loadDialInProfiles())

@@ -438,3 +438,47 @@ for (const outcome of ['late-protection', 'success', 'server-rejection'] as cons
   })
 }
 
+
+const beansKey = 'brewmate.beans.v1'
+const localBean = { id: 'backup-bean-overlap', name: 'Local bean', createdAt: 100, updatedAt: 110 }
+
+const beanImportCases = [
+  { title: 'newer independent bean', beans: [{ ...localBean, name: 'Incoming bean', createdAt: 120, updatedAt: 125 }], deleted: {}, refuse: true },
+  { title: 'older independent bean', beans: [{ ...localBean, name: 'Incoming bean', createdAt: 90, updatedAt: 95 }], deleted: {}, refuse: true },
+  { title: 'ordinary edit to the same bean', beans: [{ ...localBean, name: 'Edited bean', updatedAt: 125 }], deleted: {}, refuse: false },
+  { title: 'separate bean', beans: [{ ...localBean, id: 'different-bean', name: 'Separate bean' }], deleted: {}, refuse: false, retain: true },
+  { title: 'old bean without creation time', beans: [{ id: localBean.id, name: 'Legacy bean', updatedAt: 125 }], deleted: {}, refuse: false },
+  { title: 'legacy deletion marker without a live bean', beans: [], deleted: { [localBean.id]: 125 }, refuse: false },
+]
+
+for (const scenario of beanImportCases) {
+  test('backup bean identity: ' + scenario.title, async ({ page, context }) => {
+    await context.addInitScript(({ key, row }) => {
+      if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__bean_overlap_seeded')) return
+      localStorage.setItem('__bean_overlap_seeded', 'yes')
+      localStorage.setItem(key, JSON.stringify([row]))
+    }, { key: beansKey, row: localBean })
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const before = await storageSnapshot(page)
+    expect(JSON.parse(before[beansKey]!)).toEqual([localBean])
+    await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], beans: scenario.beans, deleted: scenario.deleted })
+    await expect(page.getByText(/Импортировано: рецептов 1|записи о зерне с одинаковым ID/)).toBeVisible()
+    const after = await storageSnapshot(page)
+    if (scenario.refuse) {
+      await expect(page.getByText(/записи о зерне с одинаковым ID/)).toBeVisible()
+      await expect(page.getByText(/Импортировано:/)).toHaveCount(0)
+      expect(after).toEqual(before)
+    } else {
+      await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+      expect(JSON.parse(after['brewmate.recipes.v1']!)).toEqual([recipe])
+      expect(JSON.parse(after[beansKey]!)).toEqual(scenario.retain ? [...scenario.beans, localBean] : scenario.beans)
+      expect(JSON.parse(after[deletedKey]!)).toEqual(scenario.deleted)
+    }
+    const reopened = await context.newPage()
+    await reopened.goto('/#/settings')
+    await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    expect(await storageSnapshot(reopened)).toEqual(after)
+    await reopened.close()
+  })
+}
