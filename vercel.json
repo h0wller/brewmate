@@ -6,7 +6,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "qa/134-r2-ui-reconciliation": false
+      "qa/134-r2-ui-reconciliation": false,
+      "qa/134-backup-v2": false
     }
   }
 }
