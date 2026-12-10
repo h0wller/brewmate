@@ -762,3 +762,43 @@ test('first brew refuses failed writes and preserves existing opaque recipe on r
   expect(after.find((r: {id: string}) => r.id === existing.id)).toEqual(existing)
   expect(after.find((r: {id: string}) => r.id !== existing.id)?.title).toBe('Стартовый V60 · 15 г')
 })
+
+const libraryReadCases = [
+  { label: 'missing key', seed: null, denyRead: false, empty: true },
+  { label: 'verified empty array', seed: '[ \n ]', denyRead: false, empty: true },
+  { label: 'read denied', seed: '[{"id":"keep","title":"Existing recipe"}]', denyRead: true, empty: false },
+  { label: 'malformed JSON', seed: '{malformed', denyRead: false, empty: false },
+  { label: 'non-array JSON', seed: '{"unknown":"keep"}', denyRead: false, empty: false },
+  { label: 'unreadable rows', seed: '[{"title":"keep","opaque":42}]', denyRead: false, empty: false },
+] as const
+
+for (const state of libraryReadCases) {
+  test('first brew distinguishes ' + state.label + ' from an empty recipe library', async ({ page }) => {
+    await page.addInitScript(({ seed, denyRead }) => {
+      const key = 'brewmate.recipes.v1'
+      const read = Storage.prototype.getItem
+      if (seed !== null) localStorage.setItem(key, seed)
+      Object.assign(window, { readRawRecipeLibrary: () => read.call(localStorage, key) })
+      if (denyRead) Storage.prototype.getItem = function (name) {
+        if (name === key) throw new DOMException('Synthetic refused recipe read', 'SecurityError')
+        return read.call(this, name)
+      }
+    }, state)
+    await page.goto('/#/')
+    await dismissOfflineReadyPrompt(page)
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
+    const card = page.getByRole('region', { name: 'Начни с первой чашки' })
+    const unavailable = page.getByRole('status').filter({ hasText: 'Не удалось прочитать список рецептов' })
+    if (state.empty) {
+      await expect(card).toBeVisible()
+      await expect(unavailable).toHaveCount(0)
+    } else {
+      expect(await card.count()).toBe(0)
+      await expect(unavailable).toBeVisible()
+      await expect(page.getByText('Рецептов: 0', { exact: false })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Настройки', exact: true })).toBeVisible()
+    }
+    const raw = await page.evaluate(() => (window as unknown as {readRawRecipeLibrary: () => string | null}).readRawRecipeLibrary())
+    expect(raw).toBe(state.seed)
+  })
+}
