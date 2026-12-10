@@ -1,0 +1,38 @@
+name: QA 131 D4 current main
+on:
+  push:
+    branches: ['qa/131-d4-main-20261210']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Native baseline tests
+        shell: bash
+        run: |
+          mkdir -p qa-evidence
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          node -v | tee qa-evidence/node.txt
+          set +e
+          npx playwright test --config playwright.131-grinder-profile.config.ts 2>&1 | tee qa-evidence/browser.log
+          status=${PIPESTATUS[0]}
+          echo "$status" | tee qa-evidence/browser.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-131-d4-native-evidence
+          path: |
+            qa-evidence/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
