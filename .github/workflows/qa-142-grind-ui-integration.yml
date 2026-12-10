@@ -34,6 +34,28 @@ jobs:
           git diff --binary > qa142-ui-candidate.patch
           cp qa/142-grind-apply-safety.txt src/sync/grindApplySafety.test.ts
           cp qa/142-grind-outgoing-safety.txt src/sync/grindOutgoingSafety.test.ts
+          # HTTP contract tests execute outside the browser: supply fresh Storage per test.
+          # The production overlay and every existing assertion remain unchanged.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/sync/sync.test.ts')
+          s = p.read_text()
+          anchor = 'afterEach(() => vi.unstubAllGlobals())'
+          assert s.count(anchor) == 1
+          stub = """beforeEach(() => {
+            const values = new Map<string, string>()
+            vi.stubGlobal('localStorage', {
+              getItem: (key: string) => values.get(key) ?? null,
+              setItem: (key: string, value: string) => { values.set(key, String(value)) },
+              removeItem: (key: string) => { values.delete(key) },
+              clear: () => { values.clear() },
+            })
+          })
+          """
+          p.write_text(s.replace(anchor, stub + anchor))
+          PY
+          git diff --check
+          git diff -- src/sync/sync.test.ts > qa142-ui-http-test-fixture.patch
       - uses: actions/setup-node@v4
         with:
           node-version: 22
