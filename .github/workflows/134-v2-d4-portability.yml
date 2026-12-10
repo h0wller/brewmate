@@ -1,0 +1,50 @@
+name: R2 v2 D4 portability QA
+on:
+  push:
+    branches: ['qa/134-v2-d4-portability']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Full quality and retained native regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          run() {
+            name="$1"; shift
+            set +e
+            "$@" 2>&1 | tee "qa-evidence/$name.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            printf '%s=%s\n' "$name" "$result" | tee -a qa-evidence/exit.txt
+            if [ -d test-results ]; then mv test-results "qa-evidence/results-$name"; fi
+            return "$result"
+          }
+          failed=0
+          run lint npm run lint || failed=1
+          run build npm run build || failed=1
+          run unit npm test || failed=1
+          run backup-v2 npx playwright test --config playwright.134-backup-v2.config.ts --grep-invert 'legacy build rejects actual v2' || failed=1
+          for suite in 131-grinder-profile 142-bean-writer 142-cupping-writer 142-cupping-late-ack journal-recovery repeat-snapshot; do
+            run "$suite" npx playwright test --config "playwright.$suite.config.ts" || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-v2-d4-portability-evidence
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn

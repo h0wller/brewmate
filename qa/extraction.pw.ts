@@ -126,8 +126,11 @@ test('new measurement is included in actual backup without local staging metadat
   const path = testInfo.outputPath('extraction-backup.json')
   await download.saveAs(path)
   const backup = JSON.parse(await readFile(path, 'utf8'))
-  expect(backup.extractionRecords).toEqual(await disk(page))
+  expect(Object.keys(backup).sort()).toEqual(['app', 'payload', 'version'])
+  expect(backup).toMatchObject({ app: 'brewmate', version: 2 })
+  expect(backup.payload.extractionRecords).toEqual(await disk(page))
   expect(backup).not.toHaveProperty('stagedExtraction')
+  expect(backup.payload).not.toHaveProperty('stagedExtraction')
 })
 
 
@@ -405,7 +408,7 @@ test('two actual tabs queue distinct confirmed observations and both survive rel
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Скачать копию$/ }).click()])
   const path = testInfo.outputPath('concurrent-observations.json')
   await download.saveAs(path)
-  expect(JSON.parse(await readFile(path, 'utf8')).extractionRecords).toEqual(records)
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ app: 'brewmate', version: 2, payload: { extractionRecords: records } })
   await other.close()
   await barrier.close()
 })

@@ -6,7 +6,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "qa/131-d4-native-20261210": false
+      "qa/131-d4-native-20261210": false,
+      "qa/134-v2-d4-portability": false
     }
   }
 }

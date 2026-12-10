@@ -102,7 +102,8 @@ test.describe('actual pre-feature and current bundles, same origin', () => {
     await expect(current.getByText(/Импортировано:/)).toBeVisible()
     expect(await stored(current, recordsKey)).toEqual(observations)
     const newBackup = await download(current, testInfo.outputPath('current-backup.json'))
-    expect(newBackup.extractionRecords).toEqual(observations)
+    expect(Object.keys(newBackup).sort()).toEqual(['app', 'payload', 'version'])
+    expect(newBackup).toMatchObject({ app: 'brewmate', version: 2, payload: { extractionRecords: observations } })
     const restored = await browser.newContext({ serviceWorkers: 'block', baseURL: 'http://127.0.0.1:4173' })
     try {
       const clean = await restored.newPage()
