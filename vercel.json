@@ -8,7 +8,8 @@
     "deploymentEnabled": {
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
-      "fix/238-local-history-test": false
+      "fix/238-local-history-test": false,
+      "feat/bmux-01-foundation": false
     }
   }
 }

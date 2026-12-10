@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Дизайн-система BrewMate · локальная витрина</title>
+  <style>
+.bmux-fixture { margin: 0; }
+[data-bmux].bmux-gallery {
+  min-block-size: 100vh;
+  padding: max(var(--bmux-space-4), env(safe-area-inset-top))
+    max(var(--bmux-space-4), env(safe-area-inset-right))
+    max(var(--bmux-space-6), env(safe-area-inset-bottom))
+    max(var(--bmux-space-4), env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+[data-bmux] .bmux-frame { max-inline-size: 66rem; margin-inline: auto; }
+[data-bmux] .bmux-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--bmux-space-3);
+  margin-block: var(--bmux-space-2) var(--bmux-space-6);
+}
+[data-bmux] .bmux-kicker { font: 650 var(--bmux-small) system-ui, sans-serif; color: var(--bmux-accent); }
+[data-bmux] :is(.bmux-grid, .bmux-states, .bmux-form) { display: grid; gap: var(--bmux-density-gap); }
+[data-bmux] .bmux-form .bmux-primary { justify-self: start; }
+
+[data-bmux] .bmux-options {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-bmux] .bmux-options legend { padding: 0; margin-block-end: var(--bmux-space-1); font-weight: 650; }
+[data-bmux] .bmux-options-list { display: flex; flex-wrap: wrap; gap: var(--bmux-space-2); padding: 5px; }
+[data-bmux] .bmux-option {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: var(--bmux-target);
+  min-block-size: var(--bmux-target);
+  max-inline-size: 100%;
+  gap: var(--bmux-space-2);
+  padding: var(--bmux-space-2);
+  border: 2px solid transparent;
+  border-radius: var(--bmux-radius-sm);
+  cursor: pointer;
+}
+[data-bmux] .bmux-option input { margin: 0; flex: none; }
+[data-bmux] .bmux-option:has(input:checked) {
+  background: var(--bmux-panel);
+  border-color: var(--bmux-accent);
+  font-weight: 650;
+}
+[data-bmux] .bmux-option:has(input:focus-visible) {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
+}
+[data-bmux] .bmux-option input:focus-visible { outline-offset: 1px; }
+
+[data-bmux] .bmux-instrument {
+  border-radius: var(--bmux-radius-md);
+  padding: var(--bmux-density-gap);
+  background: var(--bmux-instrument);
+  color: var(--bmux-on-instrument);
+}
+[data-bmux] :is(.bmux-timer, .bmux-metric) { font-variant-numeric: tabular-nums; }
+[data-bmux] .bmux-timer { font-size: 3.5rem; line-height: 4rem; }
+[data-bmux] .bmux-metric { font-size: 2rem; line-height: 2.5rem; }
+[data-bmux] .bmux-zones { display: flex; flex-wrap: wrap; gap: var(--bmux-space-2); }
+[data-bmux] .bmux-zones p {
+  background: var(--bmux-panel);
+  color: var(--bmux-text);
+  padding: var(--bmux-space-2) var(--bmux-space-3);
+  border-radius: var(--bmux-radius-sm);
+}
+/* Only the light zone swatches are specified. Dark uses the common panel. */
+[data-bmux][data-theme="light"] .bmux-cup { background: var(--bmux-cup); }
+[data-bmux][data-theme="light"] .bmux-beans { background: var(--bmux-beans); }
+[data-bmux][data-theme="light"] .bmux-environment { background: var(--bmux-environment); }
+@media (prefers-color-scheme: light) {
+  [data-bmux][data-theme="system"] .bmux-cup { background: var(--bmux-cup); }
+  [data-bmux][data-theme="system"] .bmux-beans { background: var(--bmux-beans); }
+  [data-bmux][data-theme="system"] .bmux-environment { background: var(--bmux-environment); }
+}
+@media (min-width: 48rem) {
+  [data-bmux] .bmux-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-bmux] .bmux-states { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+  </style>
+</head>
+<body class="bmux-fixture">
+  <div id="bmux-fixture-root"></div>
+  <script type="module">
+    import { createElement, StrictMode } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { Gallery } from './main.tsx'
+    createRoot(document.getElementById('bmux-fixture-root')).render(createElement(StrictMode, null, createElement(Gallery)))
+  </script>
+</body>
+</html>
