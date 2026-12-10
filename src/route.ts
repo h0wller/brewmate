@@ -4,7 +4,8 @@
 export type Route =
   | { name: 'brew' }
   | { name: 'timer'; id: string }
-  | { name: 'edit'; id?: string }
+  | { name: 'edit'; id?: string; preset?: never }
+  | { name: 'edit'; id?: never; preset: 'v60-starter' }
   | { name: 'settings' }
   | { name: 'grinder' }
   | { name: 'grind'; logId?: string }   // logId: проверка помола для записи журнала
@@ -43,6 +44,7 @@ export function parseRoute(hash: string): Route {
     case 'ai': return { name: 'ai' }
     case 'bench': return { name: 'bench' }
     case 'lab': return { name: 'lab' }
+    case 'first-brew': return parts.length === 1 ? { name: 'edit', preset: 'v60-starter' } : { name: 'brew' }
     case 'beans': return b ? { name: 'bean', id: b } : { name: 'beans' }
     case 'cupping': return b ? { name: 'session', id: b } : { name: 'cupping' }
     case 'journal': return b ? { name: 'entry', id: b } : { name: 'journal' }
@@ -60,7 +62,7 @@ export function formatRoute(r: Route): string {
   switch (r.name) {
     case 'brew': return '#/'
     case 'timer': return `#/brew/${enc(r.id)}`
-    case 'edit': return r.id ? `#/brew/${enc(r.id)}/edit` : '#/brew/new'
+    case 'edit': return r.preset === 'v60-starter' ? '#/first-brew' : r.id ? `#/brew/${enc(r.id)}/edit` : '#/brew/new'
     case 'settings': return '#/settings'
     case 'grinder': return '#/grinder'
     case 'grind': return r.logId ? `#/grind/${enc(r.logId)}` : '#/grind'

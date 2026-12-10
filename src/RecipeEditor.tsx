@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
+import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
 import { normalizeGrind } from './grinders/grind'
@@ -15,14 +16,16 @@ import type { WaterTdsBand } from './water/tds'
 
 export function RecipeEditor({
   initial,
+  preset,
   profile,
   onSave,
   onCancel,
   onDelete,
 }: {
   initial?: Recipe
+  preset?: 'v60-starter'
   profile: GrinderProfile
-  onSave: (r: Recipe) => void
+  onSave: (r: Recipe) => boolean | void
   onCancel: () => void
   onDelete?: (id: string) => void
 }) {
@@ -30,12 +33,14 @@ export function RecipeEditor({
   const [r, setR] = useState<Recipe>(
     () => initial ?? {
       id: uid(),
-      title: '',
-      method: 'v60',
-      doseG: 15,
-      waterG: 250,
-      tempC: 92,
-      steps: [{ duration: 45, pourTo: 60, note: 'блюм' }],
+      ...(preset === 'v60-starter' ? firstBrewPlan() : {
+        title: '',
+        method: 'v60',
+        doseG: 15,
+        waterG: 250,
+        tempC: 92,
+        steps: [{ duration: 45, pourTo: 60, note: 'блюм' }],
+      }),
       createdAt: Date.now(),
     }
   )
@@ -100,7 +105,9 @@ export function RecipeEditor({
   const setStep = (i: number, p: Partial<BrewStep>) =>
     update({ ...r, steps: r.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) })
 
+  const presetSaved = useRef(false)
   const save = () => {
+    if (preset && presetSaved.current) return
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
@@ -108,7 +115,8 @@ export function RecipeEditor({
     }
     /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
     const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? profile.grinder })
-    onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
+    const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
+    if (preset && saved === true) presetSaved.current = true
   }
 
   return (

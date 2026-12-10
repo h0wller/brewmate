@@ -13,6 +13,7 @@ import { StorageWarning } from './StorageWarning'
 import type { Tombstones } from './sync/merge'
 import { BrewTimer } from './BrewTimer'
 import { RecipeEditor } from './RecipeEditor'
+import { FirstBrewCard } from './FirstBrewCard'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -133,10 +134,11 @@ export default function App() {
     setDeleted(d => ({ ...d, [id]: Math.max(Object.hasOwn(d, id) ? d[id] : 0, timestamp) }))
   }
 
-  const upsertRecipe = (r: Recipe) => {
+  const upsertRecipe = (r: Recipe): boolean => {
     const s = stamp(r)
-    if (!saveRecipeChange(recipes.some(x => x.id === s.id) ? recipes.map(x => x.id === s.id ? s : x) : [s, ...recipes])) return
+    if (!saveRecipeChange(recipes.some(x => x.id === s.id) ? recipes.map(x => x.id === s.id ? s : x) : [s, ...recipes])) return false
     navigate({ name: 'brew' }, { replace: true })
+    return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
@@ -284,8 +286,9 @@ export default function App() {
         if (route.id && !r) return <NotFound to={{ name: 'brew' }} label="Рецепты" />
         return (
           <RecipeEditor
-            key={route.id ?? 'new'}
+            key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
             initial={r}
+            preset={route.preset}
             profile={profile}
             onSave={upsertRecipe}
             onCancel={() => goBack({ name: 'brew' })}
@@ -403,7 +406,10 @@ export default function App() {
               node.focus()
             }
           }}>Рецепты</h2>
-          {recipes.length === 0 && <div className="small">Пока пусто — создай первый рецепт ☕️</div>}
+          {recipes.length === 0 && <FirstBrewCard
+            onStart={() => navigate({ name: 'edit', preset: 'v60-starter' })}
+            onCreate={() => navigate({ name: 'edit' })}
+          />}
           {recipes.map(r => {
             let draftStatus: 'run' | 'pause' | 'done' | null = null
             try { draftStatus = getActiveBrewSessionStatus(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
