@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
-      RED_SHA: ac08a4ddec9d76b7657e03bcaa631d542f5bbb0f
+      RED_SHA: 78d80bb2e0f1137620eb8e32a24d6bd2bbc3082d
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,8 +35,9 @@ jobs:
           set -e
           echo "$code" | tee "$RUNNER_TEMP/r2-v2/red-exit.txt"
           test "$code" -eq 1
-          grep -F 'exports actual persisted known and opaque records only inside the complete v2 payload' "$RUNNER_TEMP/r2-v2/red.log"
-          grep -F 'unwraps a complete nested archive without dropping a single observation or ordinary field' "$RUNNER_TEMP/r2-v2/red.log"
+          grep -F 'rejects a row dropped by sanitizer in recipes (v2 only)' "$RUNNER_TEMP/r2-v2/red.log"
+          grep -F 'rejects a row dropped by sanitizer in photoProfiles (v2 only)' "$RUNNER_TEMP/r2-v2/red.log"
+          grep -F '8 failed' "$RUNNER_TEMP/r2-v2/red.log"
           grep -F 'AssertionError' "$RUNNER_TEMP/r2-v2/red.log"
           git checkout --detach "$GITHUB_SHA"
           git rev-parse HEAD | tee "$RUNNER_TEMP/r2-v2/green-sha.txt"

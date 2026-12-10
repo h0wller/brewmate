@@ -1,5 +1,5 @@
 import type { GrinderProfile } from './types'
-import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData, LocalSyncData } from './sync/merge'
 import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted, readStoredRecipes } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
@@ -88,12 +88,25 @@ function unwrapBackupFile(raw: unknown): unknown {
 }
 
 export function parseBackupJson(text: string): unknown {
-  const raw = unwrapBackupFile(JSON.parse(text))
+  const file: unknown = JSON.parse(text)
+  const raw = unwrapBackupFile(file)
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
       'Импорт остановлен до сохранения данных. Сохраните исходный файл и обновите приложение на совместимую версию.',
     )
+  }
+  // Do not admit a complete v2 archive if the ordinary reader would
+  // silently discard any collection row. Compare counts, not field equality:
+  // supported legacy migrations and optional-field cleanup remain permitted.
+  // Keep the existing opaque-curve refusal above and the v1 reader unchanged.
+  if (isJsonObject(file) && file.version === 2 && isJsonObject(raw)) {
+    let projected: AppData
+    try { projected = sanitizeData(raw) }
+    catch { return incompatibleBackup() }
+    if (backupCollections.some(key => !Array.isArray(raw[key]) || projected[key].length !== raw[key].length)) {
+      return incompatibleBackup()
+    }
   }
   return raw
 }
