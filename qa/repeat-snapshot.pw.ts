@@ -282,7 +282,7 @@ for (const kind of ['changed', 'invalid', 'deleted', 'notes'] as const) {
     await expect(repeat(page)).toBeVisible()
     const other = await context.newPage()
     await other.goto('/')
-    await expect(other.getByRole('heading', { name: /BrewMate/ })).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
     await other.evaluate(({ logKey, deletionKey, log, kind }) => {
       if (kind === 'deleted') {
         localStorage.setItem(deletionKey, JSON.stringify({ [log.id]: 100 }))
