@@ -1,6 +1,6 @@
 import type { BeanProfile } from '../../types'
 import { recommend } from '../../beans/engine'
-import type { MethodKey, WaterKey } from '../../beans/engine'
+import type { MethodKey, MoccamasterMode, WaterKey } from '../../beans/engine'
 import { METHODS, WATER_PROFILES } from '../../beans/engine'
 import type { SkillLevel } from '../level'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from '../../beans/presetEvidence'
@@ -12,10 +12,11 @@ export function recipeAdvice(
   dose = 15,
   waterProfile: WaterKey | null = null,
   level: SkillLevel = 'enthusiast',
+  moccamasterMode?: MoccamasterMode,
 ): string {
   if (!Number.isFinite(dose) || dose < 1 || dose > 500) return 'Доза для рекомендации должна быть от 1 до 500 г.'
   const effectiveWaterProfile = waterProfile ?? 'balanced'
-  const rec = recommend(bean, method, effectiveWaterProfile, dose)
+  const rec = recommend(bean, method, effectiveWaterProfile, dose, moccamasterMode)
   const water = Math.round(dose * rec.ratio)
   const lines = [
     `Метод: ${METHODS[method].label}.`,
@@ -29,7 +30,9 @@ export function recipeAdvice(
     `Температура ${rec.temp} °C.`,
     `Помол: ${rec.size}${rec.nudge === -1 ? ' (чуть мельче)' : rec.nudge === 1 ? ' (чуть крупнее)' : ''}.`,
     method === 'moccamaster'
-      ? `Ручное предсмачивание в этом плане: ${rec.bloom} с.`
+      ? rec.moccamasterMode === 'standard'
+        ? 'Штатный цикл без ручного предсмачивания.'
+        : `Ручное предсмачивание в этом плане: ${rec.bloom} с.`
       : method === 'v60' || method === 'drip'
         ? `Блюм: ${rec.bloom} с.`
         : 'Отдельное предсмачивание не предусмотрено этим рецептом.',

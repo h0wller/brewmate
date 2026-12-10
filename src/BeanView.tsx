@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
   LEVEL_LABEL, METHODS, WATER_PROFILES, analyzeBeanPhoto, daysSince, recommend, recipeFromBean,
 } from './beans/engine'
-import type { MethodKey, RoastLevel, WaterKey } from './beans/engine'
+import type { MethodKey, MoccamasterMode, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
@@ -47,6 +47,8 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const [method, setMethod] = useState<MethodKey | null>(selection?.method ?? null)
   const [dose, setDose] = useState<number | null>(selection?.dose ?? null)
   const [water, setWater] = useState<WaterKey | null>(selection?.water ?? null)
+  const [moccamasterMode, setMoccamasterMode] = useState<MoccamasterMode>(selection?.moccamasterMode ?? 'manual-prewet')
+  const moccamasterModeGroup = useId()
   const [busy, setBusy] = useState(false)
   const [busyAI, setBusyAI] = useState(false)
   const [err, setErr] = useState('')
@@ -61,7 +63,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const set = (p: Partial<BeanProfile>) => onChange({ ...bean, ...p })
   const doseOk = inRange(dose, 1, 500)
   const ready = method !== null && doseOk
-  const rec = ready ? recommend(bean, method, water ?? 'balanced', dose) : null
+  const rec = ready ? recommend(bean, method, water ?? 'balanced', dose, moccamasterMode) : null
   const photoProfiles = loadPhotoProfiles()
   const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
   const historicalRecipe = method !== null && doseOk && dose !== null
@@ -95,16 +97,21 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const chooseMethod = (value: MethodKey) => {
     const next = method === value ? null : value
     setMethod(next)
-    onRecommendationChange?.({ beanId: bean.id, method: next, dose, water })
+    onRecommendationChange?.({ beanId: bean.id, method: next, dose, water, ...(next === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const chooseDose = (value: number | null) => {
     setDose(value)
-    onRecommendationChange?.({ beanId: bean.id, method, dose: value, water })
+    onRecommendationChange?.({ beanId: bean.id, method, dose: value, water, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const chooseWater = (value: WaterKey) => {
     const next = water === value ? null : value
     setWater(next)
-    onRecommendationChange?.({ beanId: bean.id, method, dose, water: next })
+    onRecommendationChange?.({ beanId: bean.id, method, dose, water: next, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
+  }
+  const chooseMoccamasterMode = (mode: MoccamasterMode) => {
+    setMoccamasterMode(mode)
+    setAiResult(null)
+    onRecommendationChange?.({ beanId: bean.id, method, dose, water, moccamasterMode: mode })
   }
 
   const onPhoto = async (f: File) => {
@@ -133,6 +140,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         bean, method, doseG: dose, water: water ?? 'balanced',
         waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
         profile,
+        moccamasterMode,
       })
       onChange(res.bean)
       setAiResult(res)
@@ -188,6 +196,17 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       </div>
       {dose !== null && !doseOk && <div className="small" style={{ color: '#ff6961', marginTop: 0 }}>Доза от 1 до 500 г</div>}
 
+      {method === 'moccamaster' && (
+        <fieldset disabled={busyAI}>
+          <legend>Режим Moccamaster</legend>
+          <div><label><input type="radio" name={moccamasterModeGroup}
+            checked={moccamasterMode === 'manual-prewet'} onChange={() => chooseMoccamasterMode('manual-prewet')} />
+            {' '}С ручным предсмачиванием</label></div>
+          <div><label><input type="radio" name={moccamasterModeGroup}
+            checked={moccamasterMode === 'standard'} onChange={() => chooseMoccamasterMode('standard')} />
+            {' '}Штатный цикл без предсмачивания</label></div>
+        </fieldset>
+      )}
       <div className="small">3. Вода (по желанию)</div>
       <div className="lotChips">
         {(Object.keys(WATER_PROFILES) as WaterKey[]).map(w => (
@@ -333,7 +352,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
               {BREW_KNOWLEDGE.moccamaster.sources.map(source => (
                 <div key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}: {source.title}</a></div>
               ))}
-              <div>Предсмачивание показано как опциональный эксперимент, а не требование производителя.</div>
+              <div>{moccamasterMode === 'standard'
+                ? 'Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.'
+                : 'Предсмачивание показано как опциональный эксперимент, а не требование производителя.'}</div>
             </div>
           )}
           <div className="tip">
