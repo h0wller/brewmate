@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { CuppingSession } from './types'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
@@ -14,6 +14,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [title, setTitle] = useState('')
   const [n, setN] = useState(2)
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
+  const titleId = useId()
 
   const create = () => {
     onCreate({
@@ -39,8 +40,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       {creating && (
         <div className="card" style={{ display: 'block', cursor: 'default' }}>
           <div className="row">
-            <label>Название</label>
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
+            <label htmlFor={titleId}>Название</label>
+            <input id={titleId} value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
           </div>
           <div className="row">
             <label>Лотов</label>
@@ -52,8 +53,10 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
           </div>
           <div className="row">
             <label>Форма</label>
-            <button className={'chip' + (form === 'sca' ? ' on' : '')} onClick={() => setForm('sca')}>SCA</button>
-            <button className={'chip' + (form === 'coe' ? ' on' : '')} onClick={() => setForm('coe')}>CoE</button>
+            <button className={'chip' + (form === 'sca' ? ' on' : '')} aria-pressed={form === 'sca'}
+              onClick={() => setForm('sca')}>SCA</button>
+            <button className={'chip' + (form === 'coe' ? ' on' : '')} aria-pressed={form === 'coe'}
+              onClick={() => setForm('coe')}>CoE</button>
           </div>
           <button className="btn" onClick={create}>Создать</button>
         </div>
