@@ -201,6 +201,7 @@ async function armR2(page: Page) {
   await panel(page).getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(panel(page).getByText('Нажмите кнопку измерения на R2.', { exact: true })).toBeVisible()
 }
+const r2Evidence = (page: Page) => panel(page).getByRole('group', { name: 'Показания образца R2' })
 const confirmR2 = (page: Page) => panel(page).getByLabel('Показание совпадает с экраном R2')
 const emitR2 = (page: Page, name = 'test-r2-result') => page.evaluate(name => window.dispatchEvent(new Event(name)), name)
 
@@ -211,6 +212,9 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await expect(save(page)).toBeDisabled()
   await emitR2(page)
   await expect(confirmR2(page)).toBeVisible()
+  await expect(r2Evidence(page)).toBeVisible()
+  await expect(r2Evidence(page).getByText('Температура образца: 17,9 °C', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Показатель преломления (RI): 1,34741', { exact: true })).toBeVisible()
   expect(await disk(page)).toEqual([])
   await expect(save(page)).toBeDisabled()
   await panel(page).getByLabel('Фактическая доза, г').fill('18')
@@ -231,6 +235,8 @@ test('BLE requires explicit screen confirmation, then saves source and actual ma
   await page.reload()
   await expect(saved(page).getByText('16,22%', { exact: true })).toBeVisible()
   await expect(saved(page).getByText(/Bluetooth/)).toBeVisible()
+  await expect(saved(page).getByText(/17,9 °C.*RI 1,34741/)).toBeVisible()
+  await expect(r2Evidence(page)).toHaveCount(0)
 })
 
 test('disconnect and device error invalidate unconfirmed candidates; manual mode stays usable', async ({ page }) => {
@@ -241,6 +247,7 @@ test('disconnect and device error invalidate unconfirmed candidates; manual mode
   await confirmR2(page).check()
   await emitR2(page, 'test-r2-disconnect')
   await expect(confirmR2(page)).toHaveCount(0)
+  await expect(r2Evidence(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([])
   await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
@@ -566,11 +573,17 @@ test('three-round device average is available only after finish and persists exa
   await armR2(page)
   await emitR2(page, 'test-r2-average-rounds')
   await expect(panel(page).getByText(/Измерение… 3\/3/)).toBeVisible()
+  await expect(r2Evidence(page)).toHaveCount(0)
   await expect(confirmR2(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
   expect(await disk(page)).toEqual([])
   await emitR2(page, 'test-r2-average-finish')
   await expect(confirmR2(page)).toBeVisible()
+  await expect(r2Evidence(page).getByText('Раунд 1: 8,14% · 16,9 °C · RI 1,34745', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Раунд 2: 8,15% · 16,9 °C · RI 1,34745', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText('Раунд 3: 8,15% · 16,9 °C · RI 1,34745', { exact: true })).toBeVisible()
+  await expect(r2Evidence(page).getByText(/Средняя температура|Средний RI|Показатель преломления \(RI\):/)).toHaveCount(0)
+  expect(await disk(page)).toEqual([])
   await expect(save(page)).toBeDisabled()
   await panel(page).getByLabel('Фактическая доза, г').fill('18')
   await panel(page).getByLabel('Масса напитка, г').fill('36')
@@ -600,6 +613,52 @@ test('checksum-valid positive TDS with invalid RI never becomes a saveable measu
   await expect(panel(page).getByText(/Измерение не завершено \(protocol\)/)).toBeVisible()
   await expect(confirmR2(page)).toHaveCount(0)
   await expect(save(page)).toBeDisabled()
+  expect(await disk(page)).toEqual([])
+  await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
+  await fill(page, false)
+  await save(page).click()
+  await expect(saved(page).getByText('1,38%', { exact: true })).toBeVisible()
+  expect((await disk(page))[0].measurement.readings[0].source).toBe('manual')
+})
+
+test('R2 explicit Bluefy alternative uses a separate gesture and retains strict device checks (#193)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const requests: unknown[] = []
+    Object.defineProperty(window, 'r2TestDiscoveryRequests', { value: requests })
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async (options: unknown) => {
+        requests.push(options)
+        throw { name: 'NotFoundError' }
+      },
+    } })
+  })
+  await open(page)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NotFoundError/)).toBeVisible()
+  const calls = () => page.evaluate(() => (window as unknown as { r2TestDiscoveryRequests: unknown[] }).r2TestDiscoveryRequests)
+  expect(await calls()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [0x00ff] }])
+  await panel(page).getByRole('button', { name: 'Подключить R2 через Bluefy', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NotFoundError/)).toBeVisible()
+  expect(await calls()).toEqual([
+    { filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [0x00ff] },
+    { filters: [{ namePrefix: 'DiFluid R2', services: [0x00ff] }] },
+  ])
+  expect(await disk(page)).toEqual([])
+})
+
+test('R2 bridge rejection reports safe stage and preserves offline manual capture (#193)', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async () => { throw { name: 'NetworkError', message: 'private-device-identifier' } },
+    } })
+  })
+  await open(page)
+  await context.setOffline(true)
+  await panel(page).getByRole('button', { name: 'Bluetooth R2', exact: true }).click()
+  await panel(page).getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel(page).getByText(/R2-CHOOSER\/NetworkError/)).toBeVisible()
+  await expect(panel(page).getByText(/private-device-identifier/)).toHaveCount(0)
   expect(await disk(page)).toEqual([])
   await panel(page).getByRole('button', { name: 'Ручной ввод', exact: true }).click()
   await fill(page, false)

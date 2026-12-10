@@ -17,6 +17,8 @@ type History = { records: ExtractionRecord[]; warning?: string; unanchored?: boo
 const forCup = (records: ExtractionRecord[], cup: Cup) => records.filter(record => matchesExtractionRecordCup(record, cup))
 const numberText = (value: number) => String(value).replace('.', ',')
 const percent = (value: number) => numberText(value) + '%'
+const nativeTemperature = (sample: R2Result['samples'][number]) => sample.sampleTemperature.value.toFixed(1).replace('.', ',') + ' °' + sample.sampleTemperature.unit
+const nativeRi = (sample: R2Result['samples'][number]) => sample.refractiveIndex.toFixed(5).replace('.', ',')
 const yieldText = (value: number) => value < 0.005 ? '<0,01%' : value.toFixed(2).replace('.', ',') + '%'
 const instrumentName = (instrument: Instrument) => instrument === 'difluid-r2' ? 'DiFluid R2' : 'Другой рефрактометр'
 
@@ -166,7 +168,11 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
     {mode === 'ble' && !pending && <div style={{ marginBottom: 12 }}>
       <div className="small">Экспериментальная поддержка DFT-R102 / V230. Сверяйте результат с экраном прибора.</div>
       {(capture.state.kind === 'idle' || capture.state.kind === 'disconnected' || capture.state.kind === 'failed') &&
-        <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect()}>Подключить R2</button>}
+        <>
+          <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect()}>Подключить R2</button>
+          <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.connect('service-filter')}>Подключить R2 через Bluefy</button>
+          <div className="small">Альтернативный поиск по имени и сервису. Совместимость с Bluefy пока проверяется.</div>
+        </>}
       {capture.state.kind === 'connecting' && <div role="status">Подключение к R2…</div>}
       {capture.identity && <div className="small">{capture.identity.model} · {capture.identity.firmware}</div>}
       {capture.state.kind === 'ready' && <button type="button" className="btn secondary" disabled={blocked} onClick={() => void capture.arm()}>Принять измерение с R2</button>}
@@ -179,6 +185,17 @@ export function ExtractionPanel({ cup, pendingDeletion = false }: { cup: Cup; pe
       {liveResult && <div>
         <div className="small">{liveResult.mode === 'single' ? 'Одиночное измерение' : 'Среднее прибора · ' + liveResult.samples.length + ' раундов'}</div>
         <div className="small">Получено с R2: {percent(liveResult.tdsPercent)}. До подтверждения не сохраняется.</div>
+        <div role="group" aria-label="Показания образца R2" className="small" style={{ marginTop: 8 }}>
+          {liveResult.mode === 'single' && liveResult.samples[0] ? <>
+            <div>Температура образца: {nativeTemperature(liveResult.samples[0])}</div>
+            <div>Показатель преломления (RI): {nativeRi(liveResult.samples[0])}</div>
+          </> : <>
+            <div>Отдельные раунды (температура и RI не усредняются):</div>
+            <ul style={{ margin: '4px 0', paddingInlineStart: 20 }}>
+              {liveResult.samples.map((sample, index) => <li key={index}>Раунд {index + 1}: {percent(sample.tdsPercent)} · {nativeTemperature(sample)} · RI {nativeRi(sample)}</li>)}
+            </ul>
+          </>}
+        </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
           <input type="checkbox" checked={confirmed === liveResult} disabled={blocked} onChange={event => setConfirmed(event.target.checked ? liveResult : null)} style={{ width: 'auto' }}/>
           Показание совпадает с экраном R2
