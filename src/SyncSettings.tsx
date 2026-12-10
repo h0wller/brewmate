@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { withJournalMutation } from './journalMutation'
 import { emptyProfile } from './grinders/profile'
+import { readProfileSnapshot } from './grinders/profileCommit'
 import { confirmProfileRestoreUnderLock, planProfileRestoreUnderLock } from './grinders/profileEditor'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY } from './grind/store'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
@@ -105,7 +106,15 @@ export function SyncSettings({ initial, local, profile, assertProfileRestoreRead
           `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
         )
       }
-      if (!hasIncomingProfile) { apply(null); return }
+      // A configured device does not need to restore the incoming profile.
+      // Use fresh persisted data, not the rendered projection. This path
+      // never writes the grinder key and keeps unrelated imports available
+      // even without Web Locks. Actual restoration still requires the lock
+      // and repeats the decision under it.
+      if (!hasIncomingProfile || profileToRestore(raw, readProfileSnapshot().profile) === null) {
+        apply(null)
+        return
+      }
       const keys = [
         'brewmate.recipes.v1', 'brewmate.cupping.v1', 'brewmate.beans.v1',
         'brewmate.logs.v1', 'brewmate.deleted.v1', GRIND_CHECKS_KEY,
