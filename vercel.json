@@ -1,5 +1,10 @@
 {
   "functions": {
     "api/vision.ts": { "maxDuration": 60 }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "fix/234-timer-rollback-checkpoint": false
+    }
   }
 }

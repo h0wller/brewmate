@@ -25,7 +25,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
-  const [msgs, setMsgs] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
+  const [msgs, setMsgs] = useState<{ role: 'user' | 'assistant'; text: string; localOnly?: boolean }[]>([])
   const [busy, setBusy] = useState(false)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
 
@@ -44,7 +44,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   }, [open])
 
 
-  const say = (text: string) => setMsgs(m => [...m, { role: 'assistant', text }])
+  const say = (text: string, localOnly = false) => setMsgs(m => [...m, { role: 'assistant', text, localOnly }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {
     setScenario(sc)
     if (sc === 'recipe') {
@@ -57,7 +57,10 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
         return
       }
-      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode))
+      say(
+        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode),
+        selection.method === 'moccamaster',
+      )
     }
     else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else say(explainTerm('dose'))
@@ -68,11 +71,12 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     if (!q || busy) return
     setInput('')
     setMsgs(m => [...m, { role: 'user', text: q }])
+    // A Moccamaster recipe scenario is local; it must not enter either remote history.
+    const history = msgs.filter(m => !m.localOnly).map(m => ({ role: m.role, content: m.text }))
     const cfg = loadAIConfig()
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
       try {
-        const history = msgs.map(m => ({ role: m.role, content: m.text }))
         const reply = await askCompanionFree(q, context, history)
         setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       } catch (e) {
@@ -84,7 +88,6 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     }
     setBusy(true)
     try {
-      const history = msgs.map(m => ({ role: m.role, content: m.text }))
       const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, history, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
