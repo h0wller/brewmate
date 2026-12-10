@@ -5,7 +5,8 @@ import { loadAIConfig } from '../ai/client'
    без ключа подсказывает, как его добавить. */
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
-import { buildCompanionMessages, toRemoteHistory } from './chat'
+import { buildCompanionMessages } from './chat'
+import type { CompanionUiMessage } from './chat'
 import { askCompanionBYOK, askCompanionFree } from './chatClient'
 import { isValidBeanRecipeSelection } from './selection'
 import type { BeanRecipeSelection } from './types'
@@ -25,7 +26,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
-  const [msgs, setMsgs] = useState<{ role: 'user' | 'assistant'; text: string; localOnly?: boolean }[]>([])
+  const [msgs, setMsgs] = useState<CompanionUiMessage[]>([])
   const [busy, setBusy] = useState(false)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
 
@@ -71,13 +72,11 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     if (!q || busy) return
     setInput('')
     setMsgs(m => [...m, { role: 'user', text: q }])
-    // A Moccamaster recipe scenario is local; it must not enter either remote history.
-    const history = toRemoteHistory(msgs)
     const cfg = loadAIConfig()
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
       try {
-        const reply = await askCompanionFree(q, context, history)
+        const reply = await askCompanionFree(q, context, msgs)
         setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       } catch (e) {
         setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
@@ -88,7 +87,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     }
     setBusy(true)
     try {
-      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, history, q))
+      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, msgs, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])

@@ -74,7 +74,9 @@ describe('BeanView Moccamaster mode', () => {
     const html = renderBean(bean, { beanId: 'bean-1', method: 'moccamaster', dose: 30, water: 'balanced', moccamasterMode: 'standard' })
 
     expect(html).toContain('Режим Moccamaster')
-    expect(html.match(/type="radio"/g)).toHaveLength(2)
+    expect(html).toContain('С ручным предсмачиванием')
+    expect(html).toContain('Штатный цикл без предсмачивания')
+    expect(html.match(/checked=""/g)).toHaveLength(1)
     expect(html).toContain('Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.')
     expect(html).not.toContain('Предсмачивание показано как опциональный эксперимент')
   })
