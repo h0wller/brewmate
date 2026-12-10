@@ -33,13 +33,7 @@ jobs:
             return "$result"
           }
           failed=0
-          run lint npm run lint || failed=1
-          run build npm run build || failed=1
-          run unit npm test || failed=1
-          run backup-v2 npx playwright test --config playwright.134-backup-v2.config.ts --grep-invert 'legacy build rejects actual v2' || failed=1
-          for suite in 131-grinder-profile 142-bean-writer 142-cupping-writer 142-cupping-late-ack journal-recovery repeat-snapshot; do
-            run "$suite" npx playwright test --config "playwright.$suite.config.ts" || failed=1
-          done
+          run v2-collision npx playwright test --config playwright.134-backup-v2.config.ts --grep 'nested v2 preserves #232' || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()

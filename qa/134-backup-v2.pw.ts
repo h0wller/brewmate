@@ -204,3 +204,59 @@ test('legacy build rejects actual v2 export with zero writes and keeps ordinary 
     expect(await readSlot(old, logKey)).toEqual(ordinary.logs)
   } finally { await legacy.close() }
 })
+
+
+test('nested v2 preserves #232 bean collision refusal and distinct-identity restore', async ({ page, context, browser }, testInfo) => {
+  const { value } = await sourceArchive(page, context, testInfo.outputPath('actual-v2-source.json'))
+  const beanKey = 'brewmate.beans.v1'
+  const profileKey = 'brewmate.grinder.v1'
+  const existingBean = { id: 'synthetic-bean-collision', name: 'Existing bean', createdAt: 10, updatedAt: 11 }
+  const incomingBean = { id: existingBean.id, name: 'Different bean identity', createdAt: 20, updatedAt: 21 }
+  const existingCup = { ...cup, id: 'existing-v2-cup', title: 'Existing measured cup' }
+  const existingObservation = { ...observations[1], id: 'existing-v2-observation', logId: existingCup.id }
+  const existingProfile = { calibration: { fine: '12', coarse: '30' } }
+  const target = await browser.newContext({ baseURL: origin, serviceWorkers: 'block' })
+  try {
+    await isolate(target)
+    await target.addInitScript(({ origin, data }) => {
+      if (location.origin !== origin || localStorage.getItem('__v2_collision_seeded')) return
+      for (const [key, value] of Object.entries(data)) localStorage.setItem(key, JSON.stringify(value))
+      localStorage.setItem('__v2_collision_seeded', 'yes')
+    }, { origin, data: { [beanKey]: [existingBean], [logKey]: [existingCup],
+      [observationKey]: [existingObservation], [profileKey]: existingProfile } })
+    const dest = await target.newPage()
+    await settings(dest)
+    expect(await readSlot(dest, beanKey)).toEqual([existingBean])
+    expect(await readSlot(dest, logKey)).toEqual([existingCup])
+    expect(await readSlot(dest, observationKey)).toEqual([existingObservation])
+    expect(await readSlot(dest, profileKey)).toEqual(existingProfile)
+    const before = await snapshot(dest)
+    await watchWrites(dest)
+    const incoming = { ...value, payload: { ...value.payload, beans: [incomingBean] } }
+    await upload(dest, Buffer.from(JSON.stringify(incoming)))
+    await expect(dest.getByText(/❌ Импорт: В копиях найдены разные записи о зерне с одинаковым ID/)).toBeVisible()
+    await expect(dest.getByText(/✅ Импортировано:/)).toHaveCount(0)
+    expect(await writes(dest)).toEqual([])
+    expect(await snapshot(dest)).toEqual(before)
+    await dest.reload()
+    await expect(dest.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    expect(await snapshot(dest)).toEqual(before)
+    const distinctBean = { ...incomingBean, id: 'synthetic-distinct-bean' }
+    await watchWrites(dest)
+    await upload(dest, Buffer.from(JSON.stringify({ ...incoming, payload: { ...incoming.payload, beans: [distinctBean] } })))
+    await expect(success(dest)).toBeVisible()
+    expect(await writes(dest)).toContain('set:' + beanKey)
+    expect(await writes(dest)).toContain('set:' + observationKey)
+    await dest.reload()
+    await expect(dest.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const assertRows = async (key: string, rows: unknown[]) => {
+      const stored = await readSlot(dest, key)
+      expect(stored).toHaveLength(rows.length)
+      expect(stored).toEqual(expect.arrayContaining(rows))
+    }
+    await assertRows(beanKey, [existingBean, distinctBean])
+    await assertRows(logKey, [existingCup, cup])
+    await assertRows(observationKey, [existingObservation, ...observations])
+    expect(await readSlot(dest, profileKey)).toEqual(existingProfile)
+  } finally { await target.close() }
+})
