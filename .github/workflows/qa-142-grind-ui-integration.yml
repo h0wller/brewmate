@@ -1,0 +1,68 @@
+name: QA 142 actual Grind UI integration
+on:
+  push:
+    branches: [qa/142-grind-ui-integration-20261210]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and apply exact local candidate
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD | tee qa142-ui.sha
+          test "$(git rev-parse HEAD^)" = 6c509464084b375a5f2bccf92190ab5948db84e7
+          echo '50e28bc1eae98cc83d7c8f23ab8ae34107251fc52a74496b22e690b222663581  qa/142-grind-ui-overlay.tar.xz' | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/bm142"
+          tar -xJf qa/142-grind-ui-overlay.tar.xz -C "$RUNNER_TEMP/bm142"
+          echo "41f85bad85d10d76a65ebc17f03874fe65c223a12f25c325a9d18fc3931c4cba  $RUNNER_TEMP/bm142/combined.patch" | sha256sum -c
+          echo "2cc802275b6f1fce61043950ebf1342e8c8704a5d9eba5daaa4b9a14978be6d9  $RUNNER_TEMP/bm142/wire-ui.py" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/bm142/combined.patch"
+          git apply "$RUNNER_TEMP/bm142/combined.patch"
+          python3 "$RUNNER_TEMP/bm142/wire-ui.py" | tee qa142-ui-source-blobs.log
+          git add -N src
+          git diff --check
+          git diff --stat
+          git diff --binary > qa142-ui-candidate.patch
+          cp qa/142-grind-apply-safety.txt src/sync/grindApplySafety.test.ts
+          cp qa/142-grind-outgoing-safety.txt src/sync/grindOutgoingSafety.test.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Full build
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee qa142-ui-build.log
+      - name: Full Vitest
+        if: steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee qa142-ui-vitest.log
+      - name: Install Chromium
+        if: always() && steps.build.outcome == 'success'
+        run: npx playwright install --with-deps chromium
+      - name: Real GrindHelp UI acceptance
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -o pipefail
+          npx playwright test --config playwright.142-grind-ui-integration.config.ts 2>&1 | tee qa142-ui-browser.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa142-ui-integration
+          path: |
+            qa142-ui*
+            test-results/
+          retention-days: 7
