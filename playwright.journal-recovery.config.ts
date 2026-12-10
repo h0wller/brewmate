@@ -6,7 +6,7 @@ import lifecycleConfig from './playwright.config'
 export default defineConfig({
   ...lifecycleConfig,
   testDir: './qa',
-  testMatch: ['**/journal-recovery.pw.ts', '**/232-unseen-marker.pw.ts', '**/recipe-only-opaque.pw.ts'],
+  testMatch: '**/journal-recovery.pw.ts',
   workers: 1,
   use: {
     ...lifecycleConfig.use,

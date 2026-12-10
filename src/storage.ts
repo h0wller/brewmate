@@ -109,23 +109,6 @@ export const loadSessions = (): CuppingSession[] => readList<CuppingSession>(CKE
 export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
 
 export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
-/** A blocked or ambiguous read must not turn a backup merge into data loss. */
-export function readStoredBeans(): BeanProfile[] {
-  try {
-    const source: unknown = JSON.parse(localStorage.getItem(BKEY) ?? '[]')
-    if (!Array.isArray(source)) throw new Error()
-    const ids = new Set<string>()
-    for (const bean of source) {
-      if (!hasStoredId(bean) || !bean.id.trim() || ids.has(bean.id)) throw new Error()
-      if ('updatedAt' in bean && !Number.isFinite(bean.updatedAt)) throw new Error()
-      ids.add(bean.id)
-    }
-    return source as BeanProfile[]
-  } catch {
-    throw new Error('Не удалось безопасно прочитать исходные записи о зерне. Импорт не начат.')
-  }
-}
-
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)
 
 export const loadLogs = (): BrewLog[] => sanitizeData({ logs: readList<BrewLog>(LKEY) }).logs

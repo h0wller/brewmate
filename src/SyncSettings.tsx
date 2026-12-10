@@ -1,25 +1,23 @@
 import { useRef, useState } from 'react'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
-import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
+import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile } from './types'
-import { assertBeanBackupSnapshotContainsDrafts, assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, loadRecipeListSnapshot, readStoredBeans, readStoredDeleted, saveRecipeListChange, saveRecipes } from './storage'
+import { assertLocalJournalWritable, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
-import type { RecipeListSnapshot } from './recipeListStorage'
 
-export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
-  onRecipesImported: (snapshot: RecipeListSnapshot) => void
   onClose: () => void
   onOpenGrinder: () => void
   onOpenAI: () => void
@@ -74,41 +72,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
         throw new Error('в файле нет данных BrewMate')
       }
-      // A tab can outlive the snapshot it rendered. Verify and merge the same
-      // persisted Bean list rather than overwriting a sibling's saved record.
-      const current = { ...local, beans: readStoredBeans() }
-      assertBeanBackupSnapshotContainsDrafts(local.beans, current.beans)
-      assertNoLiveBeanBackupCollision(current, incoming)
-      // A v1 file that only adds fresh recipes must not write unrelated collections.
-      const recipeOnlyKeys = ['app', 'version', 'exportedAt', 'recipes', 'sessions', 'beans',
-        'logs', 'grindChecks', 'dialInProfiles', 'photoProfiles', 'deleted', 'grinderProfile']
-      if (raw && typeof raw === 'object' &&
-        'app' in raw && raw.app === 'brewmate' && 'version' in raw && raw.version === 1 &&
-        Object.keys(raw).every(key => recipeOnlyKeys.includes(key)) &&
-        incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length &&
-        !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length &&
-        !incoming.photoProfiles.length && !Object.keys(incoming.deleted).length && !restored && !rawProfiles.length) {
-        const previous = loadRecipeListSnapshot()
-        const knownIds = new Set(previous.recipes.map(recipe => recipe.id))
-        // Updating an existing recipe or replaying a marked ID stays outside this slice.
-        const confirmedDeleted = readStoredDeleted()
-        if (incoming.recipes.every(recipe => !knownIds.has(recipe.id) &&
-          !Object.hasOwn(confirmedDeleted, recipe.id) && !Object.hasOwn(local.deleted, recipe.id))) {
-          const next = [...previous.recipes, ...incoming.recipes].sort((a, b) => b.createdAt - a.createdAt)
-          const saved = saveRecipeListChange(previous, next)
-          if (!saved) throw new Error('Не удалось сохранить список рецептов. Остальные данные не изменились.')
-          onRecipesImported(saved)
-          setMsg(`✅ Импортировано: рецептов ${incoming.recipes.length} (добавлено к текущим рецептам)`)
-          return
-        }
-      }
-      // Full imports write the entire marker map. An unseen committed deletion,
-      // or a local intent whose write failed, must not be replaced by this import.
-      const confirmedDeleted = readStoredDeleted()
-      if (stableJson(local.deleted) !== stableJson(confirmedDeleted)) {
-        throw new Error('Состояние удалений изменилось или не сохранено. Проверьте изменения в открытых вкладках. Импорт остановлен до записи.')
-      }
-      const merged = mergeData({ ...current, deleted: confirmedDeleted }, incoming)
+      assertNoLiveBeanBackupCollision(local, incoming)
+      const merged = mergeData(local, incoming)
       const dialInProfiles = rawProfiles.length
         ? dialInProfilesToRestore(raw, loadDialInProfiles())
         : merged.dialInProfiles

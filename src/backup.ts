@@ -1,5 +1,5 @@
-import type { BeanProfile, GrinderProfile } from './types'
-import { stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import type { GrinderProfile } from './types'
+import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { readProtectedJournal, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
@@ -16,20 +16,6 @@ export function makeBackup(
   dialInProfiles?: DialInProfile[],
 ) {
   return { app: 'brewmate', version: 1, exportedAt, ...data, logs: data.logs.map(logForStorage), grinderProfile: profile, dialInProfiles: sanitizeDialInProfiles(dialInProfiles ?? data.dialInProfiles) }
-}
-
-/** Never replace a possibly unsaved edit with the older persisted revision. */
-export function assertBeanBackupSnapshotContainsDrafts(rendered: BeanProfile[], stored: BeanProfile[]): void {
-  const byId = new Map(stored.map(bean => [bean.id, bean]))
-  for (const bean of rendered) {
-    const disk = byId.get(bean.id)
-    const renderedRevision = bean.updatedAt ?? 0
-    const diskRevision = disk?.updatedAt ?? 0
-    if (!disk || renderedRevision > diskRevision ||
-      (renderedRevision === diskRevision && stableJson(bean) !== stableJson(disk))) {
-      throw new Error('Перед импортом сохраните изменения о зерне. Данные в открытой вкладке и хранилище не совпадают; импорт остановлен до записи.')
-    }
-  }
 }
 
 /** Import-only check: differing creation times are not ordinary edits.
