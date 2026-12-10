@@ -91,7 +91,7 @@ describe('persisted extraction sidecar', () => {
   it('exports the freshly persisted sidecar without trusting optimistic tombstones', () => {
     install()
     const backup = prepareLocalBackupDownload({ ...emptyData(), deleted: { cup: 40 } }, emptyProfile())
-    expect(JSON.parse(backup.text)).toMatchObject({ extractionRecords: [first], deleted: {} })
+    expect(JSON.parse(backup.text)).toMatchObject({ app: 'brewmate', version: 2, payload: { extractionRecords: [first], deleted: {} } })
   })
 
   it.each([journal, markers])('retains observations if writing %s fails, then prunes on retry', failOn => {
@@ -331,8 +331,9 @@ describe('persisted extraction sidecar', () => {
         })
         expect((update.mock.calls[0][0] as { data: unknown }).data).not.toHaveProperty('stagedExtraction')
         const backup = prepareLocalBackupDownload(readLocalSyncData(emptyData()), emptyProfile())
-        expect(JSON.parse(backup.text)).toMatchObject({ extractionRecords: [first] })
+        expect(JSON.parse(backup.text)).toMatchObject({ app: 'brewmate', version: 2, payload: { extractionRecords: [first] } })
         expect(JSON.parse(backup.text)).not.toHaveProperty('stagedExtraction')
+        expect(JSON.parse(backup.text).payload).not.toHaveProperty('stagedExtraction')
       } else {
         await expect(retry).rejects.toThrow(/чашк/)
         expect(update).not.toHaveBeenCalled()
@@ -468,7 +469,7 @@ describe('persisted extraction sidecar', () => {
       return getItem(k)
     })
     const backup = prepareLocalBackupDownload(data(), emptyProfile(), '2026-12-06T00:00:00Z')
-    expect(JSON.parse(backup.text)).toMatchObject({ logs: [log], extractionRecords: [first] })
+    expect(JSON.parse(backup.text)).toMatchObject({ app: 'brewmate', version: 2, payload: { logs: [log], extractionRecords: [first] } })
     expect(backup.filename).toBe('brewmate-2026-12-06.json')
     expect(reads).toBe(1)
   })

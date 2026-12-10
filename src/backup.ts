@@ -6,6 +6,7 @@ import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
 import { logForStorage } from './brewlog/grindSource'
+import { readExtractionRecords } from './extraction/records'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -39,8 +40,55 @@ export function profileToRestore(raw: unknown, current: GrinderProfile): Grinder
 export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.slice(0, 10)}.json`
 
 
+const backupCollections = ['recipes', 'sessions', 'beans', 'logs', 'grindChecks', 'dialInProfiles', 'photoProfiles'] as const
+const backupV2PayloadKeys = new Set<string>([
+  'app', 'version', 'exportedAt', 'grinderProfile', 'deleted', 'extractionRecords', ...backupCollections,
+])
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function incompatibleBackup(): never {
+  throw new Error('Несовместимый формат резервной копии. Импорт остановлен до сохранения данных. Сохраните исходный файл и откройте его в совместимой версии BrewMate.')
+}
+
+function unresolvedRecovery(): never {
+  throw new Error('Копия содержит необработанные данные восстановления измерений. Обычный импорт остановлен до сохранения данных. Сохраните исходный файл для восстановления.')
+}
+
+/** The outer version is a FILE boundary, not a localStorage or sync version.
+ * Never mirror known collections at the root: tested legacy clients would
+ * accept those collections, discard the observations, and report success.
+ * Legacy flat v1 and unversioned imports retain their existing reader.
+ */
+function unwrapBackupFile(raw: unknown): unknown {
+  if (!isJsonObject(raw)) return raw
+  if (Object.hasOwn(raw, 'rawExtractionRecordsRecovery')) return unresolvedRecovery()
+  if (!Object.hasOwn(raw, 'payload') && (!Object.hasOwn(raw, 'version') || raw.version === 1)) return raw
+
+  if (raw.app !== 'brewmate' || raw.version !== 2 ||
+      Object.keys(raw).length !== 3 || !Object.hasOwn(raw, 'payload') ||
+      !Object.hasOwn(raw, 'app') || !Object.hasOwn(raw, 'version') ||
+      !isJsonObject(raw.payload)) return incompatibleBackup()
+  const payload = raw.payload
+  if (Object.hasOwn(payload, 'rawExtractionRecordsRecovery')) return unresolvedRecovery()
+  if (payload.app !== 'brewmate' || payload.version !== 1 ||
+      Object.keys(payload).some(key => !backupV2PayloadKeys.has(key)) ||
+      typeof payload.exportedAt !== 'string' || !payload.exportedAt ||
+      !backupCollections.every(key => Object.hasOwn(payload, key) && Array.isArray(payload[key])) ||
+      !isJsonObject(payload.grinderProfile) || !isJsonObject(payload.deleted) ||
+      !Object.values(payload.deleted).every(value => typeof value === 'number' && Number.isFinite(value))) {
+    return incompatibleBackup()
+  }
+  // Validate the immutable envelope, not the interpretation of future measurements.
+  // Leave raw nested payloads unchanged; the existing merge boundary checks identity.
+  try {
+    if (!readExtractionRecords(payload.extractionRecords)?.length) return incompatibleBackup()
+  } catch { return incompatibleBackup() }
+  return payload
+}
+
 export function parseBackupJson(text: string): unknown {
-  const raw: unknown = JSON.parse(text)
+  const raw = unwrapBackupFile(JSON.parse(text))
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
@@ -111,7 +159,7 @@ export function prepareLocalBackupDownload(
     extractionRecovery = extractionRaw
     fromMemory = true
     notice = extractionRecovery !== null
-      ? 'Копия из памяти. Необработанные измерения включены отдельно для восстановления; обычный импорт их не применяет.'
+      ? 'Копия из памяти. Необработанные измерения включены отдельно для восстановления; обычный импорт этого файла недоступен.'
       : 'Копия из памяти. Исходные измерения недоступны; полнота копии не подтверждена.'
   }
   // An unconfirmed marker exported today could delete measurements tomorrow.
@@ -125,9 +173,13 @@ export function prepareLocalBackupDownload(
   }
 
   const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
+  const payload = extractionRecovery === null ? backup : { ...backup, rawExtractionRecordsRecovery: extractionRecovery }
+  const needsV2 = !!backup.extractionRecords?.length || extractionRecovery !== null
+  const file = needsV2 ? { app: 'brewmate', version: 2, payload } : payload
+  if (needsV2) notice += ' Сохраните исходный файл; открывайте его только в совместимой версии BrewMate.'
   return {
     filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
-    text: JSON.stringify(extractionRecovery === null ? backup : { ...backup, rawExtractionRecordsRecovery: extractionRecovery }, null, 2),
+    text: JSON.stringify(file, null, 2),
     notice,
     recovery: false,
   }
