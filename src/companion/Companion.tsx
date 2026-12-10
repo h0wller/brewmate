@@ -6,6 +6,7 @@ import { loadAIConfig } from '../ai/client'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
 import { buildCompanionMessages } from './chat'
+import type { CompanionUiMessage } from './chat'
 import { askCompanionBYOK, askCompanionFree } from './chatClient'
 import { isValidBeanRecipeSelection } from './selection'
 import type { BeanRecipeSelection } from './types'
@@ -25,7 +26,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
-  const [msgs, setMsgs] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
+  const [msgs, setMsgs] = useState<CompanionUiMessage[]>([])
   const [busy, setBusy] = useState(false)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
 
@@ -44,7 +45,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   }, [open])
 
 
-  const say = (text: string) => setMsgs(m => [...m, { role: 'assistant', text }])
+  const say = (text: string, localOnly = false) => setMsgs(m => [...m, { role: 'assistant', text, localOnly }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {
     setScenario(sc)
     if (sc === 'recipe') {
@@ -57,7 +58,10 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         say('В карточке зерна выберите метод и корректную дозу от 1 до 500 г — тогда рекомендация будет рассчитана под ваш выбор.')
         return
       }
-      say(recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel()))
+      say(
+        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode),
+        selection.method === 'moccamaster',
+      )
     }
     else if (sc === 'extract') say(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else say(explainTerm('dose'))
@@ -72,8 +76,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
       try {
-        const history = msgs.map(m => ({ role: m.role, content: m.text }))
-        const reply = await askCompanionFree(q, context, history)
+        const reply = await askCompanionFree(q, context, msgs)
         setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       } catch (e) {
         setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
@@ -84,8 +87,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     }
     setBusy(true)
     try {
-      const history = msgs.map(m => ({ role: m.role, content: m.text }))
-      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, history, q))
+      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, msgs, q))
       setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])

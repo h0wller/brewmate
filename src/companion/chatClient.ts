@@ -1,14 +1,14 @@
 import {AIError,parseProxyResponse} from '../ai/client'
 import type {AIConfig} from '../ai/client'
-import {limitCompanionHistory,MAX_COMPANION_MESSAGE_CHARS} from './chat'
-import type {CompanionChatMessage,CompanionHistoryMessage} from './chat'
+import {limitCompanionHistory,toRemoteHistory,MAX_COMPANION_MESSAGE_CHARS} from './chat'
+import type {CompanionChatMessage,CompanionUiMessage} from './chat'
 export const MAX_COMPANION_REPLY_CHARS=4_000
 const MAX_PROVIDER_RESPONSE_CHARS=64_000
 const MAX_COMPLETION_TOKENS=2_000
 async function readJsonResponse(res:Response):Promise<unknown>{const raw=await res.text();if(raw.length>MAX_PROVIDER_RESPONSE_CHARS)throw new AIError('bad','Ответ AI превысил допустимый размер.');try{return JSON.parse(raw)}catch{throw new AIError('bad','AI вернул некорректный ответ.')}}
-export async function askCompanionFree(message:string,context:string,history:CompanionHistoryMessage[]):Promise<string>{
+export async function askCompanionFree(message:string,context:string,messages:CompanionUiMessage[]):Promise<string>{
  let res:Response
- try{res=await fetch('/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:'chat',message,context:context.slice(0,MAX_COMPANION_MESSAGE_CHARS),history:limitCompanionHistory(history)})})}catch{throw new AIError('network','Нет связи с сервером. Проверь интернет и попробуй ещё раз.')}
+ try{res=await fetch('/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:'chat',message,context:context.slice(0,MAX_COMPANION_MESSAGE_CHARS),history:limitCompanionHistory(toRemoteHistory(messages))})})}catch{throw new AIError('network','Нет связи с сервером. Проверь интернет и попробуй ещё раз.')}
  const body=await readJsonResponse(res).catch(()=>null),result=parseProxyResponse(res.status,body) as {reply?:unknown}
  if(result&&typeof result.reply==='string'&&result.reply.trim()&&result.reply.trim().length<=MAX_COMPANION_REPLY_CHARS)return result.reply.trim()
  throw new AIError('bad','Компаньон вернул пустой или слишком длинный ответ.')

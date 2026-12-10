@@ -8,6 +8,7 @@ import type { WaterTdsBand } from '../water/tds'
 export type RoastLevel = 'light' | 'medium' | 'dark'
 export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
 // Legacy identifiers are kept for compatibility; they represent TDS buckets, not water hardness.
+export type MoccamasterMode = 'standard' | 'manual-prewet'
 export type WaterKey = 'balanced' | 'soft' | 'hard'
 
 export const LEVEL_LABEL: Record<RoastLevel, string> = {
@@ -89,6 +90,7 @@ export interface Recommendation {
   size: GrindSize             // ближайший уровень шкалы
   nudge: -1 | 0 | 1           // −1 «чуть мельче», +1 «чуть крупнее» относительно уровня
   temp: number; ratio: number; bloom: number; tips: string[]
+  moccamasterMode?: MoccamasterMode
 }
 
 export function recommend(
@@ -96,6 +98,7 @@ export function recommend(
   method: MethodKey,
   water: WaterKey = 'balanced',
   dose = 15,
+  moccamasterMode: MoccamasterMode = 'manual-prewet',
 ): Recommendation {
   const m = METHODS[method]
   let coarse = GRIND_SIZES.indexOf(m.size)   // в долях уровня шкалы
@@ -142,7 +145,12 @@ export function recommend(
     const k = BREW_KNOWLEDGE.moccamaster
     tips.push(`Стартовые диапазоны BrewMate: ${k.grindDescription}; ${k.ratioMin}–${k.ratioMax} г воды на 1 г кофе, ${k.targetTempMinC}–${k.targetTempMaxC} °C.`)
     tips.push('Moccamaster USA Support: качественный ориентир только по помолу, не калибровка шкалы и не источник всех численных диапазонов.')
-    tips.push('Этот рецепт включает ручное предсмачивание. Вода предсмачивания входит в общий объём. Штатный цикл без ручного предсмачивания — отдельный план.')
+    if (moccamasterMode === 'standard') {
+      bloom = 0
+      tips.push('Штатный цикл без ручного предсмачивания. Всю воду по рецепту налей в резервуар.')
+    } else {
+      tips.push('Этот рецепт включает ручное предсмачивание. Вода предсмачивания входит в общий объём. Штатный цикл без ручного предсмачивания — отдельный план.')
+    }
     /* Не уводим Moccamaster в условный эспрессо/мока-диапазон из-за общих поправок.
        Для светлой обжарки допускаем небольшой шаг мельче внутри фильтр-диапазона. */
     coarse = Math.max(3.6, coarse)
@@ -159,6 +167,7 @@ export function recommend(
     ratio,
     bloom,
     tips,
+    ...(method === 'moccamaster' ? { moccamasterMode } : {}),
   }
 }
 
@@ -185,8 +194,12 @@ export function recipeFromBean(
     /* В данном плане ручное предсмачивание включено перед автоматическим циклом.
        В резервуар наливается остаток, чтобы предсмачивание не увеличило общую пропорцию. */
     const prewet = Math.min(Math.round(dose * 2.5), water)
-    steps = [
-      { duration: 30, pourTo: 0, note: 'Промой бумажный фильтр горячей водой, прогрей корзину и слей воду. Засыпь кофе и выровняй слой.' },
+    const rinse = { duration: 30, pourTo: 0, note: 'Промой бумажный фильтр горячей водой, прогрей корзину и слей воду. Засыпь кофе и выровняй слой.' }
+    steps = rec.moccamasterMode === 'standard' ? [
+      rinse,
+      { duration: 240, pourTo: water, note: 'Всю воду по рецепту налей в резервуар. Запусти Moccamaster и дождись завершения цикла и стекания.' },
+    ] : [
+      rinse,
       { duration: 35, pourTo: prewet, note: 'Предсмачивание в этом плане: равномерно увлажни весь кофе до указанного целевого веса. Подожди 30–40 сек для дегазации.' },
       { duration: 240, pourTo: water, note: 'В резервуар налей оставшиеся до общего целевого веса граммы воды: вычти воду предсмачивания из общего объёма рецепта. Запусти Moccamaster и дождись завершения цикла и стекания.' },
     ]

@@ -1,4 +1,4 @@
-import type { MethodKey, WaterKey } from '../beans/engine'
+import type { MethodKey, MoccamasterMode, WaterKey } from '../beans/engine'
 
 /** Last explicit brew choice made on the currently open bean card. */
 export interface BeanRecipeSelection {
@@ -6,4 +6,5 @@ export interface BeanRecipeSelection {
   method: MethodKey | null
   dose: number | null
   water: WaterKey | null
+  moccamasterMode?: MoccamasterMode
 }
