@@ -347,7 +347,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await expect(page.getByRole('button', { name: 'Старт' })).toBeEnabled()
   const [created] = await readRecipes(page)
   expect(await readRecipes(page)).toEqual([created])
-  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
   await page.getByRole('button', { name: 'Настройки' }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -383,6 +383,6 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   expect(await readMarkers(page)).toEqual(confirmed)
   expect(await readRecipes(page)).toEqual([created])
   await page.reload()
-  await page.getByRole('button', { name: /Заваривание/ }).click()
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
 })

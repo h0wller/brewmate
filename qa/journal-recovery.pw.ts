@@ -325,7 +325,7 @@ for (const partial of [false, true]) {
     await allowWrites(page)
 
     // Ordinary backup must reflect the confirmed marker map.
-    await page.getByRole('button', { name: /Заваривание/ }).click()
+    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
     await page.getByRole('button', { name: 'Настройки' }).click()
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -363,7 +363,7 @@ for (const partial of [false, true]) {
     expect(JSON.parse((await readDeleted(page))!)).toEqual(committed)
     expect(JSON.parse((await readJournal(page))!)).toEqual([])
     await page.reload()
-    await page.getByRole('button', { name: /Заваривание/ }).click()
+    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
     await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
   })
 }

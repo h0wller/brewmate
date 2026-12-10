@@ -16,6 +16,7 @@ export type Route =
   | { name: 'journal' }
   | { name: 'entry'; id: string }
   | { name: 'bench' }
+  | { name: 'lab' }
 
 export type Tab = 'brew' | 'bean' | 'cup' | 'log' | 'bench'
 
@@ -41,6 +42,7 @@ export function parseRoute(hash: string): Route {
     case 'grind': return b ? { name: 'grind', logId: b } : { name: 'grind' }
     case 'ai': return { name: 'ai' }
     case 'bench': return { name: 'bench' }
+    case 'lab': return { name: 'lab' }
     case 'beans': return b ? { name: 'bean', id: b } : { name: 'beans' }
     case 'cupping': return b ? { name: 'session', id: b } : { name: 'cupping' }
     case 'journal': return b ? { name: 'entry', id: b } : { name: 'journal' }
@@ -70,5 +72,18 @@ export function formatRoute(r: Route): string {
     case 'journal': return '#/journal'
     case 'entry': return `#/journal/${enc(r.id)}`
     case 'bench': return '#/bench'
+    case 'lab': return '#/lab'
+  }
+}
+
+/** The live shell groups legacy screens without changing their routes. */
+export type ShellSection = 'today' | 'journal' | 'lab'
+export function shellSectionOf(route: Route): ShellSection {
+  switch (route.name) {
+    case 'journal': case 'entry': return 'journal'
+    case 'grind': return route.logId ? 'journal' : 'lab'
+    case 'beans': case 'bean': case 'cupping': case 'session':
+    case 'grinder': case 'bench': case 'lab': case 'settings': case 'ai': return 'lab'
+    default: return 'today'
   }
 }

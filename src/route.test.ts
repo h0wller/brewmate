@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatRoute, parseRoute, tabOf } from './route'
+import { formatRoute, parseRoute, tabOf, shellSectionOf } from './route'
 import type { Route } from './route'
 
 const ALL: Route[] = [
@@ -19,6 +19,7 @@ const ALL: Route[] = [
   { name: 'journal' },
   { name: 'entry', id: 'l1' },
   { name: 'bench' },
+  { name: 'lab' },
 ]
 
 describe('route', () => {
@@ -58,5 +59,16 @@ describe('route', () => {
     expect(tabOf({ name: 'entry', id: 'x' })).toBe('log')
     expect(tabOf({ name: 'bench' })).toBe('bench')
     expect(parseRoute('#/bench')).toEqual({ name: 'bench' })
+  })
+})
+
+describe('live shell section mapping', () => {
+  it('groups all legacy screens and the new Lab without changing their hashes', () => {
+    expect(ALL.map(shellSectionOf)).toEqual([
+      'today', 'today', 'today', 'today', 'lab', 'lab', 'lab', 'journal',
+      'lab', 'lab', 'lab', 'lab', 'lab', 'journal', 'journal', 'lab', 'lab',
+    ])
+    expect(formatRoute({ name: 'lab' })).toBe('#/lab')
+    expect(parseRoute('#/lab')).toEqual({ name: 'lab' })
   })
 })

@@ -29,7 +29,8 @@ import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
-import { tabOf } from './route'
+import { shellSectionOf } from './route'
+import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
 import { clickableProps } from './a11y'
@@ -63,7 +64,16 @@ function acknowledgeDeletionIntents(pending: Map<string, number>, saved: Tombsto
 
 export default function App() {
   const route = useRoute()
-  const tab = tabOf(route)
+  const section = shellSectionOf(route)
+  const recipesHeading = useRef<HTMLHeadingElement>(null)
+  const focusRecipes = useRef(false)
+  const openBrew = () => {
+    if (route.name === 'brew') recipesHeading.current?.focus()
+    else {
+      focusRecipes.current = true
+      navigate({ name: 'brew' })
+    }
+  }
 
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
   const recipes = recipeSnapshot.recipes
@@ -234,6 +244,8 @@ export default function App() {
 
       case 'bench': return <VisionBench />
 
+      case 'lab': return <LabHome onOpen={navigate} />
+
       case 'ai': return (
         <div>
           <button className="back" onClick={() => goBack({ name: 'settings' })}>← Настройки</button>
@@ -372,7 +384,7 @@ export default function App() {
       case 'brew': return (
         <div>
           <div className="header">
-            <h1>BrewMate ☕</h1>
+            <div className="bmux-today-brand"><span className="bmux-kicker">BrewMate</span><h1>Сегодня</h1></div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 14px' }}
                 aria-label="Настройки" onClick={() => navigate({ name: 'settings' })}>⚙️</button>
@@ -380,6 +392,17 @@ export default function App() {
                 aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>+</button>
             </div>
           </div>
+          <div className="bmux-today-overview">
+            <span className="bmux-kicker">Твоя кофейная лаборатория</span>
+            <p>Рецептов: {recipes.length} · Записей: {logs.length}</p>
+          </div>
+          <h2 className="bmux-recipes-heading" tabIndex={-1} ref={node => {
+            recipesHeading.current = node
+            if (node && focusRecipes.current) {
+              focusRecipes.current = false
+              node.focus()
+            }
+          }}>Рецепты</h2>
           {recipes.length === 0 && <div className="small">Пока пусто — создай первый рецепт ☕️</div>}
           {recipes.map(r => {
             let draftStatus: 'run' | 'pause' | 'done' | null = null
@@ -433,13 +456,7 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
-      <nav className="tabs" aria-label="Основная навигация">
-        <button className={tab === 'brew' ? 'on' : ''} aria-current={tab === 'brew' ? 'page' : undefined} aria-label="☕ Заваривание" onClick={() => navigate({ name: 'brew' })}><span className="bmux-nav-icon" aria-hidden="true">☕</span><span className="bmux-nav-label">Заваривание</span></button>
-        <button className={tab === 'bean' ? 'on' : ''} aria-current={tab === 'bean' ? 'page' : undefined} aria-label="🫘 Зерно" onClick={() => navigate({ name: 'beans' })}><span className="bmux-nav-icon" aria-hidden="true">🫘</span><span className="bmux-nav-label">Зерно</span></button>
-        <button className={tab === 'cup' ? 'on' : ''} aria-current={tab === 'cup' ? 'page' : undefined} aria-label="🧪 Каппинг" onClick={() => navigate({ name: 'cupping' })}><span className="bmux-nav-icon" aria-hidden="true">🧪</span><span className="bmux-nav-label">Каппинг</span></button>
-        <button className={tab === 'log' ? 'on' : ''} aria-current={tab === 'log' ? 'page' : undefined} aria-label="📓 Журнал" onClick={() => navigate({ name: 'journal' })}><span className="bmux-nav-icon" aria-hidden="true">📓</span><span className="bmux-nav-label">Журнал</span></button>
-        <button className={tab === 'bench' ? 'on' : ''} aria-current={tab === 'bench' ? 'page' : undefined} aria-label="AI-тест" onClick={() => navigate({ name: 'bench' })}><span className="bmux-nav-icon" aria-hidden="true">✦</span><span className="bmux-nav-label">AI-тест</span></button>
-      </nav>
+      <LiveNavigation section={section} onOpen={navigate} onBrew={openBrew} />
     </div>
   )
 }

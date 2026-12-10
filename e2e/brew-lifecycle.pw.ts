@@ -585,7 +585,7 @@ test('active brew persists a small clock rollback before reload without pause (#
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
 })
 
-test('live BMUX theme and five real destinations remain usable at mobile and desktop widths', async ({ page }) => {
+test('live BMUX theme and all real destinations remain usable at mobile and desktop widths', async ({ page }) => {
   await page.goto('/#/')
   await dismissOfflineReadyPrompt(page)
   const nav = page.getByRole('navigation', { name: 'Основная навигация' })
@@ -593,16 +593,23 @@ test('live BMUX theme and five real destinations remain usable at mobile and des
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 27, 23)')
   await expect(nav).toHaveCSS('background-color', 'rgb(32, 43, 35)')
   const destinations = [
-    { name: /Заваривание/, hash: '#/' },
-    { name: /Зерно/, hash: '#/beans' },
-    { name: /Каппинг/, hash: '#/cupping' },
-    { name: /Журнал/, hash: '#/journal' },
-    { name: /AI-тест/, hash: '#/bench' },
+    { name: 'Сегодня', hash: '#/' },
+    { name: 'Журнал', hash: '#/journal' },
+    { name: 'Лаборатория', hash: '#/lab' },
+  ]
+  const labDestinations = [
+    { name: 'Зерно', hash: '#/beans' },
+    { name: 'Каппинг', hash: '#/cupping' },
+    { name: 'AI-тест', hash: '#/bench' },
+    { name: 'Моя кофемолка', hash: '#/grinder' },
+    { name: 'Анализ помола', hash: '#/grind' },
+    { name: 'Настройки', hash: '#/settings' },
+    { name: 'Настройки AI', hash: '#/ai' },
   ]
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     for (const destination of destinations) {
-      const button = nav.getByRole('button', { name: destination.name })
+      const button = nav.getByRole('button', { name: destination.name, exact: true })
       await expect(button).toBeInViewport({ ratio: 1 })
       await button.click()
       await expect.poll(() => new URL(page.url()).hash).toBe(destination.hash)
@@ -613,8 +620,17 @@ test('live BMUX theme and five real destinations remain usable at mobile and des
       expect(bounds?.height).toBeGreaterThanOrEqual(44)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
+    for (const destination of labDestinations) {
+      await nav.getByRole('button', { name: 'Лаборатория', exact: true }).click()
+      const button = page.getByRole('main').getByRole('button', { name: destination.name, exact: true })
+      await expect(button).toBeVisible()
+      await button.click()
+      await expect.poll(() => new URL(page.url()).hash).toBe(destination.hash)
+      await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current', 'page')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
   }
-  await nav.getByRole('button', { name: /Заваривание/ }).click()
+  await nav.getByRole('button', { name: 'Заварить', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Новый рецепт', exact: true })).toBeVisible()
 })
 
@@ -635,4 +651,20 @@ test('live shell exposes Today, Journal, Lab and an explicit brew action', async
   await expect(page).toHaveURL(/#\/$/)
   await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: 'Новый рецепт', exact: true })).toBeVisible()
+})
+
+test('live shell returns to the original paused brew without creating a recipe or cup', async ({ page }) => {
+  await createRecipe(page, 'Shell paused brew', 30)
+  await page.getByRole('button', { name: 'Старт' }).click()
+  await page.getByRole('button', { name: 'Пауза' }).click()
+  const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+  await nav.getByRole('button', { name: 'Лаборатория', exact: true }).click()
+  await expect(page).toHaveURL(/#\/lab$/)
+  await nav.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page.getByText('Shell paused brew', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Незавершённое заваривание/)).toBeVisible()
+  await page.getByText('Shell paused brew', { exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Продолжить' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toHaveLength(1)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
 })
