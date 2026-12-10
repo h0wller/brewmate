@@ -352,7 +352,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
               {BREW_KNOWLEDGE.moccamaster.sources.map(source => (
                 <div key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}: {source.title}</a></div>
               ))}
-              <div>Предсмачивание показано как опциональный эксперимент, а не требование производителя.</div>
+              <div>{moccamasterMode === 'standard'
+                ? 'Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.'
+                : 'Предсмачивание показано как опциональный эксперимент, а не требование производителя.'}</div>
             </div>
           )}
           <div className="tip">
