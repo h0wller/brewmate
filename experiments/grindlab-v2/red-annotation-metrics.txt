@@ -1,0 +1,20 @@
+E
+======================================================================
+ERROR: test_annotation_metrics (unittest.loader._FailedTest.test_annotation_metrics)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_annotation_metrics
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.13/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/brew-r1a7/grindlab-v2/tests/test_annotation_metrics.py", line 2, in <module>
+    from src.annotation_metrics import digest, score_candidate, agreement, boundary_score, size_errors
+ModuleNotFoundError: No module named 'src.annotation_metrics'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

@@ -1,0 +1,23 @@
+EE
+======================================================================
+ERROR: test_public_package_delivery_exclusive (test_manual_label.EditorTests.test_public_package_delivery_exclusive)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a19/grindlab-v2/tests/test_manual_label.py", line 66, in test_public_package_delivery_exclusive
+    with self.assertRaises(ValueError):ml.write_public_package(folder,self.p,'f'*64)
+                                       ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'src.manual_label' has no attribute 'write_public_package'
+
+======================================================================
+ERROR: test_private_data_refused_at_delivery (test_manual_label.EditorTests.test_private_data_refused_at_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/brew-r1a19/grindlab-v2/tests/test_manual_label.py", line 76, in test_private_data_refused_at_delivery
+    with self.assertRaises(ValueError):ml.write_public_package(folder,p,self.h)
+                                       ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'src.manual_label' has no attribute 'write_public_package'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
