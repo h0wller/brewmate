@@ -78,6 +78,10 @@ export default function App() {
 
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
   const recipes = recipeSnapshot.recipes
+  const rawRecipes = recipeSnapshot.raw
+  const recipesAreEmpty = rawRecipes === null ||
+    (typeof rawRecipes === 'string' && /^\[\s*\]$/.test(rawRecipes.trim()))
+  const recipesUnavailable = recipes.length === 0 && !recipesAreEmpty
   const repeatDestination = useRef<string | null>(null)
   // Persist local changes before publishing the next projection. A rejected
   // stale snapshot must not navigate away or publish deletion intent.
@@ -397,7 +401,7 @@ export default function App() {
           </div>
           <div className="bmux-today-overview">
             <span className="bmux-kicker">Твоя кофейная лаборатория</span>
-            <p>Рецептов: {recipes.length} · Записей: {logs.length}</p>
+            <p>Рецептов: {recipesUnavailable ? 'не удалось прочитать' : recipes.length} · Записей: {logs.length}</p>
           </div>
           <h2 className="bmux-recipes-heading" tabIndex={-1} ref={node => {
             recipesHeading.current = node
@@ -406,7 +410,8 @@ export default function App() {
               node.focus()
             }
           }}>Рецепты</h2>
-          {recipes.length === 0 && <FirstBrewCard
+          {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Перезагрузите страницу и проверьте доступ к хранилищу.</p>}
+          {recipesAreEmpty && <FirstBrewCard
             onStart={() => navigate({ name: 'edit', preset: 'v60-starter' })}
             onCreate={() => navigate({ name: 'edit' })}
           />}
