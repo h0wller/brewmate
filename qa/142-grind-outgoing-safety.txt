@@ -25,7 +25,7 @@ describe('actual CAS outgoing grind admission; no network',()=>{
   })
   it('checks newly incompatible source on CAS retry, before another lossy write',async()=>{
     const read=vi.fn().mockResolvedValueOnce(remote({grindChecks:[first]})).mockResolvedValueOnce(remote({grindChecks:{version:99,evidence:[1,2]}},'2026-01-01T00:00:00.001Z'))
-    const update=vi.fn(async (_row:SyncWrite)=>({updated:true})).mockResolvedValueOnce({updated:false,error:{message:'SYNC_CAS_CONFLICT'}})
+    const update=vi.fn(async (_row:SyncWrite): Promise<{ updated: boolean; error?: { message: string } }>=>({updated:true})).mockResolvedValueOnce({updated:false,error:{message:'SYNC_CAS_CONFLICT'}})
     try {await syncWithStore('synthetic',emptyData(),{read,update,insert:async()=>({inserted:false})})}
     catch(error){console.log('QA_OUTGOING_RETRY_REFUSED',String(error));expect(update).toHaveBeenCalledTimes(1);return}
     console.log('QA_OUTGOING_RETRY',JSON.stringify(update.mock.calls.map(([row])=>row.data.grindChecks)))
