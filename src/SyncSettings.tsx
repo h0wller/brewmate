@@ -1,4 +1,9 @@
 import { useRef, useState } from 'react'
+import { withJournalMutation } from './journalMutation'
+import { emptyProfile } from './grinders/profile'
+import { confirmProfileRestoreUnderLock, planProfileRestoreUnderLock } from './grinders/profileEditor'
+import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY } from './grind/store'
+import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData } from './sync/merge'
@@ -12,10 +17,11 @@ import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 
-export function SyncSettings({ initial, local, profile, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, assertProfileRestoreReady, onProfile, onMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
+  assertProfileRestoreReady: () => void
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
   onClose: () => void
@@ -63,34 +69,55 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onC
       const raw = parseBackupJson(await f.text())
       assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
-      const restored = profileToRestore(raw, profile)
+      const hasIncomingProfile = profileToRestore(raw, emptyProfile()) !== null
       const rawProfiles = raw && typeof raw === 'object'
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
         : []
-      if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
-        && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
-        throw new Error('в файле нет данных BrewMate')
+      // Keep the existing no-profile import synchronous after the file read.
+      // Profile-bearing imports share the existing journal lock protocol. Main's
+      // other writers are not yet cooperative: refuse changes during the added
+      // wait rather than applying an older collection snapshot.
+      const apply = (restored: GrinderProfile | null) => {
+        if (restored) assertProfileRestoreReady()
+        if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
+          && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
+          && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
+          throw new Error('в файле нет данных BrewMate')
+        }
+        assertNoLiveBeanBackupCollision(local, incoming)
+        const merged = mergeData(local, incoming)
+        const dialInProfiles = rawProfiles.length
+          ? dialInProfilesToRestore(raw, loadDialInProfiles())
+          : merged.dialInProfiles
+        const dataToApply = { ...merged, dialInProfiles }
+        const failed = applyLocalData(dataToApply, restored ?? undefined)
+        if (restored && !failed.includes('профиль кофемолки') && !confirmProfileRestoreUnderLock(restored)) failed.push('профиль кофемолки: запись не подтверждена')
+        if (failed.length) {
+          setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
+          return
+        }
+        onMerged(dataToApply)
+        if (restored) onProfile(restored)
+        setMsg(
+          `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
+          `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
+          `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
+          `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
+        )
       }
-      assertNoLiveBeanBackupCollision(local, incoming)
-      const merged = mergeData(local, incoming)
-      const dialInProfiles = rawProfiles.length
-        ? dialInProfilesToRestore(raw, loadDialInProfiles())
-        : merged.dialInProfiles
-      const dataToApply = { ...merged, dialInProfiles }
-      const failed = applyLocalData(dataToApply, restored ?? undefined)
-      if (failed.length) {
-        setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
-        return
-      }
-      onMerged(dataToApply)
-      if (restored) onProfile(restored)
-      setMsg(
-        `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
-        `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
-        `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
-        `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
-      )
+      if (!hasIncomingProfile) { apply(null); return }
+      const keys = [
+        'brewmate.recipes.v1', 'brewmate.cupping.v1', 'brewmate.beans.v1',
+        'brewmate.logs.v1', 'brewmate.deleted.v1', GRIND_CHECKS_KEY,
+        DIAL_IN_PROFILES_KEY, PHOTO_GRIND_PROFILES_KEY,
+      ]
+      const expected = keys.map(key => localStorage.getItem(key))
+      await withJournalMutation(() => {
+        if (keys.some((key, index) => localStorage.getItem(key) !== expected[index])) {
+          throw new Error('Локальные данные изменились во время ожидания импорта. Обновите данные и повторите импорт.')
+        }
+        apply(planProfileRestoreUnderLock(raw, profileToRestore))
+      })
     } catch (e) { setMsg('❌ Импорт: ' + (e as Error).message) }
   }
 

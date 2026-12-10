@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
@@ -29,7 +29,11 @@ import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind } from './grinders/grind'
-import { loadProfile, saveProfile } from './grinders/profile'
+import { GRINDER_KEY } from './grinders/profile'
+import { createProfileEditor } from './grinders/profileEditor'
+import { ProfileEditorControls } from './grinders/ProfileEditorControls'
+import { withJournalRead } from './journalMutation'
+import { downloadText } from './download'
 import { shellSectionOf } from './route'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
@@ -100,8 +104,31 @@ export default function App() {
   useEffect(() => { saveBeans(beans) }, [beans])
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
-  const [profile, setProfile] = useState(loadProfile)
-  useEffect(() => { saveProfile(profile) }, [profile])
+  const [profileEditor] = useState(createProfileEditor)
+  const profileState = useSyncExternalStore(profileEditor.subscribe, profileEditor.getState)
+  const profile = profileState.committed
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      const current = profileEditor.getState()
+      if (current.draft || current.busy) { event.preventDefault(); event.returnValue = '' }
+    }
+    const reread = (event: StorageEvent) => {
+      if (event.key === GRINDER_KEY || event.key === null) profileEditor.refresh()
+    }
+    window.addEventListener('beforeunload', warn)
+    window.addEventListener('storage', reread)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      window.removeEventListener('storage', reread)
+    }
+  }, [profileEditor])
+  const exportProfileSource = async () => {
+    try {
+      const raw = await withJournalRead(() => localStorage.getItem(GRINDER_KEY))
+      if (raw === null) throw new Error('Исходный профиль отсутствует.')
+      downloadText(GRINDER_KEY + '.raw.txt', raw, 'text/plain')
+    } catch (error) { reportStorageError(GRINDER_KEY, error) }
+  }
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
   const savedLogs = useRef<BrewLog[] | null>(null)
@@ -215,7 +242,10 @@ export default function App() {
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
           profile={profile}
-          onProfile={setProfile}
+          assertProfileRestoreReady={profileEditor.assertRestoreReady}
+          onProfile={() => {
+            if (!profileEditor.refresh()) throw new Error('Восстановление записано, но профиль не удалось перечитать. Проверьте сохранённые данные.')
+          }}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
@@ -232,7 +262,7 @@ export default function App() {
       )
 
       case 'grinder': return (
-        <GrinderSettings profile={profile} onChange={setProfile} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
+        <GrinderSettings profile={profileState.draft ?? profile} onChange={next => { profileEditor.stage(next, profileState.draft ?? profile) }} editingDisabled={profileState.busy || !profileState.available || profileState.staleDraft} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
       )
 
       case 'grind': return (
@@ -460,6 +490,7 @@ export default function App() {
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
         />
+        <ProfileEditorControls editor={profileEditor} state={profileState} onExportSource={() => void exportProfileSource()} />
         {content()}
         <Companion context={companionContext}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}

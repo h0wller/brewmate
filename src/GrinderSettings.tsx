@@ -8,11 +8,12 @@ import { factoryCalibration, hasCalibration, withGrinder, withRedClix } from './
 import { GrinderConverter } from './GrinderConverter'
 import { clickableProps } from './a11y'
 
-export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: {
+export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp, editingDisabled = false }: {
   profile: GrinderProfile
   onChange: (p: GrinderProfile) => void
   onBack: () => void
   onOpenGrindHelp: () => void
+  editingDisabled?: boolean
 }) {
   const [q, setQ] = useState('')
   const [custom, setCustom] = useState('')
@@ -52,6 +53,8 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
     <div>
       <button className="back" onClick={onBack}>← Назад</button>
       <h1>Моя кофемолка 🔧</h1>
+
+      <fieldset disabled={editingDisabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 
       <div className="card" {...clickableProps(onOpenGrindHelp)}>
         <div className="grow">
@@ -150,6 +153,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
             onChange={e => setCal(size, e.target.value)} placeholder="напр. 22 клика" />
         </div>
       ))}
+      </fieldset>
     </div>
   )
 }
