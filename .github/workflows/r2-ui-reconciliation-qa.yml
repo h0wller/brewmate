@@ -1,0 +1,98 @@
+name: R2 UI reconciliation QA (isolated)
+on:
+  push:
+    branches:
+      - qa/134-r2-ui-reconciliation
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      RED_SHA: a4fce8c4c368af230619edbb3cecb0a6bab566fd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: RED on frozen UI plus exact #193 assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r2-evidence"
+          git checkout --detach "$RED_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/r2-evidence/red-sha.txt"
+          git hash-object qa/extraction.pw.ts | tee "$RUNNER_TEMP/r2-evidence/red-tests-blob.txt"
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/r2-evidence/red.json"
+          set +e
+          npx playwright test --config playwright.extraction.config.ts --grep '#193' --reporter=list,json 2>&1 | tee "$RUNNER_TEMP/r2-evidence/red.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-evidence/red-exit.txt"
+          test "$code" -eq 1
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'
+          const r = JSON.parse(fs.readFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, 'utf8'))
+          const specs = []
+          function visit(s) { specs.push(...(s.specs ?? [])); for (const x of s.suites ?? []) visit(x) }
+          for (const s of r.suites ?? []) visit(s)
+          if (r.errors?.length || specs.length !== 2 ||
+              !specs.every(s => s.title.includes('#193') && s.tests.length === 1 &&
+                s.tests[0].results.length === 1 && s.tests[0].results[0].status === 'failed' &&
+                s.tests[0].results[0].errors.some(e => String(e.message).includes('R2-CHOOSER')))) {
+            throw new Error('RED did not reach both expected chooser-stage assertions')
+          }
+          console.log('Both #193 assertions failed at expected chooser-stage evidence boundary.')
+          JS
+          git checkout --detach "$GITHUB_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/r2-evidence/green-sha.txt"
+          git hash-object qa/extraction.pw.ts | tee "$RUNNER_TEMP/r2-evidence/green-tests-blob.txt"
+          cmp "$RUNNER_TEMP/r2-evidence/red-tests-blob.txt" "$RUNNER_TEMP/r2-evidence/green-tests-blob.txt"
+      - name: GREEN lint and R2 unit contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint 2>&1 | tee "$RUNNER_TEMP/r2-evidence/lint.log"
+          set +e
+          npm test -- src/bt/difluidR2.test.ts src/bt/difluidR2Session.test.ts src/bt/difluidR2Connection.test.ts src/extraction/measurement.test.ts src/extraction/bleMeasurement.test.ts 2>&1 | tee "$RUNNER_TEMP/r2-evidence/unit.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-evidence/unit-exit.txt"
+          exit "$code"
+      - name: GREEN R2 browser integration (exclude unrelated grind experiments)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/r2-evidence/green.json"
+          set +e
+          npx playwright test --config playwright.extraction.config.ts --grep-invert '#199|#201|#203|StrictMode:' --reporter=list,json 2>&1 | tee "$RUNNER_TEMP/r2-evidence/green.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-evidence/green-exit.txt"
+          exit "$code"
+      - name: GREEN StrictMode development lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/r2-evidence/strict.json"
+          set +e
+          npx playwright test --config playwright.extraction-dev.config.ts --reporter=list,json 2>&1 | tee "$RUNNER_TEMP/r2-evidence/strict.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "$code" | tee "$RUNNER_TEMP/r2-evidence/strict-exit.txt"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-ui-reconciliation-evidence
+          path: |
+            ${{ runner.temp }}/r2-evidence/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
