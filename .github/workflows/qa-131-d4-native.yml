@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
+  quality:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -15,24 +15,61 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Native baseline tests
+      - name: Lint, full build and unit suite
         shell: bash
         run: |
           mkdir -p qa-evidence
           git rev-parse HEAD | tee qa-evidence/sha.txt
           node -v | tee qa-evidence/node.txt
           set +e
-          npx playwright test --config playwright.131-grinder-profile.config.ts 2>&1 | tee qa-evidence/browser.log
-          status=${PIPESTATUS[0]}
-          echo "$status" | tee qa-evidence/browser.exit
-          exit "$status"
+          npm run lint 2>&1 | tee qa-evidence/lint.log
+          lint=${PIPESTATUS[0]}
+          npm run build 2>&1 | tee qa-evidence/build.log
+          build=${PIPESTATUS[0]}
+          npm test 2>&1 | tee qa-evidence/vitest.log
+          unit=${PIPESTATUS[0]}
+          printf 'lint=%s\nbuild=%s\nvitest=%s\n' "$lint" "$build" "$unit" | tee qa-evidence/quality.exit
+          test "$lint" = 0 && test "$build" = 0 && test "$unit" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-131-d4-native-evidence
-          path: |
-            qa-evidence/
-            test-results/
+          name: qa-131-main-quality
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: D4 and current-main browser regressions
+        shell: bash
+        run: |
+          mkdir -p qa-evidence
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          node -v | tee qa-evidence/node.txt
+          set +e
+          result=0
+          for suite in 131-grinder-profile lifecycle journal-recovery repeat-snapshot vision-bench harness-a11y bmux-shell; do
+            config="playwright.$suite.config.ts"
+            if [ "$suite" = lifecycle ]; then config=playwright.config.ts; fi
+            npx playwright test --config "$config" 2>&1 | tee "qa-evidence/$suite.log"
+            status=${PIPESTATUS[0]}
+            printf '%s=%s\n' "$suite" "$status" | tee -a qa-evidence/browser.exit
+            if [ "$status" != 0 ]; then result=1; fi
+            if [ -d test-results ]; then mv test-results "qa-evidence/results-$suite"; fi
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-131-main-browser
+          path: qa-evidence/
           retention-days: 7
           if-no-files-found: warn
