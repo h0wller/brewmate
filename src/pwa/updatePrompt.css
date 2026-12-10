@@ -2,7 +2,8 @@
   position: fixed;
   z-index: 10000;
   inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
+  /* Keep the persistent bottom navigation reachable during offline/update notices. */
+  bottom: calc(76px + env(safe-area-inset-bottom));
   width: min(100% - 24px, 536px);
   margin-inline: auto;
   padding: 14px;
