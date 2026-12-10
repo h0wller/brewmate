@@ -1,10 +1,13 @@
 {
   "functions": {
-    "api/vision.ts": { "maxDuration": 60 }
+    "api/vision.ts": {
+      "maxDuration": 60
+    }
   },
   "git": {
     "deploymentEnabled": {
-      "fix/234-timer-rollback-checkpoint": false
+      "fix/234-timer-rollback-checkpoint": false,
+      "fix/moccamaster-modes-236": false
     }
   }
 }
