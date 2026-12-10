@@ -232,3 +232,29 @@ test('D4 port: added lock wait refuses before writing changed non-profile collec
     expect(await profile(holder)).toEqual(EMPTY)
   } finally { if (!released) await release() }
 })
+
+test('D4 compatibility: configured device can import beans from ordinary profile-bearing backup without Web Locks', async ({ context, page, baseURL }) => {
+  await seed(context, baseURL!, JSON.stringify(A))
+  await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }))
+  await open(page, 'settings')
+  const before = await raw(page)
+  const bean = { id: 'qa-compatibility-bean', name: 'Synthetic restored bean', createdAt: 100, updatedAt: 101 }
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await chooser.setFiles({ name: 'mixed-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, beans: [bean], grinderProfile: B })) })
+  await expect(page.getByText(/Импортировано:|Импорт:/)).toBeVisible()
+  console.log('D4 compatibility imported beans', await page.evaluate(() => localStorage.getItem('brewmate.beans.v1')))
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))) ?? '[]')).toContainEqual(bean)
+  expect(await raw(page)).toBe(before)
+})
+test('D4 compatibility control: actual profile restoration without Web Locks refuses without changing stored bytes', async ({ context, page, baseURL }) => {
+  await seed(context, baseURL!, JSON.stringify(EMPTY))
+  await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }))
+  await open(page, 'settings')
+  const before = await raw(page)
+  await importProfile(page, B)
+  await expect(page.getByText(/Браузер не поддерживает безопасную совместную запись/)).toBeVisible()
+  expect(await raw(page)).toBe(before)
+})
