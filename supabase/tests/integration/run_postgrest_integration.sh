@@ -116,9 +116,59 @@ docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < supabase/tests/integration/sync_delete_insert_bypass.test.sql
 
+# C1 (#146/#158): provision the disposable protected dataset with trusted owner
+# SQL, then audit its catalog/ACL/generation fence. No client write path exists.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_fixture.sql
+
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_acl.test.sql
+
+# C2a (#165): pure protected shared-ID transition checks in a single
+# transaction. Roll back the private validator schema before starting HTTP.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_shared_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
+# C2b1 (#169): compose the shared validator and immutable observation
+# validator in a fresh disposable transaction; rollback before HTTP.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
+# C2b2 (#171): measured-cup retirement / terminal observation ledger.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
+# C2c1 (#179): owner-only guarded CAS writes to a synthetic row, rollback
+# all changes before existing real HTTP tests (no new client grant).
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.sql \
+    supabase/tests/integration/protected_guarded_write.sql \
+    supabase/tests/integration/protected_guarded_write.test.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
+
+# C2c1 follow-up: actual two-session protected CAS contention, commit
+# and rollback. Private functions and synthetic row removed before HTTP.
+DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
+  node supabase/tests/integration/protected_guarded_write_concurrency.mjs
+
 # Concurrency: two parallel psql sessions with same CAS token - exactly one wins.
 DB_CONTAINER="$DB_CONTAINER" DB_NAME=brewmate DB_USER=postgres \
   node supabase/tests/integration/sync_cas_concurrency.mjs
+
+# C2c2 (#181): install disposable authenticated HTTP fixture before schema cache.
+cat supabase/tests/integration/protected_shared_transition.sql \
+    supabase/tests/integration/protected_extraction_transition.sql \
+    supabase/tests/integration/protected_retirement_transition.sql \
+    supabase/tests/integration/protected_guarded_write.sql \
+    supabase/tests/integration/protected_http_write_fixture.sql \
+  | docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate
 
 docker run --detach --name "$API_CONTAINER" --network "$NETWORK" -p 3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$DB_CONTAINER:5432/brewmate" \
@@ -132,6 +182,29 @@ POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
 
 POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
   node supabase/tests/integration/sync_cas_supabase_client.mjs
+
+# C1 (#146/#158): real anon/authenticated/service_role HTTP checks. The store is
+# read-only for anon by row code; every client write must fail closed.
+POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/protected_dataset_postgrest.mjs
+
+# C2c2: synthetic authenticated JWTs on the real disposable HTTP endpoint.
+DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+  node supabase/tests/integration/protected_http_write_postgrest.mjs
+
+# I2 (#188): real browser + IndexedDB + real disposable PostgREST.
+# Opt-in in the PR-only CI step, before the existing fixture cleanup.
+if [[ "${BREWMATE_I2_BROWSER:-0}" == 1 ]]; then
+  DB_CONTAINER="$DB_CONTAINER" POSTGREST_URL='http://127.0.0.1:3000' PGRST_JWT_SECRET="$JWT_SECRET" \
+    node supabase/tests/integration/protected_browser_outbox.mjs
+fi
+
+# Remove only the C2c2 disposable fixture before the existing global ACL
+# audit. Its production-shaped prohibition on exposed client RPC is unchanged.
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_http_write_cleanup.sql
+docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/protected_dataset_acl.test.sql
 
 # Real PostgREST DELETE as service_role: the revoked privilege must fail with
 # SQLSTATE 42501 (not RLS filtering) and leave the row intact.
