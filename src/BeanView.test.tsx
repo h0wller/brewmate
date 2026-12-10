@@ -67,6 +67,26 @@ describe('BeanView selection persistence', () => {
   })
 })
 
+describe('BeanView Moccamaster mode', () => {
+  const bean: BeanProfile = { id: 'bean-1', name: 'Эфиопия', createdAt: 0 }
+
+  it('exposes both modes and does not claim prewet in the standard cycle', () => {
+    const html = renderBean(bean, { beanId: 'bean-1', method: 'moccamaster', dose: 30, water: 'balanced', moccamasterMode: 'standard' })
+
+    expect(html).toContain('Режим Moccamaster')
+    expect(html.match(/type="radio"/g)).toHaveLength(2)
+    expect(html).toContain('Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.')
+    expect(html).not.toContain('Предсмачивание показано как опциональный эксперимент')
+  })
+
+  it('keeps the experiment note for the manual prewet plan', () => {
+    const html = renderBean(bean, { beanId: 'bean-1', method: 'moccamaster', dose: 30, water: 'balanced', moccamasterMode: 'manual-prewet' })
+
+    expect(html).toContain('Предсмачивание показано как опциональный эксперимент')
+    expect(html).not.toContain('шаг предсмачивания в этом режиме не добавляется')
+  })
+})
+
 describe('BeanView saved profile source trial', () => {
   const bean: BeanProfile = { id: 'bean-1', name: 'Эфиопия', roastDate: '2026-10-01', createdAt: 0 }
   const grinder = { id: 'comandante-c40' }

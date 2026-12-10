@@ -5,7 +5,7 @@ import { loadAIConfig } from '../ai/client'
    без ключа подсказывает, как его добавить. */
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
-import { buildCompanionMessages } from './chat'
+import { buildCompanionMessages, toRemoteHistory } from './chat'
 import { askCompanionBYOK, askCompanionFree } from './chatClient'
 import { isValidBeanRecipeSelection } from './selection'
 import type { BeanRecipeSelection } from './types'
@@ -72,7 +72,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     setInput('')
     setMsgs(m => [...m, { role: 'user', text: q }])
     // A Moccamaster recipe scenario is local; it must not enter either remote history.
-    const history = msgs.filter(m => !m.localOnly).map(m => ({ role: m.role, content: m.text }))
+    const history = toRemoteHistory(msgs)
     const cfg = loadAIConfig()
     if (!cfg?.apiKey || !cfg.baseUrl) {
       setBusy(true)
