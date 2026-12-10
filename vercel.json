@@ -6,7 +6,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "feat/bmux-01-foundation": false
+      "feat/bmux-01-foundation": false,
+      "feat/bmux-02a-shell": false
     }
   }
 }

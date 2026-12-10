@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>BrewMate · локальный макет оболочки</title>
+  <style>body.bmux-shell-fixture { margin: 0; }</style>
+</head>
+<body class="bmux-shell-fixture">
+  <div id="bmux-shell-root"></div>
+  <script type="module">
+    import { createElement, StrictMode } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { ShellFixture } from './main.tsx'
+    createRoot(document.getElementById('bmux-shell-root')).render(createElement(StrictMode, null, createElement(ShellFixture)))
+  </script>
+</body>
+</html>
