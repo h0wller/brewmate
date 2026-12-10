@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 const KEY = 'brewmate.grinder.v1'
 const LOCK = 'brewmate:journal-mutation:v1'
@@ -111,4 +112,89 @@ test('D4 positive control: normal restore on an unconfigured device still works'
   await expect(field(page, 'мелкий')).toHaveValue('99')
   await page.reload()
   await expect(field(page, 'мелкий')).toHaveValue('99')
+})
+
+test('D4 proposal: stale draft cannot overwrite newly chosen model', async ({ context, page, baseURL }) => {
+  await seed(context, baseURL!, JSON.stringify(A))
+  await open(page)
+  const sibling = await context.newPage()
+  await open(sibling)
+  await field(page, 'мелкий').fill('12')
+  expect(await profile(page)).toEqual(A)
+  await sibling.getByPlaceholder('Название, например Kingrinder K6').fill('Synthetic new model')
+  sibling.once('dialog', dialog => dialog.accept())
+  await sibling.getByRole('button', { name: 'Добавить', exact: true }).click()
+  await save(sibling).click()
+  await expect.poll(async () => await profile(sibling)).toEqual({ grinder: { id: 'custom', label: 'Synthetic new model' }, calibration: {} })
+  const committed = await raw(sibling)
+  await save(page).click()
+  await expect(page.getByText('Профиль кофемолки изменён в другой вкладке. Ваши правки не сохранены.', { exact: true })).toBeVisible()
+  expect(await raw(page)).toBe(committed)
+  await expect(field(page, 'мелкий')).toHaveValue('12')
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать черновик кофемолки' }).click()])
+  const draft = JSON.parse(await readFile((await download.path())!, 'utf8'))
+  expect(draft).toMatchObject({ kind: 'brewmate-grinder-draft', draft: { calibration: { fine: '12' } } })
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Отбросить черновик кофемолки' }).click()
+  await expect(field(page, 'мелкий')).toHaveValue('')
+  expect(await raw(page)).toBe(committed)
+})
+
+test('D5 proposal: failed profile write retains draft, retry commits once', async ({ context, page, baseURL }) => {
+  await seed(context, baseURL!, JSON.stringify(A))
+  await open(page)
+  await page.evaluate(key => {
+    const original = Storage.prototype.setItem
+    const qa = { fail: true, attempts: 0 }
+    Object.assign(window, { __qaProfileWrite: qa })
+    Storage.prototype.setItem = function(k, value) {
+      if (k === key) { qa.attempts++; if (qa.fail) throw new Error('Synthetic quota refusal') }
+      return original.call(this, k, value)
+    }
+  }, KEY)
+  await field(page, 'мелкий').fill('12')
+  await field(page, 'крупный').fill('30')
+  const attempts = () => page.evaluate(() => (window as unknown as { __qaProfileWrite: { attempts: number } }).__qaProfileWrite.attempts)
+  expect(await attempts()).toBe(0)
+  await save(page).click()
+  await expect(page.getByText('Не удалось сохранить профиль кофемолки.', { exact: true })).toBeVisible()
+  expect(await attempts()).toBe(1)
+  expect(await profile(page)).toEqual(A)
+  await expect(field(page, 'мелкий')).toHaveValue('12')
+  await expect(field(page, 'крупный')).toHaveValue('30')
+  await page.evaluate(() => { (window as unknown as { __qaProfileWrite: { fail: boolean } }).__qaProfileWrite.fail = false })
+  await save(page).click()
+  await expect.poll(async () => await profile(page)).toEqual({ ...A, calibration: { fine: '12', coarse: '30' } })
+  await expect(save(page)).toHaveCount(0)
+  expect(await attempts()).toBe(2)
+  await page.reload()
+  await expect(field(page, 'мелкий')).toHaveValue('12')
+  await expect(field(page, 'крупный')).toHaveValue('30')
+})
+
+test('D4 proposal: ordinary backup excludes unsaved grinder draft', async ({ context, page, baseURL }) => {
+  await seed(context, baseURL!, JSON.stringify(A))
+  await open(page)
+  await field(page, 'мелкий').fill('12')
+  await expect(save(page)).toBeEnabled()
+  await page.evaluate(() => { location.hash = '#/settings' })
+  await expect(page.getByRole('heading', { name: /Настройки/ })).toBeVisible()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Скачать копию$/ }).click()])
+  const backup = JSON.parse(await readFile((await download.path())!, 'utf8'))
+  expect(backup).toMatchObject({ app: 'brewmate', version: 1, grinderProfile: A })
+  expect(await profile(page)).toEqual(A)
+  await page.evaluate(() => { location.hash = '#/grinder' })
+  await expect(field(page, 'мелкий')).toHaveValue('12')
+  await expect(save(page)).toBeEnabled()
+})
+
+test('D4 proposal: malformed profile mount preserves exact bytes and raw recovery', async ({ context, page, baseURL }) => {
+  const original = ' { "calibration": {"fine":"10"}, "futureEvidence": [1,2] } '
+  await seed(context, baseURL!, original)
+  await open(page)
+  await expect(field(page, 'мелкий')).toBeDisabled()
+  expect(await raw(page)).toBe(original)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать исходный профиль кофемолки' }).click()])
+  expect(await readFile((await download.path())!, 'utf8')).toBe(original)
+  expect(await raw(page)).toBe(original)
 })

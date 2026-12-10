@@ -3,7 +3,8 @@ import { assertRecordCollections } from './recordAdmission'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData, LocalSyncData } from './sync/merge'
 import { parseExtractionSource, readExtractionSource, readJournalForBackup, readStoredDeleted, readStoredRecipes } from './storage'
-import { hasCalibration, sanitizeProfile } from './grinders/profile'
+import { GRINDER_KEY, hasCalibration, sanitizeProfile } from './grinders/profile'
+import { readProfileSnapshot } from './grinders/profileCommit'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
 import { logForStorage } from './brewlog/grindSource'
@@ -154,7 +155,25 @@ export function prepareLocalBackupDownload(
     notice = 'Скачана неполная копия. ' + notice + ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены.'
   }
 
-  const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
+  // Profile is device-local. Ordinary export must use committed bytes, not
+  // a stale App projection. Keep earlier journal/extraction recovery paths.
+  let exportProfile = profile
+  if (!memoryOnly) {
+    try { exportProfile = readProfileSnapshot().profile }
+    catch {
+      let rawProfile: string | null = null
+      try { rawProfile = localStorage.getItem(GRINDER_KEY) } catch { /* inaccessible */ }
+      if (rawProfile !== null) return {
+        filename: `brewmate-grinder-recovery-${exportedAt.slice(0, 10)}.raw.txt`,
+        text: rawProfile,
+        notice: 'Скачан исходный профиль кофемолки без изменений. Это не полная резервная копия; сохраните остальные данные отдельной копией из памяти.',
+        recovery: true,
+      }
+      fromMemory = true
+      notice = 'Скачана неполная копия из памяти. Сохранённый профиль кофемолки недоступен. ' + notice
+    }
+  }
+  const backup = makeBackup(backupData, exportProfile, exportedAt, dialInProfiles)
   return {
     filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
     text: JSON.stringify(extractionRecovery === null ? backup : { ...backup, rawExtractionRecordsRecovery: extractionRecovery }, null, 2),

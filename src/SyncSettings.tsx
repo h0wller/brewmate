@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { withJournalMutation, withJournalRead } from './journalMutation'
+import { emptyProfile } from './grinders/profile'
+import { confirmProfileRestoreUnderLock, planProfileRestoreUnderLock } from './grinders/profileEditor'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData } from './sync/merge'
@@ -15,11 +17,12 @@ import { runSync } from './sync/runSync'
 import { applyLocalData, mergeLocalBackup, readLocalSyncData } from './sync/applyLocal'
 import { captureMergeInput } from './sync/mergeInputGuard'
 
-export function SyncSettings({ initial, local, profile, assertMergeReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, assertMergeReady, assertProfileRestoreReady, onProfile, onMerged, onRecipesMerged, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
   assertMergeReady: () => void
+  assertProfileRestoreReady: () => void
   onProfile: (p: GrinderProfile) => void
   onMerged: (d: SyncData) => void
   onRecipesMerged: (recipes: SyncData['recipes'], deleted: SyncData['deleted']) => void
@@ -87,17 +90,19 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
     try {
       const raw = parseBackupJson(await f.text())
       const incoming = sanitizeData(raw)
-      const restored = profileToRestore(raw, profile)
+      const hasIncomingProfile = profileToRestore(raw, emptyProfile()) !== null
       const rawProfiles = raw && typeof raw === 'object'
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
         : []
-      if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
-        && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
-        throw new Error('в файле нет данных BrewMate')
-      }
       await withJournalMutation(() => {
         assertMergeReady()
+        const restored = hasIncomingProfile ? planProfileRestoreUnderLock(raw, profileToRestore) : null
+        if (restored) assertProfileRestoreReady()
+        if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
+          && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
+          && !incoming.photoProfiles.length && !incoming.extractionRecords?.length && !restored && !rawProfiles.length) {
+          throw new Error('в файле нет данных BrewMate для восстановления; настроенная кофемолка не заменяется')
+        }
         captureMergeInput(local)
         assertNoLiveBeanBackupCollision(readLocalSyncData(local), incoming)
         const merged = mergeLocalBackup(local, incoming)
@@ -106,6 +111,7 @@ export function SyncSettings({ initial, local, profile, assertMergeReady, onProf
           : merged.dialInProfiles
         const dataToApply = { ...merged, dialInProfiles }
         const failed = applyLocalData(dataToApply, restored ?? undefined, incoming.logs)
+        if (restored && !failed.includes('профиль кофемолки') && !confirmProfileRestoreUnderLock(restored)) failed.push('профиль кофемолки: запись не подтверждена')
         if (failed.length) {
           setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
           return

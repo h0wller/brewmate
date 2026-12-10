@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadChecks, loadDeleted, loadLogs, loadRecipes,
@@ -30,7 +30,9 @@ import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind } from './grinders/grind'
-import { loadProfile, saveProfile } from './grinders/profile'
+import { GRINDER_KEY } from './grinders/profile'
+import { createProfileEditor } from './grinders/profileEditor'
+import { ProfileEditorControls } from './grinders/ProfileEditorControls'
 import { tabOf } from './route'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
@@ -126,8 +128,24 @@ export default function App() {
   }, [beanQueue, sessionQueue])
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
-  const [profile, setProfile] = useState(loadProfile)
-  useEffect(() => { saveProfile(profile) }, [profile])
+  const [profileEditor] = useState(createProfileEditor)
+  const profileState = useSyncExternalStore(profileEditor.subscribe, profileEditor.getState)
+  const profile = profileState.committed
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      const current = profileEditor.getState()
+      if (current.draft || current.busy) { event.preventDefault(); event.returnValue = '' }
+    }
+    const reread = (event: StorageEvent) => {
+      if (event.key === GRINDER_KEY || event.key === null) profileEditor.refresh()
+    }
+    window.addEventListener('beforeunload', warn)
+    window.addEventListener('storage', reread)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      window.removeEventListener('storage', reread)
+    }
+  }, [profileEditor])
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
   const confirmedLogs = useRef(logs)
@@ -271,7 +289,7 @@ export default function App() {
     return sessionQueue.edit(expected, next)
   }
   const [sourceExportNotice, setSourceExportNotice] = useState('')
-  const exportRecordSource = async (key: 'brewmate.beans.v1' | 'brewmate.cupping.v1') => {
+  const exportRecordSource = async (key: 'brewmate.beans.v1' | 'brewmate.cupping.v1' | typeof GRINDER_KEY) => {
     try {
       const raw = await withJournalRead(() => localStorage.getItem(key))
       if (raw === null) throw new Error('Исходный ключ отсутствует.')
@@ -398,7 +416,10 @@ export default function App() {
               throw new Error('Есть неподтверждённые или изменившиеся метки удаления. Сначала разрешите ошибку сохранения и обновите данные.')
             }
           }}
-          onProfile={setProfile}
+          assertProfileRestoreReady={profileEditor.assertRestoreReady}
+          onProfile={() => {
+            if (!profileEditor.refresh()) throw new Error('Восстановление записано, но профиль не удалось перечитать. Проверьте сохранённые данные.')
+          }}
           onRecipesMerged={(next, confirmed) => {
             setRecipes(next)
             publishSavedDeleted(confirmed)
@@ -420,7 +441,7 @@ export default function App() {
       )
 
       case 'grinder': return (
-        <GrinderSettings profile={profile} onChange={setProfile} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
+        <GrinderSettings profile={profileState.draft ?? profile} onChange={next => { profileEditor.stage(next, profileState.draft ?? profile) }} editingDisabled={profileState.busy || !profileState.available || profileState.staleDraft} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
       )
 
       case 'grind': return (
@@ -632,6 +653,7 @@ export default function App() {
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted, extractionRecords: loadExtractionRecords() })}
           profile={profile}
         />
+        <ProfileEditorControls editor={profileEditor} state={profileState} onExportSource={() => void exportRecordSource(GRINDER_KEY)} />
         {recipeActionBusy && <div className="small" role="status">Сохранение рецепта…</div>}
         {recipeActionError?.hash === location.hash && <div className="small" role="alert">{recipeActionError.message}</div>}
         {(beanState.saving || beanActionBusy) && <div className="small" role="status">Сохранение зерна…</div>}
