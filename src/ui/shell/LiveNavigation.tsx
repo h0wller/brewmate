@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
 import type { Route, ShellSection } from '../../route'
 
 const sections = [
@@ -60,6 +61,7 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
       {groups.map((group, index) => (
         <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
+          {group.title === 'Чашка' && <R2ReadOnlyTool />}
           {group.items.map(item => (
             <button type="button" key={item.label} aria-label={item.label}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
