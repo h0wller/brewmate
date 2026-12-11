@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { Route, ShellSection } from '../../route'
 
 const sections = [
@@ -35,15 +36,15 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
 }
 
 const groups: { title: string; items: { label: string; detail: string; route: Route }[] }[] = [
+  { title: 'Чашка', items: [
+    { label: 'Каппинг', detail: 'Дегустации и оценки', route: { name: 'cupping' } },
+  ] },
   { title: 'Зерно и помол', items: [
     { label: 'Зерно', detail: 'Профили и информация о кофе', route: { name: 'beans' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', route: { name: 'grinder' } },
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', route: { name: 'grind' } },
   ] },
-  { title: 'Сенсорика', items: [
-    { label: 'Каппинг', detail: 'Дегустации и оценки', route: { name: 'cupping' } },
-  ] },
-  { title: 'Инструменты', items: [
+  { title: 'Служебные инструменты', items: [
     { label: 'Настройки', detail: 'Резервная копия и синхронизация', route: { name: 'settings' } },
     { label: 'AI-тест', detail: 'Проверка распознавания', route: { name: 'bench' } },
     { label: 'Настройки AI', detail: 'Параметры подключения', route: { name: 'ai' } },
@@ -51,13 +52,14 @@ const groups: { title: string; items: { label: string; detail: string; route: Ro
 ]
 
 export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
+  const labId = useId()
   return (
     <div className="bmux-lab-home">
       <span className="bmux-kicker">BrewMate</span>
       <h1>Лаборатория</h1>
-      {groups.map(group => (
-        <section key={group.title} className="bmux-lab-group">
-          <h2>{group.title}</h2>
+      {groups.map((group, index) => (
+        <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
+          <h2 id={labId + index}>{group.title}</h2>
           {group.items.map(item => (
             <button type="button" key={item.label} aria-label={item.label}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
