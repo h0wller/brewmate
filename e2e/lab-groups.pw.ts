@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 test('live Lab exposes its existing tools in three labelled keyboard groups at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
@@ -29,4 +30,142 @@ test('live Lab exposes its existing tools in three labelled keyboard groups at 3
   await expect(main.getByRole('button', { name: 'Зерно', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/beans$/)
+})
+
+// Synthetic Web Bluetooth transport; byte sequences from the pinned R2 guide
+// and C1/C2 tests. No physical device or network access.
+async function installR2(page: Page, delayFirstChooser = false, firmware: 'V230' | 'V240' = 'V230') {
+  await page.addInitScript(({ delayFirstChooser, firmware }) => {
+    let delayChooser = delayFirstChooser
+    const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
+    const device = Object.assign(new EventTarget(), { name: 'DiFluid R2 test' })
+    const characteristic = Object.assign(new EventTarget(), {
+      properties: { notify: true, write: true },
+      value: new DataView(new ArrayBuffer(0)),
+      startNotifications: async () => undefined,
+      stopNotifications: async () => undefined,
+      writeValueWithResponse: async (bytes: Uint8Array) => {
+        emit(bytes[3] === 1 ? 'DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7' : firmware === 'V230'
+          ? 'DF DF 00 02 04 56 32 33 30 AF' : 'DF DF 00 02 04 56 32 34 30 B0')
+      },
+    })
+    function emitBytes(bytes: Uint8Array) {
+      characteristic.value = new DataView(bytes.buffer as ArrayBuffer)
+      characteristic.dispatchEvent(new Event('characteristicvaluechanged'))
+    }
+    function emit(text: string) { emitBytes(hex(text)) }
+    const frame = (cmd: number, payload: number[]) => {
+      const bytes = [0xdf, 0xdf, 3, cmd, payload.length, ...payload]
+      return [...bytes, bytes.reduce((sum, byte) => sum + byte, 0) & 255]
+    }
+    const gatt = {
+      connected: false,
+      connect: async () => { gatt.connected = true },
+      disconnect: () => { gatt.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')) },
+      getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
+    }
+    const filters: unknown[] = []
+    Object.assign(window, { __r2Filters: filters })
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async (options: unknown) => {
+        filters.push(options)
+        if (delayChooser) {
+          delayChooser = false
+          await new Promise<void>(resolve => window.addEventListener('test-r2-release-chooser', () => resolve(), { once: true }))
+        }
+        return Object.assign(device, { gatt })
+      },
+    } })
+    window.addEventListener('test-r2-result', () => emit('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D'))
+    // Round one is the pinned guide fixture; rounds 2/3 are synthetic protocol-shaped packets.
+    window.addEventListener('test-r2-average-rounds', () => {
+      const round = (n: number) => [
+        ...hex('DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21'),
+        ...frame(1, [2, 3, 0x2f, 0, 2, 0x0e, 0x59]),
+        ...frame(1, [3, 3, 0x2f, 0, 0x0c, 0x6c, 0x14]),
+        ...frame(1, [4, 0, 0xaf, 0, 0xa9, n, 3]),
+      ]
+      emitBytes(Uint8Array.from([
+        ...hex('DF DF 03 01 03 00 04 00 C9 DF DF 03 01 03 00 05 00 CA DF DF 03 01 06 01 00 AF 00 A9 00 21 DF DF 03 01 07 02 03 2E 00 02 0E 59 65 DF DF 03 01 07 03 03 2E 00 0C 6C 14 89 DF DF 03 01 07 04 00 AF 00 A9 01 03 29'),
+        ...round(2), ...round(3),
+      ]))
+    })
+    window.addEventListener('test-r2-average-finish', () => emit('DF DF 03 01 03 00 06 00 CB'))
+    window.addEventListener('test-r2-invalid-ri', () => emitBytes(Uint8Array.from([
+      ...hex('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36'),
+      ...frame(0, [2, 3, 0x2b, 0, 0, 0, 0]),
+    ])))
+    window.addEventListener('test-r2-disconnect', () => gatt.disconnect())
+    window.addEventListener('test-r2-error', () => emit('DF DF 03 FE 03 00 02 03 C7'))
+  }, { delayFirstChooser, firmware })
+}
+
+
+test('R2 Lab shows only complete live samples offline and never persists them', async ({page,context}) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await installR2(page)
+  await page.goto('/#/lab')
+  await expect(page.getByRole('heading',{name:'Лаборатория',exact:true})).toBeVisible()
+  const before = await page.evaluate(() => {
+    const writes: string[] = []
+    Object.assign(window, { __r2Writes: writes })
+    for (const key of ['setItem', 'removeItem', 'clear'] as const) {
+      const original = Storage.prototype[key]
+      Object.defineProperty(Storage.prototype,key,{configurable:true,value(this:Storage,...args:string[]) {
+        writes.push(key)
+        return Reflect.apply(original,this,args)
+      }})
+    }
+    return JSON.stringify(Object.entries(localStorage))
+  })
+  await context.setOffline(true)
+  expect(await page.evaluate(()=>navigator.onLine)).toBe(false)
+  const open=page.getByText('DiFluid R2: живые показания',{exact:true})
+  await expect(open).toBeVisible()
+  expect((await open.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  const arm=async (name:string)=>{
+    await page.getByRole('button',{name,exact:true}).click()
+    await page.getByRole('button',{name:'Принять измерение с R2',exact:true}).click()
+    await expect(page.getByText('Нажмите кнопку измерения на R2.',{exact:true})).toBeVisible()
+  }
+  const go=(name:string)=>page.evaluate(name=>window.dispatchEvent(new Event(name)),name)
+  const sample=page.getByRole('group',{name:'Показания образца R2'})
+  await open.click()
+  await arm('Подключить R2')
+  await expect(sample).toHaveCount(0)
+  await go('test-r2-result')
+  await expect(sample.getByText('TDS напитка: 8,11%',{exact:true})).toBeVisible()
+  await expect(sample.getByText('Температура образца: 17,9 °C',{exact:true})).toBeVisible()
+  await expect(sample.getByText('Показатель преломления (RI): 1,34741',{exact:true})).toBeVisible()
+  await go('test-r2-disconnect')
+  await expect(sample).toHaveCount(0)
+  await arm('Подключить R2 через Bluefy')
+  const filters = await page.evaluate(() => (window as unknown as {__r2Filters: unknown[]}).__r2Filters)
+  expect(filters).toEqual([
+    {filters:[{namePrefix:'DiFluid R2'}],optionalServices:[255]},
+    {filters:[{namePrefix:'DiFluid R2',services:[255]}]},
+  ])
+  await go('test-r2-average-rounds')
+  await expect(sample).toHaveCount(0)
+  await go('test-r2-average-finish')
+  await expect(sample.getByRole('listitem')).toHaveCount(3)
+  await expect(sample.getByText('Раунд 1: 8,14% · 16,9 °C · RI 1,34745',{exact:true})).toBeVisible()
+  await expect(sample.getByText(/Средняя температура|Средний RI|Температура образца:/)).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
+  await open.click()
+  await expect(sample).toHaveCount(0)
+  await open.click()
+  await expect(page.getByRole('button',{name:'Подключить R2',exact:true})).toBeVisible()
+  await expect(sample).toHaveCount(0)
+  expect(await page.evaluate(()=>({
+    state:JSON.stringify(Object.entries(localStorage)),
+    writes:(window as unknown as {__r2Writes:string[]}).__r2Writes,
+  }))).toEqual({state:before,writes:[]})
+})
+test('Lab reports unavailable Bluetooth without a connection button', async ({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(navigator,'bluetooth',{value:undefined,configurable:true}))
+  await page.goto('/#/lab')
+  await page.getByText('DiFluid R2: живые показания',{exact:true}).click()
+  await expect(page.getByText('Bluetooth недоступен в этом браузере.',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Подключить R2',exact:true})).toHaveCount(0)
 })
