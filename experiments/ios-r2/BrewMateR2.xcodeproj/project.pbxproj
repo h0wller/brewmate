@@ -1,0 +1,36 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600;}; buildConfigurationList = A00000000000000000000009; compatibilityVersion = "Xcode 14.0"; developmentRegion = ru; hasScannedForEncodings = 0; knownRegions = (ru, Base); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000002);};
+    A00000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = A0000000000000000000000A; buildPhases = (A00000000000000000000005); buildRules = (); dependencies = (); name = BrewMateR2; productName = BrewMateR2; productReference = A00000000000000000000008; productType = "com.apple.product-type.application";};
+    A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000004); sourceTree = "<group>";};
+    A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000008); name = Products; sourceTree = "<group>";};
+    A00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000B, A0000000000000000000000C); runOnlyForDeploymentPostprocessing = 0;};
+    A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrewMateR2App.swift; sourceTree = "<group>";};
+    A00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R2Connection.swift; sourceTree = "<group>";};
+    A00000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BrewMateR2.app; sourceTree = BUILT_PRODUCTS_DIR;};
+    A00000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug;};
+    A0000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000E); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug;};
+    A0000000000000000000000B = {isa = PBXBuildFile; fileRef = A00000000000000000000006;};
+    A0000000000000000000000C = {isa = PBXBuildFile; fileRef = A00000000000000000000007;};
+    A0000000000000000000000D = {isa = XCBuildConfiguration; name = Debug; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos;};};
+    A0000000000000000000000E = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+      CODE_SIGN_STYLE = Automatic;
+      CURRENT_PROJECT_VERSION = 1;
+      GENERATE_INFOPLIST_FILE = YES;
+      INFOPLIST_KEY_CFBundleDisplayName = "BrewMate R2";
+      INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Bluetooth нужен только для подключения к выбранному рефрактометру DiFluid R2.";
+      INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+      MARKETING_VERSION = 0.1.0;
+      PRODUCT_BUNDLE_IDENTIFIER = online.brewmate.r2prototype;
+      PRODUCT_NAME = "$(TARGET_NAME)";
+      SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+      SWIFT_VERSION = 5.0;
+      TARGETED_DEVICE_FAMILY = 1;
+    };};
+  };
+  rootObject = A00000000000000000000001;
+}

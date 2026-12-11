@@ -1,0 +1,20 @@
+name: iOS R2 prototype
+on:
+  pull_request:
+    paths:
+      - 'experiments/ios-r2/**'
+      - '.github/workflows/ios-r2-prototype.yml'
+permissions:
+  contents: read
+jobs:
+  simulator-build:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          xcodebuild -project experiments/ios-r2/BrewMateR2.xcodeproj \
+            -target BrewMateR2 -configuration Debug -sdk iphonesimulator \
+            "CONFIGURATION_BUILD_DIR=$RUNNER_TEMP/r2-build" CODE_SIGNING_ALLOWED=NO build
+          /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' \
+            "$RUNNER_TEMP/r2-build/BrewMateR2.app/Info.plist"

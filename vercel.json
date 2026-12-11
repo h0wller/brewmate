@@ -21,7 +21,8 @@
       "feat/ux016-lab-groups": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
-      "feat/bm09-roast-date-sort": false
+      "feat/bm09-roast-date-sort": false,
+      "experiment/ios-r2-native-connection": false
     }
   }
 }
