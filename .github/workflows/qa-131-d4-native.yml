@@ -1,11 +1,11 @@
-name: QA 131 D4 native
+name: QA 131 D1 D6 guarded writer
 on:
   push:
     branches: ['qa/131-d4-native-20261210']
 permissions:
   contents: read
 jobs:
-  quality:
+  baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -15,59 +15,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Lint, full build and unit suite
-        shell: bash
-        run: |
-          mkdir -p qa-evidence
-          git rev-parse HEAD | tee qa-evidence/sha.txt
-          node -v | tee qa-evidence/node.txt
-          set +e
-          npm run lint 2>&1 | tee qa-evidence/lint.log
-          lint=${PIPESTATUS[0]}
-          npm run build 2>&1 | tee qa-evidence/build.log
-          build=${PIPESTATUS[0]}
-          npm test 2>&1 | tee qa-evidence/vitest.log
-          unit=${PIPESTATUS[0]}
-          printf 'lint=%s\nbuild=%s\nvitest=%s\n' "$lint" "$build" "$unit" | tee qa-evidence/quality.exit
-          test "$lint" = 0 && test "$build" = 0 && test "$unit" = 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: qa-131-d4-quality-evidence
-          path: qa-evidence/
-          retention-days: 7
-          if-no-files-found: warn
-  browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: D4 and existing local persistence regressions
+      - name: Exact D1 D6 regression tests
         shell: bash
         run: |
           mkdir -p qa-evidence
           git rev-parse HEAD | tee qa-evidence/sha.txt
           node -v | tee qa-evidence/node.txt
           set +e
-          result=0
-          for suite in 131-grinder-profile 142-bean-writer 142-cupping-writer 142-cupping-late-ack journal-recovery repeat-snapshot; do
-            npx playwright test --config "playwright.$suite.config.ts" 2>&1 | tee "qa-evidence/$suite.log"
-            status=${PIPESTATUS[0]}
-            printf '%s=%s\n' "$suite" "$status" | tee -a qa-evidence/browser.exit
-            if [ "$status" != 0 ]; then result=1; fi
-            if [ -d test-results ]; then mv test-results "qa-evidence/results-$suite"; fi
-          done
-          exit "$result"
+          npx playwright test --config playwright.131-d1-d6.config.ts 2>&1 | tee qa-evidence/browser.log
+          status=${PIPESTATUS[0]}
+          echo "$status" | tee qa-evidence/browser.exit
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-131-d4-browser-regression-evidence
-          path: qa-evidence/
+          name: qa-131-d1-d6-evidence
+          path: |
+            qa-evidence/
+            test-results/
           retention-days: 7
           if-no-files-found: warn
