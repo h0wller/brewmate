@@ -12,12 +12,11 @@ export function FirstBrewCard({ onStart, onCreate }: {
 }) {
   const headingId = useId()
   const plan = firstBrewPlan()
-  let totalS = 0
-  const timeline = plan.steps.map(step => {
-    const start = totalS
-    totalS += step.duration
-    return { start, end: totalS, target: step.pourTo }
-  })
+  const timeline = plan.steps.reduce<{ start: number; end: number; target: number }[]>((intervals, step) => {
+    const start = intervals.at(-1)?.end ?? 0
+    return [...intervals, { start, end: start + step.duration, target: step.pourTo }]
+  }, [])
+  const totalS = timeline.at(-1)?.end ?? 0
   return (
     <section className="card" aria-labelledby={headingId} style={{ display: 'block', cursor: 'default' }}>
       <h2 id={headingId} style={{ fontSize: 20, margin: '0 0 8px' }}>Начни с первой чашки</h2>
