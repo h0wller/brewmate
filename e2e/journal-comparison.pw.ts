@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test'
+import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../src/brewlog/provenance'
+import type { BrewLog } from '../src/types'
+
+test.use({ viewport: { width: 320, height: 720 } })
+
+test('compares two saved journal cups offline without writing their data', async ({ page, context, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const first: BrewLog = {
+    id: 'compare-first', title: 'Первая проба', recipeId: 'base', beanId: 'a', beanName: 'Синтетическое зерно A',
+    method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [], startedAt: 1, createdAt: 100001,
+    durationS: 100, finalG: 223, curve: [{ t: 99, g: 223 }],
+  }
+  const rated = updateBrewLogWithProvenance(
+    { ...first, provenance: createBrewLogProvenance(first, 100001) }, { rating: 4, taste: 'balanced' }, 100002,
+  )
+  const legacy = {
+    ...first, id: 'compare-second', title: 'Старая проба', method: 'french', beanId: 'b', beanName: 'Синтетическое зерно B',
+    doseG: 16, finalG: 220, rating: 5, taste: 'bitter',
+  }
+  const journal = JSON.stringify([rated, legacy])
+  await context.addInitScript(journal => {
+    localStorage.setItem('brewmate.logs.v1', journal)
+  }, journal)
+  await page.goto('/#/journal')
+  await expect(page.getByRole('heading', { name: /Журнал/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Первая проба/ })).toBeVisible()
+  const before = await page.evaluate(() => {
+    const methods = ['setItem', 'removeItem', 'clear'] as const
+    const calls: string[] = []
+    Object.assign(window, { __journalCompareWrites: calls })
+    for (const key of methods) {
+      const original = Storage.prototype[key]
+      Object.defineProperty(Storage.prototype, key, {
+        configurable: true,
+        value(this: Storage, ...args: string[]) {
+          if (this === localStorage) calls.push(key)
+          return Reflect.apply(original, this, args)
+        },
+      })
+    }
+    return JSON.stringify(Object.entries(localStorage))
+  })
+
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).press('Enter')
+  const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+  const left = panel.getByRole('combobox', { name: 'Первая чашка', exact: true })
+  const right = panel.getByRole('combobox', { name: 'Вторая чашка', exact: true })
+  await left.selectOption(first.id)
+  await expect(right.getByRole('option', { name: /Первая проба/ })).toBeDisabled()
+  await right.selectOption(legacy.id)
+  await expect(left.getByRole('option', { name: /Старая проба/ })).toBeDisabled()
+  await expect(panel.getByText(/разные методы; разные записи о зерне/)).toBeVisible()
+  const rating = panel.getByRole('row').filter({ hasText: 'Оценка чашки' }).getByRole('cell')
+  await expect(rating).toHaveText(['4 / 5', 'Нет данных'])
+  const weight = panel.getByRole('row').filter({ hasText: 'Последняя точка кривой' }).getByRole('cell')
+  await expect(weight).toHaveText(['223 г', 'Нет данных'])
+  const dose = panel.getByRole('row').filter({ hasText: 'Доза по плану' })
+  await expect(dose.getByText('Различается')).toBeVisible()
+  await expect(dose.getByRole('cell')).toHaveText(['15 г', '16 г'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+
+  await page.getByRole('button', { name: 'Закрыть сравнение', exact: true }).press('Enter')
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Первая проба/ })).toBeVisible()
+  const after = await page.evaluate(() => ({
+    state: JSON.stringify(Object.entries(localStorage)),
+    writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,
+  }))
+  expect(after).toEqual({ state: before, writes: [] })
+})
