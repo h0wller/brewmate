@@ -41,10 +41,14 @@ export function JournalList({ logs, onOpen }: {
               {sorted.map(log => <option key={log.id} value={log.id} disabled={log.id === first?.id}>{log.title} · {fmtDate(log.startedAt)}</option>)}
             </select>
           </label>
-          {comparison ? (
+          {comparison && first && second ? (
             <>
               {comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
               <p className="small">Это сравнение записей, а не доказательство причин изменения вкуса.</p>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <button type="button" className="btn secondary" onClick={() => onOpen(first.id)}>Открыть первую чашку</button>
+                <button type="button" className="btn secondary" onClick={() => onOpen(second.id)}>Открыть вторую чашку</button>
+              </div>
               <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
                 <caption>Параметры и наблюдения</caption>
                 <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
