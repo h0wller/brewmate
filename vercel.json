@@ -20,6 +20,7 @@
       "feat/bm09-bean-library-search": false,
       "feat/ux016-lab-groups": false,
       "feat/bm04-compare-open-cup": false,
+      "feat/r2-lab-readonly": false,
       "feat/bm07-cupping-methods": false
     }
   }
