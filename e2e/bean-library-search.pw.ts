@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test'
 test.use({ viewport: { width: 320, height: 640 } })
 
 const beans = [
-  { id: 'bm09-one', name: 'Сидамо', origin: 'Эфиопия', process: 'Мытая', createdAt: 1 },
-  { id: 'bm09-two', name: 'Серрадо', origin: 'Бразилия', process: 'Натуральная', createdAt: 2 },
+  { id: 'bm09-one', name: 'Сидамо', origin: 'Эфиопия', process: 'washed', createdAt: 1 },
+  { id: 'bm09-two', name: 'Серрадо', origin: 'Бразилия', process: 'natural', createdAt: 2 },
   { id: 'bm09-three', name: 'Декаф', createdAt: 3 },
+  { id: 'bm09-four', name: 'Архив', process: 'Экспериментальная', createdAt: 4 },
 ]
 
 test('searches the real library without changing records, preserving open and delete actions', async ({ page }) => {
@@ -18,12 +19,18 @@ test('searches the real library without changing records, preserving open and de
   const secondBean = page.getByText('Серрадо', { exact: true })
   const thirdBean = page.getByText('Декаф', { exact: true })
 
-  for (const query of [' СИДАМ ', 'фиопия', 'МЫТАЯ']) {
+  for (const query of [' СИДАМ ', 'фиопия', ' МЫТЫЙ ', 'washed']) {
     await search.fill(query)
     await expect(firstBean).toBeVisible()
     await expect(secondBean).toHaveCount(0)
     await expect(thirdBean).toHaveCount(0)
   }
+  await search.fill('натуральный')
+  await expect(secondBean).toBeVisible()
+  await expect(firstBean).toHaveCount(0)
+  await search.fill('экспериментальная')
+  await expect(page.getByText('Архив', { exact: true })).toBeVisible()
+  await expect(secondBean).toHaveCount(0)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!))).toEqual(beans)
 
   await search.fill('несуществующее зерно')
@@ -39,7 +46,7 @@ test('searches the real library without changing records, preserving open and de
   await search.fill('Бразилия')
   await page.getByRole('button', { name: 'Удалить: Серрадо', exact: true }).click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Ничего не найдено')
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!))).toEqual([beans[0], beans[2]])
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!))).toEqual([beans[0], beans[2], beans[3]])
   await search.fill('декаф')
   await page.getByRole('button', { name: /^Декаф/ }).press('Enter')
   await expect(page).toHaveURL(/#\/beans\/bm09-three$/)

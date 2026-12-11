@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import type { BeanProfile } from './types'
 import { LEVEL_LABEL } from './beans/engine'
+import { beanProcessLabel } from './beans/processLabel'
 import { clickableProps } from './a11y'
 
 export function BeansList({ beans, onOpen, onCreate, onDelete }: {
@@ -13,7 +14,8 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
   const searchId = useId()
   const term = query.trim().toLowerCase()
   const visibleBeans = term ? beans.filter(bean =>
-    [bean.name, bean.origin, bean.process].some(field =>
+    [bean.name, bean.origin, bean.process,
+      typeof bean.process === 'string' ? beanProcessLabel(bean.process) : undefined].some(field =>
       typeof field === 'string' && field.toLowerCase().includes(term))) : beans
 
   return (
