@@ -17,12 +17,16 @@ function timer(log: BrewLog) {
     ? value(log.durationS, 'с') : undefined
 }
 
-function plannedSteps(steps: unknown): string | undefined {
+function plannedSteps({ steps, waterG }: BrewLog): string | undefined {
   if (!hasReadableSteps(steps) || steps.length === 0) return undefined
+  const knownWater = Number.isFinite(waterG) && waterG > 0 ? waterG : undefined
   let previousTarget = 0
+  let totalDuration = 0
   const labels: string[] = []
   for (const { duration, pourTo } of steps) {
-    if (duration <= 0 || pourTo < previousTarget) return undefined
+    totalDuration += duration
+    if (duration <= 0 || !Number.isFinite(totalDuration) || pourTo < previousTarget ||
+      (knownWater !== undefined && pourTo > knownWater)) return undefined
     labels.push(`${labels.length + 1}: ${duration} с / ${pourTo} г`)
     previousTarget = pourTo
   }
@@ -61,8 +65,8 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     const second = read(right)
     return { label, first, second, differs: first !== undefined && second !== undefined && first !== second }
   })
-  const firstSteps = plannedSteps(left.steps)
-  const secondSteps = plannedSteps(right.steps)
+  const firstSteps = plannedSteps(left)
+  const secondSteps = plannedSteps(right)
   if (firstSteps !== undefined || secondSteps !== undefined) {
     rows.push({
       label: 'Шаги по плану (длительность / вода накопительно)',

@@ -41,6 +41,16 @@ describe('compare two cups', () => {
     expect(row(a, { ...a, steps: a.steps.map(step => ({ ...step, note: 'Другая заметка' })) }, label)?.differs).toBe(false)
   })
 
+  it.each([
+    { steps: [{ duration: 30, pourTo: 300 }] },
+    { steps: [{ duration: Number.MAX_VALUE, pourTo: 45 }, { duration: Number.MAX_VALUE, pourTo: 250 }] },
+  ])('does not count contradictory or overflowing plans as known changes: %j', ({ steps }) => {
+    const label = 'Шаги по плану (длительность / вода накопительно)'
+    const a = { ...cup, steps: [{ duration: 30, pourTo: 250 }] }
+    const b = { ...cup, steps }
+    expect(row(a, b, label)).toEqual({ label, first: '1: 30 с / 250 г', second: undefined, differs: false })
+  })
+
   it('does not promote legacy or missing fields to observations', () => {
     const a = { ...cup, finalG: 250, rating: 4, taste: 'balanced' as const }
     for (const label of ['Последняя точка кривой (не масса напитка)', 'Оценка чашки', 'Отметка вкуса', 'Длительность по таймеру']) {
