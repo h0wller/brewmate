@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import type { BeanProfile } from './types'
 import { LEVEL_LABEL } from './beans/engine'
 import { clickableProps } from './a11y'
@@ -8,6 +9,13 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
   onCreate: () => void
   onDelete: (id: string) => void
 }) {
+  const [query, setQuery] = useState('')
+  const searchId = useId()
+  const term = query.trim().toLowerCase()
+  const visibleBeans = term ? beans.filter(bean =>
+    [bean.name, bean.origin, bean.process].some(field =>
+      typeof field === 'string' && field.toLowerCase().includes(term))) : beans
+
   return (
     <div>
       <div className="header">
@@ -16,7 +24,22 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
           aria-label="Добавить зерно" onClick={onCreate}>+</button>
       </div>
 
-      {beans.map(b => (
+      {beans.length > 0 && (
+        <>
+          <div className="row">
+            <label htmlFor={searchId}>Поиск зерна</label>
+            <input id={searchId} type="search" value={query}
+              placeholder="Название, регион или обработка"
+              style={{ minWidth: 0, minHeight: 44 }}
+              onChange={event => setQuery(event.target.value)} />
+          </div>
+          <div role="status" className={term ? 'small' : undefined}>
+            {term && (visibleBeans.length ? `Найдено: ${visibleBeans.length}` : 'Ничего не найдено')}
+          </div>
+        </>
+      )}
+
+      {visibleBeans.map(b => (
         <div className="card" key={b.id} {...clickableProps(() => onOpen(b.id))}>
           <div className="grow">
             <div>{b.name || 'Без названия'}</div>
