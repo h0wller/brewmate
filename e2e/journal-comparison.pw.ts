@@ -8,7 +8,7 @@ test('compares two saved journal cups offline without writing their data', async
   expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
   const first: BrewLog = {
     id: 'compare-first', title: 'Первая проба', recipeId: 'base', beanId: 'a', beanName: 'Синтетическое зерно A',
-    method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [], startedAt: 1, createdAt: 100001,
+    method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }], startedAt: 1, createdAt: 100001,
     durationS: 100, finalG: 223, curve: [{ t: 99, g: 223 }],
   }
   const rated = updateBrewLogWithProvenance(
@@ -64,6 +64,13 @@ test('compares two saved journal cups offline without writing their data', async
   await page.getByRole('button', { name: 'Закрыть сравнение', exact: true }).press('Enter')
   await expect(panel).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Первая проба/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).press('Enter')
+  await left.selectOption(legacy.id)
+  await right.selectOption(first.id)
+  await panel.getByRole('button', { name: 'Открыть вторую чашку', exact: true }).press('Enter')
+  await expect(page).toHaveURL(/#\/journal\/compare-first$/)
+  await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Создать рецепт по плану записи' })).toBeVisible()
   const after = await page.evaluate(() => ({
     state: JSON.stringify(Object.entries(localStorage)),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,

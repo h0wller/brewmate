@@ -18,7 +18,8 @@
       "fix/67-companion-send-accessible-name": false,
       "feat/bm05-journal-cup-comparison": false,
       "feat/bm09-bean-library-search": false,
-      "feat/ux016-lab-groups": false
+      "feat/ux016-lab-groups": false,
+      "feat/bm04-compare-open-cup": false
     }
   }
 }
