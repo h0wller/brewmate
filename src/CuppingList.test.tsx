@@ -59,7 +59,7 @@ describe('CuppingList score provenance disclosure', () => {
     const html = renderList('sca')
 
     expect(html).toContain('лучший балл 86')
-    expect(html.toLowerCase()).not.toContain('локальная модель brewmate')
+    expect(html).toContain('SCA 2004 года. Это не CVA.')
     expect(html).not.toContain('не является официальной оценкой Cup of Excellence')
   })
 })

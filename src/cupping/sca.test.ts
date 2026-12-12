@@ -39,6 +39,24 @@ describe('каппинг', () => {
     expect(coeScore(ratedLot())).toMatchObject({ quality: 63, cups: 10, defects: 0, total: 73, status: 'complete' })
   })
 
+  // These are fixtures for BrewMate's existing model, not claims of standards compliance.
+  it.each([
+    { form: 'sca', lower: 6, upper: 10, minimum: 42, maximum: 100 },
+    { form: 'coe', lower: 0, upper: 10, minimum: 0, maximum: 100 },
+  ] as const)('pins $form boundaries without changing saved input', ({ form, lower, upper, minimum, maximum }) => {
+    const lot = ratedLot()
+    for (const key of Object.keys(lot.quality)) lot.quality[key] = lower
+    for (const row of Object.values(lot.cups)) row.fill(false)
+    const raw = JSON.stringify(lot)
+    expect(scoreFor(form, lot)).toMatchObject({ status: 'complete', total: minimum })
+    expect(JSON.stringify(lot)).toBe(raw)
+    for (const key of Object.keys(lot.quality)) lot.quality[key] = upper
+    for (const row of Object.values(lot.cups)) row.fill(true)
+    expect(scoreFor(form, lot)).toMatchObject({ status: 'complete', total: maximum })
+    lot.cups.uniformity[4] = null
+    expect(scoreFor(form, lot)).toMatchObject({ status: 'incomplete', total: null })
+  })
+
   it('непоставленный атрибут не получает 7 автоматически в новой версии', () => {
     const lot = ratedLot()
     lot.quality.body = null as unknown as number
