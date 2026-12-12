@@ -64,5 +64,6 @@ export function readCva(raw: string | null): CvaRecord[] {
     !list(d.tags, 4, x => Array.isArray(x) && x.every(str)) || !list(d.uneven, 5, flag) || !list(d.defective, 5, flag) ||
     !flag(d.reviewed) || !str(d.descriptiveNotes) || !str(d.affectiveNotes) ||
     !(d.defect === '' || Object.hasOwn(CVA_DEFECTS, d.defect)))) throw new Error('Invalid CVA record')
+  if (new Set(data.map(d => d.id)).size !== data.length) throw new Error('Duplicate CVA ID')
   return data
 }

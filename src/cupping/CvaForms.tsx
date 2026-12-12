@@ -29,9 +29,11 @@ export function CvaForms() {
   const [mode, setMode] = useState<'descriptive' | 'affective'>('descriptive')
   const [status, setStatus] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [loaded, setLoaded] = useState<CvaRecord | null>(null)
 
   function open(record?: CvaRecord) {
+    if (saving) return
     if (dirty && !window.confirm('Открыть другую пробу без сохранения изменений?')) return
     setDraft(record ?? blankCva())
     setLoaded(record ?? null)
@@ -40,27 +42,37 @@ export function CvaForms() {
     setStatus('')
   }
 
-  function save() {
-    if (!draft || !draft.name.trim()) return
+  async function save() {
+    if (!draft || !draft.name.trim() || saving) return
+    const locks = navigator.locks
+    if (!locks || typeof locks.request !== 'function') {
+      setStatus('В этом браузере нет безопасного сохранения CVA. Данные не записаны.')
+      return
+    }
+    setSaving(true)
     try {
-      const current = readCva(localStorage.getItem(CVA_STORAGE))
-      const previous = current.find(x => x.id === draft.id)
-      if (loaded && JSON.stringify(loaded) !== JSON.stringify(previous)) {
-        setStatus('Проба изменилась в другой вкладке. Ваши правки не записаны.')
-        return
-      }
-      const record = { ...draft, id: draft.id || uid(), name: draft.name.trim() }
-      const next = [record, ...current.filter(x => x.id !== record.id)]
-      localStorage.setItem(CVA_STORAGE, JSON.stringify(next))
-      setStored({ records: next, failed: false })
-      setDraft(record)
-      setLoaded(record)
-      setDirty(false)
-      setStatus('Проба сохранена в этом браузере.')
+      await locks.request(CVA_STORAGE, () => {
+        const current = readCva(localStorage.getItem(CVA_STORAGE))
+        const previous = current.find(x => x.id === draft.id)
+        if (loaded && JSON.stringify(loaded) !== JSON.stringify(previous)) {
+          setStatus('Проба изменилась в другой вкладке. Ваши правки не записаны.')
+          return
+        }
+        const record = { ...draft, id: draft.id || uid(), name: draft.name.trim() }
+        const next = [record, ...current.filter(x => x.id !== record.id)]
+        localStorage.setItem(CVA_STORAGE, JSON.stringify(next))
+        setStored({ records: next, failed: false })
+        setDraft(record)
+        setLoaded(record)
+        setDirty(false)
+        setStatus('Проба сохранена в этом браузере.')
+      })
     } catch { setStatus('Сохранить не удалось. Введённые данные остались на экране.') }
+    finally { setSaving(false) }
   }
 
   function update(patch: Partial<CvaRecord>) {
+    if (saving) return
     setDraft(current => current ? { ...current, ...patch } : current)
     setDirty(true)
     setStatus('')
@@ -84,7 +96,7 @@ export function CvaForms() {
           ))}
         </ul>
       )}
-      {draft && <>
+      {draft && <fieldset disabled={saving} aria-label="Редактор пробы CVA" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
         <label>Название пробы <input value={draft.name} onChange={e => update({ name: e.target.value })} /></label>
         <div role="group" aria-label="Форма CVA" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button type="button" className="chip" aria-pressed={mode === 'descriptive'} onClick={() => setMode('descriptive')}>Описание · SCA-103</button>
@@ -144,10 +156,10 @@ export function CvaForms() {
             ? 'Итог пока не рассчитан. Заполните все оценки и отметьте проверку чашек. При дефекте укажите его тип и неоднородность, кроме одинакового дефекта всех чашек.'
             : 'Итог SCA-104: ' + score.toLocaleString('ru-RU')}</p>
         </div>}
-        <button type="button" className="btn" disabled={!draft.name.trim() || stored.failed} onClick={save}>Сохранить пробу CVA</button>
+        <button type="button" className="btn" disabled={!draft.name.trim() || stored.failed || saving} onClick={() => void save()}>Сохранить пробу CVA</button>
         <p role="status">{status}</p>
         <p className="small">Пробы CVA хранятся в этом браузере. Они пока не входят в синхронизацию и резервную копию BrewMate.</p>
-      </>}
+      </fieldset>}
     </section>
   )
 }

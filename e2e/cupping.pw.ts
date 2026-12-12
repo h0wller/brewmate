@@ -36,7 +36,11 @@ test('the selected cupping form is exposed and can be changed with the keyboard'
 test('CVA saves modern descriptive and affective assessments offline without changing classic sessions', async ({ context, page }) => {
   await page.setViewportSize({ width: 320, height: 780 })
   await context.setOffline(true)
+  await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: /· SCA$/ })).toBeVisible()
+  await page.getByRole('button', { name: '← Каппинги' }).click()
   const classicBefore = await page.evaluate(() => localStorage.getItem('brewmate.cupping.v1'))
+  expect(JSON.parse(classicBefore ?? '[]')).toHaveLength(1)
   await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).press('Enter')
   await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Кения CVA')
   await page.getByText('Аромат сухого кофе', { exact: true }).click()
@@ -63,4 +67,26 @@ test('CVA saves modern descriptive and affective assessments offline without cha
   await expect(page.getByText('Итог SCA-104: 79')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('brewmate.cupping.v1'))).toBe(classicBefore)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('CVA never overwrites distinct concurrent probes or ambiguous stored IDs', async ({ context, page }) => {
+  const key = 'brewmate.cva.103-104.v1'
+  const other = await context.newPage()
+  await other.goto('/#/cupping')
+  for (const [tab, title] of [[page, 'Первая'], [other, 'Вторая']] as const) {
+    await tab.getByRole('button', { name: 'Новая проба CVA' }).click()
+    await tab.getByRole('textbox', { name: 'Название пробы' }).fill(title)
+  }
+  await Promise.all([page, other].map(tab => tab.getByRole('button', { name: 'Сохранить пробу CVA' }).click()))
+  for (const tab of [page, other]) await expect(tab.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+  const records = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)
+  expect(records.map((x: { name: string }) => x.name).sort()).toEqual(['Вторая', 'Первая'])
+  const ambiguous = JSON.stringify([records[0], records[0]])
+  await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key, ambiguous])
+  await page.reload()
+  await expect(page.getByRole('alert').filter({ hasText: 'Сохранённые пробы CVA' })).toBeVisible()
+  await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+  await page.getByRole('textbox', { name: 'Название пробы' }).fill('Не перезаписать')
+  await expect(page.getByRole('button', { name: 'Сохранить пробу CVA' })).toBeDisabled()
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(ambiguous)
 })
