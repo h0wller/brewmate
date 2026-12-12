@@ -24,7 +24,8 @@
       "feat/bm09-roast-date-sort": false,
       "fix/r2-bluefy-help": false,
       "feat/bm06-first-brew-intent": false,
-      "feat/bm05-compare-pour-steps": false
+      "feat/bm05-compare-pour-steps": false,
+      "feat/bm07-cva-forms": false
     }
   }
 }
