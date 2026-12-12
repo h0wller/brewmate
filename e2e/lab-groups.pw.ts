@@ -133,6 +133,7 @@ test('R2 Lab shows only complete live samples offline and never persists them', 
   await open.click()
   await arm('Подключить R2')
   await expect(sample).toHaveCount(0)
+  await expect(page.getByRole('region',{name:'R2 на iPhone или iPad'})).toHaveCount(0)
   await go('test-r2-result')
   await expect(sample.getByText('TDS напитка: 8,11%',{exact:true})).toBeVisible()
   await expect(sample.getByText('Температура образца: 17,9 °C',{exact:true})).toBeVisible()
@@ -162,10 +163,36 @@ test('R2 Lab shows only complete live samples offline and never persists them', 
     writes:(window as unknown as {__r2Writes:string[]}).__r2Writes,
   }))).toEqual({state:before,writes:[]})
 })
-test('Lab reports unavailable Bluetooth without a connection button', async ({page})=>{
-  await page.addInitScript(()=>Object.defineProperty(navigator,'bluetooth',{value:undefined,configurable:true}))
+test('Lab offers a manual Bluefy handoff when browser Bluetooth is unavailable', async ({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'bluetooth',{value:undefined,configurable:true})
+    const handoff = { value: '', reject: false }
+    Object.assign(window,{__bluefyHandoff:handoff})
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      async writeText(text:string) {
+        if (handoff.reject) throw new DOMException('Denied','NotAllowedError')
+        handoff.value = text
+      },
+    }})
+  })
+  await page.setViewportSize({width:320,height:680})
   await page.goto('/#/lab')
   await page.getByText('DiFluid R2: живые показания',{exact:true}).click()
+  const help = page.getByRole('region',{name:'R2 на iPhone или iPad'})
   await expect(page.getByText('Bluetooth недоступен в этом браузере.',{exact:true})).toBeVisible()
   await expect(page.getByRole('button',{name:'Подключить R2',exact:true})).toHaveCount(0)
+  await expect(help.getByRole('link',{name:'Bluefy в App Store'})).toHaveAttribute('href','https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055')
+  const url = 'https://brewmate-ashen.vercel.app/#/lab'
+  await expect(help.getByText(url,{exact:true})).toBeVisible()
+  await expect(help.getByText(/Подключить R2 через Bluefy/)).toBeVisible()
+  const copy = help.getByRole('button',{name:'Скопировать адрес BrewMate'})
+  await copy.press('Enter')
+  await expect(help.getByRole('status')).toHaveText('Адрес скопирован.')
+  expect(await page.evaluate(()=>(window as unknown as {__bluefyHandoff:{value:string}}).__bluefyHandoff.value)).toBe(url)
+  await page.evaluate(()=>{ (window as unknown as {__bluefyHandoff:{reject:boolean}}).__bluefyHandoff.reject = true })
+  await copy.press('Enter')
+  await expect(help.getByRole('status')).toHaveText('Не удалось скопировать. Выделите адрес и скопируйте вручную.')
+  await expect(help.getByText(url,{exact:true})).toBeVisible()
+  await expect(page).toHaveURL(/#\/lab$/)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
 })
