@@ -22,7 +22,8 @@
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
-      "fix/r2-bluefy-help": false
+      "fix/r2-bluefy-help": false,
+      "feat/bm06-first-brew-intent": false
     }
   }
 }
