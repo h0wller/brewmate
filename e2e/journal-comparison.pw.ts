@@ -8,7 +8,7 @@ test('compares two saved journal cups offline without writing their data', async
   expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
   const first: BrewLog = {
     id: 'compare-first', title: 'Первая проба', recipeId: 'base', beanId: 'a', beanName: 'Синтетическое зерно A',
-    method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }], startedAt: 1, createdAt: 100001,
+    method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }], startedAt: 1, createdAt: 100001,
     durationS: 100, finalG: 223, curve: [{ t: 99, g: 223 }],
   }
   const rated = updateBrewLogWithProvenance(
@@ -17,6 +17,7 @@ test('compares two saved journal cups offline without writing their data', async
   const legacy = {
     ...first, id: 'compare-second', title: 'Старая проба', method: 'french', beanId: 'b', beanName: 'Синтетическое зерно B',
     doseG: 16, finalG: 220, rating: 5, taste: 'bitter',
+    steps: [{ duration: 45, pourTo: 60 }, { duration: 60, pourTo: 250 }],
   }
   const journal = JSON.stringify([rated, legacy])
   await context.addInitScript(journal => {
@@ -59,6 +60,9 @@ test('compares two saved journal cups offline without writing their data', async
   const dose = panel.getByRole('row').filter({ hasText: 'Доза по плану' })
   await expect(dose.getByText('Различается')).toBeVisible()
   await expect(dose.getByRole('cell')).toHaveText(['15 г', '16 г'])
+  const pours = panel.getByRole('row').filter({ hasText: 'Шаги по плану (длительность / вода накопительно)' })
+  await expect(pours.getByText('Различается')).toBeVisible()
+  await expect(pours.getByRole('cell')).toHaveText(['1: 30 с / 45 г; 2: 60 с / 250 г', '1: 45 с / 60 г; 2: 60 с / 250 г'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
   await page.getByRole('button', { name: 'Закрыть сравнение', exact: true }).press('Enter')

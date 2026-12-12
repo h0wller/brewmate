@@ -23,7 +23,8 @@
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
       "fix/r2-bluefy-help": false,
-      "feat/bm06-first-brew-intent": false
+      "feat/bm06-first-brew-intent": false,
+      "feat/bm05-compare-pour-steps": false
     }
   }
 }
