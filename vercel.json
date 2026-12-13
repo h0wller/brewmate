@@ -26,6 +26,8 @@
       "feat/bm06-first-brew-intent": false,
       "feat/bm05-compare-pour-steps": false,
       "feat/bm07-cva-forms": false,
+      "feat/bm07-cva-probe-export": false,
+      "fix/270-cva-draft-recovery": false,
       "feat/bm02-journal-rating-filter": false
     }
   }

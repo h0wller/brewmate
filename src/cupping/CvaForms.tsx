@@ -1,5 +1,6 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useSyncExternalStore } from 'react'
 import { uid } from '../storage'
+import { downloadText } from '../download'
 import {
   affectiveScore, blankCva, CVA_DEFECTS, CVA_SECTIONS, CVA_STORAGE, readCva,
   type CvaDefect, type CvaRecord,
@@ -22,60 +23,131 @@ function readLocal() {
   catch { return { records: [] as CvaRecord[], failed: true } }
 }
 
+type EditorState = {
+  stored: ReturnType<typeof readLocal>
+  draft: CvaRecord | null
+  loaded: CvaRecord | null
+  mode: 'descriptive' | 'affective'
+  status: string
+  dirty: boolean
+  saving: boolean
+}
+const initial: EditorState = {
+  stored: { records: [], failed: false }, draft: null, loaded: null,
+  mode: 'descriptive', status: '', dirty: false, saving: false,
+}
+// One editor per document. Route transitions never write drafts to storage.
+let editor = initial
+const editorListeners = new Set<() => void>()
+const subscribeEditor = (listener: () => void) => {
+  editorListeners.add(listener)
+  return () => { editorListeners.delete(listener) }
+}
+const readEditor = () => editor
+const updateEditor = (patch: Partial<EditorState>) => {
+  editor = { ...editor, ...patch }
+  editorListeners.forEach(listener => listener())
+}
+
 export function CvaForms() {
   const titleId = useId()
-  const [stored, setStored] = useState(readLocal)
-  const [draft, setDraft] = useState<CvaRecord | null>(null)
-  const [mode, setMode] = useState<'descriptive' | 'affective'>('descriptive')
-  const [status, setStatus] = useState('')
-  const [dirty, setDirty] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [loaded, setLoaded] = useState<CvaRecord | null>(null)
+  const { stored, draft, loaded, mode, status, dirty, saving } = useSyncExternalStore(
+    subscribeEditor, readEditor, () => initial,
+  )
+  useEffect(() => { updateEditor({ stored: readLocal() }) }, [])
 
-  function open(record?: CvaRecord) {
-    if (saving) return
-    if (dirty && !window.confirm('Открыть другую пробу без сохранения изменений?')) return
-    setDraft(record ?? blankCva())
-    setLoaded(record ?? null)
-    setDirty(false)
-    setMode('descriptive')
-    setStatus('')
+  function open(id?: string) {
+    if (editor.saving) return
+    const previous = editor
+    if (!previous.dirty) {
+      openFresh(id, previous)
+      return
+    }
+    if (!window.confirm('Открыть другую пробу без сохранения изменений?')) return
+    // Leave the modal task before reading: cross-tab storage updates may still be queued.
+    window.setTimeout(() => {
+      if (editor !== previous) return
+      const locks = navigator.locks
+      if (!locks || typeof locks.request !== 'function') {
+        openFresh(id, previous)
+        return
+      }
+      void locks.request(CVA_STORAGE, () => openFresh(id, previous)).catch(() => {
+        if (editor === previous) updateEditor({ status: 'Пробу не удалось открыть. Черновик не изменён.' })
+      })
+    }, 0)
+  }
+
+  function openFresh(id: string | undefined, previous: EditorState) {
+    if (editor !== previous || editor.saving) return
+    const fresh = readLocal()
+    const record = fresh.records.find(item => item.id === id)
+    if (fresh.failed && (id !== undefined || editor.dirty)) {
+      updateEditor({ stored: fresh, status: 'Пробы не удалось прочитать. Черновик не изменён.' })
+      return
+    }
+    if (id !== undefined && !record) {
+      updateEditor({ stored: fresh, status: 'Проба больше не доступна. Черновик не изменён.' })
+      return
+    }
+    updateEditor({
+      stored: fresh, draft: record ?? blankCva(), loaded: record ?? null,
+      dirty: false, mode: 'descriptive', status: '',
+    })
   }
 
   async function save() {
+    const { draft, loaded, saving } = editor
     if (!draft || !draft.name.trim() || saving) return
     const locks = navigator.locks
     if (!locks || typeof locks.request !== 'function') {
-      setStatus('В этом браузере нет безопасного сохранения CVA. Данные не записаны.')
+      updateEditor({ status: 'В этом браузере нет безопасного сохранения CVA. Данные не записаны.' })
       return
     }
-    setSaving(true)
+    updateEditor({ saving: true })
     try {
       await locks.request(CVA_STORAGE, () => {
         const current = readCva(localStorage.getItem(CVA_STORAGE))
         const previous = current.find(x => x.id === draft.id)
         if (loaded && JSON.stringify(loaded) !== JSON.stringify(previous)) {
-          setStatus('Проба изменилась в другой вкладке. Ваши правки не записаны.')
+          updateEditor({ stored: { records: current, failed: false }, status: 'Проба изменилась в другой вкладке. Ваши правки не записаны.' })
           return
         }
         const record = { ...draft, id: draft.id || uid(), name: draft.name.trim() }
         const next = [record, ...current.filter(x => x.id !== record.id)]
         localStorage.setItem(CVA_STORAGE, JSON.stringify(next))
-        setStored({ records: next, failed: false })
-        setDraft(record)
-        setLoaded(record)
-        setDirty(false)
-        setStatus('Проба сохранена в этом браузере.')
+        updateEditor({
+          stored: { records: next, failed: false }, draft: record, loaded: record,
+          dirty: false, status: 'Проба сохранена в этом браузере.',
+        })
       })
-    } catch { setStatus('Сохранить не удалось. Введённые данные остались на экране.') }
-    finally { setSaving(false) }
+    } catch { updateEditor({ status: 'Сохранить не удалось. Введённые данные остались на экране.' }) }
+    finally { updateEditor({ saving: false }) }
+  }
+
+  function exportSavedProbe() {
+    const { loaded, dirty, saving } = editor
+    if (!loaded || dirty || saving) return
+    try {
+      const current = readCva(localStorage.getItem(CVA_STORAGE)).find(x => x.id === loaded.id)
+      if (!current || JSON.stringify(current) !== JSON.stringify(loaded)) {
+        updateEditor({ status: 'Проба изменилась в другой вкладке. Обновите страницу перед выгрузкой.' })
+        return
+      }
+      downloadText('brewmate-cva-probe.json', JSON.stringify({
+        format: 'brewmate-cva-probe',
+        version: 1,
+        standards: ['SCA-103-2024', 'SCA-104-2024'],
+        record: current,
+        calculatedAffectiveScore: affectiveScore(current),
+      }, null, 2))
+      updateEditor({ status: '' })
+    } catch { updateEditor({ status: 'Не удалось подготовить файл CVA. Данные не изменены.' }) }
   }
 
   function update(patch: Partial<CvaRecord>) {
-    if (saving) return
-    setDraft(current => current ? { ...current, ...patch } : current)
-    setDirty(true)
-    setStatus('')
+    if (editor.saving || !editor.draft) return
+    updateEditor({ draft: { ...editor.draft, ...patch }, dirty: true, status: '' })
   }
 
   const score = draft ? affectiveScore(draft) : null
@@ -90,7 +162,7 @@ export function CvaForms() {
       {stored.records.length > 0 && (
         <ul aria-label="Сохранённые пробы CVA">
           {stored.records.map(record => (
-            <li key={record.id}><button type="button" className="chip" onClick={() => open(record)}>
+            <li key={record.id}><button type="button" className="chip" onClick={() => open(record.id)}>
               {record.name}
             </button></li>
           ))}
@@ -99,8 +171,8 @@ export function CvaForms() {
       {draft && <fieldset disabled={saving} aria-label="Редактор пробы CVA" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
         <label>Название пробы <input value={draft.name} onChange={e => update({ name: e.target.value })} /></label>
         <div role="group" aria-label="Форма CVA" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <button type="button" className="chip" aria-pressed={mode === 'descriptive'} onClick={() => setMode('descriptive')}>Описание · SCA-103</button>
-          <button type="button" className="chip" aria-pressed={mode === 'affective'} onClick={() => setMode('affective')}>Качество · SCA-104</button>
+          <button type="button" className="chip" aria-pressed={mode === 'descriptive'} onClick={() => updateEditor({ mode: 'descriptive' })}>Описание · SCA-103</button>
+          <button type="button" className="chip" aria-pressed={mode === 'affective'} onClick={() => updateEditor({ mode: 'affective' })}>Качество · SCA-104</button>
         </div>
         {mode === 'descriptive' ? <div>
           <h3>Описание чашки</h3>
@@ -157,8 +229,9 @@ export function CvaForms() {
             : 'Итог SCA-104: ' + score.toLocaleString('ru-RU')}</p>
         </div>}
         <button type="button" className="btn" disabled={!draft.name.trim() || stored.failed || saving} onClick={() => void save()}>Сохранить пробу CVA</button>
+        <button type="button" className="btn" disabled={!loaded || dirty || stored.failed} onClick={exportSavedProbe}>Скачать пробу CVA (JSON)</button>
         <p role="status">{status}</p>
-        <p className="small">Пробы CVA хранятся в этом браузере. Они пока не входят в синхронизацию и резервную копию BrewMate.</p>
+        <p className="small">Пробы CVA хранятся в этом браузере. JSON-файл содержит только сохранённую пробу. Это не резервная копия: обратного импорта и синхронизации нет.</p>
       </fieldset>}
     </section>
   )
