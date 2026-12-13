@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { uid } from '../storage'
+import { downloadText } from '../download'
 import {
   affectiveScore, blankCva, CVA_DEFECTS, CVA_SECTIONS, CVA_STORAGE, readCva,
   type CvaDefect, type CvaRecord,
@@ -69,6 +70,25 @@ export function CvaForms() {
       })
     } catch { setStatus('Сохранить не удалось. Введённые данные остались на экране.') }
     finally { setSaving(false) }
+  }
+
+  function exportSavedProbe() {
+    if (!loaded || dirty || saving) return
+    try {
+      const current = readCva(localStorage.getItem(CVA_STORAGE)).find(x => x.id === loaded.id)
+      if (!current || JSON.stringify(current) !== JSON.stringify(loaded)) {
+        setStatus('Проба изменилась в другой вкладке. Обновите страницу перед выгрузкой.')
+        return
+      }
+      downloadText('brewmate-cva-probe.json', JSON.stringify({
+        format: 'brewmate-cva-probe',
+        version: 1,
+        standards: ['SCA-103-2024', 'SCA-104-2024'],
+        record: current,
+        calculatedAffectiveScore: affectiveScore(current),
+      }, null, 2))
+      setStatus('')
+    } catch { setStatus('Не удалось подготовить файл CVA. Данные не изменены.') }
   }
 
   function update(patch: Partial<CvaRecord>) {
@@ -157,8 +177,9 @@ export function CvaForms() {
             : 'Итог SCA-104: ' + score.toLocaleString('ru-RU')}</p>
         </div>}
         <button type="button" className="btn" disabled={!draft.name.trim() || stored.failed || saving} onClick={() => void save()}>Сохранить пробу CVA</button>
+        <button type="button" className="btn" disabled={!loaded || dirty || stored.failed} onClick={exportSavedProbe}>Скачать пробу CVA (JSON)</button>
         <p role="status">{status}</p>
-        <p className="small">Пробы CVA хранятся в этом браузере. Они пока не входят в синхронизацию и резервную копию BrewMate.</p>
+        <p className="small">Пробы CVA хранятся в этом браузере. JSON-файл содержит только сохранённую пробу. Это не резервная копия: обратного импорта и синхронизации нет.</p>
       </fieldset>}
     </section>
   )

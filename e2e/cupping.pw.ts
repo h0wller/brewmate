@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -89,4 +90,67 @@ test('CVA never overwrites distinct concurrent probes or ambiguous stored IDs', 
   await page.getByRole('textbox', { name: 'Название пробы' }).fill('Не перезаписать')
   await expect(page.getByRole('button', { name: 'Сохранить пробу CVA' })).toBeDisabled()
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(ambiguous)
+})
+
+test('CVA downloads only the saved probe offline without rewriting data', async ({ context, page }) => {
+  const snapshot = () => page.evaluate(() => ({
+    cva: localStorage.getItem('brewmate.cva.103-104.v1'),
+    classic: localStorage.getItem('brewmate.cupping.v1'),
+  }))
+  await page.setViewportSize({ width: 320, height: 780 })
+  await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
+  await page.getByRole('button', { name: '← Каппинги' }).click()
+  expect((await snapshot()).classic).not.toBeNull()
+  await context.setOffline(true)
+
+  await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+  const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
+  const downloadButton = page.getByRole('button', { name: 'Скачать пробу CVA (JSON)', exact: true })
+  await name.fill('Кения для экспорта')
+  await expect(downloadButton).toBeDisabled()
+  await page.getByText('Аромат сухого кофе', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Интенсивность: Аромат сухого кофе' }).selectOption('0')
+  await page.getByRole('textbox', { name: 'Дескрипторы: Аромат сухого кофе' }).fill('Смородина')
+  await page.getByRole('button', { name: 'Сохранить пробу CVA' }).press('Enter')
+  await expect(downloadButton).toBeEnabled()
+  const before = await snapshot()
+  const [record] = JSON.parse(before.cva ?? '[]')
+  expect(record.name).toBe('Кения для экспорта')
+  expect(record.intensity.slice(0, 2)).toEqual([0, null])
+
+  const [file] = await Promise.all([page.waitForEvent('download'), downloadButton.press('Enter')])
+  expect(file.suggestedFilename()).toBe('brewmate-cva-probe.json')
+  const path = await file.path()
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+    format: 'brewmate-cva-probe',
+    version: 1,
+    standards: ['SCA-103-2024', 'SCA-104-2024'],
+    record,
+    calculatedAffectiveScore: null,
+  })
+  expect(await snapshot()).toEqual(before)
+  await name.fill('Несохранённое название')
+  await expect(downloadButton).toBeDisabled()
+  expect(await snapshot()).toEqual(before)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('CVA refuses to download an open probe changed elsewhere', async ({ context, page }) => {
+  const other = await context.newPage()
+  await other.goto('/#/cupping')
+  await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+  await page.getByRole('textbox', { name: 'Название пробы' }).fill('Старая версия')
+  await page.getByRole('button', { name: 'Сохранить пробу CVA' }).click()
+  await expect(page.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+  await other.reload()
+  await other.getByRole('button', { name: 'Старая версия', exact: true }).click()
+  await other.getByRole('textbox', { name: 'Название пробы' }).fill('Новая версия')
+  await other.getByRole('button', { name: 'Сохранить пробу CVA' }).click()
+  await expect(other.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+
+  const downloads: string[] = []
+  page.on('download', file => { downloads.push(file.suggestedFilename()) })
+  await page.getByRole('button', { name: 'Скачать пробу CVA (JSON)', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Обновите страницу перед выгрузкой.' })).toBeVisible()
+  expect(downloads).toEqual([])
 })
