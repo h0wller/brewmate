@@ -154,3 +154,146 @@ test('CVA refuses to download an open probe changed elsewhere', async ({ context
   await expect(page.getByRole('status').filter({ hasText: 'Обновите страницу перед выгрузкой.' })).toBeVisible()
   expect(downloads).toEqual([])
 })
+
+test.describe('CVA draft recovery', () => {
+  test.use({ viewport: { width: 320, height: 780 } })
+
+  test('CVA retains an unfinished assessment across in-app navigation', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 780 })
+    await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
+    await page.getByRole('button', { name: '← Каппинги' }).click()
+    const snapshot = () => page.evaluate(() => ({
+      cva: localStorage.getItem('brewmate.cva.103-104.v1'),
+      classic: localStorage.getItem('brewmate.cupping.v1'),
+    }))
+    const before = await snapshot()
+    expect(before.classic).not.toBeNull()
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+    const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
+    await name.fill('Незавершённая проба')
+    await page.getByText('Аромат сухого кофе', { exact: true }).click()
+    await page.getByRole('combobox', { name: 'Интенсивность: Аромат сухого кофе' }).selectOption('0')
+    await page.getByRole('textbox', { name: 'Заметки к описанию' }).fill('Синтетическая заметка')
+    const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+    await nav.getByRole('button', { name: 'Журнал', exact: true }).press('Enter')
+    await expect(page).toHaveURL(/#\/journal$/)
+    await nav.getByRole('button', { name: 'Лаборатория', exact: true }).press('Enter')
+    await page.getByRole('button', { name: 'Каппинг', exact: true }).press('Enter')
+    await expect(name).toHaveValue('Незавершённая проба')
+    await expect(page.getByRole('textbox', { name: 'Заметки к описанию' })).toHaveValue('Синтетическая заметка')
+    await expect(page.getByText('Аромат сухого кофе · 0', { exact: true })).toBeVisible()
+    expect(await snapshot()).toEqual(before)
+  })
+
+  test('CVA stale edit refuses write then reopens the fresh record without reload', async ({ context, page }) => {
+    const key = 'brewmate.cva.103-104.v1'
+    const snapshot = () => page.evaluate(k => localStorage.getItem(k), key)
+    const name = (tab: typeof page) => tab.getByRole('textbox', { name: 'Название пробы', exact: true })
+    const save = (tab: typeof page) => tab.getByRole('button', { name: 'Сохранить пробу CVA' })
+    await page.setViewportSize({ width: 320, height: 780 })
+    await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+    await name(page).fill('Исходная')
+    await save(page).click()
+    await expect(page.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+    const other = await context.newPage()
+    await other.goto('/#/cupping')
+    await other.getByRole('button', { name: 'Исходная', exact: true }).click()
+    await name(other).fill('Свежая')
+    await save(other).click()
+    await expect(other.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+    const fresh = await snapshot()
+    expect(JSON.parse(fresh ?? '[]')).toHaveLength(1)
+    await name(page).fill('Устаревшая правка')
+    await save(page).click()
+    await expect(page.getByText('Проба изменилась в другой вкладке. Ваши правки не записаны.', { exact: true })).toBeVisible()
+    await expect(name(page)).toHaveValue('Устаревшая правка')
+    expect(await snapshot()).toBe(fresh)
+    const storedProbe = page.getByRole('list', { name: 'Сохранённые пробы CVA' }).getByRole('button')
+    page.once('dialog', dialog => dialog.dismiss())
+    await storedProbe.click()
+    await expect(name(page)).toHaveValue('Устаревшая правка')
+    expect(await snapshot()).toBe(fresh)
+    // A real second tab saves again while the first tab awaits confirmation.
+    const acceptAfterOtherSave = page.waitForEvent('dialog').then(async dialog => {
+      try {
+        await name(other).fill('Свежая после подтверждения')
+        await save(other).click()
+        await expect(other.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+        await expect.poll(() => other.evaluate(key =>
+          JSON.parse(localStorage.getItem(key) ?? '[]').map((record: { name: string }) => record.name),
+        key)).toEqual(['Свежая после подтверждения'])
+      } finally { await dialog.accept() }
+    })
+    await Promise.all([storedProbe.click(), acceptAfterOtherSave])
+    await expect(name(page)).toHaveValue('Свежая после подтверждения')
+    await name(page).fill('Повторная правка')
+    await save(page).click()
+    await expect(page.getByText('Проба сохранена в этом браузере.')).toBeVisible()
+    const records = JSON.parse((await snapshot()) ?? '[]')
+    expect(records).toHaveLength(1)
+    expect(records[0].name).toBe('Повторная правка')
+    expect(records[0].id).toBe(JSON.parse(fresh ?? '[]')[0].id)
+  })
+
+  test('CVA draft survives opening a classic session and returning', async ({ context, page }) => {
+    await page.getByRole('textbox', { name: 'Название', exact: true }).fill('QA classic control')
+    await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
+    await page.getByRole('button', { name: '← Каппинги' }).click()
+    const snapshot = () => page.evaluate(() => ({
+      cva: localStorage.getItem('brewmate.cva.103-104.v1'),
+      classic: localStorage.getItem('brewmate.cupping.v1'),
+    }))
+    const before = await snapshot()
+    expect(before.classic).not.toBeNull()
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+    const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
+    await name.fill('QA CVA unfinished')
+    await page.getByRole('textbox', { name: 'Заметки к описанию' }).fill('QA note')
+    await page.getByText('QA classic control', { exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: /QA classic control/ })).toBeVisible()
+    await page.getByRole('button', { name: '← Каппинги' }).click()
+    expect(await snapshot()).toEqual(before)
+    await expect(name).toHaveValue('QA CVA unfinished')
+    await expect(page.getByRole('textbox', { name: 'Заметки к описанию' })).toHaveValue('QA note')
+  })
+
+  test('CVA keeps its draft when the storage read or save lock fails', async ({ page }) => {
+    const key = 'brewmate.cva.103-104.v1'
+    await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+    const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
+    await name.fill('Сохранить позже')
+    const save = page.getByRole('button', { name: 'Сохранить пробу CVA', exact: true })
+    const before = await page.evaluate(key => localStorage.getItem(key), key)
+    await page.evaluate(key => {
+      const original = Storage.prototype.getItem
+      Storage.prototype.getItem = function(item) {
+        if (item === key) throw new DOMException('Synthetic refused read', 'SecurityError')
+        return original.call(this, item)
+      }
+      Object.assign(window, { restoreCvaRead: () => { Storage.prototype.getItem = original } })
+    }, key)
+    await save.click()
+    await expect(page.getByText('Сохранить не удалось. Введённые данные остались на экране.', { exact: true })).toBeVisible()
+    await expect(name).toHaveValue('Сохранить позже')
+    await page.evaluate(() => (window as unknown as { restoreCvaRead: () => void }).restoreCvaRead())
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
+    await page.evaluate(() => {
+      const locks = navigator.locks
+      const original = locks.request
+      Object.defineProperty(locks, 'request', {
+        configurable: true, value: () => Promise.reject(new Error('Synthetic refused lock')),
+      })
+      Object.assign(window, { restoreCvaLock: () => Object.defineProperty(locks, 'request', { configurable: true, value: original }) })
+    })
+    await name.fill('Черновик после ошибки')
+    await save.click()
+    await expect(page.getByText('Сохранить не удалось. Введённые данные остались на экране.', { exact: true })).toBeVisible()
+    await expect(name).toHaveValue('Черновик после ошибки')
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
+    await page.evaluate(() => (window as unknown as { restoreCvaLock: () => void }).restoreCvaLock())
+    await save.click()
+    await expect(page.getByText('Проба сохранена в этом браузере.', { exact: true })).toBeVisible()
+  })
+})
