@@ -1,0 +1,18 @@
+name: QA 255 Companion advice
+on:
+  push:
+    branches: [qa/255-companion-extraction-advice]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- src/companion/scenarios/scenarios.test.ts
