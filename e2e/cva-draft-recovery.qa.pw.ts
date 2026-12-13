@@ -54,7 +54,7 @@ test('CVA stale edit refuses write then reopens the fresh record without reload'
   expect(JSON.parse(fresh ?? '[]')).toHaveLength(1)
   await name(page).fill('Устаревшая правка')
   await save(page).click()
-  await expect(page.getByRole('status')).toContainText('Проба изменилась в другой вкладке')
+  await expect(page.getByRole('region', { name: 'Каппинг CVA' }).getByRole('status')).toContainText('Проба изменилась в другой вкладке')
   await expect(name(page)).toHaveValue('Устаревшая правка')
   expect(await snapshot()).toBe(fresh)
   page.once('dialog', dialog => dialog.accept())
