@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
+import { CvaForms } from './cupping/CvaForms'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
 import { clickableProps } from './a11y'
@@ -31,8 +32,10 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
 
   return (
     <div>
+      <h1>Каппинг 🧪</h1>
+      <CvaForms />
       <div className="header">
-        <h1>Каппинг 🧪</h1>
+        <h2>Классический каппинг</h2>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
           aria-label="Новый каппинг" aria-expanded={creating}
           onClick={() => setCreating(c => !c)}>+</button>

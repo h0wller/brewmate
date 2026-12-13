@@ -20,6 +20,37 @@ describe('compare two cups', () => {
     expect(b.doseG).toBe(16)
   })
 
+  it('surfaces changed step timing or cumulative targets even when recipe totals match', () => {
+    const a = { ...cup, steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }] }
+    const b = { ...cup, id: 'b', steps: [{ duration: 45, pourTo: 60 }, { duration: 60, pourTo: 250 }] }
+    expect(compareCups(a, b).rows[0]).toEqual({
+      label: 'Шаги по плану (длительность / вода накопительно)',
+      first: '1: 30 с / 45 г; 2: 60 с / 250 г',
+      second: '1: 45 с / 60 г; 2: 60 с / 250 г', differs: true,
+    })
+  })
+
+  it('does not label a missing or invalid steps snapshot as a changed or empty plan', () => {
+    const label = 'Шаги по плану (длительность / вода накопительно)'
+    const a = { ...cup, steps: [{ duration: 30, pourTo: 0 }, { duration: 60, pourTo: 250 }] }
+    for (const steps of [[], null, [{ duration: -1, pourTo: 20 }], [{ duration: 30, pourTo: 50 }, { duration: 60, pourTo: 40 }]]) {
+      const bad = { ...cup, steps } as BrewLog
+      expect(row(a, bad, label)).toEqual({ label, first: '1: 30 с / 0 г; 2: 60 с / 250 г', second: undefined, differs: false })
+    }
+    expect(row(cup, cup, label)).toBeUndefined()
+    expect(row(a, { ...a, steps: a.steps.map(step => ({ ...step, note: 'Другая заметка' })) }, label)?.differs).toBe(false)
+  })
+
+  it.each([
+    { steps: [{ duration: 30, pourTo: 300 }] },
+    { steps: [{ duration: Number.MAX_VALUE, pourTo: 45 }, { duration: Number.MAX_VALUE, pourTo: 250 }] },
+  ])('does not count contradictory or overflowing plans as known changes: %j', ({ steps }) => {
+    const label = 'Шаги по плану (длительность / вода накопительно)'
+    const a = { ...cup, steps: [{ duration: 30, pourTo: 250 }] }
+    const b = { ...cup, steps }
+    expect(row(a, b, label)).toEqual({ label, first: '1: 30 с / 250 г', second: undefined, differs: false })
+  })
+
   it('does not promote legacy or missing fields to observations', () => {
     const a = { ...cup, finalG: 250, rating: 4, taste: 'balanced' as const }
     for (const label of ['Последняя точка кривой (не масса напитка)', 'Оценка чашки', 'Отметка вкуса', 'Длительность по таймеру']) {
