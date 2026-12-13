@@ -14,12 +14,15 @@ describe('recipeFromBean scenario', () => {
 })
 
 describe('extractionAdvice', () => {
-  it('низкая подтверждённая оценка', () => {
+  it('низкая подтверждённая оценка без вкуса не определяет причину', () => {
     const log: BrewLog = {
       id: 'l', rating: 2, createdAt: 1,
       provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
     } as any
-    expect(extractionAdvice(log)).toContain('недостаточная')
+    const advice = extractionAdvice(log)
+    expect(advice).toContain('2/5')
+    expect(advice).toContain('Сначала оцени вкус')
+    expect(advice).not.toContain('недостаточная экстракция')
   })
   it('хорошая подтверждённая оценка', () => {
     const log: BrewLog = {
