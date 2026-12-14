@@ -1,0 +1,114 @@
+name: Vitest isolated benchmark (#138)
+on:
+  push:
+    branches: [qa/138-vitest-benchmark]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install exact baseline
+        run: npm ci --no-audit --no-fund
+      - name: Paired benchmark and synthetic regression control
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, platform, statistics, subprocess, time
+          root = pathlib.Path.cwd()
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "vitest-benchmark"
+          out.mkdir(exist_ok=True)
+          source = root / "src/grinders/grind.ts"
+          original = source.read_bytes()
+          testfile = "src/grinders/grind.test.ts"
+          baseline_lock = json.loads((root / "package-lock.json").read_text())
+          manifest = json.loads((root / "package.json").read_text())
+          vitest = root / "node_modules/.bin/vitest"
+          timings = {}
+          def version():
+              return json.loads((root / "node_modules/vitest/package.json").read_text())["version"]
+          def run(name, flags=(), expected=0):
+              path = out / (name + ".json")
+              start = time.monotonic()
+              with (out / (name + ".log")).open("wb") as log:
+                  p = subprocess.run([str(vitest), "run", *flags, "--reporter=json", "--outputFile="+str(path)], stdout=log, stderr=subprocess.STDOUT)
+              elapsed = time.monotonic() - start
+              timings[name] = {"wall_s": round(elapsed, 3), "exit": p.returncode}
+              (out / "timings.json").write_text(json.dumps(timings, indent=2))
+              print("BENCH", name, timings[name], flush=True)
+              assert p.returncode == expected, (name, p.returncode, expected)
+              data = json.loads(path.read_text())
+              records = [(str(pathlib.Path(f["name"]).relative_to(root)), t["fullName"], t["status"]) for f in data["testResults"] for t in f["assertionResults"]]
+              assert records, (name, "no assertions")
+              print("TESTS", name, len(records), "files", len(data["testResults"]), flush=True)
+              return sorted(records)
+          def same(expected, actual):
+              assert expected == actual, "full assertion inventory/status mismatch"
+          def affected(expected, actual):
+              assert any(f == testfile for f, _, _ in actual), "direct dependent test missing"
+              assert all(x in expected for x in actual), "unexpected assertion/status in affected run"
+          def edit(i):
+              time.sleep(1.05)
+              source.write_bytes(original + ("\n// isolated benchmark edit " + str(i) + "\n").encode())
+          def restore():
+              source.write_bytes(original)
+          try:
+              print("ENV", platform.platform(), "cpus", os.cpu_count(), subprocess.check_output(["node","--version"],text=True).strip(), subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(), flush=True)
+              assert version() == "5.0.5", version()
+              inventory = run("baseline-full-1")
+              assert all(s == "passed" for _, _, s in inventory), "baseline has skipped/failing tests; review before claiming parity"
+              for i in (2,3):
+                  same(inventory, run("baseline-full-"+str(i)))
+              for i in (1,2,3):
+                  edit(i)
+                  affected(inventory, run("baseline-changed-"+str(i), ("--changed","HEAD")))
+              restore()
+              subprocess.run(["npm","install","--save-dev","--save-exact","vitest@5.1.2","--no-audit","--no-fund"],check=True)
+              assert version() == "5.1.2", version()
+              candidate_lock = json.loads((root / "package-lock.json").read_text())
+              bp, cp = baseline_lock["packages"], candidate_lock["packages"]
+              delta = {k:[bp.get(k,{}).get("version"),cp.get(k,{}).get("version")] for k in sorted(set(bp)|set(cp)) if bp.get(k,{}).get("version") != cp.get(k,{}).get("version")}
+              (out / "dependency-delta.json").write_text(json.dumps(delta,indent=2))
+              for name in set(manifest["dependencies"]) | set(manifest["devDependencies"]):
+                  if name != "vitest":
+                      k = "node_modules/" + name
+                      assert bp[k]["version"] == cp[k]["version"], ("unrelated direct dependency changed",name)
+              for i in (1,2,3):
+                  same(inventory,run("candidate-full-"+str(i)))
+              subprocess.run([str(vitest),"--clearCache"],check=True)
+              same(inventory,run("candidate-seed",("--since-last-run",)))
+              for i in (1,2,3):
+                  edit(i)
+                  affected(inventory,run("candidate-incremental-"+str(i),("--since-last-run",)))
+              time.sleep(1.05)
+              needle = b"return setting ? { setting } : undefined"
+              assert original.count(needle) == 1
+              source.write_bytes(original.replace(needle,b"return setting ? { setting: 'synthetic-benchmark-regression' } : undefined"))
+              red = run("candidate-red",("--since-last-run",),expected=1)
+              assert any(f == testfile and s == "failed" and "Comandante" not in name for f,name,s in red), "expected direct regression not detected"
+              time.sleep(1.05)
+              restore()
+              affected(inventory,run("candidate-recovered",("--since-last-run",)))
+              same(inventory,run("candidate-final-full"))
+              for prefix in ("baseline-full","baseline-changed","candidate-full","candidate-incremental"):
+                  print("MEDIAN", prefix, statistics.median(timings[prefix+"-"+str(i)]["wall_s"] for i in (1,2,3)), flush=True)
+              print("BENCHMARK ACCEPTANCE PASS", flush=True)
+          finally:
+              restore()
+              print("SOURCE RESTORED", source.read_bytes() == original, flush=True)
+          PY
+      - name: Retain raw evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-benchmark-evidence
+          path: ${{ runner.temp }}/vitest-benchmark/
+          if-no-files-found: warn
+          retention-days: 7
