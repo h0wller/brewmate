@@ -29,6 +29,18 @@ describe('repeatPlanFromLog', () => {
     expect(log.grind?.grinder?.label).toBe('Моя')
   })
 
+  it('drops the stale starter dose from the new repeat name without editing the saved cup', () => {
+    const source = { ...log, title: 'Проба · Стартовый V60 · 15 г', doseG: 15.8 }
+    expect(repeatPlanFromLog(source)).toMatchObject({ title: 'Повтор · Проба · Стартовый V60', doseG: 15.8 })
+    expect(source.title).toBe('Проба · Стартовый V60 · 15 г')
+  })
+
+  it('preserves custom names and an unchanged starter name', () => {
+    const custom = 'Кения · Стартовый V60 · 15 г'
+    expect(repeatPlanFromLog({ ...log, title: custom, doseG: 15.8 })?.title).toBe('Повтор · ' + custom)
+    expect(repeatPlanFromLog({ ...log, title: 'Стартовый V60 · 15 г' })?.title).toBe('Повтор · Стартовый V60 · 15 г')
+  })
+
   it('allows missing context and does not assume steps must use all the recipe water', () => {
     const plan = repeatPlanFromLog({
       ...log, recipeId: undefined, beanId: undefined, beanRoastDate: undefined,
