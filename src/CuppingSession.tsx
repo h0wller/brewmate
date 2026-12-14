@@ -4,6 +4,7 @@ import {
   COE_ATTRS, CUP_ATTRS, QUALITY_ATTRS,
   confirmLegacyLot, defectPoints, q, removeLotDefect, scoreFor, updateLotDefect,
 } from './cupping/sca'
+import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { uid } from './storage'
 
 export function CuppingSessionView({ session, onChange, onBack }: {
@@ -52,11 +53,9 @@ export function CuppingSessionView({ session, onChange, onBack }: {
     <div>
       <button className="back" onClick={onBack}>← Каппинги</button>
       <h1>{session.title} <span className="meta">· {session.form.toUpperCase()}</span></h1>
-      {isCoe && (
-        <div className="small" role="note" style={{ margin: '0 0 12px' }}>
-          Локальная форма BrewMate: итоговый балл рассчитывается по внутренней модели и не является официальной оценкой Cup of Excellence.
-        </div>
-      )}
+      <div className="small" role="note" style={{ margin: '0 0 12px' }}>
+        {CUPPING_METHOD_LABEL[session.form]}
+      </div>
 
       <div className="lotChips">
         {session.lots.map(l => {
