@@ -68,10 +68,3 @@ main:has(.timer-page) { max-width: 1000px; }
   main:has(.storageWarn) .timer-page + .companion-fab { grid-row: 2; }
   .timer-links .chip { font-size: 13px; padding-inline: 8px; }
 }
-
-.brew-clock select.chip { width: auto; min-width: 0; max-width: 100%; padding-inline: 12px; }
-.brew-clock select:focus-visible { outline: 3px solid #ffe3af; }
-.brew-sensor { margin-top: 8px; color: #bdccbf; font-size: 14px; }
-.brew-sensor summary { cursor: pointer; padding: 12px 0; }
-.brew-sensor strong { color: #c3e6ab; font-variant-numeric: tabular-nums; }
-.brew-sensor .small { margin-top: 8px; }

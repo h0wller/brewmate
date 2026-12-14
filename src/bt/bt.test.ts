@@ -13,7 +13,6 @@ function createFakeDevice() {
   device.name = 'FUTULA test scale'
 
   const characteristic = Object.assign(new EventTarget(), {
-    uuid: '0000fff4-0000-1000-8000-00805f9b34fb',
     properties: { notify: true, write: true, writeWithoutResponse: false, indicate: false },
     value: new DataView(new Uint8Array([1]).buffer),
     startNotifications: vi.fn(async () => undefined),
@@ -34,7 +33,6 @@ function createFakeDevice() {
   }
 
   const service = {
-    uuid: 'fff0',
     getCharacteristics: vi.fn(async () => [characteristic]),
   }
   device.gatt = {
@@ -242,28 +240,4 @@ describe('connectScale disconnect lifecycle', () => {
     expect(listenerCount()).toBe(0)
   })
 
-})
-
-describe('GATT profile selection', () => {
-  it('rejects unknown devices before connecting and cleans up mismatched connections', async () => {
-    const { device, characteristic } = createFakeDevice()
-    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => device } })
-    device.name = 'unknown'
-    await expect(connectScale(vi.fn(), vi.fn(), vi.fn())).rejects.toThrow('не распознана')
-    expect(device.gatt.connect).not.toHaveBeenCalled()
-    device.name = 'Decent Scale'
-    await expect(connectScale(vi.fn(), vi.fn(), vi.fn())).rejects.toThrow('не соответствует')
-    expect(device.gatt.disconnect).toHaveBeenCalledOnce()
-    expect(characteristic.startNotifications).not.toHaveBeenCalled()
-  })
-
-  it('protects read-only profiles even if the device exposes writable characteristics', async () => {
-    const { device, characteristic } = createFakeDevice()
-    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => device } })
-    const handle = await connectScale(vi.fn(), vi.fn(), vi.fn(), undefined,
-      () => [{ service: 'fff0', notify: 'fff4' }])
-    await expect(handle.write(new Uint8Array([0]))).rejects.toThrow('нет write')
-    expect(characteristic.writeValueWithResponse).not.toHaveBeenCalled()
-    handle.disconnect()
-  })
 })

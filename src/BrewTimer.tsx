@@ -3,7 +3,6 @@ import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
-import { SensorChip } from './SensorChip'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 
@@ -195,7 +194,6 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
         {canControl && <ScaleChip onWeight={setLiveReading} />}
-        {canControl && <SensorChip />}
       </section>
       <section className="pour-plan" aria-label="План рецепта">
         <div className="timer-facts">

@@ -29,23 +29,12 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const [error, setError] = useState<string | null>(null)
   const handle = useRef<ScaleHandle | null>(null)
   const handshakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [selection, select] = useState('auto')
-  const [busy, setBusy] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
-  const gramsConfirmed = useRef(false)
-  const session = useRef(0)
-  const setupId = useRef(0)
-  const stopSetup = () => {
-    setupId.current++
-    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
-  }
   const cbRef = useRef(onWeight)
   useEffect(() => { cbRef.current = onWeight }, [onWeight])
 
   /* уходим с экрана таймера — отпускаем весы и гасим отложенный handshake */
   useEffect(() => () => {
-    session.current++
-    stopSetup()
+    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
     handle.current?.disconnect()
     handle.current = null
   }, [])
@@ -58,26 +47,15 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       await handle.current.write(new Uint8Array(bytes))
       push(`→ ${label}: ${bytes.map(x => x.toString(16).padStart(2, '0')).join(' ')}`)
     } catch (e) {
-      setError(`Ошибка команды ${label}. Проверьте подключение.`)
       push(`✖ ${label}: ${(e as Error).message}`)
     }
   }
 
   const handshake = (d: ScaleDriver) => {
-    stopSetup()
-    const id = setupId.current
-    const commands = [d.handshake?.(), d.configure]
-    const next = async () => {
-      const bytes = commands.shift()
-      if (bytes) await send(bytes, 'handshake')
-      if (id !== setupId.current) return
-      if (commands.length) handshakeTimer.current = setTimeout(next, 400)
-      else if (d.heartbeat) {
-        commands.push(d.heartbeat)
-        handshakeTimer.current = setTimeout(next, 2000)
-      }
-    }
-    if (d.handshake) handshakeTimer.current = setTimeout(next, 600)
+    const bytes = d.handshake?.()
+    if (!bytes) return
+    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
+    handshakeTimer.current = setTimeout(() => send(bytes, 'handshake'), 600)
   }
 
   const connect = async () => {
@@ -90,18 +68,13 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       setError('Web Bluetooth недоступен в этом браузере/окружении.')
       return
     }
-    setBusy(true)
-    const id = ++session.current
-    const resolve = (name: string) => selection === 'auto' ? pickDriver(name)
-      : DRIVERS.find(d => d.id === selection) ?? DRIVERS[0]
-    let drv = DRIVERS[0]
+    let drv: ScaleDriver = DRIVERS[0]
     try {
       const h = await connectScale(
         (uuid, bytes) => {
-          if (session.current !== id) return
-          const short = uuid.length === 4 ? uuid : uuid.replace(/-/g, '').slice(4, 8)
+          const short = uuid.replace(/-/g, '').slice(4, 8)
           const p = drv.parse(short, bytes)
-          if (p && (!drv.confirmGrams || gramsConfirmed.current)) {
+          if (p) {
             const receivedAtMs = Date.now()
             const normalized = normalizeScaleReading(p, unitRef.current, offsetRef.current)
             unitRef.current = normalized.unit
@@ -118,54 +91,27 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
           }
           push(`${short} | ${hex(bytes)}`)
         },
-        line => {
-          push(line)
-          if (line.startsWith('✖') || line.startsWith('⚠')) setError(line)
-        },
-        deviceName => {
-          if (session.current !== id) return
-          drv = resolve(deviceName)
-          setDriver(drv)
-          setError(null)
-          handshake(drv)
-        },
+        line => push(line),
+        deviceName => { drv = pickDriver(deviceName); setDriver(drv); handshake(drv) },
         () => {
-          if (session.current !== id) return
-          stopSetup()
-          gramsConfirmed.current = false
-          setConfirmed(false)
           latestReading.current = null
           setRawG(null)
           setStable(false)
           cbRef.current?.(null)
         },
-        deviceName => {
-          drv = resolve(deviceName)
-          return drv.profiles
-        },
       )
-      if (id !== session.current) return h.disconnect()
       handle.current = h
       setName(h.name)
       setOn(true)
     } catch (e) {
-      if (id !== session.current) return
-      latestReading.current = null
-      setRawG(null)
-      cbRef.current?.(null)
-      if ((e as Error).name !== 'NotFoundError') setError((e as Error).message)
-    } finally {
-      if (id === session.current) setBusy(false)
+      setError((e as Error).message)
     }
   }
 
   const disconnect = () => {
     setError(null)
-    session.current++
-    stopSetup()
+    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
     handle.current?.disconnect(); handle.current = null
-    gramsConfirmed.current = false
-    setConfirmed(false)
     setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
     latestReading.current = null
     setOffset(0); setLog([])
@@ -197,13 +143,9 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   return (
     <div className="scaleBox">
       <div className="scaleRow">
-        {!on && <select className="chip" aria-label="Профиль весов" disabled={busy}
-          value={selection} onChange={e => { select(e.target.value); setError(null) }}>
-          {DRIVERS.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
-        </select>}
-        <button disabled={busy} className={'chip' + (on ? ' on' : '')}
+        <button className={'chip' + (on ? ' on' : '')}
           onClick={() => (on ? disconnect() : connect())}>
-          {on ? `⚖️ ${name}` : busy ? 'Подключение…' : '⚖️ Подключить весы'}
+          {on ? `⚖️ ${name}` : '⚖️ Подключить весы'}
         </button>
         {on && (
           <>
@@ -221,20 +163,12 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
           </>
         )}
       </div>
-      {on && !error && driver.confirmGrams && !confirmed && <div className="small">
-        Переключите весы на граммы и оставьте этот режим до отключения.
-        <button className="chip" onClick={() => { gramsConfirmed.current = true; setConfirmed(true) }}>
-          На весах выбраны граммы
-        </button>
-      </div>}
-      {on && !error && (!driver.confirmGrams || confirmed) && raw === null &&
-        <div className="small" role="status">{driver.label} · Ожидаем показания весов…</div>}
-      {error && <div role="alert" className="small"  style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
+      {error && <div className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
       {on && net !== null && (
         <div className="scaleWeight">
           <span className="val">{net.toFixed(1)}</span>
           <span className="unit"> {unit}</span>
-          <span className={'stab' + (stable ? ' ok' : '')}>{driver.reportsStability ? stable ? 'стабильно' : '…' : driver.label}</span>
+          <span className={'stab' + (stable ? ' ok' : '')}>{stable ? 'стабильно' : '…'}</span>
           {offset !== 0 && <div className="small">тар: {offset.toFixed(1)} {unit}</div>}
         </div>
       )}
