@@ -297,15 +297,7 @@ textarea {
   font-weight: 700;
 }
 .tabs.bmux-live-tabs .bmux-live-brew:focus-visible { outline-color: var(--bmux-on-accent); }
-.bmux-today-brand h1 { margin-top: 2px; }
 .bmux-kicker { color: var(--bmux-accent); font-size: 12px; font-weight: 700; }
-.bmux-today-overview {
-  border-radius: var(--bmux-radius-lg);
-  background: var(--bmux-panel);
-  padding: var(--bmux-space-4);
-  margin: 0 0 var(--bmux-space-4);
-}
-.bmux-today-overview p { margin: 8px 0 0; color: var(--bmux-text); }
 .bmux-recipes-heading { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 16px 0 10px; }
 .bmux-recipes-heading:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
 .bmux-lab-group { margin-block-end: 20px; }
