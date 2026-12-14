@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import type { CuppingSession } from './types'
+import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
+import { CvaForms } from './cupping/CvaForms'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
 import { clickableProps } from './a11y'
@@ -30,8 +32,10 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
 
   return (
     <div>
+      <h1>Каппинг 🧪</h1>
+      <CvaForms />
       <div className="header">
-        <h1>Каппинг 🧪</h1>
+        <h2>Классический каппинг</h2>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
           aria-label="Новый каппинг" aria-expanded={creating}
           onClick={() => setCreating(c => !c)}>+</button>
@@ -58,6 +62,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
             <button className={'chip' + (form === 'coe' ? ' on' : '')} aria-pressed={form === 'coe'}
               onClick={() => setForm('coe')}>CoE</button>
           </div>
+          <p className="small" role="note">{CUPPING_METHOD_LABEL[form]}</p>
           <button className="btn" onClick={create}>Создать</button>
         </div>
       )}
@@ -74,11 +79,9 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
               <div className="meta">
                 {s.form.toUpperCase()} · {s.lots.length} лот. · {best === null ? 'нет оценённых лотов' : `лучший балл ${q(best)}`} · не оценено {pending}
               </div>
-              {s.form === 'coe' && (
-                <div className="small" role="note" style={{ marginTop: 4 }}>
-                  Локальная модель BrewMate. Итоговый балл не является официальной оценкой Cup of Excellence.
-                </div>
-              )}
+              <div className="small" role="note" style={{ marginTop: 4 }}>
+                {CUPPING_METHOD_LABEL[s.form]}
+              </div>
             </div>
             <button className="x" aria-label={`Удалить: ${s.title}`}
               onClick={e => { e.stopPropagation(); onDelete(s.id) }}>×</button>

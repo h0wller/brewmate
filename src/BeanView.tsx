@@ -5,6 +5,7 @@ import {
 } from './beans/engine'
 import type { MethodKey, MoccamasterMode, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
+import { beanProcessLabel } from './beans/processLabel'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
@@ -26,9 +27,6 @@ import type { BeanRecipeSelection } from './companion/types'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
-const PROCESS_LABEL: Record<string, string> = {
-  washed: 'Мытый', natural: 'Натуральный', honey: 'Хани', anaerobic: 'Анаэробная ферментация',
-}
 
 export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection }: {
   bean: BeanProfile
@@ -165,7 +163,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       <div className="row" style={{ flexWrap: 'wrap' }}><label>Обработка</label>
         {['washed', 'natural', 'honey', 'anaerobic'].map(p => (
           <button key={p} className={'chip' + (bean.process === p ? ' on' : '')}
-            onClick={() => set({ process: p })}>{PROCESS_LABEL[p] ?? p}</button>
+            onClick={() => set({ process: p })}>{beanProcessLabel(p)}</button>
         ))}
       </div>
 
@@ -284,7 +282,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         <div className="card aiResult" style={{ display: 'block', cursor: 'default' }}>
           <div style={{ fontWeight: 600 }}>🤖 Пачка распознана</div>
           <div className="meta">
-            {[aiResult.bean.name, aiResult.bean.origin, aiResult.bean.process ? PROCESS_LABEL[aiResult.bean.process] ?? aiResult.bean.process : undefined,
+            {[aiResult.bean.name, aiResult.bean.origin, aiResult.bean.process ? beanProcessLabel(aiResult.bean.process) : undefined,
               aiResult.bean.roastLevel && LEVEL_LABEL[aiResult.bean.roastLevel]].filter(Boolean).join(' · ') || 'данные с пачки не нашлись'}
             {' — записано в карточку зерна выше'}
           </div>

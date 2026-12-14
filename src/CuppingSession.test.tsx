@@ -33,14 +33,14 @@ describe('CuppingSessionView form disclosures', () => {
   it('discloses that the CoE score uses a local BrewMate model', () => {
     const html = renderForm('coe')
 
-    expect(html).toContain('Локальная форма BrewMate')
+    expect(html).toContain('Локальная модель BrewMate')
     expect(html).toContain('не является официальной оценкой Cup of Excellence')
   })
 
-  it('does not show the CoE disclaimer on the SCA form', () => {
+  it('distinguishes the older SCA layout from CVA', () => {
     const html = renderForm('sca')
 
-    expect(html).not.toContain('Локальная форма BrewMate')
+    expect(html).toContain('SCA 2004 года. Это не CVA.')
     expect(html).not.toContain('не является официальной оценкой Cup of Excellence')
   })
 })
