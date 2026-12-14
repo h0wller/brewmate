@@ -1,11 +1,11 @@
-name: QA 272 Companion dose boundary
+name: QA 272 timer progress semantics
 on:
   push:
     branches: ['qa/272-composed-release']
 permissions:
   contents: read
 jobs:
-  advice-edge:
+  timer-semantics:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -15,20 +15,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Focused actual Companion advice regression
+      - name: Focused actual timer component regression
         shell: bash
         run: |
           mkdir -p qa-evidence
           git rev-parse HEAD | tee qa-evidence/sha.txt
           set +e
-          npm test -- qa/272-advice-edge.test.ts 2>&1 | tee qa-evidence/vitest.log
+          npm test -- qa/272-timer-semantics.test.ts 2>&1 | tee qa-evidence/vitest.log
           status=${PIPESTATUS[0]}
           echo "$status" | tee qa-evidence/vitest.exit
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-272-advice-edge
+          name: qa-272-timer-semantics
           path: qa-evidence/
           retention-days: 7
           if-no-files-found: warn
