@@ -51,3 +51,16 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
   .stepRow .step-note { grid-column: 3; grid-row: 1; }
   .stepRow .x { grid-column: 4; }
 }
+.recipe-panel .numGrid label > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.recipe-panel .numGrid .helptip { margin-left: 0; }
+.recipe-panel .helptip-btn {
+  background: var(--bmux-panel);
+  border-color: var(--bmux-border);
+  color: var(--bmux-text);
+}
