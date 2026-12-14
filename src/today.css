@@ -2,7 +2,7 @@
   max-width: 1152px;
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
 }
-main:not(:has(.today)) { max-width: 532px; margin-inline: auto; }
+main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 .masthead, .wordmark, .today-title, .manual-plan, .starter-actions, .brew-facts dt,
 .today button:not(.heart), .starter summary, .settings-link, .companion-fab {
   display: flex;
