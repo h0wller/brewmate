@@ -4,11 +4,15 @@ import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { compareCups } from './brewlog/compare'
+import { hasUserReportedBrewLogField } from './brewlog/provenance'
+
+type RatingFilter = 'all' | 'rated' | 'unconfirmed'
 
 export function JournalList({ logs, onOpen }: {
   logs: BrewLog[]
   onOpen: (id: string) => void
 }) {
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all')
   const [comparing, setComparing] = useState(false)
   const [firstId, setFirstId] = useState('')
   const [secondId, setSecondId] = useState('')
@@ -16,9 +20,27 @@ export function JournalList({ logs, onOpen }: {
   const second = logs.find(log => log.id === secondId)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const sorted = [...logs].sort((a, b) => b.startedAt - a.startedAt)
+  const cards = sorted.map(log => ({
+    log,
+    confirmedRating: hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined,
+  })).filter(({ confirmedRating }) => ratingFilter === 'all' || (ratingFilter === 'rated') === (confirmedRating !== undefined))
   return (
     <div>
       <div className="header"><h1>Журнал 📓</h1></div>
+
+      {sorted.length > 0 && (
+        <label style={{ display: 'block' }}>Оценка чашки
+          <select className="select" value={ratingFilter} style={{ display: 'block', width: '100%', minHeight: 44 }}
+            onChange={event => {
+              const next = event.currentTarget.value
+              if (next === 'all' || next === 'rated' || next === 'unconfirmed') setRatingFilter(next)
+            }}>
+            <option value="all">Все чашки</option>
+            <option value="rated">С подтверждённой оценкой</option>
+            <option value="unconfirmed">Без подтверждённой оценки</option>
+          </select>
+        </label>
+      )}
 
       {sorted.length >= 2 && (
         <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
@@ -29,6 +51,7 @@ export function JournalList({ logs, onOpen }: {
 
       {comparing && sorted.length >= 2 && (
         <section className="card" aria-label="Сравнение чашек" style={{ display: 'block' }}>
+          {ratingFilter !== 'all' && <p className="small">Фильтр меняет только список. В сравнении доступны все чашки.</p>}
           <label style={{ display: 'block' }}>Первая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => setFirstId(e.target.value)}>
               <option value="">Выбери чашку</option>
@@ -64,10 +87,21 @@ export function JournalList({ logs, onOpen }: {
         </section>
       )}
 
-      {sorted.map(l => (
+      {ratingFilter !== 'all' && cards.length === 0 && (
+        <p className="small" role="status">Нет чашек с таким статусом оценки.</p>
+      )}
+      {cards.map(({ log: l, confirmedRating }) => (
         <div className="card" key={l.id} {...clickableProps(() => onOpen(l.id))}>
           <div className="grow">
-            <div>{l.title}{l.rating ? <span className="stars"> {stars(l.rating)}</span> : null}</div>
+            <div>{l.title}{confirmedRating !== undefined ? (
+              <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
+            ) : null}</div>
+            {confirmedRating === undefined && (
+              <div className="meta">{l.rating === undefined ? 'Оценка не поставлена'
+                : Number.isInteger(l.rating) && l.rating >= 1 && l.rating <= 5
+                  ? `Сохранённая оценка: ${l.rating}/5, источник не подтверждён`
+                  : 'Сохранённая оценка требует проверки'}</div>
+            )}
             <div className="meta">
               {[
                 fmtDate(l.startedAt),
