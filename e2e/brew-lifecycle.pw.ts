@@ -808,3 +808,50 @@ for (const state of libraryReadCases) {
     expect(raw).toBe(state.seed)
   })
 }
+
+test('mobile timer pairs independent BLE scale and pressure sensor offline', async ({ page, context }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.addInitScript(() => {
+    const devices = ['Unknown', 'BOOKOO Mini', 'Espresso Monitor']
+    Object.defineProperty(navigator, 'bluetooth', { value: {
+      async requestDevice() {
+        const name = devices.shift()
+        const scale = name === 'BOOKOO Mini'
+        const packet = scale
+          ? [3, 11, 0, 0, 0, 1, 43, 0, 4, 206, 43, 0, 0, 90, 0, 0, 0, 0, 0]
+          : [2, 27, 0, 0, 3, 132, 90, 0, 0, 0]
+        if (scale) packet.push(packet.reduce((x, y) => x ^ y))
+        const data = Object.assign(new EventTarget(), {
+          uuid: scale ? 'ff11' : 'ff02', properties: { notify: true },
+          value: new DataView(new Uint8Array(packet).buffer),
+          async startNotifications() { this.dispatchEvent(new Event('characteristicvaluechanged')) },
+        })
+        return Object.assign(new EventTarget(), { name, gatt: {
+          async connect() {}, disconnect() {},
+          async getPrimaryServices() {
+            return [{
+              uuid: scale ? '0ffe' : '0fff',
+              async getCharacteristics() { return [data, { uuid: 'ff12', properties: { write: true } }] },
+            }]
+          },
+        } })
+      },
+    } })
+  })
+  await createRecipe(page)
+  await context.setOffline(true)
+  const connect = page.getByRole('button', { name: /Подключить весы/ })
+  await connect.click()
+  await expect(page.getByText(/Модель не распознана/)).toBeVisible()
+  await connect.click()
+  await expect(page.locator('.scaleWeight .val')).toHaveText('12.3')
+  await page.locator('.brew-sensor summary').press('Enter')
+  await page.getByRole('button', { name: 'Подключить датчик' }).click()
+  await expect(page.locator('.brew-sensor summary')).toContainText('9.00 бар')
+  await expect(page.locator('.scaleWeight .val')).toHaveText('12.3')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByRole('button', { name: /Отключить Espresso Monitor/ }).click()
+  await expect(page.locator('.brew-sensor summary')).not.toContainText('9.00')
+  await page.getByRole('button', { name: /BOOKOO Mini/ }).click()
+  await expect(connect).toBeVisible()
+})

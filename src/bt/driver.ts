@@ -9,7 +9,19 @@ export interface ScaleReading {
   unit: string     // 'г' | 'мл' | 'oz' | 'lb' | …
 }
 
+export interface GattProfile {
+  service: string
+  notify: string
+  write?: string
+  poll?: boolean
+}
+
 export interface ScaleDriver {
+  profiles?: GattProfile[]
+  configure?: number[]
+  heartbeat?: number[]
+  reportsStability?: boolean
+  confirmGrams?: boolean
   id: string
   label: string
   /** подходит ли драйвер устройству с таким именем (если драйверов несколько) */
