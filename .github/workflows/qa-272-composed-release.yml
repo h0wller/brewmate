@@ -1,13 +1,13 @@
-name: QA 272 offline sensory cycle
+name: QA 272 Companion dose boundary
 on:
   push:
     branches: ['qa/272-composed-release']
 permissions:
   contents: read
 jobs:
-  sensory-cycle:
+  advice-edge:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,23 +15,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Actual offline sensory cycle
+      - name: Focused actual Companion advice regression
         shell: bash
         run: |
           mkdir -p qa-evidence
           git rev-parse HEAD | tee qa-evidence/sha.txt
           set +e
-          npx playwright test --config playwright.272-offline-sensory.config.ts 2>&1 | tee qa-evidence/browser.log
+          npm test -- qa/272-advice-edge.test.ts 2>&1 | tee qa-evidence/vitest.log
           status=${PIPESTATUS[0]}
-          echo "$status" | tee qa-evidence/browser.exit
+          echo "$status" | tee qa-evidence/vitest.exit
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-272-sensory-evidence
-          path: |
-            qa-evidence/
-            test-results/
+          name: qa-272-advice-edge
+          path: qa-evidence/
           retention-days: 7
           if-no-files-found: warn
