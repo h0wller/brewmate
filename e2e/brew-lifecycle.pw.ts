@@ -135,7 +135,8 @@ test('defers a Service Worker update while brewing and reloads once after resett
   const navigationBox = await navigation.boundingBox()
   expect(noticeBox).not.toBeNull()
   expect(navigationBox).not.toBeNull()
-  expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(navigationBox!.y)
+  await expect(navigation).toBeInViewport({ ratio: 1 })
+  expect(navigationBox!.y + navigationBox!.height).toBeLessThanOrEqual(noticeBox!.y)
 
   // The current document and the active timer remain interactive while the reload is deferred.
   await page.getByRole('button', { name: 'Пауза' }).click()
@@ -192,6 +193,11 @@ test('mobile viewport keeps timer controls and the deferred-update status visibl
   expect(resetBox!.x + resetBox!.width).toBeLessThanOrEqual(390)
   expect(resetBox!.y + resetBox!.height).toBeLessThanOrEqual(prompt!.y)
   expect(finishButton!.y + finishButton!.height).toBeLessThanOrEqual(prompt!.y)
+  const tabs = page.getByRole('navigation', { name: 'Основная навигация' })
+  await expect(tabs).toBeInViewport({ ratio: 1 })
+  const tabsBox = await tabs.boundingBox()
+  expect(tabsBox).not.toBeNull()
+  expect(prompt!.y + prompt!.height).toBeLessThanOrEqual(tabsBox!.y)
   expect(prompt!.x).toBeGreaterThanOrEqual(0)
   expect(prompt!.x + prompt!.width).toBeLessThanOrEqual(390)
   expect(prompt!.y + prompt!.height).toBeLessThanOrEqual(844)
