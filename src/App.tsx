@@ -273,15 +273,17 @@ export default function App() {
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
         return r ? (
-          <div>
-            <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
+          <div className="timer-page">
+            <div className="timer-links">
+              <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
+              <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
+            </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && repeatDestination.current === r.id) {
                 repeatDestination.current = null
                 heading.focus()
               }
             }}>{r.title}</h1>
-            <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />
