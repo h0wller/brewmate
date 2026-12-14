@@ -64,3 +64,7 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
   border-color: var(--bmux-border);
   color: var(--bmux-text);
 }
+.journal-tools label { min-width: 0; color: var(--bmux-muted); font-size: 14px; }
+.journal-tools input, .journal-tools select { margin-top: 6px; min-height: 48px; }
+.journal-tools input::placeholder { color: #b5c3b5; }
+.journal-count { font-size: 14px; color: var(--bmux-muted); }

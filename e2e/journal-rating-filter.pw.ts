@@ -10,7 +10,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
     doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }],
     startedAt: 1, createdAt: 100001, durationS: 45,
   }
-  const old = { ...raw, id: 'historic', title: 'Историческая чашка', rating: 5 }
+  const old = { ...raw, id: 'historic', title: 'Историческая чашка', rating: 5, beanName: 'Кения', notes: 'Мёд и ягоды' }
   const ratedDraft = { ...raw, id: 'rated', title: 'Оценённая чашка' }
   const rated = updateBrewLogWithProvenance(
     { ...ratedDraft, provenance: createBrewLogProvenance(ratedDraft, 100001) }, { rating: 4, taste: 'balanced' }, 100002,
@@ -51,6 +51,18 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   await expect(historic.getByText('Сохранённая оценка: 5/5, источник не подтверждён')).toBeVisible()
   await expect(historic.locator('.stars')).toHaveCount(0)
   await expect(scored.locator('.stars')).toHaveText('★★★★☆')
+
+  const search = page.getByRole('searchbox', { name: 'Поиск по журналу' })
+  await search.fill('  КЕНИЯ   мед историч  ')
+  await expect(historic).toBeVisible()
+  await expect(plain).toHaveCount(0)
+  await expect(scored).toHaveCount(0)
+  await filter.selectOption('rated')
+  await expect(historic).toHaveCount(0)
+  await expect(scored).toHaveCount(0)
+  await page.getByRole('button', { name: 'Показать все чашки' }).press('Enter')
+  await expect(search).toHaveValue('')
+  await expect(filter).toHaveValue('all')
 
   await filter.press('ArrowDown')
   await expect(filter).toHaveValue('rated')
