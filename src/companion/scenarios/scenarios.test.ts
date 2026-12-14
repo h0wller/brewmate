@@ -14,20 +14,39 @@ describe('recipeFromBean scenario', () => {
 })
 
 describe('extractionAdvice', () => {
-  it('низкая подтверждённая оценка', () => {
-    const log: BrewLog = {
-      id: 'l', rating: 2, createdAt: 1,
-      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
-    } as any
-    expect(extractionAdvice(log)).toContain('недостаточная')
+  const reported = { kind: 'user_reported', capturedAtMs: 1 } as const
+  const cup: BrewLog = {
+    id: 'cup', title: 'V60', method: 'v60', doseG: 20, waterG: 320, tempC: 93,
+    steps: [], startedAt: 1, durationS: 180, createdAt: 180001, rating: 2,
+    provenance: { version: 1, fields: { rating: reported, taste: reported } },
+  }
+
+  it.each([1, 3, 5])('оценка %i без подтверждённого вкуса не определяет настройку', rating => {
+    const advice = extractionAdvice({
+      ...cup, rating, taste: 'sour', provenance: { version: 1, fields: { rating: reported } },
+    })
+    expect(advice).toContain('Отметь вкус')
+    expect(advice).not.toMatch(/мельче|крупнее|увеличь дозу/)
   })
-  it('хорошая подтверждённая оценка', () => {
-    const log: BrewLog = {
-      id: 'l', rating: 5, createdAt: 1,
-      provenance: { version: 1, fields: { rating: { kind: 'user_reported', capturedAtMs: 1 } } },
-    } as any
-    expect(extractionAdvice(log)).toContain('Хороший результат')
+
+  it.each([
+    ['sour', 'шаг мельче', /крупнее|увеличь дозу/],
+    ['bitter', 'шаг крупнее', /мельче|увеличь дозу/],
+    ['weak', 'с 20 до 21 г', /мельче|крупнее/],
+    ['balanced', 'Сохрани текущий рецепт', /мельче|крупнее|увеличь дозу/],
+  ] as const)('учитывает подтверждённый вкус %s', (taste, expected, excluded) => {
+    const advice = extractionAdvice({ ...cup, taste })
+    expect(advice).toContain(expected)
+    expect(advice).not.toMatch(excluded)
+    expect(advice).not.toMatch(/[+]2°C|[+]15 с/)
   })
+
+  it.each([0, -5, NaN, Infinity])('не рассчитывает дозу из %s', doseG => {
+    const advice = extractionAdvice({ ...cup, doseG, taste: 'weak' })
+    expect(advice).toContain('Проверь дозу')
+    expect(advice).not.toMatch(/NaN|Infinity|%|до .* г/)
+  })
+
   it('учитывает заметки', () => {
     const log: BrewLog = {
       id: 'l', rating: 3, notes: 'кисло', createdAt: 1,

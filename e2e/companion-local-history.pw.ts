@@ -115,3 +115,23 @@ test('#67 accessibility: named send button supports keyboard activation', async 
   expect(JSON.stringify(requests[0])).toContain('Synthetic accessible send question')
   expect(unexpected).toEqual([])
 })
+
+test('#67 offline: confirmed bitterness suggests coarser grind even without a rating', async ({ page, context }) => {
+  await page.goto('/#/settings')
+  await page.evaluate(cup => {
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([{
+      ...cup, taste: 'bitter',
+      provenance: { version: 1, fields: { taste: { kind: 'user_reported', capturedAtMs: cup.createdAt } } },
+    }]))
+  }, cup)
+  await page.reload()
+  await page.goto('/#/journal/' + cup.id)
+  await expect(page.getByRole('heading', { name: cup.title, exact: true })).toBeVisible()
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+  await page.getByRole('button', { name: 'Совет по экстракции', exact: true }).click()
+  const chat = page.getByRole('log', { name: 'Сообщения компаньона' })
+  await expect(chat).toContainText('шаг крупнее')
+  await expect(chat).toContainText(note)
+  await expect(chat).not.toContainText('мельче')
+})
