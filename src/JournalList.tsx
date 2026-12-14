@@ -1,3 +1,4 @@
+import './recipeJournal.css'
 import { useState } from 'react'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
@@ -25,8 +26,9 @@ export function JournalList({ logs, onOpen }: {
     confirmedRating: hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined,
   })).filter(({ confirmedRating }) => ratingFilter === 'all' || (ratingFilter === 'rated') === (confirmedRating !== undefined))
   return (
-    <div>
-      <div className="header"><h1>Журнал 📓</h1></div>
+    <div className="journal-page">
+      <h1>Журнал</h1>
+      <div className="journal-tools">
 
       {sorted.length > 0 && (
         <label style={{ display: 'block' }}>Оценка чашки
@@ -49,8 +51,10 @@ export function JournalList({ logs, onOpen }: {
         }}>{comparing ? 'Закрыть сравнение' : 'Сравнить чашки'}</button>
       )}
 
+      </div>
+
       {comparing && sorted.length >= 2 && (
-        <section className="card" aria-label="Сравнение чашек" style={{ display: 'block' }}>
+        <section className="journal-comparison" aria-label="Сравнение чашек">
           {ratingFilter !== 'all' && <p className="small">Фильтр меняет только список. В сравнении доступны все чашки.</p>}
           <label style={{ display: 'block' }}>Первая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => setFirstId(e.target.value)}>
@@ -115,8 +119,10 @@ export function JournalList({ logs, onOpen }: {
       ))}
 
       {sorted.length === 0 && (
-        <div className="small">
-          Пока пусто. Сваришь кофе по рецепту — нажми «Записать в журнал» на экране таймера.
+        <div className="journal-empty">
+          <h2>Здесь появятся твои чашки</h2>
+           Завари кофе по рецепту и сохрани чашку с экрана таймера.
+          <a href="#/">Открыть рецепты →</a>
         </div>
       )}
     </div>
