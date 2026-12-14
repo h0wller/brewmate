@@ -28,7 +28,9 @@
       "feat/bm07-cva-forms": false,
       "feat/bm07-cva-probe-export": false,
       "fix/270-cva-draft-recovery": false,
-      "feat/bm02-journal-rating-filter": false
+      "feat/bm02-journal-rating-filter": false,
+      "feat/bm07-cupping-methods": false,
+      "qa/272-composed-release": false
     }
   }
 }
