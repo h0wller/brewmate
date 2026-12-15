@@ -124,3 +124,45 @@ test('compares weight traces for identical V60 plans without filling missing ste
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
+
+test('finds older cups offline with bounded pickers and retains the selected pair', async ({ context, page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const cups: BrewLog[] = Array.from({ length: 300 }, (_, i) => ({
+    id: 'rank-' + i, title: i === 0 ? 'Старая проба' : 'V60 ' + i,
+    beanName: i === 0 ? 'Старое зёрно' : undefined,
+    method: 'v60', doseG: 15, waterG: 250, finalG: 225, tempC: 93, steps: [],
+    startedAt: i + 1, createdAt: i + 1001, durationS: 90,
+  }))
+  const key = 'brewmate.logs.v1'
+  await context.addInitScript(({ cups, key }) => localStorage.setItem(key, JSON.stringify(cups)), { cups, key })
+  await page.goto('/#/journal')
+  const before = await page.evaluate(key => localStorage.getItem(key), key)
+  await context.setOffline(true)
+
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).press('Enter')
+  const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+  const search = panel.getByRole('searchbox', { name: 'Поиск чашек для сравнения' })
+  const first = panel.getByRole('combobox', { name: 'Первая чашка', exact: true })
+  const second = panel.getByRole('combobox', { name: 'Вторая чашка', exact: true })
+  await expect(first.getByRole('option')).toHaveCount(31)
+  await expect(first.getByRole('option', { name: /Старая проба/ })).toHaveCount(0)
+
+  await search.focus()
+  await page.keyboard.type('старое зерно')
+  await expect(search).toBeFocused()
+  await expect(panel.getByRole('status')).toHaveText('Найдено чашек: 1.')
+  await first.press('ArrowDown')
+  await expect(first).toHaveValue('rank-0')
+  await search.fill('V60 299')
+  await second.selectOption('rank-299')
+  await expect(first).toHaveValue('rank-0')
+  await expect(second.getByRole('option', { name: /Старая проба/ })).toBeDisabled()
+
+  await search.fill('нет такой чашки')
+  await expect(panel.getByRole('status')).toHaveText('Чашки не найдены.')
+  await expect(first).toHaveValue('rank-0')
+  await expect(second).toHaveValue('rank-299')
+  await expect(panel.getByRole('table', { name: 'Параметры и наблюдения' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
+})

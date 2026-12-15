@@ -1,5 +1,5 @@
 import './recipeJournal.css'
-import { useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
@@ -9,6 +9,7 @@ import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
 
 type RatingFilter = 'all' | 'rated' | 'unconfirmed'
+const COMPARE_OPTION_LIMIT = 30
 
 function searchText(value: string) {
   return value.trim().toLowerCase().replaceAll('ё', 'е')
@@ -22,12 +23,34 @@ export function JournalList({ logs, onOpen }: {
   const terms = searchText(query).split(/\s+/).filter(Boolean)
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all')
   const [comparing, setComparing] = useState(false)
+  const [compareQuery, setCompareQuery] = useState('')
+  const compareSearchId = useId()
   const [firstId, setFirstId] = useState('')
   const [secondId, setSecondId] = useState('')
   const first = logs.find(log => log.id === firstId)
   const second = logs.find(log => log.id === secondId)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
-  const sorted = [...logs].sort((a, b) => b.startedAt - a.startedAt)
+  const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
+  const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
+  const compareResults = useMemo(() => {
+    if (!comparing) return { count: 0, recent: [] }
+    const words = canSearchComparison ? searchText(compareQuery).split(/\s+/).filter(Boolean) : []
+    if (!words.length) return { count: sorted.length, recent: sorted.slice(0, COMPARE_OPTION_LIMIT) }
+    const recent: BrewLog[] = []
+    let count = 0
+    for (const log of sorted) {
+      const text = searchText([log.title, log.beanName, log.notes, fmtDate(log.startedAt)].join(' '))
+      if (!words.every(word => text.includes(word))) continue
+      count++
+      if (recent.length < COMPARE_OPTION_LIMIT) recent.push(log)
+    }
+    return { count, recent }
+  }, [comparing, canSearchComparison, compareQuery, sorted])
+  // Keep the selected controls valid even when their cups fall outside the results.
+  const compareOptions = [
+    ...[first, second].filter((cup): cup is BrewLog => Boolean(cup && !compareResults.recent.some(log => log.id === cup.id))),
+    ...compareResults.recent,
+  ].map(log => ({ id: log.id, label: `${log.title} · ${fmtDate(log.startedAt)}` }))
   const matches = terms.length ? sorted.filter(log => {
     const text = searchText([log.title, log.beanName, log.notes].join(' '))
     return terms.every(term => text.includes(term))
@@ -58,7 +81,7 @@ export function JournalList({ logs, onOpen }: {
           </label>
           {sorted.length >= 2 && (
             <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
-              if (comparing) { setFirstId(''); setSecondId('') }
+              if (comparing) { setFirstId(''); setSecondId(''); setCompareQuery('') }
               setComparing(!comparing)
             }}>{comparing ? 'Закрыть сравнение' : 'Сравнить чашки'}</button>
           )}
@@ -67,17 +90,32 @@ export function JournalList({ logs, onOpen }: {
 
       {comparing && sorted.length >= 2 && (
         <section className="journal-comparison" aria-label="Сравнение чашек">
-          {(ratingFilter !== 'all' || terms.length > 0) && <p className="small">Фильтр меняет только список. В сравнении доступны все чашки.</p>}
+          {(ratingFilter !== 'all' || terms.length > 0) && <p className="small">Фильтр меняет только список. В сравнении можно найти любую чашку.</p>}
+          {canSearchComparison && (
+            <div className="journal-comparison-search">
+              <label htmlFor={compareSearchId}>Поиск чашек для сравнения</label>
+              <input id={compareSearchId} type="search" value={compareQuery}
+                aria-describedby={compareSearchId + '-results'}
+                onChange={event => setCompareQuery(event.currentTarget.value)} />
+              <p className="small" role="status" id={compareSearchId + '-results'}>
+                {!searchText(compareQuery) ? 'Показаны 30 недавних чашек. Поиск работает по всему журналу.'
+                  : compareResults.count === 0 ? 'Чашки не найдены.'
+                  : compareResults.count > COMPARE_OPTION_LIMIT
+                    ? `Первые 30 из ${compareResults.count}. Уточни поиск.`
+                    : `Найдено чашек: ${compareResults.count}.`}
+              </p>
+            </div>
+          )}
           <label style={{ display: 'block' }}>Первая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => setFirstId(e.target.value)}>
               <option value="">Выбери чашку</option>
-              {sorted.map(log => <option key={log.id} value={log.id} disabled={log.id === second?.id}>{log.title} · {fmtDate(log.startedAt)}</option>)}
+              {compareOptions.map(log => <option key={log.id} value={log.id} disabled={log.id === second?.id}>{log.label}</option>)}
             </select>
           </label>
           <label style={{ display: 'block' }}>Вторая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={second?.id ?? ''} onChange={e => setSecondId(e.target.value)}>
               <option value="">Выбери чашку</option>
-              {sorted.map(log => <option key={log.id} value={log.id} disabled={log.id === first?.id}>{log.title} · {fmtDate(log.startedAt)}</option>)}
+              {compareOptions.map(log => <option key={log.id} value={log.id} disabled={log.id === first?.id}>{log.label}</option>)}
             </select>
           </label>
           {comparison && first && second ? (
