@@ -35,7 +35,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   onOpenGrinder: () => void
   onOpenGrindHelp: () => void
   onOpenAI: () => void
-  onChange: (b: BeanProfile) => void
+  onChange: (b: BeanProfile) => void | Promise<boolean>
   onBack: () => void
   onMakeRecipe: (r: Recipe) => void
   onRecommendationChange?: (selection: BeanRecipeSelection) => void
@@ -140,8 +140,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         profile,
         moccamasterMode,
       })
-      onChange(res.bean)
-      setAiResult(res)
+      if (await onChange(res.bean) !== false) setAiResult(res)
     } catch (e) {
       setErr((e as Error).message)
       setErrKind(e instanceof AIError ? e.kind : null)
