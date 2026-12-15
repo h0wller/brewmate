@@ -1,0 +1,45 @@
+name: QA 234 cold start
+on:
+  push:
+    branches: ['qa/234-cold-start-20261215']
+permissions:
+  contents: read
+jobs:
+  cold-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Pinned production build and cold-start diagnostics
+        shell: bash
+        run: |
+          mkdir -p qa-evidence
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          node -v | tee qa-evidence/node.txt
+          set +e
+          npm run build 2>&1 | tee qa-evidence/build.log
+          status=${PIPESTATUS[0]}
+          echo "$status" > qa-evidence/build.exit
+          test "$status" = 0 || exit "$status"
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > qa-evidence/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:4173/ > /dev/null || exit 1
+          node qa/234-cold-start.mjs 2>&1 | tee qa-evidence/browser.log
+          status=${PIPESTATUS[0]}
+          echo "$status" | tee qa-evidence/browser.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-234-cold-start-evidence
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn
