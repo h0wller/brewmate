@@ -34,6 +34,7 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .journal-tools label { flex: 1 1 220px; }
 .journal-tools .btn { flex: 0 1 auto; width: auto; margin: 0; }
 .journal-comparison { margin-bottom: 18px; overflow-wrap: anywhere; }
+.journal-comparison-search input { width: 100%; min-height: 48px; margin-top: 6px; }
 .journal-comparison label + label { margin-top: 12px; }
 .journal-comparison table { border-collapse: collapse; margin-top: 16px; }
 .journal-comparison caption { text-align: start; font-weight: 650; margin-bottom: 12px; }
