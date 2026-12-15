@@ -1,0 +1,75 @@
+name: PWA-MV-01 isolated QA
+'on':
+  push:
+    branches: [qa/pwa-mv01-20261215]
+permissions:
+  contents: read
+jobs:
+  mixed-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate exact sources and unchanged QA runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/qa/pwa-mv01-20261215'
+          test "$(git rev-parse 62d9794097a4e16faa4610bd8617c12aa17c38de^{commit})" = 62d9794097a4e16faa4610bd8617c12aa17c38de
+          test "$(git rev-parse e375bdd9b861458aadb9daee5278e018de9d3bb2^{commit})" = e375bdd9b861458aadb9daee5278e018de9d3bb2
+          test "$(git rev-parse 3569702de02a53c09a97cbf8011045ab0d55fbe4^{commit})" = 3569702de02a53c09a97cbf8011045ab0d55fbe4
+          printf '%s  %s\n' fa1746ea5444087e6fba5d16cf2a5f5d962d56a760448656478b7bec9c0cb09d qa/pwa-mv01/handoff.tar.gz | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/pwa-mv01"
+          tar -xzf qa/pwa-mv01/handoff.tar.gz -C "$RUNNER_TEMP/pwa-mv01"
+          cd "$RUNNER_TEMP/pwa-mv01"
+          printf '%s  %s\n' 27e977f2246544b2b36add70c30844d8b205c7c173900a95f58b0c1e1b47dc24 run.mjs 401f998a6a9f86fc2860c9aa0e6cf5ec900df82066420a932354d244adb86994 attest-cache.mjs | sha256sum --check
+          node --check run.mjs
+      - name: Install Chromium from pinned main dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          setup=$(mktemp -d)
+          trap 'rm -rf "$setup"' EXIT
+          git archive e375bdd9b861458aadb9daee5278e018de9d3bb2 package.json package-lock.json | tar -x -C "$setup"
+          cd "$setup"
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Execute QA and preserve actual exit status
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/pwa-mv01-evidence"
+          mkdir -p "$evidence"
+          set +e
+          node "$RUNNER_TEMP/pwa-mv01/run.mjs" "$GITHUB_WORKSPACE" "$evidence" 2>&1 | tee "$evidence/browser-raw.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$result" > "$evidence/exit-code.txt"
+          printf 'QA_RUNNER_EXIT=%s\n' "$result"
+          exit "$result"
+      - name: Retain evidence in free job logs, no artifact storage
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/pwa-mv01-evidence"
+          if [ ! -d "$evidence" ]; then echo "No browser evidence produced"; exit 0; fi
+          cd "$evidence"
+          find . -type f -print0 | sort -z | xargs -0 -r sha256sum
+          # Raw runner log is already present in the preceding step.
+          tar --exclude='./browser-raw.log' -czf "$RUNNER_TEMP/pwa-mv01-evidence.tar.gz" .
+          size=$(wc -c < "$RUNNER_TEMP/pwa-mv01-evidence.tar.gz")
+          if [ "$size" -gt 4194304 ]; then
+            echo "Full evidence exceeds free log transport cap; JSON only follows"
+            find . -type f \( -name '*.json' -o -name 'exit-code.txt' \) -print0 | tar -czf "$RUNNER_TEMP/pwa-mv01-evidence.tar.gz" --null -T -
+          fi
+          sha256sum "$RUNNER_TEMP/pwa-mv01-evidence.tar.gz"
+          echo QA_EVIDENCE_BASE64_BEGIN
+          base64 -w 120 "$RUNNER_TEMP/pwa-mv01-evidence.tar.gz"
+          echo QA_EVIDENCE_BASE64_END
