@@ -23,12 +23,15 @@ jobs:
           test "$GITHUB_REF" = 'refs/heads/qa/pwa-mv01-20261215'
           test "$(git rev-parse 62d9794097a4e16faa4610bd8617c12aa17c38de^{commit})" = 62d9794097a4e16faa4610bd8617c12aa17c38de
           test "$(git rev-parse e375bdd9b861458aadb9daee5278e018de9d3bb2^{commit})" = e375bdd9b861458aadb9daee5278e018de9d3bb2
-          test "$(git rev-parse 3569702de02a53c09a97cbf8011045ab0d55fbe4^{commit})" = 3569702de02a53c09a97cbf8011045ab0d55fbe4
+          test "$(git rev-parse cd557c877a1123509176342c2fc1385879c21b94^{commit})" = cd557c877a1123509176342c2fc1385879c21b94
           printf '%s  %s\n' fa1746ea5444087e6fba5d16cf2a5f5d962d56a760448656478b7bec9c0cb09d qa/pwa-mv01/handoff.tar.gz | sha256sum --check
           mkdir -p "$RUNNER_TEMP/pwa-mv01"
           tar -xzf qa/pwa-mv01/handoff.tar.gz -C "$RUNNER_TEMP/pwa-mv01"
           cd "$RUNNER_TEMP/pwa-mv01"
           printf '%s  %s\n' 27e977f2246544b2b36add70c30844d8b205c7c173900a95f58b0c1e1b47dc24 run.mjs 401f998a6a9f86fc2860c9aa0e6cf5ec900df82066420a932354d244adb86994 attest-cache.mjs | sha256sum --check
+          # Original archive and runner hashes were checked above. Repin only the candidate.
+          sed -i 's/3569702de02a53c09a97cbf8011045ab0d55fbe4/cd557c877a1123509176342c2fc1385879c21b94/' run.mjs
+          printf '%s  %s\n' 960737949b9dda125a055e229d3a311ce19a4edf67773c552c63940048b2475a run.mjs | sha256sum --check
           node --check run.mjs
       - name: Install Chromium from pinned main dependencies
         shell: bash
