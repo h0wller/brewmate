@@ -196,3 +196,66 @@ test('successful import commits every record and they remain available after rel
     'Existing baseline coffee',
   ])
 })
+
+const benchChunk = /\/assets\/VisionBench-[^/]+\.js$/
+
+test('loads Bench only on demand and isolates a failed chunk from other routes', async ({ browser, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  try {
+    const page = await context.newPage()
+    const requested: string[] = []
+    page.on('request', request => requested.push(new URL(request.url()).pathname))
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url())
+      return url.origin === origin && !url.pathname.startsWith('/api/') ? route.continue() : route.abort()
+    })
+    await page.goto('/#/')
+    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+    expect(requested.some(path => benchChunk.test(path))).toBe(false)
+    await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
+    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
+    expect(requested.some(path => benchChunk.test(path))).toBe(true)
+  } finally { await context.close() }
+
+  const broken = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  try {
+    let blocked = 0
+    await broken.route('**/*', route => {
+      const url = new URL(route.request().url())
+      if (benchChunk.test(url.pathname)) { blocked++; return route.abort() }
+      return url.origin === origin && !url.pathname.startsWith('/api/') ? route.continue() : route.abort()
+    })
+    const page = await broken.newPage()
+    await page.goto('/#/')
+    await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
+    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Не удалось открыть AI Test Bench', exact: true })).toBeVisible()
+    expect(blocked).toBeGreaterThan(0)
+    await page.getByRole('button', { name: 'Вернуться в лабораторию', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Сегодня', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+  } finally { await broken.close() }
+})
+
+test('first Bench visit works offline after service worker installation', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'allow', viewport: { width: 390, height: 844 } })
+  try {
+    const page = await context.newPage()
+    await page.goto('/#/')
+    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    await context.setOffline(true)
+    const response = await page.reload()
+    expect(response?.fromServiceWorker()).toBe(true)
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
+    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
+  } finally { await context.close() }
+})
