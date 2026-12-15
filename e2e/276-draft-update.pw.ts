@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 for (const mode of ['automatic', 'manual']) {
   test(mode + ' service worker update must not silently discard a rejected Bean draft', async ({ context, page, request, baseURL }) => {
@@ -61,7 +62,23 @@ for (const mode of ['automatic', 'manual']) {
     expect(shown, 'a visible unsaved draft must survive automatic update or prevent it').toBe('Unsaved draft X')
     expect(after.documents).toBe(before.documents)
     expect(after.raw).toBe(original)
+    const downloadBeans = async () => {
+      await page.evaluate(() => { location.hash = '#/settings' })
+      const [file] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: /Скачать копию$/ }).click(),
+      ])
+      return JSON.parse(await readFile((await file.path())!, 'utf8')).beans
+    }
     if (mode === 'automatic') {
+      const downloaded = await downloadBeans()
+      console.log('QA276 draft export before retry', JSON.stringify(downloaded))
+      expect.soft(downloaded).toEqual(JSON.parse(original))
+      await page.evaluate(() => { location.hash = '#/beans/qa276-x' })
+      await page.getByRole('button', { name: 'V60', exact: true }).click()
+      await page.getByRole('button', { name: '15 г', exact: true }).click()
+      await expect.soft(page.getByRole('button', { name: 'Сделать рецепт → в таймер' })).toBeDisabled({ timeout: 2000 })
+
       await page.evaluate(() => sessionStorage.setItem('qa276-retry', '1'))
       await page.getByRole('button', { name: 'Повторить сохранение' }).click()
     } else {
@@ -74,6 +91,17 @@ for (const mode of ['automatic', 'manual']) {
     const raw = await page.evaluate(key => localStorage.getItem(key), key)
     expect(JSON.parse(raw!)[0].name).toBe(expected)
     if (mode === 'manual') expect(raw).toBe(original)
+    else {
+      const saved = await downloadBeans()
+      console.log('QA276 draft export after retry', JSON.stringify(saved))
+      expect(saved).toEqual(JSON.parse(raw!))
+      await page.evaluate(() => { location.hash = '#/beans/qa276-x' })
+      const v60 = page.getByRole('button', { name: 'V60', exact: true })
+      const dose = page.getByRole('button', { name: '15 г', exact: true })
+      if (!(await v60.getAttribute('class'))?.split(' ').includes('on')) await v60.click()
+      if (!(await dose.getAttribute('class'))?.split(' ').includes('on')) await dose.click()
+      await expect(page.getByRole('button', { name: 'Сделать рецепт → в таймер' })).toBeEnabled()
+    }
   })
 }
 

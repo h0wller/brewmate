@@ -112,7 +112,9 @@ export default function App() {
     commit: (expected, bean) => mutateStoredBean({ kind: 'edit', expected, bean }),
     onState: setBeanState,
   }))
-  const { beans } = beanState
+  // Only the editor renders optimistic drafts; other consumers receive acknowledged records.
+  const beans = beanQueue.confirmedRecords()
+  const beanWritesPending = beanState.pending > 0 || beanState.saving
   const [beanCommandError, setBeanCommandError] = useState('')
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
 
@@ -390,7 +392,7 @@ export default function App() {
       )
 
       case 'bean': {
-        const b = beans.find(x => x.id === route.id)
+        const b = beanState.beans.find(x => x.id === route.id)
         return b ? (
           <BeanView
             key={b.id}
@@ -404,7 +406,13 @@ export default function App() {
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
+            recipeBlocked={beanWritesPending}
             onMakeRecipe={r => {
+              const state = beanQueue.state()
+              if (state.pending || state.saving) {
+                setBeanCommandError('Сначала сохрани или отмени правку зерна.')
+                return
+              }
               if (!saveRecipeChange([stamp(r), ...recipes])) return
               navigate({ name: 'edit', id: r.id })
             }}
@@ -517,7 +525,7 @@ export default function App() {
     }
   }
 
-  const activeBeanSelection = route.name === 'bean' && beanRecipeSelection?.beanId === route.id
+  const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
   const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)

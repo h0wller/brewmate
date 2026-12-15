@@ -163,5 +163,5 @@ export function createRecordEditQueue<T extends EditableRecord>(
     }
   }
 
-  return { state, edit, retry, replace, drafts, discard }
+  return { state, confirmedRecords: () => confirmed, edit, retry, replace, drafts, discard }
 }
