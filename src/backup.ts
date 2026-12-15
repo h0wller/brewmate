@@ -1,7 +1,7 @@
 import type { GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
-import { readProtectedJournal, readStoredDeleted } from './storage'
+import { readJournalForBackup, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -85,17 +85,17 @@ export function prepareLocalBackupDownload(
   let notice = memoryOnly
     ? 'Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.'
     : 'Резервная копия скачана.'
+  let journal: ReturnType<typeof readJournalForBackup> | undefined
   if (!memoryOnly) {
-    let raw: string | null = null
-    try { raw = readProtectedJournal() }
+    try { journal = readJournalForBackup() }
     catch {
       fromMemory = true
       notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
     }
-    if (raw !== null) {
+    if (journal && journal.recoveryRaw !== null) {
       return {
         filename: `brewmate-journal-recovery-${exportedAt.slice(0, 10)}.json`,
-        text: raw,
+        text: journal.recoveryRaw,
         notice: 'Скачан исходный журнал без изменений. Это файл восстановления журнала, не полная резервная копия. Не удаляйте его; для других данных скачайте отдельную копию из памяти.',
         recovery: true,
       }
@@ -115,7 +115,13 @@ export function prepareLocalBackupDownload(
     }
   }
 
-  const backup = makeBackup(backupData, profile, exportedAt, dialInProfiles)
+  const backup = journal?.entries
+    ? {
+      ...makeBackup({ ...data, logs: [], deleted: readStoredDeleted() }, profile, exportedAt, dialInProfiles),
+      // Persisted records are already serialized; retain fields the UI does not project.
+      logs: journal.entries,
+    }
+    : makeBackup(backupData, profile, exportedAt, dialInProfiles)
   return {
     filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
     text: JSON.stringify(backup, null, 2),
