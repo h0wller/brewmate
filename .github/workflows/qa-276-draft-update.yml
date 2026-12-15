@@ -1,0 +1,37 @@
+name: QA 276 draft during PWA update
+on:
+  push:
+    branches: ['qa/276-draft-update-20261215']
+permissions:
+  contents: read
+jobs:
+  draft-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Pinned browser regression
+        shell: bash
+        run: |
+          mkdir -p qa-evidence
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          set +e
+          npm run test:e2e -- --config playwright.276-draft-update.config.ts --retries=0 2>&1 | tee qa-evidence/browser.log
+          status=${PIPESTATUS[0]}
+          echo "$status" | tee qa-evidence/browser.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-276-draft-update-evidence
+          path: |
+            qa-evidence/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
