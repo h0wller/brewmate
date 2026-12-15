@@ -138,12 +138,13 @@ export function RecipeEditor({
               aria-describedby={beanId + '-hint'}
               onChange={event => {
                 const bean = beans.find(item => item.id === event.target.value)
-                set({ beanId: bean?.id, beanRoastDate: bean?.roastDate })
+                set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate : undefined })
               }}>
               <option value="">Без привязки к зерну</option>
               {beans.map(bean => (
                 <option key={bean.id} value={bean.id}>
-                  {bean.name.trim() || 'Без названия'}{bean.roastDate ? ' · ' + bean.roastDate : ''}
+                  {(typeof bean.name === 'string' && bean.name.trim()) || 'Без названия'}
+                  {typeof bean.roastDate === 'string' && bean.roastDate ? ' · ' + bean.roastDate : ''}
                 </option>
               ))}
             </select>

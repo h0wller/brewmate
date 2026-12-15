@@ -113,3 +113,32 @@ test('new recipe starts with saved beans before dose and water', async ({ page }
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0]))
     .toMatchObject({ beanId: 'rwanda', beanRoastDate: '2026-12-10', doseG: 15, waterG: 250 })
 })
+
+test('old imported bean metadata cannot block the new recipe form', async ({ page }) => {
+  await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const legacy = { id: 'legacy-bean', roastDate: { year: 2020 }, createdAt: 1 }
+  const [file] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await file.setFiles({ name: 'legacy-backup.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ beans: [legacy] })) })
+  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await page.getByRole('navigation', { name: 'Основная навигация' })
+    .getByRole('button', { name: 'Заварить', exact: true }).click()
+  const bean = page.getByRole('combobox', { name: 'Зерно', exact: true })
+  await expect(bean).toBeVisible({ timeout: 5000 })
+  await expect(bean.getByRole('option', { name: 'Без названия', exact: true })).toBeAttached()
+  await bean.selectOption('legacy-bean')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  const raw = await page.evaluate(() => ({
+    recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1')!),
+    beans: JSON.parse(localStorage.getItem('brewmate.beans.v1')!),
+  }))
+  expect(raw.recipes[0]).toMatchObject({ beanId: 'legacy-bean' })
+  expect(raw.recipes[0]).not.toHaveProperty('beanRoastDate')
+  expect(raw.beans[0]).toEqual(legacy)
+})
