@@ -1,0 +1,77 @@
+name: QA 234 matched VisionBench route split
+on:
+  push:
+    branches: ['qa/234-bench-split-20261215']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Matched baseline and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD"
+          BASE=62d9794097a4e16faa4610bd8617c12aa17c38de
+          CONTROL="$RUNNER_TEMP/bm234-control"
+          OUT="$ROOT/qa-evidence"
+          mkdir -p "$OUT/control" "$OUT/candidate"
+          git rev-parse HEAD | tee "$OUT/sha.txt"
+          node -v | tee "$OUT/node.txt"
+          git worktree add --detach "$CONTROL" "$BASE"
+          (cd "$CONTROL" && npm ci)
+          server=""
+          cleanup() {
+            if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+            server=""
+          }
+          trap cleanup EXIT
+          run_case() {
+            local dir="$1" label="$2" sha="$3"
+            cd "$dir"
+            npm run build 2>&1 | tee "$OUT/$label/build.log"
+            node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort > "$OUT/$label/server.log" 2>&1 &
+            server=$!
+            for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+            curl -fsS http://127.0.0.1:4173/ > /dev/null
+            cd "$OUT/$label"
+            GITHUB_SHA="$sha" node "$ROOT/qa/234-cold-start.mjs" 2>&1 | tee browser.log
+            set +e
+            node "$ROOT/qa/234-bench-split.mjs" 2>&1 | tee regression.log
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "$status" > regression.exit
+            if [ "$label" = control ]; then
+              test "$status" = 1
+              grep -q 'deferred VisionBench chunk not requested' regression.log
+            else
+              test "$status" = 0
+            fi
+            cleanup
+          }
+          run_case "$CONTROL" control "$BASE"
+          run_case "$ROOT" candidate "$GITHUB_SHA"
+          cd "$ROOT"
+          npm run lint 2>&1 | tee "$OUT/lint.log"
+          npm test 2>&1 | tee "$OUT/vitest.log"
+          npm run test:e2e:vision-bench 2>&1 | tee "$OUT/vision.log"
+          npm run test:e2e 2>&1 | tee "$OUT/e2e.log"
+          npm run test:a11y 2>&1 | tee "$OUT/a11y.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-234-bench-split-evidence
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn

@@ -37,7 +37,7 @@ import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
 import { clickableProps } from './a11y'
-import { VisionBench } from './VisionBench'
+import { LazyVisionBench } from './LazyVisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
@@ -250,7 +250,7 @@ export default function App() {
         />
       )
 
-      case 'bench': return <VisionBench />
+      case 'bench': return <LazyVisionBench onBack={() => navigate({ name: 'lab' })} />
 
       case 'lab': return <LabHome onOpen={navigate} />
 
