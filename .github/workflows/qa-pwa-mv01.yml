@@ -1,4 +1,4 @@
-name: Published prebrew acceptance #278
+name: Prebrew marker QA #278
 'on':
   push:
     branches: [qa/pwa-mv01-20261215]
@@ -30,17 +30,72 @@ jobs:
           test "$(git hash-object playwright.prebrew-acceptance.config.ts)" = 'ea2980c99a086f38aa8dd66e11e0a234e88d04b1'
           test "$(git hash-object src/App.tsx)" = '63026da5e7d1c12e1e5b50076a731a88702d9acc'
           test "$(git hash-object src/ui/shell/PreparedV60Card.tsx)" = '53ea1ad23faa3ab57f0e32a4a3bf0d73524b469c'
-          npm ci --no-audit --no-fund
+          cat > qa/prebrew-marker-qa.pw.ts <<'QA_SPEC'
+          import {test,expect} from '@playwright/test'
+          const origin='http://127.0.0.1:4173'
+          const fixture={id:'qa-marked-plan',title:'QA marked V60',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:45,pourTo:45},{duration:45,pourTo:150},{duration:90,pourTo:250}],createdAt:1,updatedAt:1}
+          test.use({viewport:{width:390,height:844},storageState:{cookies:[],origins:[{origin,localStorage:[{name:'brewmate.recipes.v1',value:JSON.stringify([fixture])},{name:'brewmate.logs.v1',value:'[]'},{name:'brewmate.deleted.v1',value:'{}'}]}]}})
+          for(const matching of [false,true]) test(matching?'matching persisted marker blocks shortcut':'unrelated marker permits idle timer',async({page,context,request})=>{
+            const snap=(p:typeof page)=>p.evaluate(()=>({recipe:localStorage.getItem('brewmate.recipes.v1'),logs:localStorage.getItem('brewmate.logs.v1'),deleted:localStorage.getItem('brewmate.deleted.v1'),drafts:Object.keys(localStorage).filter(k=>k.startsWith('brewmate.active-brew.v1:')).sort().map(k=>[k,localStorage.getItem(k)])}))
+            expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+            await page.goto('/#/')
+            await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true)
+            const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+            const shortcut=page.getByRole('button',{name:'Открыть V60',exact:true})
+            await expect(shortcut).toBeVisible()
+            const before=await snap(page)
+            expect(JSON.parse(before.recipe!)).toEqual([fixture]);expect(before.drafts).toEqual([])
+            const other=await context.newPage();await other.goto('/#/settings')
+            // Synthetic persisted recipe/tombstone coexistence, not the real delete UI.
+            const markers=matching?{[fixture.id]:2}:{'qa-other-recipe':2}
+            await other.evaluate(m=>localStorage.setItem('brewmate.deleted.v1',JSON.stringify(m)),markers)
+            const committed=await snap(other)
+            expect(committed.recipe).toBe(before.recipe);expect(committed.deleted).toBe(JSON.stringify(markers));expect(committed.logs).toBe(before.logs);expect(committed.drafts).toEqual([])
+            await expect(shortcut).toBeVisible();await shortcut.click()
+            if(matching){
+              await expect(page).toHaveURL(/#\/$/);await expect(shortcut).toHaveCount(0)
+              await expect(page.getByRole('status').filter({hasText:'Быстрый запуск недоступен'})).toBeVisible()
+              await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeFocused()
+              await expect(page.getByRole('button',{name:'Старт',exact:true})).toHaveCount(0)
+            }else{
+              await expect(page).toHaveURL(new RegExp('#/brew/'+fixture.id+'
           npx --no-install playwright install --with-deps chromium
-      - name: Run existing eight mobile acceptance cases without modification
+      - name: Run marker and unrelated control
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/candidate"
           set +e
-          CI=1 npm run test:e2e -- --config playwright.prebrew-acceptance.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-acceptance-raw.log"
+          CI=1 npm run test:e2e -- --config playwright.prebrew-marker-qa.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-marker-raw.log"
           result=${PIPESTATUS[0]}
           set -e
-          printf 'PREBREW_ACCEPTANCE_EXIT=%s\n' "$result"
-          sha256sum "$RUNNER_TEMP/prebrew-acceptance-raw.log"
+          printf 'PREBREW_MARKER_EXIT=%s\n' "$result"
+          sha256sum "$RUNNER_TEMP/prebrew-marker-raw.log"
+          exit "$result"
+))
+              await expect(page.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+            }
+            expect(await snap(page)).toEqual(committed)
+            console.log('PREBREW-MARKER-SNAPSHOT',JSON.stringify({matching,before,committed,after:await snap(page)}))
+          })
+          QA_SPEC
+          cat > playwright.prebrew-marker-qa.config.ts <<'QA_CONFIG'
+          import {defineConfig} from '@playwright/test'
+          import base from './playwright.config'
+          export default defineConfig({...base,testDir:'./qa',testMatch:'**/prebrew-marker-qa.pw.ts',workers:1})
+          QA_CONFIG
+          sha256sum qa/prebrew-marker-qa.pw.ts playwright.prebrew-marker-qa.config.ts
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Run marker and unrelated control
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          set +e
+          CI=1 npm run test:e2e -- --config playwright.prebrew-marker-qa.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-marker-raw.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          printf 'PREBREW_MARKER_EXIT=%s\n' "$result"
+          sha256sum "$RUNNER_TEMP/prebrew-marker-raw.log"
           exit "$result"
