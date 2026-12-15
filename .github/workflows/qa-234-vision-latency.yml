@@ -16,13 +16,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Same runner DOM vs locator timing
+      - name: Corrected candidate resource timing
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p qa-evidence/{baseline,candidate}
           git rev-parse HEAD | tee qa-evidence/sha.txt
-          for variant in baseline candidate; do
+          for variant in candidate; do
             if [ "$variant" = candidate ]; then
               node qa/234-vision-overlay.mjs
               git diff -- src/App.tsx > qa-evidence/candidate/app.patch

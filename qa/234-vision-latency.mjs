@@ -97,13 +97,17 @@ async function vision(page) {
       headingMs: relative(heading),
       fallbackMs: relative(fallback),
       fallbackGoneMs: relative(fallbackGone),
-      chunks: performance.getEntriesByType('resource').filter(e => /VisionBench-.*\\.(js|css)$/.test(new URL(e.name).pathname)).map(e => ({
+      chunks: performance.getEntriesByType('resource').filter(e => {
+        const name = new URL(e.name).pathname.split('/').pop()
+        return name.startsWith('VisionBench-') && (name.endsWith('.js') || name.endsWith('.css'))
+      }).map(e => ({
         path: new URL(e.name).pathname, startMs: relative(e.startTime), responseEndMs: relative(e.responseEnd),
         durationMs: Math.round(e.duration*10)/10, transferSize: e.transferSize,
       })),
     }
   })
   assert(dom.clickRecorded && dom.headingMs !== null && dom.headingMs >= 0, 'capture actual heading DOM visibility')
+  assert(dom.chunks.some(c => c.path.endsWith('.js') && Number.isFinite(c.responseEndMs)), 'capture actual VisionBench JS resource timing')
   return { labMs, visionMs, dom }
 }
 async function sample(index, visitOnline = true) {
