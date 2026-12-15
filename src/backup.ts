@@ -148,15 +148,15 @@ export function prepareLocalBackupDownload(
   memoryOnly = false,
 ) {
   let fromMemory = memoryOnly
-  let notice = memoryOnly
-    ? 'Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.'
-    : 'Резервная копия скачана.'
+  const notices = memoryOnly
+    ? ['Копия из памяти: журнал может содержать несохранённые изменения. Храните отдельно исходный файл журнала.']
+    : []
   let journal: ReturnType<typeof readJournalForBackup> | undefined
   if (!memoryOnly) {
     try { journal = readJournalForBackup() }
     catch {
       fromMemory = true
-      notice = 'Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.'
+      notices.push('Скачана копия из памяти. Исходный журнал недоступен для чтения; полнота копии не подтверждена.')
     }
     if (journal && journal.recoveryRaw !== null) {
       return {
@@ -174,10 +174,10 @@ export function prepareLocalBackupDownload(
     // through an emergency memory export.
     try {
       backupData = { ...data, deleted: readStoredDeleted() }
-      notice += ' Включены только сохранённые метки удаления; несохранённые метки исключены.'
+      notices.push('Включены только сохранённые метки удаления; несохранённые метки исключены.')
     } catch {
       backupData = { ...data, deleted: {} }
-      notice += ' Сохранённые метки удаления недоступны или повреждены: метки удаления не включены, копия неполная.'
+      notices.push('Сохранённые метки удаления недоступны или повреждены: метки удаления не включены, копия неполная.')
     }
   }
 
@@ -192,13 +192,13 @@ export function prepareLocalBackupDownload(
   try {
     observations = extractionBackupPayload(localStorage.getItem(EXTRACTION_RECORDS_KEY), backup.logs, backup.deleted, fromMemory)
     if ('rawExtractionRecordsRecovery' in observations) {
-      notice = 'Скачана копия с исходными байтами измерений. Обычный импорт этой копии недоступен.'
+      notices.push('Скачана копия с исходными байтами измерений. Обычный импорт этой копии недоступен.')
     } else if ('archivedExtractionRecordsRecovery' in observations) {
-      notice += ' Замеры удалённых чашек хранятся в файле отдельно и не применяются при импорте.'
+      notices.push('Замеры удалённых чашек хранятся в файле отдельно и не применяются при импорте.')
     }
   } catch {
     // Keep a downloadable journal even if this unrelated key cannot be read.
-    notice = 'Скачана неполная копия: хранилище измерений недоступно для чтения.'
+    notices.push('Скачана неполная копия: хранилище измерений недоступно для чтения.')
     fromMemory = true
   }
   // Older importers look only at top-level payload fields and reject empty data.
@@ -208,7 +208,7 @@ export function prepareLocalBackupDownload(
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
     text: JSON.stringify(extended ? { app: MEASUREMENT_BACKUP_APP, version: 1, data: content } : content, null, 2),
-    notice,
+    notice: notices.join(' ') || 'Резервная копия скачана.',
     recovery: false,
   }
 }
