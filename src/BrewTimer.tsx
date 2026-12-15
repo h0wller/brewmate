@@ -86,12 +86,12 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     : 0
 
   // прогресс по граммам, если подключены весы
-  const byWeight = liveG !== null && cur && cur.pourTo > 0
+  const inProgress = status === 'run' || status === 'pause'
+  const byWeight = inProgress && liveG !== null && cur && cur.pourTo > 0
   const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
     : total ? Math.min(100, (elapsed / total) * 100) : 0
 
-  const inProgress = status === 'run' || status === 'pause'
   return (
     <div className="brew-console">
       <section className="brew-clock" aria-label="Таймер заваривания">
