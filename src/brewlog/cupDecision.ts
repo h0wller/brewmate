@@ -1,0 +1,51 @@
+import type { BrewLog, Recipe } from '../types'
+import type { RepeatPlan } from './repeatPlan'
+
+export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
+export type Decision = typeof decisions[number]
+
+// Keep personal intent out of BrewLog, ratings, sensory evidence and sync.
+const decisionKey = (log: BrewLog) => 'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
+const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + recipeId
+
+export function readDecision(log: BrewLog): Decision | null | undefined {
+  try {
+    const raw = localStorage.getItem(decisionKey(log))
+    return raw === null ? null : decisions.find(option => option === raw)
+  } catch { return undefined }
+}
+
+export function saveDecision(log: BrewLog, previous: Decision | null, next: Decision | null) {
+  if (readDecision(log) !== previous) return false
+  try {
+    if (next === null) localStorage.removeItem(decisionKey(log))
+    else localStorage.setItem(decisionKey(log), next)
+    return readDecision(log) === next
+  } catch { return false }
+}
+
+export function doseTrial(plan: RepeatPlan, doseG: number, id: string, createdAt: number): Recipe | undefined {
+  if (!Number.isFinite(doseG) || doseG <= 0 || doseG === plan.doseG) return
+  const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
+  return { ...plan, id, createdAt, title: 'Проба · ' + name, doseG }
+}
+
+export function linkSource(recipeId: string, log: BrewLog) {
+  try {
+    const key = sourceKey(recipeId)
+    if (localStorage.getItem(key) !== null) return false
+    const identity = JSON.stringify([log.id, log.createdAt])
+    localStorage.setItem(key, identity)
+    return localStorage.getItem(key) === identity
+  } catch { return false }
+}
+
+export function trialSource(log: BrewLog, history: BrewLog[]) {
+  if (!log.recipeId) return
+  try {
+    const raw = localStorage.getItem(sourceKey(log.recipeId))
+    if (!raw) return
+    const matches = history.filter(row => row.id !== log.id && JSON.stringify([row.id, row.createdAt]) === raw)
+    return matches.length === 1 ? matches[0] : undefined
+  } catch { return }
+}

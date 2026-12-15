@@ -1,0 +1,84 @@
+import { useState } from 'react'
+import type { BrewLog, Recipe } from './types'
+import type { RepeatPlan } from './brewlog/repeatPlan'
+import { decisions, doseTrial, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
+import { compareCups } from './brewlog/compare'
+import { uid } from './storage'
+import './cupDecision.css'
+
+export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
+  log: BrewLog
+  history: BrewLog[]
+  plan: RepeatPlan
+  onMakeTrial: (recipe: Recipe) => void
+  onSave: () => void
+}) {
+  const [decision, setDecision] = useState(() => readDecision(log))
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const source = trialSource(log, history)
+  const comparison = source && compareCups(source, log)
+  const dose = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
+  const valid = Number.isFinite(dose) && dose > 0 && dose !== plan.doseG
+
+  function choose(option: Decision) {
+    const next = option === decision ? null : option
+    if (decision === undefined || !saveDecision(log, decision, next)) {
+      setError('Не удалось сохранить выбор. Проверьте хранилище и заново откройте чашку.')
+      return
+    }
+    setDecision(next)
+    setError('')
+  }
+
+  function startTrial() {
+    const recipe = doseTrial(plan, dose, uid(), Date.now())
+    if (!recipe) return
+    if (!linkSource(recipe.id, log)) {
+      setError('Не удалось связать пробу с чашкой. Проверьте свободное место на устройстве.')
+      return
+    }
+    setError('')
+    onMakeTrial(recipe)
+  }
+
+  return <section className="cup-decision recipe-panel" aria-label="Быстрая оценка">
+    <h2>Как поступить с рецептом?</h2>
+    <div className="cup-options">
+      {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
+        disabled={decision === undefined} onClick={() => choose(option)}>{option}</button>)}
+    </div>
+    <p className="small" role="status">{decision === undefined
+      ? 'Локальная оценка недоступна. План всё ещё можно сохранить.'
+      : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
+    {error && <p role="alert">{error}</p>}
+    {decision === 'Доработать' && <>
+      <label>Новая доза кофе, г
+        <input inputMode="decimal" value={draft} placeholder={String(plan.doseG)}
+          aria-describedby="trial-help" aria-invalid={!!draft && !valid}
+          onChange={event => setDraft(event.target.value)} />
+      </label>
+      <p className="small" id="trial-help">Сейчас {plan.doseG} г. Укажите другую дозу больше нуля.
+        Вода {plan.waterG} г, температура {plan.tempC} °C, помол и проливы останутся прежними.</p>
+      <button type="button" className="btn" disabled={!valid} onClick={startTrial}>Создать пробу с новой дозой</button>
+    </>}
+    {comparison && source && <details className="journal-comparison">
+      <summary>Сравнить с исходной чашкой</summary>
+      <table>
+        <caption>{source.title} → {log.title}</caption>
+        <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Проба</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
+          {comparison.rows.map(row => <tr key={row.label}>
+            <th scope="row">{row.label}</th><td>{row.first ?? '—'}</td><td>{row.second ?? '—'}</td>
+          </tr>)}
+        </tbody>
+      </table>
+      {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
+    </details>}
+    {decision !== 'Не повторять' && decision !== 'Доработать' &&
+      <button type="button" className="btn" onClick={onSave}>
+        {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт по плану записи'}
+      </button>}
+  </section>
+}
