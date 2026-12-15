@@ -77,22 +77,39 @@ export default function App() {
   const section = shellSectionOf(route)
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
-  const openBrew = () => {
-    if (route.name === 'brew') recipesHeading.current?.focus()
-    else {
-      focusRecipes.current = true
-      navigate({ name: 'brew' })
-    }
+  const [choosingRecipe, setChoosingRecipe] = useState(false)
+  const showRecipes = (heading: HTMLHeadingElement) => {
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'center', inline: 'nearest' })
   }
 
   const [prebrewBlocked, setPrebrewBlocked] = useState(false)
-  useEffect(() => { if (route.name !== 'brew') setPrebrewBlocked(false) }, [route.name])
+  useEffect(() => {
+    if (route.name !== 'brew') {
+      setPrebrewBlocked(false)
+      setChoosingRecipe(false)
+    }
+  }, [route.name])
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
   const recipes = recipeSnapshot.recipes
   const rawRecipes = recipeSnapshot.raw
   const recipesAreEmpty = rawRecipes === null ||
     (typeof rawRecipes === 'string' && /^\[\s*\]$/.test(rawRecipes.trim()))
   const recipesUnavailable = recipes.length === 0 && !recipesAreEmpty
+  const openBrew = () => {
+    // The active tab may have stale recipes when another tab has edited them.
+    const latest = loadRecipeListSnapshot()
+    setRecipeSnapshot(latest)
+    if (latest.raw === null || (typeof latest.raw === 'string' && /^\[\s*\]$/.test(latest.raw.trim()))) {
+      setChoosingRecipe(false)
+      focusRecipes.current = false
+      navigate({ name: 'edit', preset: 'v60-starter' })
+      return
+    }
+    focusRecipes.current = true
+    setChoosingRecipe(true)
+    if (route.name !== 'brew') navigate({ name: 'brew' })
+  }
   const repeatDestination = useRef<string | null>(null)
   const prebrewDestination = useRef<string | null>(null)
   // Persist local changes before publishing the next projection. A rejected
@@ -381,6 +398,7 @@ export default function App() {
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
             initial={r}
             preset={route.preset}
+            beans={beans}
             profile={profile}
             onSave={upsertRecipe}
             onCancel={() => goBack({ name: 'brew' })}
@@ -518,9 +536,9 @@ export default function App() {
             recipesHeading.current = node
             if (node && focusRecipes.current) {
               focusRecipes.current = false
-              node.focus()
+              showRecipes(node)
             }
-          }}>Рецепты</h2>
+          }}>{choosingRecipe && !recipesUnavailable ? 'Выберите рецепт' : 'Рецепты'}</h2>
           {recipesAreEmpty && <FirstBrewCard
             onStart={() => navigate({ name: 'edit', preset: 'v60-starter' })}
             onCreate={() => navigate({ name: 'edit' })}

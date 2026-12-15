@@ -1,4 +1,4 @@
-export const btSupported = () => typeof (navigator as any).bluetooth !== 'undefined'
+export const btSupported = () => typeof (globalThis.navigator as any)?.bluetooth?.requestDevice === 'function'
 
 type DataHandler = (charUuid: string, bytes: Uint8Array) => void
 type InfoHandler = (line: string) => void

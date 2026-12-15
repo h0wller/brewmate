@@ -46,3 +46,70 @@ test('first brew offers two offline paths and previews pours without writing dat
   await expect(card).toBeVisible()
   expect(await snapshot()).toEqual(before)
 })
+
+test('mobile Brew action opens the first V60 without creating a recipe or starting the timer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  await page.getByRole('navigation', { name: 'Основная навигация' })
+    .getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/first-brew$/, { timeout: 3000 })
+  await expect(page.getByLabel('Шаг 3: вес, г')).toHaveValue('250')
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+})
+
+test('mobile Brew action gives visible feedback for saved recipes without starting the timer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+      id: 'my-v60', title: 'Мой V60', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, steps: [{ duration: 45, pourTo: 250 }], createdAt: 1, updatedAt: 1,
+    }]))
+  })
+  const brew = page.getByRole('navigation', { name: 'Основная навигация' })
+    .getByRole('button', { name: 'Заварить', exact: true })
+  await page.goto('/#/')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const before = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+  await brew.click()
+  const chooser = page.getByRole('heading', { name: 'Выберите рецепт', exact: true })
+  await expect(chooser).toBeInViewport({ timeout: 3000 })
+  await expect(chooser).toBeFocused()
+  await page.locator('.today .card').filter({ hasText: 'Мой V60' }).click()
+  await expect(page).toHaveURL(/#\/brew\/my-v60$/)
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
+})
+
+test('new recipe starts with saved beans before dose and water', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([{
+      id: 'rwanda', name: 'Руанда', roastDate: '2026-12-10', createdAt: 1, updatedAt: 1,
+    }]))
+  })
+  await page.goto('/#/first-brew')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const bean = page.getByRole('combobox', { name: 'Зерно', exact: true })
+  const dose = page.getByRole('textbox', { name: 'Кофе, г', exact: true })
+  const water = page.getByRole('textbox', { name: 'Вода, г', exact: true })
+  await expect(bean).toBeInViewport({ timeout: 3000 })
+  expect((await bean.boundingBox())!.y).toBeLessThan((await dose.boundingBox())!.y)
+  await page.setViewportSize({ width: 1100, height: 844 })
+  const steps = page.locator('.recipe-steps')
+  expect((await bean.boundingBox())!.y).toBeLessThan((await steps.boundingBox())!.y)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const before = [await dose.inputValue(), await water.inputValue()]
+  await bean.selectOption('rwanda')
+  expect([await dose.inputValue(), await water.inputValue()]).toEqual(before)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0]))
+    .toMatchObject({ beanId: 'rwanda', beanRoastDate: '2026-12-10', doseG: 15, waterG: 250 })
+})
