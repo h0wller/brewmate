@@ -2,7 +2,7 @@ import { syncCompletion } from './uiMessages'
 
 export async function runSync<T>({ fetchMerged, applyLocal, saveConfig, onMerged }: {
   fetchMerged: () => Promise<T>
-  applyLocal: (merged: T) => string[]
+  applyLocal: (merged: T) => string[] | Promise<string[]>
   saveConfig: () => boolean
   onMerged: (merged: T) => void
 }): Promise<{ apply: boolean; message: string }> {
@@ -10,7 +10,8 @@ export async function runSync<T>({ fetchMerged, applyLocal, saveConfig, onMerged
   // The server has confirmed the commit. Later errors must not be reported
   // as a failed cloud operation or trigger another synchronization.
   try {
-    const failed = applyLocal(merged)
+    const write = applyLocal(merged)
+    const failed = Array.isArray(write) ? write : await write
     if (failed.length) return syncCompletion(failed, false)
     onMerged(merged)
   } catch (error) {

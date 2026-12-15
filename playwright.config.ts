@@ -2,8 +2,10 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['**/brew-lifecycle.pw.ts', '**/companion-local-history.pw.ts', '**/cupping.pw.ts', '**/journal-comparison.pw.ts', '**/v60-manual-extraction.pw.ts', '**/journal-rating-filter.pw.ts', '**/bean-library-search.pw.ts', '**/lab-groups.pw.ts', '**/first-brew-intent.pw.ts', '**/v60-offline-repeat.pw.ts'],
+  testMatch: ['**/276-draft-update.pw.ts', '**/brew-lifecycle.pw.ts', '**/companion-local-history.pw.ts', '**/cupping.pw.ts', '**/journal-comparison.pw.ts', '**/v60-manual-extraction.pw.ts', '**/journal-rating-filter.pw.ts', '**/bean-library-search.pw.ts', '**/lab-groups.pw.ts', '**/first-brew-intent.pw.ts', '**/v60-offline-repeat.pw.ts'],
   fullyParallel: false,
+  // All lifecycle files share one server and switch its active service worker.
+  workers: 1,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   reporter: process.env.CI

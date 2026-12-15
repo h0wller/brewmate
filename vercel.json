@@ -31,7 +31,8 @@
       "feat/bm02-journal-rating-filter": false,
       "feat/bm07-cupping-methods": false,
       "feat/234-vision-bench-lazy": false,
-      "fix/131-fresh-journal-backup": false
+      "fix/131-fresh-journal-backup": false,
+      "dot/142-bean-edit-integrity": false
     }
   }
 }

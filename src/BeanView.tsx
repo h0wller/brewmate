@@ -28,18 +28,19 @@ import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
 
-export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection }: {
+export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
   onOpenGrinder: () => void
   onOpenGrindHelp: () => void
   onOpenAI: () => void
-  onChange: (b: BeanProfile) => void
+  onChange: (b: BeanProfile) => void | Promise<boolean>
   onBack: () => void
   onMakeRecipe: (r: Recipe) => void
   onRecommendationChange?: (selection: BeanRecipeSelection) => void
   selection?: BeanRecipeSelection
+  recipeBlocked?: boolean
 }) {
   /* предзаполняется только собственный прошлый выбор пользователя, дефолтов нет */
   const [method, setMethod] = useState<MethodKey | null>(selection?.method ?? null)
@@ -122,7 +123,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   }
 
   const onPackage = async (f: File) => {
-    if (!ready) return
+    if (!ready || recipeBlocked) return
     setBusyAI(true); setErr(''); setErrKind(null); setAiResult(null)
     try {
       const img = await prepareImage(f)
@@ -140,8 +141,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         profile,
         moccamasterMode,
       })
-      onChange(res.bean)
-      setAiResult(res)
+      if (await onChange(res.bean) !== false) setAiResult(res)
     } catch (e) {
       setErr((e as Error).message)
       setErrKind(e instanceof AIError ? e.kind : null)
@@ -234,7 +234,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           onChange={e => { const f = e.target.files?.[0]; if (f) onPhoto(f); e.currentTarget.value = '' }} />
         <input ref={pkgRef} type="file" accept="image/*" capture="environment" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) onPackage(f); e.currentTarget.value = '' }} />
-        <button className="btn" style={{ marginTop: 0 }} disabled={busyAI || !ready} onClick={() => pkgRef.current?.click()}>
+        <button className="btn" style={{ marginTop: 0 }} disabled={busyAI || !ready || recipeBlocked} onClick={() => pkgRef.current?.click()}>
           {busyAI ? '🤖 Думаю…' : '🤖 Фото пачки → AI-рецепт'}
         </button>
         <div className="small" style={{ margin: '6px 0 0' }}>
@@ -296,7 +296,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           <div className="small" style={{ marginTop: 8 }}>
             Расчётные числа здесь берёт тот же локальный движок, что и в подсказке ниже: AI помогает распознать данные пачки, но не угадывает клики или параметры заваривания. Так сохраняется единая логика рекомендаций.
           </div>
-          <button className="btn" onClick={() => onMakeRecipe(aiResult.recipe)}>Открыть рецепт →</button>
+          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe(aiResult.recipe)}>Открыть рецепт →</button>
           <button className="btn secondary" onClick={() => setAiResult(null)}>Не нужен</button>
         </div>
       )}
@@ -358,7 +358,8 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           <div className="tip">
             Не уверен в помоле? <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить по фото</button>
           </div>
-          <button className="btn" onClick={() => onMakeRecipe(recipeFromBean(
+          {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
+          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe(recipeFromBean(
             bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
             water ? waterTdsBandFromKey(water) : undefined,
           ))}>
@@ -376,7 +377,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
                 {savedDialIn.grinderSetting ? ` · ${savedDialIn.grinderSetting}` : ''}
               </div>
               {applicableDialIn ? (
-                <button className="btn" onClick={() => {
+                <button className="btn" disabled={recipeBlocked} onClick={() => {
                   const scale = doseOk && dose !== null ? dose / applicableDialIn.doseG : 1
                   onMakeRecipe({
                     id: uid(),
@@ -445,7 +446,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
               <b>Есть удачная чашка из истории</b>
               <div>Для этого зерна и метода есть запись с оценкой не ниже 4/5 и отмеченным балансом. Можно использовать её как альтернативную стартовую точку.</div>
               <div className="small">Сохраняются температура и настройка помола из той чашки; доза и вода масштабируются пропорционально. Проверь, что помол по-прежнему подходит текущей партии.</div>
-              <button className="btn secondary" onClick={() => onMakeRecipe(historicalRecipe)}>Использовать исторический рецепт</button>
+              <button className="btn secondary" disabled={recipeBlocked} onClick={() => onMakeRecipe(historicalRecipe)}>Использовать исторический рецепт</button>
             </div>
           )}
         </div>

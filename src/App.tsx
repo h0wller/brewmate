@@ -1,14 +1,18 @@
+import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
 import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
-  loadBeans, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
-  saveBeans, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
+  loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
+  readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
+import { createBeanEditQueue } from './beans/editQueue'
+import type { BeanEditState } from './beans/editQueue'
+import { withJournalMutation } from './journalMutation'
 import { stamp } from './sync/merge'
 import type { GrindCheck } from './grind/store'
 import { StorageWarning } from './StorageWarning'
@@ -97,9 +101,22 @@ export default function App() {
   const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
   useEffect(() => { saveSessions(sessions) }, [sessions])
 
-  const [beans, setBeans] = useState<BeanProfile[]>(loadBeans)
+  const [beanState, setBeanState] = useState<BeanEditState>(() => {
+    try { return { beans: readStoredBeans(), pending: 0, saving: false, error: null } }
+    catch {
+      return { beans: [], pending: 0, saving: false, error: 'Данные зерна не удалось прочитать безопасно. Исходные данные не изменены.' }
+    }
+  })
+  const [beanQueue] = useState(() => createBeanEditQueue(beanState.beans, {
+    withLock: withJournalMutation,
+    commit: (expected, bean) => mutateStoredBean({ kind: 'edit', expected, bean }),
+    onState: setBeanState,
+  }))
+  // Only the editor renders optimistic drafts; other consumers receive acknowledged records.
+  const beans = beanQueue.confirmedRecords()
+  const beanWritesPending = beanState.pending > 0 || beanState.saving
+  const [beanCommandError, setBeanCommandError] = useState('')
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
-  useEffect(() => { saveBeans(beans) }, [beans])
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
   const [profile, setProfile] = useState(loadProfile)
@@ -124,10 +141,18 @@ export default function App() {
   const savedDeleted = useRef<Tombstones | null>(null)
   const pendingUnrelatedDeletes = useRef(new Map<string, number>())
   useEffect(() => {
-    if (savedDeleted.current !== deleted && saveDeleted(deleted)) {
-      savedDeleted.current = deleted
-      acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, deleted)
-    }
+    if (savedDeleted.current === deleted || !pendingUnrelatedDeletes.current.size) return
+    // Do not write a stale full map on mount, hydration or another tab's delete.
+    try {
+      const current = new Map(Object.entries(readStoredDeleted()))
+      for (const [id, at] of pendingUnrelatedDeletes.current) current.set(id, Math.max(current.get(id) ?? 0, at))
+      const next = Object.fromEntries(current)
+      if (saveDeleted(next)) {
+        savedDeleted.current = next
+        acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
+        setDeleted(next)
+      }
+    } catch (error) { reportStorageError('brewmate.deleted.v1', error) }
   }, [deleted])
   const publishSavedDeleted = (next: Tombstones) => {
     acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
@@ -207,24 +232,76 @@ export default function App() {
     return true
   }
 
+  const createBean = async () => {
+    setBeanCommandError('')
+    const originHash = window.location.hash
+    try {
+      const id = await withJournalMutation(() => {
+        if (beanQueue.state().pending || beanQueue.state().saving) throw new Error('Сначала сохрани или отмени правку зерна.')
+        const bean: BeanProfile = { id: uid(), name: '', createdAt: Date.now() }
+        const result = mutateStoredBean({ kind: 'create', bean })
+        if ('error' in result) throw new Error(result.error)
+        beanQueue.replace(result.beans)
+        return bean.id
+      })
+      if (window.location.hash === originHash) navigate({ name: 'bean', id })
+    } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
+  }
+  const deleteBean = async (id: string) => {
+    setBeanCommandError('')
+    const expected = beans.find(bean => bean.id === id)
+    if (!expected) return
+    try {
+      await withJournalMutation(() => {
+        if (beanQueue.state().pending || beanQueue.state().saving) throw new Error('Сначала сохрани или отмени правку зерна.')
+        const result = deleteStoredBean(expected, Date.now())
+        if (result.status === 'failed') throw new Error('Зерно не удалено: запись изменилась или хранилище недоступно.')
+        publishSavedDeleted(result.deleted)
+        if (result.status === 'marker_only') throw new Error('Метка сохранена, но зерно пока не удалено. Повтори удаление.')
+        beanQueue.replace(result.beans)
+      })
+    } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
+  }
+  const beanFeedback = (route.name === 'beans' || route.name === 'bean') && (
+    <div>
+      {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
+      {beanState.error && beanState.pending > 0 && !beanState.saving && (
+        <>
+          <button type="button" className="btn secondary" onClick={() => void beanQueue.retry()}>Повторить сохранение</button>
+          {beanQueue.drafts().map(({ desired }) => (
+            <button type="button" key={desired.id} className="btn secondary"
+              onClick={() => void beanQueue.discard(desired, readStoredBeans)}>
+              Отменить правку: {desired.name || 'Без названия'}
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  )
   const content = () => {
     switch (route.name) {
       /* ⚙️ Данные и синхронизация — отдельный экран внутри вкладки «Заваривание» */
       case 'settings': return (
         <div>
           <SkillLevelPicker />
+          <CheckForUpdate />
           <SyncSettings
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
           profile={profile}
           onProfile={setProfile}
+          onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}
+          assertBeansIdle={() => {
+            const state = beanQueue.state()
+            if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
+          }}
           onMerged={d => {
             /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
                маскировала бы сбой, поэтому только состояние интерфейса */
             // Sync/import have already persisted this list before onMerged.
             setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
-            setSessions(d.sessions); setBeans(d.beans)
-            setLogs(d.logs); setGrindChecks(d.grindChecks); setDeleted(d.deleted)
+            setSessions(d.sessions); beanQueue.replace(d.beans)
+            setLogs(d.logs); setGrindChecks(d.grindChecks); publishSavedDeleted(d.deleted)
           }}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
@@ -309,17 +386,13 @@ export default function App() {
         <BeansList
           beans={beans}
           onOpen={id => navigate({ name: 'bean', id })}
-          onCreate={() => {
-            const b: BeanProfile = stamp({ id: uid(), name: '', createdAt: Date.now() })
-            setBeans(bs => [b, ...bs])
-            navigate({ name: 'bean', id: b.id })
-          }}
-          onDelete={id => { markDeleted(id); setBeans(bs => bs.filter(x => x.id !== id)) }}
+          onCreate={() => void createBean()}
+          onDelete={id => void deleteBean(id)}
         />
       )
 
       case 'bean': {
-        const b = beans.find(x => x.id === route.id)
+        const b = beanState.beans.find(x => x.id === route.id)
         return b ? (
           <BeanView
             key={b.id}
@@ -329,11 +402,17 @@ export default function App() {
             onOpenGrinder={() => navigate({ name: 'grinder' })}
             onOpenGrindHelp={() => navigate({ name: 'grind' })}
             onOpenAI={() => navigate({ name: 'ai' })}
-            onChange={nb => setBeans(bs => bs.map(x => x.id === nb.id ? stamp(nb) : x))}
+            onChange={nb => { setBeanCommandError(''); return beanQueue.edit(b, nb) }}
             onBack={() => navigate({ name: 'beans' })}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
+            recipeBlocked={beanWritesPending}
             onMakeRecipe={r => {
+              const state = beanQueue.state()
+              if (state.pending || state.saving) {
+                setBeanCommandError('Сначала сохрани или отмени правку зерна.')
+                return
+              }
               if (!saveRecipeChange([stamp(r), ...recipes])) return
               navigate({ name: 'edit', id: r.id })
             }}
@@ -446,7 +525,7 @@ export default function App() {
     }
   }
 
-  const activeBeanSelection = route.name === 'bean' && beanRecipeSelection?.beanId === route.id
+  const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
   const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)
@@ -467,6 +546,7 @@ export default function App() {
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
         />
+        {beanFeedback}
         {content()}
         <Companion context={companionContext}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}
@@ -474,6 +554,7 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
+      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} />
     </div>
   )
 }

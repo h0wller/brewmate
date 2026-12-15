@@ -6,7 +6,7 @@ import lifecycleConfig from './playwright.config'
 export default defineConfig({
   ...lifecycleConfig,
   testDir: './qa',
-  testMatch: '**/journal-recovery.pw.ts',
+  testMatch: ['**/journal-recovery.pw.ts', '**/131-d1-d6.pw.ts', '**/142-bean-edit-conflict.pw.ts'],
   workers: 1,
   use: {
     ...lifecycleConfig.use,
