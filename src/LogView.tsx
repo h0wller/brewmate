@@ -1,3 +1,4 @@
+import { CupDecision } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
 import type { GrindCheck } from './grind/store'
@@ -128,9 +129,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <button type="button" className="btn" onClick={() => setRepeatError(onRepeat(log, repeatPlan))}>
-            Создать рецепт по плану записи
-          </button>
+        ? <CupDecision log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
 
