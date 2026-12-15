@@ -1,11 +1,11 @@
-name: PWA-MV-01 released regression
+name: PWA-MV-01 integration regression #276
 'on':
   push:
     branches: [qa/pwa-mv01-20261215]
 permissions:
   contents: read
 jobs:
-  released-regression:
+  integrated-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,24 +16,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Materialize exact released source
+      - name: Materialize exact integrated candidate
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = 'refs/heads/qa/pwa-mv01-20261215'
-          test "$(git rev-parse bf8352c1c3b82316851ddc4d03ede3af0296ec96^{commit})" = 'bf8352c1c3b82316851ddc4d03ede3af0296ec96'
-          printf 'TESTED_SHA=%s\n' 'bf8352c1c3b82316851ddc4d03ede3af0296ec96'
+          test "$(git rev-parse 5e1cc9a95a9cab534576e48594e7063cba344340^{commit})" = '5e1cc9a95a9cab534576e48594e7063cba344340'
+          printf 'TESTED_SHA=%s\n' '5e1cc9a95a9cab534576e48594e7063cba344340'
           mkdir -p "$RUNNER_TEMP/released"
-          git archive 'bf8352c1c3b82316851ddc4d03ede3af0296ec96' | tar -x -C "$RUNNER_TEMP/released"
+          git archive '5e1cc9a95a9cab534576e48594e7063cba344340' | tar -x -C "$RUNNER_TEMP/released"
           cd "$RUNNER_TEMP/released"
           git hash-object src/backup.ts src/storage.ts e2e/backup-tab.pw.ts playwright.backup-tab.config.ts
           test "$(git hash-object src/backup.ts)" = '41953ce429562146d43611a84a397dc161e7e281'
-          test "$(git hash-object src/storage.ts)" = '3653a6f0d66c5af7fe877f63208be4c4114ede80'
+          test "$(git hash-object src/storage.ts)" = 'cd5db7c301b27b7db198f5a52d7f215fb4216005'
           test "$(git hash-object e2e/backup-tab.pw.ts)" = 'f8ed9f10e2014923d7dc57e83c2734a2a7d489fe'
           test "$(git hash-object playwright.backup-tab.config.ts)" = 'f1af26342f5047eef2876e6fa5994e3492986fd3'
           npm ci --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium
-      - name: Run existing backup-tab regression on released source
+      - name: Run existing backup-tab regression on integrated candidate
         shell: bash
         run: |
           set -euo pipefail
