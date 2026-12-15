@@ -637,7 +637,11 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
     }
   }
   await nav.getByRole('button', { name: 'Заварить', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Новый рецепт', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/#\/first-brew$/)
+  await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Зерно', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
 })
 
 test('live shell exposes Today, Journal, Lab and an explicit brew action', async ({ page }) => {
@@ -654,9 +658,11 @@ test('live shell exposes Today, Journal, Lab and an explicit brew action', async
   await expect(page.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
   await expect(page.getByRole('main').getByRole('button', { name: 'Зерно', exact: true })).toBeVisible()
   await brew.click()
-  await expect(page).toHaveURL(/#\/$/)
-  await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Новый рецепт', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/#\/first-brew$/)
+  await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Зерно', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
 })
 
 test('live shell returns to the original paused brew without creating a recipe or cup', async ({ page }) => {
