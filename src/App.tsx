@@ -1,3 +1,4 @@
+import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
 import { useEffect, useRef, useState } from 'react'
@@ -281,6 +282,7 @@ export default function App() {
       case 'settings': return (
         <div>
           <SkillLevelPicker />
+          <CheckForUpdate />
           <SyncSettings
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
@@ -544,6 +546,7 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
+      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} />
     </div>
   )
 }

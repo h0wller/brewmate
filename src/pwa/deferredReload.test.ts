@@ -22,7 +22,7 @@ describe('createDeferredReloadController', () => {
     expect(reload).not.toHaveBeenCalled()
 
     timerActive = false
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
 
     expect(controller.isPending()).toBe(false)
     expect(reload).toHaveBeenCalledTimes(1)
@@ -35,11 +35,11 @@ describe('createDeferredReloadController', () => {
 
     controller.onNeedReload()
     activeTimers -= 1
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
     expect(reload).not.toHaveBeenCalled()
 
     activeTimers -= 1
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
@@ -54,7 +54,7 @@ describe('createDeferredReloadController', () => {
     expect(listener).toHaveBeenCalledTimes(1)
 
     timerActive = false
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
     expect(listener).toHaveBeenCalledTimes(2)
     unsubscribe()
   })
@@ -67,9 +67,9 @@ describe('createDeferredReloadController', () => {
     controller.onNeedReload()
     controller.onNeedReload()
     timerActive = false
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
     controller.onNeedReload()
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
 
     expect(reload).toHaveBeenCalledTimes(1)
   })
@@ -82,7 +82,7 @@ describe('createDeferredReloadController', () => {
     controller.onNeedReload()
     timerActive = false
     timerActive = true
-    controller.onTimerActivityChanged()
+    controller.onActivityChanged()
 
     expect(controller.isPending()).toBe(true)
     expect(reload).not.toHaveBeenCalled()

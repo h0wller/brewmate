@@ -1,6 +1,6 @@
 export interface DeferredReloadController {
   onNeedReload(): void
-  onTimerActivityChanged(): void
+  onActivityChanged(): void
   isPending(): boolean
   subscribe(listener: () => void): () => void
 }
@@ -8,7 +8,7 @@ export interface DeferredReloadController {
 /* The updated service worker may control a tab before the timer finishes.
    Keep the existing page alive until its local brewing session is safe to reload. */
 export function createDeferredReloadController(
-  isTimerActive: () => boolean,
+  isReloadBlocked: () => boolean,
   reload: () => void,
 ): DeferredReloadController {
   let pending = false
@@ -30,14 +30,14 @@ export function createDeferredReloadController(
   return {
     onNeedReload() {
       if (reloaded) return
-      if (isTimerActive()) {
+      if (isReloadBlocked()) {
         setPending(true)
         return
       }
       reloadOnce()
     },
-    onTimerActivityChanged() {
-      if (pending && !isTimerActive()) reloadOnce()
+    onActivityChanged() {
+      if (pending && !isReloadBlocked()) reloadOnce()
     },
     isPending: () => pending,
     subscribe(listener) {

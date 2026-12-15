@@ -3,13 +3,11 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { ErrorBoundary } from './ErrorBoundary'
-import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <App />
-      <PWAUpdatePrompt />
     </ErrorBoundary>
   </StrictMode>
 )
