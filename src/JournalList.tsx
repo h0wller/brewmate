@@ -5,6 +5,7 @@ import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { compareCups } from './brewlog/compare'
+import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
 
 type RatingFilter = 'all' | 'rated' | 'unconfirmed'
@@ -97,6 +98,10 @@ export function JournalList({ logs, onOpen }: {
                   </tr>
                 ))}</tbody>
               </table>
+              {first.method === 'v60' && second.method === 'v60' && (
+                <ExtractionComparison key={JSON.stringify([first.id, second.id])}
+                  firstTitle={first.title} secondTitle={second.title} />
+              )}
             </>
           ) : <p className="small">Выбери две разные записи. Сравнение ничего не меняет в журнале.</p>}
         </section>

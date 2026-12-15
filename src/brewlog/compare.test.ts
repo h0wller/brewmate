@@ -85,3 +85,47 @@ describe('compare two cups', () => {
     ])
   })
 })
+
+describe('weight trace comparison for matching V60 time windows', () => {
+  const first: BrewLog = {
+    ...cup, steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }],
+    curve: [{ t: 0, g: 0 }, { t: 30, g: 45 }, { t: 90, g: 250 }],
+  }
+  const second: BrewLog = { ...first, id: 'b', curve: [{ t: 0, g: 0 }, { t: 30, g: 55 }] }
+  const step = (a: BrewLog, b: BrewLog, index: number) =>
+    row(a, b, `Шаг ${index}: прирост веса по кривой (оценка)`)
+
+  it('distinguishes a +10 g difference from an uncovered step and reverses the cups correctly', () => {
+    expect(step(first, second, 1)).toMatchObject({ first: '45 г', second: '55 г', differs: true })
+    expect(step(first, second, 2)).toMatchObject({ first: '205 г', second: 'Нет замера', differs: false })
+    expect(step(second, first, 2)).toMatchObject({ first: 'Нет замера', second: '205 г', differs: false })
+  })
+
+  it('does not interpolate across a gap longer than the step, but accepts nearby bracketing points', () => {
+    const plan = [{ duration: 75, pourTo: 150 }, { duration: 15, pourTo: 250 }]
+    const late = { ...first, steps: plan, curve: [{ t: 0, g: 0 }, { t: 80, g: 170 }, { t: 90, g: 250 }] }
+    const covered = { ...second, steps: plan, curve: [{ t: 0.25, g: 0 }, { t: 74, g: 145 }, { t: 76, g: 155 }, { t: 90, g: 250 }] }
+    expect(step(late, covered, 2)).toMatchObject({ first: 'Нет замера', second: '100 г', differs: false })
+  })
+
+  it('compares traces across intentionally different targets without treating targets as observations', () => {
+    const higherTarget = { ...second, steps: [{ duration: 30, pourTo: 60 }, { duration: 60, pourTo: 250 }] }
+    expect(step(first, higherTarget, 1)).toMatchObject({ first: '45 г', second: '55 г', differs: true })
+    expect(step(first, higherTarget, 2)).toMatchObject({ first: '205 г', second: 'Нет замера', differs: false })
+    expect(compareCups(first, higherTarget).context).toContain(
+      'цели пролива различаются; данные весов сопоставлены по одинаковым интервалам',
+    )
+    const differentWindows = { ...higherTarget, steps: [{ duration: 40, pourTo: 60 }, { duration: 50, pourTo: 250 }] }
+    expect(step(first, differentWindows, 1)).toBeUndefined()
+    const invalidTarget = { ...higherTarget, steps: [{ duration: 30, pourTo: 260 }, { duration: 60, pourTo: 250 }] }
+    expect(step(first, invalidTarget, 1)).toBeUndefined()
+  })
+
+  it('keeps an observed zero, ignores malformed and sparse traces, and does not pair unequal windows', () => {
+    expect(step(first, { ...second, curve: [{ t: 0, g: 0 }, { t: 30, g: 0 }] }, 1)?.second).toBe('0 г')
+    for (const curve of [undefined, [{ t: 0, g: 0 }, { t: 90, g: 250 }], [{ t: 30, g: 55 }, { t: 0, g: 0 }]]) {
+      expect(step(first, { ...second, curve }, 1)?.second).toBe('Нет замера')
+    }
+    expect(step(first, { ...second, steps: [{ duration: 40, pourTo: 250 }] }, 1)).toBeUndefined()
+  })
+})
