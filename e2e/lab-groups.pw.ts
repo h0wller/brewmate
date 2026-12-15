@@ -209,3 +209,43 @@ test('Lab offers a manual Bluefy handoff when browser Bluetooth is unavailable',
   await expect(page).toHaveURL(/#\/lab$/)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
 })
+
+test.describe('catalog registry network', () => {
+  test.use({ serviceWorkers: 'block' })
+  test('equipment catalog keeps unverified models separate and retains its latest list when the source fails', async ({ context, page }) => {
+    const source = 'https://coffeejson.org/registries/gear.json'
+    let healthy = true
+    let requests = 0
+    await context.route(source, route => {
+      requests++
+      return healthy ? route.fulfill({ json: { version: '2026-12-15',
+        gear: [{ id: 'scale-example', label: 'Scale Example', roles: ['scale'], supportsBrewMate: true }],
+      }, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.abort()
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/#/lab', { waitUntil: 'domcontentloaded' })
+    const summary = page.getByText('Каталог оборудования', { exact: true })
+    expect(requests).toBe(0)
+    await summary.click()
+    await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
+    await expect(page.getByText('Подключение в BrewMate не подтверждено:', { exact: false })).toBeVisible()
+    await expect(page.getByText('FUTULA / LFSmart', { exact: true })).toBeVisible()
+    await expect(page.getByText('DiFluid R2', { exact: true })).toBeVisible()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await summary.click()
+    await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
+    expect(requests).toBe(1)
+    await page.evaluate(() => {
+      const key = 'brewmate.equipment-catalog.v1'
+      const snapshot = JSON.parse(localStorage.getItem(key)!)
+      snapshot.checkedAt -= 25 * 60 * 60_000
+      localStorage.setItem(key, JSON.stringify(snapshot))
+    })
+    healthy = false
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await summary.click()
+    await expect(page.getByText(/Показан последний доступный список/)).toBeVisible()
+    await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
+    expect(requests).toBe(2)
+  })
+})

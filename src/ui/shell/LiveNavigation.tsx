@@ -1,6 +1,7 @@
 import { Icon } from './Icon'
 import { useId } from 'react'
 import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
+import { EquipmentCatalog } from '../../equipment/EquipmentCatalog'
 import type { Route, ShellSection } from '../../route'
 
 const sections = [
@@ -70,6 +71,7 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
               <Icon name="arrow" size={18} />
             </button>
           ))}
+          {group.title === 'Служебные инструменты' && <EquipmentCatalog />}
         </section>
       ))}
     </div>

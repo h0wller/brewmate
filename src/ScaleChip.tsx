@@ -7,6 +7,35 @@ import type { ScaleDriver, ScaleReading } from './bt/driver'
 import type { WeightSampleReading } from './types'
 import { downloadText } from './download'
 
+const BLUEFY_APP_STORE = 'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055'
+
+function appleMobile() {
+  const { userAgent, platform, maxTouchPoints } = navigator
+  return /iPhone|iPad|iPod/i.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1)
+}
+
+function ScaleBluetoothHelp() {
+  const [copyStatus, setCopyStatus] = useState('')
+  // Recipe URLs refer to local records and will not open from another browser's storage.
+  const link = window.location.origin + '/#/'
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopyStatus('Адрес скопирован.')
+    } catch { setCopyStatus('Скопируйте адрес вручную.') }
+  }
+
+  return <details>
+    <summary style={{ minHeight: 44, alignContent: 'center' }}>Весы на iPhone и iPad: через Bluefy</summary>
+    <p>Откройте BrewMate в <a href={BLUEFY_APP_STORE}>Bluefy</a>. В Safari и установленной веб-версии подключение весов недоступно.</p>
+    <p>Вставьте адрес BrewMate в Bluefy, откройте нужный рецепт и нажмите «Подключить весы». Подключаются только совместимые модели.</p>
+    <p><code style={{ overflowWrap: 'anywhere' }}>{link}</code></p>
+    <button type="button" className="chip" style={{ minHeight: 44 }} onClick={() => void copy()}>Скопировать адрес BrewMate</button>
+    <p className="small" role="status">{copyStatus}</p>
+    <p className="small">Рецепты из Safari не появятся в Bluefy автоматически. Без весов таймер работает как обычно.</p>
+  </details>
+}
+
 /* onWeight получает структурированное граммовое чтение или null, если оно непригодно. */
 export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReading | null) => void }) {
   const [on, setOn] = useState(false)
@@ -136,6 +165,13 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       .map(s => parseInt(s, 16)).filter(n => !isNaN(n) && n <= 255)
     if (bytes.length) send(bytes, 'manual')
   }
+
+  if (!on && !btSupported()) return (
+    <div className="scaleBox">
+      <p className="small">Bluetooth-весы недоступны в этом браузере. Таймер можно использовать без них.</p>
+      {appleMobile() && <ScaleBluetoothHelp />}
+    </div>
+  )
 
   const tare = driver.tare
   const setUnitCmd = driver.setUnit

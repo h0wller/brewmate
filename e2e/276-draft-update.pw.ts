@@ -117,3 +117,29 @@ test('service worker update reloads an idle document without a bean draft', asyn
   ])
   expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
 })
+
+test('mobile settings separates local backup, recipe transfer and optional cloud settings', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const backup = page.getByRole('region', { name: 'Резервная копия', exact: true })
+  const recipes = page.getByRole('region', { name: 'Перенос рецептов', exact: true })
+  const cloud = page.getByRole('region', { name: 'Облачная синхронизация', exact: true })
+  await expect(backup.getByRole('button', { name: /Скачать копию/ })).toBeVisible()
+  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeVisible()
+  await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeHidden()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), backup.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  expect(download.suggestedFilename()).toMatch(/\.json$/)
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'), backup.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await chooser.setFiles({ name: 'not-a-backup.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await expect(backup.getByRole('status')).toContainText('Импорт:')
+  await expect(cloud.getByRole('status')).toBeEmpty()
+  await expect(recipes.getByRole('status')).toBeEmpty()
+  await cloud.getByText('Параметры подключения', { exact: true }).press('Enter')
+  await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeVisible()
+})

@@ -1,6 +1,6 @@
 import './recipeJournal.css'
 import { useId, useRef, useState } from 'react'
-import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
+import type { BeanProfile, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -18,6 +18,7 @@ import type { WaterTdsBand } from './water/tds'
 export function RecipeEditor({
   initial,
   preset,
+  beans,
   profile,
   onSave,
   onCancel,
@@ -25,6 +26,7 @@ export function RecipeEditor({
 }: {
   initial?: Recipe
   preset?: 'v60-starter'
+  beans: readonly BeanProfile[]
   profile: GrinderProfile
   onSave: (r: Recipe) => boolean | void
   onCancel: () => void
@@ -49,6 +51,7 @@ export function RecipeEditor({
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
   const titleId = useId()
+  const beanId = useId()
   const settingId = useId()
   const converterToggle = useRef<HTMLButtonElement>(null)
   const closeConverter = () => {
@@ -126,6 +129,31 @@ export function RecipeEditor({
       <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="recipe-panels">
+      {!initial && (
+        <section className="recipe-panel recipe-bean-panel">
+          <h2>С какого зерна начнём?</h2>
+          <div className="row">
+            <label htmlFor={beanId}>Зерно</label>
+            <select id={beanId} className="select recipe-bean-select" value={r.beanId ?? ''}
+              aria-describedby={beanId + '-hint'}
+              onChange={event => {
+                const bean = beans.find(item => item.id === event.target.value)
+                set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate : undefined })
+              }}>
+              <option value="">Без привязки к зерну</option>
+              {beans.map(bean => (
+                <option key={bean.id} value={bean.id}>
+                  {(typeof bean.name === 'string' && bean.name.trim()) || 'Без названия'}
+                  {typeof bean.roastDate === 'string' && bean.roastDate ? ' · ' + bean.roastDate : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p id={beanId + '-hint'} className="small">
+            {beans.length ? 'Выбор зерна не меняет параметры заваривания.' : 'Сохранённых зёрен пока нет. Можно продолжить без привязки.'}
+          </p>
+        </section>
+      )}
       <section className="recipe-panel ">
         <h2>Параметры</h2>
         <div className="row">

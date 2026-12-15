@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import './settings.css'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
@@ -26,7 +27,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   onOpenAI: () => void
 }) {
   const [c, setC] = useState<SyncConfig>(initial ?? { url: '', anonKey: '', code: '' })
-  const [msg, setMsg] = useState('')
+  const id = useId()
+  const [syncMsg, setSyncMsg] = useState('')
+  const [backupMsg, setBackupMsg] = useState('')
+  const [recipeMsg, setRecipeMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -40,7 +44,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   }
   const beanSignature = ({ beans, deleted }: SyncData) => stableJson({ beans, deleted })
   const doSync = async () => {
-    setBusy(true); setMsg('')
+    setBusy(true); setSyncMsg('')
     try {
       const snapshot = await withJournalMutation(freshBeanSnapshot)
       const result = await runSync({
@@ -57,8 +61,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         onMerged: () => undefined,
         saveConfig: () => saveSyncConfig(c),
       })
-      setMsg(result.message)
-    } catch (e) { setMsg('❌ ' + (e as Error).message) }
+      setSyncMsg(result.message)
+    } catch (e) { setSyncMsg('❌ ' + (e as Error).message) }
     setBusy(false)
   }
 
@@ -67,13 +71,13 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       const file = prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
       downloadText(file.filename, file.text)
       if (file.recovery) setShowMemoryCopy(true)
-      setMsg(file.notice)
-    } catch { setMsg('❌ Не удалось скачать копию данных.') }
+      setBackupMsg(file.notice)
+    } catch { setBackupMsg('❌ Не удалось скачать копию данных.') }
   }
 
   /* импорт сливается с текущими данными (как синхронизация), а не заменяет их */
   const importJson = async (f: File) => {
-    setMsg('')
+    setBackupMsg('')
     try {
       const raw = parseBackupJson(await f.text())
       assertLocalJournalWritable()
@@ -103,27 +107,27 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         return failures
       })
       if (failed.length) {
-        setMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
+        setBackupMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
         return
       }
-      setMsg(
+      setBackupMsg(
         `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
         `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
         `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
       )
-    } catch (e) { setMsg('❌ Импорт: ' + (e as Error).message) }
+    } catch (e) { setBackupMsg('❌ Импорт: ' + (e as Error).message) }
   }
 
   /* обмен рецептами с другими приложениями (формат CoffeeJSON) */
   const exportCoffeeJSON = () => {
-    if (!local.recipes.length) { setMsg('❌ Нет рецептов для экспорта'); return }
+    if (!local.recipes.length) { setRecipeMsg('❌ Нет рецептов для экспорта'); return }
     downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(local.recipes), COFFEEJSON_MEDIA_TYPE)
-    setMsg(`✅ Экспортировано рецептов: ${local.recipes.length} (CoffeeJSON)`)
+    setRecipeMsg(`✅ Экспортировано рецептов: ${local.recipes.length} (CoffeeJSON)`)
   }
 
   const importCoffeeJSON = async (f: File) => {
-    setMsg('')
+    setRecipeMsg('')
     try {
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
@@ -131,7 +135,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
         const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
         if (failed.length) {
-          setMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
+          setRecipeMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           return
         }
         onRecipesImported(merged.recipes)
@@ -141,63 +145,76 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         ...res.skipped.map(x => `пропущен «${x.title}»: ${x.reason}`),
         ...res.notes,
       ]
-      setMsg(lines.join('\n'))
-    } catch (e) { setMsg('❌ Импорт CoffeeJSON: ' + (e as Error).message) }
+      setRecipeMsg(lines.join('\n'))
+    } catch (e) { setRecipeMsg('❌ Импорт CoffeeJSON: ' + (e as Error).message) }
   }
 
   return (
-    <div>
+    <div className="settings-page">
       <button className="back" onClick={onClose}>← Назад</button>
       <h1>Настройки</h1>
 
-      <button className="btn secondary" style={{ marginTop: 0 }} onClick={onOpenGrinder}>🔧 Моя кофемолка</button>
-      <button className="btn secondary" onClick={onOpenAI}>🤖 AI: свой ключ (для продвинутых)</button>
+      <section className="settings-section" aria-labelledby={id + '-backup'}>
+        <h2 id={id + '-backup'}>Резервная копия</h2>
+        <p>Скачайте файл с данными BrewMate. При загрузке копия объединяется с данными на этом устройстве.</p>
+        <input ref={fileRef} type="file" accept="application/json,.json" hidden
+          onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
+        <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>
+        {showMemoryCopy && <button className="btn secondary" onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
+        <button className="btn secondary" onClick={() => fileRef.current?.click()}>⬆️ Загрузить из файла</button>
 
-      <div className="small">Данные и синхронизация ☁️</div>
+        <p className="settings-feedback small" role="status">{backupMsg}</p>
+      </section>
 
-      <div className="small">
-        Один код — общие данные на всех устройствах. На втором телефоне введи те же URL, key и код.
-      </div>
+      <section className="settings-section" aria-labelledby={id + '-recipes'}>
+        <h2 id={id + '-recipes'}>Перенос рецептов</h2>
+        <p>CoffeeJSON переносит только рецепты. Зерно, журнал и каппинги в этот файл не входят.</p>
+        <input ref={cjRef} type="file" accept="application/json,.json" hidden
+          onChange={e => { const f = e.target.files?.[0]; if (f) importCoffeeJSON(f); e.currentTarget.value = '' }} />
+        <button className="btn secondary" onClick={exportCoffeeJSON}>⬇️ Рецепты в CoffeeJSON</button>
+        <button className="btn secondary" onClick={() => cjRef.current?.click()}>⬆️ Рецепты из CoffeeJSON</button>
+        <p className="settings-feedback small" role="status">{recipeMsg}</p>
+      </section>
 
-      <div className="row"><label>URL</label>
-        <input value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" /></div>
-      <div className="row"><label>anon key</label>
-        <input value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="eyJ…" /></div>
-      <div className="row"><label>Код</label>
-        <input value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
-        <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
-          aria-label="Сгенерировать код" onClick={() => setC({ ...c, code: genCode() })}>🎲</button>
-      </div>
+      <section className="settings-section" aria-labelledby={id + '-tools'}>
+        <h2 id={id + '-tools'}>Кофемолка и AI</h2>
+        <button className="btn secondary" style={{ marginTop: 0 }} onClick={onOpenGrinder}>🔧 Моя кофемолка</button>
+        <button className="btn secondary" onClick={onOpenAI}>🤖 AI: свой ключ (для продвинутых)</button>
+      </section>
 
-      {msg && <div className="small" style={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}>{msg}</div>}
+      <section className="settings-section" aria-labelledby={id + '-cloud'}>
+        <h2 id={id + '-cloud'}>Облачная синхронизация</h2>
+        <p>{initial ? 'Настройки подключения сохранены на этом устройстве.' : 'Необязательно. Без подключения BrewMate хранит данные на этом устройстве.'}</p>
+        <details>
+          <summary>Параметры подключения</summary>
+          <p>Для второго устройства понадобятся тот же адрес проекта, ключ и код подключения.</p>
+          <div className="row"><label htmlFor={id + "-url"}>Адрес проекта Supabase</label>
+            <input id={id + "-url"} value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" /></div>
+          <div className="row"><label htmlFor={id + "-key"}>Публичный ключ Supabase</label>
+            <input id={id + "-key"} value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="eyJ…" /></div>
+          <div className="row"><label htmlFor={id + "-code"}>Код подключения</label>
+            <input id={id + "-code"} value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
+            <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
+              aria-label="Сгенерировать код" onClick={() => setC({ ...c, code: genCode() })}>🎲</button>
+          </div>
 
-      <button className="btn" disabled={!ready || busy} onClick={doSync}>
-        {busy ? 'Синхронизирую…' : '🔄 Синхронизировать'}
-      </button>
-      <button className="btn secondary" disabled={!ready}
-        onClick={() => {
-          if (!saveSyncConfig(c)) {
-            setMsg('❌ Настройки подключения не сохранились на устройстве.')
-            return
-          }
-          setMsg('✅ Настройки сохранены') }}>
-        Сохранить настройки
-      </button>
-
-      <div className="small">Резервная копия (JSON: рецепты, зерно, каппинги, журнал, замеры помола, «Моя кофемолка» и профили настройки)</div>
-      <input ref={fileRef} type="file" accept="application/json,.json" hidden
-        onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
-      <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>
-      {showMemoryCopy && <button className="btn secondary" onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
-      <button className="btn secondary" onClick={() => fileRef.current?.click()}>⬆️ Загрузить из файла</button>
-
-      <div className="small">
-        Обмен рецептами с другими приложениями — открытый формат CoffeeJSON (рецепты, без журнала и зерна)
-      </div>
-      <input ref={cjRef} type="file" accept="application/json,.json" hidden
-        onChange={e => { const f = e.target.files?.[0]; if (f) importCoffeeJSON(f); e.currentTarget.value = '' }} />
-      <button className="btn secondary" onClick={exportCoffeeJSON}>⬇️ Рецепты в CoffeeJSON</button>
-      <button className="btn secondary" onClick={() => cjRef.current?.click()}>⬆️ Рецепты из CoffeeJSON</button>
+        </details>
+        {(initial || ready) && <>
+          <button className="btn" disabled={!ready || busy} onClick={doSync}>
+            {busy ? 'Синхронизирую…' : '🔄 Синхронизировать'}
+          </button>
+          <button className="btn secondary" disabled={!ready}
+            onClick={() => {
+              if (!saveSyncConfig(c)) {
+                setSyncMsg('❌ Настройки подключения не сохранились на устройстве.')
+                return
+              }
+              setSyncMsg('✅ Настройки сохранены') }}>
+            Сохранить настройки
+          </button>
+        </>}
+        <p className="settings-feedback small" role="status">{syncMsg}</p>
+      </section>
     </div>
   )
 }

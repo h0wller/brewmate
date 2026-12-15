@@ -1,0 +1,17 @@
+.settings-page { display: grid; gap: 12px; }
+.settings-page > .back { justify-self: start; }
+.settings-page > h1 { margin-block: 0 4px; }
+.settings-section {
+  border: 1px solid var(--bmux-border);
+  border-radius: 16px;
+  padding: clamp(14px, 3vw, 22px);
+  background: var(--bmux-surface);
+  min-width: 0;
+}
+.settings-section h2 { margin: 0 0 8px; font-size: 19px; }
+.settings-section p { color: var(--bmux-muted); margin: 8px 0; }
+.settings-section .row { flex-wrap: wrap; }
+.settings-section .row input { min-width: 0; flex: 1 1 190px; }
+.settings-section summary { cursor: pointer; min-height: 44px; align-content: center; }
+.settings-feedback { white-space: pre-line; overflow-wrap: anywhere; }
+.settings-feedback:empty { margin: 0; }

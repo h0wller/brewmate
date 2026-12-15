@@ -1,0 +1,45 @@
+{
+  "sourceVersion": "2026-12-07",
+  "scales": [
+    {
+      "id": "acaia-lunar",
+      "label": "Acaia Lunar"
+    },
+    {
+      "id": "acaia-pearl",
+      "label": "Acaia Pearl"
+    },
+    {
+      "id": "acaia-pearl-model-s",
+      "label": "Acaia Pearl Model S"
+    },
+    {
+      "id": "acaia-pyxis",
+      "label": "Acaia Pyxis"
+    },
+    {
+      "id": "fellow-tally-pro",
+      "label": "Fellow Tally Pro"
+    },
+    {
+      "id": "timemore-black-mirror-basic",
+      "label": "Timemore Black Mirror Basic"
+    },
+    {
+      "id": "timemore-black-mirror-nano",
+      "label": "Timemore Black Mirror Nano"
+    },
+    {
+      "id": "varia-aku",
+      "label": "Varia AKU"
+    },
+    {
+      "id": "varia-aku-mini",
+      "label": "Varia AKU Mini"
+    },
+    {
+      "id": "varia-aku-pro",
+      "label": "Varia AKU PRO"
+    }
+  ]
+}

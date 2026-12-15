@@ -16,6 +16,8 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .recipe-panel > .row { flex-wrap: wrap; margin-block: 12px; }
 .recipe-panel .lotChips { flex-wrap: wrap; }
 .recipe-panel .chip, .recipe-panel input, .recipe-panel .x { min-height: 44px; }
+.recipe-bean-panel { grid-column: 1 / -1; }
+.recipe-bean-select { min-height: 44px; max-width: 100%; color: var(--bmux-text); }
 .recipe-panel .stepRow {
   display: grid;
   gap: 8px;
@@ -47,6 +49,7 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 @media (min-width: 900px) {
   .recipe-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
   .recipe-steps { grid-column: 2; grid-row: 1 / span 2; }
+  .recipe-panels:has(> .recipe-bean-panel) > .recipe-steps { grid-row: 2 / span 2; }
   .recipe-panel:last-child { grid-column: 1; }
   .recipe-panel .stepRow { grid-template-columns: 72px 84px minmax(0, 1fr) 44px; }
   .stepRow .step-note { grid-column: 3; grid-row: 1; }
