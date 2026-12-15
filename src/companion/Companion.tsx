@@ -1,3 +1,4 @@
+import { Icon } from '../ui/shell/Icon'
 import { useEffect, useState } from 'react'
 import { loadAIConfig } from '../ai/client'
 
@@ -98,7 +99,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 
   return (
     <>
-      <button className="companion-fab" aria-label="Открыть компаньона" onClick={() => setOpen(o => !o)}>☕?</button>
+      <button className="companion-fab" aria-label="Открыть компаньона" onClick={() => setOpen(o => !o)} aria-expanded={open}><Icon name="chat" size={24} /></button>
       {open && (
         <div className="companion-panel">
           <div className="companion-head">

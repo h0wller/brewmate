@@ -1,0 +1,70 @@
+main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
+.recipeEditor h1, .journal-page h1 {
+  font-size: clamp(26px, 4vw, 40px);
+  letter-spacing: -.035em;
+}
+.recipeEditor .back { min-height: 44px; }
+.recipe-panels { display: grid; align-items: start; gap: 14px; }
+.recipe-panel, .journal-comparison, .journal-empty {
+  background: var(--bmux-surface);
+  border: 1px solid color-mix(in srgb, var(--bmux-border) 28%, transparent);
+  border-radius: 20px;
+  padding: clamp(14px, 3vw, 24px);
+  min-width: 0;
+}
+.recipe-panel h2, .journal-empty h2 { font-size: 19px; margin: 0 0 16px; }
+.recipe-panel > .row { flex-wrap: wrap; margin-block: 12px; }
+.recipe-panel .lotChips { flex-wrap: wrap; }
+.recipe-panel .chip, .recipe-panel input, .recipe-panel .x { min-height: 44px; }
+.recipe-panel .stepRow {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bmux-bg);
+}
+.stepRow label { min-width: 0; color: var(--bmux-muted); font-size: 13px; }
+.stepRow label span { display: block; margin-bottom: 4px; }
+.recipe-panel .stepRow input { width: 100%; }
+.stepRow .step-note { grid-column: 1 / -1; grid-row: 2; }
+.stepRow .x { grid-column: 3; grid-row: 1; align-self: end; }
+.journal-tools { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.journal-tools label { flex: 1 1 220px; }
+.journal-tools .btn { flex: 0 1 auto; width: auto; margin: 0; }
+.journal-comparison { margin-bottom: 18px; overflow-wrap: anywhere; }
+.journal-comparison label + label { margin-top: 12px; }
+.journal-comparison table { border-collapse: collapse; margin-top: 16px; }
+.journal-comparison caption { text-align: start; font-weight: 650; margin-bottom: 12px; }
+.journal-comparison :is(th, td) { padding: 10px 6px; border-bottom: 1px solid var(--bmux-panel); vertical-align: top; }
+.journal-page .card { padding: 16px; overflow-wrap: anywhere; }
+.journal-page .grow > :first-child { font-size: 18px; font-weight: 650; }
+.journal-empty { color: var(--bmux-muted); }
+.journal-empty h2 { color: var(--bmux-text); }
+.journal-empty a { display: flex; align-items: center; min-height: 44px; margin-top: 10px; color: var(--bmux-accent); }
+@media (min-width: 900px) {
+  .recipe-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .recipe-steps { grid-column: 2; grid-row: 1 / span 2; }
+  .recipe-panel:last-child { grid-column: 1; }
+  .recipe-panel .stepRow { grid-template-columns: 72px 84px minmax(0, 1fr) 44px; }
+  .stepRow .step-note { grid-column: 3; grid-row: 1; }
+  .stepRow .x { grid-column: 4; }
+}
+.recipe-panel .numGrid label > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.recipe-panel .numGrid .helptip { margin-left: 0; }
+.recipe-panel .helptip-btn {
+  background: var(--bmux-panel);
+  border-color: var(--bmux-border);
+  color: var(--bmux-text);
+}
+.journal-tools label { min-width: 0; color: var(--bmux-muted); font-size: 14px; }
+.journal-tools input, .journal-tools select { margin-top: 6px; min-height: 48px; }
+.journal-tools input::placeholder { color: #b5c3b5; }
+.journal-count { font-size: 14px; color: var(--bmux-muted); }

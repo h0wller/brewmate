@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
+import './brewTimer.css'
+import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 
@@ -84,118 +86,138 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
     : 0
 
   // прогресс по граммам, если подключены весы
-  const progressPct = liveG !== null && cur && cur.pourTo > 0
+  const inProgress = status === 'run' || status === 'pause'
+  const byWeight = inProgress && liveG !== null && cur && cur.pourTo > 0
+  const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
     : total ? Math.min(100, (elapsed / total) * 100) : 0
 
   return (
-    <div>
-      {lockState === 'pending' && (
-        <div className="small" role="status" aria-live="polite">
-          Проверяем, не открыто ли это заваривание в другой вкладке…
-        </div>
-      )}
-      {lockState === 'busy' && (
-        <div className="small" role="alert">
-          Этот рецепт уже открыт в другой вкладке. Закройте второй таймер и откройте этот экран снова.
-        </div>
-      )}
-      {lockState === 'error' && (
-        <div className="small" role="alert">
-          Не удалось проверить владение таймером. Чтобы не перезаписать чужой черновик, запуск заблокирован.
-        </div>
-      )}
-      {lockState === 'unsupported' && (
-        <div className="small" role="alert">
-          Браузер не поддерживает межвкладочную блокировку. Таймер работает, но не запускайте один рецепт в нескольких вкладках.
-        </div>
-      )}
-      {restored && (
-        <div className="small" role="status" aria-live="polite">
-          {status === 'done'
-            ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
-            : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
-        </div>
-      )}
-      {actionError && <div className="small" role="alert">{actionError}</div>}
-      <div className="time">{fmt(elapsed)}</div>
-
-      <div className="bar"><div className="fill" style={{ width: `${progressPct}%` }} /></div>
-
-      {canControl && <ScaleChip onWeight={setLiveReading} />}
-
-      {status !== 'idle' && cur && (
-        <div className="now">
-          <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
-          <div className="sub">
-            долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · до {fmt(cur.end)}
+    <div className="brew-console">
+      <section className="brew-clock" aria-label="Таймер заваривания">
+        {lockState === 'pending' && (
+          <div className="small" role="status" aria-live="polite">
+            Проверяем, не открыто ли это заваривание в другой вкладке…
           </div>
-          {flow !== null && (
-            <div className="sub">
-              скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
-            </div>
-          )}
+        )}
+        {lockState === 'busy' && (
+          <div className="small" role="alert">
+            Этот рецепт уже открыт в другой вкладке. Закройте второй таймер и откройте этот экран снова.
+          </div>
+        )}
+        {lockState === 'error' && (
+          <div className="small" role="alert">
+            Не удалось проверить владение таймером. Чтобы не перезаписать чужой черновик, запуск заблокирован.
+          </div>
+        )}
+        {lockState === 'unsupported' && (
+          <div className="small" role="alert">
+            Браузер не поддерживает межвкладочную блокировку. Таймер работает, но не запускайте один рецепт в нескольких вкладках.
+          </div>
+        )}
+        {restored && (
+          <div className="small" role="status" aria-live="polite">
+            {status === 'done'
+              ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
+              : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
+          </div>
+        )}
+        {actionError && <div className="small" role="alert">{actionError}</div>}
+        <div className="clock-label">
+          {status === 'idle' ? 'План заваривания' : status === 'done' ? 'Заваривание завершено'
+            : status === 'pause' ? 'На паузе' : 'Заваривание'}
+          {inProgress && cur && ` · Шаг ${cur.i + 1} из ${rows.length}`}
         </div>
-      )}
+        <div className="time" role="timer" aria-label="Прошло времени">{fmt(elapsed)}</div>
+        <div className="clock-caption">
+          {byWeight ? `Вес на шаге · цель ${cur.pourTo} г` : `План · ${fmt(total)}`}
+        </div>
+        <div className="bar" role="progressbar" aria-label={byWeight ? 'Вес на шаге' : 'Время заваривания'}
+          aria-valuenow={Math.round(progressPct)}>
+          <div className="fill" style={{ width: `${progressPct}%` }} />
+        </div>
+        {inProgress && cur && (
+          <div className="now">
+            <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            <div className="sub">
+              долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
+            </div>
+            {flow !== null && (
+              <div className="sub">
+                скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
+              </div>
+            )}
+          </div>
+        )}
 
-      <ul className="steps">
-        {rows.map(r => (
-          <li key={r.i}
-            className={
-              status !== 'idle' && r.i === stepIndex ? 'active'
-              : r.i < stepIndex ? 'past'
-              : (liveG !== null && r.pourTo <= liveG) ? 'done' : ''
-            }>
-            <span className="t">{fmt(r.end)}</span>
-            <span className="w">{r.pourTo} г</span>
-            <span className="n">{r.note}</span>
-          </li>
-        ))}
-      </ul>
-
-      {canControl && status === 'done' && (
-        <div className="now"><div className="note">Готово ☕️</div></div>
-      )}
-      {/* Keep the primary button mounted across timer states. A focused
-          button retains native keyboard focus, without stealing it from
-          another control when a brew finishes automatically. */}
-      {canControl && (
-        <button
-          ref={primaryButton}
-          className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && event.repeat) event.preventDefault()
-            if (event.key === ' ') {
-              if (event.repeat) {
-                event.preventDefault()
-              } else {
-                spacePress.current = { action: primaryAction, button: event.currentTarget }
+        {canControl && status === 'done' && (
+          <div className="now"><div className="note">Готово ☕️</div></div>
+        )}
+        {/* Keep the primary button mounted across timer states. A focused
+            button retains native keyboard focus, without stealing it from
+            another control when a brew finishes automatically. */}
+        {canControl && (
+          <button
+            ref={primaryButton}
+            className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault()
+              if (event.key === ' ') {
+                if (event.repeat) {
+                  event.preventDefault()
+                } else {
+                  spacePress.current = { action: primaryAction, button: event.currentTarget }
+                }
               }
-            }
-          }}
-          onKeyUp={event => {
-            if (event.key !== ' ') return
-            const press = spacePress.current
-            spacePress.current = null
-            if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
-          }}
-          onBlur={() => { spacePress.current = null }}
-          onClick={() => {
-            spacePress.current = null
-            const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
-            act()
-          }}
-        >
-          {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
-        </button>
-      )}
-      {canControl && status === 'pause' && <>
-        {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
-        <button className="btn secondary" onClick={resetTimer}>Сброс</button>
-      </>}
-      {canControl && status === 'done' && onLog && (
-        <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
-      )}
+            }}
+            onKeyUp={event => {
+              if (event.key !== ' ') return
+              const press = spacePress.current
+              spacePress.current = null
+              if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
+            }}
+            onBlur={() => { spacePress.current = null }}
+            onClick={() => {
+              spacePress.current = null
+              const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+              act()
+            }}
+          >
+            {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
+          </button>
+        )}
+        {canControl && status === 'pause' && <>
+          {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
+          <button className="btn secondary" onClick={resetTimer}>Сброс</button>
+        </>}
+        {canControl && status === 'done' && onLog && (
+          <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
+        )}
+        {canControl && <ScaleChip onWeight={setLiveReading} />}
+      </section>
+      <section className="pour-plan" aria-label="План рецепта">
+        <div className="timer-facts">
+          <span><Icon name="bean" />{recipe.doseG} г кофе</span>
+          <span><Icon name="water" />{recipe.waterG} г воды</span>
+          <span><Icon name="heat" />{recipe.tempC} °C</span>
+        </div>
+        <h2>Шаги заваривания</h2>
+        <div className="pour-head"><span>До</span><span>Цель</span><span>Действие</span></div>
+        <ul className="steps">
+          {rows.map(r => (
+            <li key={r.i} aria-current={inProgress && r.i === stepIndex ? 'step' : undefined}
+              className={
+                inProgress && r.i === stepIndex ? 'active'
+                : status === 'done' || r.i < stepIndex ? 'past'
+                : (liveG !== null && r.pourTo <= liveG) ? 'done' : ''
+              }>
+              <span className="t">{fmt(r.end)}</span>
+              <span className="w">{r.pourTo} г</span>
+              <span className="n">{r.note || `Шаг ${r.i + 1}`}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

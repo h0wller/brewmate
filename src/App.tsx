@@ -1,3 +1,5 @@
+import { Icon } from './ui/shell/Icon'
+import './today.css'
 import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
@@ -271,15 +273,17 @@ export default function App() {
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
         return r ? (
-          <div>
-            <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
+          <div className="timer-page">
+            <div className="timer-links">
+              <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
+              <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
+            </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && repeatDestination.current === r.id) {
                 repeatDestination.current = null
                 heading.focus()
               }
             }}>{r.title}</h1>
-            <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />
@@ -389,32 +393,29 @@ export default function App() {
       }
 
       case 'brew': return (
-        <div>
-          <div className="header">
-            <div className="bmux-today-brand"><span className="bmux-kicker">BrewMate</span><h1>Сегодня</h1></div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 14px' }}
-                aria-label="Настройки" onClick={() => navigate({ name: 'settings' })}>⚙️</button>
-              <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-                aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>+</button>
-            </div>
+        <div className="today">
+          <div className="today-title">
+            <h1>Сегодня</h1>
+            <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            <button type="button" className="new-recipe" aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>
+              <Icon name="plus" /><span>Новый рецепт</span>
+            </button>
           </div>
-          <div className="bmux-today-overview">
-            <span className="bmux-kicker">Твоя кофейная лаборатория</span>
-            <p>Рецептов: {recipesUnavailable ? 'не удалось прочитать' : recipes.length} · Записей: {logs.length}</p>
-          </div>
-          <h2 className="bmux-recipes-heading" tabIndex={-1} ref={node => {
+          <h2 className="bmux-recipes-heading" data-empty={recipesAreEmpty} tabIndex={-1} ref={node => {
             recipesHeading.current = node
             if (node && focusRecipes.current) {
               focusRecipes.current = false
               node.focus()
             }
           }}>Рецепты</h2>
-          {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Перезагрузите страницу и проверьте доступ к хранилищу.</p>}
           {recipesAreEmpty && <FirstBrewCard
             onStart={() => navigate({ name: 'edit', preset: 'v60-starter' })}
             onCreate={() => navigate({ name: 'edit' })}
           />}
+          {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Перезагрузите страницу и проверьте доступ к хранилищу.</p>}
+          {!recipesUnavailable && !recipesAreEmpty && (
+            <p className="library-count">Рецептов: {recipes.length} · Записей: {logs.length}</p>
+          )}
           {recipes.map(r => {
             let draftStatus: 'run' | 'pause' | 'done' | null = null
             try { draftStatus = getActiveBrewSessionStatus(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
@@ -455,6 +456,12 @@ export default function App() {
 
   return (
     <div>
+      <header className="masthead">
+        <a href="#/" className="wordmark"><Icon name="bean" size={29} />BrewMate</a>
+        <LiveNavigation section={section} onOpen={navigate} onBrew={openBrew} />
+        {route.name === 'brew' && <button className="settings-link" aria-label="Настройки"
+          onClick={() => navigate({ name: 'settings' })}><Icon name="settings" size={22} /></button>}
+      </header>
       <main>
         <StorageWarning
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
@@ -467,7 +474,6 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
-      <LiveNavigation section={section} onOpen={navigate} onBrew={openBrew} />
     </div>
   )
 }

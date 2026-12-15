@@ -32,6 +32,19 @@ test('live Lab exposes its existing tools in three labelled keyboard groups at 3
   await expect(page).toHaveURL(/#\/beans$/)
 })
 
+test('desktop Lab gives each tool group a readable column', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/#/lab')
+  const groups = page.getByRole('main').getByRole('region')
+  await expect(groups).toHaveCount(3)
+  const columns = await groups.evaluateAll(nodes => nodes.map(node => {
+    const { y, width } = node.getBoundingClientRect()
+    return { y, width }
+  }))
+  expect(new Set(columns.map(column => column.y)).size).toBe(1)
+  for (const column of columns) expect(column.width).toBeGreaterThanOrEqual(280)
+})
+
 // Synthetic Web Bluetooth transport; byte sequences from the pinned R2 guide
 // and C1/C2 tests. No physical device or network access.
 async function installR2(page: Page, delayFirstChooser = false, firmware: 'V230' | 'V240' = 'V230') {

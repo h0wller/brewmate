@@ -36,8 +36,14 @@ export function repeatPlanFromLog(log: BrewLog): RepeatPlan | undefined {
     previousPour = pourTo
   }
 
+  // The starter template put its original dose in the name. A later trial
+  // can change the plan without changing that name; do not rewrite custom names.
+  const sourceTitle = method === 'v60' && doseG !== 15 &&
+    /^(?:(?:Проба|Повтор|Повтор для проверки) · )*Стартовый V60 · 15 г$/u.test(title)
+    ? title.slice(0, -' · 15 г'.length)
+    : title
   return {
-    title: `Повтор · ${title}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
+    title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
     grind: snapshotGrind,
     steps: steps.map(({ duration, pourTo, note }) => ({ duration, pourTo, note })),
   }

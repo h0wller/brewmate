@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { Icon } from './ui/shell/Icon'
 import { firstBrewPlan } from './firstBrew'
 
 function clock(seconds: number): string {
@@ -10,7 +10,6 @@ export function FirstBrewCard({ onStart, onCreate }: {
   onStart: () => void
   onCreate: () => void
 }) {
-  const headingId = useId()
   const plan = firstBrewPlan()
   const timeline = plan.steps.reduce<{ start: number; end: number; target: number }[]>((intervals, step) => {
     const start = intervals.at(-1)?.end ?? 0
@@ -18,26 +17,37 @@ export function FirstBrewCard({ onStart, onCreate }: {
   }, [])
   const totalS = timeline.at(-1)?.end ?? 0
   return (
-    <section className="card" aria-labelledby={headingId} style={{ display: 'block', cursor: 'default' }}>
-      <h2 id={headingId} style={{ fontSize: 20, margin: '0 0 8px' }}>Начни с первой чашки</h2>
-      <p style={{ margin: '0 0 16px' }}>Как хочешь начать? Оба варианта работают без интернета.</p>
-      <h3 style={{ fontSize: 17, margin: '0 0 6px' }}>Заварить по готовому плану</h3>
-      <p style={{ margin: '0 0 6px', fontVariantNumeric: 'tabular-nums' }}>
-        V60 · {plan.doseG} г кофе · {plan.waterG} г воды · {plan.tempC} °C
-      </p>
-      <p className="meta">Редактируемый пример на {totalS / 60} мин, не индивидуальная рекомендация.</p>
-      <details>
-        <summary style={{ minHeight: 44, paddingBlock: 10, cursor: 'pointer' }}>Посмотреть шаги V60</summary>
-        <ol style={{ margin: '0 0 8px', paddingInlineStart: 24, fontVariantNumeric: 'tabular-nums' }}>
-          {timeline.map(({ start, end, target }) => (
-            <li key={start}>{clock(start)}–{clock(end)} · до {target} г</li>
-          ))}
-        </ol>
-      </details>
-      <button type="button" className="btn" onClick={onStart}>Начать с V60</button>
-      <h3 style={{ fontSize: 17, margin: '16px 0 6px' }}>Настроить всё вручную</h3>
-      <p className="meta">Откроется пустой рецепт: выбери способ и параметры сам.</p>
-      <button type="button" className="btn secondary" onClick={onCreate}>Создать свой рецепт</button>
+    <section aria-label="Начни с первой чашки">
+      <div className="starter">
+        <h2 className="starter-label">Заварить по готовому плану</h2>
+        <p className="starter-title">Пуровер V60</p>
+        <p className="starter-note">Стартовый рецепт. Перед завариванием можно изменить любой параметр.</p>
+        <dl className="brew-facts">
+          <div><dt><Icon name="bean" />Кофе</dt><dd>{plan.doseG} г</dd></div>
+          <div><dt><Icon name="water" />Вода</dt><dd>{plan.waterG} г</dd></div>
+          <div><dt><Icon name="heat" />Нагрев</dt><dd>{plan.tempC} °C</dd></div>
+          <div><dt><Icon name="clock" />Время</dt><dd>{clock(totalS)}</dd></div>
+        </dl>
+        <div className="starter-actions">
+          <button type="button" className="btn" onClick={onStart}>Начать с V60 <Icon name="arrow" /></button>
+          <details>
+            <summary>Посмотреть шаги V60 <Icon name="down" size={16} /></summary>
+            <ol>
+              {timeline.map(({ start, end, target }) => (
+                <li key={start}>{clock(start)}–{clock(end)} · до {target} г</li>
+              ))}
+            </ol>
+          </details>
+        </div>
+      </div>
+      <div className="manual-plan">
+        <span className="manual-icon"><Icon name="sliders" size={26} /></span>
+        <div>
+          <h3>Настроить всё вручную</h3>
+          <p>Выбери способ заваривания, пропорции и шаги пролива.</p>
+        </div>
+        <button type="button" onClick={onCreate}><Icon name="plus" />Создать свой рецепт</button>
+      </div>
     </section>
   )
 }

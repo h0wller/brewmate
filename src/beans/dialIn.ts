@@ -167,6 +167,11 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
   }
 }
 
+function increasedDose(doseG: number): number | undefined {
+  const next = Math.round(doseG * 1.05 * 10) / 10
+  return doseG > 0 && Number.isFinite(next) && next > doseG ? next : undefined
+}
+
 /** Conservative next-cup advice based on logged sensory outcome. */
 export function diagnoseNextCup(log: BrewLog): DialInAdvice {
   const taste = reportedTaste(log)
@@ -191,12 +196,22 @@ export function diagnoseNextCup(log: BrewLog): DialInAdvice {
     confidence: 'starting-point',
     sourceUrl: COMPASS_URL,
   }
-  if (taste === 'weak') return {
-    title: 'Проверить крепость напитка',
-    reason: 'Водянистость чаще требует проверить концентрацию, а не автоматически менять помол: слабая чашка не равна недоэкстрагированной.',
-    action: `Оставь воду, помол и температуру без изменений, увеличь дозу кофе примерно на 5% (с ${log.doseG} до ${Math.round(log.doseG * 1.05 * 10) / 10} г).`,
-    confidence: 'starting-point',
-    sourceUrl: COMPASS_URL,
+  if (taste === 'weak') {
+    const target = increasedDose(log.doseG)
+    if (target === undefined) return {
+      title: 'Проверить дозу',
+      reason: 'При такой дозе нельзя надёжно рассчитать следующий шаг с точностью до 0,1 г.',
+      action: 'Сверь дозу в журнале с фактической массой кофе.',
+      confidence: 'no-change',
+      sourceUrl: COMPASS_URL,
+    }
+    return {
+      title: 'Проверить крепость напитка',
+      reason: 'Водянистость чаще требует проверить концентрацию, а не автоматически менять помол: слабая чашка не равна недоэкстрагированной.',
+      action: `Оставь воду, помол и температуру без изменений, увеличь дозу кофе примерно на 5% (с ${log.doseG} до ${target} г).`,
+      confidence: 'starting-point',
+      sourceUrl: COMPASS_URL,
+    }
   }
   return {
     title: 'Не менять рецепт',
@@ -253,7 +268,9 @@ export function makeTrialRecipe(log: BrewLog): Recipe | undefined {
       base.grind = log.grind ? { grinder: log.grind.grinder } : undefined
     }
   } else if (taste === 'weak') {
-    base.doseG = Math.round(log.doseG * 1.05 * 10) / 10
+    const target = increasedDose(log.doseG)
+    if (target === undefined) return undefined
+    base.doseG = target
   }
   return base
 }

@@ -1,3 +1,4 @@
+import './recipeJournal.css'
 import { useId, useRef, useState } from 'react'
 import type { BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
@@ -124,145 +125,153 @@ export function RecipeEditor({
       <button className="back" onClick={onCancel}>← Назад</button>
       <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
-      <div className="row">
-        <label htmlFor={titleId}>Название</label>
-        <input
-          id={titleId}
-          value={r.title}
-          onChange={(e) => set({ title: e.target.value })}
-          placeholder="V60 15 г"
-        />
-      </div>
-
-      <div className="numGrid">
-        <label>
-          <span>Кофе, г <HelpTip termId="dose" /></span>
-          <NumField value={r.doseG} decimal onValue={n => setDose(n ?? 0)} label="Кофе, г" />
-        </label>
-        <label>
-          <span>Вода, г <HelpTip termId="water" /></span>
-          <NumField value={r.waterG} decimal onValue={n => setWater(n ?? 0)} label="Вода, г" />
-        </label>
-        <label>
-          <span>t°, C <HelpTip termId="temp" /></span>
-          <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
-        </label>
-      </div>
-
-      <div className="row">
-        <label>Пропорция 1: <HelpTip termId="ratio" /></label>
-        <NumField value={ratio === undefined ? undefined : Math.round(ratio * 10) / 10} decimal
-          onValue={n => setRatio(n ?? 0)} label="Пропорция воды к кофе" />
-        <button className={'chip' + (locked ? ' on' : '')} onClick={toggleLock}>
-          {locked ? '🔗 связаны' : '🔓 независимо'}
-        </button>
-      </div>
-
-      <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
-      <div className="lotChips">
-        {(['low', 'medium', 'high'] as const).map(band => (
-          <button key={band} type="button"
-            className={'chip' + (r.waterTdsBand === band ? ' on' : '')}
-            aria-pressed={r.waterTdsBand === band}
-            onClick={() => set({ waterTdsBand: band as WaterTdsBand })}>
-            {WATER_TDS_BAND_LABEL[band]}
-          </button>
-        ))}
-        <button type="button"
-          className={'chip' + (!r.waterTdsBand ? ' on' : '')}
-          aria-pressed={!r.waterTdsBand}
-          onClick={() => set({ waterTdsBand: undefined })}>
-          Не выбрано
-        </button>
-      </div>
-      <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
-
-      <div className="small">Помол <HelpTip termId="grind" /></div>
-      <div className="lotChips">
-        {GRIND_SIZES.map(size => (
-          <button key={size} className={'chip' + (grind.size === size ? ' on' : '')}
-            onClick={() => pickSize(grind.size === size ? undefined : size)}>{SIZE_LABEL[size]}</button>
-        ))}
-      </div>
-      <div className="row">
-        <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-        <input id={settingId} value={grind.setting ?? ''}
-          onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
-          placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
-      </div>
-
-      <div style={{ marginBottom: 10 }}>
-        <button
-          type="button"
-          className="chip"
-          style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
-          ref={converterToggle}
-          aria-expanded={showConverter}
-          onClick={() => setShowConverter(s => !s)}
-        >
-          {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
-        </button>
-      </div>
-
-      {showConverter && (
-        <div style={{ marginBottom: 12 }}>
-          <GrinderConverter
-            defaultFrom="comandante-c40"
-            defaultTo={grind.grinder?.id ?? profile.grinder?.id}
-            targetRedClix={profile.redClix}
-            onApply={(setting, targetGId) => {
-              set({
-                grind: {
-                  ...grind,
-                  setting,
-                  grinder: targetGId ? { id: targetGId } : grind.grinder,
-                },
-              })
-              closeConverter()
-            }}
-            onClose={closeConverter}
+      <div className="recipe-panels">
+      <section className="recipe-panel ">
+        <h2>Параметры</h2>
+        <div className="row">
+          <label htmlFor={titleId}>Название</label>
+          <input
+            id={titleId}
+            value={r.title}
+            onChange={(e) => set({ title: e.target.value })}
+            placeholder="V60 15 г"
           />
         </div>
-      )}
 
-      <div className="small">
-        Шаги: длительность (сек) · суммарный вес (г) · заметка
-      </div>
+        <div className="numGrid">
+          <label>
+            <span>Кофе, г <HelpTip termId="dose" /></span>
+            <NumField value={r.doseG} decimal onValue={n => setDose(n ?? 0)} label="Кофе, г" />
+          </label>
+          <label>
+            <span>Вода, г <HelpTip termId="water" /></span>
+            <NumField value={r.waterG} decimal onValue={n => setWater(n ?? 0)} label="Вода, г" />
+          </label>
+          <label>
+            <span>Темп., °C <HelpTip termId="temp" /></span>
+            <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
+          </label>
+        </div>
 
-      {r.steps.map((s, i) => (
-        <div className="stepRow" key={i}>
-          <NumField className="dur" value={s.duration} label={`Шаг ${i + 1}: секунды`}
-            onValue={n => setStep(i, { duration: n ?? 0 })} />
-          <NumField className="pour" value={s.pourTo} decimal label={`Шаг ${i + 1}: вес, г`}
-            onValue={n => setStep(i, { pourTo: n ?? 0 })} />
-          <input className="note" value={s.note ?? ''} aria-label={`Шаг ${i + 1}: заметка`}
-            onChange={(e) => setStep(i, { note: e.target.value })} />
-          <button className="x" aria-label={`Удалить шаг ${i + 1}`}
-            onClick={() => update({ ...r, steps: r.steps.filter((_, j) => j !== i) })}>
-            ×
+        <div className="row">
+          <label>Пропорция 1: <HelpTip termId="ratio" /></label>
+          <NumField value={ratio === undefined ? undefined : Math.round(ratio * 10) / 10} decimal
+            onValue={n => setRatio(n ?? 0)} label="Пропорция воды к кофе" />
+          <button className={'chip' + (locked ? ' on' : '')} onClick={toggleLock}>
+            {locked ? '🔗 связаны' : '🔓 независимо'}
           </button>
         </div>
-      ))}
 
-      <button className="btn secondary"
-        onClick={() =>
-          update({
-            ...r,
-            steps: [
-              ...r.steps,
-              {
-                duration: 30,
-                pourTo: (r.steps.at(-1)?.pourTo ?? 0) + 50,
-                note: '',
-              },
-            ],
-          })
-        }>
-        + Шаг
-      </button>
+      </section>
+      <section className="recipe-panel recipe-steps">
+        <h2>Шаги заваривания</h2>
+        {r.steps.map((s, i) => (
+          <div className="stepRow" key={i}>
+            <label><span>Время, с</span><NumField className="dur" value={s.duration} label={`Шаг ${i + 1}: секунды`}
+              onValue={n => setStep(i, { duration: n ?? 0 })} /></label>
+            <label><span>До веса, г</span><NumField className="pour" value={s.pourTo} decimal label={`Шаг ${i + 1}: вес, г`}
+              onValue={n => setStep(i, { pourTo: n ?? 0 })} /></label>
+            <label className="step-note"><span>Действие</span><input className="note" value={s.note ?? ''} aria-label={`Шаг ${i + 1}: заметка`}
+              onChange={(e) => setStep(i, { note: e.target.value })} /></label>
+            <button className="x" aria-label={`Удалить шаг ${i + 1}`}
+              onClick={() => update({ ...r, steps: r.steps.filter((_, j) => j !== i) })}>
+              ×
+            </button>
+          </div>
+        ))}
+
+        <button className="btn secondary"
+          onClick={() =>
+            update({
+              ...r,
+              steps: [
+                ...r.steps,
+                {
+                  duration: 30,
+                  pourTo: (r.steps.at(-1)?.pourTo ?? 0) + 50,
+                  note: '',
+                },
+              ],
+            })
+          }>
+          + Шаг
+        </button>
+
+      </section>
+      <section className="recipe-panel ">
+        <h2>Вода и помол</h2>
+        <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
+        <div className="lotChips">
+          {(['low', 'medium', 'high'] as const).map(band => (
+            <button key={band} type="button"
+              className={'chip' + (r.waterTdsBand === band ? ' on' : '')}
+              aria-pressed={r.waterTdsBand === band}
+              onClick={() => set({ waterTdsBand: band as WaterTdsBand })}>
+              {WATER_TDS_BAND_LABEL[band]}
+            </button>
+          ))}
+          <button type="button"
+            className={'chip' + (!r.waterTdsBand ? ' on' : '')}
+            aria-pressed={!r.waterTdsBand}
+            onClick={() => set({ waterTdsBand: undefined })}>
+            Не выбрано
+          </button>
+        </div>
+        <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
+
+        <div className="small">Помол <HelpTip termId="grind" /></div>
+        <div className="lotChips">
+          {GRIND_SIZES.map(size => (
+            <button key={size} className={'chip' + (grind.size === size ? ' on' : '')}
+              onClick={() => pickSize(grind.size === size ? undefined : size)}>{SIZE_LABEL[size]}</button>
+          ))}
+        </div>
+        <div className="row">
+          <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
+          <input id={settingId} value={grind.setting ?? ''}
+            onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
+            placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
+        </div>
+
+        <div style={{ marginBottom: 10 }}>
+          <button
+            type="button"
+            className="chip"
+            style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+            ref={converterToggle}
+            aria-expanded={showConverter}
+            onClick={() => setShowConverter(s => !s)}
+          >
+            {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
+          </button>
+        </div>
+
+        {showConverter && (
+          <div style={{ marginBottom: 12 }}>
+            <GrinderConverter
+              defaultFrom="comandante-c40"
+              defaultTo={grind.grinder?.id ?? profile.grinder?.id}
+              targetRedClix={profile.redClix}
+              onApply={(setting, targetGId) => {
+                set({
+                  grind: {
+                    ...grind,
+                    setting,
+                    grinder: targetGId ? { id: targetGId } : grind.grinder,
+                  },
+                })
+                closeConverter()
+              }}
+              onClose={closeConverter}
+            />
+          </div>
+        )}
+
+      </section>
+      </div>
 
       {errorMsg && (
-        <div className="small" style={{ color: '#ff6961', margin: '8px 0' }}>
+        <div className="small" role="alert" style={{ color: '#ff6961', margin: '8px 0' }}>
           {errorMsg}
         </div>
       )}

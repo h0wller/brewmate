@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import { useId } from 'react'
 import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
 import type { Route, ShellSection } from '../../route'
@@ -36,37 +37,37 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
   )
 }
 
-const groups: { title: string; items: { label: string; detail: string; route: Route }[] }[] = [
+const groups = [
   { title: 'Чашка', items: [
-    { label: 'Каппинг', detail: 'Дегустации и оценки', route: { name: 'cupping' } },
+    { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
   ] },
   { title: 'Зерно и помол', items: [
-    { label: 'Зерно', detail: 'Профили и информация о кофе', route: { name: 'beans' } },
-    { label: 'Моя кофемолка', detail: 'Модель и настройки', route: { name: 'grinder' } },
-    { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', route: { name: 'grind' } },
+    { label: 'Зерно', detail: 'Профили и информация о кофе', icon: 'bean', route: { name: 'beans' } },
+    { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
+    { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
   ] },
   { title: 'Служебные инструменты', items: [
-    { label: 'Настройки', detail: 'Резервная копия и синхронизация', route: { name: 'settings' } },
-    { label: 'AI-тест', detail: 'Проверка распознавания', route: { name: 'bench' } },
-    { label: 'Настройки AI', detail: 'Параметры подключения', route: { name: 'ai' } },
+    { label: 'Настройки', detail: 'Резервная копия и синхронизация', icon: 'settings', route: { name: 'settings' } },
+    { label: 'AI-тест', detail: 'Проверка распознавания', icon: 'scan', route: { name: 'bench' } },
+    { label: 'Настройки AI', detail: 'Параметры подключения', icon: 'sliders', route: { name: 'ai' } },
   ] },
-]
+] as const
 
 export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
   return (
     <div className="bmux-lab-home">
-      <span className="bmux-kicker">BrewMate</span>
       <h1>Лаборатория</h1>
       {groups.map((group, index) => (
         <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
           {group.title === 'Чашка' && <R2ReadOnlyTool />}
           {group.items.map(item => (
-            <button type="button" key={item.label} aria-label={item.label}
+            <button type="button" key={item.label} aria-label={item.label} aria-describedby={labId + item.route.name}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
-              <span><strong>{item.label}</strong><small>{item.detail}</small></span>
-              <span aria-hidden="true">›</span>
+              <Icon name={item.icon} size={24} />
+              <span><strong>{item.label}</strong><small id={labId + item.route.name}>{item.detail}</small></span>
+              <Icon name="arrow" size={18} />
             </button>
           ))}
         </section>
