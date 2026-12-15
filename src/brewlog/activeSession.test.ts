@@ -5,6 +5,7 @@ import {
   clearActiveBrewSession,
   getActiveBrewSessionStatus,
   hasActiveBrewSession,
+  inspectActiveBrewSession,
   restoreActiveBrewSession,
   saveActiveBrewSession,
 } from './activeSession'
@@ -26,6 +27,17 @@ const recipeId = 'recipe:ethiopia/washed'
 const curve: WeightSample[] = [{ t: 0, g: 0 }, { t: 1, g: 15 }, { t: 2, g: 30 }]
 
 describe('active brew session persistence', () => {
+  it.each(['{broken', JSON.stringify({
+    version: 2, recipeId, status: 'pause', elapsed: 12, savedAt: 1000, samples: [],
+  })])('does not erase opaque draft bytes while reading recipe status', raw => {
+    const storage = memoryStorage()
+    const key = activeBrewSessionKey(recipeId)
+    storage.setItem(key, raw)
+    expect(getActiveBrewSessionStatus(storage, recipeId)).toBeNull()
+    expect(inspectActiveBrewSession(storage, recipeId)).toEqual({ kind: 'unknown' })
+    expect(storage.getItem(key)).toBe(raw)
+  })
+
   it('stores a local session under a recipe-specific versioned key', () => {
     const storage = memoryStorage()
 

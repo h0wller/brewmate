@@ -33,7 +33,8 @@
       "feat/234-vision-bench-lazy": false,
       "fix/131-fresh-journal-backup": false,
       "dot/142-bean-edit-integrity": false,
-      "dot/journal-fast-cup-picker": false
+      "dot/journal-fast-cup-picker": false,
+      "dot/255-mobile-v60-prebrew": false
     }
   }
 }

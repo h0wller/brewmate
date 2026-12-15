@@ -20,6 +20,9 @@ import type { Tombstones } from './sync/merge'
 import { BrewTimer } from './BrewTimer'
 import { RecipeEditor } from './RecipeEditor'
 import { FirstBrewCard } from './FirstBrewCard'
+import { checkPreparedV60Open, PreparedV60Card, selectPreparedV60 } from './ui/shell/PreparedV60Card'
+import { readPreparedV60SessionPresence } from './ui/shell/preparedV60SessionPresence'
+import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from './water/tds'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -45,7 +48,7 @@ import { LazyVisionBench } from './LazyVisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
-import { clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
+import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
@@ -82,6 +85,8 @@ export default function App() {
     }
   }
 
+  const [prebrewBlocked, setPrebrewBlocked] = useState(false)
+  useEffect(() => { if (route.name !== 'brew') setPrebrewBlocked(false) }, [route.name])
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
   const recipes = recipeSnapshot.recipes
   const rawRecipes = recipeSnapshot.raw
@@ -89,6 +94,7 @@ export default function App() {
     (typeof rawRecipes === 'string' && /^\[\s*\]$/.test(rawRecipes.trim()))
   const recipesUnavailable = recipes.length === 0 && !recipesAreEmpty
   const repeatDestination = useRef<string | null>(null)
+  const prebrewDestination = useRef<string | null>(null)
   // Persist local changes before publishing the next projection. A rejected
   // stale snapshot must not navigate away or publish deletion intent.
   const saveRecipeChange = (next: Recipe[], favoriteId?: string): boolean => {
@@ -356,8 +362,9 @@ export default function App() {
               <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             </div>
             <h1 tabIndex={-1} ref={heading => {
-              if (heading && repeatDestination.current === r.id) {
+              if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
                 repeatDestination.current = null
+                prebrewDestination.current = null
                 heading.focus()
               }
             }}>{r.title}</h1>
@@ -471,7 +478,13 @@ export default function App() {
         ) : <NotFound to={{ name: 'journal' }} label="Журнал" />
       }
 
-      case 'brew': return (
+      case 'brew': {
+        const presence = (current: readonly Recipe[]) =>
+          readPreparedV60SessionPresence(() => window.localStorage, current.map(r => r.id), activeBrewSessionKey)
+        const prepared = !prebrewBlocked && typeof rawRecipes === 'string'
+          ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: presence(recipes) })
+          : null
+        return (
         <div className="today">
           <div className="today-title">
             <h1>Сегодня</h1>
@@ -480,6 +493,27 @@ export default function App() {
               <Icon name="plus" /><span>Новый рецепт</span>
             </button>
           </div>
+          {prepared && <PreparedV60Card
+            model={prepared}
+            grindLabel={formatGrind(prepared.recipe.grind)}
+            waterLabel={isWaterTdsBand(prepared.recipe.waterTdsBand) ? WATER_TDS_BAND_LABEL[prepared.recipe.waterTdsBand] : undefined}
+            onChooseRecipe={() => recipesHeading.current?.focus()}
+            onOpenRecipe={recipeId => {
+              const result = checkPreparedV60Open({
+                recipeId, expectedRaw: rawRecipes, readCurrentSnapshot: loadRecipeListSnapshot,
+                readDeleted: readStoredDeleted, readPresence: () => presence(recipes),
+              })
+              if (result === 'allowed') {
+                prebrewDestination.current = recipeId
+                navigate({ name: 'timer', id: recipeId })
+              } else {
+                setPrebrewBlocked(true)
+                setRecipeSnapshot(loadRecipeListSnapshot())
+                recipesHeading.current?.focus()
+              }
+            }}
+          />}
+          {prebrewBlocked && <p role="status">Быстрый запуск недоступен. Проверьте незавершённое заваривание или выберите рецепт из списка.</p>}
           <h2 className="bmux-recipes-heading" data-empty={recipesAreEmpty} tabIndex={-1} ref={node => {
             recipesHeading.current = node
             if (node && focusRecipes.current) {
@@ -522,6 +556,7 @@ export default function App() {
           })}
         </div>
       )
+    }
     }
   }
 

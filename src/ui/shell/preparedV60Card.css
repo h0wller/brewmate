@@ -1,0 +1,33 @@
+[data-bmux] .prepared-v60 {
+  display: grid;
+  min-inline-size: 0;
+  background: var(--bmux-surface);
+  border-radius: var(--bmux-radius-lg);
+  gap: var(--bmux-space-2);
+  padding: var(--bmux-space-3);
+  overflow-wrap: anywhere;
+}
+[data-bmux] .prepared-v60 :is(p, h2) { margin: 0; }
+[data-bmux] .prepared-v60-kicker { color: var(--bmux-accent); font: 650 var(--bmux-small) system-ui, sans-serif; }
+[data-bmux] .prepared-v60 h2 { font-size: 1.125rem; line-height: 1.35; }
+[data-bmux] .prepared-v60-muted { color: var(--bmux-muted); font: var(--bmux-small) system-ui, sans-serif; }
+[data-bmux] .prepared-v60-bean { font-weight: 650; }
+[data-bmux] .prepared-v60-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--bmux-space-1);
+  margin: 0;
+}
+[data-bmux] .prepared-v60-facts > div { min-inline-size: 0; }
+[data-bmux] .prepared-v60-facts dt { color: var(--bmux-muted); font: var(--bmux-caption) system-ui, sans-serif; }
+[data-bmux] .prepared-v60-facts dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+[data-bmux] .prepared-v60 .btn {
+  inline-size: 100%;
+  min-block-size: var(--bmux-primary-target);
+  margin: 0;
+  padding: var(--bmux-space-2) var(--bmux-space-3);
+  justify-content: center;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+[data-bmux] .prepared-v60 .btn.secondary { min-block-size: var(--bmux-target); }
