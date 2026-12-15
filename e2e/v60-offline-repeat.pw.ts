@@ -71,7 +71,9 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     try { await expect(fresh.pages()[0].goto('/#/journal')).rejects.toThrow('ERR_INTERNET_DISCONNECTED') }
     finally { await fresh.close() }
     context = await launch(roots[0], true)
-    page = context.pages()[0]
+    // A restored tab can already be on /#/journal. A hash-only navigation
+    // returns null, so request the cold document from a new blank tab.
+    page = await context.newPage()
     const response = await page.goto('/#/journal/' + second.id)
     expect(response?.fromServiceWorker()).toBe(true)
     expect(await raw()).toBe(saved)
