@@ -58,21 +58,7 @@ jobs:
               await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeFocused()
               await expect(page.getByRole('button',{name:'Старт',exact:true})).toHaveCount(0)
             }else{
-              await expect(page).toHaveURL(new RegExp('#/brew/'+fixture.id+'
-          npx --no-install playwright install --with-deps chromium
-      - name: Run marker and unrelated control
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/candidate"
-          set +e
-          CI=1 npm run test:e2e -- --config playwright.prebrew-marker-qa.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-marker-raw.log"
-          result=${PIPESTATUS[0]}
-          set -e
-          printf 'PREBREW_MARKER_EXIT=%s\n' "$result"
-          sha256sum "$RUNNER_TEMP/prebrew-marker-raw.log"
-          exit "$result"
-))
+              await expect(page).toHaveURL(new RegExp('#/brew/'+fixture.id+'$'))
               await expect(page.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
             }
             expect(await snap(page)).toEqual(committed)
