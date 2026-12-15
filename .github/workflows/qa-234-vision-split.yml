@@ -1,0 +1,68 @@
+name: QA 234 isolated Vision split
+on:
+  push:
+    branches: ['qa/234-vision-split-20261215']
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Same runner baseline and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence/{baseline,candidate}
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          node -v | tee qa-evidence/node.txt
+          run() {
+            local log="$1"; shift
+            set +e
+            "$@" 2>&1 | tee "$log"
+            local code=${PIPESTATUS[0]}
+            set -e
+            echo "$code" > "$log.exit"
+            return "$code"
+          }
+          for variant in baseline candidate; do
+            if [ "$variant" = candidate ]; then
+              node qa/234-vision-overlay.mjs
+              git diff -- src/App.tsx > qa-evidence/candidate/app.patch
+              git diff --name-only | grep -Fx src/App.tsx
+            fi
+            run "qa-evidence/$variant/build.log" npm run build
+            node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort > "qa-evidence/$variant/server.log" 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true' EXIT
+            for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+            curl -fsS http://127.0.0.1:4173/ > /dev/null
+            run "qa-evidence/$variant/timing.log" node qa/234-cold-start.mjs
+            mv qa-evidence/timings.json "qa-evidence/$variant/timings.json"
+            run "qa-evidence/$variant/route.log" node qa/234-vision-route.mjs "$variant"
+            kill "$server"; wait "$server" || true
+            trap - EXIT
+          done
+          run qa-evidence/comparison.log node qa/234-vision-compare.mjs
+      - name: Candidate regression checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint 2>&1 | tee qa-evidence/lint.log
+          npm test 2>&1 | tee qa-evidence/unit.log
+          npm run test:e2e:vision-bench 2>&1 | tee qa-evidence/vision-e2e.log
+          npm run test:e2e 2>&1 | tee qa-evidence/core-e2e.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-234-vision-split-evidence
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn
