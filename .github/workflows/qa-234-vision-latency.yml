@@ -1,0 +1,52 @@
+name: QA 234 VisionBench latency instrumentation
+on:
+  push:
+    branches: ['qa/234-vision-latency-20261215']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Same runner DOM vs locator timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence/{baseline,candidate}
+          git rev-parse HEAD | tee qa-evidence/sha.txt
+          for variant in baseline candidate; do
+            if [ "$variant" = candidate ]; then
+              node qa/234-vision-overlay.mjs
+              git diff -- src/App.tsx > qa-evidence/candidate/app.patch
+            fi
+            npm run build 2>&1 | tee "qa-evidence/$variant/build.log"
+            node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort > "qa-evidence/$variant/server.log" 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true' EXIT
+            for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+            curl -fsS http://127.0.0.1:4173/ > /dev/null
+            set +e
+            node qa/234-vision-latency.mjs 2>&1 | tee "qa-evidence/$variant/timing.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "$status" > "qa-evidence/$variant/timing.exit"
+            mv qa-evidence/timings.json "qa-evidence/$variant/timings.json"
+            test "$status" = 0 || exit "$status"
+            kill "$server"; wait "$server" || true
+            trap - EXIT
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-234-vision-latency-evidence
+          path: qa-evidence/
+          retention-days: 7
+          if-no-files-found: warn

@@ -31,7 +31,8 @@
       "feat/bm02-journal-rating-filter": false,
       "feat/bm07-cupping-methods": false,
       "qa/234-cold-start-20261215": false,
-      "qa/234-vision-split-20261215": false
+      "qa/234-vision-split-20261215": false,
+      "qa/234-vision-latency-20261215": false
     }
   }
 }
