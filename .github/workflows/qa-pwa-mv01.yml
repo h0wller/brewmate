@@ -1,11 +1,11 @@
-name: PWA-MV-01 integration regression #276
+name: PWA-MV-01 final released regression #276
 'on':
   push:
     branches: [qa/pwa-mv01-20261215]
 permissions:
   contents: read
 jobs:
-  integrated-regression:
+  released-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,15 +16,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Materialize exact integrated candidate
+      - name: Materialize exact released source
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = 'refs/heads/qa/pwa-mv01-20261215'
-          test "$(git rev-parse 5e1cc9a95a9cab534576e48594e7063cba344340^{commit})" = '5e1cc9a95a9cab534576e48594e7063cba344340'
-          printf 'TESTED_SHA=%s\n' '5e1cc9a95a9cab534576e48594e7063cba344340'
+          test "$(git rev-parse f46b5e0b47017ac33da067b9217d674370c859a1^{commit})" = 'f46b5e0b47017ac33da067b9217d674370c859a1'
+          printf 'TESTED_SHA=%s\n' 'f46b5e0b47017ac33da067b9217d674370c859a1'
           mkdir -p "$RUNNER_TEMP/released"
-          git archive '5e1cc9a95a9cab534576e48594e7063cba344340' | tar -x -C "$RUNNER_TEMP/released"
+          git archive 'f46b5e0b47017ac33da067b9217d674370c859a1' | tar -x -C "$RUNNER_TEMP/released"
           cd "$RUNNER_TEMP/released"
           git hash-object src/backup.ts src/storage.ts e2e/backup-tab.pw.ts playwright.backup-tab.config.ts
           test "$(git hash-object src/backup.ts)" = '41953ce429562146d43611a84a397dc161e7e281'
@@ -33,7 +33,7 @@ jobs:
           test "$(git hash-object playwright.backup-tab.config.ts)" = 'f1af26342f5047eef2876e6fa5994e3492986fd3'
           npm ci --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium
-      - name: Run existing backup-tab regression on integrated candidate
+      - name: Run existing backup-tab regression on released source
         shell: bash
         run: |
           set -euo pipefail
