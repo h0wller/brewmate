@@ -6,13 +6,15 @@ import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile, Recipe } from './types'
-import { assertNoLiveBeanBackupCollision, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, readStoredBeans, readStoredDeleted, saveRecipes } from './storage'
+import { assertLocalJournalWritable, readJournalForBackup, readStoredBeans, readStoredDeleted, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 import { withJournalMutation } from './journalMutation'
+import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
+import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, assertBeansIdle, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
@@ -82,6 +84,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       const raw = parseBackupJson(await f.text())
       assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
+      const measurements = extractionImportRecords(raw, incoming.logs, incoming.deleted)
       const restored = profileToRestore(raw, profile)
       const rawProfiles = raw && typeof raw === 'object'
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
@@ -94,12 +97,30 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       const failed = await withJournalMutation(() => {
         const snapshot = freshBeanSnapshot()
         assertNoLiveBeanBackupCollision(snapshot, incoming)
-        const merged = mergeData(snapshot, incoming)
+        const currentJournal = readJournalForBackup()
+        if (currentJournal.entries === null) throw new Error('Исходный журнал несовместим.')
+        const merged = mergeData({ ...snapshot, logs: currentJournal.entries }, incoming)
+        const measurementPlan = planExtractionRestore(
+          localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, currentJournal.entries,
+        )
+        assertNoLiveCupBackupCollision(currentJournal.entries, incoming.logs, merged.deleted)
+        assertOpaqueCupFieldsRetained(currentJournal.entries, incoming.logs, merged)
         const dialInProfiles = rawProfiles.length
           ? dialInProfilesToRestore(raw, loadDialInProfiles())
           : merged.dialInProfiles
         const dataToApply = { ...merged, dialInProfiles }
         const failures = applyLocalData(dataToApply, restored ?? undefined)
+        if (!failures.length && measurementPlan) {
+          try {
+            const confirmed = readJournalForBackup()
+            if (confirmed.entries === null ||
+                !commitExtractionRestore(measurementPlan, localStorage, confirmed.entries, readStoredDeleted())) {
+              failures.push(EXTRACTION_RECORDS_KEY)
+            }
+          } catch {
+            failures.push(EXTRACTION_RECORDS_KEY)
+          }
+        }
         if (!failures.length) {
           onMerged(dataToApply)
           if (restored) onProfile(restored)
@@ -112,7 +133,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       }
       setBackupMsg(
         `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
-        `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, ` +
+        `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, замеров напитка ${measurements?.length ?? 0}, ` +
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
         `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
       )

@@ -1,11 +1,13 @@
-import type { GrinderProfile } from './types'
-import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import type { BrewLog, GrinderProfile } from './types'
+import { stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { readJournalForBackup, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
 import { logForStorage } from './brewlog/grindSource'
+import { extractionBackupPayload } from './extraction/backupRecords'
+import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -40,6 +42,60 @@ export function assertNoLiveBeanBackupCollision(local: AppData, incoming: AppDat
   }
 }
 
+/** An import must not replace a different live cup just because its ID and
+ * updatedAt win the generic merge. Missing legacy anchors are not proof of a collision. */
+export function assertNoLiveCupBackupCollision(
+  local: AppData['logs'], incoming: AppData['logs'], deleted: AppData['deleted'],
+): void {
+  const relevant = new Set(incoming.map(cup => cup.id))
+  const anchors = new Map<string, { startedAt?: number; createdAt?: number }>()
+  const known = (value: number | undefined): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  for (const cups of [local, incoming]) {
+    for (const cup of cups) {
+      if (!relevant.has(cup.id) || (Object.hasOwn(deleted, cup.id) && (cup.updatedAt ?? 0) <= deleted[cup.id])) continue
+      const prior = anchors.get(cup.id)
+      const createdAt = known(cup.createdAt) ? cup.createdAt : undefined
+      const startedAt = known(cup.startedAt) ? cup.startedAt : undefined
+      if ((createdAt !== undefined && prior?.createdAt !== undefined && prior.createdAt !== createdAt) ||
+          (startedAt !== undefined && prior?.startedAt !== undefined && prior.startedAt !== startedAt)) {
+        throw new Error('В копиях найдены разные чашки с одинаковым ID. Импорт остановлен до записи.')
+      }
+      anchors.set(cup.id, { createdAt: prior?.createdAt ?? createdAt, startedAt: prior?.startedAt ?? startedAt })
+    }
+  }
+}
+
+// Keep compile-time coverage aligned with the persisted cup shape. Unknown
+// top-level fields are opaque, including any nested values inside them.
+const KNOWN_CUP_FIELDS = {
+  provenance: true, reference: true, trial: true, id: true, recipeId: true, title: true,
+  method: true, doseG: true, waterG: true, tempC: true, grind: true, steps: true,
+  beanId: true, beanName: true, beanRoastDate: true, waterTdsBand: true,
+  startedAt: true, durationS: true, finalG: true, curve: true, rating: true, taste: true,
+  notes: true, createdAt: true, updatedAt: true,
+} satisfies Record<keyof BrewLog, true>
+
+/** No import may implicitly discard or reinterpret an opaque cup extension.
+ * A tombstone that supersedes the source record is an explicit removal. */
+export function assertOpaqueCupFieldsRetained(
+  local: readonly BrewLog[], incoming: readonly BrewLog[], merged: AppData,
+): void {
+  const winners = new Map(merged.logs.map(cup => [cup.id, cup]))
+  for (const cups of [local, incoming]) {
+    for (const cup of cups) {
+      if (Object.hasOwn(merged.deleted, cup.id) && (cup.updatedAt ?? 0) <= merged.deleted[cup.id]) continue
+      const winner = winners.get(cup.id) as unknown as Record<string, unknown> | undefined
+      for (const [field, value] of Object.entries(cup)) {
+        if (Object.hasOwn(KNOWN_CUP_FIELDS, field) || value === undefined) continue
+        if (!winner || !Object.hasOwn(winner, field) || stableJson(value) !== stableJson(winner[field])) {
+          throw new Error('В журнале есть неизвестные поля чашки, которые нельзя сохранить при слиянии. Импорт остановлен до записи.')
+        }
+      }
+    }
+  }
+}
+
 export function dialInProfilesToRestore(raw: unknown, current: DialInProfile[]): DialInProfile[] {
   const root = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const incoming = sanitizeDialInProfiles(root.dialInProfiles)
@@ -60,8 +116,18 @@ export function profileToRestore(raw: unknown, current: GrinderProfile): Grinder
 export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.slice(0, 10)}.json`
 
 
+const MEASUREMENT_BACKUP_APP = 'brewmate-measurements-backup'
+
 export function parseBackupJson(text: string): unknown {
-  const raw: unknown = JSON.parse(text)
+  const parsed: unknown = JSON.parse(text)
+  let raw = parsed
+  if (parsed && typeof parsed === 'object' && 'app' in parsed && parsed.app === MEASUREMENT_BACKUP_APP) {
+    if (!('version' in parsed) || parsed.version !== 1 || !('data' in parsed) ||
+        !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+      throw new Error('Формат копии измерений не поддерживается. Исходный файл не изменён.')
+    }
+    raw = parsed.data
+  }
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
@@ -122,9 +188,26 @@ export function prepareLocalBackupDownload(
       logs: journal.entries,
     }
     : makeBackup(backupData, profile, exportedAt, dialInProfiles)
+  let observations: ReturnType<typeof extractionBackupPayload> = {}
+  try {
+    observations = extractionBackupPayload(localStorage.getItem(EXTRACTION_RECORDS_KEY), backup.logs, backup.deleted, fromMemory)
+    if ('rawExtractionRecordsRecovery' in observations) {
+      notice = 'Скачана копия с исходными байтами измерений. Обычный импорт этой копии недоступен.'
+    } else if ('archivedExtractionRecordsRecovery' in observations) {
+      notice += ' Замеры удалённых чашек хранятся в файле отдельно и не применяются при импорте.'
+    }
+  } catch {
+    // Keep a downloadable journal even if this unrelated key cannot be read.
+    notice = 'Скачана неполная копия: хранилище измерений недоступно для чтения.'
+    fromMemory = true
+  }
+  // Older importers look only at top-level payload fields and reject empty data.
+  // Never put importable cup records beside measurements on that old surface.
+  const content = { ...backup, ...observations }
+  const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
-    filename: fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
-    text: JSON.stringify(backup, null, 2),
+    filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
+    text: JSON.stringify(extended ? { app: MEASUREMENT_BACKUP_APP, version: 1, data: content } : content, null, 2),
     notice,
     recovery: false,
   }

@@ -1,0 +1,427 @@
+import { expect, test } from '@playwright/test'
+import type { BrewLog } from '../src/types'
+
+test.setTimeout(12_000)
+const journal = 'brewmate.logs.v1', measurements = 'brewmate.extraction-records.v1'
+const fixture = { title: '', id: '', method: 'v60', doseG: 15, waterG: 250, finalG: 250,
+  tempC: 93, steps: [], startedAt: 1, durationS: 150, createdAt: 2 } satisfies BrewLog
+const a = { ...fixture, title: 'V60 A', id: 'A' }
+const b = { ...fixture, title: 'V60 B', id: 'B', startedAt: 12, createdAt: 13 }
+function record(cup: BrewLog, tds: number, full = false) {
+  return { version: 1, id: 'measure-' + cup.id, logId: cup.id,
+    cupAnchor: { createdAt: cup.createdAt, startedAt: cup.startedAt },
+    measurement: { version: 1, selectedReadingIndex: 0,
+      readings: [{ source: 'manual', instrument: 'other-refractometer', tdsPercent: tds, recordedAtMs: 99 }],
+      ...(full ? { actualDryDose: { source: 'user_reported', grams: 15, recordedAtMs: 99 },
+        beverageMass: { source: 'user_reported', grams: 225, recordedAtMs: 99 } } : {}) },
+  }
+}
+async function seed(page: import('@playwright/test').Page, saved: string) {
+  await page.addInitScript(({ journal, measurements, a, b, saved }) => {
+    if (localStorage.getItem('qa134-seeded')) return
+    localStorage.setItem(journal, JSON.stringify([a, b]))
+    localStorage.setItem(measurements, saved)
+    localStorage.setItem('qa134-seeded', 'true')
+  }, { journal, measurements, a, b, saved })
+}
+for (const mode of ['valid', 'recreated', 'opaque'] as const) {
+  test('current journal read-only comparison: ' + mode, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const saved = mode === 'opaque' ? '{"version":2,"future":[7]}' : JSON.stringify([
+      record(a, 1.2, true), record(mode === 'recreated' ? { ...b, createdAt: 777 } : b, 1.4),
+    ])
+    await seed(page, saved)
+    await page.goto('/#/journal')
+    const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await consent.isVisible()) await consent.click()
+    await page.reload()
+    const before = await page.evaluate(key => localStorage.getItem(key), journal)
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+    await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+    const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+    await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(
+      mode === 'valid' ? ['1,2%', '1,4%'] : mode === 'recreated' ? ['1,2%', '—'] : ['—', '—'])
+    await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(
+      mode === 'opaque' ? ['—', '—'] : ['18%', '—'])
+    expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(before)
+    expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe(saved)
+  })
+}
+
+test('download, restore in a fresh profile, retry, and reject a cup identity collision', async ({ browser, page }) => {
+  const ordinary = [record(a, 1.2, true), record(b, 1.4)]
+  const saved = JSON.stringify(ordinary)
+  const { readFile } = await import('node:fs/promises')
+  await seed(page, saved)
+  await page.goto('/#/settings')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  const bytes = await readFile((await file.path())!)
+  expect(JSON.parse(bytes.toString())).toMatchObject({ app: 'brewmate-measurements-backup', data: { extractionRecords: ordinary } })
+  expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe(saved)
+  if (process.env.BREWMATE_OLD_CHECKOUT) {
+    const legacy = await browser.newContext({ baseURL: 'http://127.0.0.1:4174' })
+    try {
+      const older = await legacy.newPage()
+      await older.goto('/#/settings')
+      const consent = older.getByRole('button', { name: 'Понятно', exact: true })
+      if (await consent.isVisible()) await consent.click()
+      const current = () => older.evaluate(({ journal, measurements }) => [
+        localStorage.getItem(journal), localStorage.getItem(measurements), localStorage.getItem('brewmate.recipes.v1'),
+      ], { journal, measurements })
+      const before = await current()
+      const [chooser] = await Promise.all([
+        older.waitForEvent('filechooser'),
+        older.getByRole('button', { name: /Загрузить из файла/ }).click(),
+      ])
+      await chooser.setFiles({ name: 'test-backup.json', mimeType: 'application/json', buffer: bytes })
+      await expect(older.getByText(/в файле нет данных BrewMate/)).toBeVisible()
+      expect(await current()).toEqual(before)
+    } finally { await legacy.close() }
+  }
+  const fresh = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' })
+  try {
+    const target = await fresh.newPage()
+    await target.goto('/#/settings')
+    const notice = target.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const upload = async (buffer: Buffer) => {
+      const [chooser] = await Promise.all([
+        target.waitForEvent('filechooser'),
+        target.getByRole('button', { name: /Загрузить из файла/ }).click(),
+      ])
+      await chooser.setFiles({ name: 'test-backup.json', mimeType: 'application/json', buffer })
+    }
+    const snap = () => target.evaluate(({ journal, measurements }) => [
+      localStorage.getItem(journal), localStorage.getItem(measurements),
+    ], { journal, measurements })
+    await target.evaluate(key => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, value) {
+        if (k === key) throw new DOMException('QA quota rejection', 'QuotaExceededError')
+        return set.call(this, k, value)
+      }
+    }, measurements)
+    await upload(bytes)
+    await expect(target.getByText(/Импорт не применён в интерфейсе/)).toBeVisible()
+    expect((await snap())[1]).toBeNull()
+    await target.reload()
+    await upload(bytes)
+    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    const confirmed = await snap()
+    expect(JSON.parse(confirmed[1]!)).toEqual(ordinary)
+    await upload(bytes)
+    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    expect(await snap()).toEqual(confirmed)
+    const collision = JSON.parse(bytes.toString())
+    collision.data.logs = [{ ...a, createdAt: 999, updatedAt: 1000 }, b]
+    delete collision.data.extractionRecords
+    await upload(Buffer.from(JSON.stringify(collision)))
+    await expect(target.getByText(/измерение не подтверждено действующей чашкой/)).toBeVisible()
+    expect(await snap()).toEqual(confirmed)
+    await target.goto('/#/journal')
+    await target.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    await target.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+    await target.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+    const table = target.getByRole('table', { name: 'Сохранённые измерения чашек' })
+    await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(['1,2%', '1,4%'])
+  } finally { await fresh.close() }
+})
+
+test('deleting a measured cup does not block unrelated import or resurrect the old cup', async ({ page }) => {
+  const saved = JSON.stringify([record(a, 1.2, true), record(b, 1.4)])
+  await seed(page, saved)
+  await page.goto('/#/journal/A')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  await page.getByRole('button', { name: 'Удалить запись', exact: true }).click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  await page.goto('/#/settings')
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  const recipe = { ...a, id: 'unrelated-recipe', title: 'Несвязанный рецепт' }
+  const oldCopy = { app: 'brewmate', version: 1, recipes: [recipe], logs: [a] }
+  await chooser.setFiles({ name: 'old-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(oldCopy)) })
+  await expect(page.getByText(/✅ Импортировано: рецептов 1/)).toBeVisible()
+  await page.reload()
+  const disk = await page.evaluate(({ journal, measurements }) => ({
+    journal: JSON.parse(localStorage.getItem(journal) ?? '[]'),
+    measurements: localStorage.getItem(measurements),
+    recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'),
+    deleted: JSON.parse(localStorage.getItem('brewmate.deleted.v1') ?? '{}'),
+  }), { journal, measurements })
+  expect(disk.journal.map((l: BrewLog) => l.id)).toEqual([b.id])
+  expect(disk.recipes).toEqual(expect.arrayContaining([expect.objectContaining({ id: recipe.id })]))
+  expect(disk.deleted[a.id]).toBeGreaterThan(a.createdAt)
+  expect(disk.measurements).toBe(saved)
+  const { readFile } = await import('node:fs/promises')
+  const [backup] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  const bytes = await readFile((await backup.path())!)
+  const parsed = JSON.parse(bytes.toString())
+  expect(parsed.data.extractionRecords).toEqual([record(b, 1.4)])
+  expect(parsed.data.archivedExtractionRecordsRecovery).toBe(saved)
+  const [reimport] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  await reimport.setFiles({ name: 'new-backup.json', mimeType: 'application/json', buffer: bytes })
+  await expect(page.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+  expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe(saved)
+})
+
+test('two actual manual measurements save offline, survive reload and compare by cup', async ({ context, page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await seed(page, '[]')
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/#/journal/A')
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await context.setOffline(true)
+
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  const store = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
+  const originalJournal = await page.evaluate(key => localStorage.getItem(key), journal)
+  const submit = panel.getByRole('button', { name: 'Сохранить замер', exact: true })
+  await expect(panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })).toHaveValue('')
+  await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,20')
+  await panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('15')
+  await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('225')
+  await page.evaluate(key => {
+    const set = Storage.prototype.setItem
+    let blocked = true
+    Storage.prototype.setItem = function (k, value) {
+      if (k === key && blocked) {
+        blocked = false
+        throw new DOMException('QA quota rejection', 'QuotaExceededError')
+      }
+      return set.call(this, k, value)
+    }
+  }, measurements)
+  await submit.click()
+  await expect(panel.getByRole('alert')).toHaveText(/Замер не подтверждён/)
+  await expect(panel.getByLabel('TDS напитка, %', { exact: true })).toHaveValue('1,20')
+  expect(await store()).toEqual([])
+  await submit.click()
+  await expect(panel.getByText('Замер сохранён на устройстве.', { exact: true })).toBeVisible()
+  expect((await store()).length).toBe(1)
+  await page.evaluate(() => { location.hash = '#/journal/B' })
+  await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
+  await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,40')
+  await submit.click()
+  await expect(panel.getByText(/TDS 1,4%; EY нет данных/)).toBeVisible()
+  const records = await store()
+  expect(records).toHaveLength(2)
+  expect(records[0]).toMatchObject({ logId: a.id, cupAnchor: { createdAt: a.createdAt, startedAt: a.startedAt } })
+  expect(records[1]).toMatchObject({ logId: b.id, cupAnchor: { createdAt: b.createdAt, startedAt: b.startedAt } })
+  expect(records[1].measurement).not.toHaveProperty('beverageMass')
+  expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(originalJournal)
+  const loaded = await page.reload()
+  expect(loaded?.fromServiceWorker()).toBe(true)
+  await expect(panel.getByText(/TDS 1,4%; EY нет данных/)).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/journal' })
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+  await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+  const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+  await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(['1,2%', '1,4%'])
+  await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['18%', '—'])
+  expect(await store()).toEqual(records)
+})
+
+test('old cup form cannot save after another tab deletes the cup', async ({ page, context }) => {
+  await seed(page, '[]')
+  await page.goto('/#/journal/A')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,20')
+  const second = await context.newPage()
+  await second.goto('/#/journal/A')
+  const otherNotice = second.getByRole('button', { name: 'Понятно', exact: true })
+  if (await otherNotice.isVisible()) await otherNotice.click()
+  await second.getByRole('button', { name: 'Удалить запись', exact: true }).click()
+  await expect(second).toHaveURL(/#\/journal$/)
+  await panel.getByRole('button', { name: 'Сохранить замер', exact: true }).click()
+  await expect(panel.getByRole('alert')).toHaveText(/Чашка изменилась или удалена/)
+  expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe('[]')
+})
+
+for (const deleteFirst of [true, false]) {
+  test('simultaneous measurement and deletion: ' + (deleteFirst ? 'delete first' : 'save first'), async ({ page, context }) => {
+    const lock = 'brewmate:journal-mutation:v1'
+    await seed(page, '[]')
+    await page.goto('/#/journal/A')
+    const blocker = await context.newPage()
+    await blocker.goto('/#/journal/B')
+    const deleting = await context.newPage()
+    await deleting.goto('/#/journal/A')
+    for (const tab of [page, deleting]) {
+      const consent = tab.getByRole('button', { name: 'Понятно', exact: true })
+      if (await consent.isVisible()) await consent.click()
+    }
+    const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+    await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,2')
+    const submit = panel.getByRole('button', { name: 'Сохранить замер', exact: true })
+    const remove = deleting.getByRole('button', { name: 'Удалить запись', exact: true })
+    await blocker.evaluate(lockName => {
+      void navigator.locks.request(lockName, async () => {
+        await new Promise<void>(resolve => window.addEventListener('qa-release-lock', () => resolve(), { once: true }))
+      })
+    }, lock)
+    const lockState = () => blocker.evaluate(name => navigator.locks.query().then(s => ({
+      held: s.held?.filter(l => l.name === name).length ?? 0,
+      pending: s.pending?.filter(l => l.name === name).length ?? 0,
+    })), lock)
+    const disk = () => page.evaluate(({ journal, measurements }) => ({
+      logs: JSON.parse(localStorage.getItem(journal) ?? '[]') as BrewLog[],
+      observations: JSON.parse(localStorage.getItem(measurements) ?? '[]'),
+      deleted: JSON.parse(localStorage.getItem('brewmate.deleted.v1') ?? '{}'),
+    }), { journal, measurements })
+    try {
+      await expect.poll(lockState).toEqual({ held: 1, pending: 0 })
+      const before = await disk()
+      await (deleteFirst ? remove : submit).click()
+      await expect.poll(lockState, { timeout: 3000 }).toEqual({ held: 1, pending: 1 })
+      await (deleteFirst ? submit : remove).click()
+      await expect.poll(lockState, { timeout: 3000 }).toEqual({ held: 1, pending: 2 })
+      expect(await disk()).toEqual(before)
+      await blocker.evaluate(() => window.dispatchEvent(new Event('qa-release-lock')))
+      await expect(deleting).toHaveURL(/#\/journal$/)
+      if (deleteFirst) await expect(panel.getByRole('alert')).toHaveText(/Чашка изменилась или удалена/)
+      else await expect(panel.getByRole('status').getByText('Замер сохранён на устройстве.', { exact: true })).toBeVisible()
+      const after = await disk()
+      expect(after.logs).toEqual(before.logs.filter(l => l.id !== a.id))
+      expect(after.deleted[a.id]).toBeGreaterThan(a.createdAt)
+      expect(after.observations).toHaveLength(deleteFirst ? 0 : 1)
+      if (!deleteFirst) expect(after.observations[0]).toMatchObject({ logId: a.id, cupAnchor: { createdAt: a.createdAt, startedAt: a.startedAt } })
+      await page.reload()
+      await expect(page.getByRole('region', { name: 'Экстракция', exact: true })).toHaveCount(0)
+    } finally { await blocker.close() }
+  })
+}
+
+test('without Web Locks, observation and deletion explain the refusal while history and backup remain usable', async ({ page }) => {
+  const saved = JSON.stringify([record(a, 1.2, true), record(b, 1.4)])
+  await seed(page, saved)
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }) })
+  await page.goto('/#/journal/A')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const snapshot = () => page.evaluate(({ journal, measurements }) => [
+    localStorage.getItem(journal), localStorage.getItem(measurements), localStorage.getItem('brewmate.deleted.v1'),
+  ], { journal, measurements })
+  const before = await snapshot()
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  await expect(panel.getByText(/не поддерживает безопасное сохранение замеров/)).toBeVisible()
+  await expect(panel.getByText(/TDS 1,2%; расчётный EY 18%/)).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Сохранить замер' })).toBeDisabled()
+  await expect(page.getByText(/не поддерживает безопасное удаление чашки/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Удалить запись' })).toBeDisabled()
+  await page.goto('/#/settings')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  const { readFile } = await import('node:fs/promises')
+  const backup = JSON.parse(await readFile((await download.path())!, 'utf8'))
+  expect(backup.data.extractionRecords).toEqual(JSON.parse(saved))
+  expect(await snapshot()).toEqual(before)
+})
+
+test('backup import refuses an unmeasured cup identity collision before changing the journal', async ({ page }) => {
+  await seed(page, '[]')
+  await page.goto('/#/settings')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const snapshot = () => page.evaluate(({ journal, measurements }) => [
+    localStorage.getItem(journal), localStorage.getItem(measurements),
+  ], { journal, measurements })
+  const before = await snapshot()
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  const copy = { app: 'brewmate', version: 1, logs: [{ ...a, title: 'Отдельная чашка', startedAt: 773, createdAt: 774, updatedAt: 1000 }] }
+  await chooser.setFiles({ name: 'unmeasured-collision.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copy)) })
+  await expect(page.getByText(/разные чашки с одинаковым ID/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+  const [sameIdentity] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+  ])
+  const corrected = { ...copy, logs: [{ ...a, title: 'Уточнённая чашка', updatedAt: 1000 }] }
+  await sameIdentity.setFiles({ name: 'same-cup-edit.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(corrected)) })
+  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  const [raw] = await snapshot()
+  expect(JSON.parse(raw!).find((cup: BrewLog) => cup.id === a.id).title).toBe('Уточнённая чашка')
+})
+
+test('backup import refuses to discard or overwrite an opaque cup field', async ({ page }) => {
+  const opaque = { version: 3, details: { foo: ['kept', 7] } }
+  await page.addInitScript(({ journal, measurements, a, b, opaque }) => {
+    if (localStorage.getItem('qa134-opaque-seeded')) return
+    localStorage.setItem(journal, JSON.stringify([{ ...a, futureCue: opaque }, b]))
+    localStorage.setItem(measurements, '[]')
+    localStorage.setItem('qa134-opaque-seeded', 'true')
+  }, { journal, measurements, a, b, opaque })
+  await page.goto('/#/settings')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const snapshot = () => page.evaluate(({ journal, measurements }) => [
+    localStorage.getItem(journal), localStorage.getItem(measurements),
+  ], { journal, measurements })
+  const before = await snapshot()
+  expect(JSON.parse(before[0]!)[0].futureCue).toEqual(opaque)
+  const upload = async (cup: object) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+    ])
+    await chooser.setFiles({ name: 'opaque-cup.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [cup] })) })
+  }
+  await upload({ ...a, title: 'Правка без неизвестного поля', updatedAt: 1000 })
+  await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+  await upload({ ...a, futureCue: { version: 3, different: true }, updatedAt: 1001 })
+  await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+  await upload({ ...a, title: 'Обычная правка чашки', futureCue: opaque, updatedAt: 1002 })
+  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  const after = await snapshot()
+  expect(JSON.parse(after[0]!).find((cup: BrewLog) => cup.id === a.id)).toMatchObject({
+    title: 'Обычная правка чашки', futureCue: opaque,
+  })
+  expect(after[1]).toBe(before[1])
+})
+
+test('without Web Locks an ordinary journal still allows deletion if there are no measurements', async ({ page }) => {
+  await seed(page, '[]')
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }) })
+  await page.goto('/#/journal/A', { waitUntil: 'domcontentloaded' })
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const remove = page.getByRole('button', { name: 'Удалить запись', exact: true })
+  await expect(remove).toBeEnabled({ timeout: 3500 })
+  await remove.click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  const snapshot = await page.evaluate(({ journal, measurements }) => ({
+    ids: JSON.parse(localStorage.getItem(journal)!).map((cup: BrewLog) => cup.id),
+    measurements: localStorage.getItem(measurements),
+    deleted: JSON.parse(localStorage.getItem('brewmate.deleted.v1')!),
+  }), { journal, measurements })
+  expect(snapshot.ids).toEqual(['B'])
+  expect(snapshot.measurements).toBe('[]')
+  expect(snapshot.deleted.A).toBeGreaterThan(a.createdAt)
+})

@@ -8,8 +8,16 @@ const TIMEOUT = 'Журнал занят другой вкладкой. Повт
 let held = false
 
 function manager(): LockManager | undefined {
-  const locks = globalThis.navigator?.locks
-  return locks && typeof locks.request === 'function' ? locks : undefined
+  try {
+    const locks = globalThis.navigator?.locks
+    return locks && typeof locks.request === 'function' ? locks : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function canUseJournalMutation(): boolean {
+  return manager() !== undefined
 }
 
 export async function withJournalMutation<T>(operation: () => T, signal?: AbortSignal): Promise<T> {
