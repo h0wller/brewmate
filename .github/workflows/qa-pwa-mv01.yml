@@ -1,11 +1,11 @@
-name: PWA prebrew stale plan QA
+name: Published prebrew acceptance #278
 'on':
   push:
     branches: [qa/pwa-mv01-20261215]
 permissions:
   contents: read
 jobs:
-  stale-plan:
+  prebrew-acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Materialize exact #278 candidate and isolated QA spec
+      - name: Materialize exact published candidate
         shell: bash
         run: |
           set -euo pipefail
@@ -26,69 +26,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/candidate"
           git archive '740ae8bd7dbf1a99e88e3c163bbc7a8d4cea8c6a' | tar -x -C "$RUNNER_TEMP/candidate"
           cd "$RUNNER_TEMP/candidate"
+          test "$(git hash-object qa/prebrew-acceptance.pw.ts)" = 'a26ab8dac446dd406f7f42e1cbab784357c848fa'
+          test "$(git hash-object playwright.prebrew-acceptance.config.ts)" = 'ea2980c99a086f38aa8dd66e11e0a234e88d04b1'
           test "$(git hash-object src/App.tsx)" = '63026da5e7d1c12e1e5b50076a731a88702d9acc'
           test "$(git hash-object src/ui/shell/PreparedV60Card.tsx)" = '53ea1ad23faa3ab57f0e32a4a3bf0d73524b469c'
-          cat > qa/prebrew-stale-qa.pw.ts <<'QA_SPEC'
-          import { expect, test, type Page } from '@playwright/test'
-          import type { Recipe } from '../src/types'
-          const origin = 'http://127.0.0.1:4173'
-          const recipeKey = 'brewmate.recipes.v1'
-          const fixture: Recipe = { id:'qa-cross-tab-plan', title:'QA cross-tab V60', method:'v60', doseG:15, waterG:250, tempC:93, steps:[{duration:45,pourTo:45},{duration:45,pourTo:150},{duration:90,pourTo:250}], createdAt:1, updatedAt:1 }
-          const snapshot = (p:Page) => p.evaluate(key => ({recipe:localStorage.getItem(key), logs:localStorage.getItem('brewmate.logs.v1'), deleted:localStorage.getItem('brewmate.deleted.v1'), drafts:Object.keys(localStorage).filter(k=>k.startsWith('brewmate.active-brew.v1:')).sort().map(k=>[k,localStorage.getItem(k)])}),recipeKey)
-          test.use({viewport:{width:390,height:844},storageState:{cookies:[],origins:[{origin,localStorage:[{name:recipeKey,value:JSON.stringify([fixture])},{name:'brewmate.logs.v1',value:'[]'}]}]}})
-          test('stale prepared V60 must not open after confirmed recipe edit in a second tab',async({page,context,request})=>{
-            expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
-            await page.goto('/#/')
-            await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true)
-            const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
-            const shortcut=page.getByRole('button',{name:'Открыть V60',exact:true})
-            const card=page.getByRole('region',{name:'Сохранённый V60'})
-            await expect(card).toContainText('15 г')
-            const before=await snapshot(page)
-            expect(JSON.parse(before.recipe!)).toEqual([fixture]);expect(before.drafts).toEqual([])
-            const other=await context.newPage()
-            await other.goto('/#/brew/'+fixture.id)
-            await other.getByRole('button',{name:/Изменить рецепт/}).click()
-            const dose=other.getByLabel('Кофе, г',{exact:true})
-            await dose.fill('18');await dose.press('Tab')
-            await other.getByRole('button',{name:'Сохранить',exact:true}).click()
-            await expect.poll(async()=>JSON.parse((await snapshot(other)).recipe!)[0].doseG).toBe(18)
-            const committed=await snapshot(other)
-            expect(committed.drafts).toEqual([]);expect(committed.logs).toBe(before.logs);expect(committed.deleted).toBe(before.deleted)
-            expect(JSON.parse(committed.recipe!)[0].id).toBe(fixture.id)
-            await expect(card).toContainText('15 г')
-            await shortcut.click()
-            await expect(page).toHaveURL(/#\/$/)
-            await expect(shortcut).toHaveCount(0)
-            await expect(page.getByRole('status').filter({hasText:'Быстрый запуск недоступен'})).toBeVisible()
-            await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeFocused()
-            await expect(page.getByText('QA cross-tab V60',{exact:true})).toHaveCount(1)
-            await expect(page.getByText(/18 г · 300 г воды/)).toBeVisible()
-            expect(await snapshot(page)).toEqual(committed)
-            await page.getByText(fixture.title,{exact:true}).click()
-            await expect(page).toHaveURL(new RegExp('#/brew/'+fixture.id+'$'))
-            await expect(page.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
-            expect(await snapshot(page)).toEqual(committed)
-            console.log('PREBREW-STALE-SNAPSHOT',JSON.stringify({before:JSON.parse(before.recipe!),after:JSON.parse(committed.recipe!),staleShortcutBlocked:true,manualTimerIdle:true,noStorageChanges:true}))
-          })
-          QA_SPEC
-          cat > playwright.prebrew-stale-qa.config.ts <<'QA_CONFIG'
-          import { defineConfig } from '@playwright/test'
-          import base from './playwright.config'
-          export default defineConfig({ ...base,testDir:'./qa',testMatch:'**/prebrew-stale-qa.pw.ts',workers:1 })
-          QA_CONFIG
-          sha256sum qa/prebrew-stale-qa.pw.ts playwright.prebrew-stale-qa.config.ts
           npm ci --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium
-      - name: Run only new independent stale plan scenario
+      - name: Run existing eight mobile acceptance cases without modification
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/candidate"
           set +e
-          CI=1 npm run test:e2e -- --config playwright.prebrew-stale-qa.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-stale-raw.log"
+          CI=1 npm run test:e2e -- --config playwright.prebrew-acceptance.config.ts 2>&1 | tee "$RUNNER_TEMP/prebrew-acceptance-raw.log"
           result=${PIPESTATUS[0]}
           set -e
-          printf 'PREBREW_STALE_EXIT=%s\n' "$result"
-          sha256sum "$RUNNER_TEMP/prebrew-stale-raw.log"
+          printf 'PREBREW_ACCEPTANCE_EXIT=%s\n' "$result"
+          sha256sum "$RUNNER_TEMP/prebrew-acceptance-raw.log"
           exit "$result"
