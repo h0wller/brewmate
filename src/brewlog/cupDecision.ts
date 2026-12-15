@@ -36,7 +36,12 @@ export function linkSource(recipeId: string, log: BrewLog) {
     if (localStorage.getItem(key) !== null) return false
     const identity = JSON.stringify([log.id, log.createdAt])
     localStorage.setItem(key, identity)
-    return localStorage.getItem(key) === identity
+    if (localStorage.getItem(key) !== identity) return false
+    return () => {
+      try {
+        if (localStorage.getItem(key) === identity) localStorage.removeItem(key)
+      } catch { /* The unlinked recipe ID is never reused. */ }
+    }
   } catch { return false }
 }
 

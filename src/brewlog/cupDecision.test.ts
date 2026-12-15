@@ -51,9 +51,12 @@ it('compares by local source identity and never infers taste or measurements', (
     ...plan, id: 'new', title: 'Проба · Стартовый V60', doseG: 16, createdAt: 300,
   })
   const second = { ...cup, id: 'two', recipeId: 'new' }
-  expect(linkSource('new', cup)).toBe(true)
+  const unlink = linkSource('new', cup)
+  expect(unlink).toBeTypeOf('function')
   expect(linkSource('new', second)).toBe(false)
   expect(trialSource(second, [second, cup])).toBe(cup)
   expect(trialSource(second, [second, cup, cup])).toBeUndefined()
   expect(trialSource(second, [second, { ...cup, createdAt: 777 }])).toBeUndefined()
+  if (unlink) unlink()
+  expect(trialSource(second, [second, cup])).toBeUndefined()
 })

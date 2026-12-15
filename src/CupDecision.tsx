@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { decisions, doseTrial, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
-import { uid } from './storage'
+import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import './cupDecision.css'
 
 export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
@@ -34,12 +34,28 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
   function startTrial() {
     const recipe = doseTrial(plan, dose, uid(), Date.now())
     if (!recipe) return
-    if (!linkSource(recipe.id, log)) {
+    if (!canRepeatStoredPlan(log)) {
+      setError('Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.')
+      return
+    }
+    const unlink = linkSource(recipe.id, log)
+    if (!unlink) {
       setError('Не удалось связать пробу с чашкой. Проверьте свободное место на устройстве.')
       return
     }
     setError('')
-    onMakeTrial(recipe)
+    // The existing synchronous save callback returns void. Confirm that this
+    // specific new recipe reached storage before retaining the local link.
+    try {
+      onMakeTrial(recipe)
+    } finally {
+      const saved = loadRecipeListSnapshot().recipes.some(row =>
+        row.id === recipe.id && row.createdAt === recipe.createdAt)
+      if (!saved) {
+        unlink()
+        setError('Проба не сохранена. Проверьте хранилище и обновите список рецептов.')
+      }
+    }
   }
 
   return <section className="cup-decision recipe-panel" aria-label="Быстрая оценка">

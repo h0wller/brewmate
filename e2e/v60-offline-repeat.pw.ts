@@ -149,3 +149,44 @@ test('quick local decision → manual dose trial → compare → save plan offli
   expect(saved.id).not.toBe(candidate.id)
   expect(await logs()).toEqual(both)
 })
+
+test('trial checks fresh source, markers and recipe write before retaining a link', async ({ context, page, request }) => {
+  await request.post('/__e2e/switch', { data: { version: 'v1' } })
+  await page.goto('/#/')
+  const source: BrewLog = {
+    id: 'test-source', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 94,
+    steps: [{ duration: 90, pourTo: 250 }], startedAt: 10, createdAt: 10, updatedAt: 10, durationS: 90,
+  }
+  const other = await context.newPage()
+  await other.goto('/#/')
+  await other.evaluate(cup => localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup])), source)
+  await page.goto('/#/journal/test-source')
+  await page.reload()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await button('Доработать').click()
+  await page.getByLabel('Новая доза кофе, г').fill('16')
+  const create = button('Создать пробу с новой дозой')
+  const panel = page.getByRole('region', { name: 'Быстрая оценка' })
+  const links = () => other.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('brewmate.trial-source.')))
+  const before = await other.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+  await other.evaluate(() => localStorage.setItem('brewmate.deleted.v1', '{"test-source":12}'))
+  await create.click()
+  await expect(panel.getByRole('alert')).toContainText('чашка изменилась или удалена')
+  expect(await links()).toEqual([])
+  await other.evaluate(cup => {
+    localStorage.setItem('brewmate.deleted.v1', '{}')
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([{ ...cup, doseG: 17 }]))
+  }, source)
+  await create.click()
+  expect(await other.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
+  expect(await links()).toEqual([])
+  await other.evaluate(cup => {
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+    localStorage.setItem('brewmate.recipes.v1', '[{"id":"other","opaque":42}]')
+  }, source)
+  await create.click()
+  await expect(panel.getByRole('alert')).toContainText('Проба не сохранена')
+  expect(await links()).toEqual([])
+  expect(await other.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe('[{"id":"other","opaque":42}]')
+})
