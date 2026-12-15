@@ -211,3 +211,20 @@ test('trial checks fresh source, markers and recipe write before retaining a lin
   expect(await links()).toEqual([])
   expect(await other.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe('[{"id":"other","opaque":42}]')
 })
+
+test('Today preserves opaque timer drafts while showing valid paused sessions', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const raw = JSON.stringify({ version: 2, recipeId: 'draft-unknown', status: 'pause', futureField: 42 })
+  await page.addInitScript(({ opaque }) => {
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify(['draft-unknown', 'draft-paused'].map(id => ({
+      id, title: id, doseG: 15, waterG: 250, tempC: 93, steps: [],
+    }))))
+    localStorage.setItem('brewmate.active-brew.v1:draft-unknown', opaque)
+    localStorage.setItem('brewmate.active-brew.v1:draft-paused',
+      JSON.stringify({ version: 1, recipeId: 'draft-paused', status: 'pause', elapsed: 15, savedAt: 1000, samples: [] }))
+  }, { opaque: raw })
+  await page.goto('/#/')
+  await expect(page.getByText('draft-unknown', { exact: true })).toBeVisible()
+  await expect(page.getByText('Незавершённое заваривание · Продолжить', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.active-brew.v1:draft-unknown'))).toBe(raw)
+})

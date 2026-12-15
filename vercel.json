@@ -32,7 +32,8 @@
       "feat/bm07-cupping-methods": false,
       "feat/234-vision-bench-lazy": false,
       "fix/131-fresh-journal-backup": false,
-      "dot/142-bean-edit-integrity": false
+      "dot/142-bean-edit-integrity": false,
+      "dot/255-mobile-v60-prebrew": false
     }
   }
 }

@@ -106,18 +106,7 @@ function removeCorruptSession(storage: StorageReader, key: string): void {
   }
 }
 
-function readSession(storage: StorageReader, recipeId: string): ActiveBrewSession | null {
-  const key = activeBrewSessionKey(recipeId)
-  let raw: string | null
-
-  try {
-    raw = storage.getItem(key)
-  } catch (error) {
-    reportStorageError(key, error)
-    return null
-  }
-  if (raw === null) return null
-
+function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!isRecord(parsed)
@@ -130,7 +119,6 @@ function readSession(storage: StorageReader, recipeId: string): ActiveBrewSessio
       || typeof parsed.savedAt !== 'number'
       || !Number.isFinite(parsed.savedAt)
       || parsed.savedAt < 0) {
-      removeCorruptSession(storage, key)
       return null
     }
 
@@ -142,9 +130,25 @@ function readSession(storage: StorageReader, recipeId: string): ActiveBrewSessio
       samples: sanitizeSamples(parsed.samples),
     }
   } catch {
-    removeCorruptSession(storage, key)
     return null
   }
+}
+
+function readSession(storage: StorageReader, recipeId: string): ActiveBrewSession | null {
+  const key = activeBrewSessionKey(recipeId)
+  let raw: string | null
+
+  try {
+    raw = storage.getItem(key)
+  } catch (error) {
+    reportStorageError(key, error)
+    return null
+  }
+  if (raw === null) return null
+
+  const session = parseSession(raw, recipeId)
+  if (!session) removeCorruptSession(storage, key)
+  return session
 }
 
 /** Persist one unfinished session separately from BrewLog and AppData. */
@@ -196,11 +200,31 @@ export function restoreActiveBrewSession(
   }
 }
 
+type ActiveBrewInspection =
+  | { kind: 'none' | 'unknown' }
+  | { kind: 'present'; status: ActiveBrewStatus }
+
+/** A recipe-list read must never trigger the timer's restore cleanup. */
+export function inspectActiveBrewSession(
+  storage: Pick<Storage, 'getItem'>,
+  recipeId: string,
+): ActiveBrewInspection {
+  try {
+    const raw = storage.getItem(activeBrewSessionKey(recipeId))
+    if (raw === null) return { kind: 'none' }
+    const session = parseSession(raw, recipeId)
+    return session ? { kind: 'present', status: session.status } : { kind: 'unknown' }
+  } catch {
+    return { kind: 'unknown' }
+  }
+}
+
 export function getActiveBrewSessionStatus(
-  storage: StorageReader,
+  storage: Pick<Storage, 'getItem'>,
   recipeId: string,
 ): ActiveBrewStatus | null {
-  return readSession(storage, recipeId)?.status ?? null
+  const inspected = inspectActiveBrewSession(storage, recipeId)
+  return inspected.kind === 'present' ? inspected.status : null
 }
 
 export function hasActiveBrewSession(storage: StorageReader, recipeId: string): boolean {
