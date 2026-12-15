@@ -233,10 +233,23 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
 
   it('retains the ordinary backup contract with a compatible journal', () => {
     install(120)
-    const data = { ...emptyData(), logs: loadLogs(), deleted: { ordinary: 90 } }
+    const data = { ...emptyData(), logs: loadLogs(), deleted: { uncommitted: 90 } }
+    const persisted = [{ ...data.logs[0], notes: 'another tab', futureField: { keep: true } }]
+    store[key] = JSON.stringify(persisted)
+    store[deletionKey] = '{"ordinary":90}'
+    const before = { ...store }
     const file = prepareLocalBackupDownload(data, emptyProfile(), '2026-12-05T00:00:00.000Z')
     expect(file.filename).toBe('brewmate-2026-12-05.json')
-    expect(JSON.parse(file.text).deleted).toEqual(data.deleted)
+    expect(JSON.parse(file.text)).toMatchObject({ version: 1, logs: persisted, deleted: { ordinary: 90 } })
+    expect(JSON.parse(file.text).deleted).not.toHaveProperty('uncommitted')
+    expect(store).toEqual(before)
+  })
+
+  it('does not present a full backup when the persisted deletion markers cannot be parsed', () => {
+    install(120)
+    store[deletionKey] = '{broken'
+    expect(() => prepareLocalBackupDownload(emptyData(), emptyProfile())).toThrow()
+    expect(store[deletionKey]).toBe('{broken')
   })
 
   it('exports malformed JSON unchanged instead of pretending it is a full backup', () => {

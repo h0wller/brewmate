@@ -81,3 +81,46 @@ test('compares two saved journal cups offline without writing their data', async
   }))
   expect(after).toEqual({ state: before, writes: [] })
 })
+
+test('compares weight traces for identical V60 plans without filling missing steps', async ({ context, page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const cup: BrewLog = {
+    id: 'trace-first', title: 'V60 A', recipeId: 'v60-plan', method: 'v60',
+    doseG: 15, waterG: 250, tempC: 93, startedAt: 1, createdAt: 100001, durationS: 90,
+    steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }],
+    curve: [{ t: 0, g: 0 }, { t: 30, g: 45 }, { t: 90, g: 250 }],
+  }
+  const cups = [
+    cup,
+    { ...cup, id: 'trace-second', title: 'V60 B', curve: [{ t: 0, g: 0 }, { t: 30, g: 55 }] },
+    { ...cup, id: 'trace-gap', title: 'V60 C', curve: [{ t: 0, g: 0 }, { t: 70, g: 190 }, { t: 90, g: 250 }] },
+    { ...cup, id: 'trace-new-target', title: 'V60 D', steps: [{ duration: 30, pourTo: 60 }, { duration: 60, pourTo: 250 }],
+      curve: [{ t: 0, g: 0 }, { t: 30, g: 55 }] },
+  ]
+  const journal = JSON.stringify(cups)
+  await context.addInitScript(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
+  await page.goto('/#/journal')
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).press('Enter')
+  await context.setOffline(true)
+  const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+  await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('trace-first')
+  await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-second')
+  const plan = panel.getByRole('row', { name: /Шаги по плану/ })
+  await expect(plan.getByText('Различается')).toHaveCount(0)
+  const first = panel.getByRole('row', { name: /Шаг 1: прирост веса/ })
+  await expect(first.getByRole('cell')).toHaveText(['45 г', '55 г'])
+  await expect(first.getByText('Различается')).toBeVisible()
+  const second = panel.getByRole('row', { name: /Шаг 2: прирост веса/ })
+  await expect(second.getByRole('cell')).toHaveText(['205 г', 'Нет замера'])
+  await expect(second.getByText('Различается')).toHaveCount(0)
+  await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-gap')
+  await expect(second.getByRole('cell')).toHaveText(['205 г', 'Нет замера'])
+  await expect(second.getByText('Различается')).toHaveCount(0)
+  await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-new-target')
+  await expect(plan.getByText('Различается')).toBeVisible()
+  await expect(panel.getByText(/цели пролива различаются; данные весов сопоставлены по одинаковым интервалам/)).toBeVisible()
+  await expect(first.getByRole('cell')).toHaveText(['45 г', '55 г'])
+  await expect(second.getByRole('cell')).toHaveText(['205 г', 'Нет замера'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})

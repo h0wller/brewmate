@@ -143,6 +143,25 @@ test('quick local decision → manual dose trial → compare → save plan offli
   await page.getByText('Сравнить с исходной чашкой').press('Enter')
   await expect(page.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
   await expect(page.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')).toHaveText(['Доработать', 'Повторить'])
+  const form = page.getByRole('form', { name: 'Сравнить экстракцию по ручным замерам' })
+  await expect(form).toBeHidden()
+  await page.getByText('Сравнить экстракцию по ручным замерам', { exact: true }).press('Enter')
+  const beforeCalculation = await recipes()
+  for (const [label, tds, actualDose, beverage] of [
+    ['Первая чашка:', '1,20', '15', '225'],
+    ['Вторая чашка:', '1,40', '15,8', '237'],
+  ]) {
+    const group = form.getByRole('group', { name: new RegExp(label) })
+    await expect(group.getByLabel('Фактическая доза сухого кофе, г')).toHaveValue('')
+    await group.getByLabel('TDS напитка, %').fill(tds)
+    await group.getByLabel('Фактическая доза сухого кофе, г').fill(actualDose)
+    await group.getByLabel('Масса напитка без тары, г').fill(beverage)
+  }
+  await button('Рассчитать и сравнить').click()
+  await expect(page.getByRole('row', { name: /Расчётный выход экстракции/ }).getByRole('cell')).toHaveText(['18', '21'])
+  await expect(page.getByText(/EY \+3 п\. п\./)).toBeVisible()
+  expect(await logs()).toEqual(both)
+  expect(await recipes()).toEqual(beforeCalculation)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   await button('Сохранить удачный план').click()
   await expect(button('Старт')).toBeEnabled()

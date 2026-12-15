@@ -125,9 +125,16 @@ function readJournalSource(): { raw: string | null; entries: unknown } {
 
 /* Read the original bytes, not the sanitized projection that App renders.
    Invalid JSON is also protected: a failed read must never become an empty save. */
-export function readProtectedJournal(): string | null {
+export function readJournalForBackup(): { entries: BrewLog[]; recoveryRaw: null } | { entries: null; recoveryRaw: string } {
   const { raw, entries } = readJournalSource()
-  return !Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }) ? raw : null
+  if (raw !== null && (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }))) {
+    return { entries: null, recoveryRaw: raw }
+  }
+  return { entries: entries as BrewLog[], recoveryRaw: null }
+}
+
+export function readProtectedJournal(): string | null {
+  return readJournalForBackup().recoveryRaw
 }
 
 export function assertLocalJournalWritable(): void {

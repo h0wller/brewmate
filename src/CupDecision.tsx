@@ -3,6 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { decisions, doseTrial, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
+import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import './cupDecision.css'
 
@@ -91,6 +92,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
         </tbody>
       </table>
       {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
+      {source.method === 'v60' && log.method === 'v60' && (
+        <ExtractionComparison key={JSON.stringify([source.id, log.id])}
+          firstTitle={source.title} secondTitle={log.title} />
+      )}
     </details>}
     {decision !== 'Не повторять' && decision !== 'Доработать' &&
       <button type="button" className="btn" onClick={onSave}>
