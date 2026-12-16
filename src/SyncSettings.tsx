@@ -104,7 +104,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, currentJournal.entries,
         )
         assertNoLiveCupBackupCollision(currentJournal.entries, incoming.logs, merged.deleted)
-        assertOpaqueCupFieldsRetained(currentJournal.entries, incoming.logs, merged)
+        assertOpaqueCupFieldsRetained(currentJournal.entries, raw, merged)
         const dialInProfiles = rawProfiles.length
           ? dialInProfilesToRestore(raw, loadDialInProfiles())
           : merged.dialInProfiles

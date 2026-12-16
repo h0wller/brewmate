@@ -4,6 +4,7 @@ import { migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
@@ -123,11 +124,19 @@ function readJournalSource(): { raw: string | null; entries: unknown } {
   catch { return { raw, entries: null } }
 }
 
+function wouldLoseOpaqueJournalFields(entries: unknown[]): boolean {
+  return entries.some(entry => {
+    if (retainsOpaqueCupFields(entry, undefined)) return false
+    const [projected] = sanitizeData({ logs: [entry] }).logs
+    return !retainsOpaqueCupFields(entry, projected ? logForStorage(projected) : undefined)
+  })
+}
+
 /* Read the original bytes, not the sanitized projection that App renders.
    Invalid JSON is also protected: a failed read must never become an empty save. */
 export function readJournalForBackup(): { entries: BrewLog[]; recoveryRaw: null } | { entries: null; recoveryRaw: string } {
   const { raw, entries } = readJournalSource()
-  if (raw !== null && (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }))) {
+  if (raw !== null && (!Array.isArray(entries) || wouldDiscardOpaqueCurveEvidence({ logs: entries }) || wouldLoseOpaqueJournalFields(entries))) {
     return { entries: null, recoveryRaw: raw }
   }
   return { entries: entries as BrewLog[], recoveryRaw: null }

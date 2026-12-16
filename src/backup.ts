@@ -1,10 +1,11 @@
 import type { BrewLog, GrinderProfile } from './types'
-import { stableJson, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
+import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { readJournalForBackup, readStoredDeleted } from './storage'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
+import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
@@ -66,31 +67,20 @@ export function assertNoLiveCupBackupCollision(
   }
 }
 
-// Keep compile-time coverage aligned with the persisted cup shape. Unknown
-// top-level fields are opaque, including any nested values inside them.
-const KNOWN_CUP_FIELDS = {
-  provenance: true, reference: true, trial: true, id: true, recipeId: true, title: true,
-  method: true, doseG: true, waterG: true, tempC: true, grind: true, steps: true,
-  beanId: true, beanName: true, beanRoastDate: true, waterTdsBand: true,
-  startedAt: true, durationS: true, finalG: true, curve: true, rating: true, taste: true,
-  notes: true, createdAt: true, updatedAt: true,
-} satisfies Record<keyof BrewLog, true>
-
-/** No import may implicitly discard or reinterpret an opaque cup extension.
- * A tombstone that supersedes the source record is an explicit removal. */
+// Compare the raw input with the records that will actually be serialized.
 export function assertOpaqueCupFieldsRetained(
-  local: readonly BrewLog[], incoming: readonly BrewLog[], merged: AppData,
+  local: readonly BrewLog[], raw: unknown, merged: AppData,
 ): void {
-  const winners = new Map(merged.logs.map(cup => [cup.id, cup]))
+  const incoming = raw && typeof raw === 'object' && 'logs' in raw && Array.isArray(raw.logs) ? raw.logs as unknown[] : []
+  const winners = new Map(merged.logs.map(cup => [cup.id, logForStorage(cup)]))
   for (const cups of [local, incoming]) {
-    for (const cup of cups) {
-      if (Object.hasOwn(merged.deleted, cup.id) && (cup.updatedAt ?? 0) <= merged.deleted[cup.id]) continue
-      const winner = winners.get(cup.id) as unknown as Record<string, unknown> | undefined
-      for (const [field, value] of Object.entries(cup)) {
-        if (Object.hasOwn(KNOWN_CUP_FIELDS, field) || value === undefined) continue
-        if (!winner || !Object.hasOwn(winner, field) || stableJson(value) !== stableJson(winner[field])) {
-          throw new Error('В журнале есть неизвестные поля чашки, которые нельзя сохранить при слиянии. Импорт остановлен до записи.')
-        }
+    for (const value of cups) {
+      if (!value || typeof value !== 'object') continue
+      const cup = value as BrewLog
+      const hasId = typeof cup.id === 'string'
+      if (hasId && Object.hasOwn(merged.deleted, cup.id) && (cup.updatedAt ?? 0) <= merged.deleted[cup.id]) continue
+      if (!retainsOpaqueCupFields(cup, hasId ? winners.get(cup.id) : undefined)) {
+        throw new Error('В журнале есть неизвестные поля чашки, которые нельзя сохранить при слиянии. Импорт остановлен до записи.')
       }
     }
   }

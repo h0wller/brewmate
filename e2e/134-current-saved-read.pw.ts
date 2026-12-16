@@ -406,6 +406,58 @@ test('backup import refuses to discard or overwrite an opaque cup field', async 
   expect(after[1]).toBe(before[1])
 })
 
+test('nested cup extensions survive opening and cannot be omitted by a newer import', async ({ page }) => {
+  const cue = { revision: 3, details: ['keep', 5] }
+  const cup = { ...a, grind: { setting: '22 clicks', grinder: { id: 'custom', futureCue: cue } },
+    steps: [{ duration: 30, pourTo: 45, futureCue: cue }] }
+  await page.addInitScript(({ journal, cup }) => {
+    if (localStorage.getItem('qa134-nested-seeded')) return
+    localStorage.setItem(journal, JSON.stringify([cup]))
+    localStorage.setItem('qa134-nested-seeded', 'true')
+  }, { journal, cup })
+  await page.goto('/#/settings')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  await page.reload()
+  const snapshot = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), journal)
+  expect(await snapshot()).toMatchObject([cup])
+  const upload = async (value: object) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: /Загрузить из файла/ }).click(),
+    ])
+    await chooser.setFiles({ name: 'nested.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [value] })) })
+  }
+  await upload({ ...cup, updatedAt: 100, steps: [{ duration: 30, pourTo: 45 }] })
+  await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
+  expect(await snapshot()).toEqual([cup])
+  await upload({ ...cup, notes: 'kept', updatedAt: 101 })
+  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  expect(await snapshot()).toMatchObject([{ ...cup, notes: 'kept' }])
+})
+
+test('a malformed curve with nested evidence remains in raw journal recovery', async ({ page }) => {
+  const damaged = { ...a, curve: [{ t: null, g: 45, evidence: { version: 1, instrument: { futureCue: 77 } } }] }
+  await page.addInitScript(({ journal, damaged }) => {
+    if (localStorage.getItem('qa134-damaged-seeded')) return
+    localStorage.setItem(journal, JSON.stringify([damaged]))
+    localStorage.setItem('qa134-damaged-seeded', 'true')
+  }, { journal, damaged })
+  await page.goto('/#/settings')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  await page.reload()
+  const [backup] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  const { readFile } = await import('node:fs/promises')
+  expect(backup.suggestedFilename()).toMatch(/^brewmate-journal-recovery-/)
+  expect(await readFile((await backup.path())!, 'utf8')).toBe(JSON.stringify([damaged]))
+  expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(JSON.stringify([damaged]))
+})
+
 test('without Web Locks an ordinary journal still allows deletion if there are no measurements', async ({ page }) => {
   await seed(page, '[]')
   await page.addInitScript(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }) })
