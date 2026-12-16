@@ -12,6 +12,7 @@
       "fix/67-keep-scenario-advice-local": false,
       "feat/bmux-01-foundation": false,
       "feat/bmux-02a-shell": false,
+      "dot/bm-scale-picker-cancel": false,
       "fix/grind-wrap-320": false,
       "fix/231-recipe-library-read-state": false,
       "fix/cupping-create-a11y": false,
@@ -35,8 +36,7 @@
       "dot/142-bean-edit-integrity": false,
       "dot/journal-fast-cup-picker": false,
       "dot/255-mobile-v60-prebrew": false,
-      "dot/brewmate-core-ux-equipment": false,
-      "dot/bm-scale-picker-cancel": false
+      "dot/brewmate-core-ux-equipment": false
     }
   }
 }
