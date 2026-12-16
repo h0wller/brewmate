@@ -25,6 +25,7 @@ import { checkPreparedV60Open, PreparedV60Card, selectPreparedV60 } from './ui/s
 import { readPreparedV60SessionPresence } from './ui/shell/preparedV60SessionPresence'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from './water/tds'
 import { CuppingList } from './CuppingList'
+import { cuppingRoomLaunch } from './cupping/roomLaunch'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
@@ -459,6 +460,9 @@ export default function App() {
 
       case 'cupping': return (
         <CuppingList
+          roomLaunch={cuppingRoomLaunch(import.meta.env.VITE_CUPPING_ROOM_ORIGIN, {
+            dev: import.meta.env.DEV, mode: import.meta.env.MODE, appOrigin: window.location.origin,
+          })}
           sessions={sessions}
           onOpen={id => navigate({ name: 'session', id })}
           onCreate={s => { setSessions(ss => [stamp(s), ...ss]); navigate({ name: 'session', id: s.id }) }}

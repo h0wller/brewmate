@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrewMate: общий каппинг (прототип)</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui}
+body{max-width:41rem;margin:auto;padding:1rem}
+button,input,select,textarea{font:inherit;min-height:44px;max-width:100%;box-sizing:border-box}
+[hidden]{display:none!important}
+label{display:block;margin-block:.6rem .2rem}
+button{margin-block:.65rem}
+#invite{display:block;width:min(100%,16rem);height:auto;image-rendering:pixelated}
+fieldset{min-inline-size:0;margin-block:.6rem} .scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.5rem} textarea{display:block;width:100%} th,td{text-align:start;padding:.4rem;border-bottom:1px solid}
+</style>
+<script type="module" src="/client.mjs"></script>
+</head>
+<body>
+<main>
+<h1>Совместный каппинг</h1>
+<p>Совместная оценка качества по SCA-104. До раскрытия каждый видит только свою карточку.</p>
+<p id="status" role="status"></p>
+<form id="create" hidden>
+<button>Создать комнату</button>
+</form>
+<section id="room" hidden>
+<h2>Комната каппинга</h2>
+<p id="lots"></p>
+<div id="host" hidden>
+<p id="invite-help">Участники могут войти по QR-коду ещё до создания каппинга.</p>
+<canvas id="invite" role="img" aria-label="QR-код для входа в комнату" aria-describedby="invite-help"></canvas>
+<form id="create-cupping" hidden>
+<label for="count">Количество образцов</label>
+<input id="count" type="number" min="2" max="12" value="3" required>
+<button>Создать каппинг</button>
+</form>
+<p id="received" hidden></p>
+<button id="reveal" type="button" hidden>Раскрыть оценки и завершить приём</button>
+</div>
+<form id="score" hidden>
+<h3>Мои оценки</h3>
+<div id="fields"></div>
+<button id="send">Отправить оценки</button>
+</form>
+<button id="refresh" type="button">Обновить статус комнаты</button>
+<table id="results" hidden><caption>Оценки участников</caption><thead></thead><tbody></tbody></table>
+</section>
+</main>
+</body>
+</html>
