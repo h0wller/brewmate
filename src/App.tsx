@@ -12,7 +12,8 @@ import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
-import { withJournalMutation } from './journalMutation'
+import { canUseJournalMutation, withJournalMutation } from './journalMutation'
+import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { stamp } from './sync/merge'
 import type { GrindCheck } from './grind/store'
 import { StorageWarning } from './StorageWarning'
@@ -243,16 +244,27 @@ export default function App() {
     publishSavedLogs(next)
     return true
   }
-  const delLog = (id: string): boolean => {
-    const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
-    if (result.status === 'failed') return false
-    // A marker may be committed even when removing the entry fails.
-    // Publish only the confirmed marker; keep the entry and route in place.
-    publishSavedDeleted(result.deleted)
-    if (result.status === 'marker_only') return false
-    publishSavedLogs(result.logs)
-    navigate({ name: 'journal' }, { replace: true })
-    return true
+  const delLog = async (id: string): Promise<boolean> => {
+    const originHash = window.location.hash
+    const commit = () => {
+      const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
+      if (result.status === 'failed') return false
+      // A marker may be committed even when removing the entry fails.
+      publishSavedDeleted(result.deleted)
+      if (result.status === 'marker_only') return false
+      publishSavedLogs(result.logs)
+      if (window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
+      return true
+    }
+    try {
+      if (canUseJournalMutation()) return await withJournalMutation(commit)
+      // Preserve the pre-measurement path only when there is no sidecar to protect.
+      if (hasNoStoredExtractionRecords()) return commit()
+      throw new Error('Безопасное удаление недоступно: на устройстве есть замеры или их не удалось проверить.')
+    } catch (error) {
+      reportStorageError('brewmate.logs.v1', error)
+      return false
+    }
   }
 
   const createBean = async () => {

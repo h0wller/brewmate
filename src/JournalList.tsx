@@ -5,6 +5,7 @@ import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { compareCups } from './brewlog/compare'
+import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
 
@@ -136,6 +137,7 @@ export function JournalList({ logs, onOpen }: {
                   </tr>
                 ))}</tbody>
               </table>
+              <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second} />
               {first.method === 'v60' && second.method === 'v60' && (
                 <ExtractionComparison key={JSON.stringify([first.id, second.id])}
                   firstTitle={first.title} secondTitle={second.title} />
