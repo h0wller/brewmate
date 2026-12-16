@@ -56,6 +56,18 @@ describe('live timer cues with synthetic scale readings', () => {
     timed(render(legacy, 2))
     expect(JSON.stringify(legacy)).toBe(original)
   })
+  it('does not turn edited immersion or tank targets into manual pours', () => {
+    const press = { ...base, ...starter('french'), method: 'french' }
+    press.steps[0].pourTo = 200
+    pour(render(press, 0), 200)
+    timed(render(press, 1))
+    timed(render(press, 2))
+    const brewer = { ...base, ...starter('moccamaster'), method: 'moccamaster', waterG: 550 }
+    const fill = render(brewer, 1)
+    timed(fill)
+    expect(fill).toContain('В резервуар · 550 г воды')
+    timed(render(brewer, 2))
+  })
   it('keeps live V60 targets only during a pour or pause', () => {
     const recipe = { ...base, ...starter('v60'), method: 'v60' }
     timed(render(recipe, 0, 'idle'))
