@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 24
       - name: Run QR cupping room node tests
-        run: node --test experiments/cupping-room/room.node-check.mjs experiments/cupping-room/room-https.node-check.mjs
+        run: node --test experiments/cupping-room/room.node-check.mjs experiments/cupping-room/room-https.node-check.mjs experiments/cupping-room/room-restart.node-check.mjs
 
   build-windows:
     runs-on: windows-latest

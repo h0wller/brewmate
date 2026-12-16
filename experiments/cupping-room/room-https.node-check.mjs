@@ -27,7 +27,7 @@ test('QR lobby can be served behind real TLS on loopback without accepting other
   t.after(() => proxy.close())
   await once(proxy, 'listening')
   const origin = 'https://127.0.0.1:' + proxy.address().port
-  upstream = cuppingRoomServer({ publicOrigin: origin }).listen(0, '127.0.0.1')
+  upstream = cuppingRoomServer({ publicOrigin: origin, databasePath: join(temp, 'staging.sqlite') }).listen(0, '127.0.0.1')
   t.after(() => upstream.close())
   await once(upstream, 'listening')
   const call = (path, method, headers = {}, body) => new Promise((resolve, reject) => {

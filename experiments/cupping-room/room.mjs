@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { stripTypeScriptTypes } from 'node:module'
 import { completeRoomCards } from './affective.mjs'
+import { roomStore, RoomStorageError } from './room-store.mjs'
 
 const token = () => randomBytes(16).toString('hex')
 const validToken = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x)
@@ -41,15 +42,24 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-export function cuppingRoomServer({ now = Date.now, publicOrigin } = {}) {
+export function cuppingRoomServer({ now = Date.now, publicOrigin, databasePath } = {}) {
   if (publicOrigin !== undefined) {
     const url = new URL(publicOrigin)
     if (url.protocol !== 'https:' || url.origin !== publicOrigin) {
       throw new Error('CUPPING_PUBLIC_ORIGIN must be an exact HTTPS origin without a path.')
     }
   }
-  const rooms = new Map()
-  return createServer(async (req, res) => {
+  const rooms = roomStore(databasePath)
+  function changeRoom(id, update) {
+    return rooms.transaction(() => {
+      const room = rooms.get(id, now())
+      if (!room) return [404, { error: 'Комната не найдена или истекла.' }]
+      const [status, data, changed] = update(room)
+      if (changed) rooms.put(id, room)
+      return [status, data]
+    })
+  }
+  const server = createServer(async (req, res) => {
     const fail = (status, error) => reply(res, status, { error })
     try {
       if (req.method === 'POST') {
@@ -65,17 +75,20 @@ export function cuppingRoomServer({ now = Date.now, publicOrigin } = {}) {
         const content = await readFile(new URL(asset[1], import.meta.url), 'utf8')
         return reply(res, 200, asset[2] ? stripTypeScriptTypes(content) : content, asset[0])
       }
-      for (const [id, room] of rooms) if (room.expiresAt <= now()) rooms.delete(id)
       if (req.method === 'POST' && pathname === '/rooms') {
-        if (rooms.size >= 16) return fail(503, 'Лимит тестовых комнат исчерпан.')
-        const id = token(), host = token()
-        rooms.set(id, { host, lots: null, scores: new Map(), revealed: false, expiresAt: now() + TTL })
-        return reply(res, 201, { id, host })
+        const [status, data] = rooms.transaction(() => {
+          const time = now()
+          if (rooms.count(time) >= 16) return [503, { error: 'Лимит тестовых комнат исчерпан.' }]
+          const id = token(), host = token()
+          rooms.put(id, { host, lots: null, scores: new Map(), revealed: false, expiresAt: time + TTL })
+          return [201, { id, host }]
+        })
+        return reply(res, status, data)
       }
       const match = pathname.match(/^\/rooms\/([a-f0-9]{32})(?:\/(create-cupping|submit|reveal))?$/)
       if (!match) return fail(404, 'Не найдено.')
       const [, id, action] = match
-      const room = rooms.get(id)
+      const room = rooms.get(id, now())
       if (!room) return fail(404, 'Комната не найдена или истекла.')
       const key = req.headers['x-cup-key']
       if (req.method === 'GET' && !action) {
@@ -93,12 +106,15 @@ export function cuppingRoomServer({ now = Date.now, publicOrigin } = {}) {
         if (key !== room.host) return fail(403, 'Только ведущий может создать каппинг.')
         const { count } = await body(req)
         if (!Number.isInteger(count) || count < 2 || count > 12) return fail(422, 'Выберите от 2 до 12 образцов.')
-        if (room.lots !== null) {
-          if (room.lots.length === count) return reply(res, 200, { lots: room.lots })
-          return fail(409, 'Каппинг в этой комнате уже создан.')
-        }
-        room.lots = Array.from({ length: count }, (_, n) => String.fromCharCode(65 + n))
-        return reply(res, 201, { lots: room.lots })
+        const [status, data] = changeRoom(id, current => {
+          if (current.lots !== null) {
+            if (current.lots.length === count) return [200, { lots: current.lots }]
+            return [409, { error: 'Каппинг в этой комнате уже создан.' }]
+          }
+          current.lots = Array.from({ length: count }, (_, n) => String.fromCharCode(65 + n))
+          return [201, { lots: current.lots }, true]
+        })
+        return reply(res, status, data)
       }
       if (req.method === 'POST' && action === 'submit') {
         if (!validToken(key) || key === room.host) return fail(403, 'Нужен ключ участника.')
@@ -107,30 +123,40 @@ export function cuppingRoomServer({ now = Date.now, publicOrigin } = {}) {
         let cards
         try { cards = completeRoomCards(submitted, room.lots) }
         catch { return fail(422, 'Завершите форму SCA-104 для каждого образца.') }
-        const previous = room.scores.get(key)
-        if (previous) {
-          if (JSON.stringify(previous) !== JSON.stringify(cards)) return fail(409, 'Эта карточка уже отправлена.')
-          return reply(res, 200, { submitted: true })
-        }
-        if (room.revealed) return fail(409, 'Приём оценок завершён.')
-        if (room.scores.size >= 24) return fail(409, 'В комнате уже 24 карточки.')
-        room.scores.set(key, cards)
-        return reply(res, 201, { submitted: true })
+        const [status, data] = changeRoom(id, current => {
+          const previous = current.scores.get(key)
+          if (previous) {
+            if (JSON.stringify(previous) !== JSON.stringify(cards)) return [409, { error: 'Эта карточка уже отправлена.' }]
+            return [200, { submitted: true }]
+          }
+          if (current.revealed) return [409, { error: 'Приём оценок завершён.' }]
+          if (current.scores.size >= 24) return [409, { error: 'В комнате уже 24 карточки.' }]
+          current.scores.set(key, cards)
+          return [201, { submitted: true }, true]
+        })
+        return reply(res, status, data)
       }
       if (req.method === 'POST' && action === 'reveal') {
         if (key !== room.host) return fail(403, 'Только ведущий может раскрыть оценки.')
-        if (room.scores.size < 2) return fail(409, 'Нужно минимум две отправленные карточки.')
-        room.revealed = true
-        return reply(res, 200, { revealed: true })
+        const [status, data] = changeRoom(id, current => {
+          if (current.scores.size < 2) return [409, { error: 'Нужно минимум две отправленные карточки.' }]
+          if (current.revealed) return [200, { revealed: true }]
+          current.revealed = true
+          return [200, { revealed: true }, true]
+        })
+        return reply(res, status, data)
       }
       return fail(405, 'Действие недоступно.')
-    } catch {
+    } catch (error) {
+      if (error instanceof RoomStorageError) return fail(503, 'Хранилище недоступно. Запись не подтверждена; можно повторить.')
       return fail(400, 'Не удалось прочитать запрос.')
     }
   })
+  server.once('close', () => rooms.close())
+  return server
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 4137)
-  cuppingRoomServer({ publicOrigin: process.env.CUPPING_PUBLIC_ORIGIN }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+  cuppingRoomServer({ publicOrigin: process.env.CUPPING_PUBLIC_ORIGIN, databasePath: process.env.CUPPING_ROOM_DB }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
 }
