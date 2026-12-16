@@ -1,0 +1,41 @@
+import { assertJournalMutationHeld } from '../journalMutation'
+import { readJournalForBackup, readStoredDeleted } from '../storage'
+import { commitExtractionRestore, planExtractionRestore } from './backupRecords'
+import { readExtractionMeasurement } from './measurement'
+import { matchesExtractionRecordCup } from './records'
+import type { ExtractionRecord } from './records'
+import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './storedHistoryReader'
+
+function readParent(record: ExtractionRecord) {
+  const journal = readJournalForBackup()
+  if (journal.entries === null) throw new Error('Журнал защищён. Исходные данные не изменены.')
+  const deleted = readStoredDeleted()
+  const matches = journal.entries.filter(log => log && log.id === record.logId)
+  const parent = matches[0]
+  if (matches.length !== 1 || !parent || !matchesExtractionRecordCup(record, parent) ||
+      (Object.hasOwn(deleted, parent.id) && deleted[parent.id] >= (parent.updatedAt ?? 0))) {
+    throw new Error('Чашка изменилась или удалена. Замер не сохранён.')
+  }
+  return { entries: journal.entries, parent, deleted }
+}
+
+/** One immutable manual observation. All data comes from fresh local storage
+ * inside the existing lock; the form never rewrites the journal or contacts a provider. */
+export function appendManualMeasurement(record: ExtractionRecord) {
+  assertJournalMutationHeld()
+  const entered = readExtractionMeasurement(record.measurement)
+  if (!entered || entered.readings.some(reading => reading.source !== 'manual')) {
+    throw new Error('Введённые измерения не подтверждены.')
+  }
+  const { entries, deleted } = readParent(record)
+  const source = localStorage.getItem(EXTRACTION_RECORDS_KEY)
+  const plan = planExtractionRestore(source, [record], entries, deleted)
+  if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted)) {
+    throw new Error('Замер не подтверждён в хранилище. Повторите сохранение.')
+  }
+  const { parent } = readParent(record)
+  const persisted = readStoredExtractionSnapshot()
+  if (!persisted.records?.some(item => item.id === record.id && matchesExtractionRecordCup(item, parent))) {
+    throw new Error('Замер не подтверждён в хранилище. Повторите сохранение.')
+  }
+}

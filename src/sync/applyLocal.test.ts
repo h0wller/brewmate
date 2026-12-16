@@ -7,6 +7,7 @@ import type { BrewLog, Recipe } from '../types'
 import { prepareLocalBackupDownload } from '../backup'
 import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
+import { EXTRACTION_RECORDS_KEY } from '../extraction/storedHistoryReader'
 
 const store: Record<string, string> = {}
 
@@ -231,6 +232,21 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     expect(file.notice).toContain('метки удаления не включены')
   })
 
+  it('preserves the memory and deletion notices when measurements need separate recovery', () => {
+    install()
+    store[deletionKey] = '{broken markers'
+    store[EXTRACTION_RECORDS_KEY] = '{broken measurements'
+    const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-05T00:00:00.000Z', undefined, true)
+    expect(file.filename).toBe('brewmate-measurements-2026-12-05.json')
+    expect(file.notice).toContain('Копия из памяти')
+    expect(file.notice).toContain('метки удаления не включены')
+    expect(file.notice).toContain('Обычный импорт этой копии недоступен')
+    expect(JSON.parse(file.text).data).toMatchObject({
+      deleted: {},
+      rawExtractionRecordsRecovery: store[EXTRACTION_RECORDS_KEY],
+    })
+  })
+
   it('retains the ordinary backup contract with a compatible journal', () => {
     install(120)
     const data = { ...emptyData(), logs: loadLogs(), deleted: { uncommitted: 90 } }
@@ -266,6 +282,8 @@ describe('local journal persistence preserves incompatible opaque evidence (#127
     const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-05T00:00:00.000Z')
     expect(file.recovery).toBe(false)
     expect(file.notice).toContain('полнота копии не подтверждена')
+    expect(file.notice).toContain('метки удаления не включены')
+    expect(file.notice).toContain('хранилище измерений недоступно для чтения')
     expect(JSON.parse(file.text).logs).toEqual([])
   })
 

@@ -1,3 +1,6 @@
+import { canUseJournalMutation } from './journalMutation'
+import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
+import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
 import { CupDecision } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
@@ -28,12 +31,21 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onBack: () => void
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
-  onDelete: (id: string) => boolean
+  onDelete: (id: string) => boolean | Promise<boolean>
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const safeDeletionAvailable = canUseJournalMutation() || hasNoStoredExtractionRecords()
+  const deleteEntry = async () => {
+    if (deleting || !safeDeletionAvailable) return
+    setDeleting(true)
+    setDeleteWarning(false)
+    try { if (!await onDelete(log.id)) setDeleteWarning(true) }
+    finally { setDeleting(false) }
+  }
   const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
@@ -363,12 +375,15 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       )}
 
       <button className="btn secondary" onClick={onCheckGrind}>📷 Проверить помол по фото</button>
+      <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+
       {check && (
         <div className="small" style={{ marginTop: 0 }}>
           Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
         </div>
       )}
-      <button className="btn danger" onClick={() => { if (!onDelete(log.id)) setDeleteWarning(true) }}>Удалить запись</button>
+      {!safeDeletionAvailable && <p className="small" role="status">Этот браузер не поддерживает безопасное удаление чашки. Журнал и резервная копия остаются доступны.</p>}
+      <button type="button" className="btn danger" disabled={deleting || !safeDeletionAvailable} onClick={() => void deleteEntry()}>{deleting ? 'Удаление…' : 'Удалить запись'}</button>
     </div>
   )
 }
