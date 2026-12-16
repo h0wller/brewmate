@@ -35,7 +35,8 @@
       "dot/142-bean-edit-integrity": false,
       "dot/journal-fast-cup-picker": false,
       "dot/255-mobile-v60-prebrew": false,
-      "dot/brewmate-core-ux-equipment": false
+      "dot/brewmate-core-ux-equipment": false,
+      "dot/bm-scale-picker-cancel": false
     }
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { btSupported, connectScale, hex } from './bt/bt'
+import { btSupported, connectScale, hex, ScaleNotSelected } from './bt/bt'
 import type { ScaleHandle } from './bt/bt'
 import { DRIVERS, pickDriver } from './bt/drivers'
 import { normalizeScaleReading, toWeightSampleReading } from './bt/driver'
@@ -56,6 +56,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const [log, setLog] = useState<string[]>([])
   const [cmdHex, setCmdHex] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [selectionStatus, setSelectionStatus] = useState('')
   const handle = useRef<ScaleHandle | null>(null)
   const handshakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cbRef = useRef(onWeight)
@@ -89,6 +90,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
 
   const connect = async () => {
     setError(null)
+    setSelectionStatus('')
     unitRef.current = 'г'
     offsetRef.current = 0
     latestReading.current = null
@@ -133,7 +135,11 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       setName(h.name)
       setOn(true)
     } catch (e) {
-      setError((e as Error).message)
+      if (e instanceof ScaleNotSelected) {
+        setSelectionStatus('Весы не выбраны. Повторите подключение или продолжайте без весов.')
+      } else {
+        setError(e instanceof Error && e.message ? e.message : 'Не удалось подключить весы.')
+      }
     }
   }
 
@@ -199,6 +205,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
           </>
         )}
       </div>
+      <div className="small" role="status">{selectionStatus}</div>
       {error && <div className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
       {on && net !== null && (
         <div className="scaleWeight">

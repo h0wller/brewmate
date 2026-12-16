@@ -23,6 +23,15 @@ test('scale pairing offers Bluefy only when an Apple mobile browser lacks Web Bl
       if (available) {
         await expect(connect).toBeVisible()
         await expect(help).toHaveCount(0)
+        await connect.click()
+        const notSelected = page.getByRole('status').filter({ hasText: 'Весы не выбраны.' })
+        await expect(notSelected).toBeVisible()
+        await expect(connect).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+        await connect.click()
+        await expect(notSelected).toBeVisible()
+        await page.getByRole('button', { name: 'Старт', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Старт', exact: true })).toHaveCount(0)
       } else {
         await expect(connect).toHaveCount(0)
         await help.click()
