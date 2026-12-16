@@ -20,7 +20,7 @@ import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brew
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
@@ -33,6 +33,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
+  resumeTrial?: { dose: number; open: () => boolean }
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -143,7 +144,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 
       {!pendingDeletion && (repeatPlan
-        ? <CupDecision log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+        ? <CupDecision resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>

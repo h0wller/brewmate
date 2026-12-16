@@ -1,3 +1,4 @@
+import { unfinishedTrial } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -5,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
-  readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
+  readJournalForBackup, readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
@@ -487,6 +488,7 @@ export default function App() {
 
       case 'entry': {
         const l = logs.find(x => x.id === route.id)
+        const trial = l && unfinishedTrial(l, recipes, logs)
         return l ? (
           <LogView
             key={l.id}
@@ -498,6 +500,20 @@ export default function App() {
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
+            resumeTrial={trial && !Object.hasOwn(deleted, trial.id) ? {
+              dose: trial.doseG,
+              open: () => {
+                try {
+                  const current = loadRecipeListSnapshot()
+                  const journal = readJournalForBackup().entries
+                  if (!journal || current.raw !== rawRecipes || !canRepeatStoredPlan(l) ||
+                      Object.hasOwn(readStoredDeleted(), trial.id) ||
+                      unfinishedTrial(l, current.recipes, journal)?.id !== trial.id) return false
+                  navigate({ name: 'timer', id: trial.id })
+                  return true
+                } catch { return false }
+              },
+            } : undefined}
             onRepeat={saveRepeatedRecipe}
             check={[...grindChecks].filter(c => c.logId === l.id).sort((a, b) => b.at - a.at)[0]}
             onCheckGrind={() => navigate({ name: 'grind', logId: l.id })}
