@@ -35,8 +35,9 @@ describe('method-specific bloom applicability', () => {
     expect(plan.steps[1].duration).toBe(rec.bloom)
     expect(plan.steps[1].note).toContain('Предсмачивание в этом плане')
     expect(plan.steps[1].note).toContain('до указанного целевого веса')
-    expect(plan.steps[2].note).toContain('оставшиеся до общего целевого веса')
-    expect(plan.steps[2].note).toContain('вычти воду предсмачивания')
+    expect(plan.steps[2].note).toContain('оставшуюся воду в резервуар')
+    expect(plan.steps[2].pourTo - plan.steps[1].pourTo).toBe(remainder)
+    expect(plan.steps[3].pourTo).toBe(plan.steps[2].pourTo)
     expect(plan.steps.map(step => step.note).join(' ')).not.toMatch(/опционально|пропусти|\d+\s*г воды/i)
     for (const level of ['beginner', 'enthusiast', 'pro'] as const) {
       const answer = recipeAdvice(fresh, 'moccamaster', dose, null, level)
@@ -51,7 +52,7 @@ describe('method-specific bloom applicability', () => {
     expect(plan.steps.at(-1)?.pourTo).toBe(plan.waterG)
     expect(plan.waterG).toBe(total)
     expect(plan.waterG - plan.steps[1].pourTo).toBe(remainder)
-    expect(plan.steps.map(s => s.duration)).toEqual([30, 35, 240])
+    expect(plan.steps.map(s => s.duration)).toEqual([30, 35, 30, 240])
   })
 
   it.each([['v60', 45], ['drip', 30]] as const)('%s retains the existing fresh-bean adjustment and date boundary', (method, base) => {

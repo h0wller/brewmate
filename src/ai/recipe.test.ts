@@ -73,10 +73,12 @@ describe('buildAIResult', () => {
     expect(recipe.method).toBe('moccamaster')
     expect(recipe.tempC).toBe(96)
     expect(recipe.waterG).toBe(251)
-    expect(recipe.steps).toHaveLength(3)
+    expect(recipe.steps).toHaveLength(4)
     expect(recipe.steps[1].pourTo).toBe(38)
     expect(recipe.steps[1].note).toContain('Предсмачивание')
     expect(recipe.steps[2].note).toContain('Moccamaster')
+    expect(recipe.steps[3]).toMatchObject({ pourTo: recipe.waterG, duration: 240 })
+    expect(recipe.steps[3].note).toContain('Запусти')
   })
 })
 

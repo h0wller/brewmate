@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import { BrewTimer } from './BrewTimer'
+import { starter } from './recipeStart'
+import { methodSteps } from './beans/engine'
+import type { Recipe } from './types'
+
+const state = vi.hoisted(() => ({ stepIndex: 0, status: 'run', liveG: 18, flow: 2, elapsed: 10, total: 300 }))
+vi.mock('./useBrewTimer', () => ({ useBrewTimer: () => state, fmt: String }))
+vi.mock('./ScaleChip', () => ({ ScaleChip: () => null }))
+
+function render(recipe: Recipe, stepIndex: number, status = 'run') {
+  Object.assign(state, { stepIndex, status })
+  return renderToStaticMarkup(<BrewTimer recipe={recipe} />)
+}
+function timed(html: string) {
+  expect(html).toContain('aria-label="Время заваривания"')
+  expect(html).not.toMatch(/долить до|Вес на шаге|скорость|class="done"/)
+}
+function pour(html: string, target: number) {
+  expect(html).toContain('aria-label="Вес на шаге"')
+  expect(html).toContain('долить до ' + target + ' г')
+  expect(html).toContain('скорость')
+}
+const base = { id: 'test', createdAt: 1, title: 'Утро' }
+
+describe('live timer cues with synthetic scale readings', () => {
+  it('distinguishes pouring, steeping and pressing even with identical notes', () => {
+    const recipe = { ...base, method: 'french', ...starter('french') }
+    recipe.steps = recipe.steps.map(step => ({ ...step, note: 'Текст бариста' }))
+    pour(render(recipe, 0), 225)
+    timed(render(recipe, 1))
+    timed(render(recipe, 2, 'pause'))
+  })
+  it('splits tank fill and cycle, with no weight progress on either', () => {
+    const recipe = { ...base, method: 'moccamaster', ...starter('moccamaster') }
+    const before = JSON.stringify(recipe)
+    timed(render(recipe, 0))
+    const fill = render(recipe, 1)
+    timed(fill)
+    expect(fill).toContain('В резервуар · 501 г воды')
+    const cycle = render(recipe, 2)
+    timed(cycle)
+    expect(cycle).not.toContain('В резервуар ·')
+    expect(JSON.stringify(recipe)).toBe(before)
+  })
+  it('counts manual prewet once and respects older unsplit recipes', () => {
+    const recipe = { ...base, ...starter('moccamaster'), method: 'moccamaster',
+      steps: methodSteps('moccamaster', 30, 501, { bloom: 35, moccamasterMode: 'manual-prewet' }) }
+    pour(render(recipe, 1), 75)
+    expect(render(recipe, 2)).toContain('В резервуар · 426 г воды')
+    timed(render(recipe, 2))
+    timed(render(recipe, 3))
+    const legacy = { ...recipe, steps: recipe.steps.slice(0, 3) }
+    const original = JSON.stringify(legacy)
+    timed(render(legacy, 2))
+    expect(JSON.stringify(legacy)).toBe(original)
+  })
+  it('keeps live V60 targets only during a pour or pause', () => {
+    const recipe = { ...base, ...starter('v60'), method: 'v60' }
+    timed(render(recipe, 0, 'idle'))
+    pour(render(recipe, 0), 45)
+    pour(render(recipe, 1, 'pause'), 150)
+    timed(render(recipe, 2, 'done'))
+  })
+})

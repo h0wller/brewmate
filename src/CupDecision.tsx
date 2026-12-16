@@ -72,6 +72,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     {error && <p role="alert">{error}</p>}
     {decision === 'Доработать' && <>
       {resumeTrial && <button type="button" className="btn secondary" onClick={() => {
+        const current = readDecision(log)
+        if (current !== 'Доработать') {
+          setDecision(current)
+          setError(current === 'Не повторять'
+            ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
+            : 'Не удалось подтвердить выбор «Доработать». Обновите журнал перед продолжением.')
+          return
+        }
         if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
       }}>Продолжить пробу · {resumeTrial.dose} г</button>}
       <label>Новая доза кофе, г

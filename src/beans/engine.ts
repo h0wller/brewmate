@@ -201,9 +201,9 @@ export function methodSteps(method: MethodKey, dose: number, water: number,
   rec: Pick<Recommendation, 'bloom' | 'moccamasterMode'>): BrewStep[] {
   let steps: BrewStep[]
   if (method === 'french') steps = [
-    { duration: 60, pourTo: water, note: 'залить всю воду' },
-    { duration: 240, pourTo: water, note: 'настоять 4 мин, снять корку' },
-    { duration: 30, pourTo: water, note: 'продавить' },
+    { duration: 60, pourTo: water, note: 'Залей всю воду' },
+    { duration: 240, pourTo: water, note: 'Дай кофе настояться. В конце сними корку.' },
+    { duration: 30, pourTo: water, note: 'Медленно опусти поршень' },
   ]
   else if (method === 'cupping') steps = [
     { duration: 240, pourTo: water, note: 'залить и настоять 4 мин' },
@@ -214,13 +214,16 @@ export function methodSteps(method: MethodKey, dose: number, water: number,
        В резервуар наливается остаток, чтобы предсмачивание не увеличило общую пропорцию. */
     const prewet = Math.min(Math.round(dose * 2.5), water)
     const rinse = { duration: 30, pourTo: 0, note: 'Промой бумажный фильтр горячей водой, прогрей корзину и слей воду. Засыпь кофе и выровняй слой.' }
+    const cycle = { duration: 240, pourTo: water, note: 'Запусти Moccamaster и дождись завершения автоматического цикла и стекания.' }
     steps = rec.moccamasterMode === 'standard' ? [
       rinse,
-      { duration: 240, pourTo: water, note: 'Всю воду по рецепту налей в резервуар. Запусти Moccamaster и дождись завершения цикла и стекания.' },
+      { duration: 30, pourTo: water, note: 'Налей всю воду в резервуар Moccamaster.' },
+      cycle,
     ] : [
       rinse,
       { duration: 35, pourTo: prewet, note: 'Предсмачивание в этом плане: равномерно увлажни весь кофе до указанного целевого веса. Подожди 30–40 сек для дегазации.' },
-      { duration: 240, pourTo: water, note: 'В резервуар налей оставшиеся до общего целевого веса граммы воды: вычти воду предсмачивания из общего объёма рецепта. Запусти Moccamaster и дождись завершения цикла и стекания.' },
+      { duration: 30, pourTo: water, note: 'Налей оставшуюся воду в резервуар Moccamaster.' },
+      cycle,
     ]
   }
   else if (method === 'aero') steps = [
