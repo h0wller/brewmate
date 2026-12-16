@@ -218,9 +218,10 @@ export default function App() {
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
   const addLog = (d: LogDraft): boolean => {
     const now = Date.now()
+    const beanName = beans.find(bean => bean.id === d.beanId)?.name
     const draft: BrewLog = {
       ...d,
-      beanName: beans.find(bean => bean.id === d.beanId)?.name,
+      ...(typeof beanName === 'string' && beanName.trim() ? { beanName } : {}),
       id: uid(),
       startedAt: now - d.durationS * 1000,
       createdAt: now,

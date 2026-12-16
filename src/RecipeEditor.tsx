@@ -52,9 +52,11 @@ export function RecipeEditor({
 
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
-  const { source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
+  const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
+  const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
+  const borrowedGrind = useRef(false)
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -88,6 +90,7 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
+    borrowedGrind.current = historical
     setApplied(source)
     setErrorMsg('')
   }
@@ -117,6 +120,7 @@ export function RecipeEditor({
   /* выбор уровня: если настройка не вводилась руками (пусто или взята из калибровки
      прежнего уровня) — подставляем настройку пользователя для нового уровня */
   const pickSize = (size: GrindSize | undefined) => {
+    if (borrowedGrind.current) { set({ grind: { ...grind, size } }); return }
     const prevCal = grind.size ? settingFor(profile, grind.size) : undefined
     const auto = !grind.setting || grind.setting === prevCal
     const next: Grind = { ...grind, size }
@@ -137,7 +141,7 @@ export function RecipeEditor({
       return
     }
     /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
-    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (applied && applied !== 'Стартовый рецепт' ? undefined : profile.grinder) })
+    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind.current ? undefined : profile.grinder) })
     const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
     if (preset && saved === true) presetSaved.current = true
   }
@@ -197,14 +201,14 @@ export function RecipeEditor({
         </section>
       )}
       <section className="recipe-panel ">
-        <h2>Параметры · {METHODS[r.method as BrewMethod]?.label ?? r.method}</h2>
+        <h2>Параметры · {methodLabel}</h2>
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
             id={titleId}
             value={r.title}
             onChange={(e) => set({ title: e.target.value })}
-            placeholder={r.method === 'v60' ? 'V60 15 г' : METHODS[r.method as BrewMethod]?.label ?? 'Мой рецепт'}
+            placeholder={r.method === 'v60' ? 'V60 15 г' : methodLabel}
           />
         </div>
 

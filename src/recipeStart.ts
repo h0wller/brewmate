@@ -11,9 +11,13 @@ export type BrewMethod = typeof brewingMethods[number]
 type Settings = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 
 export function starter(method: BrewMethod): Settings {
+  if (method === 'v60') {
+    const { doseG, waterG, tempC, steps } = firstBrewPlan()
+    return { doseG, waterG, tempC, steps }
+  }
   const spec = METHODS[method]
   const doseG = method === 'moccamaster' ? 30 : 15
-  const waterG = method === 'v60' ? firstBrewPlan().waterG : Math.round(spec.ratio * doseG)
+  const waterG = Math.round(spec.ratio * doseG)
   return {
     doseG, waterG, tempC: spec.temp, grind: { size: spec.size },
     steps: methodSteps(method, doseG, waterG, { bloom: spec.bloom, moccamasterMode: 'standard' }),
@@ -28,7 +32,7 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
   for (const recipe of recipes) {
     if (!match(recipe) || recipe.favorite !== true) continue
     const plan = repeatPlanFromLog(recipe)
-    if (plan) return { source: 'Избранный рецепт · ' + recipe.title, plan }
+    if (plan) return { historical: true, source: 'Избранный рецепт · ' + recipe.title, plan }
   }
   for (const log of logs) {
     if (!match(log)) continue
@@ -37,8 +41,8 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
       (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
     const plan = repeatPlanFromLog(log)
     if (plan && canRepeatStoredPlan(log)) {
-      return { source: 'Чашка · ' + log.title + ' · ' + (decision ?? log.rating + '/5'), plan }
+      return { historical: true, source: 'Чашка · ' + log.title + ' · ' + (decision ?? log.rating + '/5'), plan }
     }
   }
-  return { source: 'Стартовый рецепт', plan: starter(method) }
+  return { historical: false, source: 'Стартовый рецепт', plan: starter(method) }
 }
