@@ -37,6 +37,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
+  const syncCodeRef = useRef<HTMLInputElement>(null)
   const ready = c.url && c.anonKey && c.code
 
   const freshBeanSnapshot = () => {
@@ -223,10 +224,14 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             <small id={id + '-key-help'}>Вставьте Publishable key или старый ключ anon. Не вставляйте Secret key или service_role.</small>
 
             <label htmlFor={id + '-code'}>Код подключения</label>
-            <input id={id + '-code'} autoCapitalize="characters" spellCheck={false} autoComplete="off"
+            <input ref={syncCodeRef} id={id + '-code'} autoCapitalize="characters" spellCheck={false} autoComplete="off"
               aria-describedby={id + '-code-help'} value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
             <small id={id + '-code-help'}>На первом устройстве создайте код. На втором введите тот же код, адрес и публичный ключ. Не отправляйте код посторонним.</small>
-            {!c.code && <button type="button" className="btn secondary" onClick={() => setC({ ...c, code: genCode() })}>Создать код подключения</button>}
+            {!c.code && <button type="button" className="btn secondary" onClick={() => {
+              const code = genCode()
+              syncCodeRef.current?.focus()
+              setC({ ...c, code })
+            }}>Создать код подключения</button>}
           </div>
           <p>«Сохранить настройки» запоминает поля на этом устройстве. Обмен данными начнётся только после «Синхронизировать».</p>
         </details>
