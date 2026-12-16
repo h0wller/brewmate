@@ -220,6 +220,7 @@ export default function App() {
     const now = Date.now()
     const draft: BrewLog = {
       ...d,
+      beanName: beans.find(bean => bean.id === d.beanId)?.name,
       id: uid(),
       startedAt: now - d.durationS * 1000,
       createdAt: now,
@@ -410,6 +411,7 @@ export default function App() {
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
             initial={r}
             preset={route.preset}
+            recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
             profile={profile}
             onSave={upsertRecipe}

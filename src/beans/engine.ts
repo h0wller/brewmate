@@ -180,6 +180,25 @@ export function recipeFromBean(
   waterTdsBand?: WaterTdsBand,
 ): Recipe {
   const water = Math.round(dose * rec.ratio)
+  const steps = methodSteps(method, dose, water, rec)
+  return {
+    id: uid(),
+    title: `${bean.name || 'Зерно'} · ${METHODS[method].label}`,
+    method,
+    beanId: bean.id,
+    beanRoastDate: bean.roastDate,
+    ...(waterTdsBand ? { waterTdsBand } : {}),
+    doseG: dose,
+    waterG: water,
+    tempC: rec.temp,
+    grind,
+    steps,
+    createdAt: Date.now(),
+  }
+}
+
+export function methodSteps(method: MethodKey, dose: number, water: number,
+  rec: Pick<Recommendation, 'bloom' | 'moccamasterMode'>): BrewStep[] {
   let steps: BrewStep[]
   if (method === 'french') steps = [
     { duration: 60, pourTo: water, note: 'залить всю воду' },
@@ -213,18 +232,5 @@ export function recipeFromBean(
     { duration: 30, pourTo: Math.round(water * 0.6), note: 'первое вливание' },
     { duration: 30, pourTo: water, note: 'второе вливание' },
   ]
-  return {
-    id: uid(),
-    title: `${bean.name || 'Зерно'} · ${METHODS[method].label}`,
-    method,
-    beanId: bean.id,
-    beanRoastDate: bean.roastDate,
-    ...(waterTdsBand ? { waterTdsBand } : {}),
-    doseG: dose,
-    waterG: water,
-    tempC: rec.temp,
-    grind,
-    steps,
-    createdAt: Date.now(),
-  }
+  return steps
 }

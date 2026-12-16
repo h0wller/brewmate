@@ -1,11 +1,13 @@
 import './recipeJournal.css'
-import { useId, useRef, useState } from 'react'
-import type { BeanProfile, BrewStep, Grind, GrinderProfile, Recipe } from './types'
+import { useMemo, useId, useRef, useState } from 'react'
+import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { normalizeGrind } from './grinders/grind'
+import { METHODS } from './beans/engine'
+import { brewingMethods, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
+import { formatGrind, normalizeGrind } from './grinders/grind'
 import { settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
@@ -18,7 +20,7 @@ import type { WaterTdsBand } from './water/tds'
 export function RecipeEditor({
   initial,
   preset,
-  beans,
+  beans, recipes = [], logs = [], deleted = {},
   profile,
   onSave,
   onCancel,
@@ -26,6 +28,9 @@ export function RecipeEditor({
 }: {
   initial?: Recipe
   preset?: 'v60-starter'
+  recipes?: readonly Recipe[]
+  logs?: readonly BrewLog[]
+  deleted?: Record<string, number>
   beans: readonly BeanProfile[]
   profile: GrinderProfile
   onSave: (r: Recipe) => boolean | void
@@ -39,15 +44,18 @@ export function RecipeEditor({
       ...(preset === 'v60-starter' ? firstBrewPlan() : {
         title: '',
         method: 'v60',
-        doseG: 15,
-        waterG: 250,
-        tempC: 92,
-        steps: [{ duration: 45, pourTo: 60, note: 'блюм' }],
+        ...starter('v60'),
       }),
       createdAt: Date.now(),
     }
   )
 
+  const [method, setMethod] = useState<BrewMethod>('v60')
+  const { beanId: selectedBean, beanRoastDate } = r
+  const { source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
+    recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
+  const switching = !initial && method !== r.method
+  const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
   const titleId = useId()
@@ -73,6 +81,16 @@ export function RecipeEditor({
   const baseRef = useRef<Base>({ water: r.waterG, steps: r.steps })
   const rebase = (next: Recipe) => { baseRef.current = { water: next.waterG, steps: next.steps } }
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
+
+  const takeSettings = () => {
+    const { doseG, waterG, tempC, steps, grind, waterTdsBand } = plan
+    update({ ...r, method, doseG, waterG, tempC, steps, grind,
+      waterTdsBand: waterTdsBand ?? r.waterTdsBand,
+      title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
+    setLockedRatio(ratioOf(doseG, waterG) ?? 16)
+    setApplied(source)
+    setErrorMsg('')
+  }
 
   const setDose = (doseG: number) => {
     if (locked && doseG > 0 && lockedRatio > 0) setR({ ...r, ...fromDose(baseRef.current, lockedRatio, doseG) })
@@ -111,6 +129,7 @@ export function RecipeEditor({
 
   const presetSaved = useRef(false)
   const save = () => {
+    if (switching) return
     if (preset && presetSaved.current) return
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
@@ -118,7 +137,7 @@ export function RecipeEditor({
       return
     }
     /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
-    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? profile.grinder })
+    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (applied && applied !== 'Стартовый рецепт' ? undefined : profile.grinder) })
     const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
     if (preset && saved === true) presetSaved.current = true
   }
@@ -131,13 +150,14 @@ export function RecipeEditor({
       <div className="recipe-panels">
       {!initial && (
         <section className="recipe-panel recipe-bean-panel">
-          <h2>С какого зерна начнём?</h2>
+          <h2>Зерно и метод</h2>
           <div className="row">
             <label htmlFor={beanId}>Зерно</label>
             <select id={beanId} className="select recipe-bean-select" value={r.beanId ?? ''}
-              aria-describedby={beanId + '-hint'}
+              aria-describedby={!beans.length ? beanId + '-hint' : undefined}
               onChange={event => {
                 const bean = beans.find(item => item.id === event.target.value)
+                setApplied('')
                 set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate : undefined })
               }}>
               <option value="">Без привязки к зерну</option>
@@ -149,20 +169,42 @@ export function RecipeEditor({
               ))}
             </select>
           </div>
-          <p id={beanId + '-hint'} className="small">
-            {beans.length ? 'Выбор зерна не меняет параметры заваривания.' : 'Сохранённых зёрен пока нет. Можно продолжить без привязки.'}
-          </p>
+          {!beans.length && <p id={beanId + '-hint'} className="small">Можно начать без зерна.</p>}
+          <label className="recipe-method">Метод
+            <select className="select" value={method} onChange={e => setMethod(e.target.value as BrewMethod)}>
+              {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
+            </select>
+          </label>
+          <div className="recipe-offer">
+            <div aria-live="polite">
+              <strong>{source}</strong>
+              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {plan.tempC} °C</p>
+              {plan.grind && <p>Помол · {formatGrind(plan.grind, { withGrinder: true })}</p>}
+              {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
+              {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
+              {!switching && applied === source && <p>Настройки применены. Можно менять.</p>}
+            </div>
+            <details>
+              <summary>Шаги · {plan.steps.length} · {plan.steps.reduce((total, step) => total + step.duration, 0)} с</summary>
+              <ol>{plan.steps.map((step, i) => <li key={i}>{step.duration} с · до {step.pourTo} г · {step.note}</li>)}</ol>
+            </details>
+            <p className="small">Заменит дозу, воду, температуру, помол и шаги.{!plan.grind && ' Помол будет очищен.'}</p>
+            <button type="button" className="btn" onClick={takeSettings}>Взять настройки</button>
+            {switching && <button type="button" className="btn secondary" onClick={() => setMethod(r.method as BrewMethod)}>
+              Оставить {METHODS[r.method as BrewMethod].label}
+            </button>}
+          </div>
         </section>
       )}
       <section className="recipe-panel ">
-        <h2>Параметры</h2>
+        <h2>Параметры · {METHODS[r.method as BrewMethod]?.label ?? r.method}</h2>
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
             id={titleId}
             value={r.title}
             onChange={(e) => set({ title: e.target.value })}
-            placeholder="V60 15 г"
+            placeholder={r.method === 'v60' ? 'V60 15 г' : METHODS[r.method as BrewMethod]?.label ?? 'Мой рецепт'}
           />
         </div>
 
@@ -197,7 +239,7 @@ export function RecipeEditor({
           <div className="stepRow" key={i}>
             <label><span>Время, с</span><NumField className="dur" value={s.duration} label={`Шаг ${i + 1}: секунды`}
               onValue={n => setStep(i, { duration: n ?? 0 })} /></label>
-            <label><span>До веса, г</span><NumField className="pour" value={s.pourTo} decimal label={`Шаг ${i + 1}: вес, г`}
+            <label><span>{r.method === 'french' || r.method === 'aero' ? 'Вода всего, г' : 'До веса, г'}</span><NumField className="pour" value={s.pourTo} decimal label={`Шаг ${i + 1}: вес, г`}
               onValue={n => setStep(i, { pourTo: n ?? 0 })} /></label>
             <label className="step-note"><span>Действие</span><input className="note" value={s.note ?? ''} aria-label={`Шаг ${i + 1}: заметка`}
               onChange={(e) => setStep(i, { note: e.target.value })} /></label>
@@ -304,7 +346,8 @@ export function RecipeEditor({
         </div>
       )}
 
-      <button className="btn" onClick={save}>Сохранить</button>
+      {switching && <p role="status">Подтверди выбор метода в начале формы.</p>}
+      <button className="btn" disabled={switching} onClick={save}>Сохранить</button>
 
       {initial && onDelete && (
         <button className="btn danger" onClick={() => onDelete(r.id)}>

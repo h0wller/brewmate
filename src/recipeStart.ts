@@ -1,0 +1,44 @@
+import type { BrewLog, Recipe } from './types'
+import { METHODS, methodSteps } from './beans/engine'
+import { readDecision } from './brewlog/cupDecision'
+import { hasUserReportedBrewLogField } from './brewlog/provenance'
+import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { firstBrewPlan } from './firstBrew'
+import { canRepeatStoredPlan } from './storage'
+
+export const brewingMethods = ['v60', 'french', 'aero', 'drip', 'moccamaster'] as const
+export type BrewMethod = typeof brewingMethods[number]
+type Settings = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
+
+export function starter(method: BrewMethod): Settings {
+  const spec = METHODS[method]
+  const doseG = method === 'moccamaster' ? 30 : 15
+  const waterG = method === 'v60' ? firstBrewPlan().waterG : Math.round(spec.ratio * doseG)
+  return {
+    doseG, waterG, tempC: spec.temp, grind: { size: spec.size },
+    steps: methodSteps(method, doseG, waterG, { bloom: spec.bloom, moccamasterMode: 'standard' }),
+  }
+}
+
+export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId' | 'beanRoastDate'>,
+  recipes: readonly Recipe[], logs: readonly BrewLog[], deleted: Record<string, number>) {
+  const match = (item: Recipe | BrewLog) => bean.beanId && item.beanId === bean.beanId &&
+    item.beanRoastDate === bean.beanRoastDate && item.method === method &&
+    !(Object.hasOwn(deleted, item.id) && deleted[item.id] >= (item.updatedAt ?? 0))
+  for (const recipe of recipes) {
+    if (!match(recipe) || recipe.favorite !== true) continue
+    const plan = repeatPlanFromLog(recipe)
+    if (plan) return { source: 'Избранный рецепт · ' + recipe.title, plan }
+  }
+  for (const log of logs) {
+    if (!match(log)) continue
+    const decision = readDecision(log)
+    if (decision !== 'Повторить' && !(decision === null && hasUserReportedBrewLogField(log, 'rating') &&
+      (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
+    const plan = repeatPlanFromLog(log)
+    if (plan && canRepeatStoredPlan(log)) {
+      return { source: 'Чашка · ' + log.title + ' · ' + (decision ?? log.rating + '/5'), plan }
+    }
+  }
+  return { source: 'Стартовый рецепт', plan: starter(method) }
+}

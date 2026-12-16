@@ -1,3 +1,4 @@
+import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
@@ -122,6 +123,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       <button className="back" onClick={onBack}>← Журнал</button>
       <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
       <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
+      <p>{METHODS[log.method as MethodKey]?.label ?? log.method}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</p>
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
       {pendingDeletion
         ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>

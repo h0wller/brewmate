@@ -16,7 +16,7 @@ export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
   return true
 }
 
-export function repeatPlanFromLog(log: BrewLog): RepeatPlan | undefined {
+export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined {
   const { title, method, doseG, waterG, tempC, steps, grind, beanId, beanRoastDate, waterTdsBand } = log
   const snapshotGrind = readSnapshotGrind(grind)
   if (typeof title !== 'string' || !title.trim() || typeof method !== 'string' || !method.trim() ||

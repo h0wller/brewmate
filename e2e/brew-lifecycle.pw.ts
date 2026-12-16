@@ -15,6 +15,9 @@ async function createRecipe(page: import('@playwright/test').Page, title = recip
   await page.goto('/#/brew/new')
   await dismissOfflineReadyPrompt(page)
   await page.getByPlaceholder('V60 15 г').fill(title)
+  // Keep the lifecycle fixture a single short step even with a full starter recipe.
+  await page.getByRole('button', { name: 'Удалить шаг 3' }).click()
+  await page.getByRole('button', { name: 'Удалить шаг 2' }).click()
   await page.getByLabel('Шаг 1: секунды').fill(String(durationS))
   await page.getByLabel('Шаг 1: вес, г').fill('40')
   await dismissOfflineReadyPrompt(page)

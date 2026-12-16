@@ -72,3 +72,10 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .journal-tools input, .journal-tools select { margin-top: 6px; min-height: 48px; }
 .journal-tools input::placeholder { color: #b5c3b5; }
 .journal-count { font-size: 14px; color: var(--bmux-muted); }
+
+.recipe-method { display: grid; gap: 6px; }
+.recipe-method select, .recipe-bean-panel .recipe-bean-select { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+.recipe-offer { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--bmux-border); overflow-wrap: anywhere; }
+.recipe-offer p { margin: 6px 0; }
+.recipe-offer summary { display: list-item; cursor: pointer; padding: 12px 0; }
+.recipe-offer .btn { margin: 8px 0 0; min-height: 44px; }
