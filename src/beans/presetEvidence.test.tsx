@@ -93,7 +93,7 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
       expect(rec).toMatchObject({ coarseness, size: 'medium_coarse', ratio: 16.7, temp, bloom: 35 })
       const plan = recipeFromBean(bean, 'moccamaster', rec, { size: rec.size }, 15)
       expect(plan).toMatchObject({ doseG: 15, waterG: 251, tempC: temp })
-      expect(plan.steps.map(({ duration, pourTo }) => [duration, pourTo])).toEqual([[30, 0], [35, 38], [240, 251]])
+      expect(plan.steps.map(({ duration, pourTo }) => [duration, pourTo])).toEqual([[30, 0], [35, 38], [30, 251], [240, 251]])
     }
   })
 })
