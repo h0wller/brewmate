@@ -178,7 +178,12 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
 
       <section className="settings-section" aria-labelledby={id + '-backup'}>
         <h2 id={id + '-backup'}>Резервная копия</h2>
-        <p>Скачайте файл с данными BrewMate. При загрузке копия объединяется с данными на этом устройстве.</p>
+        <p>Переходите на другой телефон или хотите сохранить свои записи? Для этого не нужен аккаунт.</p>
+        <ol className="settings-backup-steps">
+          <li>На старом устройстве нажмите «Скачать копию». Сохраните файл у себя или отправьте себе.</li>
+          <li>На новом откройте BrewMate → Настройки → «Загрузить из файла» и выберите этот файл.</li>
+        </ol>
+        <p>Копия не обновляется сама. При загрузке BrewMate объединит записи из файла с теми, что уже есть на устройстве.</p>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
         <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>
@@ -205,12 +210,17 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       </section>
 
       <section className="settings-section" aria-labelledby={id + '-cloud'}>
-        <h2 id={id + '-cloud'}>Облачная синхронизация</h2>
-        <p>{initial ? 'Настройки подключения сохранены на этом устройстве.' : 'Необязательно. Без подключения BrewMate хранит данные на этом устройстве.'}</p>
+        <h2 id={id + '-cloud'}>Один журнал на двух устройствах</h2>
+        <p>{initial
+          ? 'Нажмите «Обновить журнал», чтобы обменяться записями с другим подключённым устройством.'
+          : 'BrewMate хранит записи здесь, даже без интернета. Обмен записями между устройствами работает только со своим сервером.'}</p>
+        {!initial && <p>Если вам нужно просто перенести записи на новый телефон, используйте «Резервную копию» выше.</p>}
+        {initial && <button className="btn" disabled={!ready || busy} onClick={doSync}>
+          {busy ? 'Обновляю журнал…' : 'Обновить журнал'}
+        </button>}
         <details>
-          <summary>Параметры подключения</summary>
-          <p>Подключайте только свой уже настроенный проект Supabase. Нет такого проекта? Для переноса используйте раздел «Резервная копия» выше.</p>
-          <p>В панели Supabase откройте свой проект и нажмите <strong>Connect</strong>. Скопируйте оттуда адрес проекта и публичный ключ. <a href="https://supabase.com/docs/guides/getting-started/api-keys">Где найти ключи в Supabase</a></p>
+          <summary>{initial ? 'Настройки своего сервера' : 'Подключить свой сервер (необязательно)'}</summary>
+          <p>Нужен уже настроенный проект Supabase. Откройте его и нажмите Connect, чтобы скопировать адрес и публичный ключ.</p>
 
           <div className="settings-sync-fields">
             <label htmlFor={id + '-url'}>Адрес проекта Supabase</label>
@@ -233,13 +243,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
               setC({ ...c, code })
             }}>Создать код подключения</button>}
           </div>
-          <p>«Сохранить настройки» запоминает поля на этом устройстве. Обмен данными начнётся только после «Синхронизировать».</p>
-        </details>
-        {(initial || ready) && <>
-          <button className="btn" disabled={!ready || busy} onClick={doSync}>
-            {busy ? 'Синхронизирую…' : '🔄 Синхронизировать'}
-          </button>
-          <button className="btn secondary" disabled={!ready}
+          <p>Сохранение не отправляет записи. Для обмена нажмите «Обновить журнал» на каждом устройстве.</p>
+          <button className="btn secondary" disabled={!ready || busy}
             onClick={() => {
               if (!saveSyncConfig(c)) {
                 setSyncMsg('❌ Настройки подключения не сохранились на устройстве.')
@@ -248,7 +253,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
               setSyncMsg('✅ Настройки сохранены') }}>
             Сохранить настройки
           </button>
-        </>}
+          {!initial && <button className="btn" disabled={!ready || busy} onClick={doSync}>
+            {busy ? 'Обновляю журнал…' : 'Обновить журнал'}
+          </button>}
+        </details>
         <p className="settings-feedback small" role="status">{syncMsg}</p>
       </section>
     </div>

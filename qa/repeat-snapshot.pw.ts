@@ -378,7 +378,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
     }
     return route.abort()
   })
-  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await page.getByRole('button', { name: 'Обновить журнал' }).click()
   await expect(page.getByText(/Готово: данные синхронизированы с сервером/)).toBeVisible()
   expect(writes).toHaveLength(1)
   expect(writes[0]).toMatchObject({ recipes: [created], deleted: confirmed })
