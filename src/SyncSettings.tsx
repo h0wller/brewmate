@@ -37,6 +37,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
+  const syncCodeRef = useRef<HTMLInputElement>(null)
   const ready = c.url && c.anonKey && c.code
 
   const freshBeanSnapshot = () => {
@@ -208,17 +209,31 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         <p>{initial ? 'Настройки подключения сохранены на этом устройстве.' : 'Необязательно. Без подключения BrewMate хранит данные на этом устройстве.'}</p>
         <details>
           <summary>Параметры подключения</summary>
-          <p>Для второго устройства понадобятся тот же адрес проекта, ключ и код подключения.</p>
-          <div className="row"><label htmlFor={id + "-url"}>Адрес проекта Supabase</label>
-            <input id={id + "-url"} value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" /></div>
-          <div className="row"><label htmlFor={id + "-key"}>Публичный ключ Supabase</label>
-            <input id={id + "-key"} value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="eyJ…" /></div>
-          <div className="row"><label htmlFor={id + "-code"}>Код подключения</label>
-            <input id={id + "-code"} value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
-            <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
-              aria-label="Сгенерировать код" onClick={() => setC({ ...c, code: genCode() })}>🎲</button>
-          </div>
+          <p>Подключайте только свой уже настроенный проект Supabase. Нет такого проекта? Для переноса используйте раздел «Резервная копия» выше.</p>
+          <p>В панели Supabase откройте свой проект и нажмите <strong>Connect</strong>. Скопируйте оттуда адрес проекта и публичный ключ. <a href="https://supabase.com/docs/guides/getting-started/api-keys">Где найти ключи в Supabase</a></p>
 
+          <div className="settings-sync-fields">
+            <label htmlFor={id + '-url'}>Адрес проекта Supabase</label>
+            <input id={id + '-url'} type="url" inputMode="url" autoCapitalize="none" spellCheck={false}
+              aria-describedby={id + '-url-help'} value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" />
+            <small id={id + '-url-help'}>Вставьте Project URL из окна Connect.</small>
+
+            <label htmlFor={id + '-key'}>Публичный ключ Supabase</label>
+            <input id={id + '-key'} autoCapitalize="none" spellCheck={false}
+              aria-describedby={id + '-key-help'} value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="sb_publishable_…" />
+            <small id={id + '-key-help'}>Вставьте Publishable key или старый ключ anon. Не вставляйте Secret key или service_role.</small>
+
+            <label htmlFor={id + '-code'}>Код подключения</label>
+            <input ref={syncCodeRef} id={id + '-code'} autoCapitalize="characters" spellCheck={false} autoComplete="off"
+              aria-describedby={id + '-code-help'} value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
+            <small id={id + '-code-help'}>На первом устройстве создайте код. На втором введите тот же код, адрес и публичный ключ. Не отправляйте код посторонним.</small>
+            {!c.code && <button type="button" className="btn secondary" onClick={() => {
+              const code = genCode()
+              syncCodeRef.current?.focus()
+              setC({ ...c, code })
+            }}>Создать код подключения</button>}
+          </div>
+          <p>«Сохранить настройки» запоминает поля на этом устройстве. Обмен данными начнётся только после «Синхронизировать».</p>
         </details>
         {(initial || ready) && <>
           <button className="btn" disabled={!ready || busy} onClick={doSync}>
