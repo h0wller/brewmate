@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { affectiveScore } from '../../src/cupping/cva.ts'
 import { blankRoomCard, MAX_NOTES_LENGTH } from './affective.mjs'
 import { cuppingRoomServer } from './room.mjs'
@@ -76,10 +79,18 @@ test('blind reveal, independent receipts, and idempotent retry', async t => {
 test('staging requires the explicit HTTPS origin and only supplies it to the host', async t => {
   const publicOrigin = 'https://cupping.example.test'
   for (const invalid of ['http://cupping.example.test', publicOrigin + '/', publicOrigin + '/room', publicOrigin + '?q=1', 'https://user@cupping.example.test']) {
-    assert.throws(() => cuppingRoomServer({ publicOrigin: invalid }))
+    assert.throws(() => cuppingRoomServer({ publicOrigin: invalid }), /exact HTTPS origin/)
   }
-  const server = cuppingRoomServer({ publicOrigin }).listen(0, '127.0.0.1')
-  t.after(() => server.close())
+  assert.throws(() => cuppingRoomServer({ publicOrigin }), /CUPPING_ROOM_DB is required/)
+  assert.throws(() => cuppingRoomServer({ publicOrigin, databasePath: 'staging.sqlite' }), /absolute path/)
+  const temp = await mkdtemp(join(tmpdir(), 'cup-room-origin-'))
+  const server = cuppingRoomServer({ publicOrigin, databasePath: join(temp, 'staging.sqlite') }).listen(0, '127.0.0.1')
+  t.after(async () => {
+    const closed = once(server, 'close')
+    server.close()
+    await closed
+    await rm(temp, { recursive: true, force: true })
+  })
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + server.address().port
   const post = (path, origin, payload, key) => fetch(base + path, {

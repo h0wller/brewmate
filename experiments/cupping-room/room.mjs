@@ -48,6 +48,7 @@ export function cuppingRoomServer({ now = Date.now, publicOrigin, databasePath }
     if (url.protocol !== 'https:' || url.origin !== publicOrigin) {
       throw new Error('CUPPING_PUBLIC_ORIGIN must be an exact HTTPS origin without a path.')
     }
+    if (!databasePath) throw new Error('CUPPING_ROOM_DB is required for HTTPS staging.')
   }
   const rooms = roomStore(databasePath)
   function changeRoom(id, update) {
