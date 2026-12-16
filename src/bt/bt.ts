@@ -5,6 +5,8 @@ type InfoHandler = (line: string) => void
 type ConnectHandler = (deviceName: string) => void
 type DisconnectHandler = () => void
 
+export class ScaleNotSelected extends Error {}
+
 export interface ScaleHandle {
   name: string
   write: (bytes: Uint8Array) => Promise<void>
@@ -24,6 +26,11 @@ export async function connectScale(
   const device = await nav.bluetooth.requestDevice({
     acceptAllDevices: true,
     optionalServices: [0xfff0, 0xffe0, 0xffe5, 0x180f, 0x180a],
+  }).catch((error: unknown) => {
+    if (error && typeof error === 'object' && 'name' in error && error.name === 'NotFoundError') {
+      throw new ScaleNotSelected()
+    }
+    throw error
   })
   onInfo(`device: ${device.name || '(без имени)'}`)
 
