@@ -12,11 +12,11 @@ describe('new recipe starting point', () => {
     expect(repeatPlanFromLog(recipe)?.steps.at(-1)?.pourTo).toBe(recipe.waterG)
     if (method === 'v60') expect(firstBrewPlan()).toMatchObject(starter(method))
   })
-  it('takes only a favorite plan and excludes identity, trial and measurements', () => {
-    const saved = { ...favorite, finalG: 222, rating: 5, trial: { unknown: true } }
+  it('takes only a favorite plan and excludes identity, references and measurements', () => {
+    const saved = { ...favorite, finalG: 222, rating: 5, reference: { sourceLogId: 'old', sourceRating: 5 } }
     const suggestion = recipeSuggestion('french', bean, [saved], [], {})
     expect(suggestion.source).toContain('Утро')
-    for (const field of ['id', 'favorite', 'trial', 'rating', 'finalG']) expect(suggestion.plan).not.toHaveProperty(field)
+    for (const field of ['id', 'favorite', 'reference', 'rating', 'finalG']) expect(suggestion.plan).not.toHaveProperty(field)
   })
   it.each([{ beanId: 'B' }, { beanRoastDate: undefined }, { method: 'v60' }, { favorite: false },
     { doseG: Infinity }, { steps: [] }])('declines mismatched or incomplete history %o', patch => {
