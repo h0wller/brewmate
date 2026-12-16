@@ -116,7 +116,7 @@ test('protected local journal rejects valid import and sync before writes or net
   await upload(page, { app: 'brewmate', version: 1, recipes: [recipe] })
   await expect(page.getByText(/^❌ Импорт: Исходный журнал содержит/)).toBeVisible()
   expect(await storageSnapshot(page)).toEqual(before)
-  await page.getByRole('button', { name: /Синхронизировать/ }).click()
+  await page.getByRole('button', { name: 'Обновить журнал' }).click()
   await expect(page.getByText(/^❌ Исходный журнал содержит/)).toBeVisible()
   expect(requests).toEqual([])
   expect(await storageSnapshot(page)).toEqual(before)
@@ -358,7 +358,7 @@ for (const partial of [false, true]) {
       }
       return route.abort()
     })
-    await page.getByRole('button', { name: /Синхронизировать/ }).click()
+    await page.getByRole('button', { name: 'Обновить журнал' }).click()
     await expect(page.getByText(/Готово: данные синхронизированы с сервером/)).toBeVisible()
     expect(writes).toHaveLength(1)
     expect(writes[0]).toMatchObject({ recipes: [], logs: [], deleted: committed })
@@ -409,7 +409,7 @@ for (const outcome of ['late-protection', 'success', 'server-rejection'] as cons
     })
 
     await page.goto('/#/settings')
-    const sync = page.getByRole('button', { name: /Синхронизировать/ })
+    const sync = page.getByRole('button', { name: 'Обновить журнал' })
     await expect(sync).toBeEnabled()
     const before = await storageSnapshot(page)
     await sync.click()

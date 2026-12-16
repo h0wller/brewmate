@@ -20,3 +20,6 @@
 .settings-sync-fields input { min-width: 0; width: 100%; }
 .settings-sync-fields small { color: var(--bmux-muted); margin-bottom: 6px; }
 .settings-sync-fields button { min-height: 44px; margin-top: 0; }
+
+.settings-backup-steps { margin: 8px 0; padding-inline-start: 1.4rem; }
+.settings-backup-steps li + li { margin-block-start: 6px; }
