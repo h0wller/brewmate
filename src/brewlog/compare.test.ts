@@ -20,6 +20,22 @@ describe('compare two cups', () => {
     expect(b.doseG).toBe(16)
   })
 
+  it.each(['timemore-c3', 'custom', undefined])('does not highlight a grind adjustment across incomparable grinders (%s)', id => {
+    const a = { ...cup, grind: { grinder: { id: 'comandante-c40' }, setting: '24 клика' } }
+    const b = { ...cup, grind: { grinder: id ? { id } : undefined, setting: '18 кликов' } }
+    expect(compareCups(a, b).keyChanges).toEqual([])
+    expect(row(a, b, 'Помол по плану')).toMatchObject({ first: '24 клика', second: '18 кликов' })
+  })
+
+  it('highlights a changed grind setting when the saved grinder ID matches', () => {
+    const grinder = { id: 'comandante-c40' }
+    const a = { ...cup, grind: { grinder, setting: '24 клика' } }
+    const b = { ...cup, grind: { grinder, setting: '25 кликов' } }
+    expect(compareCups(a, b).keyChanges).toEqual([
+      { label: 'Помол по плану', first: '24 клика', second: '25 кликов', differs: true },
+    ])
+  })
+
   it('surfaces changed step timing or cumulative targets even when recipe totals match', () => {
     const a = { ...cup, steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }] }
     const b = { ...cup, id: 'b', steps: [{ duration: 45, pourTo: 60 }, { duration: 60, pourTo: 250 }] }

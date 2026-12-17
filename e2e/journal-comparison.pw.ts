@@ -9,6 +9,7 @@ test('compares two saved journal cups offline without writing their data', async
   const first: BrewLog = {
     id: 'compare-first', title: 'Первая проба', recipeId: 'base', beanId: 'a', beanName: 'Синтетическое зерно A',
     method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }], startedAt: 1, createdAt: 100001,
+    grind: { grinder: { id: 'comandante-c40' }, setting: '24 клика' },
     durationS: 100, finalG: 223, curve: [{ t: 99, g: 223 }],
   }
   const rated = updateBrewLogWithProvenance(
@@ -16,6 +17,7 @@ test('compares two saved journal cups offline without writing their data', async
   )
   const legacy = {
     ...first, id: 'compare-second', title: 'Старая проба', method: 'french', beanId: 'b', beanName: 'Синтетическое зерно B',
+    grind: { grinder: { id: 'timemore-c3' }, setting: '18 кликов' },
     doseG: 16, finalG: 220, rating: 5, taste: 'bitter',
     steps: [{ duration: 45, pourTo: 60 }, { duration: 60, pourTo: 250 }],
   }
@@ -53,6 +55,18 @@ test('compares two saved journal cups offline without writing their data', async
   await right.selectOption(legacy.id)
   await expect(left.getByRole('option', { name: /Старая проба/ })).toBeDisabled()
   await expect(panel.getByText(/разные методы; разные записи о зерне/)).toBeVisible()
+  const changes = panel.getByRole('region', { name: 'Что изменилось в плане' })
+  await expect(changes.getByRole('listitem')).toHaveText(['Доза по плану: 15 г → 16 г'])
+  await expect(changes).not.toContainText(/Температура|Оценка|Последняя точка/)
+  await right.selectOption('')
+  await left.selectOption(legacy.id)
+  await right.selectOption(first.id)
+  await expect(changes.getByRole('listitem')).toHaveText(['Доза по плану: 16 г → 15 г'])
+  await right.selectOption('')
+  await left.selectOption(first.id)
+  await right.selectOption(legacy.id)
+  await expect(panel.getByRole('row', { name: /Помол по плану/ }).getByRole('cell'))
+    .toHaveText(['24 клика', '18 кликов'])
   const rating = panel.getByRole('row').filter({ hasText: 'Оценка чашки' }).getByRole('cell')
   await expect(rating).toHaveText(['4 / 5', 'Нет данных'])
   const weight = panel.getByRole('row').filter({ hasText: 'Последняя точка кривой' }).getByRole('cell')
@@ -105,6 +119,7 @@ test('compares weight traces for identical V60 plans without filling missing ste
   const panel = page.getByRole('region', { name: 'Сравнение чашек' })
   await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('trace-first')
   await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-second')
+  await expect(panel.getByRole('region', { name: 'Что изменилось в плане' })).toHaveCount(0)
   const plan = panel.getByRole('row', { name: /Шаги по плану/ })
   await expect(plan.getByText('Различается')).toHaveCount(0)
   const first = panel.getByRole('row', { name: /Шаг 1: прирост веса/ })
