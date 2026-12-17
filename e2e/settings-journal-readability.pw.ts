@@ -1,18 +1,19 @@
 import { expect, test, type Locator } from '@playwright/test'
 
-async function placeholderContrast(input: Locator) {
-  return input.evaluate(el => {
-    const channel = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number).slice(0, 3)
-    const fg = getComputedStyle(el, '::placeholder')
-    const fore = channel(fg.color), back = channel(getComputedStyle(el).backgroundColor)
-    const opacity = Number(fg.opacity || 1)
-    if (fore.length !== 3 || back.length !== 3) throw new Error('Unresolved color')
-    const mix = fore.map((v, i) => v * opacity + back[i] * (1 - opacity))
+async function inputContrast(input: Locator, placeholder = false) {
+  return input.evaluate((el, placeholder) => {
+    const channel = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number)
+    const style = getComputedStyle(el)
+    const fg = placeholder ? getComputedStyle(el, '::placeholder') : style
+    const fore = channel(fg.color), back = channel(style.backgroundColor)
+    const opacity = Number(fg.opacity || 1) * (fore[3] ?? 1)
+    if (fore.length < 3 || back.length < 3 || (back[3] ?? 1) !== 1) throw new Error('Expected an opaque RGB input background')
+    const mix = fore.slice(0, 3).map((v, i) => v * opacity + back[i] * (1 - opacity))
     const y = (rgb: number[]) => rgb.map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
       .reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0)
-    const a = y(mix), b = y(back)
+    const a = y(mix), b = y(back.slice(0, 3))
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
-  })
+  }, placeholder)
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -23,6 +24,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
         if (!baseURL) throw new Error('Missing local Playwright server URL')
         const appOrigin = new URL(baseURL).origin
+        // The app defaults to an explicit dark theme; browser emulation alone
+        // does not change application tokens.
+        const applyTheme = async () => {
+          const root = page.locator('html[data-bmux]')
+          await root.evaluate((el, theme) => el.setAttribute('data-theme', theme), colorScheme)
+          // The app also fixes native browser color-scheme to dark; assert the actual UI palette.
+          expect(await root.evaluate(el => getComputedStyle(el).getPropertyValue('--bmux-bg').trim().toLowerCase()))
+            .toBe(colorScheme === 'light' ? '#f7f6f2' : '#141b17')
+        }
         await context.route('**/*', route =>
           new URL(route.request().url()).origin === appOrigin ? route.continue() : route.abort())
         const cups = Array.from({ length: 33 }, (_, i) => ({
@@ -32,23 +42,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }))
         await page.addInitScript(cups => localStorage.setItem('brewmate.logs.v1', JSON.stringify(cups)), cups)
         await page.goto('/#/journal')
+        await applyTheme()
         await expect(page.getByRole('heading', { name: 'Журнал', exact: true })).toBeVisible()
         const filter = page.getByLabel('Поиск по журналу')
-        expect.soft(await placeholderContrast(filter), 'journal placeholder contrast').toBeGreaterThanOrEqual(4.5)
+        expect.soft(await inputContrast(filter, true), 'journal placeholder contrast').toBeGreaterThanOrEqual(4.5)
         await filter.fill('Свежая чашка')
         await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
         const picker = page.getByLabel('Поиск чашек для сравнения')
         await picker.fill('Старая проба')
+        expect.soft(await inputContrast(picker), 'typed comparison search contrast').toBeGreaterThanOrEqual(4.5)
         await expect(page.getByRole('option', { name: /Старая проба/ }).first()).toHaveCount(1)
         await expect(filter).toHaveValue('Свежая чашка')
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
         await page.goto('/#/settings')
+        await applyTheme()
         const summary = page.getByText('Подключить свой сервер (необязательно)', { exact: true })
         const url = page.getByLabel('Адрес проекта Supabase')
         await expect(url).toBeHidden()
         await summary.click()
         await expect(url).toBeVisible()
-        expect.soft(await placeholderContrast(url), 'server address placeholder contrast').toBeGreaterThanOrEqual(4.5)
+        expect.soft(await inputContrast(url, true), 'server address placeholder contrast').toBeGreaterThanOrEqual(4.5)
         const box = await url.boundingBox()
         expect.soft(box?.height ?? 0, 'server address touch target (px)').toBeGreaterThanOrEqual(44)
         await url.fill('https://example.invalid')
