@@ -20,6 +20,17 @@ export function canUseJournalMutation(): boolean {
   return manager() !== undefined
 }
 
+/** Do not queue two bean-to-recipe saves behind the journal lock: WebKit
+ * can hand over the lock before another tab sees the new localStorage value. */
+export async function withBeanRecipeCreation<T>(operation: () => T): Promise<T> {
+  const locks = manager()
+  if (!locks) throw new Error(UNSUPPORTED)
+  return locks.request('brewmate:bean-recipe-create:v1', { ifAvailable: true }, lock => {
+    if (!lock) throw new Error('В другой вкладке уже сохраняется рецепт. Повтори попытку, когда он сохранится.')
+    return withJournalMutation(operation)
+  })
+}
+
 export async function withJournalMutation<T>(operation: () => T, signal?: AbortSignal): Promise<T> {
   const locks = manager()
   if (!locks) throw new Error(UNSUPPORTED)

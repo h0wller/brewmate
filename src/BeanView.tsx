@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import './beanEditor.css'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
   LEVEL_LABEL, METHODS, WATER_PROFILES, analyzeBeanPhoto, daysSince, recommend, recipeFromBean,
@@ -18,7 +19,6 @@ import { grindFor, smartSettingFor } from './grinders/profile'
 import { findGrinder } from './grinders/catalog'
 import { NumField } from './NumField'
 import { inRange } from './numFieldFormat'
-import { clickableProps } from './a11y'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
@@ -48,6 +48,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const [water, setWater] = useState<WaterKey | null>(selection?.water ?? null)
   const [moccamasterMode, setMoccamasterMode] = useState<MoccamasterMode>(selection?.moccamasterMode ?? 'manual-prewet')
   const moccamasterModeGroup = useId()
+  const basicsTitle = useId()
+  const fieldId = useId()
+  const brewTitle = useId()
   const [busy, setBusy] = useState(false)
   const [busyAI, setBusyAI] = useState(false)
   const [err, setErr] = useState('')
@@ -150,31 +153,54 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   }
 
   return (
-    <div>
-      <button className="back" onClick={onBack}>← Зерно</button>
+    <div className="beanEditor">
+      <div className="beanActions">
+        <button type="button" className="back" onClick={onBack}>← Зерно</button>
+        <button type="button" className="btn beanDone" disabled={recipeBlocked} onClick={onBack}>Готово</button>
+      </div>
       <h1>{bean.name || 'Новое зерно'}</h1>
+      <p className="small" role="status">
+        {recipeBlocked ? 'Изменения ещё не сохранены.' : 'Изменения сохраняются автоматически на этом устройстве.'}
+      </p>
 
-      <div className="row"><label>Название</label>
-        <input value={bean.name} onChange={e => set({ name: e.target.value })} placeholder="Эфиопия Иргачефф" /></div>
+      <section aria-labelledby={basicsTitle}>
+        <h2 id={basicsTitle}>Данные зерна</h2>
+      <div className="row"><label htmlFor={fieldId + "-name"}>Название</label>
+        <input id={fieldId + "-name"} value={bean.name} onChange={e => set({ name: e.target.value })} placeholder="Эфиопия Иргачефф" /></div>
 
-      <div className="row"><label>Регион</label>
-        <input value={bean.origin ?? ''} onChange={e => set({ origin: e.target.value })} placeholder="Yirgacheffe" /></div>
+      <div className="row"><label htmlFor={fieldId + "-origin"}>Регион</label>
+        <input id={fieldId + "-origin"} value={bean.origin ?? ''} onChange={e => set({ origin: e.target.value })} placeholder="Yirgacheffe" /></div>
 
-      <div className="row" style={{ flexWrap: 'wrap' }}><label>Обработка</label>
+      <div className="row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Обработка"><span>Обработка</span>
         {['washed', 'natural', 'honey', 'anaerobic'].map(p => (
           <button key={p} className={'chip' + (bean.process === p ? ' on' : '')}
-            onClick={() => set({ process: p })}>{beanProcessLabel(p)}</button>
+            aria-pressed={bean.process === p}
+            onClick={() => set({ process: bean.process === p ? undefined : p })}>{beanProcessLabel(p)}</button>
         ))}
       </div>
 
-      <div className="row"><label>Обжарка</label>
-        <input type="date" value={bean.roastDate ?? ''} onChange={e => set({ roastDate: e.target.value })} /></div>
-      {days !== null && <div className="small">Обжарке: {days} дн.</div>}
+      <div className="row"><label htmlFor={fieldId + "-date"}>Дата обжарки</label>
+        <input id={fieldId + "-date"} type="date" value={bean.roastDate ?? ''}
+          aria-describedby={fieldId + "-date-status"} onChange={e => set({ roastDate: e.target.value || undefined })} /></div>
+      <p className="small" id={fieldId + "-date-status"}>
+        {!bean.roastDate ? 'Дата не указана. Оставь пустой, если не знаешь.' : days !== null ? `Обжарке: ${days} дн.` : 'Проверь дату обжарки.'}
+      </p>
 
+      <details className="beanNotes">
+        <summary>{bean.notes ? 'Заметки · есть запись' : 'Заметки · необязательно'}</summary>
+        <label htmlFor={fieldId + "-notes"} className="small">Заметки о зерне</label>
+        <textarea id={fieldId + "-notes"} value={bean.notes ?? ''} onChange={e => set({ notes: e.target.value })}
+          placeholder="Дескрипторы, впечатления…" />
+      </details>
+      </section>
+
+      <section aria-labelledby={brewTitle}>
+        <h2 id={brewTitle}>Рецепт для этого зерна</h2>
+        <p className="small">Для сохранения зерна выбирать метод и дозу не нужно.</p>
       <div className="small">1. Метод заваривания</div>
-      <div className="lotChips">
+      <div className="beanChoices" role="group" aria-label="Метод заваривания">
         {(Object.keys(METHODS) as MethodKey[]).map(m => (
-          <button key={m} className={'chip' + (method === m ? ' on' : '')} onClick={() => chooseMethod(m)}>
+          <button key={m} className={'chip' + (method === m ? ' on' : '')} aria-pressed={method === m} onClick={() => chooseMethod(m)}>
             {METHODS[m].label}
           </button>
         ))}
@@ -183,7 +209,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       <div className="small">2. Доза кофе</div>
       <div className="doseRow">
         {DOSES.map(d => (
-          <button key={d} className={'chip' + (dose === d ? ' on' : '')} onClick={() => chooseDose(dose === d ? null : d)}>
+          <button key={d} className={'chip' + (dose === d ? ' on' : '')} aria-pressed={dose === d} onClick={() => chooseDose(dose === d ? null : d)}>
             {d} г
           </button>
         ))}
@@ -206,9 +232,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         </fieldset>
       )}
       <div className="small">3. Вода (по желанию)</div>
-      <div className="lotChips">
+      <div className="beanChoices" role="group" aria-label="Вода">
         {(Object.keys(WATER_PROFILES) as WaterKey[]).map(w => (
-          <button key={w} className={'chip' + (water === w ? ' on' : '')} onClick={() => chooseWater(w)}>
+          <button key={w} className={'chip' + (water === w ? ' on' : '')} aria-pressed={water === w} onClick={() => chooseWater(w)}>
             {WATER_PROFILES[w].label}
           </button>
         ))}
@@ -216,17 +242,10 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       {water && <div className="small" style={{ marginTop: 0 }}>{WATER_PROFILES[water].sub}</div>}
 
       <div className="small">4. Кофемолка</div>
-      <div className="card" {...clickableProps(onOpenGrinder)}>
-        <div className="grow">
-          <div>🔧 {grinderName ?? 'Выбрать кофемолку'}</div>
-          <div className="meta">
-            {grinderName
-              ? `Помол пересчитывается под ${grinderName}`
-              : 'Нажми, чтобы выбрать модель из каталога (Comandante, 1Zpresso, Timemore и др.)'}
-          </div>
-        </div>
-        <span style={{ color: '#4b8ef1', fontSize: 14 }}>изменить →</span>
-      </div>
+      <button type="button" className="card beanGrinder" onClick={onOpenGrinder}>
+        <span>🔧 {grinderName ? `Изменить кофемолку: ${grinderName}` : 'Выбрать кофемолку'}</span>
+      </button>
+      {grinderName && <p className="small">Помол пересчитывается под {grinderName}.</p>}
 
       <div className="small">5. Фото</div>
       <div className="card" style={{ display: 'block', cursor: 'default' }}>
@@ -260,6 +279,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
           <label>Обжарка</label>
           {(['light', 'medium', 'dark'] as RoastLevel[]).map(l => (
             <button key={l} className={'chip' + (bean.roastLevel === l ? ' on' : '')}
+              aria-pressed={bean.roastLevel === l}
               onClick={() => set({ roastLevel: bean.roastLevel === l ? undefined : l })}>{LEVEL_LABEL[l]}</button>
           ))}
         </div>
@@ -363,7 +383,7 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
             bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
             water ? waterTdsBandFromKey(water) : undefined,
           ))}>
-            Сделать рецепт → в таймер
+            Создать рецепт
           </button>
           {savedDialIn && (
             <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
@@ -454,9 +474,8 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
         <div className="small">Выбери метод и дозу — покажу помол, температуру и воду.</div>
       )}
 
-      <div className="small">Заметки</div>
-      <textarea value={bean.notes ?? ''} onChange={e => set({ notes: e.target.value })}
-        placeholder="Дескрипторы, впечатления…" />
+      </section>
+
     </div>
   )
 }

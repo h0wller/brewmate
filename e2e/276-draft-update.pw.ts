@@ -77,7 +77,7 @@ for (const mode of ['automatic', 'manual']) {
       await page.evaluate(() => { location.hash = '#/beans/qa276-x' })
       await page.getByRole('button', { name: 'V60', exact: true }).click()
       await page.getByRole('button', { name: '15 г', exact: true }).click()
-      await expect.soft(page.getByRole('button', { name: 'Сделать рецепт → в таймер' })).toBeDisabled({ timeout: 2000 })
+      await expect.soft(page.getByRole('button', { name: 'Создать рецепт' })).toBeDisabled({ timeout: 2000 })
 
       await page.evaluate(() => sessionStorage.setItem('qa276-retry', '1'))
       await page.getByRole('button', { name: 'Повторить сохранение' }).click()
@@ -100,7 +100,7 @@ for (const mode of ['automatic', 'manual']) {
       const dose = page.getByRole('button', { name: '15 г', exact: true })
       if (!(await v60.getAttribute('class'))?.split(' ').includes('on')) await v60.click()
       if (!(await dose.getAttribute('class'))?.split(' ').includes('on')) await dose.click()
-      await expect(page.getByRole('button', { name: 'Сделать рецепт → в таймер' })).toBeEnabled()
+      await expect(page.getByRole('button', { name: 'Создать рецепт' })).toBeEnabled()
     }
   })
 }
