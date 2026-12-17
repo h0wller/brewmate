@@ -15,7 +15,7 @@ import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
 import { canUseJournalMutation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
-import { stamp } from './sync/merge'
+import { stableJson, stamp } from './sync/merge'
 import type { GrindCheck } from './grind/store'
 import { StorageWarning } from './StorageWarning'
 import type { Tombstones } from './sync/merge'
@@ -141,6 +141,7 @@ export default function App() {
   const beans = beanQueue.confirmedRecords()
   const beanWritesPending = beanState.pending > 0 || beanState.saving
   const [beanCommandError, setBeanCommandError] = useState('')
+  const beanRecipeWritePending = useRef(false)
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
@@ -300,6 +301,38 @@ export default function App() {
       })
     } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
   }
+  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe) => {
+    if (beanRecipeWritePending.current) return
+    const originHash = window.location.hash
+    setBeanCommandError('')
+    beanRecipeWritePending.current = true
+    try {
+      const result = await withJournalMutation(() => {
+        if (window.location.hash !== originHash) return 'abandoned'
+        const state = beanQueue.state()
+        if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
+        const currentBeans = readStoredBeans()
+        const current = currentBeans.find(bean => bean.id === expected.id)
+        if (!current || Object.hasOwn(readStoredDeleted(), expected.id)) {
+          beanQueue.replace(currentBeans.filter(bean => bean.id !== expected.id))
+          return 'removed'
+        }
+        if (stableJson(current) !== stableJson(expected)) {
+          beanQueue.replace(currentBeans)
+          throw new Error('Зерно изменилось в другой вкладке. Карточка обновлена. Проверь настройки и снова нажми «Создать рецепт».')
+        }
+        return saveRecipeChange([stamp(recipe), ...recipes]) ? 'saved' : 'failed'
+      })
+      if (window.location.hash !== originHash) return
+      if (result === 'saved') navigate({ name: 'edit', id: recipe.id })
+      if (result === 'removed') {
+        navigate({ name: 'beans' })
+        setBeanCommandError('Это зерно удалено. Рецепт не создан.')
+      }
+    } catch (error) {
+      if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
+    } finally { beanRecipeWritePending.current = false }
+  }
   const beanFeedback = (route.name === 'beans' || route.name === 'bean') && (
     <div>
       {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
@@ -448,15 +481,7 @@ export default function App() {
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             recipeBlocked={beanWritesPending}
-            onMakeRecipe={r => {
-              const state = beanQueue.state()
-              if (state.pending || state.saving) {
-                setBeanCommandError('Сначала сохрани или отмени правку зерна.')
-                return
-              }
-              if (!saveRecipeChange([stamp(r), ...recipes])) return
-              navigate({ name: 'edit', id: r.id })
-            }}
+            onMakeRecipe={r => void makeRecipeFromBean(b, r)}
           />
         ) : <NotFound to={{ name: 'beans' }} label="Зерно" />
       }
