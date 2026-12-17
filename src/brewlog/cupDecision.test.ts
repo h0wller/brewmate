@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { doseTrial, linkSource, readDecision, saveDecision, trialSource } from './cupDecision'
+import { doseTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -59,4 +59,15 @@ it('compares by local source identity and never infers taste or measurements', (
   expect(trialSource(second, [second, { ...cup, createdAt: 777 }])).toBeUndefined()
   if (unlink) unlink()
   expect(trialSource(second, [second, cup])).toBeUndefined()
+})
+
+it('resumes only the original unfinished dose trial, never a completed or edited plan', () => {
+  const trial = doseTrial(plan, 16, 'new', 300)!
+  expect(unfinishedTrial(cup, [trial], [cup])).toBeUndefined()
+  linkSource(trial.id, cup)
+  expect(unfinishedTrial(cup, [trial], [cup])).toBe(trial)
+  expect(unfinishedTrial({ ...cup, createdAt: 999 }, [trial], [cup])).toBeUndefined()
+  expect(unfinishedTrial(cup, [trial, trial], [cup])).toBeUndefined()
+  expect(unfinishedTrial(cup, [{ ...trial, waterG: 300 }], [cup])).toBeUndefined()
+  expect(unfinishedTrial(cup, [trial], [cup, { ...cup, id: 'second', recipeId: trial.id }])).toBeUndefined()
 })

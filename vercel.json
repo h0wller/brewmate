@@ -39,6 +39,7 @@
       "dot/journal-fast-cup-picker": false,
       "dot/255-mobile-v60-prebrew": false,
       "dot/brewmate-core-ux-equipment": false,
+      "astra/bean-method": false,
       "dot/134-manual-measurements-after-ux": false
     }
   }

@@ -9,9 +9,9 @@ export function firstBrewPlan(): Pick<Recipe, 'title' | 'method' | 'doseG' | 'wa
     waterG: 250,
     tempC: 93,
     steps: [
-      { duration: 45, pourTo: 45, note: 'Блюминг до 45 г' },
-      { duration: 45, pourTo: 150, note: 'Влить до 150 г' },
-      { duration: 90, pourTo: 250, note: 'Влить до 250 г и дождаться окончания пролива' },
+      { duration: 45, pourTo: 45, note: 'Блюминг' },
+      { duration: 45, pourTo: 150, note: 'Первое вливание' },
+      { duration: 90, pourTo: 250, note: 'Долить воду и дождаться окончания пролива' },
     ],
   }
 }

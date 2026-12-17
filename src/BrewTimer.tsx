@@ -5,6 +5,17 @@ import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
+import { methodSteps } from './beans/engine'
+import { starter } from './recipeStart'
+
+// Step notes are part of the persisted plan. Positive targets alone cannot
+// distinguish a manual prewet from an edited standard machine cycle.
+const dripNotes = starter('drip').steps.map(step => step.note)
+const standardMachineNotes = starter('moccamaster').steps.map(step => step.note)
+const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
+  bloom: 35, moccamasterMode: 'manual-prewet',
+}).map(step => step.note)
+
 
 export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
   const {
@@ -78,16 +89,35 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   }
 
   const ends = recipe.steps.reduce<number[]>((acc, s) => [...acc, (acc.at(-1) ?? 0) + s.duration], [])
-  const rows = recipe.steps.map((s, i) => ({ ...s, end: ends[i], i }))
+  // Recognize the generated layouts only: [0,T,T] or [0,P,T,T].
+  // A changed target must not move the tank cue into the automatic cycle.
+  const [setup, second, third, fourth] = recipe.steps
+  const automaticDrip = recipe.method === 'drip' && setup?.pourTo === 0 && recipe.steps.length >= 3
+  const machine = recipe.method === 'moccamaster' || automaticDrip
+  const matchesNotes = (notes: (string | undefined)[]) => recipe.steps.length === notes.length &&
+    recipe.steps.every((step, index) => step.note?.trim() === notes[index])
+  const standard = machine && setup?.pourTo === 0 &&
+    matchesNotes(automaticDrip ? dripNotes : standardMachineNotes) &&
+    second.pourTo > 0 && second.pourTo === third.pourTo
+  const prewet = recipe.method === 'moccamaster' && setup?.pourTo === 0 && matchesNotes(prewetMachineNotes) &&
+    second.pourTo > 0 && second.pourTo < Math.min(third.pourTo, recipe.waterG) && third.pourTo === fourth.pourTo
+  const tankIndex = prewet ? 2 : standard ? 1 : -1
+  const ambiguousMachineSteps = machine && tankIndex < 0
+  const rows = recipe.steps.map((s, i) => {
+    const previous = recipe.steps[i - 1]?.pourTo ?? 0
+    const manual = machine ? prewet && i === 1 : recipe.method !== 'french' || i === 0
+    const tankG = machine && i === tankIndex ? Math.max(0, recipe.waterG - previous) : 0
+    return { ...s, end: ends[i], i, pour: manual && s.pourTo > previous, tankG: Number(tankG.toFixed(2)) }
+  })
   const cur = rows[stepIndex]
   /* план скорости вливания на текущем шаге, г/с */
-  const planRate = cur && cur.duration > 0
+  const planRate = cur?.pour && cur.duration > 0
     ? (cur.pourTo - (cur.i > 0 ? rows[cur.i - 1].pourTo : 0)) / cur.duration
     : 0
 
   // прогресс по граммам, если подключены весы
   const inProgress = status === 'run' || status === 'pause'
-  const byWeight = inProgress && liveG !== null && cur && cur.pourTo > 0
+  const byWeight = inProgress && liveG !== null && cur?.pour && cur.pourTo > 0
   const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
     : total ? Math.min(100, (elapsed / total) * 100) : 0
@@ -139,10 +169,13 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         {inProgress && cur && (
           <div className="now">
             <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             <div className="sub">
-              долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
+              {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
+              {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}
+              осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
             </div>
-            {flow !== null && (
+            {cur.pour && flow !== null && (
               <div className="sub">
                 скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
               </div>
@@ -209,10 +242,10 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
               className={
                 inProgress && r.i === stepIndex ? 'active'
                 : status === 'done' || r.i < stepIndex ? 'past'
-                : (liveG !== null && r.pourTo <= liveG) ? 'done' : ''
+                : (r.pour && liveG !== null && r.pourTo <= liveG) ? 'done' : ''
               }>
               <span className="t">{fmt(r.end)}</span>
-              <span className="w">{r.pourTo} г</span>
+              <span className="w">{r.pour ? `${r.pourTo} г` : r.tankG > 0 ? `${r.tankG} г` : '—'}</span>
               <span className="n">{r.note || `Шаг ${r.i + 1}`}</span>
             </li>
           ))}

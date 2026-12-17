@@ -278,6 +278,8 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await page.goto('/#/brew/new')
       const title = 'Keyboard timer ' + viewport.width
       await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+      await page.getByRole('button', { name: 'Удалить шаг 3' }).click()
+      await page.getByRole('button', { name: 'Удалить шаг 2' }).click()
       await page.getByLabel('Шаг 1: секунды').fill('30')
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
       await page.getByText(title, { exact: true }).click()
@@ -341,6 +343,8 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await page.clock.install()
     await page.goto('/#/brew/new')
     await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
+    await page.getByRole('button', { name: 'Удалить шаг 3' }).click()
+    await page.getByRole('button', { name: 'Удалить шаг 2' }).click()
     await page.getByLabel('Шаг 1: секунды').fill('30')
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     await page.getByText(title, { exact: true }).click()

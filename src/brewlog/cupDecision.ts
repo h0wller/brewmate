@@ -1,5 +1,5 @@
 import type { BrewLog, Recipe } from '../types'
-import type { RepeatPlan } from './repeatPlan'
+import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
 export type Decision = typeof decisions[number]
@@ -53,4 +53,23 @@ export function trialSource(log: BrewLog, history: BrewLog[]) {
     const matches = history.filter(row => row.id !== log.id && JSON.stringify([row.id, row.createdAt]) === raw)
     return matches.length === 1 ? matches[0] : undefined
   } catch { return }
+}
+
+// A local link identifies the source, but an edited recipe may no longer be
+// a one-variable trial. Compare only repeatable plan fields, never outcomes.
+export function unfinishedTrial(source: BrewLog, recipes: Recipe[], history: BrewLog[]) {
+  const plan = repeatPlanFromLog(source)
+  if (!plan) return
+  const completed = new Set(history.map(row => row.recipeId))
+  const identity = JSON.stringify([source.id, source.createdAt])
+  for (const recipe of recipes) {
+    if (!recipe.id || completed.has(recipe.id) || recipe.doseG === plan.doseG ||
+        recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
+    const next = repeatPlanFromLog(recipe)
+    if (!next || JSON.stringify({ ...next, title: plan.title, doseG: plan.doseG }) !== JSON.stringify(plan)) continue
+    try {
+      if (localStorage.getItem(sourceKey(recipe.id)) === identity &&
+          recipes.filter(item => item.id === recipe.id).length === 1) return recipe
+    } catch { return }
+  }
 }

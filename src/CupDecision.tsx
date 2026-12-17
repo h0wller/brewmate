@@ -7,10 +7,11 @@ import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import './cupDecision.css'
 
-export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
+export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTrial }: {
   log: BrewLog
   history: BrewLog[]
   plan: RepeatPlan
+  resumeTrial?: { dose: number; open: () => boolean }
   onMakeTrial: (recipe: Recipe) => void
   onSave: () => void
 }) {
@@ -70,6 +71,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave }: {
       : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
     {error && <p role="alert">{error}</p>}
     {decision === 'Доработать' && <>
+      {resumeTrial && <button type="button" className="btn secondary" onClick={() => {
+        const current = readDecision(log)
+        if (current !== 'Доработать') {
+          setDecision(current)
+          setError(current === 'Не повторять'
+            ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
+            : 'Не удалось подтвердить выбор «Доработать». Обновите журнал перед продолжением.')
+          return
+        }
+        if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
+      }}>Продолжить пробу · {resumeTrial.dose} г</button>}
       <label>Новая доза кофе, г
         <input inputMode="decimal" value={draft} placeholder={String(plan.doseG)}
           aria-describedby="trial-help" aria-invalid={!!draft && !valid}

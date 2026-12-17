@@ -15,8 +15,8 @@ describe('Moccamaster generation mode', () => {
       expect(direct.waterG).toBe(total)
       expect(ai.steps).toEqual(direct.steps)
       expect(direct.steps.map(({ duration, pourTo }) => [duration, pourTo])).toEqual(mode === 'standard'
-        ? [[30, 0], [240, total]]
-        : [[30, 0], [35, prewet], [240, total]])
+        ? [[30, 0], [30, total], [240, total]]
+        : [[30, 0], [35, prewet], [30, total], [240, total]])
       const advice = recipeAdvice(bean, 'moccamaster', dose, null, 'beginner', mode)
       if (mode === 'standard') {
         expect(advice).toContain('Всю воду')
