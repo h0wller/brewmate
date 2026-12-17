@@ -15,7 +15,7 @@ export type Route =
   | { name: 'cupping' }
   | { name: 'session'; id: string }
   | { name: 'journal' }
-  | { name: 'entry'; id: string }
+  | { name: 'entry'; id: string; intent?: 'dose-trial' }
   | { name: 'bench' }
   | { name: 'lab' }
 
@@ -47,7 +47,8 @@ export function parseRoute(hash: string): Route {
     case 'first-brew': return parts.length === 1 ? { name: 'edit', preset: 'v60-starter' } : { name: 'brew' }
     case 'beans': return b ? { name: 'bean', id: b } : { name: 'beans' }
     case 'cupping': return b ? { name: 'session', id: b } : { name: 'cupping' }
-    case 'journal': return b ? { name: 'entry', id: b } : { name: 'journal' }
+    case 'journal': return b ? (c === 'dose-trial' && parts.length === 3
+      ? { name: 'entry', id: b, intent: 'dose-trial' } : { name: 'entry', id: b }) : { name: 'journal' }
     case 'brew':
       if (!b) return { name: 'brew' }
       if (b === 'new') return { name: 'edit' }
@@ -72,7 +73,7 @@ export function formatRoute(r: Route): string {
     case 'cupping': return '#/cupping'
     case 'session': return `#/cupping/${enc(r.id)}`
     case 'journal': return '#/journal'
-    case 'entry': return `#/journal/${enc(r.id)}`
+    case 'entry': return `#/journal/${enc(r.id)}${r.intent === 'dose-trial' ? '/dose-trial' : ''}`
     case 'bench': return '#/bench'
     case 'lab': return '#/lab'
   }

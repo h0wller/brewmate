@@ -5,6 +5,8 @@ import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { compareCups } from './brewlog/compare'
+import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -136,6 +138,12 @@ export function JournalList({ logs, onOpen }: {
               <div className="row" style={{ flexWrap: 'wrap' }}>
                 <button type="button" className="btn secondary" onClick={() => onOpen(first.id)}>Открыть первую чашку</button>
                 <button type="button" className="btn secondary" onClick={() => onOpen(second.id)}>Открыть вторую чашку</button>
+                {([first, second] as const).map((cup, index) =>
+                  cup.method === 'v60' && repeatPlanFromLog(cup) && (
+                    <a className="btn secondary" key={cup.id} href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
+                      Изменить дозу · {index === 0 ? 'первая чашка' : 'вторая чашка'}
+                    </a>
+                  ))}
               </div>
               <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
                 <caption>Параметры и наблюдения</caption>

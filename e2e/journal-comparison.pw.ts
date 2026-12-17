@@ -181,3 +181,75 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
 })
+
+test('starts a dose-only V60 trial directly from comparison, without changing ratings or auto-starting', async ({ context, page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const first: BrewLog = {
+    id: 'base-a', title: 'V60 A', recipeId: 'recipe-a', method: 'v60',
+    beanId: 'bean-a', beanRoastDate: '2026-12-01',
+    doseG: 15, waterG: 240, tempC: 92, startedAt: 1, createdAt: 100001, durationS: 90,
+    steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 240 }], curve: [],
+  }
+  const second: BrewLog = {
+    ...first, id: 'base/b', title: 'V60 B', recipeId: 'recipe-b', createdAt: 100002,
+    beanId: 'bean-b', beanRoastDate: '2026-12-02', doseG: 16, waterG: 250, tempC: 94,
+    grind: { grinder: { id: 'comandante-c40' }, setting: '24 клика' },
+    steps: [{ duration: 30, pourTo: 50 }, { duration: 60, pourTo: 250, note: 'Долить' }],
+  }
+  const key = 'brewmate.decision.v1.' + JSON.stringify([second.id, second.createdAt])
+  const journal = JSON.stringify([first, second])
+  await page.goto('/#/journal')
+  await page.evaluate(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
+  await page.reload()
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await context.setOffline(true)
+
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
+  await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
+  await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
+  await comparison.getByRole('link', { name: 'Изменить дозу · вторая чашка', exact: true }).click()
+  const title = page.getByRole('heading', { name: 'Новая проба V60: изменить дозу', exact: true })
+  await expect(title).toBeFocused()
+  await expect(page.getByText('Исходная чашка:', { exact: false }).filter({ hasText: second.title })).toBeVisible()
+  const input = page.getByRole('textbox', { name: 'Новая доза кофе, г', exact: true })
+  const create = page.getByRole('button', { name: 'Создать пробу с новой дозой', exact: true })
+  await input.fill('16')
+  await expect(create).toBeDisabled()
+  await input.fill('16,5')
+  await expect(create).toBeEnabled()
+  const recipeKey = 'brewmate.recipes.v1'
+  const originalRecipes = await page.evaluate(key => localStorage.getItem(key), recipeKey)
+
+  // A decision may have changed in another tab since this form opened.
+  await page.evaluate(key => localStorage.setItem(key, 'Не повторять'), key)
+  await create.click()
+  await expect(page.getByRole('alert')).toContainText('Проба не создана')
+  await expect(input).toHaveCount(0)
+  expect(await page.evaluate(key => localStorage.getItem(key), recipeKey)).toBe(originalRecipes)
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe('Не повторять')
+
+  // Clear the simulated other-tab decision and reopen the same offline deep link.
+  await page.evaluate(key => localStorage.removeItem(key), key)
+  await page.reload()
+  await input.fill('16,5')
+  await create.click()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  const recipes = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)
+  expect(recipes).toHaveLength(1)
+  expect(recipes[0]).toMatchObject({
+    method: 'v60', doseG: 16.5, waterG: second.waterG, tempC: second.tempC,
+    beanId: second.beanId, beanRoastDate: second.beanRoastDate, grind: second.grind, steps: second.steps,
+  })
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull()
+  expect(await page.evaluate(id => localStorage.getItem('brewmate.trial-source.v1.' + id), recipes[0].id))
+    .toBe(JSON.stringify([second.id, second.createdAt]))
+  await page.goto('#/journal/base%2Fb/dose-trial')
+  await page.getByRole('button', { name: 'Продолжить пробу · 16.5 г', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)).toEqual(recipes)
+})

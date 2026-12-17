@@ -46,7 +46,8 @@
       "dot/journal-settings-readability": false,
       "dot/cva-103-descriptors": false,
       "fix/cva-103-single-pass": false,
-      "fix/292-cva-main-tastes": false
+      "fix/292-cva-main-tastes": false,
+      "dot/v60-compare-next-trial": false
     }
   }
 }
