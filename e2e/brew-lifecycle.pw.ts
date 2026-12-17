@@ -358,7 +358,7 @@ test.describe('Companion water context (#67)', () => {
     await expect(visibleContext).toContainText('Низкий TDS')
     await close()
 
-    await page.getByRole('button', { name: 'Сделать рецепт → в таймер' }).click()
+    await page.getByRole('button', { name: 'Создать рецепт' }).click()
     await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
     const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
     await ask('QA edit context', /Выбранная категория TDS: Низкий TDS/, 'Активный рецепт (план)')

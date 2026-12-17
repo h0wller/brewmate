@@ -1,0 +1,75 @@
+.beanEditor > section + section {
+  margin-block-start: 24px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--bmux-border);
+}
+
+.beanChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px 12px;
+}
+
+.beanChoices .chip {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.beanActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.beanActions > button {
+  min-block-size: 44px;
+}
+
+.beanDone.btn {
+  inline-size: auto;
+  margin: 0;
+  padding-inline: 16px;
+}
+
+.beanGrinder {
+  inline-size: 100%;
+  min-block-size: 44px;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
+
+@media (max-width: 899px) {
+  #root:has(.beanEditor) { position: relative; }
+  .beanActions { padding-inline-end: 56px; }
+  .beanEditor ~ .companion-fab {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+  .beanEditor ~ .companion-panel {
+    position: absolute;
+    top: calc(68px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
+.beanEditor .row input:not([type="radio"]) {
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+
+.beanNotes summary {
+  min-block-size: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+
+.beanNotes > label {
+  display: block;
+}
