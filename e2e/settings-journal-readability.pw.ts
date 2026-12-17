@@ -21,7 +21,8 @@ async function linkContrast(link: Locator) {
     const channel = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number)
     const fore = channel(getComputedStyle(el).color)
     const back = channel(getComputedStyle(document.body).backgroundColor)
-    if (fore.length < 3 || back.length < 3) throw new Error('Expected opaque RGB link and page background colors')
+    if (fore.length < 3 || back.length < 3 || (fore[3] ?? 1) !== 1 || (back[3] ?? 1) !== 1)
+      throw new Error('Expected opaque RGB link and page background colors')
     const y = (rgb: number[]) => rgb.map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
       .reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0)
     const a = y(fore.slice(0, 3)), b = y(back.slice(0, 3))
@@ -42,7 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const applyTheme = async () => {
           const root = page.locator('html[data-bmux]')
           await root.evaluate((el, theme) => el.setAttribute('data-theme', theme), colorScheme)
-          // The palette and native color-scheme must follow the theme attribute.
+          // The palette must follow the theme attribute; native color-scheme is asserted in the link test below.
           expect(await root.evaluate(el => getComputedStyle(el).getPropertyValue('--bmux-bg').trim().toLowerCase()))
             .toBe(colorScheme === 'light' ? '#f7f6f2' : '#141b17')
         }
@@ -87,7 +88,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
       })
 
-      test('bare links follow the active theme color-scheme and stay readable', async ({ page }) => {
+      test('bare link follows the active theme color-scheme and stays readable', async ({ page }) => {
         await page.goto('/#/cupping')
         const root = page.locator('html[data-bmux]')
         await root.evaluate((el, theme) => el.setAttribute('data-theme', theme), colorScheme)
