@@ -50,13 +50,12 @@ const groups = [
 ] as const
 // SCA-103 §6.3: both flavor lists share one panel; preserve all stored indices.
 const descriptivePanels = [
-  { title: groups[0].title, sections: [0, 1], tagGroups: [0] },
-  { title: 'Вкус и послевкусие', sections: [2, 3], tagGroups: [1, 2] },
-  { title: 'Кислотность', sections: [4], tagGroups: [] },
-  { title: 'Сладость', sections: [5], tagGroups: [] },
-  { title: groups[3].title, sections: [6], tagGroups: [3] },
+  { title: groups[0].title, sections: [0, 1], tags: [{ index: 0, legend: 'Ароматические дескрипторы' }] },
+  { title: 'Вкус и послевкусие', sections: [2, 3], tags: [{ index: 1, legend: 'Ароматические дескрипторы' }, { index: 2, legend: 'Основные вкусы' }] },
+  { title: 'Кислотность', sections: [4], tags: [] },
+  { title: 'Сладость', sections: [5], tags: [] },
+  { title: groups[3].title, sections: [6], tags: [{ index: 3, legend: 'Дескрипторы текстуры' }] },
 ] as const
-const groupLegends = ['Ароматические дескрипторы', 'Ароматические дескрипторы', 'Основные вкусы', 'Дескрипторы текстуры'] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
 function readLocal() {
   try { return { records: readCva(localStorage.getItem(CVA_STORAGE)), failed: false } }
@@ -196,7 +195,7 @@ export function CvaForms() {
     <section aria-labelledby={titleId} className="bmux-lab-group">
       <h2 id={titleId}>Каппинг CVA</h2>
       <p className="small">Описание чашки и впечатление о качестве записываются отдельно.
-        {' '}<a href="https://sca.coffee/value-assessment/">Методика SCA</a></p>
+        {' '}<a className="cva-method-link" href="https://sca.coffee/value-assessment/">Методика SCA</a></p>
       <button type="button" className="btn" onClick={() => open()}>Новая проба CVA</button>
       {stored.failed && <p role="alert">Сохранённые пробы CVA не удалось прочитать. Они не будут перезаписаны.</p>}
       {stored.records.length > 0 && (
@@ -220,13 +219,13 @@ export function CvaForms() {
           <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
           <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
           {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
-            <summary>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</summary>
+            <summary>{panel.title}{panel.tags.map(({ index }) => ' · ' + draft.tags[index].length + '/' + groups[index].max).join('')}</summary>
             <div className="cva-intensity-fields">
               {panel.sections.map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
                 min={0} max={15} value={draft.intensity[index]}
                 onChange={v => update({ intensity: replaceAt(draft.intensity, index, v) })} />)}
             </div>
-            {panel.tagGroups.length > 0 ? <details className="cva-specific-notes">
+            {panel.tags.length > 0 ? <details className="cva-specific-notes">
               <summary>Уточнения своими словами (необязательно){panel.sections.some(index => draft.descriptors[index].trim()) ? ' · есть записи' : ''}</summary>
               <p className="small">Запишите конкретные ассоциации, если нужно дополнить выбранные категории.</p>
               {panel.sections.map(index => <label key={index}>Дескрипторы: {CVA_SECTIONS[index]} <input
@@ -237,34 +236,34 @@ export function CvaForms() {
                 value={draft.descriptors[index]}
                 onChange={e => update({ descriptors: replaceAt(draft.descriptors, index, e.target.value) })} /></label>)}
             </div>}
-            {panel.tagGroups.map(i => {
-              const group = groups[i]
-              return <fieldset className="cva-descriptor-fieldset" key={i}>
-              <legend>{groupLegends[i]}</legend>
-              <p className="cva-descriptor-progress" aria-live="polite">
-                {draft.tags[i].length >= group.max
-                  ? `Выбрано ${draft.tags[i].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`
-                  : `Выбрано ${draft.tags[i].length} из ${group.max}.`}
-              </p>
-              <div className="cva-descriptor-grid">
-                {group.options.map(([option, example, tone], j) => {
-                  const checked = draft.tags[i].includes(option)
-                  const id = `${titleId}-descriptor-${i}-${j}`
-                  return <label className="cva-descriptor-choice" data-tone={tone}
-                    data-checked={checked} data-wide={option.length > 10} key={option}>
-                    <input type="checkbox" checked={checked}
-                      aria-labelledby={id} aria-describedby={id + '-example'}
-                      disabled={!checked && draft.tags[i].length >= group.max}
-                      onChange={() => update({ tags: replaceAt(draft.tags, i, checked
-                        ? draft.tags[i].filter(x => x !== option) : [...draft.tags[i], option]) })} />
-                    <span className="cva-descriptor-copy">
-                      <strong id={id}>{option}</strong>
-                      <span className="cva-descriptor-example" id={id + '-example'}>{example}</span>
-                    </span>
-                  </label>
-                })}
-              </div>
-            </fieldset>
+            {panel.tags.map(({ index, legend }) => {
+              const group = groups[index]
+              return <fieldset className="cva-descriptor-fieldset" key={index}>
+                <legend>{legend}</legend>
+                <p className="cva-descriptor-progress" aria-live="polite">
+                  {draft.tags[index].length >= group.max
+                    ? `Выбрано ${draft.tags[index].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`
+                    : `Выбрано ${draft.tags[index].length} из ${group.max}.`}
+                </p>
+                <div className="cva-descriptor-grid">
+                  {group.options.map(([option, example, tone], j) => {
+                    const checked = draft.tags[index].includes(option)
+                    const id = `${titleId}-descriptor-${index}-${j}`
+                    return <label className="cva-descriptor-choice" data-tone={tone}
+                      data-checked={checked} data-wide={option.length > 10} key={option}>
+                      <input type="checkbox" checked={checked}
+                        aria-labelledby={id} aria-describedby={id + '-example'}
+                        disabled={!checked && draft.tags[index].length >= group.max}
+                        onChange={() => update({ tags: replaceAt(draft.tags, index, checked
+                          ? draft.tags[index].filter(x => x !== option) : [...draft.tags[index], option]) })} />
+                      <span className="cva-descriptor-copy">
+                        <strong id={id}>{option}</strong>
+                        <span className="cva-descriptor-example" id={id + '-example'}>{example}</span>
+                      </span>
+                    </label>
+                  })}
+                </div>
+              </fieldset>
             })}
           </details>)}
           <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>

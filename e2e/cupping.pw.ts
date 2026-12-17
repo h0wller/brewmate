@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -526,6 +527,28 @@ for (const width of [320, 390]) {
         await panel.locator(':scope > summary').click()
       }
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual(saved)
+    })
+  }
+}
+
+for (const width of [320, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`CVA-103 axe: no violations at ${width}px / ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+      await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
+      const form = page.getByRole('group', { name: 'Редактор пробы CVA' })
+      const panels = form.locator('.cva-descriptive > details')
+      await expect(panels).toHaveCount(5)
+      for (let i = 0; i < 5; i++) {
+        await panels.nth(i).locator(':scope > summary').click()
+        const notes = panels.nth(i).locator('.cva-specific-notes > summary')
+        if (await notes.count()) await notes.click()
+      }
+      const results = await new AxeBuilder({ page }).include('main').analyze()
+      expect(results.violations.map(({ id, impact, nodes }) => ({
+        id, impact, targets: nodes.map(({ target }) => target),
+      }))).toEqual([])
     })
   }
 }

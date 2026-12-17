@@ -146,3 +146,5 @@
 
 /* Long category names stay readable even in the compact two-column layout. */
 .cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }
+
+.cva-method-link { color: var(--bmux-accent); }
