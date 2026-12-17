@@ -33,7 +33,7 @@ const aroma = [
 const groups = [
   { title: 'Аромат сухой и заваренной пробы', max: 5, options: aroma },
   { title: 'Вкус и послевкусие: ароматические оттенки', max: 5, options: aroma },
-  { title: 'Кислотность, сладость и основные вкусы', max: 2, options: [
+  { title: 'Основные вкусы', max: 2, options: [
     ['Солёный', 'Как щепотка соли', 'neutral'],
     ['Кислый', 'Кислинка, как у лимонного сока', 'citrus'],
     ['Сладкий', 'Сладость, как у сахарного сиропа', 'fruit'],
@@ -48,8 +48,15 @@ const groups = [
     ['Металлическая', 'Напоминает ощущение металла во рту', 'neutral'],
   ] },
 ] as const
-// Present each CATA group with its corresponding intensity fields; keep stored indices.
-const groupSections = [[0, 1], [2, 3], [4, 5], [6]] as const
+// SCA-103 §6.3: both flavor lists share one panel; preserve all stored indices.
+const descriptivePanels = [
+  { title: groups[0].title, sections: [0, 1], tagGroups: [0] },
+  { title: 'Вкус и послевкусие', sections: [2, 3], tagGroups: [1, 2] },
+  { title: 'Кислотность', sections: [4], tagGroups: [] },
+  { title: 'Сладость', sections: [5], tagGroups: [] },
+  { title: groups[3].title, sections: [6], tagGroups: [3] },
+] as const
+const groupLegends = ['Ароматические дескрипторы', 'Ароматические дескрипторы', 'Основные вкусы', 'Дескрипторы текстуры'] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
 function readLocal() {
   try { return { records: readCva(localStorage.getItem(CVA_STORAGE)), failed: false } }
@@ -211,23 +218,29 @@ export function CvaForms() {
           <h3>Описание чашки</h3>
           <p className="small">Интенсивность: от 0 до 15. Ноль означает, что признак не ощущается.</p>
           <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
-          <p className="small">Выберите категории один раз в каждом разделе. Свои уточнения необязательны.</p>
-          {groups.map((group, i) => <details className="cva-descriptor-group" key={group.title}>
-            <summary>{group.title} · {draft.tags[i].length}/{group.max}</summary>
+          <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
+          {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
+            <summary>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</summary>
             <div className="cva-intensity-fields">
-              {groupSections[i].map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
+              {panel.sections.map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
                 min={0} max={15} value={draft.intensity[index]}
                 onChange={v => update({ intensity: replaceAt(draft.intensity, index, v) })} />)}
             </div>
-            <details className="cva-specific-notes">
-              <summary>Уточнения своими словами (необязательно){groupSections[i].some(index => draft.descriptors[index].trim()) ? ' · есть записи' : ''}</summary>
+            {panel.tagGroups.length > 0 ? <details className="cva-specific-notes">
+              <summary>Уточнения своими словами (необязательно){panel.sections.some(index => draft.descriptors[index].trim()) ? ' · есть записи' : ''}</summary>
               <p className="small">Запишите конкретные ассоциации, если нужно дополнить выбранные категории.</p>
-              {groupSections[i].map(index => <label key={index}>Дескрипторы: {CVA_SECTIONS[index]} <input
+              {panel.sections.map(index => <label key={index}>Дескрипторы: {CVA_SECTIONS[index]} <input
                 value={draft.descriptors[index]}
                 onChange={e => update({ descriptors: replaceAt(draft.descriptors, index, e.target.value) })} /></label>)}
-            </details>
-            <fieldset className="cva-descriptor-fieldset">
-              <legend>Дескрипторы</legend>
+            </details> : <div className="cva-intensity-fields">
+              {panel.sections.map(index => <label key={index}>Дескрипторы: {CVA_SECTIONS[index]} <input
+                value={draft.descriptors[index]}
+                onChange={e => update({ descriptors: replaceAt(draft.descriptors, index, e.target.value) })} /></label>)}
+            </div>}
+            {panel.tagGroups.map(i => {
+              const group = groups[i]
+              return <fieldset className="cva-descriptor-fieldset" key={i}>
+              <legend>{groupLegends[i]}</legend>
               <p className="cva-descriptor-progress" aria-live="polite">
                 {draft.tags[i].length >= group.max
                   ? `Выбрано ${draft.tags[i].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`
@@ -252,6 +265,7 @@ export function CvaForms() {
                 })}
               </div>
             </fieldset>
+            })}
           </details>)}
           <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>
         </div> : <div>

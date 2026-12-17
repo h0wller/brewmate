@@ -362,7 +362,7 @@ test('CVA-103 shows sensory examples, enforces limits and restores choices offli
   await page.getByRole('button', { name: 'Подсказки CVA', exact: true }).click()
   await page.getByText('Аромат сухой и заваренной пробы · 5/5', { exact: true }).click()
   await expect(berry).toBeChecked()
-  await page.getByText('Вкус и послевкусие: ароматические оттенки · 0/5', { exact: true }).click()
+  await page.getByText('Вкус и послевкусие · 0/5 · 0/2', { exact: true }).click()
   const choices = page.getByRole('checkbox', { name: 'Ягоды', exact: true })
   await expect(choices).toHaveCount(2)
   await expect(choices.nth(1)).not.toBeChecked()
@@ -391,13 +391,15 @@ for (const width of [320, 390]) {
       await context.setOffline(true)
       const form = page.getByRole('group', { name: 'Редактор пробы CVA' })
       const panels = form.locator('.cva-descriptive > details')
-      await expect(panels).toHaveCount(4)
+      await expect(panels).toHaveCount(5)
       await expect(form.locator('.cva-descriptive select')).toHaveCount(7)
       await expect(form.getByText('Что вы почувствовали?', { exact: true })).toHaveCount(0)
       expect((await form.getByRole('textbox', { name: 'Заметки к описанию', exact: true }).boundingBox())?.height).toBeGreaterThanOrEqual(80)
       const names = ['Аромат сухого кофе', 'Аромат напитка', 'Вкус', 'Послевкусие', 'Кислотность', 'Сладость', 'Тактильность']
-      const sections = [[0, 1], [2, 3], [4, 5], [6]]
-      for (let i = 0; i < 4; i++) {
+      const sections = [[0, 1], [2, 3], [4], [5], [6]]
+      const tagGroups = [[0], [1, 2], [], [], [3]]
+      const legends = ['Ароматические дескрипторы', 'Ароматические дескрипторы', 'Основные вкусы', 'Дескрипторы текстуры']
+      for (let i = 0; i < sections.length; i++) {
         const panel = panels.nth(i)
         const summary = panel.locator(':scope > summary')
         expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44)
@@ -408,16 +410,24 @@ for (const width of [320, 390]) {
           await expect(scale).toHaveValue(String(original.intensity[index]))
           expect((await scale.boundingBox())?.height).toBeGreaterThanOrEqual(44)
         }
-        await expect(panel.getByRole('textbox')).toHaveCount(0)
-        await expect(panel.getByRole('checkbox', { name: original.tags[i][0], exact: true })).toBeChecked()
-        const notes = panel.locator('.cva-specific-notes > summary')
-        await expect(notes).toContainText('есть записи')
-        await notes.press('Space')
-        for (const index of sections[i]) {
-          await expect(panel.getByRole('textbox', { name: 'Дескрипторы: ' + names[index], exact: true })).toHaveValue(original.descriptors[index])
+        if (tagGroups[i].length) {
+          await expect(panel.getByRole('textbox')).toHaveCount(0)
+          for (const groupIndex of tagGroups[i]) {
+            const group = panel.getByRole('group', { name: legends[groupIndex], exact: true })
+            await expect(group.getByRole('checkbox', { name: original.tags[groupIndex][0], exact: true })).toBeChecked()
+          }
+          const notes = panel.locator('.cva-specific-notes > summary')
+          await expect(notes).toContainText('есть записи')
+          await notes.press('Space')
+          for (const index of sections[i]) {
+            await expect(panel.getByRole('textbox', { name: 'Дескрипторы: ' + names[index], exact: true })).toHaveValue(original.descriptors[index])
+          }
+          await notes.press('Enter')
+          await expect(panel.getByRole('textbox')).toHaveCount(0)
+        } else {
+          await expect(panel.getByRole('checkbox')).toHaveCount(0)
+          await expect(panel.getByRole('textbox', { name: 'Дескрипторы: ' + names[sections[i][0]], exact: true })).toHaveValue(original.descriptors[sections[i][0]])
         }
-        await notes.press('Enter')
-        await expect(panel.getByRole('textbox')).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
         await summary.press('Space')
       }
@@ -443,6 +453,79 @@ for (const width of [320, 390]) {
       await page.locator('.cva-descriptor-group').first().locator(':scope > summary').click()
       await expect(page.getByRole('checkbox', { name: 'Цветочный', exact: true })).toBeChecked()
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual([expected])
+    })
+
+    test(`CVA-103 new probe completes all sensory sections at ${width}px / ${theme}`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+      await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
+      expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
+      await context.setOffline(true)
+      const form = page.getByRole('group', { name: 'Редактор пробы CVA' })
+      const key = 'brewmate.cva.103-104.v1'
+      await form.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Синтетическая новая проба')
+      await form.getByRole('textbox', { name: 'Степень обжарки', exact: true }).fill('Светлая')
+      const panels = form.locator('.cva-descriptive > details')
+      await expect(panels).toHaveCount(5)
+      const names = ['Аромат сухого кофе', 'Аромат напитка', 'Вкус', 'Послевкусие', 'Кислотность', 'Сладость', 'Тактильность']
+      const sections = [[0, 1], [2, 3], [4], [5], [6]]
+      const intensity = [0, 2, 4, 6, 8, 10, 15]
+      const descriptors = ['Смородина', 'Жасмин', 'Чай', 'Шоколад', 'Яблочная', 'Мёд', 'Шелковистая']
+      const tags = [['Ягоды'], ['Какао'], ['Кислый', 'Сладкий'], ['Гладкая']]
+      for (let i = 0; i < sections.length; i++) {
+        const panel = panels.nth(i)
+        await panel.locator(':scope > summary').click()
+        for (const index of sections[i]) {
+          await panel.getByRole('combobox', { name: 'Интенсивность: ' + names[index], exact: true }).selectOption(String(intensity[index]))
+        }
+        if (i === 0 || i === 1 || i === 4) {
+          if (i === 0) await panel.getByRole('checkbox', { name: tags[0][0], exact: true }).check()
+          if (i === 1) {
+            const aroma = panel.getByRole('group', { name: 'Ароматические дескрипторы', exact: true })
+            await aroma.getByRole('checkbox', { name: tags[1][0], exact: true }).check()
+            const tastes = panel.getByRole('group', { name: 'Основные вкусы', exact: true })
+            for (const taste of tags[2]) await tastes.getByRole('checkbox', { name: taste, exact: true }).check()
+            await expect(tastes.getByRole('checkbox', { name: 'Горький', exact: true })).toBeDisabled()
+          }
+          if (i === 4) await panel.getByRole('checkbox', { name: tags[3][0], exact: true }).check()
+          await panel.locator('.cva-specific-notes > summary').click()
+        } else {
+          await expect(panel.getByRole('checkbox')).toHaveCount(0)
+        }
+        for (const index of sections[i]) {
+          await panel.getByRole('textbox', { name: 'Дескрипторы: ' + names[index], exact: true }).fill(descriptors[index])
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await panel.locator(':scope > summary').click()
+      }
+      await form.getByRole('textbox', { name: 'Заметки к описанию', exact: true }).fill('Синтетическая заметка')
+      expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull()
+      await form.getByRole('button', { name: 'Сохранить пробу CVA', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'Проба сохранена в этом браузере.' })).toBeVisible()
+      const expected = { name: 'Синтетическая новая проба', roast: 'Светлая', intensity, descriptors, tags, descriptiveNotes: 'Синтетическая заметка' }
+      const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)
+      expect(saved).toHaveLength(1)
+      expect(saved[0]).toMatchObject(expected)
+      await context.setOffline(false)
+      await page.reload()
+      await page.getByRole('button', { name: expected.name, exact: true }).click()
+      for (let i = 0; i < sections.length; i++) {
+        const panel = panels.nth(i)
+        await panel.locator(':scope > summary').click()
+        if (i === 0 || i === 1 || i === 4) await panel.locator('.cva-specific-notes > summary').click()
+        for (const index of sections[i]) {
+          await expect(panel.getByRole('combobox', { name: 'Интенсивность: ' + names[index], exact: true })).toHaveValue(String(intensity[index]))
+          await expect(panel.getByRole('textbox', { name: 'Дескрипторы: ' + names[index], exact: true })).toHaveValue(descriptors[index])
+        }
+        if (i === 0) await expect(panel.getByRole('checkbox', { name: tags[0][0], exact: true })).toBeChecked()
+        if (i === 1) {
+          await expect(panel.getByRole('group', { name: 'Ароматические дескрипторы', exact: true }).getByRole('checkbox', { name: tags[1][0], exact: true })).toBeChecked()
+          for (const taste of tags[2]) await expect(panel.getByRole('group', { name: 'Основные вкусы', exact: true }).getByRole('checkbox', { name: taste, exact: true })).toBeChecked()
+        }
+        if (i === 4) await expect(panel.getByRole('checkbox', { name: tags[3][0], exact: true })).toBeChecked()
+        await panel.locator(':scope > summary').click()
+      }
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual(saved)
     })
   }
 }
