@@ -394,6 +394,7 @@ for (const width of [320, 390]) {
       await expect(panels).toHaveCount(4)
       await expect(form.locator('.cva-descriptive select')).toHaveCount(7)
       await expect(form.getByText('Что вы почувствовали?', { exact: true })).toHaveCount(0)
+      expect((await form.getByRole('textbox', { name: 'Заметки к описанию', exact: true }).boundingBox())?.height).toBeGreaterThanOrEqual(80)
       const names = ['Аромат сухого кофе', 'Аромат напитка', 'Вкус', 'Послевкусие', 'Кислотность', 'Сладость', 'Тактильность']
       const sections = [[0, 1], [2, 3], [4, 5], [6]]
       for (let i = 0; i < 4; i++) {

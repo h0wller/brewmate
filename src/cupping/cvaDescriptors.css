@@ -105,13 +105,17 @@
   display: block;
   width: 100%;
   min-inline-size: 0;
-  min-height: var(--bmux-target);
   font: inherit;
   color: var(--bmux-text);
   background: var(--bmux-panel);
   border: 1px solid var(--bmux-border);
   border-radius: var(--bmux-radius-md);
   padding: 10px 12px;
+}
+/* Textarea keeps its taller global min-height instead of the 44px control target. */
+.cva-editor > label > input,
+.cva-descriptive :is(input:not([type=checkbox]), select) {
+  min-height: var(--bmux-target);
 }
 .cva-modes {
   display: grid;
