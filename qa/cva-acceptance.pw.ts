@@ -68,6 +68,15 @@ for (const width of [320, 390]) {
           await expect(scale).not.toBeFocused()
           await scale.selectOption(String(intensities[index]))
           expect((await scale.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+          // Bring the whole control into the unobstructed reading area using
+          // ordinary scrolling. Keep the companion and navigation visible.
+          await scale.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
+          await expect.poll(() => scale.evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            const y = rect.top + rect.height / 2
+            return [rect.left + 12, rect.left + rect.width / 2, rect.right - 16]
+              .every(x => el.contains(document.elementFromPoint(x, y)))
+          }), { message: 'Scale and its indicator must be reachable after scrolling' }).toBe(true)
           // Native WebKit select can paint a different background than computed CSS.
           // Sample the rendered control's blank center, away from text and arrow.
           const png = await scale.screenshot({ path: testInfo.outputPath(`scale-${index}-render.png`), scale: 'css' })
