@@ -122,6 +122,16 @@ export function JournalList({ logs, onOpen }: {
           {comparison && first && second ? (
             <>
               {comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
+              {comparison.keyChanges.length > 0 && (
+                <section aria-label="Что изменилось в плане">
+                  <h3>Что изменилось в плане</h3>
+                  <ul style={{ paddingInlineStart: '1.25em', overflowWrap: 'anywhere' }}>
+                    {comparison.keyChanges.map(row => <li key={row.label}>
+                      <strong>{row.label}:</strong> {row.first} → {row.second}
+                    </li>)}
+                  </ul>
+                </section>
+              )}
               <p className="small">Это сравнение записей, а не доказательство причин изменения вкуса.</p>
               <div className="row" style={{ flexWrap: 'wrap' }}>
                 <button type="button" className="btn secondary" onClick={() => onOpen(first.id)}>Открыть первую чашку</button>

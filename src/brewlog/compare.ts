@@ -54,16 +54,24 @@ function traceSteps({ curve, steps }: BrewLog) {
   })
 }
 
+const keySettings = {
+  dose: 'Доза по плану',
+  water: 'Вода по плану',
+  temperature: 'Температура по плану',
+  grind: 'Помол по плану',
+} as const
+const keySettingLabels = new Set<string>(Object.values(keySettings))
+
 const fields: [string, (log: BrewLog) => string | undefined][] = [
   ['Метод', l => Object.hasOwn(METHODS, l.method) ? METHODS[l.method as MethodKey].label : l.method || undefined],
   ['Зерно', l => l.beanName || l.beanId],
   ['Дата обжарки', l => l.beanRoastDate],
   ['Кофемолка', l => grinderLabel(l.grind)],
-  ['Помол по плану', l => formatGrind(l.grind) || undefined],
+  [keySettings.grind, l => formatGrind(l.grind) || undefined],
   ['Категория TDS воды (выбор)', l => isWaterTdsBand(l.waterTdsBand) ? WATER_TDS_BAND_LABEL[l.waterTdsBand] : undefined],
-  ['Доза по плану', l => value(l.doseG, 'г')],
-  ['Вода по плану', l => value(l.waterG, 'г')],
-  ['Температура по плану', l => value(l.tempC, '°C')],
+  [keySettings.dose, l => value(l.doseG, 'г')],
+  [keySettings.water, l => value(l.waterG, 'г')],
+  [keySettings.temperature, l => value(l.tempC, '°C')],
   ['Длительность по таймеру', timer],
   ['Последняя точка кривой (не масса напитка)', l => hasCalculatedBrewLogFinalG(l) ? value(l.finalG, 'г') : undefined],
   ['Отметка вкуса', l => hasUserReportedBrewLogField(l, 'taste') && isBrewTaste(l.taste) ? TASTE_LABEL[l.taste] : undefined],
@@ -79,6 +87,7 @@ export function compareCups(left: BrewLog, right: BrewLog) {
   else if (left.beanRoastDate && right.beanRoastDate && left.beanRoastDate !== right.beanRoastDate) context.push('разные даты обжарки')
   const a = left.grind?.grinder?.id
   const b = right.grind?.grinder?.id
+  const sameGrinderModel = Boolean(a && a === b && a !== 'custom')
   if (!a || !b || a === 'custom' || b === 'custom') context.push('нет подтверждения, что кофемолка одна и та же')
   else if (a !== b) context.push('разные кофемолки')
   const rows = fields.map(([label, read]) => {
@@ -115,5 +124,12 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     }
   }
   // Put known differences first, but never count missing values as equal or different.
-  return { context, rows: [...rows.filter(row => row.differs), ...rows.filter(row => !row.differs)] }
+  const differences = rows.filter(row => row.differs)
+  return {
+    context,
+    // Keep recorded settings in the table; a dial change isn't comparable across models.
+    keyChanges: differences.filter(row => keySettingLabels.has(row.label) &&
+      (row.label !== keySettings.grind || sameGrinderModel)),
+    rows: [...differences, ...rows.filter(row => !row.differs)],
+  }
 }
