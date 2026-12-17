@@ -258,3 +258,43 @@ test('creates a recipe from an unchanged bean without losing recipes added in an
   expect(rows).toEqual([expect.objectContaining({ method: 'v60', doseG: 18, beanId: original.beanId }), original])
   expect(rows[0].id).not.toBe(original.id)
 })
+
+test('rejects overlapping recipe creation until the first tab finishes', async ({ context, page }) => {
+  await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
+  const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
+  if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Кения · параллельное сохранение')
+  await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
+  const b = await context.newPage()
+  await b.goto(page.url(), { waitUntil: 'domcontentloaded' })
+  const holder = await context.newPage()
+  await holder.goto('/#/beans', { waitUntil: 'domcontentloaded' })
+  const lock = 'brewmate:journal-mutation:v1'
+  await holder.evaluate(name => {
+    void navigator.locks.request(name, () => new Promise<void>(resolve => {
+      Object.assign(window, { releaseBeanWitness: resolve })
+    }))
+  }, lock)
+  await expect.poll(() => holder.evaluate(() => 'releaseBeanWitness' in window)).toBe(true)
+  const create = (tab: typeof page) => tab.getByRole('button', { name: 'Создать рецепт', exact: true })
+  const editor = (tab: typeof page) => tab.getByRole('heading', { name: 'Редактирование рецепта' })
+  for (const [tab, dose] of [[page, '15 г'], [b, '18 г']] as const) {
+    await tab.getByRole('button', { name: 'V60', exact: true }).click()
+    await tab.getByRole('button', { name: dose, exact: true }).click()
+  }
+  await create(page).click()
+  await expect.poll(() => holder.evaluate(async name => (await navigator.locks.query()).pending?.filter(l => l.name === name).length, lock)).toBe(1)
+  await create(b).click()
+  await expect(b.getByRole('alert')).toContainText('В другой вкладке уже сохраняется рецепт')
+  await expect(editor(b)).toHaveCount(0)
+  const recipes = (tab: typeof page) => tab.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  expect(await recipes(holder)).toEqual([])
+  await holder.evaluate(() => (window as Window & { releaseBeanWitness?: () => void }).releaseBeanWitness?.())
+  await expect(editor(page)).toBeVisible()
+  await expect.poll(() => recipes(b)).toMatchObject([{ doseG: 15 }])
+  const [original] = await recipes(b)
+  await create(b).click()
+  await expect(editor(b)).toBeVisible()
+  await expect.poll(() => recipes(holder)).toEqual([expect.objectContaining({ doseG: 18, beanId: original.beanId }), original])
+})

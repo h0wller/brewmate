@@ -13,7 +13,7 @@ import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
-import { canUseJournalMutation, withJournalMutation } from './journalMutation'
+import { canUseJournalMutation, withBeanRecipeCreation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { stableJson, stamp } from './sync/merge'
 import type { GrindCheck } from './grind/store'
@@ -307,7 +307,7 @@ export default function App() {
     setBeanCommandError('')
     beanRecipeWritePending.current = true
     try {
-      const result = await withJournalMutation(() => {
+      const result = await withBeanRecipeCreation(() => {
         if (window.location.hash !== originHash) return 'abandoned'
         const state = beanQueue.state()
         if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
