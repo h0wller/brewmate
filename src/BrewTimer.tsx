@@ -5,6 +5,17 @@ import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
+import { methodSteps } from './beans/engine'
+import { starter } from './recipeStart'
+
+// Step notes are part of the persisted plan. Positive targets alone cannot
+// distinguish a manual prewet from an edited standard machine cycle.
+const dripNotes = starter('drip').steps.map(step => step.note)
+const standardMachineNotes = starter('moccamaster').steps.map(step => step.note)
+const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
+  bloom: 35, moccamasterMode: 'manual-prewet',
+}).map(step => step.note)
+
 
 export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
   const {
@@ -83,9 +94,12 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   const [setup, second, third, fourth] = recipe.steps
   const automaticDrip = recipe.method === 'drip' && setup?.pourTo === 0 && recipe.steps.length >= 3
   const machine = recipe.method === 'moccamaster' || automaticDrip
-  const standard = setup?.pourTo === 0 && recipe.steps.length === 3 &&
+  const matchesNotes = (notes: (string | undefined)[]) => recipe.steps.length === notes.length &&
+    recipe.steps.every((step, index) => step.note?.trim() === notes[index])
+  const standard = machine && setup?.pourTo === 0 &&
+    matchesNotes(automaticDrip ? dripNotes : standardMachineNotes) &&
     second.pourTo > 0 && second.pourTo === third.pourTo
-  const prewet = recipe.method === 'moccamaster' && setup?.pourTo === 0 && recipe.steps.length === 4 &&
+  const prewet = recipe.method === 'moccamaster' && setup?.pourTo === 0 && matchesNotes(prewetMachineNotes) &&
     second.pourTo > 0 && second.pourTo < Math.min(third.pourTo, recipe.waterG) && third.pourTo === fourth.pourTo
   const tankIndex = prewet ? 2 : standard ? 1 : -1
   const ambiguousMachineSteps = machine && tankIndex < 0

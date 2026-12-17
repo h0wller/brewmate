@@ -82,6 +82,19 @@ describe('live timer cues with synthetic scale readings', () => {
       expect(JSON.stringify(recipe)).toBe(before)
     }
   })
+  it('does not infer prewet when an edited standard plan mimics its target sequence', () => {
+    const recipe = { ...base, ...starter('moccamaster'), method: 'moccamaster' }
+    recipe.steps[1].pourTo = 450
+    recipe.steps.push({ ...recipe.steps[2], note: 'Сними кувшин.' })
+    const before = JSON.stringify(recipe)
+    for (const index of [1, 2, 3]) {
+      const html = render(recipe, index)
+      timed(html)
+      expect(html).not.toContain('В резервуар ·')
+      expect(html).toContain('Только таймер')
+    }
+    expect(JSON.stringify(recipe)).toBe(before)
+  })
   it('uses a tank and timed cycle for the drip starter without reinterpreting old manual plans', () => {
     const recipe = { ...base, ...starter('drip'), method: 'drip' }
     timed(render(recipe, 0))
