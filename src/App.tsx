@@ -321,7 +321,13 @@ export default function App() {
           beanQueue.replace(currentBeans)
           throw new Error('Зерно изменилось в другой вкладке. Карточка обновлена. Проверь настройки и снова нажми «Создать рецепт».')
         }
-        return saveRecipeChange([stamp(recipe), ...recipes]) ? 'saved' : 'failed'
+        // A new recipe does not depend on the card's old recipe list. Add it
+        // to the current list under the lock without rewriting existing rows.
+        const latest = loadRecipeListSnapshot()
+        const saved = saveRecipeListChange(latest, [stamp(recipe), ...latest.recipes])
+        if (!saved) throw new Error('Рецепт не сохранён. Проверь хранилище и повтори попытку.')
+        setRecipeSnapshot(saved)
+        return 'saved'
       })
       if (window.location.hash !== originHash) return
       if (result === 'saved') navigate({ name: 'edit', id: recipe.id })

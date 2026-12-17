@@ -231,3 +231,30 @@ test('does not create a recipe when the bean was deleted in another tab', async 
   await expect(b.getByRole('alert')).toContainText('Это зерно удалено. Рецепт не создан.')
   expect(await b.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
 })
+
+test('creates a recipe from an unchanged bean without losing recipes added in another tab', async ({ context, page }) => {
+  await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
+  const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
+  if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  const name = 'Кения · два рецепта'
+  await page.getByRole('textbox', { name: 'Название', exact: true }).fill(name)
+  await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
+  const second = await context.newPage()
+  await second.goto(page.url(), { waitUntil: 'domcontentloaded' })
+  await expect(second.getByRole('textbox', { name: 'Название', exact: true })).toHaveValue(name)
+  const create = async (tab: typeof page, dose: string) => {
+    await tab.getByRole('button', { name: 'V60', exact: true }).click()
+    await tab.getByRole('button', { name: dose, exact: true }).click()
+    await tab.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
+    await expect(tab.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible({ timeout: 5000 })
+  }
+  const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  await create(page, '15 г')
+  const [original] = await recipes()
+  expect(original).toMatchObject({ method: 'v60', doseG: 15 })
+  await create(second, '18 г')
+  const rows = await recipes()
+  expect(rows).toEqual([expect.objectContaining({ method: 'v60', doseG: 18, beanId: original.beanId }), original])
+  expect(rows[0].id).not.toBe(original.id)
+})
