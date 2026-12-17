@@ -33,14 +33,14 @@ const aroma = [
 const groups = [
   { title: 'Аромат сухой и заваренной пробы', max: 5, options: aroma },
   { title: 'Вкус и послевкусие: ароматические оттенки', max: 5, options: aroma },
-  { title: 'Основные вкусы', max: 2, options: [
+  { title: 'Кислотность, сладость и основные вкусы', max: 2, options: [
     ['Солёный', 'Как щепотка соли', 'neutral'],
     ['Кислый', 'Кислинка, как у лимонного сока', 'citrus'],
     ['Сладкий', 'Сладость, как у сахарного сиропа', 'fruit'],
     ['Горький', 'Как у несладкого какао', 'roast'],
     ['Умами', 'Как у несолёного бульона', 'green'],
   ] },
-  { title: 'Текстура', max: 2, options: [
+  { title: 'Тактильность', max: 2, options: [
     ['Шероховатая', 'На языке ощущается шершавость', 'roast'],
     ['Маслянистая', 'Обволакивает, как капля масла', 'fruit'],
     ['Гладкая', 'Ровная, шелковистая', 'floral'],
@@ -48,6 +48,8 @@ const groups = [
     ['Металлическая', 'Напоминает ощущение металла во рту', 'neutral'],
   ] },
 ] as const
+// Present each CATA group with its corresponding intensity fields; keep stored indices.
+const groupSections = [[0, 1], [2, 3], [4, 5], [6]] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
 function readLocal() {
   try { return { records: readCva(localStorage.getItem(CVA_STORAGE)), failed: false } }
@@ -199,29 +201,33 @@ export function CvaForms() {
           ))}
         </ul>
       )}
-      {draft && <fieldset disabled={saving} aria-label="Редактор пробы CVA" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
+      {draft && <fieldset disabled={saving} aria-label="Редактор пробы CVA" className="cva-editor" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
         <label>Название пробы <input value={draft.name} onChange={e => update({ name: e.target.value })} /></label>
-        <div role="group" aria-label="Форма CVA" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <button type="button" className="chip" aria-pressed={mode === 'descriptive'} onClick={() => updateEditor({ mode: 'descriptive' })}>Описание · SCA-103</button>
-          <button type="button" className="chip" aria-pressed={mode === 'affective'} onClick={() => updateEditor({ mode: 'affective' })}>Качество · SCA-104</button>
+        <div role="group" aria-label="Форма CVA" className="cva-modes">
+          <button type="button" className={'chip' + (mode === 'descriptive' ? ' on' : '')} aria-pressed={mode === 'descriptive'} onClick={() => updateEditor({ mode: 'descriptive' })}>Описание · SCA-103</button>
+          <button type="button" className={'chip' + (mode === 'affective' ? ' on' : '')} aria-pressed={mode === 'affective'} onClick={() => updateEditor({ mode: 'affective' })}>Качество · SCA-104</button>
         </div>
-        {mode === 'descriptive' ? <div>
+        {mode === 'descriptive' ? <div className="cva-descriptive">
           <h3>Описание чашки</h3>
           <p className="small">Интенсивность: от 0 до 15. Ноль означает, что признак не ощущается.</p>
           <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
-          {CVA_SECTIONS.map((section, i) => <details key={section}>
-            <summary>{section}{draft.intensity[i] !== null ? ' · ' + draft.intensity[i] : ''}</summary>
-            <Scale label={'Интенсивность: ' + section} min={0} max={15} value={draft.intensity[i]}
-              onChange={v => update({ intensity: replaceAt(draft.intensity, i, v) })} />
-            <label>Дескрипторы: {section} <input value={draft.descriptors[i]}
-              onChange={e => update({ descriptors: replaceAt(draft.descriptors, i, e.target.value) })} /></label>
-          </details>)}
-          <h4 className="cva-descriptor-heading">Что вы почувствовали?</h4>
-          <p className="small cva-descriptor-intro">Под названием каждой карточки есть пример. Отмечайте только то, что заметили в чашке.</p>
+          <p className="small">Выберите категории один раз в каждом разделе. Свои уточнения необязательны.</p>
           {groups.map((group, i) => <details className="cva-descriptor-group" key={group.title}>
             <summary>{group.title} · {draft.tags[i].length}/{group.max}</summary>
+            <div className="cva-intensity-fields">
+              {groupSections[i].map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
+                min={0} max={15} value={draft.intensity[index]}
+                onChange={v => update({ intensity: replaceAt(draft.intensity, index, v) })} />)}
+            </div>
+            <details className="cva-specific-notes">
+              <summary>Уточнения своими словами (необязательно){groupSections[i].some(index => draft.descriptors[index].trim()) ? ' · есть записи' : ''}</summary>
+              <p className="small">Запишите конкретные ассоциации, если нужно дополнить выбранные категории.</p>
+              {groupSections[i].map(index => <label key={index}>Дескрипторы: {CVA_SECTIONS[index]} <input
+                value={draft.descriptors[index]}
+                onChange={e => update({ descriptors: replaceAt(draft.descriptors, index, e.target.value) })} /></label>)}
+            </details>
             <fieldset className="cva-descriptor-fieldset">
-              <legend>Отметьте до {group.max}</legend>
+              <legend>Дескрипторы</legend>
               <p className="cva-descriptor-progress" aria-live="polite">
                 {draft.tags[i].length >= group.max
                   ? `Выбрано ${draft.tags[i].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`
@@ -232,7 +238,7 @@ export function CvaForms() {
                   const checked = draft.tags[i].includes(option)
                   const id = `${titleId}-descriptor-${i}-${j}`
                   return <label className="cva-descriptor-choice" data-tone={tone}
-                    data-checked={checked} key={option}>
+                    data-checked={checked} data-wide={option.length > 10} key={option}>
                     <input type="checkbox" checked={checked}
                       aria-labelledby={id} aria-describedby={id + '-example'}
                       disabled={!checked && draft.tags[i].length >= group.max}
