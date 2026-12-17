@@ -78,17 +78,21 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   }
 
   const ends = recipe.steps.reduce<number[]>((acc, s) => [...acc, (acc.at(-1) ?? 0) + s.duration], [])
-  // The first positive target is either the tank or a manual prewet.
-  // New plans keep the tank target on the cycle, older ones end at the fill.
-  // The editor allows total water to change independently of step targets.
-  const machine = recipe.method === 'moccamaster'
-  const firstWater = machine ? recipe.steps.findIndex(step => step.pourTo > 0) : -1
-  const prewet = firstWater >= 0 && recipe.steps[firstWater + 1]?.pourTo > recipe.steps[firstWater].pourTo
-  const tankIndex = prewet ? firstWater + 1 : firstWater
+  // Recognize the generated layouts only: [0,T,T] or [0,P,T,T].
+  // A changed target must not move the tank cue into the automatic cycle.
+  const [setup, second, third, fourth] = recipe.steps
+  const automaticDrip = recipe.method === 'drip' && setup?.pourTo === 0 && recipe.steps.length >= 3
+  const machine = recipe.method === 'moccamaster' || automaticDrip
+  const standard = setup?.pourTo === 0 && recipe.steps.length === 3 &&
+    second.pourTo > 0 && second.pourTo === third.pourTo
+  const prewet = recipe.method === 'moccamaster' && setup?.pourTo === 0 && recipe.steps.length === 4 &&
+    second.pourTo > 0 && second.pourTo < Math.min(third.pourTo, recipe.waterG) && third.pourTo === fourth.pourTo
+  const tankIndex = prewet ? 2 : standard ? 1 : -1
+  const ambiguousMachineSteps = machine && tankIndex < 0
   const rows = recipe.steps.map((s, i) => {
     const previous = recipe.steps[i - 1]?.pourTo ?? 0
-    const manual = machine ? prewet && i === firstWater : recipe.method !== 'french' || i === 0
-    const tankG = i === tankIndex ? Math.max(0, recipe.waterG - previous) : 0
+    const manual = machine ? prewet && i === 1 : recipe.method !== 'french' || i === 0
+    const tankG = machine && i === tankIndex ? Math.max(0, recipe.waterG - previous) : 0
     return { ...s, end: ends[i], i, pour: manual && s.pourTo > previous, tankG: Number(tankG.toFixed(2)) }
   })
   const cur = rows[stepIndex]
@@ -151,6 +155,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         {inProgress && cur && (
           <div className="now">
             <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             <div className="sub">
               {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
               {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}

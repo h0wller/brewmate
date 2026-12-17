@@ -68,6 +68,33 @@ describe('live timer cues with synthetic scale readings', () => {
     expect(fill).toContain('В резервуар · 550 г воды')
     timed(render(brewer, 2))
   })
+  it('uses time only when edited machine targets no longer identify the stages', () => {
+    for (const method of ['moccamaster', 'drip'] as const) {
+      const recipe = { ...base, ...starter(method), method }
+      recipe.steps[1].pourTo = recipe.waterG - 51
+      const before = JSON.stringify(recipe)
+      for (const index of [1, 2]) {
+        const html = render(recipe, index)
+        timed(html)
+        expect(html).not.toContain('В резервуар ·')
+        expect(html).toContain('Только таймер')
+      }
+      expect(JSON.stringify(recipe)).toBe(before)
+    }
+  })
+  it('uses a tank and timed cycle for the drip starter without reinterpreting old manual plans', () => {
+    const recipe = { ...base, ...starter('drip'), method: 'drip' }
+    timed(render(recipe, 0))
+    const fill = render(recipe, 1)
+    timed(fill)
+    expect(fill).toContain('В резервуар · 225 г воды')
+    const cycle = render(recipe, 2)
+    timed(cycle)
+    expect(cycle).not.toContain('В резервуар ·')
+    const legacy = { ...recipe, steps: methodSteps('drip', 15, 225, { bloom: 30 }) }
+    pour(render(legacy, 0), 45)
+    pour(render(legacy, 1), 135)
+  })
   it('keeps live V60 targets only during a pour or pause', () => {
     const recipe = { ...base, ...starter('v60'), method: 'v60' }
     timed(render(recipe, 0, 'idle'))

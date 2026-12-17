@@ -20,7 +20,11 @@ export function starter(method: BrewMethod): Settings {
   const waterG = Math.round(spec.ratio * doseG)
   return {
     doseG, waterG, tempC: spec.temp, grind: { size: spec.size },
-    steps: methodSteps(method, doseG, waterG, { bloom: spec.bloom, moccamasterMode: 'standard' }),
+    steps: method === 'drip' ? [
+      { duration: 30, pourTo: 0, note: 'Установи фильтр и засыпь кофе.' },
+      { duration: 30, pourTo: waterG, note: 'Налей всю воду в резервуар кофеварки.' },
+      { duration: 240, pourTo: waterG, note: 'Включи кофеварку и дождись окончания автоматического цикла.' },
+    ] : methodSteps(method, doseG, waterG, { bloom: spec.bloom, moccamasterMode: 'standard' }),
   }
 }
 
