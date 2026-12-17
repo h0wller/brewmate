@@ -16,6 +16,19 @@ async function inputContrast(input: Locator, placeholder = false) {
   }, placeholder)
 }
 
+async function linkContrast(link: Locator) {
+  return link.evaluate(el => {
+    const channel = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number)
+    const fore = channel(getComputedStyle(el).color)
+    const back = channel(getComputedStyle(document.body).backgroundColor)
+    if (fore.length < 3 || back.length < 3) throw new Error('Expected opaque RGB link and page background colors')
+    const y = (rgb: number[]) => rgb.map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+      .reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0)
+    const a = y(fore.slice(0, 3)), b = y(back.slice(0, 3))
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+  })
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   for (const width of [320, 390]) {
     test.describe(`${colorScheme} / ${width}px`, () => {
@@ -29,7 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const applyTheme = async () => {
           const root = page.locator('html[data-bmux]')
           await root.evaluate((el, theme) => el.setAttribute('data-theme', theme), colorScheme)
-          // The app also fixes native browser color-scheme to dark; assert the actual UI palette.
+          // The palette and native color-scheme must follow the theme attribute.
           expect(await root.evaluate(el => getComputedStyle(el).getPropertyValue('--bmux-bg').trim().toLowerCase()))
             .toBe(colorScheme === 'light' ? '#f7f6f2' : '#141b17')
         }
@@ -71,6 +84,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(url).toHaveValue('https://example.invalid')
         expect(await page.evaluate(() => localStorage.getItem('brewmate.sync.v1'))).toBeNull()
         expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(JSON.stringify(cups))
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      })
+
+      test('bare links follow the active theme color-scheme and stay readable', async ({ page }) => {
+        await page.goto('/#/cupping')
+        const root = page.locator('html[data-bmux]')
+        await root.evaluate((el, theme) => el.setAttribute('data-theme', theme), colorScheme)
+        const link = page.getByRole('link', { name: 'Методика SCA', exact: true })
+        await expect(link).toBeVisible()
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
+        expect.soft(await linkContrast(link), 'CVA method link contrast').toBeGreaterThanOrEqual(4.5)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
       })
     })

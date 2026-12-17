@@ -1,6 +1,5 @@
 @import './ui/foundation/tokens.css';
 
-:root { color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
