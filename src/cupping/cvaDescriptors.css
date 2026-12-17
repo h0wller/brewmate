@@ -1,0 +1,98 @@
+.cva-descriptor-heading {
+  margin-block: 1.25rem 0.25rem;
+}
+
+.cva-descriptor-intro {
+  margin-block-start: 0;
+}
+
+.cva-descriptor-group {
+  margin-block: 0.5rem;
+  padding-inline: 0.625rem;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+}
+
+.cva-descriptor-group > summary {
+  padding-block: 0.75rem;
+  min-block-size: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.cva-descriptor-group > summary:focus-visible,
+.cva-descriptor-choice:has(input:focus-visible) {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
+}
+
+.cva-descriptor-fieldset {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0 0 0.625rem;
+}
+
+.cva-descriptor-progress {
+  color: var(--bmux-text);
+  font-size: 0.8125rem;
+  margin-block: 0.25rem 0.625rem;
+}
+
+.cva-descriptor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem;
+}
+
+.cva-descriptor-choice {
+  --cva-tone: #8290a1;
+  background: var(--bmux-panel);
+  border: 1px solid var(--bmux-border);
+  border-inline-start: 4px solid var(--cva-tone);
+  border-radius: var(--bmux-radius-md);
+  color: var(--bmux-text);
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-block-size: 44px;
+  padding: 0.5rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.cva-descriptor-choice[data-tone="floral"] { --cva-tone: #ba8ded; }
+.cva-descriptor-choice[data-tone="fruit"] { --cva-tone: #ef9b79; }
+.cva-descriptor-choice[data-tone="berry"] { --cva-tone: #db82ab; }
+.cva-descriptor-choice[data-tone="citrus"] { --cva-tone: #e7bd58; }
+.cva-descriptor-choice[data-tone="green"] { --cva-tone: #79b99a; }
+.cva-descriptor-choice[data-tone="roast"] { --cva-tone: #b98f73; }
+
+.cva-descriptor-choice[data-checked="true"]:not(:has(input:focus-visible)) {
+  outline: 1px solid var(--bmux-accent);
+  outline-offset: -1px;
+}
+
+.cva-descriptor-choice:has(input:disabled) {
+  cursor: default;
+}
+
+.cva-descriptor-choice > input[type="checkbox"] {
+  margin: 0.2em 0 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+}
+
+.cva-descriptor-copy {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.15rem;
+}
+
+.cva-descriptor-example {
+  color: var(--bmux-text);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
