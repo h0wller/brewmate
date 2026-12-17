@@ -1,11 +1,3 @@
-.cva-descriptor-heading {
-  margin-block: 1.25rem 0.25rem;
-}
-
-.cva-descriptor-intro {
-  margin-block-start: 0;
-}
-
 .cva-descriptor-group {
   margin-block: 0.5rem;
   padding-inline: 0.625rem;
@@ -42,7 +34,7 @@
 
 .cva-descriptor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
   gap: 0.5rem;
 }
 
@@ -80,6 +72,7 @@
 
 .cva-descriptor-choice > input[type="checkbox"] {
   margin: 0.2em 0 0;
+  padding: 0;
   inline-size: 1rem;
   block-size: 1rem;
   flex: none;
@@ -96,3 +89,56 @@
   font-size: 0.8125rem;
   line-height: 1.35;
 }
+
+/* A single descriptive pass: intensity, optional specific notes, shared categories. */
+.cva-editor > label,
+.cva-descriptive > label,
+.cva-intensity-fields > label,
+.cva-specific-notes > label {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+  min-inline-size: 0;
+}
+.cva-editor > label > input,
+.cva-descriptive :is(input:not([type=checkbox]), textarea, select) {
+  display: block;
+  width: 100%;
+  min-inline-size: 0;
+  min-height: var(--bmux-target);
+  font: inherit;
+  color: var(--bmux-text);
+  background: var(--bmux-panel);
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  padding: 10px 12px;
+}
+.cva-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 12px;
+}
+.cva-modes .chip {
+  min-height: var(--bmux-target);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--bmux-border);
+}
+.cva-descriptor-group { overflow-wrap: anywhere; min-inline-size: 0; }
+.cva-intensity-fields { display: grid; gap: 4px; }
+.cva-specific-notes { margin-block: 8px; border-block: 1px solid var(--bmux-border); }
+.cva-specific-notes > summary {
+  min-height: var(--bmux-target);
+  padding-block: 10px;
+  cursor: pointer;
+  color: var(--bmux-accent);
+  font-size: .875rem;
+}
+.cva-editor :is(button,input,textarea,select,summary):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
+}
+
+/* Long category names stay readable even in the compact two-column layout. */
+.cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }

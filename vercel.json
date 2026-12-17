@@ -44,7 +44,8 @@
       "dot/bean-editor-mobile": false,
       "dot/255-compare-summary": false,
       "dot/journal-settings-readability": false,
-      "dot/cva-103-descriptors": false
+      "dot/cva-103-descriptors": false,
+      "fix/cva-103-single-pass": false
     }
   }
 }
