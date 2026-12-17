@@ -42,7 +42,8 @@
       "astra/bean-method": false,
       "dot/134-manual-measurements-after-ux": false,
       "dot/bean-editor-mobile": false,
-      "dot/255-compare-summary": false
+      "dot/255-compare-summary": false,
+      "dot/journal-settings-readability": false
     }
   }
 }

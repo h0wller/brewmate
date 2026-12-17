@@ -17,7 +17,8 @@
 .settings-feedback:empty { margin: 0; }
 
 .settings-sync-fields { display: grid; gap: 6px; min-width: 0; }
-.settings-sync-fields input { min-width: 0; width: 100%; }
+.settings-sync-fields input { min-width: 0; width: 100%; min-height: var(--bmux-target); color: var(--bmux-text); }
+.settings-sync-fields input::placeholder { color: var(--bmux-muted); opacity: 1; }
 .settings-sync-fields small { color: var(--bmux-muted); margin-bottom: 6px; }
 .settings-sync-fields button { min-height: 44px; margin-top: 0; }
 
