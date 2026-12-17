@@ -37,6 +37,13 @@ for (const width of [320, 390]) {
       await form.getByRole('textbox', { name: 'Степень обжарки', exact: true }).fill('Светлая')
       const panels = form.locator('.cva-descriptive > details')
       await expect(panels).toHaveCount(5)
+      // Fresh browser context: record and dismiss the existing global PWA notice
+      // through its public UI, not by hiding it with test CSS.
+      const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
+      await expect(notice).toBeVisible({ timeout: 15_000 })
+      await page.screenshot({ path: testInfo.outputPath('00-offline-ready.png') })
+      await notice.getByRole('button', { name: 'Понятно', exact: true }).tap()
+      await expect(notice).toHaveCount(0)
       await title.scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('01-form-entry.png') })
       await context.setOffline(true)
@@ -50,6 +57,24 @@ for (const width of [320, 390]) {
           const scale = panel.getByRole('combobox', { name: 'Интенсивность: ' + names[index], exact: true })
           await scale.selectOption(String(intensities[index]))
           expect((await scale.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+          // Native WebKit select can paint a different background than computed CSS.
+          // Sample the rendered control's blank center, away from text and arrow.
+          const png = await scale.screenshot({ path: testInfo.outputPath(`scale-${index}-render.png`), scale: 'css' })
+          const pixel = await page.evaluate(async data => {
+            const img = new Image()
+            img.src = 'data:image/png;base64,' + data
+            await img.decode()
+            const canvas = document.createElement('canvas')
+            canvas.width = img.width
+            canvas.height = img.height
+            const ctx = canvas.getContext('2d')
+            if (!ctx) throw new Error('Canvas unavailable for rendered select check')
+            ctx.drawImage(img, 0, 0)
+            return Array.from(ctx.getImageData(Math.floor(img.width * .6), Math.floor(img.height * .5), 1, 1).data).slice(0, 3)
+          }, png.toString('base64'))
+          const expected = theme === 'light' ? [228, 234, 224] : [38, 56, 45]
+          const delta = Math.max(...pixel.map((channel, index) => Math.abs(channel - expected[index])))
+          expect.soft(delta, `Rendered ${names[index]} background: ${pixel.join(',')} vs ${expected.join(',')}`).toBeLessThanOrEqual(12)
         }
         if ([0, 1, 4].includes(i)) {
           const selections = i === 0 ? [[0, 'Ароматические дескрипторы']] as const

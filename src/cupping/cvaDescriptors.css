@@ -112,6 +112,19 @@
   border-radius: var(--bmux-radius-md);
   padding: 10px 12px;
 }
+/* Keep the native select semantics/picker, but do not let WebKit paint a
+   native dark control over the light theme's explicit panel and text colors. */
+.cva-descriptive select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--bmux-text) 50%),
+    linear-gradient(135deg, var(--bmux-text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
 /* Textarea keeps its taller global min-height instead of the 44px control target. */
 .cva-editor > label > input,
 .cva-descriptive :is(input:not([type=checkbox]), select) {
