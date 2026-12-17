@@ -1,0 +1,43 @@
+name: CVA mobile acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'scripts/e2e/**'
+      - 'e2e/cupping.pw.ts'
+      - 'qa/cva-acceptance.pw.ts'
+      - 'playwright.cva-acceptance.config.ts'
+      - '.github/workflows/cva-acceptance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  cva-mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run isolated CVA acceptance
+        run: npx playwright test --config playwright.cva-acceptance.config.ts
+      - name: Upload CVA acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cva-mobile-acceptance-evidence
+          path: test-results/cva-acceptance/
+          retention-days: 7
+          if-no-files-found: warn
