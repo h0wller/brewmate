@@ -43,7 +43,8 @@
       "dot/134-manual-measurements-after-ux": false,
       "dot/bean-editor-mobile": false,
       "dot/255-compare-summary": false,
-      "dot/journal-settings-readability": false
+      "dot/journal-settings-readability": false,
+      "dot/cva-103-descriptors": false
     }
   }
 }

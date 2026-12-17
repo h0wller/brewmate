@@ -1,22 +1,53 @@
 import { useEffect, useId, useSyncExternalStore } from 'react'
 import { uid } from '../storage'
 import { downloadText } from '../download'
+import './cvaDescriptors.css'
 import {
   affectiveScore, blankCva, CVA_DEFECTS, CVA_SECTIONS, CVA_STORAGE, readCva,
   type CvaDefect, type CvaRecord,
 } from './cva'
 
+// Labels remain the stored values. Examples illustrate a sensation, not a score.
 const aroma = [
-  'Цветочный', 'Фруктовый', 'Ягоды', 'Сухофрукты', 'Цитрусы', 'Кислый', 'Ферментированный',
-  'Растительный', 'Химический', 'Землистый', 'Древесный', 'Жареный', 'Злаки', 'Горелый',
-  'Табак', 'Орехи', 'Какао', 'Пряности', 'Ваниль', 'Коричневый сахар',
-]
+  ['Цветочный', 'Жасмин, роза', 'floral'],
+  ['Фруктовый', 'Яблоко, персик', 'fruit'],
+  ['Ягоды', 'Смородина, малина', 'berry'],
+  ['Сухофрукты', 'Изюм, чернослив', 'roast'],
+  ['Цитрусы', 'Лимонная цедра, апельсин', 'citrus'],
+  ['Кислый', 'Уксусный, кисломолочный запах', 'citrus'],
+  ['Ферментированный', 'Сидр, вино', 'berry'],
+  ['Растительный', 'Свежая трава, зелёный горошек', 'green'],
+  ['Химический', 'Растворитель, аптечный запах', 'neutral'],
+  ['Землистый', 'Влажная земля', 'roast'],
+  ['Древесный', 'Сухая древесина', 'roast'],
+  ['Жареный', 'Поджаренная хлебная корка', 'roast'],
+  ['Злаки', 'Овсяные хлопья, солод', 'roast'],
+  ['Горелый', 'Дым, зола', 'neutral'],
+  ['Табак', 'Сухой табачный лист', 'roast'],
+  ['Орехи', 'Фундук, миндаль', 'roast'],
+  ['Какао', 'Какао-порошок, тёмный шоколад', 'roast'],
+  ['Пряности', 'Корица, гвоздика', 'roast'],
+  ['Ваниль', 'Стручок ванили', 'fruit'],
+  ['Коричневый сахар', 'Тростниковый сахар, патока', 'roast'],
+] as const
 const groups = [
   { title: 'Аромат сухой и заваренной пробы', max: 5, options: aroma },
   { title: 'Вкус и послевкусие: ароматические оттенки', max: 5, options: aroma },
-  { title: 'Основные вкусы', max: 2, options: ['Солёный', 'Кислый', 'Сладкий', 'Горький', 'Умами'] },
-  { title: 'Текстура', max: 2, options: ['Шероховатая', 'Маслянистая', 'Гладкая', 'Вяжущая', 'Металлическая'] },
-]
+  { title: 'Основные вкусы', max: 2, options: [
+    ['Солёный', 'Как щепотка соли', 'neutral'],
+    ['Кислый', 'Кислинка, как у лимонного сока', 'citrus'],
+    ['Сладкий', 'Сладость, как у сахарного сиропа', 'fruit'],
+    ['Горький', 'Как у несладкого какао', 'roast'],
+    ['Умами', 'Как у несолёного бульона', 'green'],
+  ] },
+  { title: 'Текстура', max: 2, options: [
+    ['Шероховатая', 'На языке ощущается шершавость', 'roast'],
+    ['Маслянистая', 'Обволакивает, как капля масла', 'fruit'],
+    ['Гладкая', 'Ровная, шелковистая', 'floral'],
+    ['Вяжущая', 'Сушит рот, как крепкий чай', 'green'],
+    ['Металлическая', 'Напоминает ощущение металла во рту', 'neutral'],
+  ] },
+] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
 function readLocal() {
   try { return { records: readCva(localStorage.getItem(CVA_STORAGE)), failed: false } }
@@ -185,17 +216,35 @@ export function CvaForms() {
             <label>Дескрипторы: {section} <input value={draft.descriptors[i]}
               onChange={e => update({ descriptors: replaceAt(draft.descriptors, i, e.target.value) })} /></label>
           </details>)}
-          {groups.map((group, i) => <details key={group.title}>
+          <h4 className="cva-descriptor-heading">Что вы почувствовали?</h4>
+          <p className="small cva-descriptor-intro">Под названием каждой карточки есть пример. Отмечайте только то, что заметили в чашке.</p>
+          {groups.map((group, i) => <details className="cva-descriptor-group" key={group.title}>
             <summary>{group.title} · {draft.tags[i].length}/{group.max}</summary>
-            <fieldset style={{ minInlineSize: 0 }}>
+            <fieldset className="cva-descriptor-fieldset">
               <legend>Отметьте до {group.max}</legend>
-              {group.options.map(option => {
-                const checked = draft.tags[i].includes(option)
-                return <div key={option}><label><input type="checkbox" checked={checked}
-                  disabled={!checked && draft.tags[i].length >= group.max}
-                  onChange={() => update({ tags: replaceAt(draft.tags, i, checked
-                    ? draft.tags[i].filter(x => x !== option) : [...draft.tags[i], option]) })} /> {option}</label></div>
-              })}
+              <p className="cva-descriptor-progress" aria-live="polite">
+                {draft.tags[i].length >= group.max
+                  ? `Выбрано ${draft.tags[i].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`
+                  : `Выбрано ${draft.tags[i].length} из ${group.max}.`}
+              </p>
+              <div className="cva-descriptor-grid">
+                {group.options.map(([option, example, tone], j) => {
+                  const checked = draft.tags[i].includes(option)
+                  const id = `${titleId}-descriptor-${i}-${j}`
+                  return <label className="cva-descriptor-choice" data-tone={tone}
+                    data-checked={checked} key={option}>
+                    <input type="checkbox" checked={checked}
+                      aria-labelledby={id} aria-describedby={id + '-example'}
+                      disabled={!checked && draft.tags[i].length >= group.max}
+                      onChange={() => update({ tags: replaceAt(draft.tags, i, checked
+                        ? draft.tags[i].filter(x => x !== option) : [...draft.tags[i], option]) })} />
+                    <span className="cva-descriptor-copy">
+                      <strong id={id}>{option}</strong>
+                      <span className="cva-descriptor-example" id={id + '-example'}>{example}</span>
+                    </span>
+                  </label>
+                })}
+              </div>
             </fieldset>
           </details>)}
           <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>
