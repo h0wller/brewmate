@@ -14,11 +14,20 @@ for (const width of [320, 390]) {
     test(`CVA-103 touch, accessibility and visual evidence at ${width}px / ${theme}`, async ({ page, context, request }, testInfo) => {
       test.setTimeout(90_000)
       await page.setViewportSize({ width, height: 844 })
-      expect((await page.evaluate(() => navigator.maxTouchPoints))).toBeGreaterThan(0)
+      expect(testInfo.project.use.hasTouch).toBe(true)
       const response = await request.post('/__e2e/switch', { data: { version: 'v1' } })
       expect(response.ok()).toBe(true)
       await page.goto('/#/cupping')
-      await page.getByRole('button', { name: 'Новый каппинг' }).tap()
+      // Verify a real touch event on the loaded page, not a browser capability
+      // value from about:blank (WebKit may report zero there).
+      const newCupping = page.getByRole('button', { name: 'Новый каппинг' })
+      await newCupping.evaluate(button => {
+        button.addEventListener('touchstart', event => {
+          if (event.isTrusted && event.touches.length > 0) document.documentElement.dataset.cvaQaTouch = 'received'
+        }, { once: true, passive: true })
+      })
+      await newCupping.tap()
+      await expect(page.locator('html')).toHaveAttribute('data-cva-qa-touch', 'received')
       await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).tap()
       await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
       expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
