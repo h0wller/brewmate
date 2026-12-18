@@ -54,7 +54,7 @@ import { buildContext } from './companion/context'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
-import type { RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 
 const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
@@ -645,7 +645,7 @@ export default function App() {
               <div className="grow">
                 <div>{r.title}</div>
                 {recipeContext(r)}
-                <div className="meta">{r.doseG} г · {r.waterG} г воды · {r.tempC}°C{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
+                <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
                 {draftStatus && <div className="small">
                   {draftStatus === 'done'
                     ? 'Чашка готова · Записать в журнал'

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
-import type { RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
@@ -116,14 +116,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
         </select>
       </label>}
       <label>{temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
-        <input inputMode="decimal" value={draft} placeholder={String(plan[field])}
+        <input inputMode="decimal" value={draft} placeholder={planValue(plan, field, '')}
           aria-describedby="trial-help" aria-invalid={!!draft && !valid}
           onChange={event => setDraft(event.target.value)} />
       </label>
       <p className="small" id="trial-help">{
         temperature
-          ? <>Сейчас {plan.tempC} °C. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
-          : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {plan.tempC} °C</>
+          ? <>{planValue(plan, 'tempC', ' °C') ?? 'Температура не указана'}. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
+          : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
       }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
       <button type="button" className="btn" disabled={!valid} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
     </>}

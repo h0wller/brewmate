@@ -348,7 +348,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   const recipes = [
     { ...plan, id: 'old', title: 'Вчера', grind: { grinder: { id: 'comandante-c40' }, setting: '24 клика' } },
     { ...plan, id: 'unknown', title: 'Без модели', grind: { setting: '15 кликов' } },
-    { ...plan, id: 'empty', title: 'Без помола' },
+    { ...plan, id: 'empty', title: 'Без помола', tempC: 0 },
   ]
   await page.goto('/')
   await page.evaluate(async rows => {
@@ -364,6 +364,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   for (const [i, message] of ['В профиле другая кофемолка', 'Кофемолка не подтверждена', 'Помол не указан'].entries()) {
     await page.getByText(recipes[i].title, { exact: true }).click()
     await expect(page.locator('.timer-page')).toContainText(message)
+    if (!recipes[i].tempC) await expect(page.locator('.timer-facts')).toContainText('Температура не указана')
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     await page.getByRole('button', { name: /Изменить рецепт/ }).click()
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()

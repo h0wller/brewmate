@@ -5,7 +5,7 @@ import { formatGrind, grinderLabel } from '../grinders/grind'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField } from './provenance'
 import { isBrewTaste, TASTE_LABEL } from './taste'
-import { hasReadableSteps } from './repeatPlan'
+import { planValue, hasReadableSteps } from './repeatPlan'
 import { stepStats } from './curve'
 
 const value = (n: number | undefined, unit: string) =>
@@ -69,9 +69,9 @@ const fields: [string, (log: BrewLog) => string | undefined][] = [
   ['Кофемолка', l => grinderLabel(l.grind)],
   [keySettings.grind, l => formatGrind(l.grind) || undefined],
   ['Категория TDS воды (выбор)', l => isWaterTdsBand(l.waterTdsBand) ? WATER_TDS_BAND_LABEL[l.waterTdsBand] : undefined],
-  [keySettings.dose, l => value(l.doseG, 'г')],
-  [keySettings.water, l => value(l.waterG, 'г')],
-  [keySettings.temperature, l => value(l.tempC, '°C')],
+  [keySettings.dose, l => planValue(l, 'doseG', ' г')],
+  [keySettings.water, l => planValue(l, 'waterG', ' г')],
+  [keySettings.temperature, l => planValue(l, 'tempC', ' °C')],
   ['Длительность по таймеру', timer],
   ['Последняя точка кривой (не масса напитка)', l => hasCalculatedBrewLogFinalG(l) ? value(l.finalG, 'г') : undefined],
   ['Отметка вкуса', l => hasUserReportedBrewLogField(l, 'taste') && isBrewTaste(l.taste) ? TASTE_LABEL[l.taste] : undefined],
