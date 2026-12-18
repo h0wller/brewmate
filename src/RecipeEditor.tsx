@@ -2,6 +2,7 @@ import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
+import { inspectActiveBrewSession } from './brewlog/activeSession'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
@@ -139,6 +140,16 @@ export function RecipeEditor({
   const save = () => {
     if (switching) return
     if (preset && presetSaved.current) return
+    // A resumed timer reads its plan by recipe ID, including edits from another tab.
+    if (initial?.method === 'v60') {
+      const session = inspectActiveBrewSession(window.localStorage, initial.id)
+      if (session.kind !== 'none') {
+        setErrorMsg(session.kind === 'present'
+          ? 'У рецепта есть незавершённое заваривание. Вернитесь к таймеру и завершите его перед изменением плана.'
+          : 'Не удалось проверить черновик заваривания. План не изменён.')
+        return
+      }
+    }
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
