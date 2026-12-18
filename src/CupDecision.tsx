@@ -27,8 +27,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     heading.current?.focus({ preventScroll: true })
     heading.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
   }, [doseTrialIntent])
+  const mayResume = (choice: Decision | null | undefined) =>
+    choice === 'Доработать' || (plan.method === 'v60' && choice !== 'Не повторять' && choice !== undefined)
   const mayMakeTrial = (choice: Decision | null | undefined) => choice === 'Доработать' ||
-    (doseTrialIntent && choice !== 'Не повторять' && choice !== undefined)
+    (doseTrialIntent && mayResume(choice))
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
   const value = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
@@ -92,18 +94,18 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       ? 'Локальная оценка недоступна. План всё ещё можно сохранить.'
       : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
     {error && <p role="alert">{error}</p>}
+    {resumeTrial && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => {
+      const current = readDecision(log)
+      if (!mayResume(current)) {
+        setDecision(current)
+        setError(current === 'Не повторять'
+          ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
+          : 'Не удалось подтвердить текущий выбор. Обновите журнал перед продолжением.')
+        return
+      }
+      if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
+    }}>Продолжить пробу · {resumeTrial.label}</button>}
     {mayMakeTrial(decision) && <>
-      {resumeTrial && <button type="button" className="btn secondary" onClick={() => {
-        const current = readDecision(log)
-        if (!mayMakeTrial(current)) {
-          setDecision(current)
-          setError(current === 'Не повторять'
-            ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
-            : 'Не удалось подтвердить текущий выбор. Обновите журнал перед продолжением.')
-          return
-        }
-        if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
-      }}>Продолжить пробу · {resumeTrial.label}</button>}
       {plan.method === 'v60' && <label>Что изменить
         <select className="select" value={field} onChange={event => {
           setTemperature(event.target.value === 'tempC')
