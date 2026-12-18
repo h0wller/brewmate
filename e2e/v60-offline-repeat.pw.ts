@@ -369,6 +369,8 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   await page.reload()
   const notice = page.getByRole('button', { name: 'Понятно' })
   if (await notice.isVisible()) await notice.click()
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
   for (const [i, message] of ['В профиле другая кофемолка', 'Кофемолка не подтверждена', 'Помол не указан'].entries()) {
     await page.getByText(recipes[i].title, { exact: true }).click()
     await expect(page.locator('.timer-page')).toContainText(message)
