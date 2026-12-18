@@ -55,12 +55,32 @@ for (const width of [320, 390]) {
         expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44)
         for (const index of sections[i]) {
           const scale = panel.getByRole('combobox', { name: 'Интенсивность: ' + names[index], exact: true })
+          const control = await scale.evaluate(el => {
+            const style = getComputedStyle(el)
+            return { tag: el.tagName, image: style.backgroundImage, padding: parseFloat(style.paddingInlineEnd) }
+          })
+          expect(control.tag).toBe('SELECT')
+          expect.soft(control.image, `Visible indicator for ${names[index]}`).not.toBe('none')
+          expect.soft(control.padding).toBeGreaterThanOrEqual(36)
+          await scale.focus()
+          await expect(scale).toBeFocused()
+          await scale.press('Tab')
+          await expect(scale).not.toBeFocused()
           await scale.selectOption(String(intensities[index]))
           expect((await scale.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+          // Bring the whole control into the unobstructed reading area using
+          // ordinary scrolling. Keep the companion and navigation visible.
+          await scale.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
+          await expect.poll(() => scale.evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            const y = rect.top + rect.height / 2
+            return [rect.left + 12, rect.left + rect.width / 2, rect.right - 16]
+              .every(x => el.contains(document.elementFromPoint(x, y)))
+          }), { message: 'Scale and its indicator must be reachable after scrolling' }).toBe(true)
           // Native WebKit select can paint a different background than computed CSS.
           // Sample the rendered control's blank center, away from text and arrow.
           const png = await scale.screenshot({ path: testInfo.outputPath(`scale-${index}-render.png`), scale: 'css' })
-          const pixel = await page.evaluate(async data => {
+          const rendered = await page.evaluate(async ({ data, foreground }) => {
             const img = new Image()
             img.src = 'data:image/png;base64,' + data
             await img.decode()
@@ -70,11 +90,19 @@ for (const width of [320, 390]) {
             const ctx = canvas.getContext('2d')
             if (!ctx) throw new Error('Canvas unavailable for rendered select check')
             ctx.drawImage(img, 0, 0)
-            return Array.from(ctx.getImageData(Math.floor(img.width * .6), Math.floor(img.height * .5), 1, 1).data).slice(0, 3)
-          }, png.toString('base64'))
+            const pixel = Array.from(ctx.getImageData(Math.floor(img.width * .6), Math.floor(img.height * .5), 1, 1).data).slice(0, 3)
+            // Look for painted foreground pixels inside the arrow area, not the border.
+            const arrow = ctx.getImageData(img.width - 24, Math.floor(img.height / 2) - 7, 19, 15).data
+            let foregroundPixels = 0
+            for (let offset = 0; offset < arrow.length; offset += 4) {
+              if (foreground.every((channel, index) => Math.abs(arrow[offset + index] - channel) <= 24)) foregroundPixels++
+            }
+            return { pixel, foregroundPixels }
+          }, { data: png.toString('base64'), foreground: theme === 'light' ? [32, 43, 37] : [237, 242, 234] })
           const expected = theme === 'light' ? [228, 234, 224] : [38, 56, 45]
-          const delta = Math.max(...pixel.map((channel, index) => Math.abs(channel - expected[index])))
-          expect.soft(delta, `Rendered ${names[index]} background: ${pixel.join(',')} vs ${expected.join(',')}`).toBeLessThanOrEqual(12)
+          const delta = Math.max(...rendered.pixel.map((channel, index) => Math.abs(channel - expected[index])))
+          expect.soft(delta, `Rendered ${names[index]} background: ${rendered.pixel.join(',')} vs ${expected.join(',')}`).toBeLessThanOrEqual(12)
+          expect.soft(rendered.foregroundPixels, `Rendered ${names[index]} indicator pixels`).toBeGreaterThanOrEqual(10)
         }
         if ([0, 1, 4].includes(i)) {
           const selections = i === 0 ? [[0, 'Ароматические дескрипторы']] as const
