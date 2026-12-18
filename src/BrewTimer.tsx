@@ -12,6 +12,8 @@ import { starter } from './recipeStart'
 // Step notes are part of the persisted plan. Positive targets alone cannot
 // distinguish a manual prewet from an edited standard machine cycle.
 const dripNotes = starter('drip').steps.map(step => step.note)
+const valveCue = (state: unknown) =>
+  state === 'open' ? 'Клапан: открой вручную' : state === 'closed' ? 'Клапан: закрой вручную' : 'Клапан: положение не указано'
 const standardMachineNotes = starter('moccamaster').steps.map(step => step.note)
 const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
   bloom: 35, moccamasterMode: 'manual-prewet',
@@ -170,6 +172,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         {inProgress && cur && (
           <div className="now">
             <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             <div className="sub">
               {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
@@ -247,7 +250,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
               }>
               <span className="t">{fmt(r.end)}</span>
               <span className="w">{r.pour ? `${r.pourTo} г` : r.tankG > 0 ? `${r.tankG} г` : '—'}</span>
-              <span className="n">{r.note || `Шаг ${r.i + 1}`}</span>
+              <span className="n">{r.note || `Шаг ${r.i + 1}`}{recipe.method === 'hario-switch' && <small style={{ display: 'block' }}>{valveCue(r.valve)}</small>}</span>
             </li>
           ))}
         </ul>
