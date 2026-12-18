@@ -21,8 +21,10 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
   const pair = histories.map((history, i) => {
     const record = history.records.length === 1 ? history.records[0] : history.records.find(r => r.id === picked[i])
     const measurement = readExtractionMeasurement(record?.measurement)
-    const tds = measurement ? measurement.readings[measurement.selectedReadingIndex].tdsPercent : null
-    return { tds, ey: calculateCupExtraction(measurement)?.yieldPercent ?? null, opaque: Boolean(record && !measurement) }
+    const reading = measurement ? measurement.readings[measurement.selectedReadingIndex] : null
+    const tds = reading ? reading.tdsPercent : null
+    const source = reading ? (reading.source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную') : '—'
+    return { tds, source, ey: calculateCupExtraction(measurement)?.yieldPercent ?? null, opaque: Boolean(record && !measurement) }
   })
   const delta = (key: 'tds' | 'ey') => {
     const a = pair[0][key], b = pair[1][key]
@@ -55,6 +57,7 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
       <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
       <tbody>
         <tr><th scope="row">TDS напитка</th><td>{asPercent(pair[0].tds)}</td><td>{asPercent(pair[1].tds)}</td></tr>
+        <tr><th scope="row">Источник замера</th><td>{pair[0].source}</td><td>{pair[1].source}</td></tr>
         <tr><th scope="row">Расчётный EY</th><td>{asPercent(pair[0].ey)}</td><td>{asPercent(pair[1].ey)}</td></tr>
       </tbody>
     </table>

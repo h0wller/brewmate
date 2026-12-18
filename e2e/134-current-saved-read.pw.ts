@@ -220,7 +220,7 @@ test('two actual manual measurements save offline, survive reload and compare by
   await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,40')
   await submit.click()
-  await expect(panel.getByText(/TDS 1,4%; EY нет данных/)).toBeVisible()
+  await expect(panel.getByText(/TDS 1,4% \(вручную\); EY не рассчитано/)).toBeVisible()
   const records = await store()
   expect(records).toHaveLength(2)
   expect(records[0]).toMatchObject({ logId: a.id, cupAnchor: { createdAt: a.createdAt, startedAt: a.startedAt } })
@@ -229,13 +229,14 @@ test('two actual manual measurements save offline, survive reload and compare by
   expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(originalJournal)
   const loaded = await page.reload()
   expect(loaded?.fromServiceWorker()).toBe(true)
-  await expect(panel.getByText(/TDS 1,4%; EY нет данных/)).toBeVisible()
+  await expect(panel.getByText(/TDS 1,4% \(вручную\); EY не рассчитано/)).toBeVisible()
   await page.evaluate(() => { location.hash = '#/journal' })
   await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
   await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
   await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
   const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
   await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(['1,2%', '1,4%'])
+  await expect(table.getByRole('row', { name: /Источник замера/ }).getByRole('cell')).toHaveText(['вручную', 'вручную'])
   await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['18%', '—'])
   expect(await store()).toEqual(records)
 })
@@ -325,7 +326,7 @@ test('without Web Locks, observation and deletion explain the refusal while hist
   const before = await snapshot()
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   await expect(panel.getByText(/не поддерживает безопасное сохранение замеров/)).toBeVisible()
-  await expect(panel.getByText(/TDS 1,2%; расчётный EY 18%/)).toBeVisible()
+  await expect(panel.getByText(/TDS 1,2% \(вручную\); расчётный EY 18%/)).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Сохранить замер' })).toBeDisabled()
   await expect(page.getByText(/не поддерживает безопасное удаление чашки/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Удалить запись' })).toBeDisabled()
@@ -476,4 +477,137 @@ test('without Web Locks an ordinary journal still allows deletion if there are n
   expect(snapshot.ids).toEqual(['B'])
   expect(snapshot.measurements).toBe('[]')
   expect(snapshot.deleted.A).toBeGreaterThan(a.createdAt)
+})
+
+// ЯВНАЯ СИМУЛЯЦИЯ: синтетический GATT-транспорт (DFT-R102/V230, снятый кадр single)
+// подставляет navigator.bluetooth в странице. Это проверка сценария, а не физического
+// подключения DiFluid R2 и не доказательство совместимости прибора.
+async function installSimulatedR2(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
+    const model = hex('DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7')
+    const firmware = hex('DF DF 00 02 04 56 32 33 30 AF')
+    const single = hex('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D')
+    const emit = (target: EventTarget & { value: DataView }, bytes: Uint8Array) => {
+      target.value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      target.dispatchEvent(new Event('characteristicvaluechanged'))
+    }
+    const makeDevice = () => {
+      const device = new EventTarget()
+      Object.defineProperty(device, 'name', { value: 'DiFluid R2 QA-СИМ' })
+      let notifyStarts = 0
+      const characteristic = Object.assign(new EventTarget(), {
+        properties: { notify: true, write: true },
+        value: new DataView(new ArrayBuffer(0)),
+        startNotifications: async () => {
+          notifyStarts += 1
+          // 1-й запуск — при подключении, 2-й — arm() перед измерением.
+          if (notifyStarts === 2) setTimeout(() => emit(characteristic, single), 40)
+          return characteristic
+        },
+        stopNotifications: async () => characteristic,
+        writeValueWithResponse: async (bytes: Uint8Array) => {
+          emit(characteristic, bytes[3] === 1 ? model : firmware)
+        },
+      })
+      const gatt = {
+        connected: false,
+        connect: async () => { gatt.connected = true; return gatt },
+        disconnect: () => {
+          if (!gatt.connected) return
+          gatt.connected = false
+          device.dispatchEvent(new Event('gattserverdisconnected'))
+        },
+        getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
+      }
+      Object.defineProperty(device, 'gatt', { value: gatt })
+      return device
+    }
+    Object.defineProperty(navigator, 'bluetooth', {
+      configurable: true,
+      value: { requestDevice: async () => makeDevice() },
+    })
+  })
+}
+
+test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, cup B manual fallback, compare', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await seed(page, '[]')
+  await installSimulatedR2(page)
+  await page.goto('/#/journal/A')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  const store = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
+  const originalJournal = await page.evaluate(key => localStorage.getItem(key), journal)
+  await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await expect(panel.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
+  await panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('25')
+  await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('100')
+  await page.evaluate(key => {
+    const set = Storage.prototype.setItem
+    let blocked = true
+    Storage.prototype.setItem = function (k, value) {
+      if (k === key && blocked) {
+        blocked = false
+        throw new DOMException('QA quota rejection', 'QuotaExceededError')
+      }
+      return set.call(this, k, value)
+    }
+  }, measurements)
+  const attach = panel.getByRole('button', { name: 'Прикрепить замер к этой чашке', exact: true })
+  await attach.click()
+  await expect(panel.getByRole('alert')).toHaveText(/Замер не подтверждён в хранилище/)
+  expect(await store()).toEqual([])
+  // Повтор того же показания после сбоя записи не создаёт дубль.
+  await attach.click()
+  await expect(panel.getByText('Замер с R2 сохранён на устройстве.', { exact: true })).toBeVisible()
+  const afterA = await store()
+  expect(afterA).toHaveLength(1)
+  expect(afterA[0]).toMatchObject({ logId: a.id, cupAnchor: { createdAt: a.createdAt, startedAt: a.startedAt } })
+  expect(afterA[0].measurement.readings[0]).toMatchObject({
+    source: 'ble', instrument: 'difluid-r2', tdsPercent: 8.11,
+    evidence: { mode: 'single', model: 'DFT-R102', firmware: 'V230' },
+  })
+  expect(afterA[0].measurement.actualDryDose).toMatchObject({ grams: 25, source: 'user_reported' })
+  expect(afterA[0].measurement.beverageMass).toMatchObject({ grams: 100, source: 'user_reported' })
+  await expect(panel.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
+  expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(originalJournal)
+
+  await page.reload()
+  const reloaded = page.getByRole('region', { name: 'Экстракция', exact: true })
+  await expect(reloaded.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
+  // Незакреплённое показание R2 из A не переносится в B после перехода.
+  await reloaded.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(reloaded.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
+  await reloaded.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
+
+  // Замер чашки A не появляется в B; ручной ввод без прибора по-прежнему работает.
+  await page.evaluate(() => { location.hash = '#/journal/B' })
+  await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
+  await expect(reloaded.getByRole('button', { name: 'Прикрепить замер к этой чашке' })).toHaveCount(0)
+  await expect(reloaded.getByRole('list', { name: 'Сохранённые замеры' })).toHaveCount(0)
+  await reloaded.getByLabel('TDS напитка, %', { exact: true }).fill('1,4')
+  await reloaded.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('15')
+  await reloaded.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('225')
+  await reloaded.getByRole('button', { name: 'Сохранить замер', exact: true }).click()
+  await expect(reloaded.getByText('Замер 1: TDS 1,4% (вручную); расчётный EY 21%', { exact: true })).toBeVisible()
+  const afterB = await store()
+  expect(afterB).toHaveLength(2)
+  expect(afterB[0]).toEqual(afterA[0])
+  expect(afterB[1]).toMatchObject({ logId: b.id, cupAnchor: { createdAt: b.createdAt, startedAt: b.startedAt } })
+  expect(afterB[1].measurement.readings[0]).toMatchObject({ source: 'manual', instrument: 'other-refractometer', tdsPercent: 1.4 })
+
+  await page.evaluate(() => { location.hash = '#/journal' })
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+  await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+  const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+  await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(['8,11%', '1,4%'])
+  await expect(table.getByRole('row', { name: /Источник замера/ }).getByRole('cell')).toHaveText(['DiFluid R2, Bluetooth', 'вручную'])
+  await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['32,44%', '21%'])
+  expect(await store()).toEqual(afterB)
 })
