@@ -48,3 +48,11 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
     steps: steps.map(({ duration, pourTo, note }) => ({ duration, pourTo, note })),
   }
 }
+
+// Empty numeric recipe fields are persisted as zero. They are not measurements.
+export function planValue(plan: Pick<RepeatPlan, 'method' | 'doseG' | 'waterG' | 'tempC'>,
+  field: 'doseG' | 'waterG' | 'tempC', suffix: string) {
+  const value = plan[field]
+  if (!Number.isFinite(value) || (plan.method === 'v60' && value <= 0)) return undefined
+  return value + suffix
+}

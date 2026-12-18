@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { brewingMethods, recipeSuggestion, starter } from './recipeStart'
+import { recipeBeanLabel, brewingMethods, recipeSuggestion, starter } from './recipeStart'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { firstBrewPlan } from './firstBrew'
 
@@ -25,4 +25,12 @@ describe('new recipe starting point', () => {
   it('ignores a deleted favorite', () => {
     expect(recipeSuggestion('french', bean, [favorite], [], { recipe: 2 }).historical).toBe(false)
   })
+})
+
+it('identifies a unique linked bean and keeps the recipe roast date', () => {
+  const lot = { id: 'A', name: 'Эфиопия', createdAt: 1, roastDate: '2026-02-01' }
+  expect(recipeBeanLabel(favorite, [lot])).toBe('Эфиопия · 2025-02-01')
+  for (const beans of [[], [lot, lot]]) {
+    expect(recipeBeanLabel(favorite, beans)).toBe('Связанное зерно не найдено · 2025-02-01')
+  }
 })

@@ -3,7 +3,7 @@ import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
-import { CupDecision } from './CupDecision'
+import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
 import type { GrindCheck } from './grind/store'
@@ -18,7 +18,7 @@ import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfid
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
-import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
+import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
 function loggedMassLabel(log: BrewLog): string | undefined {
@@ -42,7 +42,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
-  resumeTrial?: { dose: number; open: () => boolean }
+  resumeTrial?: ResumeTrial
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -145,8 +145,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
 
       <dl className="log-view-plan" aria-label="План и время">
-        <div><dt>Кофе по плану</dt><dd>{Number.isFinite(log.doseG) ? `${log.doseG} г` : '—'}</dd></div>
-        <div><dt>Вода по плану</dt><dd>{Number.isFinite(log.waterG) ? `${log.waterG} г` : '—'}</dd></div>
+        <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
+        <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
         <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
 
@@ -368,7 +368,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       <details className="log-view-disclosure">
         <summary>Детали заваривания</summary>
         <div className="log-view-disclosure-body">
-          {Number.isFinite(log.tempC) && <div>Температура по плану: {log.tempC} °C</div>}
+          {planValue(log, 'tempC', ' °C') && <div>Температура по плану: {planValue(log, 'tempC', ' °C')}</div>}
           {log.grind && <div>Помол: {formatGrind(log.grind, { withGrinder: true })}</div>}
           {log.waterTdsBand && <div className="small">Вода: {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (выбранная категория, не замер)</div>}
           {massLabel && <div className="small">{massLabel}</div>}

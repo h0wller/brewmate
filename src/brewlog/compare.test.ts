@@ -145,3 +145,12 @@ describe('weight trace comparison for matching V60 time windows', () => {
     expect(step(first, { ...second, steps: [{ duration: 40, pourTo: 250 }] }, 1)).toBeUndefined()
   })
 })
+
+it('does not present blank V60 fields as a change from zero', () => {
+  const blank = { ...cup, tempC: 0, doseG: 0, waterG: 0 }
+  const comparison = compareCups(blank, cup)
+  expect(comparison.keyChanges).toEqual([])
+  for (const label of ['Доза по плану', 'Вода по плану', 'Температура по плану']) {
+    expect(row(blank, cup, label)).toMatchObject({ first: undefined, differs: false })
+  }
+})

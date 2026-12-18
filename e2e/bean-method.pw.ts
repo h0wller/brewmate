@@ -162,3 +162,28 @@ for (const appendStep of [false, true]) {
     await expect(action).not.toContainText(/долить до|в резервуар ·|51 г/i)
   })
 }
+
+test('V60 editor shows the saved lot and method after offline reopen', async ({page, context}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([{ id: 'lot', name: 'Эфиопия', createdAt: 1 }]))
+  })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.goto('/#/brew/new')
+  await page.reload()
+  const notice = page.getByRole('button', { name: 'Понятно' })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
+  await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('v60')
+  await page.getByLabel('Название', { exact: true }).fill('Утро V60')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await page.getByText('Утро V60', { exact: true }).waitFor()
+  await page.reload()
+  await page.getByText('Утро V60', { exact: true }).click()
+  await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+  await expect(page.getByRole('heading', { name: /Параметры · V60/ })).toBeVisible()
+  await expect(page.getByText('Зерно · Эфиопия', { exact: true })).toBeVisible()
+})
