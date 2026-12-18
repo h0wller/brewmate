@@ -2,9 +2,9 @@ import { useEffect, useId, useSyncExternalStore } from 'react'
 import { uid } from '../storage'
 import { downloadText } from '../download'
 import './cvaDescriptors.css'
+import { CvaCupReview } from './CvaCupReview'
 import {
-  affectiveScore, blankCva, CVA_DEFECTS, CVA_SECTIONS, CVA_STORAGE, readCva,
-  type CvaDefect, type CvaRecord,
+  affectiveScore, blankCva, CVA_SECTIONS, CVA_STORAGE, readCva, type CvaRecord,
 } from './cva'
 
 // Labels remain the stored values. Examples illustrate a sensation, not a score.
@@ -285,23 +285,7 @@ export function CvaForms() {
             <Scale label={'Качество: ' + section} min={1} max={9} value={draft.quality[i]}
               onChange={v => update({ quality: replaceAt(draft.quality, i, v) })} />
           </div>)}
-          <fieldset style={{ minInlineSize: 0 }}>
-            <legend>Проверка пяти чашек</legend>
-            {draft.uneven.map((flag, i) => <fieldset style={{ minInlineSize: 0 }} key={i}>
-              <legend>Чашка {i + 1}</legend>
-              <label><input type="checkbox" checked={flag}
-                onChange={e => update({ uneven: replaceAt(draft.uneven, i, e.target.checked), reviewed: false })} /> Неоднородная</label>{' '}
-              <label><input type="checkbox" checked={draft.defective[i]}
-                onChange={e => update({ defective: replaceAt(draft.defective, i, e.target.checked), reviewed: false })} /> С дефектом</label>
-            </fieldset>)}
-            {draft.defective.some(Boolean) && <label>Тип дефекта <select value={draft.defect}
-              onChange={e => update({ defect: e.target.value as CvaDefect | '', reviewed: false })}>
-              <option value="">Не указан</option>
-              {Object.entries(CVA_DEFECTS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-            </select></label>}
-            <label><input type="checkbox" checked={draft.reviewed}
-              onChange={e => update({ reviewed: e.target.checked })} /> Я проверил все пять чашек</label>
-          </fieldset>
+          <CvaCupReview key={draft.id} review={draft} onChange={update} />
           <label>Заметки к качеству <textarea value={draft.affectiveNotes} onChange={e => update({ affectiveNotes: e.target.value })} /></label>
           <p aria-live="polite">{score === null
             ? 'Итог пока не рассчитан. Заполните все оценки и отметьте проверку чашек. При дефекте укажите его тип и неоднородность, кроме одинакового дефекта всех чашек.'

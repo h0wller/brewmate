@@ -1,0 +1,85 @@
+.cva-cup-review, .cva-cup-detail {
+  min-inline-size: 0;
+  margin-inline: 0;
+}
+
+.cva-cup-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 4px;
+  margin-block: 8px 12px;
+}
+
+.cva-cup-row .cva-cup-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-inline-size: 44px;
+  min-block-size: 48px;
+  padding: 3px;
+  white-space: nowrap;
+}
+
+.cva-cup-row .cva-cup-choice[aria-pressed='true'] {
+  border-color: var(--bmux-text);
+  box-shadow: inset 0 0 0 1px var(--bmux-text);
+  font-weight: 700;
+}
+
+.cva-cup-choice:focus-visible {
+  outline: 2px solid var(--bmux-text);
+  outline-offset: 2px;
+}
+
+.cva-cup-mark {
+  font-size: .9em;
+  line-height: 1;
+}
+
+.cva-cup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+}
+
+.cva-cup-defect {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+}
+
+.cva-cup-defect select {
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+
+.cva-cup-review {
+  padding: 10px 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: 12px;
+}
+
+.cva-cup-detail {
+  padding: 2px 8px;
+  border: 1px solid var(--bmux-border);
+  border-radius: 8px;
+}
+
+.cva-cup-review .cva-cup-toggle > input[type='checkbox'] {
+  flex: none;
+  inline-size: 18px;
+  min-inline-size: 18px;
+  block-size: 18px;
+  min-block-size: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bmux-accent);
+}
+
+.cva-cup-defect select {
+  color: var(--bmux-text);
+  background-color: var(--bmux-panel);
+}

@@ -50,7 +50,8 @@
       "fix/294-cva-select-indicator": false,
       "dot/pwa-update-feedback": false,
       "fix/303-cva-closed-intensity": false,
-      "dot/v60-compare-next-trial": false
+      "dot/v60-compare-next-trial": false,
+      "dot/cva-five-cup-review": false
     }
   }
 }
