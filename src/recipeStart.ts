@@ -1,4 +1,4 @@
-import type { BrewLog, Recipe } from './types'
+import type { BeanProfile, BrewLog, Recipe } from './types'
 import { METHODS, methodSteps } from './beans/engine'
 import { readDecision } from './brewlog/cupDecision'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -49,4 +49,11 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
     }
   }
   return { historical: false, source: 'Стартовый рецепт', plan: starter(method) }
+}
+
+export function recipeBeanLabel(recipe: Recipe, beans: readonly BeanProfile[]) {
+  const linked = beans.filter(bean => bean.id === recipe.beanId)
+  const name = linked.length === 1 && typeof linked[0].name === 'string' && linked[0].name.trim()
+  const date = typeof recipe.beanRoastDate === 'string' && recipe.beanRoastDate
+  return (name || 'Связанное зерно не найдено') + (date ? ' · ' + date : '')
 }

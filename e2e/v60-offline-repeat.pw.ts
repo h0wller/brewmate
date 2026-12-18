@@ -21,6 +21,9 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await page.goto('/#/')
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
     await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    await page.evaluate(() => localStorage.setItem('brewmate.beans.v1', JSON.stringify([
+      { id: 'lot', name: 'Эфиопия', roastDate: '2026-05-01', createdAt: 1 },
+    ])))
     await context.setOffline(true)
     await page.reload()
     const notice = page.getByRole('button', { name: 'Понятно', exact: true })
@@ -28,6 +31,9 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     expect(await records()).toEqual([])
     await page.getByRole('button', { name: 'Начать с V60', exact: true }).click()
+    await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
+    await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('v60')
+    await page.getByLabel('Настройка', { exact: true }).fill('24 клика')
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     const initial = (await recipes())[0]
     expect(initial.doseG).toBe(15)
@@ -57,7 +63,15 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     expect(unchanged).toEqual(first)
     expect(second).toMatchObject({ doseG: 15.8, waterG: first.waterG, tempC: first.tempC, steps: first.steps })
     for (const log of [first, second]) for (const k of ['finalG', 'curve', 'tds']) expect(log).not.toHaveProperty(k)
+    expect(second).toMatchObject({
+      beanId: 'lot', beanRoastDate: '2026-05-01', method: 'v60', grind: { setting: '24 клика' },
+    })
     const saved = await raw()
+    await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+    await page.getByRole('button', { name: 'Сохранить удачный план', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    const [winner] = await recipes()
+    expect(winner.id).not.toBe(initial.id)
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByText('Журнал', { exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
     const panel = page.getByRole('region', { name: 'Сравнение чашек' })
@@ -74,8 +88,21 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     // A restored tab can already be on /#/journal. A hash-only navigation
     // returns null, so request the cold document from a new blank tab.
     page = await context.newPage()
-    const response = await page.goto('/#/journal/' + second.id)
+    const response = await page.goto('/#/')
     expect(response?.fromServiceWorker()).toBe(true)
+    const card = page.locator('.card').filter({ hasText: winner.title })
+    await expect(card).toContainText('V60 · Эфиопия')
+    await card.getByText(winner.title, { exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
+    expect(page.url()).toContain(winner.id)
+    expect((await recipes()).find(r => r.id === winner.id)).toMatchObject({
+      method: 'v60', beanId: second.beanId, beanRoastDate: second.beanRoastDate, grind: second.grind,
+      waterG: second.waterG, doseG: second.doseG, tempC: second.tempC, steps: second.steps,
+    })
+    await page.goto('/#/journal/' + second.id)
+    await expect(page.getByRole('button', { name: 'Повторить', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Повторить', exact: true }).click()
     expect(await raw()).toBe(saved)
     await page.getByRole('button', { name: 'Создать рецепт по плану записи', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()

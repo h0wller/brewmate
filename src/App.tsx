@@ -1,3 +1,5 @@
+import { recipeBeanLabel, type BrewMethod } from './recipeStart'
+import { METHODS } from './beans/engine'
 import { unfinishedTrial } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
@@ -441,6 +443,7 @@ export default function App() {
                 heading.focus()
               }
             }}>{r.title}</h1>
+            {recipeContext(r)}
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />
@@ -625,6 +628,7 @@ export default function App() {
             <div className="card" key={r.id} {...clickableProps(() => navigate({ name: 'timer', id: r.id }))}>
               <div className="grow">
                 <div>{r.title}</div>
+                {recipeContext(r)}
                 <div className="meta">{r.doseG} г · {r.waterG} г воды · {r.tempC}°C{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
                 {draftStatus && <div className="small">
                   {draftStatus === 'done'
@@ -649,6 +653,9 @@ export default function App() {
     }
   }
 
+  const recipeContext = (recipe: Recipe) => recipe.beanId && (
+    <div className="meta">{METHODS[recipe.method as BrewMethod]?.label ?? 'Метод неизвестен'} · {recipeBeanLabel(recipe, beans)}</div>
+  )
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
