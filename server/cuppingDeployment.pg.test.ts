@@ -31,7 +31,8 @@ test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolate
       try { return Response.json((await db.query(q[0],q[1])).rows[0].data) }
       catch { return Response.json({}, {status:403}) }
     }
-    const run = () => cuppingDeployment(env,fetcher)
+    let now = Date.now()
+    const run = () => cuppingDeployment(env,fetcher,() => now)
     const endpoint = run()
     const auth = {origin,'content-type':'application/json','x-cupping-organizer':grant}
     expect(await (await endpoint(new Request(origin+'/api/cupping-room?path=/status'))).json()).toEqual({enabled:true,organizerCode:true})
@@ -43,8 +44,9 @@ test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolate
     expect([one.status,two.status].sort()).toEqual([201,503])
     const created = await (one.status === 201 ? one : two).json()
     const path = origin+'/api/cupping-room?path=/rooms/'+created.id
-    const post = (handler:ReturnType<typeof run>,act:string,key:string) => handler(new Request(path+'/'+act,{
-      method:'POST',headers:{origin,authorization:'Bearer '+key},
+    const post = (handler:ReturnType<typeof run>,act:string,key:string,data?:unknown) => handler(new Request(path+'/'+act,{
+      method:'POST',headers:{origin,authorization:'Bearer '+key,...(data ? {'content-type':'application/json'} : {})},
+      body:data ? JSON.stringify(data) : undefined,
     }))
     expect((await post(endpoint,'join','11'.repeat(16))).status).toBe(200)
     expect((await post(endpoint,'join','22'.repeat(16))).status).toBe(200)
@@ -54,9 +56,17 @@ test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolate
       method:'POST',headers:{origin,authorization:'Bearer '+'11'.repeat(16),'content-type':'application/json'},
       body:JSON.stringify([card,card]),
     })
+    expect(await (await endpoint(submission())).json()).toEqual({code:'submission-not-open'})
+    expect((await post(endpoint,'pause',created.hostKey)).status).toBe(200)
+    now += 20_000
+    expect(await (await post(run(),'resume',created.hostKey)).json()).toMatchObject({clock:{paused:false,stageElapsedMs:0}})
+    for (let stageIndex=0; stageIndex<6; stageIndex++) {
+      if (stageIndex === 1) now += 180_000
+      expect((await post(run(),'advance',created.hostKey,{stageIndex})).status).toBe(200)
+    }
     expect((await endpoint(submission())).status).toBe(200)
     expect(await (await run()(submission())).json()).toMatchObject({submitted:true})
-    expect((await db.query('select public.bm_cupping_v1_read($1,$2) as data',[created.id,rpcToken])).rows[0].data.version).toBe(4)
+    expect((await db.query('select public.bm_cupping_v1_read($1,$2) as data',[created.id,rpcToken])).rows[0].data.version).toBe(12)
     const noDirect = await db.query('select public.bm_cupping_v1_replace($1,$2,$3::jsonb,$4)',[created.id,0,'{}',rpcToken])
     expect(noDirect.rows[0].bm_cupping_v1_replace).toBe(false)
     expect((await cuppingDeployment({...env,CUPPING_ENABLED:'0'},fetcher)(new Request(origin+'/api/cupping-room?path=/status'))).status).toBe(503)

@@ -13,7 +13,7 @@ function strictOrigin(value: unknown): string|undefined {
 }
 
 /** Deployment is disabled by default; room storage must be distinct from the main BrewMate DB. */
-export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = fetch) {
+export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = fetch, now = Date.now) {
   const OFF = () => Response.json({enabled:false}, { status:503,headers:{'cache-control':'no-store'} })
   const dynamicPreviewHost = env.VERCEL_ENV === 'preview' && /^[a-z0-9-]+\.vercel\.app$/.test(env.VERCEL_URL ?? '')
     ? 'https://' + env.VERCEL_URL : undefined
@@ -37,7 +37,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     return response.json()
   })
   const route = cuppingLobbyHttp({
-    service:createCuppingLobbyService({store,getProtocol:cuppingProtocol}),origin,
+    service:createCuppingLobbyService({store,getProtocol:cuppingProtocol,now}),origin,
     // Returning the digest is NOT a successful redemption. Only the atomic create RPC consumes it.
     authorizeHost:async request => {
       const code = request.headers.get('x-cupping-organizer')
@@ -53,7 +53,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     if (url.origin !== origin) return OFF()
     if (url.searchParams.size === 1 && url.searchParams.has('path')) {
       const path = url.searchParams.get('path')
-      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|submit|reveal))?)?)$/.test(path)) return OFF()
+      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal))?)?)$/.test(path)) return OFF()
       const canonical = '/api/cupping' + path
       // Vercel can pass the public path together with the rewrite destination query.
       if (url.pathname !== '/api/cupping-room' && url.pathname !== canonical) return OFF()

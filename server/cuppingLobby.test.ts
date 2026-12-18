@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { createCuppingLobbyService } from './cuppingLobby'
+import { cuppingProtocol } from './cuppingProtocol'
 import { lobbyRpcStore } from './cuppingLobbyRpc'
 
 const id = 'a'.repeat(32)
@@ -7,7 +8,7 @@ const hostKey = 'b'.repeat(32)
 const a = 'c'.repeat(32)
 const b = 'd'.repeat(32)
 const setup = { method:'sca-104-2024', lots:[' Кения ', 'Руанда'], target:2 }
-function fixture() {
+function fixture(protocol?: typeof cuppingProtocol) {
   let time = 10_000
   let row: { version: number; state: unknown } | null = null
   let conflicts = 0
@@ -25,9 +26,9 @@ function fixture() {
   })
   const restart = () => createCuppingLobbyService({ store, now:() => time,
     newToken:() => keys.shift() ?? 'e'.repeat(32),
-    getProtocol:method => method === 'sca-104-2024' ? {
+    getProtocol:protocol ?? (method => method === 'sca-104-2024' ? {
       protocolVersion:'qa-only', steps:[{ label:'Этап A', atSeconds:0 },{ label:'Этап B', atSeconds:5 }],
-    } : undefined,
+    } : undefined),
   })
   return { api:restart(), restart, setTime:(value:number) => { time = value },
     record:() => row, conflictCount:() => conflicts,
@@ -169,4 +170,62 @@ it('adds the existing organizer to a waiting legacy room without replacing the g
   expect(await api.room(id,a,'read')).toMatchObject({status:200,body:{joined:2,joinedAsParticipant:true}})
   expect(await api.room(id,hostKey,'start')).toMatchObject({status:200,body:{phase:'running'}})
   expect(await api.room(id,hostKey,'join-host')).toMatchObject({status:200,body:{joined:2}})
+})
+
+it('gates final cards on the trusted third pass, persists a true pause across restart, and keeps retries idempotent', async () => {
+  const f = fixture(cuppingProtocol)
+  await f.api.create({...setup,hostTastes:true},true)
+  await f.api.room(id,a,'join')
+  expect(await f.api.room(id,hostKey,'pause')).toMatchObject({status:409,body:{code:'not-started'}})
+  expect(await f.api.room(id,hostKey,'start')).toMatchObject({body:{canSubmit:false}})
+  const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  const cards = [card,card]
+  const before = structuredClone(f.record())
+  for (const key of [a,hostKey]) expect(await f.api.room(id,key,'submit',cards)).toEqual({status:409,body:{code:'submission-not-open'}})
+  expect(f.record()).toEqual(before)
+  expect((await f.api.room(id,a,'pause')).status).toBe(403)
+  await f.api.room(id,hostKey,'advance',{stageIndex:0})
+  f.setTime(11_750)
+  expect(await f.api.room(id,hostKey,'pause')).toMatchObject({body:{clock:{paused:true,stageElapsedMs:1750}}})
+  f.setTime(111_750)
+  const restored = f.restart()
+  const paused = structuredClone(f.record())
+  expect(await restored.room(id,hostKey,'pause')).toMatchObject({body:{clock:{paused:true,stageElapsedMs:1750}}})
+  expect(f.record()).toEqual(paused)
+  expect(await restored.room(id,a,'read')).toMatchObject({body:{clock:{paused:true,elapsedMs:1750,stageElapsedMs:1750,nextInSeconds:179}}})
+  expect(await restored.room(id,hostKey,'advance',{stageIndex:1})).toEqual({status:409,body:{code:'timer-paused'}})
+  expect(await restored.room(id,hostKey,'resume')).toMatchObject({body:{clock:{paused:false,stageElapsedMs:1750}}})
+  f.setTime(289_999)
+  expect(await restored.room(id,hostKey,'advance',{stageIndex:1})).toEqual({status:409,body:{code:'stage-too-early'}})
+  f.setTime(290_000)
+  for (let stageIndex=1; stageIndex<6; stageIndex++) {
+    expect(await restored.room(id,a,'submit',cards)).toEqual({status:409,body:{code:'submission-not-open'}})
+    expect(await restored.room(id,hostKey,'advance',{stageIndex})).toMatchObject({status:200})
+  }
+  expect(await restored.room(id,a,'read')).toMatchObject({body:{canSubmit:true}})
+  expect(await restored.room(id,a,'submit',cards)).toMatchObject({body:{canSubmit:false,submitted:true}})
+  expect(await restored.room(id,hostKey,'submit',cards)).toMatchObject({body:{canSubmit:false,submitted:true}})
+  expect(await restored.room(id,hostKey,'reveal')).toMatchObject({body:{revealed:true,clock:{paused:true,elapsedMs:180000}}})
+  f.setTime(291_000)
+  expect(await restored.room(id,a,'submit',cards)).toMatchObject({status:200,body:{revealed:true,clock:{elapsedMs:180000}}})
+  expect(await restored.room(id,hostKey,'resume')).toMatchObject({status:409,body:{code:'room-closed'}})
+})
+
+it('allows lost-ack retries of previously accepted scores in a stored manual room', async () => {
+  const f = fixture(method => {
+    const protocol = cuppingProtocol(method)
+    // Seed a pre-gate acceptance using historical rules, then restore its real stored protocol version.
+    return protocol && {...protocol,protocolVersion:'legacy-fixture',submitFromStage:undefined}
+  })
+  await f.api.create(setup,true)
+  await f.api.room(id,a,'join')
+  await f.api.room(id,b,'join')
+  await f.api.room(id,hostKey,'start')
+  const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  expect((await f.api.room(id,a,'submit',[card,card])).status).toBe(200)
+  ;(f.record()?.state as import('./cuppingLobby').LobbyRecord).workflow.setup.protocolVersion = 'sca-102-2024-host-confirmed-v1'
+  const before = structuredClone(f.record())
+  expect((await f.api.room(id,a,'submit',[card,card])).status).toBe(200)
+  expect(await f.api.room(id,b,'submit',[card,card])).toEqual({status:409,body:{code:'submission-not-open'}})
+  expect(f.record()).toEqual(before)
 })

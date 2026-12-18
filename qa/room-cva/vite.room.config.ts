@@ -1,9 +1,14 @@
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
 import app from '../../vite.config'
 import { createCuppingLobbyService, type LobbyRecord } from '../../server/cuppingLobby'
+import { cuppingProtocol } from '../../server/cuppingProtocol'
 import { cuppingLobbyHttp } from '../../server/cuppingLobbyHttp'
 
 const origin = 'http://127.0.0.1:4189'
+
+const protocol = cuppingProtocol('sca-104-2024')!
+const stageProtocol = { ...protocol, manualSteps:protocol.manualSteps?.map(step =>
+  step.waitSeconds ? {...step,waitSeconds:2} : step) }
 
 function loopbackRoomFixture(): Plugin {
   return {
@@ -25,10 +30,7 @@ function loopbackRoomFixture(): Plugin {
             return true
           },
         },
-        getProtocol:method => method === 'sca-104-2024' ? {
-          protocolVersion:'qa-only',
-          steps:[{label:'Пробный этап 1',atSeconds:0},{label:'Пробный этап 2',atSeconds:5}],
-        } : undefined,
+        getProtocol:method => method === 'sca-104-2024' ? stageProtocol : undefined,
       })
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
@@ -53,7 +55,7 @@ function loopbackRoomFixture(): Plugin {
             chunks.push(chunk)
           }
           const path = requested.searchParams.get('path') ?? ''
-          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|submit|reveal))?)?$/.test(path)) {
+          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal))?)?$/.test(path)) {
             res.writeHead(404);res.end();return
           }
           const response = await route(new Request(origin+'/api/cupping'+path,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))

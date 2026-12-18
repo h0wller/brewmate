@@ -6,9 +6,11 @@ export type LobbyView = {
   lots:string[]
   target:number
   joined:number
-  clock:null | { elapsedSeconds:number; current:RoomStep & {hint?:string}; next:RoomStep|null; stageIndex?:number; stageSeconds?:number; nextInSeconds?:number }
+  clock:null | { elapsedSeconds:number; current:RoomStep & {hint?:string}; next:RoomStep|null; stageIndex?:number; stageSeconds?:number; nextInSeconds?:number; paused?:boolean; elapsedMs?:number; stageElapsedMs?:number }
   joinedAsParticipant?:boolean
   submitted?:boolean
+  canSubmit?:boolean
+  revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
   results?:{name:string;count:number;mean:number|null;spread:number|null}[]
   participantResults?:{number:number;count:number;mean:number|null}[]
@@ -27,7 +29,15 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     method, headers, body:data === undefined ? undefined : JSON.stringify(data),
     cache:'no-store', signal:signal ?? AbortSignal.timeout(6000),
   })
-  if (!response.ok) throw new Error(response.status === 404 ? 'Комната не найдена или истекла.' : 'Команда не подтверждена сервером. Попробуйте ещё раз.')
+  if (!response.ok) {
+    if (response.status === 409) {
+      const problem = await response.json().catch(() => null)
+      if (problem?.code === 'submission-not-open') throw new Error('Оценки можно отправить на последнем проходе.')
+      if (problem?.code === 'timer-paused') throw new Error('Сначала продолжите таймер.')
+      if (problem?.code === 'room-closed') throw new Error('Каппинг уже завершён.')
+    }
+    throw new Error(response.status === 404 ? 'Комната не найдена или истекла.' : 'Команда не подтверждена сервером. Попробуйте ещё раз.')
+  }
   return response.json()
 }
 
@@ -80,7 +90,7 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'submit'|'reveal', cards?: CvaRecord[], stageIndex?:number, partialConfirmed?:boolean): Promise<LobbyView> {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: CvaRecord[], stageIndex?:number, partialConfirmed?:boolean): Promise<LobbyView> {
   return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : cards?.map(card => ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,
   })))
