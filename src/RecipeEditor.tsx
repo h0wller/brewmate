@@ -52,6 +52,7 @@ export function RecipeEditor({
 
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
+  const beanName = initial && selectedBean ? beans.find(bean => bean.id === selectedBean)?.name : undefined
   const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
@@ -202,6 +203,7 @@ export function RecipeEditor({
       )}
       <section className="recipe-panel ">
         <h2>Параметры · {methodLabel}</h2>
+        {initial && selectedBean && <p>Зерно · {(typeof beanName === 'string' && beanName.trim()) || 'Нет названия в библиотеке'}{typeof beanRoastDate === 'string' && beanRoastDate ? ' · ' + beanRoastDate : ''}</p>}
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
