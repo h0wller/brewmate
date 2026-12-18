@@ -132,8 +132,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
             onChange={event => { change(); const value = event.currentTarget.value; setValues(v => ({ ...v, [name]: value })) }} />
         </label>)}
         <button type="submit" className="btn secondary" style={{ minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
-        <div style={{ marginBlockStart: 12 }}>
-          <div style={{ fontWeight: 600 }}>DiFluid R2 по Bluetooth</div>
+        <fieldset style={{ border: 0, padding: 0, margin: '12px 0 0', minInlineSize: 0 }}>
+          <legend style={{ padding: 0, fontWeight: 600 }}>DiFluid R2 по Bluetooth</legend>
           {!r2Supported ? <p className="small">Bluetooth недоступен в этом браузере. Введите показание прибора вручную.</p> : <>
             <p className="small">Доза и масса напитка из полей выше прикрепляются к замеру, если заполнены. Показание прибора сохраняется только кнопкой «Прикрепить замер к этой чашке».</p>
             {canConnectR2 && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={connectR2}>Подключить R2</button>}
@@ -147,12 +147,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
             {r2State.kind === 'failed' && <p role="status">Измерение не завершилось. Подключите прибор заново.</p>}
             {r2State.kind === 'disconnected' && <p role="status">Соединение потеряно. Показания сброшены.</p>}
             {r2Result && <>
-              <p>TDS напитка: {format.format(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
+              <p role="status">TDS напитка: {format.format(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
               <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
               <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
             </>}
           </>}
-        </div>
+        </fieldset>
       </fieldset>
     </form>
     {error && <p role="alert">{error}</p>}

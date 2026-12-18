@@ -548,24 +548,27 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('100')
   await page.evaluate(key => {
     const set = Storage.prototype.setItem
-    let blocked = true
+    let lostAck = true
     Storage.prototype.setItem = function (k, value) {
-      if (k === key && blocked) {
-        blocked = false
-        throw new DOMException('QA quota rejection', 'QuotaExceededError')
+      const result = set.call(this, k, value)
+      if (k === key && lostAck) {
+        lostAck = false
+        // Запись прошла, но подтверждение потеряно — проверяем повтор по тому же ID.
+        throw new DOMException('QA lost acknowledgement', 'QuotaExceededError')
       }
-      return set.call(this, k, value)
+      return result
     }
   }, measurements)
   const attach = panel.getByRole('button', { name: 'Прикрепить замер к этой чашке', exact: true })
   await attach.click()
   await expect(panel.getByRole('alert')).toHaveText(/Замер не подтверждён в хранилище/)
-  expect(await store()).toEqual([])
-  // Повтор того же показания после сбоя записи не создаёт дубль.
+  const afterLostAck = await store()
+  expect(afterLostAck).toHaveLength(1)
+  // Повтор того же показания после потерянного подтверждения не создаёт дубль.
   await attach.click()
   await expect(panel.getByText('Замер с R2 сохранён на устройстве.', { exact: true })).toBeVisible()
   const afterA = await store()
-  expect(afterA).toHaveLength(1)
+  expect(afterA).toEqual(afterLostAck)
   expect(afterA[0]).toMatchObject({ logId: a.id, cupAnchor: { createdAt: a.createdAt, startedAt: a.startedAt } })
   expect(afterA[0].measurement.readings[0]).toMatchObject({
     source: 'ble', instrument: 'difluid-r2', tdsPercent: 8.11,
