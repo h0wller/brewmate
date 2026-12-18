@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test'
+import { createBrewLogProvenance } from '../src/brewlog/provenance'
+import type { BrewLog } from '../src/types'
+
+test('Moccamaster dose comes from this brew, not its live recipe or water amount', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const log: BrewLog = {
+    id: 'moccamaster-cup', title: 'Проба Moccamaster', recipeId: 'live-recipe', method: 'moccamaster',
+    doseG: 65, waterG: 1002, tempC: 96, durationS: 1, startedAt: 1000, createdAt: 2000,
+    steps: [{ duration: 300, pourTo: 1002 }],
+  }
+  await page.addInitScript(log => {
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([log]))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+      id: log.recipeId, title: 'Отредактированный Moccamaster', method: log.method,
+      doseG: 55, waterG: log.waterG, tempC: log.tempC, steps: log.steps, createdAt: 3000,
+    }]))
+  }, { ...log, provenance: createBrewLogProvenance(log, 2000) })
+  await page.goto('/#/journal/moccamaster-cup')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+
+  const decision = page.getByRole('region', { name: 'Быстрая оценка' })
+  await expect(decision.getByRole('heading', { name: 'Что дальше?' })).toBeVisible()
+  expect((await decision.boundingBox())?.height).toBeLessThan(160)
+  await decision.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await expect(decision.getByRole('button', { name: 'Сохранить удачный план' })).toBeVisible()
+
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  const dose = panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
+  const mass = panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true })
+  await expect(dose).toHaveValue('65')
+  await expect(mass).toHaveValue('')
+  await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,3')
+  await mass.fill('900')
+  await panel.getByRole('checkbox', { name: 'Я использовал 65 г кофе' }).check()
+  await panel.getByRole('button', { name: 'Сохранить замер', exact: true }).click()
+  await expect(panel.getByRole('listitem')).toContainText('расчётный EY 18%')
+  await expect(dose).toHaveValue('65')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].doseG)).toBe(65)
+})

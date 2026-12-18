@@ -17,13 +17,20 @@ const fields = [
   ['dryDose', 'Фактическая доза, г (необязательно)'],
   ['beverageMass', 'Масса напитка без тары, г (необязательно)'],
 ] as const
-const empty = { tds: '', dryDose: '', beverageMass: '' }
+const empty = { tds: '', beverageMass: '' }
 const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
 export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; pendingDeletion: boolean }) {
   const title = useId()
   const safeSaveAvailable = canUseJournalMutation()
+  const suggestedDose = Number.isFinite(cup.doseG) && cup.doseG > 0 ? String(cup.doseG) : ''
   const [values, setValues] = useState(empty)
+  // null means the visible value still comes from the saved brew plan.
+  const [doseOverride, setDoseOverride] = useState<string | null>(null)
+  const [doseConfirmedFor, setDoseConfirmedFor] = useState('')
+  const visibleDose = doseOverride ?? suggestedDose
+  const doseConfirmed = suggestedDose !== '' && doseConfirmedFor === suggestedDose
+  const dryDose = doseOverride ?? (doseConfirmed ? suggestedDose : '')
   const [instrument, setInstrument] = useState<Instrument>('other-refractometer')
   const [history, setHistory] = useState(() => readExtractionHistory(cup))
   const [busy, setBusy] = useState(false)
@@ -54,7 +61,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
     if (!safeSaveAvailable || pendingDeletion || inflight.current) return
     const measurement = measurementFromDraft({
       ...emptyManualDraft(), instrument, readings: [{ tds: values.tds, temperature: '' }],
-      dryDose: values.dryDose, beverageMass: values.beverageMass,
+      dryDose, beverageMass: values.beverageMass,
     }, Date.now())
     if (!measurement) {
       setError('Проверьте TDS и фактические массы. Можно использовать точку или запятую.')
@@ -71,7 +78,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       await withJournalMutation(() => appendManualMeasurement(record), controller.signal)
       if (controller.signal.aborted) return
       attempt.current = null
-      setHistory(readExtractionHistory(cup)); setValues(empty)
+      setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       setNotice('Замер сохранён на устройстве.')
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
@@ -83,7 +90,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
   const attachR2 = async () => {
     if (!safeSaveAvailable || pendingDeletion || inflight.current || !r2Result || !r2.identity) return
     const measurement = measurementFromR2(r2Result, r2.identity, Date.now(), {
-      dryDose: values.dryDose, beverageMass: values.beverageMass,
+      dryDose, beverageMass: values.beverageMass,
     })
     if (!measurement) {
       setError('Проверьте фактические массы: с ними расчёт EY невозможен. Можно использовать точку или запятую.')
@@ -102,7 +109,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       await withJournalMutation(() => appendBleMeasurement(record), controller.signal)
       if (controller.signal.aborted) return
       r2Attempt.current = null
-      setHistory(readExtractionHistory(cup))
+      setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       setNotice('Замер с R2 сохранён на устройстве.')
       r2.reset()
     } catch (reason) {
@@ -114,7 +121,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
   }
   return <section aria-labelledby={title} className="card" style={{ display: 'block', marginBlock: 12 }}>
     <h2 id={title}>Экстракция</h2>
-    <p id={title + '-help'} className="small">TDS вводится вручную или берётся с DiFluid R2 по Bluetooth. EY рассчитывается только по фактической дозе и массе напитка. Замер хранится на этом устройстве.</p>
+    <p id={title + '-help'} className="small">Внесите TDS. Для расчёта EY нужны доза кофе и вес готового напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     <form aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
@@ -126,16 +133,35 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
             <option value="other-refractometer">Другой рефрактометр</option><option value="difluid-r2">DiFluid R2</option>
           </select>
         </label>
-        {fields.map(([name, label]) => <label key={name} style={{ display: 'block' }}>{label}
-          <input className="select" name={name} type="text" inputMode="decimal" required={name === 'tds'} maxLength={24}
-            style={{ display: 'block', width: '100%', minHeight: 44, fontSize: '1rem' }} value={values[name]}
-            onChange={event => { change(); const value = event.currentTarget.value; setValues(v => ({ ...v, [name]: value })) }} />
-        </label>)}
+        {fields.map(([name, label]) => <div key={name}>
+          <label style={{ display: 'block' }}>{label}
+            <input className="select" name={name} type="text" inputMode="decimal" required={name === 'tds'} maxLength={24}
+              style={{ display: 'block', width: '100%', minHeight: 44, fontSize: '1rem' }}
+              aria-describedby={name === 'dryDose' && suggestedDose && doseOverride === null ? title + '-dose' : undefined}
+              value={name === 'dryDose' ? visibleDose : values[name]}
+              onChange={event => {
+                change()
+                const value = event.currentTarget.value
+                if (name === 'dryDose') { setDoseOverride(value); setDoseConfirmedFor('') }
+                else setValues(v => ({ ...v, [name]: value }))
+              }} />
+          </label>
+          {name === 'dryDose' && suggestedDose && doseOverride === null &&
+            <p className="small" id={title + '-dose'}>Из записи заваривания. Исправьте, если доза отличалась.</p>}
+        </div>)}
+        {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
+          style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+          <input type="checkbox" checked={doseConfirmed} onChange={event => {
+            change()
+            setDoseConfirmedFor(event.currentTarget.checked ? suggestedDose : '')
+          }} />
+          Я использовал {suggestedDose.replace('.', ',')} г кофе
+        </label>}
         <button type="submit" className="btn secondary" style={{ minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
         <fieldset style={{ border: 0, padding: 0, margin: '12px 0 0', minInlineSize: 0 }}>
           <legend style={{ padding: 0, fontWeight: 600 }}>DiFluid R2 по Bluetooth</legend>
           {!r2Supported ? <p className="small">Bluetooth недоступен в этом браузере. Введите показание прибора вручную.</p> : <>
-            <p className="small">Доза и масса напитка из полей выше прикрепляются к замеру, если заполнены. Показание прибора сохраняется только кнопкой «Прикрепить замер к этой чашке».</p>
+            <p className="small">Используются те же поля дозы и веса напитка.</p>
             {canConnectR2 && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={connectR2}>Подключить R2</button>}
             {r2.error && <p role="status">{r2.error}</p>}
             {r2State.kind === 'connecting' && <p role="status">Подключение к R2…</p>}

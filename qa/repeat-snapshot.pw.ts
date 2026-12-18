@@ -38,7 +38,7 @@ async function openEntry(page: Page, recipes: Recipe[], entry: BrewLog, history 
 const readRecipes = (page: Page): Promise<Recipe[]> =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)
 
-const repeat = (page: Page) => page.getByRole('button', { name: 'Создать рецепт по плану записи' })
+const repeat = (page: Page) => page.getByRole('button', { name: 'Создать рецепт' })
 
 for (const scenario of ['edited', 'deleted'] as const) {
   test(`repeats the saved 250 g plan offline after the original was ${scenario}`, async ({ page, context }) => {

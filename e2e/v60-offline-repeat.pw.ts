@@ -77,7 +77,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     const response = await page.goto('/#/journal/' + second.id)
     expect(response?.fromServiceWorker()).toBe(true)
     expect(await raw()).toBe(saved)
-    await page.getByRole('button', { name: 'Создать рецепт по плану записи', exact: true }).click()
+    await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     const repeatId = decodeURIComponent(new URL(page.url()).hash.split('/').at(-1)!)
     const repeat = (await recipes()).find(r => r.id === repeatId)!

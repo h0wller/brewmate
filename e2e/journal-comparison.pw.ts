@@ -92,7 +92,17 @@ test('compares two saved journal cups offline without writing their data', async
   await panel.getByRole('button', { name: 'Открыть вторую чашку', exact: true }).press('Enter')
   await expect(page).toHaveURL(/#\/journal\/compare-first$/)
   await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Создать рецепт по плану записи' })).toBeVisible()
+  const decision = page.getByRole('region', { name: 'Быстрая оценка' })
+  await expect(decision.getByRole('heading', { name: 'Что дальше?' })).toBeVisible()
+  await expect(decision.getByRole('button', { name: 'Создать рецепт', exact: true })).toBeVisible()
+  const size = await decision.boundingBox()
+  expect(size?.height).toBeLessThan(160)
+  for (const choice of ['Не повторять', 'Доработать', 'Повторить']) {
+    const button = decision.getByRole('button', { name: choice, exact: true })
+    await expect(button).toBeVisible()
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const after = await page.evaluate(() => ({
     state: JSON.stringify(Object.entries(localStorage)),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,

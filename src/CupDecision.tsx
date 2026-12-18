@@ -75,9 +75,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     }
   }
 
-  return <section className="cup-decision recipe-panel" aria-label="Быстрая оценка">
+  return <section className="cup-decision" aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
-      {doseTrialIntent ? 'Новая проба V60: изменить дозу' : 'Как поступить с рецептом?'}
+      {doseTrialIntent ? 'Новая проба V60: изменить дозу' : 'Что дальше?'}
     </h2>
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&
@@ -86,9 +86,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
         disabled={decision === undefined} onClick={() => choose(option)}>{option}</button>)}
     </div>
-    <p className="small" role="status">{decision === undefined
-      ? 'Локальная оценка недоступна. План всё ещё можно сохранить.'
-      : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
+    {decision === undefined &&
+      <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
     {error && <p role="alert">{error}</p>}
     {mayChangeDose(decision) && <>
       {resumeTrial && <button type="button" className="btn secondary" onClick={() => {
@@ -130,8 +129,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       )}
     </details>}
     {decision !== 'Не повторять' && decision !== 'Доработать' &&
-      <button type="button" className="btn" onClick={onSave}>
-        {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт по плану записи'}
+      <button type="button" className="btn secondary cup-save" onClick={onSave}>
+        {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
       </button>}
   </section>
 }

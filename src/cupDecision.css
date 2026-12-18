@@ -1,7 +1,14 @@
-.cup-decision { margin-block: 16px; }
-.cup-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.cup-decision {
+  margin-block: 12px;
+  padding-block: 10px;
+  border-block: 1px solid var(--bmux-border);
+}
+.cup-decision h2 { font-size: 16px; margin: 0 0 8px; }
+.cup-decision .cup-save { min-height: 44px; width: auto; margin-block: 4px 0; }
+.cup-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cup-options button {
-  flex: 1 1 105px;
+  padding: 4px;
+  overflow-wrap: anywhere;
   min-height: 46px;
   background: var(--bmux-panel);
   color: var(--bmux-text);
@@ -15,6 +22,6 @@
 .cup-decision :focus-visible { outline: 3px solid #ffe3af; outline-offset: 3px; }
 .cup-decision .small { margin-block: 10px; }
 .cup-decision input { display: block; width: 100%; margin-top: 6px; }
-.cup-decision .journal-comparison { padding: 0; border: 0; margin: 12px 0; }
-.cup-decision summary { padding-block: 14px; cursor: pointer; }
+.cup-decision .journal-comparison { padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
+.cup-decision summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .cup-decision table { width: 100%; table-layout: fixed; text-align: start; font-size: 14px; }
