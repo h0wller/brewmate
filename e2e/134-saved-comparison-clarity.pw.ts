@@ -26,10 +26,10 @@ function bleRecord(cup: BrewLog, id: string, tdsPercent: number, masses: { dose:
     measurement: { version: 1, selectedReadingIndex: 0,
       readings: [{
         source: 'ble', instrument: 'difluid-r2', tdsPercent, recordedAtMs: 99,
-        sampleTemperature: { value: 30.1, unit: 'C' },
+        sampleTemperature: { value: 17.9, unit: 'C' },
         evidence: { version: 1, transport: 'web_bluetooth', model: 'DFT-R102', firmware: 'V230',
           mode: 'single', receivedAtMs: 99, confirmedAtMs: 100,
-          samples: [{ tdsPercent, refractiveIndex: 1.33624, sampleTemperature: { value: 30.1, unit: 'C' } }] },
+          samples: [{ tdsPercent, refractiveIndex: 1.34741, sampleTemperature: { value: 17.9, unit: 'C' } }] },
       }],
       actualDryDose: { source: 'user_reported', grams: masses.dose, recordedAtMs: 99 },
       beverageMass: { source: 'user_reported', grams: masses.beverage, recordedAtMs: 99 } },
@@ -67,6 +67,7 @@ test('saved comparison names selected measurements and sources, and computes EY 
   await expect(row(/Источник замера/)).toHaveText(['—', 'вручную'])
   await expect(row(/TDS напитка/)).toHaveText(['—', '1,4%'])
   await expect(row(/Расчётный EY/)).toHaveText(['—', '21%'])
+  await expect(deltaLine).toHaveText('Вторая минус первая: TDS нет данных; EY нет данных')
   await expect(firstSelect.getByRole('option')).toHaveText([
     'Выбери замер',
     'Замер 1 · 1,2% · вручную',

@@ -25,7 +25,7 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
     const measurement = readExtractionMeasurement(record?.measurement)
     const reading = measurement ? measurement.readings[measurement.selectedReadingIndex] : null
     return {
-      number: record ? history.records.indexOf(record) + 1 : null,
+      number: record && measurement ? history.records.indexOf(record) + 1 : null,
       tds: reading ? reading.tdsPercent : null,
       source: reading ? sourceLabel(reading.source) : null,
       ey: calculateCupExtraction(measurement)?.yieldPercent ?? null,
