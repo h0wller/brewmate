@@ -54,10 +54,11 @@ const descriptivePanels = [
 ] as const
 const groupLegends = ['Ароматические дескрипторы', 'Ароматические дескрипторы', 'Основные вкусы', 'Дескрипторы текстуры'] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
-export function CvaAssessmentFields({ mode, draft, onChange: update }: {
+export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFields }: {
   mode: 'descriptive' | 'affective'
   draft: CvaRecord
   onChange: (patch: Partial<CvaRecord>) => void
+  affectiveFields?: { indices: readonly number[]; showReview: boolean }
 }) {
   const titleId = useId()
   const score = mode === 'affective' ? affectiveScore(draft) : null
@@ -126,17 +127,19 @@ export function CvaAssessmentFields({ mode, draft, onChange: update }: {
     </details>)}
     <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>
   </div> : <div>
-    <h3>Впечатление о качестве</h3>
-    <p className="small">Оценка от 1 до 9. Укажите финальные оценки пробы.</p>
-    {[...CVA_SECTIONS, 'Общее впечатление'].map((section, i) => <div key={section}>
+    {!affectiveFields && <h3>Впечатление о качестве</h3>}
+    <p className="small">{affectiveFields ? 'Оценка от 1 до 9.' : 'Оценка от 1 до 9. Укажите финальные оценки пробы.'}</p>
+    {[...CVA_SECTIONS, 'Общее впечатление'].map((section, i) => (!affectiveFields || affectiveFields.indices.includes(i)) && <div key={section}>
       <Scale label={'Качество: ' + section} min={1} max={9} value={draft.quality[i]}
         onChange={v => update({ quality: replaceAt(draft.quality, i, v) })} />
     </div>)}
+    {(!affectiveFields || affectiveFields.showReview) && <>
     <CvaCupReview key={draft.id} review={draft} onChange={update} />
     <label>Заметки к качеству <textarea value={draft.affectiveNotes} onChange={e => update({ affectiveNotes: e.target.value })} /></label>
     <p aria-live="polite">{score === null
       ? 'Итог пока не рассчитан. Заполните все оценки и отметьте проверку чашек. При дефекте укажите его тип и неоднородность, кроме одинакового дефекта всех чашек.'
       : 'Итог SCA-104: ' + score.toLocaleString('ru-RU')}</p>
+    </>}
   </div>
 }
 

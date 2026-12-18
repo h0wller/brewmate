@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { actOnLobby, lobbyView } from '../src/cupping/roomLobby.js'
 import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores.js'
-import { advanceRoomStage, joinRoom, openRoom, recordProgress, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow.js'
+import { advanceRoomStage, joinRoom, openRoom, recordProgress, roomSubmissionOpen, setRoomTimerPaused, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow.js'
 
 export type LobbyRecord = {
   kind: 'brewmate-lobby-v1'
@@ -11,6 +11,7 @@ export type LobbyRecord = {
   workflow: RoomWorkflow
   scores?: Record<string, RoomAffectiveCard[]>
   revealed?: boolean
+  revealedAt?: number
 }
 type LobbyRow = { version: number; state: unknown }
 export type LobbyStore = {
@@ -34,7 +35,7 @@ function asLobby(state: unknown): LobbyRecord | null {
 
 const fail = (status: number, code: string) => ({ status, body:{ code } })
 
-function makeSetup(data: unknown, getProtocol: (method: RoomRoster['method']) => Pick<RoomSetup,'protocolVersion'|'steps'|'manualSteps'> | undefined) {
+function makeSetup(data: unknown, getProtocol: (method: RoomRoster['method']) => Pick<RoomSetup,'protocolVersion'|'steps'|'manualSteps'|'submitFromStage'> | undefined) {
   if (!data || typeof data !== 'object' || !('method' in data) ||
       (data.method !== 'sca-103-2024' && data.method !== 'sca-104-2024' && data.method !== 'sca-2004') ||
       !('lots' in data) || !Array.isArray(data.lots) || data.lots.length > 12 ||
@@ -89,7 +90,7 @@ export function createCuppingLobbyService({
     return fail(503, 'room-unavailable')
   }
 
-  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'submit' | 'reveal', data?: unknown) {
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal', data?: unknown) {
     if (!validToken(id)) return fail(404, 'room-not-found')
     if (!validToken(key)) return fail(403, 'key-required')
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -106,7 +107,9 @@ export function createCuppingLobbyService({
         const own = current.workflow.members.find(member => member.id === scoringId)
         const accepted = host || Boolean(own?.submitted)
         return {
-          ...lobbyView(current.workflow, actor, time),
+          ...lobbyView(current.workflow, actor, current.revealedAt ?? time),
+          ...(current.revealed ? {revealed:true} : {}),
+          canSubmit:!current.revealed && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted
             ? {
@@ -136,9 +139,17 @@ export function createCuppingLobbyService({
           ? { status:200, body:view(state) }
           : fail(409, 'already-submitted')
         if (state.revealed) return fail(409, 'room-closed')
+        if (state.workflow.startedAt !== null && !roomSubmissionOpen(state.workflow)) return fail(409, 'submission-not-open')
         const result = recordProgress(state.workflow, scoringId, cards.length, true)
         if (!result.ok) return fail(409, result.reason)
         next = {...state, workflow:result.room, scores:{...state.scores,[scoringId]:cards}}
+      } else if (action === 'pause' || action === 'resume') {
+        if (!host) return fail(403,'host-required')
+        if (state.revealed) return fail(409,'room-closed')
+        const result = setRoomTimerPaused(state.workflow,action === 'pause',time)
+        if (!result.ok) return fail(409,result.reason)
+        if (result.room === state.workflow) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room}
       } else if (action === 'advance') {
         if (!host) return fail(403,'host-required')
         const expected = data && typeof data === 'object' && 'stageIndex' in data ? data.stageIndex : null
@@ -152,7 +163,8 @@ export function createCuppingLobbyService({
         const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true
         if (state.workflow.startedAt === null || submitted < 2 ||
             (submitted !== state.workflow.members.length && !confirmed)) return fail(409, 'not-all-submitted')
-        next = {...state,revealed:true}
+        const stopped = setRoomTimerPaused(state.workflow,true,time)
+        next = {...state,revealed:true,revealedAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
       } else {
         const result = actOnLobby(state.workflow, actor, action, time)
         if (!result.ok) return fail(result.reason === 'forbidden' ? 403 : 409, result.reason)
