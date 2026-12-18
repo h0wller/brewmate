@@ -1,12 +1,14 @@
+import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
+import { inspectActiveBrewSession } from './brewlog/activeSession'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
 import { METHODS } from './beans/engine'
-import { brewingMethods, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
+import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind } from './grinders/grind'
 import { settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
@@ -56,7 +58,11 @@ export function RecipeEditor({
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
-  const borrowedGrind = useRef(false)
+  // Never attach today's grinder or calibration to an older V60 setting.
+  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' && (
+    !initial.grind?.grinder || initial.grind.grinder.id === 'custom' ||
+    initial.grind.grinder.id !== profile.grinder?.id
+  ))
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -90,7 +96,7 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
-    borrowedGrind.current = historical
+    setBorrowedGrind(historical)
     setApplied(source)
     setErrorMsg('')
   }
@@ -120,7 +126,7 @@ export function RecipeEditor({
   /* выбор уровня: если настройка не вводилась руками (пусто или взята из калибровки
      прежнего уровня) — подставляем настройку пользователя для нового уровня */
   const pickSize = (size: GrindSize | undefined) => {
-    if (borrowedGrind.current) { set({ grind: { ...grind, size } }); return }
+    if (borrowedGrind) { set({ grind: { ...grind, size } }); return }
     const prevCal = grind.size ? settingFor(profile, grind.size) : undefined
     const auto = !grind.setting || grind.setting === prevCal
     const next: Grind = { ...grind, size }
@@ -135,13 +141,23 @@ export function RecipeEditor({
   const save = () => {
     if (switching) return
     if (preset && presetSaved.current) return
+    // A resumed timer reads its plan by recipe ID, including edits from another tab.
+    if (initial?.method === 'v60') {
+      const session = inspectActiveBrewSession(window.localStorage, initial.id)
+      if (session.kind !== 'none') {
+        setErrorMsg(session.kind === 'present'
+          ? 'У рецепта есть незавершённое заваривание. Вернитесь к таймеру и завершите его перед изменением плана.'
+          : 'Не удалось проверить черновик заваривания. План не изменён.')
+        return
+      }
+    }
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
       return
     }
     /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
-    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind.current ? undefined : profile.grinder) })
+    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder) })
     const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
     if (preset && saved === true) presetSaved.current = true
   }
@@ -182,7 +198,7 @@ export function RecipeEditor({
           <div className="recipe-offer">
             <div aria-live="polite">
               <strong>{source}</strong>
-              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {plan.tempC} °C</p>
+              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
               {plan.grind && <p>Помол · {formatGrind(plan.grind, { withGrinder: true })}</p>}
               {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
               {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
@@ -202,6 +218,7 @@ export function RecipeEditor({
       )}
       <section className="recipe-panel ">
         <h2>Параметры · {methodLabel}</h2>
+        {initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
@@ -304,7 +321,7 @@ export function RecipeEditor({
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
           <input id={settingId} value={grind.setting ?? ''}
             onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
-            placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
+            placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
 
         <div style={{ marginBottom: 10 }}>

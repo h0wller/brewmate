@@ -92,7 +92,17 @@ test('compares two saved journal cups offline without writing their data', async
   await panel.getByRole('button', { name: 'Открыть вторую чашку', exact: true }).press('Enter')
   await expect(page).toHaveURL(/#\/journal\/compare-first$/)
   await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Создать рецепт по плану записи' })).toBeVisible()
+  const decision = page.getByRole('region', { name: 'Быстрая оценка' })
+  await expect(decision.getByRole('heading', { name: 'Что дальше?' })).toBeVisible()
+  await expect(decision.getByRole('button', { name: 'Создать рецепт', exact: true })).toBeVisible()
+  const size = await decision.boundingBox()
+  expect(size?.height).toBeLessThan(160)
+  for (const choice of ['Не повторять', 'Доработать', 'Повторить']) {
+    const button = decision.getByRole('button', { name: choice, exact: true })
+    await expect(button).toBeVisible()
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const after = await page.evaluate(() => ({
     state: JSON.stringify(Object.entries(localStorage)),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,
@@ -192,7 +202,7 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
 })
 
-test('starts a dose-only V60 trial directly from comparison, without changing ratings or auto-starting', async ({ context, page, request }) => {
+for (const temperature of [false, true]) test(`starts a ${temperature ? 'temperature' : 'dose'}-only V60 trial directly from comparison, without changing ratings or auto-starting`, async ({ context, page, request }) => {
   expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
   const first: BrewLog = {
     id: 'base-a', title: 'V60 A', recipeId: 'recipe-a', method: 'v60',
@@ -210,8 +220,8 @@ test('starts a dose-only V60 trial directly from comparison, without changing ra
   const journal = JSON.stringify([first, second])
   await page.goto('/#/journal')
   await page.evaluate(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
-  await page.reload()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await page.reload()
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
@@ -221,15 +231,21 @@ test('starts a dose-only V60 trial directly from comparison, without changing ra
   const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
   await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
   await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
-  await comparison.getByRole('link', { name: 'Изменить дозу · вторая чашка', exact: true }).click()
-  const title = page.getByRole('heading', { name: 'Новая проба V60: изменить дозу', exact: true })
+  await comparison.getByRole('link', { name: 'Изменить дозу или температуру · вторая чашка', exact: true }).click()
+  const title = page.getByRole('heading', { name: 'Новая проба V60: один параметр', exact: true })
   await expect(title).toBeFocused()
   await expect(page.getByText('Исходная чашка:', { exact: false }).filter({ hasText: second.title })).toBeVisible()
-  const input = page.getByRole('textbox', { name: 'Новая доза кофе, г', exact: true })
-  const create = page.getByRole('button', { name: 'Создать пробу с новой дозой', exact: true })
-  await input.fill('16')
+  const parameter = page.getByRole('combobox', { name: 'Что изменить' })
+  if (temperature) {
+    await page.getByLabel('Новая доза кофе, г').fill('17')
+    await parameter.selectOption('tempC')
+  }
+  const input = page.getByRole('textbox', { name: temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г', exact: true })
+  const create = page.getByRole('button', { name: temperature ? 'Создать пробу с новой температурой' : 'Создать пробу с новой дозой', exact: true })
+  await expect(input).toHaveValue('')
+  await input.fill(temperature ? '94' : '16')
   await expect(create).toBeDisabled()
-  await input.fill('16,5')
+  await input.fill(temperature ? '95,5' : '16,5')
   await expect(create).toBeEnabled()
   const recipeKey = 'brewmate.recipes.v1'
   const originalRecipes = await page.evaluate(key => localStorage.getItem(key), recipeKey)
@@ -245,13 +261,14 @@ test('starts a dose-only V60 trial directly from comparison, without changing ra
   // Clear the simulated other-tab decision and reopen the same offline deep link.
   await page.evaluate(key => localStorage.removeItem(key), key)
   await page.reload()
-  await input.fill('16,5')
+  if (temperature) await parameter.selectOption('tempC')
+  await input.fill(temperature ? '95,5' : '16,5')
   await create.click()
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
   const recipes = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)
   expect(recipes).toHaveLength(1)
   expect(recipes[0]).toMatchObject({
-    method: 'v60', doseG: 16.5, waterG: second.waterG, tempC: second.tempC,
+    method: 'v60', doseG: temperature ? second.doseG : 16.5, waterG: second.waterG, tempC: temperature ? 95.5 : second.tempC,
     beanId: second.beanId, beanRoastDate: second.beanRoastDate, grind: second.grind, steps: second.steps,
   })
   expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
@@ -259,7 +276,61 @@ test('starts a dose-only V60 trial directly from comparison, without changing ra
   expect(await page.evaluate(id => localStorage.getItem('brewmate.trial-source.v1.' + id), recipes[0].id))
     .toBe(JSON.stringify([second.id, second.createdAt]))
   await page.goto('#/journal/base%2Fb/dose-trial')
-  await page.getByRole('button', { name: 'Продолжить пробу · 16.5 г', exact: true }).click()
+  if (temperature) await parameter.selectOption('tempC')
+  await input.fill(temperature ? '95.50' : '16.50')
+  await expect(create).toBeDisabled()
+  await expect(page.getByText(/Такая проба уже есть/)).toBeVisible()
+  await input.fill(temperature ? '96' : '17')
+  await expect(create).toBeEnabled()
+  await page.getByRole('button', { name: temperature ? 'Продолжить пробу · 95.5 °C' : 'Продолжить пробу · 16.5 г', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)).toEqual(recipes)
+
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.clock.install()
+  await button('Старт').click()
+  await page.clock.fastForward(12_000)
+  await button('Пауза').click()
+  const elapsed = await page.getByRole('timer').innerText()
+  await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+  await page.getByLabel('Температура, °C').fill('90')
+  await button('Сохранить').click()
+  await expect(page.getByRole('alert')).toContainText('незавершённое заваривание')
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)).toEqual(recipes)
+  // A different plan must not hide the earlier paused trial.
+  await page.goto('/#/journal/base%2Fb/dose-trial')
+  await page.getByLabel('Новая доза кофе, г').fill('17')
+  await button('Создать пробу с новой дозой').click()
+  await expect(button('Старт')).toBeEnabled()
+  const pending = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)
+  expect(pending).toHaveLength(2)
+  expect(pending[1]).toEqual(recipes[0])
+  await page.goto('/#/journal/base%2Fb')
+  await page.reload()
+  await page.getByRole('combobox', { name: 'Незавершённая проба' }).selectOption(recipes[0].id)
+  const resume = button(temperature ? 'Продолжить пробу · 95.5 °C' : 'Продолжить пробу · 16.5 г')
+  await expect(resume).toBeVisible()
+  await resume.click()
+  await expect(button('Продолжить')).toBeEnabled()
+  await page.clock.fastForward(5_000)
+  await expect(page.getByRole('timer')).toHaveText(elapsed)
+  expect(page.url()).toContain(recipes[0].id)
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)).toEqual(pending)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+  await button('Продолжить').click()
+  await page.clock.fastForward(91_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByText('Сравнить с исходной чашкой').click()
+  const changes = page.getByRole('list', { name: 'Что изменилось в плане' }).getByRole('listitem')
+  await expect(changes).toHaveText([temperature ? 'Температура по плану: 94 °C → 95.5 °C' : 'Доза по плану: 16 г → 16.5 г'])
+  const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+  expect(logs.slice(1)).toEqual([first, second])
+  expect(logs[0]).toMatchObject({
+    recipeId: recipes[0].id, beanId: second.beanId, grind: second.grind, waterG: second.waterG,
+    steps: second.steps, doseG: recipes[0].doseG, tempC: recipes[0].tempC,
+  })
+  await page.goto('/#/journal/base%2Fb/dose-trial')
+  await expect(title).toBeVisible()
+  await expect(resume).toHaveCount(0)
+  await expect(button('Продолжить пробу · 17 г')).toBeVisible()
 })

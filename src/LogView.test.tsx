@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from './types'
 import { LogView } from './LogView'
+import { createBrewLogProvenance } from './brewlog/provenance'
 
 const log = (p: Partial<BrewLog> = {}): BrewLog => ({
   id: 'log-1',
@@ -80,5 +81,18 @@ describe('LogView trial honesty', () => {
     )
     expect(html).not.toContain('Контролируемая проба')
     expect(html).toContain('запись недоступна')
+  })
+})
+
+describe('LogView saved mass provenance', () => {
+  it('distinguishes a legacy mass from a proven last scale reading', () => {
+    const source = log({ id: 'source' })
+    const imported = log({ finalG: 280, curve: [{ t: 0, g: 0 }, { t: 180, g: 280 }] })
+    const html = renderTrial(source, imported)
+    expect(html).toContain('Сохранённая масса: 280 г (источник не подтверждён)')
+    expect(html).not.toContain('Последняя точка графика веса')
+    const verified = renderTrial(source, { ...imported, provenance: createBrewLogProvenance(imported, 1000) })
+    expect(verified).toContain('Последняя точка графика веса: 280 г')
+    expect(verified).not.toContain('Сохранённая масса: 280 г')
   })
 })

@@ -24,17 +24,29 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export function doseTrial(plan: RepeatPlan, doseG: number, id: string, createdAt: number): Recipe | undefined {
-  if (!Number.isFinite(doseG) || doseG <= 0 || doseG === plan.doseG) return
-  const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
-  return { ...plan, id, createdAt, title: 'Проба · ' + name, doseG }
+export type TrialField = 'doseG' | 'tempC'
+
+export function validChange(plan: RepeatPlan, field: TrialField, value: number) {
+  return Number.isFinite(value) && value > 0 && value !== plan[field] &&
+    (field === 'doseG' || (plan.method === 'v60' && value <= 100))
 }
 
-export function linkSource(recipeId: string, log: BrewLog) {
+export function makeTrial(plan: RepeatPlan, value: number, id: string, createdAt: number, field: TrialField): Recipe | undefined {
+  if (!validChange(plan, field, value)) return
+  const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
+  return { ...plan, id, createdAt, title: 'Проба · ' + name, [field]: value }
+}
+
+function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
+  // Keep the original two-part trial identity for existing unfinished trials.
+  return JSON.stringify(kind === 'repeat' ? [log.id, log.createdAt, kind] : [log.id, log.createdAt])
+}
+
+export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
   try {
     const key = sourceKey(recipeId)
     if (localStorage.getItem(key) !== null) return false
-    const identity = JSON.stringify([log.id, log.createdAt])
+    const identity = sourceIdentity(log, kind)
     localStorage.setItem(key, identity)
     if (localStorage.getItem(key) !== identity) return false
     return () => {
@@ -50,26 +62,41 @@ export function trialSource(log: BrewLog, history: BrewLog[]) {
   try {
     const raw = localStorage.getItem(sourceKey(log.recipeId))
     if (!raw) return
-    const matches = history.filter(row => row.id !== log.id && JSON.stringify([row.id, row.createdAt]) === raw)
+    const matches = history.filter(row => row.id !== log.id && (
+      sourceIdentity(row) === raw || sourceIdentity(row, 'repeat') === raw
+    ))
     return matches.length === 1 ? matches[0] : undefined
   } catch { return }
 }
 
 // A local link identifies the source, but an edited recipe may no longer be
 // a one-variable trial. Compare only repeatable plan fields, never outcomes.
-export function unfinishedTrial(source: BrewLog, recipes: Recipe[], history: BrewLog[]) {
+export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: BrewLog[]) {
   const plan = repeatPlanFromLog(source)
-  if (!plan) return
+  if (!plan) return []
+  const pending: Recipe[] = []
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { id } of recipes) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
   const completed = new Set(history.map(row => row.recipeId))
-  const identity = JSON.stringify([source.id, source.createdAt])
+  const identity = sourceIdentity(source)
   for (const recipe of recipes) {
-    if (!recipe.id || completed.has(recipe.id) || recipe.doseG === plan.doseG ||
+    if (!recipe.id || duplicates.has(recipe.id) || completed.has(recipe.id) ||
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
     const next = repeatPlanFromLog(recipe)
-    if (!next || JSON.stringify({ ...next, title: plan.title, doseG: plan.doseG }) !== JSON.stringify(plan)) continue
+    if (!next) continue
+    const field = next.doseG !== plan.doseG ? 'doseG' : 'tempC'
+    if (!validChange(plan, field, next[field]) ||
+        JSON.stringify({ ...next, title: plan.title, [field]: plan[field] }) !== JSON.stringify(plan)) continue
     try {
-      if (localStorage.getItem(sourceKey(recipe.id)) === identity &&
-          recipes.filter(item => item.id === recipe.id).length === 1) return recipe
-    } catch { return }
+      if (localStorage.getItem(sourceKey(recipe.id)) === identity) {
+        pending.push(recipe)
+        if (source.method !== 'v60') break
+      }
+    } catch { return [] }
   }
+  return pending
 }

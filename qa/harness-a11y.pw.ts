@@ -445,3 +445,33 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     expect(await logs()).toEqual([])
   })
 }
+
+for (const { width, colorScheme } of [
+  { width: 320, colorScheme: 'dark' }, { width: 390, colorScheme: 'light' },
+] as const) {
+  test(`journal cup disclosures are keyboard accessible at ${width}px (${colorScheme})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.emulateMedia({ colorScheme })
+    await page.addInitScript(() => {
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([{
+        id: 'a11y-cup', title: 'Проба Moccamaster', method: 'moccamaster', doseG: 65,
+        waterG: 1002, tempC: 96, steps: [{ duration: 280, pourTo: 1002 }],
+        startedAt: 1000, createdAt: 2000, durationS: 1, finalG: 850,
+      }]))
+    })
+    await page.goto('/#/journal/a11y-cup')
+    const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await consent.isVisible()) await consent.click()
+    for (const name of ['Детали заваривания', 'Рассчитать EY · доза 65 г', 'DiFluid R2 по Bluetooth']) {
+      const summary = page.getByText(name, { exact: true })
+      await summary.focus()
+      await page.keyboard.press('Enter')
+      await expect(summary.locator('..')).toHaveAttribute('open', '')
+      await expect(summary).toBeFocused()
+    }
+    await expect(page.getByText('Сохранённая масса: 850 г (источник не подтверждён)')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const result = await new AxeBuilder({ page }).include('.log-view').analyze()
+    expect(result.violations.map(({ id, nodes }) => [id, nodes.map(node => node.target)])).toEqual([])
+  })
+}

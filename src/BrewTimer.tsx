@@ -1,3 +1,4 @@
+import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
@@ -230,9 +231,9 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       </section>
       <section className="pour-plan" aria-label="План рецепта">
         <div className="timer-facts">
-          <span><Icon name="bean" />{recipe.doseG} г кофе</span>
-          <span><Icon name="water" />{recipe.waterG} г воды</span>
-          <span><Icon name="heat" />{recipe.tempC} °C</span>
+          <span><Icon name="bean" />{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
+          <span><Icon name="water" />{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
+          <span><Icon name="heat" />{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
         </div>
         <h2>Шаги заваривания</h2>
         <div className="pour-head"><span>До</span><span>Цель</span><span>Действие</span></div>
