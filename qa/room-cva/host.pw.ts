@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { readInvite } from './readInvite'
@@ -16,10 +17,10 @@ test.beforeEach(() => {
 })
 
 const button = (page:Page,name:string) => page.getByRole('button',{name,exact:true})
-async function setup(page:Page, format:number) {
+async function setup(page:Page, format:number, mode='Вместе') {
   await page.goto('/#/cupping')
   await page.getByRole('radio',{name:new RegExp('SCA-'+format)}).check()
-  await button(page,'Вместе').click()
+  await button(page,mode).click()
   await page.getByLabel('Число дегустаторов').fill('3')
   await page.getByLabel('Лот 1',{exact:true}).fill('Кения')
   await page.getByLabel('Лот 2',{exact:true}).fill('Руанда')
@@ -35,8 +36,8 @@ async function login(page:Page,name:string,password='local-qa-only') {
 test('cancel, denial, invalid session, both formats, guest QR and revocation',async ({page,browser}) => {
   expect(process.env.BM_QA_JSQR).toBeTruthy()
   await setup(page,103)
-  const preserved = async () => {
-    await expect(page.getByRole('radio',{name:/SCA-103/})).toBeChecked()
+  const preserved = async (format=103) => {
+    await expect(page.getByRole('radio',{name:new RegExp('SCA-'+format)})).toBeChecked()
     await expect(page.getByLabel('Число дегустаторов')).toHaveValue('3')
     await expect(page.getByLabel('Лот 1',{exact:true})).toHaveValue('Кения')
     await expect(page.getByLabel('Лот 2',{exact:true})).toHaveValue('Руанда')
@@ -81,9 +82,11 @@ test('cancel, denial, invalid session, both formats, guest QR and revocation',as
   expect(await readInvite(page)).not.toBe(invitation)
   expect(sql("SELECT state#>>'{workflow,setup,method}' FROM bm_cupping_v1.rooms ORDER BY 1")).toBe('sca-103-2024\nsca-104-2024')
   await setup(page,104)
-  sql('UPDATE bm_cupping_v1.hosts SET revoked_at=now()')
+  sql("UPDATE bm_cupping_v1.hosts SET revoked_at=now() WHERE user_id=(SELECT id FROM auth.users WHERE email='host@example.test')")
   await create.click()
   await expect(denied).toBeVisible()
+  await preserved(104)
+  await expect(page.getByText('Вход выполнен · host@example.test')).toBeVisible()
   expect(sql('SELECT count(*) FROM bm_cupping_v1.rooms')).toBe('2')
 })
 
@@ -95,6 +98,17 @@ test('solo and single-use organizer code without login', async ({page}) => {
   await setup(page,104)
   await button(page,'Использовать одноразовый код').click()
   await page.getByLabel('Одноразовый код ведущего').fill('cd'.repeat(32))
+  await button(page,'Создать комнату').click()
+  await readInvite(page)
+  expect(sql('SELECT count(*) FROM bm_cupping_v1.organizers')).toBe('0')
+})
+
+test('@code-only rollback accepts the administrator code with host login disabled',async ({page}) => {
+  sql('TRUNCATE bm_cupping_v1.organizers')
+  const [code] = sql(readFileSync('experiments/cupping-room/issue-organizer-code.sql','utf8')).split('|')
+  await setup(page,104,'Настроить комнату')
+  await expect(button(page,'Войти как ведущий')).toHaveCount(0)
+  await page.getByLabel('Одноразовый код ведущего').fill(code)
   await button(page,'Создать комнату').click()
   await readInvite(page)
   expect(sql('SELECT count(*) FROM bm_cupping_v1.organizers')).toBe('0')

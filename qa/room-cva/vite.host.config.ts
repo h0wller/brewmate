@@ -12,7 +12,7 @@ const rest = 'http://127.0.0.1:54992'
 const endpoint = cuppingDeployment({
   CUPPING_ENABLED:'1', VERCEL_ENV:'production', CUPPING_APP_ORIGIN:origin,
   CUPPING_ROOM_DB_URL:db, CUPPING_ROOM_PUBLISHABLE_KEY:'sb_publishable_TEST_ONLY',
-  CUPPING_ROOM_RPC_TOKEN:'ab'.repeat(32), CUPPING_SCA103_ENABLED:'1', CUPPING_HOST_AUTH_ENABLED:'1',
+  CUPPING_ROOM_RPC_TOKEN:'ab'.repeat(32), CUPPING_SCA103_ENABLED:'1', CUPPING_HOST_AUTH_ENABLED:process.env.BM_HOST_TEST_CODE_ONLY === '1' ? '0' : '1',
 }, async (target,init) => {
   const url = new URL(String(target))
   if (url.origin !== db) throw new Error('External requests disabled')
