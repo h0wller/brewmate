@@ -79,11 +79,12 @@ const initial: EditorState = {
 // One editor per document. Route transitions never write drafts to storage.
 let editor = initial
 const editorListeners = new Set<() => void>()
-const subscribeEditor = (listener: () => void) => {
+export const subscribeCvaEditor = (listener: () => void) => {
   editorListeners.add(listener)
   return () => { editorListeners.delete(listener) }
 }
 const readEditor = () => editor
+export const hasPendingCvaDraft = () => editor.dirty || editor.saving
 const updateEditor = (patch: Partial<EditorState>) => {
   editor = { ...editor, ...patch }
   editorListeners.forEach(listener => listener())
@@ -92,7 +93,7 @@ const updateEditor = (patch: Partial<EditorState>) => {
 export function CvaForms() {
   const titleId = useId()
   const { stored, draft, loaded, mode, status, dirty, saving } = useSyncExternalStore(
-    subscribeEditor, readEditor, () => initial,
+    subscribeCvaEditor, readEditor, () => initial,
   )
   useEffect(() => { updateEditor({ stored: readLocal() }) }, [])
 
@@ -220,7 +221,16 @@ export function CvaForms() {
           <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
           <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
           {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
-            <summary>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</summary>
+            <summary>
+              <span>{panel.title}{panel.tagGroups.length > 0 && <span className="cva-tag-counts">
+                  {panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}
+                </span>}</span>
+              {panel.sections.map(index => draft.intensity[index] === null ? null : (
+                <span key={index} className="cva-intensity-summary">
+                  {panel.sections.length === 1 ? 'Интенсивность' : CVA_SECTIONS[index]} {draft.intensity[index]} из 15
+                </span>
+              ))}
+            </summary>
             <div className="cva-intensity-fields">
               {panel.sections.map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
                 min={0} max={15} value={draft.intensity[index]}

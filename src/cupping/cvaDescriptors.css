@@ -13,6 +13,22 @@
   font-weight: 600;
 }
 
+.cva-tag-counts {
+  white-space: nowrap;
+}
+
+.cva-intensity-summary {
+  display: block;
+  color: var(--bmux-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.cva-descriptor-group[open] > summary > .cva-intensity-summary {
+  display: none;
+}
+
 .cva-descriptor-group > summary:focus-visible,
 .cva-descriptor-choice:has(input:focus-visible) {
   outline: 2px solid var(--bmux-accent);
@@ -107,14 +123,14 @@
   min-inline-size: 0;
   font: inherit;
   color: var(--bmux-text);
-  background: var(--bmux-panel);
+  background-color: var(--bmux-panel);
   border: 1px solid var(--bmux-border);
   border-radius: var(--bmux-radius-md);
   padding: 10px 12px;
 }
 /* Keep the native select semantics/picker, but do not let WebKit paint a
    native dark control over the light theme's explicit panel and text colors. */
-.cva-descriptive select {
+.cva-descriptive .cva-intensity-fields select {
   -webkit-appearance: none;
   appearance: none;
   padding-inline-end: 36px;
