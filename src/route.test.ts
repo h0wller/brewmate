@@ -89,3 +89,12 @@ describe('first brew route', () => {
     }
   })
 })
+
+it('round-trips an explicit journal dose trial without changing the ordinary entry', () => {
+  const ordinary: Route = { name: 'entry', id: 'кофе / два' }
+  const trial: Route = { ...ordinary, intent: 'dose-trial' }
+  expect(parseRoute(formatRoute(trial))).toEqual(trial)
+  expect(parseRoute(formatRoute(ordinary))).toEqual(ordinary)
+  expect(parseRoute(formatRoute(trial) + '/extra')).toEqual(ordinary)
+  expect(shellSectionOf(trial)).toBe('journal')
+})

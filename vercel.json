@@ -47,6 +47,10 @@
       "dot/cva-103-descriptors": false,
       "fix/cva-103-single-pass": false,
       "fix/292-cva-main-tastes": false,
+      "fix/294-cva-select-indicator": false,
+      "dot/pwa-update-feedback": false,
+      "fix/303-cva-closed-intensity": false,
+      "dot/v60-compare-next-trial": false,
       "dot/cva-five-cup-review": false
     }
   }
