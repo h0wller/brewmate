@@ -50,9 +50,10 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   const model = findGrinder(profile.grinder?.id)
   const setProfileName = (label: string) => {
     if (!model) return
-    const reset = hasCalibration(profile) && profile.grinder?.label?.trim() !== label.trim()
+    const renamed = profile.grinder?.label?.trim() !== label.trim()
+    const reset = hasCalibration(profile) && renamed
     if (reset && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
-    onChange({ ...profile, grinder: { id: model.id, label, profileId: crypto.randomUUID() }, calibration: reset ? {} : profile.calibration })
+    onChange({ ...profile, grinder: { id: model.id, label, profileId: renamed ? crypto.randomUUID() : profile.grinder?.profileId }, calibration: reset ? {} : profile.calibration })
   }
 
   const toggleRedClix = () => {
