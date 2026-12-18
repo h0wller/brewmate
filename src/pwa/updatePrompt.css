@@ -68,3 +68,8 @@
     width: min(38vw, 460px);
   }
 }
+
+.card.pwa-update-check {
+  display: block;
+  cursor: default;
+}
