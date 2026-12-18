@@ -429,6 +429,7 @@ export default function App() {
 
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
+        const grind = r?.method === 'v60' && formatGrind(r.grind, { withGrinder: true })
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
@@ -443,6 +444,7 @@ export default function App() {
               }
             }}>{r.title}</h1>
             {recipeContext(r)}
+            {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />

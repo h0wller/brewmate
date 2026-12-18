@@ -95,6 +95,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await card.getByText(winner.title, { exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
+    await expect(page.locator('.timer-page')).toContainText('Помол · 24 клика')
     expect(page.url()).toContain(winner.id)
     expect((await recipes()).find(r => r.id === winner.id)).toMatchObject({
       method: 'v60', beanId: second.beanId, beanRoastDate: second.beanRoastDate, grind: second.grind,
@@ -310,6 +311,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     expect(page.url()).toContain(winner.id)
     await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
+    await expect(page.locator('.timer-page')).toContainText('Помол · 24 клика')
     await expect(page.locator('.timer-facts')).toContainText('250 г воды')
     await page.getByRole('button', { name: /Изменить рецепт/ }).click()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
