@@ -13,6 +13,10 @@
   font-weight: 600;
 }
 
+.cva-tag-counts {
+  white-space: nowrap;
+}
+
 .cva-intensity-summary {
   display: block;
   color: var(--bmux-muted);

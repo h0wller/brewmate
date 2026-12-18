@@ -221,7 +221,9 @@ export function CvaForms() {
           <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
           {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
             <summary>
-              <span>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</span>
+              <span>{panel.title}{panel.tagGroups.length > 0 && <span className="cva-tag-counts">
+                  {panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}
+                </span>}</span>
               {panel.sections.map(index => draft.intensity[index] === null ? null : (
                 <span key={index} className="cva-intensity-summary">
                   {panel.sections.length === 1 ? 'Интенсивность' : CVA_SECTIONS[index]} {draft.intensity[index]} из 15

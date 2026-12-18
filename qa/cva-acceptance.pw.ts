@@ -29,8 +29,11 @@ for (const width of [320, 390]) {
       await newCupping.tap()
       await expect(page.locator('html')).toHaveAttribute('data-cva-qa-touch', 'received')
       await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).tap()
-      await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
-      expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
+      const applyTheme = async () => {
+        await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
+        expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
+      }
+      await applyTheme()
       const form = page.getByRole('group', { name: 'Редактор пробы CVA' })
       const title = form.getByRole('textbox', { name: 'Название пробы', exact: true })
       await title.fill('Синтетическая CVA QA')
@@ -111,6 +114,19 @@ for (const width of [320, 390]) {
               : [[3, 'Дескрипторы текстуры']] as const
           for (const [groupIndex, legend] of selections) {
             const group = panel.getByRole('group', { name: legend, exact: true })
+            // Exercise every card once, then leave only the fixture selections.
+            if (width === 320 && theme === 'dark') {
+              const choices = group.getByRole('checkbox')
+              await expect(choices).toHaveCount([20, 20, 5, 5][groupIndex])
+              for (const choice of await choices.all()) {
+                const card = choice.locator('..')
+                await card.tap()
+                await expect(choice).toBeChecked()
+                await expect(summary).toContainText('1/' + (groupIndex < 2 ? 5 : 2))
+                await card.tap()
+                await expect(choice).not.toBeChecked()
+              }
+            }
             for (const tag of tags[groupIndex]) {
               const checkbox = group.getByRole('checkbox', { name: tag, exact: true })
               const label = checkbox.locator('..')
@@ -161,6 +177,7 @@ for (const width of [320, 390]) {
       await page.reload()
       await page.getByRole('button', { name: 'Синтетическая CVA QA', exact: true }).tap()
       await expect(form.getByRole('textbox', { name: 'Название пробы', exact: true })).toHaveValue('Синтетическая CVA QA')
+      await applyTheme()
       for (const [i, indices] of sections.entries()) {
         const readings = panels.nth(i).locator('.cva-intensity-summary')
         await expect(readings).toHaveText(indices.map(index =>
@@ -168,7 +185,11 @@ for (const width of [320, 390]) {
         for (const reading of await readings.all()) await expect(reading).toBeVisible()
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-      await form.locator('.cva-descriptive').screenshot({ path: testInfo.outputPath('03-closed.png') })
+      await panels.nth(2).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      await page.screenshot({ path: testInfo.outputPath('03-closed.png'), scale: 'css' })
+      await expect(panels.nth(0).locator(':scope > summary')).toContainText('1/5')
+      await expect(panels.nth(1).locator(':scope > summary')).toContainText('1/5 · 2/2')
+      await expect(panels.nth(4).locator(':scope > summary')).toContainText('1/2')
       const aroma = panels.first()
       const toggle = aroma.locator(':scope > summary')
       await toggle.tap()
