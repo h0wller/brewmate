@@ -27,7 +27,8 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
           <span className="bmux-nav-label">{item.label}</span>
         </button>
       ))}
-      <button type="button" className="bmux-live-brew" onClick={onBrew}>
+      <button type="button" className="bmux-live-brew"
+        aria-current={section === 'brew' ? 'page' : undefined} onClick={onBrew}>
         <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24"
           fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z M17 9h2a2 2 0 0 1 0 4h-2 M4 22h15 M8 3v2 M12 3v2" />

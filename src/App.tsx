@@ -42,11 +42,10 @@ import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
-import { shellSectionOf } from './route'
+import { formatRoute, shellSectionOf } from './route'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
-import { clickableProps } from './a11y'
 import { LazyVisionBench } from './LazyVisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
@@ -82,18 +81,9 @@ export default function App() {
   const section = shellSectionOf(route)
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
-  const [choosingRecipe, setChoosingRecipe] = useState(false)
-  const showRecipes = (heading: HTMLHeadingElement) => {
-    heading.focus({ preventScroll: true })
-    heading.scrollIntoView({ block: 'center', inline: 'nearest' })
-  }
-
   const [prebrewBlocked, setPrebrewBlocked] = useState(false)
   useEffect(() => {
-    if (route.name !== 'brew') {
-      setPrebrewBlocked(false)
-      setChoosingRecipe(false)
-    }
+    if (route.name !== 'brew') setPrebrewBlocked(false)
   }, [route.name])
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
   const recipes = recipeSnapshot.recipes
@@ -102,18 +92,13 @@ export default function App() {
     (typeof rawRecipes === 'string' && /^\[\s*\]$/.test(rawRecipes.trim()))
   const recipesUnavailable = recipes.length === 0 && !recipesAreEmpty
   const openBrew = () => {
-    // The active tab may have stale recipes when another tab has edited them.
-    const latest = loadRecipeListSnapshot()
-    setRecipeSnapshot(latest)
-    if (latest.raw === null || (typeof latest.raw === 'string' && /^\[\s*\]$/.test(latest.raw.trim()))) {
-      setChoosingRecipe(false)
-      focusRecipes.current = false
-      navigate({ name: 'edit', preset: 'v60-starter' })
-      return
+    // Refresh before listing recipes changed in another tab.
+    setRecipeSnapshot(loadRecipeListSnapshot())
+    if (route.name === 'recipes') recipesHeading.current?.focus()
+    else {
+      focusRecipes.current = true
+      navigate({ name: 'recipes' })
     }
-    focusRecipes.current = true
-    setChoosingRecipe(true)
-    if (route.name !== 'brew') navigate({ name: 'brew' })
   }
   const repeatDestination = useRef<string | null>(null)
   const prebrewDestination = useRef<string | null>(null)
@@ -197,7 +182,7 @@ export default function App() {
   const upsertRecipe = (r: Recipe): boolean => {
     const s = stamp(r)
     if (!saveRecipeChange(recipes.some(x => x.id === s.id) ? recipes.map(x => x.id === s.id ? s : x) : [s, ...recipes])) return false
-    navigate({ name: 'brew' }, { replace: true })
+    navigate({ name: 'recipes' }, { replace: true })
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
@@ -222,7 +207,7 @@ export default function App() {
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
-    navigate({ name: 'brew' }, { replace: true })
+    navigate({ name: 'recipes' }, { replace: true })
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
@@ -440,7 +425,7 @@ export default function App() {
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
-              <button className="back" onClick={() => navigate({ name: 'brew' })}>← Рецепты</button>
+              <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
               <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
             </div>
             <h1 tabIndex={-1} ref={heading => {
@@ -462,12 +447,12 @@ export default function App() {
             )}
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
-        ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />
+        ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }
 
       case 'edit': {
         const r = route.id ? recipes.find(x => x.id === route.id) : undefined
-        if (route.id && !r) return <NotFound to={{ name: 'brew' }} label="Рецепты" />
+        if (route.id && !r) return <NotFound to={{ name: 'recipes' }} label="Рецепты" />
         return (
           <RecipeEditor
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
@@ -477,7 +462,7 @@ export default function App() {
             beans={beans}
             profile={profile}
             onSave={upsertRecipe}
-            onCancel={() => goBack({ name: 'brew' })}
+            onCancel={() => goBack({ name: 'recipes' })}
             onDelete={delRecipe}
           />
         )
@@ -592,20 +577,23 @@ export default function App() {
         const prepared = !prebrewBlocked && typeof rawRecipes === 'string'
           ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: presence(recipes) })
           : null
+        const active = recipes.flatMap(recipe => {
+          try {
+            const status = getActiveBrewSessionStatus(window.localStorage, recipe.id)
+            return status ? [{ recipe, status }] : []
+          } catch { return [] }
+        })
         return (
         <div className="today">
           <div className="today-title">
             <h1>Сегодня</h1>
             <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-            <button type="button" className="new-recipe" aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>
-              <Icon name="plus" /><span>Новый рецепт</span>
-            </button>
           </div>
           {prepared && <PreparedV60Card
             model={prepared}
             grindLabel={formatGrind(prepared.recipe.grind)}
             waterLabel={isWaterTdsBand(prepared.recipe.waterTdsBand) ? WATER_TDS_BAND_LABEL[prepared.recipe.waterTdsBand] : undefined}
-            onChooseRecipe={() => recipesHeading.current?.focus()}
+            onChooseRecipe={openBrew}
             onOpenRecipe={recipeId => {
               const result = checkPreparedV60Open({
                 recipeId, expectedRaw: rawRecipes, readCurrentSnapshot: loadRecipeListSnapshot,
@@ -617,55 +605,70 @@ export default function App() {
               } else {
                 setPrebrewBlocked(true)
                 setRecipeSnapshot(loadRecipeListSnapshot())
-                recipesHeading.current?.focus()
               }
             }}
           />}
-          {prebrewBlocked && <p role="status">Быстрый запуск недоступен. Проверьте незавершённое заваривание или выберите рецепт из списка.</p>}
-          <h2 className="bmux-recipes-heading" data-empty={recipesAreEmpty} tabIndex={-1} ref={node => {
-            recipesHeading.current = node
-            if (node && focusRecipes.current) {
-              focusRecipes.current = false
-              showRecipes(node)
-            }
-          }}>{choosingRecipe && !recipesUnavailable ? 'Выберите рецепт' : 'Рецепты'}</h2>
+          {prebrewBlocked && <p role="status">Быстрый переход недоступен. Продолжите текущую чашку или выберите рецепт в разделе «Заварить».</p>}
+          {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Проверьте доступ к хранилищу.</p>}
+          {active.length > 0 ? (
+            <section aria-labelledby="today-active-brews">
+              <h2 id="today-active-brews">Текущие чашки</h2>
+              {active.map(({ recipe, status }) => (
+                <button type="button" className="btn secondary" key={recipe.id}
+                  onClick={() => navigate({ name: 'timer', id: recipe.id })}>
+                  {status === 'done' ? 'Записать в журнал' : 'Продолжить'} · {recipe.title}
+                </button>
+              ))}
+            </section>
+          ) : !prepared && !prebrewBlocked && !recipesUnavailable
+            ? <p className="meta">{recipesAreEmpty ? 'Первую чашку можно начать в разделе «Заварить».' : 'Нет незавершённых чашек. Чтобы начать новую, откройте «Заварить».'}</p>
+            : null}
+        </div>
+        )
+      }
+
+      case 'recipes': return (
+        <div className="today">
+          <div className="today-title">
+            <h1 className="bmux-recipes-heading" tabIndex={-1} ref={node => {
+              recipesHeading.current = node
+              if (node && focusRecipes.current) {
+                focusRecipes.current = false
+                node.focus()
+              }
+            }}>Рецепты</h1>
+            {!recipesAreEmpty && !recipesUnavailable && (
+              <button type="button" className="new-recipe" aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>
+                <Icon name="plus" /><span>Новый рецепт</span>
+              </button>
+            )}
+          </div>
           {recipesAreEmpty && <FirstBrewCard
             onStart={() => navigate({ name: 'edit', preset: 'v60-starter' })}
             onCreate={() => navigate({ name: 'edit' })}
           />}
           {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Перезагрузите страницу и проверьте доступ к хранилищу.</p>}
           {!recipesUnavailable && !recipesAreEmpty && (
-            <p className="library-count">Рецептов: {recipes.length} · Записей: {logs.length}</p>
+            <p className="library-count">Рецептов: {recipes.length}</p>
           )}
-          {recipes.map(r => {
-            let draftStatus: 'run' | 'pause' | 'done' | null = null
-            try { draftStatus = getActiveBrewSessionStatus(window.localStorage, r.id) } catch { /* Local storage may be unavailable. */ }
-            return (
-            <div className="card" key={r.id} {...clickableProps(() => navigate({ name: 'timer', id: r.id }))}>
-              <div className="grow">
+          {recipes.map(r => (
+            <div className="card recipe-card" key={r.id}>
+              <a className="grow recipe-card-link" href={formatRoute({ name: 'timer', id: r.id })}>
                 <div>{r.title}</div>
                 {recipeContext(r)}
                 <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
-                {draftStatus && <div className="small">
-                  {draftStatus === 'done'
-                    ? 'Чашка готова · Записать в журнал'
-                    : 'Незавершённое заваривание · Продолжить'}
-                </div>}
-              </div>
-              <button className={'heart' + (r.favorite ? ' on' : '')}
+              </a>
+              <button type="button" className={'heart' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
-                onClick={e => {
-                  e.stopPropagation()
+                onClick={() => {
                   saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
                 }}>
                 {r.favorite ? '♥' : '♡'}
               </button>
             </div>
-            )
-          })}
+          ))}
         </div>
       )
-    }
     }
   }
 

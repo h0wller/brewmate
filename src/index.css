@@ -295,6 +295,7 @@ textarea {
   border-color: var(--bmux-accent);
   font-weight: 700;
 }
+.tabs.bmux-live-tabs .bmux-live-brew[aria-current="page"] { box-shadow: inset 0 -3px var(--bmux-on-accent); }
 .tabs.bmux-live-tabs .bmux-live-brew:focus-visible { outline-color: var(--bmux-on-accent); }
 .bmux-recipes-heading { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 16px 0 10px; }
 .bmux-recipes-heading:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }

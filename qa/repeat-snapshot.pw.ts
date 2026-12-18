@@ -118,8 +118,8 @@ test('repeat does not write over a deletion, edit or addition committed by anoth
   const editable = { ...original, id: 'editable', title: 'Editable' }
   await openEntry(page, [original, editable], log)
   const other = await context.newPage()
-  await other.goto('/')
-  await expect(other.getByText('Editable', { exact: true })).toBeVisible()
+  await other.goto('/#/recipes')
+  await expect(other.getByRole('link', { name: /^Editable/ })).toBeVisible()
   const changed = { ...editable, title: 'Edited by the other tab' }
   const added = { ...original, id: 'added', title: 'Added by the other tab' }
   await other.evaluate(({ key, recipes }) => localStorage.setItem(key, JSON.stringify(recipes)),
@@ -346,7 +346,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await other.goto('/#/brew/' + original.id + '/edit')
   await expect(other.getByPlaceholder('V60 15 г')).toHaveValue(original.title)
   await other.getByRole('button', { name: 'Удалить рецепт' }).click()
-  await expect(other).toHaveURL('/#/')
+  await expect(other).toHaveURL('/#/recipes')
   await expect.poll(() => readRecipes(other)).toEqual([])
   await expect.poll(async () => (await readMarkers(other))[original.id]).toBeGreaterThanOrEqual(original.updatedAt!)
   const confirmed = await readMarkers(other)
@@ -397,5 +397,8 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await page.getByRole('navigation', { name: 'Основная навигация' })
     .getByRole('button', { name: 'Сегодня', exact: true }).click()
   await expect(page).toHaveURL(/#\/$/)
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/recipes$/)
+  await expect(page.getByText(created.title, { exact: true })).toBeVisible()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
 })

@@ -3,10 +3,18 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 for (const { screen, route, readyButton } of [
-  { screen: 'recipes', route: '/#/', readyButton: 'Новый рецепт' },
+  { screen: 'Today', route: '/#/', readyButton: 'Заварить' },
+  { screen: 'empty recipes', route: '/#/recipes', readyButton: 'Создать свой рецепт' },
+  { screen: 'saved recipes', route: '/#/recipes', readyButton: 'Новый рецепт' },
   { screen: 'recipe editor', route: '/#/brew/new', readyButton: 'Сохранить' },
 ]) {
   test(`${screen} has no axe violations`, async ({ page }, testInfo) => {
+    if (screen === 'saved recipes') await page.addInitScript(() => {
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+        id: 'axe-recipe', title: 'V60 accessibility fixture', method: 'v60', doseG: 15,
+        waterG: 250, tempC: 93, steps: [{duration: 45, pourTo: 250}], createdAt: 1,
+      }]))
+    })
     await page.goto(route)
     await expect(page.getByRole('button', { name: readyButton, exact: true })).toBeVisible()
 
@@ -65,7 +73,7 @@ for (const width of [320, 390]) {
     await save.focus()
     await expect(save).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/recipes$/)
     await expect(page.getByText('Keyboard recipe ' + width, { exact: true })).toBeVisible()
     const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
     expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Keyboard recipe ' + width })]))
@@ -177,7 +185,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await tabTo(save)
     await unobscured(save)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/recipes$/)
     const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
     expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({
       title: 'Keyboard conversion ' + viewport.width,
@@ -264,7 +272,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await page.keyboard.press('Shift+Tab')
     await expect(current.save).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/recipes$/)
     const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
     expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Companion focus ' + viewport.width })]))
   })
