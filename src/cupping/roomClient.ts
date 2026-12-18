@@ -54,7 +54,7 @@ export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boo
     return {enabled:status?.enabled === true,organizerCode:status?.organizerCode === true}
   } catch { return {enabled:false,organizerCode:false} }
 }
-export async function createRoom(roster: RoomRoster, organizerCode?:string) {
+export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) {
   const pendingSlot = 'bm-room-pending-create'
   const setup = JSON.stringify(roster)
   const pending = JSON.parse(localStorage.getItem(pendingSlot) ?? 'null')
@@ -80,7 +80,7 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'start'|'advance'|'submit'|'reveal', cards?: CvaRecord[], stageIndex?:number, partialConfirmed?:boolean): Promise<LobbyView> {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'submit'|'reveal', cards?: CvaRecord[], stageIndex?:number, partialConfirmed?:boolean): Promise<LobbyView> {
   return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : cards?.map(card => ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,
   })))

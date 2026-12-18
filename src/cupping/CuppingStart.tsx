@@ -11,7 +11,7 @@ const methods: ReadonlyArray<{id: RoomMethod; label: string}> = [
 export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = false }: {
   onSolo: (method: RoomMethod) => void
   /** Optional until an authenticated room transport is available. */
-  onCreateRoom?: (setup: RoomRoster, organizerCode?:string) => Promise<void>
+  onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) => Promise<void>
   requiresOrganizerCode?:boolean
 }) {
   const title = useId()
@@ -23,6 +23,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
   const [target, setTarget] = useState('2')
   const [error, setError] = useState('')
   const [code, setCode] = useState('')
+  const [hostTastes,setHostTastes] = useState(true)
 
   async function create() {
     if (!method || !onCreateRoom || creating) return
@@ -31,7 +32,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
     if (requiresOrganizerCode && !/^[a-f0-9]{64}$/.test(code.trim())) { setError('Введите одноразовый код ведущего.'); return }
     setCreating(true)
     setError('')
-    try { await onCreateRoom(setup,requiresOrganizerCode ? code.trim() : undefined); setCode('') }
+    try { await onCreateRoom({...setup,hostTastes},requiresOrganizerCode ? code.trim() : undefined); setCode('') }
     catch { setError('Не удалось создать комнату. Проверьте соединение и попробуйте снова. Введённые данные сохранены на экране.') }
     finally { setCreating(false) }
   }
@@ -69,7 +70,11 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
         </label>)}
         <label>Число дегустаторов <input required name="scorers" type="number" min={2} max={24} value={target}
           onChange={event => { setTarget(event.target.value); setError('') }} /></label>
-        <p className="small">Ведущий управляет комнатой. В этом режиме оценивают приглашённые участники.</p>
+        <label className="cupping-start-method"><input type="checkbox" name="host-tastes" checked={hostTastes}
+          onChange={event => setHostTastes(event.target.checked)} /> Я тоже оцениваю кофе</label>
+        <p className="small">{hostTastes
+          ? 'Вы займёте одно место из указанного числа дегустаторов.'
+          : 'Вы ведёте сессию, но не занимаете место дегустатора.'}</p>
         {requiresOrganizerCode && <label>Одноразовый код ведущего
           <input required name="organizer-code" type="password" autoComplete="off" maxLength={70} value={code}
             onChange={event => { setCode(event.target.value); setError('') }} />

@@ -30,7 +30,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
     })
     return () => controller.abort()
   },[])
-  const createShared = async (roster: RoomRoster, code?:string) => {
+  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string) => {
     navigate({name:'cupping-room',id:await createRoom(roster,code)})
   }
 

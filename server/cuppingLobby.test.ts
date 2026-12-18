@@ -144,3 +144,29 @@ it('recovers a lost creation reply only for the same private key and setup', asy
   expect((await api.create({...request,creation:{id,key:a}},true)).status).toBe(503)
   expect((await api.create({...request,target:3},true)).status).toBe(503)
 })
+
+it('counts the host once when chosen at creation and starts with one guest; both can submit', async () => {
+  const { api } = fixture()
+  await api.create({...setup,hostTastes:true},true)
+  expect(await api.room(id,hostKey,'read')).toMatchObject({body:{joined:1,joinedAsParticipant:true,progress:{joined:1}}})
+  expect(await api.room(id,a,'join-host')).toMatchObject({status:403})
+  expect(await api.room(id,hostKey,'join-host')).toMatchObject({body:{joined:1}})
+  await api.room(id,a,'join')
+  expect(await api.room(id,hostKey,'start')).toMatchObject({body:{phase:'running',joined:2}})
+  const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  expect(await api.room(id,hostKey,'submit',[card,card])).toMatchObject({status:200,body:{submitted:true,progress:{submitted:1}}})
+  expect(await api.room(id,hostKey,'reveal')).toMatchObject({status:409})
+  expect((await api.room(id,a,'submit',[card,card])).status).toBe(200)
+  expect(await api.room(id,hostKey,'reveal')).toMatchObject({status:200,body:{results:[{name:'Кения',count:2},{name:'Руанда',count:2}]}})
+})
+
+it('adds the existing organizer to a waiting legacy room without replacing the guest or invitation', async () => {
+  const { api } = fixture()
+  await api.create(setup,true)
+  await api.room(id,a,'join')
+  expect(await api.room(id,hostKey,'start')).toMatchObject({status:409})
+  expect(await api.room(id,hostKey,'join-host')).toMatchObject({status:200,body:{joined:2,joinedAsParticipant:true}})
+  expect(await api.room(id,a,'read')).toMatchObject({status:200,body:{joined:2,joinedAsParticipant:true}})
+  expect(await api.room(id,hostKey,'start')).toMatchObject({status:200,body:{phase:'running'}})
+  expect(await api.room(id,hostKey,'join-host')).toMatchObject({status:200,body:{joined:2}})
+})

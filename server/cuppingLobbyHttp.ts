@@ -38,7 +38,7 @@ export function cuppingLobbyHttp({
     const url = new URL(request.url)
     if (url.origin !== origin || url.search) return reply(404, {code:'not-found'})
     const creating = url.pathname === '/api/cupping/rooms'
-    const match = url.pathname.match(/^\/api\/cupping\/rooms\/([a-f0-9]{32})(?:\/(join|start|advance|submit|reveal))?$/)
+    const match = url.pathname.match(/^\/api\/cupping\/rooms\/([a-f0-9]{32})(?:\/(join|join-host|start|advance|submit|reveal))?$/)
     if (!creating && !match) return reply(404, {code:'not-found'})
     const command = creating || match?.[2] !== undefined
     if (request.method !== (command ? 'POST' : 'GET')) return reply(405, {code:'method-not-allowed'})
@@ -56,7 +56,7 @@ export function cuppingLobbyHttp({
       if (!match) return reply(404, {code:'not-found'})
       const key = request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{32})$/)?.[1]
       const [, id, commandName] = match
-      const action = commandName === 'join' || commandName === 'start' || commandName === 'advance' || commandName === 'submit' || commandName === 'reveal'
+      const action = commandName === 'join' || commandName === 'join-host' || commandName === 'start' || commandName === 'advance' || commandName === 'submit' || commandName === 'reveal'
         ? commandName : 'read'
       let data: unknown
       if (action === 'submit' || action === 'advance' || (action === 'reveal' && request.body)) {
