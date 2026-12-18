@@ -17,9 +17,16 @@ import { stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
-import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
+import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
+
+function loggedMassLabel(log: BrewLog): string | undefined {
+  if (typeof log.finalG !== 'number' || !Number.isFinite(log.finalG)) return undefined
+  return hasCalculatedBrewLogFinalG(log)
+    ? `Последняя точка графика веса: ${log.finalG} г`
+    : `Сохранённая масса: ${log.finalG} г (источник не подтверждён)`
+}
 
 export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial }: {
   log: BrewLog
@@ -52,6 +59,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   }
   const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
+  const massLabel = loggedMassLabel(log)
   const readableSteps = hasReadableSteps(log.steps)
   const hasWeightTrace = Array.isArray(log.curve) && log.curve.length > 1
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
@@ -94,6 +102,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     roastDate: log.beanRoastDate,
     waterTdsBand: log.waterTdsBand,
   })
+  const comparableMassLabel = comparable && loggedMassLabel(comparable)
   const repeatabilitySource = log.trial && sourceLog ? sourceLog : log
   const repeatability = canCompareSteps ? assessTrialRepeatability(repeatabilitySource, stepHistory) : undefined
   const evidenceConfidence = canCompareSteps && log.trial && sourceLog
@@ -229,7 +238,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
                 </div>
                 <div className="small">
                   Время {fmt(comparable.durationS)}
-                  {comparable.finalG !== undefined ? ` · последнее показание весов ${comparable.finalG.toFixed(1)} г` : ''}.
+                  {comparableMassLabel ? ` · ${comparableMassLabel}` : ''}.
                   Это прошлый удачный результат, а не гарантия для другой партии или степени свежести.
                 </div>
               </div>
@@ -362,7 +371,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           {Number.isFinite(log.tempC) && <div>Температура по плану: {log.tempC} °C</div>}
           {log.grind && <div>Помол: {formatGrind(log.grind, { withGrinder: true })}</div>}
           {log.waterTdsBand && <div className="small">Вода: {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (выбранная категория, не замер)</div>}
-          {Number.isFinite(log.finalG) && <div className="small">Последнее показание весов: {log.finalG} г</div>}
+          {massLabel && <div className="small">{massLabel}</div>}
           <label className="small" htmlFor="log-bean">Зерно</label>
           <select id="log-bean" className="select" value={log.beanId ?? ''} disabled={pendingDeletion} onChange={e => pickBean(e.target.value)}>
             <option value="">— не выбрано —</option>
