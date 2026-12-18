@@ -154,3 +154,12 @@ it('does not present blank V60 fields as a change from zero', () => {
     expect(row(blank, cup, label)).toMatchObject({ first: undefined, differs: false })
   }
 })
+
+it('compares Switch valve per step without reading legacy notes as positions', () => {
+  const unknown = { ...cup, method: 'hario-switch', steps: [{ duration: 120, pourTo: 250, note: 'Закрой клапан' }] }
+  const closed: BrewLog = { ...unknown, steps: [{ ...unknown.steps[0], valve: 'closed' }] }
+  const open: BrewLog = { ...unknown, steps: [{ ...unknown.steps[0], valve: 'open' }] }
+  const label = 'Шаги по плану (длительность / вода накопительно)'
+  expect(row(closed, open, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан закрыт', second: '1: 120 с / 250 г / клапан открыт', differs: true })
+  expect(row(unknown, closed, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан не указан', differs: true })
+})

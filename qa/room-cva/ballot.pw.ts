@@ -34,7 +34,7 @@ test('BrewMate opens the selected solo method without presenting an unconnected 
   await page.goto('/#/cupping')
   const start = page.getByRole('region', { name: 'Начать каппинг' })
   await start.getByRole('radio', { name: /SCA-104/ }).check()
-  await expect(start.getByRole('button', { name: 'Вместе' })).toHaveCount(0)
+  await expect(start.getByRole('button', { name: 'Настроить комнату' })).toHaveCount(0)
   await start.getByRole('button', { name: 'Самостоятельно' }).click()
   await expect(page.getByRole('combobox', { name: /^Качество:/ })).toHaveCount(8)
   await start.getByRole('radio', { name: /SCA-103/ }).check()
@@ -49,7 +49,7 @@ test('BrewMate opens the selected solo method without presenting an unconnected 
 test('room setup rejects duplicate lots and preserves ordered names after a failed request', async ({ page }) => {
   await page.goto('/qa/room-cva/?setup')
   await page.getByRole('radio', { name: /SCA-104/ }).check()
-  await page.getByRole('button', { name: 'Вместе' }).click()
+  await page.getByRole('button', { name: 'Настроить комнату' }).click()
   await page.getByRole('textbox', { name: 'Лот 1', exact: true }).fill('Кения')
   const second = page.getByRole('textbox', { name: 'Лот 2', exact: true })
   await second.fill('кения ')

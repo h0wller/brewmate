@@ -7,7 +7,7 @@ import { inspectActiveBrewSession } from './brewlog/activeSession'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { METHODS } from './beans/engine'
+import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind } from './grinders/grind'
 import { settingFor } from './grinders/profile'
@@ -195,6 +195,11 @@ export function RecipeEditor({
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
             </select>
           </label>
+          {method === 'hario-switch' && <p className="small">
+            Клапан переключается вручную. <a href="https://global.hario.com/pdf2021/2021catalog.pdf#page=22">У HARIO</a>:
+            сначала настаивание 2 минуты, затем слив. Доза, температура и время слива в плане — ориентиры BrewMate.
+            Не превышай вместимость воронки.
+          </p>}
           <div className="recipe-offer">
             <div aria-live="polite">
               <strong>{source}</strong>
@@ -264,6 +269,27 @@ export function RecipeEditor({
               onValue={n => setStep(i, { pourTo: n ?? 0 })} /></label>
             <label className="step-note"><span>Действие</span><input className="note" value={s.note ?? ''} aria-label={`Шаг ${i + 1}: заметка`}
               onChange={(e) => setStep(i, { note: e.target.value })} /></label>
+            {r.method === 'hario-switch' && (
+              <label className="step-valve"><span>Клапан (вручную)</span>
+                <select className="select" aria-label={`Шаг ${i + 1}: клапан`}
+                  value={s.valve === 'open' || s.valve === 'closed' ? s.valve : ''}
+                  onChange={event => {
+                    const value = event.target.value
+                    const valve = value === 'open' || value === 'closed' ? value : undefined
+                    // Keep legacy action text aligned only for exact generated notes.
+                    const command = valve === 'open' ? 'Открой клапан. ' : valve === 'closed' ? 'Закрой клапан. ' : ''
+                    const generatedBody = Object.values(SWITCH_STARTER_NOTES)
+                      .map(note => note.split('. ').slice(1).join('. '))
+                      .find(body => ['', 'Открой клапан. ', 'Закрой клапан. ']
+                        .some(prefix => prefix + body === s.note))
+                    setStep(i, { valve, ...(generatedBody ? { note: command + generatedBody } : {}) })
+                  }}>
+                  <option value="">Не указан</option>
+                  <option value="open">Открыт</option>
+                  <option value="closed">Закрыт</option>
+                </select>
+              </label>
+            )}
             <button className="x" aria-label={`Удалить шаг ${i + 1}`}
               onClick={() => update({ ...r, steps: r.steps.filter((_, j) => j !== i) })}>
               ×

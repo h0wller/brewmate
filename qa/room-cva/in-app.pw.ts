@@ -79,7 +79,7 @@ test('group room guides stages, synchronizes pause and closes unsubmitted guest 
     await host.goto('/#/cupping')
     const entry = host.getByRole('region',{name:'Начать каппинг'})
     await entry.getByRole('radio',{name:/SCA-104/}).check()
-    await entry.getByRole('button',{name:'Вместе'}).click()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
     await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
     await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
     await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
@@ -197,7 +197,7 @@ test('host in an existing lobby can take the second seat and taste with one gues
     await host.goto('/#/cupping')
     const entry = host.getByRole('region',{name:'Начать каппинг'})
     await entry.getByRole('radio',{name:/SCA-104/}).check()
-    await entry.getByRole('button',{name:'Вместе'}).click()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
     await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
     await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
     await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
@@ -225,7 +225,7 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await host.goto('/#/cupping')
     const entry = host.getByRole('region',{name:'Начать каппинг'})
     await entry.getByRole('radio',{name:/SCA-103/}).check()
-    await entry.getByRole('button',{name:'Вместе',exact:true}).click()
+    await entry.getByRole('button',{name:'Настроить комнату',exact:true}).click()
     await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
     await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
     await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
@@ -293,5 +293,58 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(guest.getByText('Каппинг завершён. Оценки больше не меняются.')).toBeVisible()
     await guest.getByRole('button',{name:'Результаты',exact:true}).click()
     await expect(outcome).toBeVisible()
+  } finally { await guestContext.close() }
+})
+
+test('CVA-103 room entry recovers availability and separates the host code from the guest invitation', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  const acceptedCode = 'b'.repeat(64)
+  let roomsRespond = false
+  let posts = 0
+  await host.route(/\/api\/cupping-room\?/, async route => {
+    const path = new URL(route.request().url()).searchParams.get('path')
+    if (path === '/status') {
+      if (!roomsRespond) return route.fulfill({ status:503, json:{enabled:false} })
+      return route.fulfill({ json:{enabled:true,organizerCode:true,groupMethods:['sca-103-2024','sca-104-2024']} })
+    }
+    if (path === '/rooms') {
+      posts += 1
+      expect(route.request().postDataJSON()).toMatchObject({
+        method:'sca-103-2024', lots:['Кения','Руанда'], target:3, hostTastes:true,
+      })
+      if (route.request().headers()['x-cupping-organizer'] !== acceptedCode) {
+        return route.fulfill({status:403,json:{code:'host-required'}})
+      }
+    }
+    return route.continue()
+  })
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    const method = entry.getByRole('radio',{name:/SCA-103/})
+    await method.check()
+    await expect(entry.getByText(/^Комнаты сейчас недоступны/)).toBeVisible()
+    roomsRespond = true
+    await entry.getByRole('button',{name:'Проверить ещё раз'}).click()
+    await expect(method).toBeChecked()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    const code = entry.getByLabel('Одноразовый код ведущего')
+    await expect(code).toHaveAccessibleDescription(/QR для входа/)
+    await code.fill('a'.repeat(64))
+    await entry.getByRole('button',{name:'Создать комнату',exact:true}).click()
+    await expect(entry.getByRole('alert')).toContainText('Сервер не принял код ведущего')
+    await expect(entry.getByRole('textbox',{name:'Лот 1',exact:true})).toHaveValue('Кения')
+    await code.fill(acceptedCode)
+    await entry.getByRole('button',{name:'Создать комнату',exact:true}).click()
+    const invite = await readInvite(host)
+    expect(invite).not.toContain(acceptedCode)
+    const guest = await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 3')).toBeVisible()
+    expect(posts).toBe(2)
   } finally { await guestContext.close() }
 })

@@ -11,7 +11,8 @@ export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
     if (!step || typeof step !== 'object' ||
       !('duration' in step) || !Number.isFinite(step.duration) ||
       !('pourTo' in step) || !Number.isFinite(step.pourTo) ||
-      ('note' in step && step.note !== undefined && typeof step.note !== 'string')) return false
+      ('note' in step && step.note !== undefined && typeof step.note !== 'string') ||
+      ('valve' in step && step.valve !== undefined && step.valve !== 'open' && step.valve !== 'closed')) return false
   }
   return true
 }
@@ -45,7 +46,7 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
   return {
     title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
     grind: snapshotGrind,
-    steps: steps.map(({ duration, pourTo, note }) => ({ duration, pourTo, note })),
+    steps: steps.map(({ duration, pourTo, note, valve }) => ({ duration, pourTo, note, ...(valve ? { valve } : {}) })),
   }
 }
 

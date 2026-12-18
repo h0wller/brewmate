@@ -23,6 +23,9 @@ const validToken = (key: unknown): key is string => typeof key === 'string' && /
 const base = '/rooms'
 const transport = (route:string) => '/api/cupping-room?path=' + encodeURIComponent(route)
 
+export class RoomCreationError extends Error {}
+
+
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
   const headers: Record<string,string> = {}
   if (organizerCode) headers['x-cupping-organizer'] = organizerCode
@@ -34,6 +37,12 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     cache:'no-store', signal:signal ?? AbortSignal.timeout(6000),
   })
   if (!response.ok) {
+    if (method === 'POST' && path === base) {
+      const problem = await response.json().catch(() => null)
+      if (problem?.code === 'host-required') throw new RoomCreationError('Сервер не принял код ведущего. Проверьте, что это код допуска, а не QR или код приглашения гостя.')
+      if (problem?.code === 'room-unavailable') throw new RoomCreationError('Не удалось создать комнату. Код мог истечь, уже использоваться или все комнаты сейчас заняты. Проверьте код или попробуйте чуть позже.')
+      if (problem?.code === 'invalid-setup') throw new RoomCreationError('Сервер не принял настройки комнаты. Проверьте формат каппинга, число дегустаторов и названия лотов.')
+    }
     if (response.status === 409) {
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
