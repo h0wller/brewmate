@@ -14,6 +14,10 @@ export const PRESET_EVIDENCE: Record<MethodKey, PresetEvidence> = {
     boundary: 'Hario UK: базовый ориентир 1:15–1:17, 92–94 °C и предсмачивание 30–45 с. Это не подтверждение всех шагов или общего времени рецепта BrewMate.',
     source: { label: 'Руководство Hario UK по V60', url: 'https://www.hario.co.uk/blogs/news/how-to-brew-coffee-with-hario-v60-coffee-dripper' },
   },
+  'hario-switch': {
+    boundary: 'По инструкции HARIO: 2 минуты настаивания, затем открой клапан. Граммовка, температура и длительность слива — ориентиры BrewMate.',
+    source: { label: 'Инструкция HARIO для Switch', url: 'https://global.hario.com/pdf2021/2021catalog.pdf#page=22' },
+  },
   drip: {
     boundary: 'Для конкретной капельной кофеварки эти параметры не проверены. Учитывай инструкцию устройства; ручное предсмачивание и подача воды могут быть недоступны.',
   },

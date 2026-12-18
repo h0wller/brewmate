@@ -61,7 +61,8 @@
       "feat/134-comparison-restore": false,
       "dot/compact-cup-dose": false,
       "dot/release-barista-cycle": false,
-      "dot/release-cupping-room-workflow": false
+      "dot/release-cupping-room-workflow": false,
+      "dot/equipment-hario-switch": false
     }
   }
 }

@@ -195,6 +195,11 @@ export function RecipeEditor({
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
             </select>
           </label>
+          {method === 'hario-switch' && <p className="small">
+            Клапан переключается вручную. <a href="https://global.hario.com/pdf2021/2021catalog.pdf#page=22">У HARIO</a>:
+            сначала настаивание 2 минуты, затем слив. Доза, температура и время слива в плане — ориентиры BrewMate.
+            Не превышай вместимость воронки.
+          </p>}
           <div className="recipe-offer">
             <div aria-live="polite">
               <strong>{source}</strong>

@@ -6,7 +6,7 @@ import { BREW_KNOWLEDGE } from './knowledge'
 import type { WaterTdsBand } from '../water/tds'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
-export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
+export type MethodKey = 'v60' | 'hario-switch' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
 // Legacy identifiers are kept for compatibility; they represent TDS buckets, not water hardness.
 export type MoccamasterMode = 'standard' | 'manual-prewet'
 export type WaterKey = 'balanced' | 'soft' | 'hard'
@@ -35,6 +35,7 @@ export const WATER_PROFILES: Record<WaterKey, { label: string; sub: string }> = 
    через калибровку пользователя (grinders/profile.ts). */
 export const METHODS: Record<MethodKey, { label: string; ratio: number; size: GrindSize; temp: number; bloom: number }> = {
   v60: { label: 'V60', ratio: 16, size: 'medium_fine', temp: 93, bloom: 45 },
+  'hario-switch': { label: 'Hario Switch', ratio: 16.7, size: 'medium', temp: 93, bloom: 0 },
   drip: { label: 'Капельная', ratio: 15, size: 'medium', temp: 93, bloom: 30 },
   moccamaster: { label: 'Moccamaster', ratio: 16.7, size: 'medium_coarse', temp: 94, bloom: 35 },
   french: { label: 'Френч-пресс', ratio: 15, size: 'coarse', temp: 95, bloom: 0 },
@@ -204,6 +205,10 @@ export function methodSteps(method: MethodKey, dose: number, water: number,
     { duration: 60, pourTo: water, note: 'Залей всю воду' },
     { duration: 240, pourTo: water, note: 'Дай кофе настояться. В конце сними корку.' },
     { duration: 30, pourTo: water, note: 'Медленно опусти поршень' },
+  ]
+  else if (method === 'hario-switch') steps = [
+    { duration: 120, pourTo: water, note: 'Закрой клапан и залей всю воду. Оставь кофе настаиваться с закрытым клапаном.' },
+    { duration: 60, pourTo: water, note: 'Открой клапан и дождись, пока кофе стечёт. Время слива ориентировочное.' },
   ]
   else if (method === 'cupping') steps = [
     { duration: 240, pourTo: water, note: 'залить и настоять 4 мин' },
