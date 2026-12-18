@@ -117,7 +117,7 @@ export function createCuppingLobbyService({
         const cards = parseRoomAffectiveCards(data, state.workflow.setup.lots.length)
         if (!cards) return fail(422, 'invalid-ballot')
         const previous = state.scores?.[actor.memberId]
-        if (previous) return JSON.stringify(previous) === JSON.stringify(cards)
+        if (previous) return JSON.stringify(parseRoomAffectiveCards(previous, state.workflow.setup.lots.length)) === JSON.stringify(cards)
           ? { status:200, body:view(state) }
           : fail(409, 'already-submitted')
         if (state.revealed) return fail(409, 'room-closed')

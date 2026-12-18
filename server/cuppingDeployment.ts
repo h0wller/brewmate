@@ -44,6 +44,9 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
       return code && opaque.test(code) ? createHash('sha256').update(code).digest('hex') : false
     },
   })
+  let readyUntil = 0
+  let ready = false
+  let pendingReadiness: Promise<boolean> | undefined
   return async (request:Request) => {
     // Exact direct request or canonical rewrite target (no second route-like query accepted).
     const url = new URL(request.url)
@@ -55,10 +58,24 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     }
     return dispatch(request)
   }
+  function statusReady() {
+    if (readyUntil > Date.now()) return Promise.resolve(ready)
+    pendingReadiness ??= (async () => {
+      try {
+        await store.read('0'.repeat(32))
+        ready = true
+      } catch { ready = false }
+      readyUntil = Date.now() + (ready ? 45_000 : 8_000)
+      return ready
+    })().finally(() => { pendingReadiness = undefined })
+    return pendingReadiness
+  }
   async function dispatch(request: Request) {
     const url = new URL(request.url)
-    if (request.method === 'GET' && url.pathname === '/api/cupping/status' && !url.search)
+    if (request.method === 'GET' && url.pathname === '/api/cupping/status' && !url.search) {
+      if (!await statusReady()) return OFF()
       return Response.json({enabled:true,organizerCode:true},{headers:{'cache-control':'no-store'}})
+    }
     return route(request)
   }
 }
