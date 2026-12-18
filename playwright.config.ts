@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['**/bean-method.pw.ts', '**/276-draft-update.pw.ts', '**/brew-lifecycle.pw.ts', '**/companion-local-history.pw.ts', '**/cupping.pw.ts', '**/journal-comparison.pw.ts', '**/settings-journal-readability.pw.ts', '**/v60-manual-extraction.pw.ts', '**/journal-rating-filter.pw.ts', '**/bean-library-search.pw.ts', '**/lab-groups.pw.ts', '**/first-brew-intent.pw.ts', '**/v60-offline-repeat.pw.ts', '**/scale-bluefy.pw.ts', '**/134-current-saved-read.pw.ts'],
+  testMatch: ['**/bean-method.pw.ts', '**/276-draft-update.pw.ts', '**/brew-lifecycle.pw.ts', '**/companion-local-history.pw.ts', '**/cupping.pw.ts', '**/journal-comparison.pw.ts', '**/settings-journal-readability.pw.ts', '**/v60-manual-extraction.pw.ts', '**/journal-rating-filter.pw.ts', '**/bean-library-search.pw.ts', '**/lab-groups.pw.ts', '**/first-brew-intent.pw.ts', '**/v60-offline-repeat.pw.ts', '**/scale-bluefy.pw.ts', '**/134-current-saved-read.pw.ts', '**/134-saved-comparison-clarity.pw.ts'],
   fullyParallel: false,
   // All lifecycle files share one server and switch its active service worker.
   workers: 1,
