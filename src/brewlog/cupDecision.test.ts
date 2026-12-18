@@ -96,7 +96,7 @@ it('links a saved repeat for comparison without treating an edited repeat as a t
   expect(trialSource(next, [cup, next])).toBeUndefined()
 })
 
-const grinder = { id: 'comandante-c40', label: 'Профиль A' }
+const grinder = { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' }
 const ground = { ...cup, beanId: 'lot', grind: { grinder, setting: '24 клика' } }
 const groundPlan = repeatPlanFromLog(ground)!
 
@@ -144,4 +144,16 @@ it('does not create or resume a grind trial on another profile of the same model
     }
   }
   expect(unfinishedTrials(ground, [trial], [ground], { ...grinder })).toEqual([trial])
+})
+
+it('rejects reused profile names and historical labels without a profile identity only for grind trials', () => {
+  const other = { ...grinder, profileId: '01234567-1234-4321-8123-456789abcdee' }
+  const trial = makeTrial(groundPlan, '25', 'new', 300, 'grind', grinder)!
+  linkSource(trial.id, ground)
+  expect(makeTrial(groundPlan, '25', 'new', 300, 'grind', other)).toBeUndefined()
+  expect(unfinishedTrials(ground, [trial], [ground], other)).toEqual([])
+  const legacy = repeatPlanFromLog({ ...ground, grind: { ...ground.grind, grinder: { id: grinder.id, label: grinder.label } } })!
+  expect(legacy.grind?.setting).toBe('24 клика')
+  expect(makeTrial(legacy, '25', 'new', 300, 'grind', grinder)).toBeUndefined()
+  expect(makeTrial(legacy, 17, 'new', 300, 'doseG', grinder)).toBeDefined()
 })

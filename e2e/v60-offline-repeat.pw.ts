@@ -381,6 +381,16 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
     expect(saved[i].grind).toEqual(recipes[i].grind)
   }
+  await page.getByText('Без модели', { exact: true }).click()
+  await page.clock.install()
+  await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  await page.clock.fastForward(91_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByRole('button', { name: 'Доработать', exact: true }).click()
+  const fields = page.getByRole('combobox', { name: 'Что изменить' })
+  await expect(fields.locator('option')).toHaveText(['Дозу кофе', 'Температуру воды'])
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0])
+  expect(log.grind).toEqual(recipes[1].grind)
 })
 
 test('three paused V60 trials keep separate clocks and plans across cold offline restart', async ({ browserName, baseURL, request }, info) => {
@@ -405,13 +415,6 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     let page = await context.newPage()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
-    await page.addInitScript(cup => {
-      localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
-      localStorage.setItem('brewmate.beans.v1', JSON.stringify([
-        { id: cup.beanId, name: 'Кения', roastDate: cup.beanRoastDate, createdAt: 1 },
-      ]))
-      localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]), 'Повторить')
-    }, source)
     await page.goto('/#/grinder')
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -419,6 +422,16 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
     await button('Comandante C40').click()
     await page.getByLabel('Имя профиля кофемолки').fill('Профиль A')
+    source.grind!.grinder = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder)
+    expect(source.grind!.grinder?.profileId).toBeTruthy()
+    await page.evaluate(cup => {
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([
+        { id: cup.beanId, name: 'Кения', roastDate: cup.beanRoastDate, createdAt: 1 },
+      ]))
+      localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]), 'Повторить')
+    }, source)
+    await page.reload()
     const fromBean = async () => {
       await page.goto('/#/beans/lot')
       await page.getByRole('region', { name: 'Удачная чашка V60' }).getByRole('link', { name: 'Изменить один параметр' }).click()

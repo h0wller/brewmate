@@ -195,7 +195,7 @@ test('bean card opens the repeatable V60 cup for this roast offline', async ({ p
   const startedAt = Date.UTC(2026, 4, 12, 12)
   const cup = {
     id: 'best/cup', beanId: bean.id, beanRoastDate: bean.roastDate, method: 'v60',
-    title: 'Утро', doseG: 16, waterG: 260, tempC: 94, grind: { grinder: { id: 'comandante-c40', label: 'Профиль A' }, setting: '23 клика' },
+    title: 'Утро', doseG: 16, waterG: 260, tempC: 94, grind: { grinder: { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' }, setting: '23 клика' },
     steps: [{ duration: 90, pourTo: 260 }], createdAt: startedAt + 90000, startedAt, durationS: 90,
   }
   const winner = updateBrewLogWithProvenance(
@@ -210,7 +210,7 @@ test('bean card opens the repeatable V60 cup for this roast offline', async ({ p
   await page.goto('/')
   await page.evaluate(async ({ bean, history }) => {
     await navigator.serviceWorker.ready
-    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'comandante-c40', label: 'Профиль A' } }))
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' } }))
     localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
     localStorage.setItem('brewmate.logs.v1', JSON.stringify(history))
     for (const cup of history) localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]),
@@ -282,15 +282,22 @@ test('V60 profile change on the same grinder model never copies calibrated click
   const profile = page.getByLabel('Имя профиля кофемолки')
   const setting = page.getByPlaceholder('напр. 22 клика').first()
   await profile.fill('Профиль A')
+  const identity = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder.profileId)
+  const original = await identity()
+  expect(original).toBeTruthy()
   await setting.fill('24 клика')
   page.once('dialog', dialog => dialog.dismiss())
   await profile.fill('Профиль B')
   await expect(profile).toHaveValue('Профиль A')
+  expect(await identity()).toBe(original)
   await expect(setting).toHaveValue('24 клика')
   page.once('dialog', dialog => dialog.accept())
   await profile.fill('Профиль B')
   await page.reload()
   await expect(profile).toHaveValue('Профиль B')
+  expect(await identity()).not.toBe(original)
+  await profile.fill('Профиль A')
+  expect(await identity()).not.toBe(original)
   await expect(setting).toHaveValue('')
   await page.getByRole('button', { name: /Red Clix/ }).click()
   await expect(profile).toHaveValue('Comandante C40')

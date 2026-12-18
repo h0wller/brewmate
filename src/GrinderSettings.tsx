@@ -52,7 +52,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
     if (!model) return
     const reset = hasCalibration(profile) && profile.grinder?.label?.trim() !== label.trim()
     if (reset && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
-    onChange({ ...profile, grinder: { id: model.id, label }, calibration: reset ? {} : profile.calibration })
+    onChange({ ...profile, grinder: { id: model.id, label, profileId: crypto.randomUUID() }, calibration: reset ? {} : profile.calibration })
   }
 
   const toggleRedClix = () => {
@@ -91,7 +91,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
           <input maxLength={120} placeholder="Например, домашняя C40"
             value={profile.grinder?.label ?? ''}
             onChange={event => setProfileName(event.target.value)} />
-          <span className="small">Для проб V60 замените название модели уникальным именем кофемолки и шкалы кликов. Оно сохранится в новых рецептах.</span>
+          <span className="small">Для проб V60 задайте имя перед сохранением рецепта. Любое переименование создаёт новый профиль, даже если вернуть прежнее имя.</span>
         </label>}
         {isComandante && (
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #2c2c31' }}>

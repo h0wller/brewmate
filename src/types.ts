@@ -11,14 +11,14 @@ export interface BrewStep { valve?: SwitchValve; duration: number; pourTo: numbe
    настройка на конкретной кофемолке («22 клика»), уровень крупности и сама кофемолка.
    Настройки разных кофемолок между собой не конвертируются. */
 export interface Grind {
-  grinder?: { id: string; label?: string }  // id из каталога или 'custom'
+  grinder?: { id: string; label?: string; profileId?: string }  // id из каталога или 'custom'
   setting?: string                          // как выражено на этой кофемолке
   size?: GrindSize
 }
 
 /* «Моя кофемолка»: какая она и какую настройку пользователь ставит для каждого уровня */
 export interface GrinderProfile {
-  grinder?: { id: string; label?: string }
+  grinder?: Grind['grinder']
   calibration: Partial<Record<GrindSize, string>>
   redClix?: boolean
 }

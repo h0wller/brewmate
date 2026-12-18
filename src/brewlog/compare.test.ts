@@ -28,7 +28,7 @@ describe('compare two cups', () => {
   })
 
   it('highlights a changed grind setting for the same named profile', () => {
-    const grinder = { id: 'comandante-c40', label: 'Профиль A' }
+    const grinder = { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' }
     const a = { ...cup, grind: { grinder, setting: '24 клика' } }
     const b = { ...cup, grind: { grinder, setting: '25 кликов' } }
     expect(compareCups(a, b).keyChanges).toEqual([
