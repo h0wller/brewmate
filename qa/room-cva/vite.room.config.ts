@@ -1,0 +1,72 @@
+import { defineConfig, mergeConfig, type Plugin } from 'vite'
+import app from '../../vite.config'
+import { createCuppingLobbyService, type LobbyRecord } from '../../server/cuppingLobby'
+import { cuppingLobbyHttp } from '../../server/cuppingLobbyHttp'
+
+const origin = 'http://127.0.0.1:4189'
+
+function loopbackRoomFixture(): Plugin {
+  return {
+    name:'loopback-room-fixture',
+    apply:'serve',
+    configureServer(server) {
+      const storage = new Map<string,{version:number;state:LobbyRecord}>()
+      const service = createCuppingLobbyService({
+        store:{
+          read:async id => structuredClone(storage.get(id) ?? null),
+          create:async (id,state) => {
+            if (storage.size >= 24 || storage.has(id)) return false
+            storage.set(id,{version:0,state:structuredClone(state)})
+            return true
+          },
+          replace:async (id,version,state) => {
+            if (storage.get(id)?.version !== version) return false
+            storage.set(id,{version:version+1,state:structuredClone(state)})
+            return true
+          },
+        },
+        getProtocol:method => method === 'sca-104-2024' ? {
+          protocolVersion:'qa-only',
+          steps:[{label:'Пробный этап 1',atSeconds:0},{label:'Пробный этап 2',atSeconds:5}],
+        } : undefined,
+      })
+      const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
+      server.middlewares.use(async (req,res,next) => {
+        const requested = new URL(req.url ?? '/',origin)
+        if (requested.pathname !== '/api/cupping-room') { next(); return }
+        if (req.headers.host !== '127.0.0.1:4189' || req.socket.remoteAddress !== '127.0.0.1') {
+          res.writeHead(403);res.end();return
+        }
+        if (requested.searchParams.get('path') === '/status' && req.method === 'GET') {
+          res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'})
+          res.end(JSON.stringify({enabled:true,organizerCode:false}));return
+        }
+        try {
+          const method = req.method ?? 'GET'
+          const headers = new Headers()
+          for (const [name,value] of Object.entries(req.headers)) if (typeof value === 'string') headers.set(name,value)
+          const chunks: Buffer[] = []
+          let total=0
+          if (method === 'POST') for await (const chunk of req.iterator({destroyOnReturn:false})) {
+            total += chunk.length
+            if (total > 16_384) { req.resume();res.writeHead(413);res.end();return }
+            chunks.push(chunk)
+          }
+          const path = requested.searchParams.get('path') ?? ''
+          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|start|advance|submit|reveal))?)?$/.test(path)) {
+            res.writeHead(404);res.end();return
+          }
+          const response = await route(new Request(origin+'/api/cupping'+path,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))
+          res.writeHead(response.status,Object.fromEntries(response.headers))
+          res.end(await response.text())
+        } catch { res.writeHead(503);res.end() }
+      })
+    },
+  }
+}
+
+export default defineConfig(mergeConfig(app,{
+  define:{'import.meta.env.VITE_BM_CUPPING_LOCAL':JSON.stringify('1')},
+  plugins:[loopbackRoomFixture()],
+  server:{host:'127.0.0.1',port:4189,strictPort:true},
+}))

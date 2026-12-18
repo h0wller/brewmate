@@ -1,0 +1,28 @@
+.cupping-start fieldset {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.75rem;
+}
+.cupping-start legend {
+  margin-block-end: 0.25rem;
+  font-weight: 600;
+}
+.cupping-start .cupping-start-method {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  gap: 0.625rem;
+}
+.cupping-start .cupping-start-method input {
+  inline-size: auto;
+  flex: none;
+  padding: 0;
+  margin: 0;
+}
+.cupping-start .cupping-start-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}

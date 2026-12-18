@@ -2,7 +2,7 @@ import { unfinishedTrial } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
   loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
@@ -55,6 +55,8 @@ import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
+
+const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
 
 /* Запись по ссылке не найдена (удалена или ссылка устарела) */
 function NotFound({ to, label }: { to: Route; label: string }) {
@@ -499,6 +501,12 @@ export default function App() {
           onCreate={s => { setSessions(ss => [stamp(s), ...ss]); navigate({ name: 'session', id: s.id }) }}
           onDelete={id => { markDeleted(id); setSessions(ss => ss.filter(x => x.id !== id)) }}
         />
+      )
+
+      case 'cupping-room': return (
+        <Suspense fallback={<p>Открываем комнату…</p>}>
+          <RoomEntry key={route.id} id={route.id} onBack={() => navigate({name:'cupping'})} />
+        </Suspense>
       )
 
       case 'session': {
