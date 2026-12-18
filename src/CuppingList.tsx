@@ -32,8 +32,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
     return () => controller.abort()
   },[attempt])
   const retryRooms = () => { setAvailability(null); setAttempt(value => value + 1) }
-  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string) => {
-    navigate({name:'cupping-room',id:await createRoom(roster,code)})
+  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string, accessToken?:string) => {
+    navigate({name:'cupping-room',id:await createRoom(roster,code,accessToken)})
   }
 
   const create = () => {
@@ -53,7 +53,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <h1>Каппинг 🧪</h1>
       {hosted && <button type="button" className="chip"
         onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
-      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={method => {
+      <CvaForms entry={openCva => <CuppingStart hostAuth={availability?.hostAuth} onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={method => {
         if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }
         openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
       }} />} />
