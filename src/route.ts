@@ -3,6 +3,7 @@
 
 export type Route =
   | { name: 'brew' }
+  | { name: 'recipes' }
   | { name: 'timer'; id: string }
   | { name: 'edit'; id?: string; preset?: never }
   | { name: 'edit'; id?: never; preset: 'v60-starter' }
@@ -39,6 +40,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(dec)
   const [a, b, c] = parts
   switch (a) {
+    case 'recipes': return parts.length === 1 ? { name: 'recipes' } : { name: 'brew' }
     case 'settings': return { name: 'settings' }
     case 'grinder': return { name: 'grinder' }
     case 'grind': return b ? { name: 'grind', logId: b } : { name: 'grind' }
@@ -65,6 +67,7 @@ const enc = encodeURIComponent
 export function formatRoute(r: Route): string {
   switch (r.name) {
     case 'brew': return '#/'
+    case 'recipes': return '#/recipes'
     case 'timer': return `#/brew/${enc(r.id)}`
     case 'edit': return r.preset === 'v60-starter' ? '#/first-brew' : r.id ? `#/brew/${enc(r.id)}/edit` : '#/brew/new'
     case 'settings': return '#/settings'
@@ -84,9 +87,10 @@ export function formatRoute(r: Route): string {
 }
 
 /** The live shell groups legacy screens without changing their routes. */
-export type ShellSection = 'today' | 'journal' | 'lab'
+export type ShellSection = 'today' | 'journal' | 'lab' | 'brew'
 export function shellSectionOf(route: Route): ShellSection {
   switch (route.name) {
+    case 'recipes': case 'timer': case 'edit': return 'brew'
     case 'journal': case 'entry': return 'journal'
     case 'grind': return route.logId ? 'journal' : 'lab'
     case 'beans': case 'bean': case 'cupping': case 'session': case 'cupping-room':

@@ -4,6 +4,7 @@ import type { Route } from './route'
 
 const ALL: Route[] = [
   { name: 'brew' },
+  { name: 'recipes' },
   { name: 'timer', id: 'abc123' },
   { name: 'edit' },
   { name: 'edit', id: 'abc123' },
@@ -27,7 +28,7 @@ describe('route', () => {
     for (const r of ALL) expect(parseRoute(formatRoute(r))).toEqual(r)
   })
 
-  it('пустой и неизвестный адрес ведут на список рецептов', () => {
+  it('пустой и неизвестный адрес ведут на экран «Сегодня»', () => {
     expect(parseRoute('')).toEqual({ name: 'brew' })
     expect(parseRoute('#')).toEqual({ name: 'brew' })
     expect(parseRoute('#/')).toEqual({ name: 'brew' })
@@ -65,7 +66,7 @@ describe('route', () => {
 describe('live shell section mapping', () => {
   it('groups all legacy screens and the new Lab without changing their hashes', () => {
     expect(ALL.map(shellSectionOf)).toEqual([
-      'today', 'today', 'today', 'today', 'lab', 'lab', 'lab', 'journal',
+      'today', 'brew', 'brew', 'brew', 'brew', 'lab', 'lab', 'lab', 'journal',
       'lab', 'lab', 'lab', 'lab', 'lab', 'journal', 'journal', 'lab', 'lab',
     ])
     expect(formatRoute({ name: 'lab' })).toBe('#/lab')
@@ -78,7 +79,7 @@ describe('first brew route', () => {
     const preset: Route = { name: 'edit', preset: 'v60-starter' }
     expect(formatRoute(preset)).toBe('#/first-brew')
     expect(parseRoute(formatRoute(preset))).toEqual(preset)
-    expect(shellSectionOf(preset)).toBe('today')
+    expect(shellSectionOf(preset)).toBe('brew')
     expect(parseRoute('#/first-brew/extra')).toEqual({ name: 'brew' })
     expect(parseRoute('#/brew/new')).toEqual({ name: 'edit' })
     for (const id of ['starter', 'first-brew', 'v60-starter', 'а б/в?#']) {
