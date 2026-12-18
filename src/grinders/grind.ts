@@ -48,6 +48,16 @@ export function readSnapshotGrind(value: unknown): Grind | undefined {
   return normalizeGrind(value)
 }
 
+// The picker stores the catalogue label by default. It cannot identify a profile.
+export function sameGrinderProfile(saved: Grind['grinder'], current: Grind['grinder']) {
+  const name = saved?.label?.trim()
+  if (!saved || !name || saved.id === 'custom' || saved.id !== current?.id ||
+      name !== current.label?.trim()) return false
+  const model = findGrinder(saved.id)
+  return !!model && ![model.id, model.label, ...(model.aliases ?? [])]
+    .some(label => label.toLowerCase() === name.toLowerCase())
+}
+
 export const grinderLabel = (g: Grind | undefined): string | undefined =>
   g?.grinder ? (findGrinder(g.grinder.id)?.label ?? g.grinder.label ?? g.grinder.id) : undefined
 

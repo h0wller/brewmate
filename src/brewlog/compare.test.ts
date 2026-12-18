@@ -27,8 +27,8 @@ describe('compare two cups', () => {
     expect(row(a, b, 'Помол по плану')).toMatchObject({ first: '24 клика', second: '18 кликов' })
   })
 
-  it('highlights a changed grind setting when the saved grinder ID matches', () => {
-    const grinder = { id: 'comandante-c40' }
+  it('highlights a changed grind setting for the same named profile', () => {
+    const grinder = { id: 'comandante-c40', label: 'Профиль A' }
     const a = { ...cup, grind: { grinder, setting: '24 клика' } }
     const b = { ...cup, grind: { grinder, setting: '25 кликов' } }
     expect(compareCups(a, b).keyChanges).toEqual([
@@ -162,4 +162,14 @@ it('compares Switch valve per step without reading legacy notes as positions', (
   const label = 'Шаги по плану (длительность / вода накопительно)'
   expect(row(closed, open, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан закрыт', second: '1: 120 с / 250 г / клапан открыт', differs: true })
   expect(row(unknown, closed, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан не указан', differs: true })
+})
+
+it('does not highlight a V60 click change across profiles or on model evidence alone', () => {
+  const grind = (label: string | undefined, setting: string) =>
+    ({ grinder: { id: 'comandante-c40', label }, setting })
+  for (const [left, right] of [['A', 'B'], ['A', undefined], [undefined, undefined], ['Comandante C40', 'Comandante C40']]) {
+    const result = compareCups({ ...cup, grind: grind(left, '24') }, { ...cup, grind: grind(right, '25') })
+    expect(result.keyChanges).toEqual([])
+    expect(result.context).toContain('нет подтверждения, что профиль кофемолки один и тот же')
+  }
 })

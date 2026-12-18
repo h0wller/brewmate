@@ -1,4 +1,4 @@
-import { recipeBeanLabel } from './recipeStart'
+import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { linkSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
@@ -40,7 +40,7 @@ import { GrinderSettings } from './GrinderSettings'
 import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
-import { formatGrind } from './grinders/grind'
+import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
 import { formatRoute, shellSectionOf } from './route'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
@@ -440,7 +440,8 @@ export default function App() {
             {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
               <div className="small">Помол не указан в плане.</div>}
             {r.method === 'v60' && r.grind?.setting && (
-              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom'
+              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom' ||
+              !currentGrinder || (savedGrinder === currentGrinder && !sameGrinderProfile(r.grind.grinder, profile.grinder))
                 ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
                 : currentGrinder && currentGrinder !== savedGrinder &&
                   <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
@@ -479,8 +480,12 @@ export default function App() {
 
       case 'bean': {
         const b = beanState.beans.find(x => x.id === route.id)
+        const previous = b && !beanWritesPending
+          ? recipeSuggestion('v60', { beanId: b.id, beanRoastDate: b.roastDate }, [], logs, deleted)
+          : undefined
         return b ? (
           <BeanView
+            previousV60={previous?.logId ? { id: previous.logId, label: previous.source, startedAt: previous.startedAt } : undefined}
             key={b.id}
             bean={b}
             profile={profile}
@@ -531,7 +536,7 @@ export default function App() {
 
       case 'entry': {
         const l = logs.find(x => x.id === route.id)
-        const trials = l && unfinishedTrials(l, recipes, logs).filter(r => !Object.hasOwn(deleted, r.id))
+        const trials = l && unfinishedTrials(l, recipes, logs, profile.grinder).filter(r => !Object.hasOwn(deleted, r.id))
         return l ? (
           <LogView
             key={l.id}
@@ -552,7 +557,7 @@ export default function App() {
                   const journal = readJournalForBackup().entries
                   if (!journal || current.raw !== rawRecipes || !canRepeatStoredPlan(l) ||
                       Object.hasOwn(readStoredDeleted(), id) ||
-                      !unfinishedTrials(l, current.recipes, journal).some(r => r.id === id)) return false
+                      !unfinishedTrials(l, current.recipes, journal, loadProfile().grinder).some(r => r.id === id)) return false
                   navigate({ name: 'timer', id })
                   return true
                 } catch { return false }

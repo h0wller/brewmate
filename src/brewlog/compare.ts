@@ -1,7 +1,7 @@
 import type { BrewLog } from '../types'
 import { METHODS } from '../beans/engine'
 import type { MethodKey } from '../beans/engine'
-import { formatGrind, grinderLabel } from '../grinders/grind'
+import { formatGrind, grinderLabel, sameGrinderProfile } from '../grinders/grind'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField } from './provenance'
 import { isBrewTaste, TASTE_LABEL } from './taste'
@@ -89,9 +89,12 @@ export function compareCups(left: BrewLog, right: BrewLog) {
   else if (left.beanRoastDate && right.beanRoastDate && left.beanRoastDate !== right.beanRoastDate) context.push('разные даты обжарки')
   const a = left.grind?.grinder?.id
   const b = right.grind?.grinder?.id
-  const sameGrinderModel = Boolean(a && a === b && a !== 'custom')
+  const comparableGrind = left.method === 'v60' || right.method === 'v60'
+    ? sameGrinderProfile(left.grind?.grinder, right.grind?.grinder)
+    : Boolean(a && a === b && a !== 'custom')
   if (!a || !b || a === 'custom' || b === 'custom') context.push('нет подтверждения, что кофемолка одна и та же')
   else if (a !== b) context.push('разные кофемолки')
+  else if (!comparableGrind) context.push('нет подтверждения, что профиль кофемолки один и тот же')
   const rows = fields.map(([label, read]) => {
     const first = read(left)
     const second = read(right)
@@ -131,7 +134,7 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     context,
     // Keep recorded settings in the table; a dial change isn't comparable across models.
     keyChanges: differences.filter(row => keySettingLabels.has(row.label) &&
-      (row.label !== keySettings.grind || sameGrinderModel)),
+      (row.label !== keySettings.grind || comparableGrind)),
     rows: [...differences, ...rows.filter(row => !row.differs)],
   }
 }

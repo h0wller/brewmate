@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../src/brewlog/provenance'
 
 for (const width of [320, 390]) test('offline recipe, saved cup and next plan at ' + width, async ({ page, context }, info) => {
   test.setTimeout(60000)
@@ -186,4 +187,111 @@ test('V60 editor shows the saved lot and method after offline reopen', async ({p
   await page.getByRole('button', { name: /Изменить рецепт/ }).click()
   await expect(page.getByRole('heading', { name: /Параметры · V60/ })).toBeVisible()
   await expect(page.getByText('Зерно · Эфиопия', { exact: true })).toBeVisible()
+})
+
+test('bean card opens the repeatable V60 cup for this roast offline', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const bean = { id: 'lot', name: 'Эфиопия', roastDate: '2026-05-01', createdAt: 1 }
+  const startedAt = Date.UTC(2026, 4, 12, 12)
+  const cup = {
+    id: 'best/cup', beanId: bean.id, beanRoastDate: bean.roastDate, method: 'v60',
+    title: 'Утро', doseG: 16, waterG: 260, tempC: 94, grind: { grinder: { id: 'comandante-c40', label: 'Профиль A' }, setting: '23 клика' },
+    steps: [{ duration: 90, pourTo: 260 }], createdAt: startedAt + 90000, startedAt, durationS: 90,
+  }
+  const winner = updateBrewLogWithProvenance(
+    { ...cup, provenance: createBrewLogProvenance(cup, cup.createdAt) }, { rating: 4, taste: 'balanced' }, cup.createdAt + 1,
+  )
+  const history = [
+    { ...winner, id: 'other', beanId: 'other', title: 'Другое зерно' },
+    { ...winner, id: 'older', beanRoastDate: '2026-04-15', title: 'Другая партия' },
+    { ...winner, id: 'reject', title: 'Отказ' },
+    winner,
+  ]
+  await page.goto('/')
+  await page.evaluate(async ({ bean, history }) => {
+    await navigator.serviceWorker.ready
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'comandante-c40', label: 'Профиль A' } }))
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify(history))
+    for (const cup of history) localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]),
+      cup.id === 'reject' ? 'Не повторять' : 'Повторить')
+  }, { bean, history })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.goto('/#/beans')
+  await page.reload()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await page.getByText(bean.name, { exact: true }).click()
+  const card = page.getByRole('region', { name: 'Удачная чашка V60' })
+  await expect(card).toContainText('Утро · Повторить · 4/5')
+  await expect(card).toContainText(await page.evaluate(ts =>
+    new Date(ts).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }), startedAt))
+  await card.getByRole('link', { name: 'Открыть чашку и её план' }).click()
+  await expect(page).toHaveURL(/journal\/best%2Fcup$/)
+  await button('Сохранить удачный план').click()
+  await expect(button('Старт')).toBeEnabled()
+  await expect(page.locator('.timer-facts span')).toHaveText(['16 г кофе', '260 г воды', '94 °C'])
+  await expect(page.locator('.timer-page')).toContainText('23 клика')
+  await page.clock.install()
+  await page.clock.fastForward(5000)
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await button('Старт').click()
+  await page.clock.fastForward(91_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByText('Сравнить с исходной чашкой').click()
+  await expect(page.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')).toHaveText(['Повторить', '—'])
+  const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+  expect(logs.slice(1)).toEqual(history)
+  expect(logs[0]).toMatchObject({ beanId: bean.id, beanRoastDate: bean.roastDate, grind: winner.grind, steps: winner.steps })
+
+  // The profile can change in another tab after the form was opened.
+  await button('Доработать').click()
+  const parameter = page.getByRole('combobox', { name: 'Что изменить' })
+  await parameter.selectOption('grind')
+  const setting = page.getByLabel('Новая настройка помола')
+  const create = button('Создать пробу с новым помолом')
+  await setting.fill('23 клика')
+  await expect(create).toBeDisabled()
+  await setting.fill('24 клика')
+  await expect(create).toBeEnabled()
+  const before = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+  await page.evaluate(() => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'comandante-c40', label: 'Профиль B' } })))
+  await create.click()
+  await expect(page.getByRole('alert')).toContainText('Кофемолка изменилась')
+  await expect(parameter.locator('option[value="grind"]')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual(logs)
+
+  // A rejection overrides the recorded 4/5, including after offline reload.
+  await page.goto('/#/journal/best%2Fcup')
+  await button('Не повторять').click()
+  await expect(button('Не повторять')).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/#/beans/lot')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: bean.name })).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
+test('V60 profile change on the same grinder model never copies calibrated clicks', async ({page}) => {
+  await page.goto('/#/grinder')
+  const notice = page.getByRole('button', { name: 'Понятно' })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
+  await page.getByRole('button', { name: 'Comandante C40', exact: true }).click()
+  const profile = page.getByLabel('Имя профиля кофемолки')
+  const setting = page.getByPlaceholder('напр. 22 клика').first()
+  await profile.fill('Профиль A')
+  await setting.fill('24 клика')
+  page.once('dialog', dialog => dialog.dismiss())
+  await profile.fill('Профиль B')
+  await expect(profile).toHaveValue('Профиль A')
+  await expect(setting).toHaveValue('24 клика')
+  page.once('dialog', dialog => dialog.accept())
+  await profile.fill('Профиль B')
+  await page.reload()
+  await expect(profile).toHaveValue('Профиль B')
+  await expect(setting).toHaveValue('')
+  await page.getByRole('button', { name: /Red Clix/ }).click()
+  await expect(profile).toHaveValue('Comandante C40')
 })

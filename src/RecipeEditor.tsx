@@ -9,7 +9,7 @@ import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
-import { formatGrind, normalizeGrind } from './grinders/grind'
+import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
 import { settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
@@ -59,10 +59,8 @@ export function RecipeEditor({
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to an older V60 setting.
-  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' && (
-    !initial.grind?.grinder || initial.grind.grinder.id === 'custom' ||
-    initial.grind.grinder.id !== profile.grinder?.id
-  ))
+  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
+    !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)

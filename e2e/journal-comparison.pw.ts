@@ -231,7 +231,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
   await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
   await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
-  await comparison.getByRole('link', { name: 'Изменить дозу или температуру · вторая чашка', exact: true }).click()
+  await comparison.getByRole('link', { name: 'Изменить один параметр · вторая чашка', exact: true }).click()
   const title = page.getByRole('heading', { name: 'Новая проба V60: один параметр', exact: true })
   await expect(title).toBeFocused()
   await expect(page.getByText('Исходная чашка:', { exact: false }).filter({ hasText: second.title })).toBeVisible()

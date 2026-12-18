@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
-import { decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
+import { loadProfile } from './grinders/profile'
+import { grinderLabel } from './grinders/grind'
+import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
@@ -19,8 +21,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   onSave: () => void
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
-  const [temperature, setTemperature] = useState(false)
-  const field = temperature ? 'tempC' : 'doseG'
+  const [field, setField] = useState<TrialField>('doseG')
+  const [grinder, setGrinder] = useState(() => loadProfile().grinder)
+  const grindAvailable = canAdjustGrind(plan, grinder)
+  const temperature = field === 'tempC'
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -35,13 +39,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     (doseTrialIntent && mayResume(choice))
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
-  const value = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
-  const valid = validChange(plan, field, value)
+  const value = field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
+  const valid = validChange(plan, field, value, grinder)
   const [selectedId, setSelectedId] = useState('')
-  const duplicate = plan.method === 'v60' && valid && resumeTrial?.recipes.find(r => r[field] === value)
+  const duplicate = plan.method === 'v60' && valid && resumeTrial?.recipes.find(r =>
+    field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft) : r[field] === value)
   const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
-  const trialLabel = (recipe: Recipe) => recipe.doseG === plan.doseG
-    ? `${recipe.tempC} °C` : `${recipe.doseG} г`
+  const trialLabel = (recipe: Recipe) => {
+    if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
+    if (recipe.tempC !== plan.tempC) return `${recipe.tempC} °C`
+    return `помол · ${recipe.grind?.setting}`
+  }
 
   function choose(option: Decision) {
     const next = option === decision ? null : option
@@ -55,7 +63,15 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
 
   function startTrial() {
     if (duplicate) return
-    const recipe = makeTrial(plan, value, uid(), Date.now(), field)
+    const currentGrinder = loadProfile().grinder
+    if (field === 'grind' && !canAdjustGrind(plan, currentGrinder)) {
+      setGrinder(currentGrinder)
+      setField('doseG')
+      setDraft('')
+      setError('Кофемолка изменилась. Проба не создана.')
+      return
+    }
+    const recipe = makeTrial(plan, value, uid(), Date.now(), field, currentGrinder)
     if (!recipe) return
     const current = readDecision(log)
     if (!mayMakeTrial(current)) {
@@ -125,25 +141,33 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     {mayMakeTrial(decision) && <>
       {plan.method === 'v60' && <label>Что изменить
         <select className="select" value={field} onChange={event => {
-          setTemperature(event.target.value === 'tempC')
+          setField(event.target.value as TrialField)
           setDraft('')
         }}>
           <option value="doseG">Дозу кофе</option>
           <option value="tempC">Температуру воды</option>
+          {grindAvailable && <option value="grind">Помол</option>}
         </select>
       </label>}
-      <label>{temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
-        <input inputMode="decimal" value={draft} placeholder={planValue(plan, field, '')}
+      {plan.method === 'v60' && !grindAvailable &&
+        <p className="small">Для пробы с помолом нужны сохранённая настройка и тот же именованный профиль кофемолки.</p>}
+      <label>{field === 'grind' ? 'Новая настройка помола' : temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
+        <input inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
+          maxLength={field === 'grind' ? 200 : undefined}
+          placeholder={field === 'grind' ? plan.grind?.setting : planValue(plan, field, '')}
           aria-describedby="trial-help" aria-invalid={!!draft && !valid}
           onChange={event => setDraft(event.target.value)} />
       </label>
-      <p className="small" id="trial-help">{
+      {field === 'grind' ? <p className="small" id="trial-help">
+        {grinderLabel(plan.grind)} · {plan.grind?.grinder?.label} · сейчас {plan.grind?.setting}. Укажите другую настройку той же кофемолки.
+        Доза {plan.doseG} г, вода {plan.waterG} г, температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'} и проливы останутся прежними.
+      </p> : <p className="small" id="trial-help">{
         temperature
           ? <>{planValue(plan, 'tempC', ' °C') ?? 'Температура не указана'}. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
           : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
-      }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
+      }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>}
       {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
-      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
+      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с {field === 'grind' ? 'новым помолом' : temperature ? 'новой температурой' : 'новой дозой'}</button>
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>
