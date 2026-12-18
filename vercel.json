@@ -45,6 +45,7 @@
       "dot/255-compare-summary": false,
       "dot/journal-settings-readability": false,
       "dot/cva-103-descriptors": false,
+      "fix/303-cva-closed-intensity": false,
       "fix/cva-103-single-pass": false,
       "fix/292-cva-main-tastes": false,
       "fix/294-cva-select-indicator": false

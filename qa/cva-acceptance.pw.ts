@@ -37,6 +37,7 @@ for (const width of [320, 390]) {
       await form.getByRole('textbox', { name: 'Степень обжарки', exact: true }).fill('Светлая')
       const panels = form.locator('.cva-descriptive > details')
       await expect(panels).toHaveCount(5)
+      await expect(panels.locator('.cva-intensity-summary')).toHaveCount(0)
       // Fresh browser context: record and dismiss the existing global PWA notice
       // through its public UI, not by hiding it with test CSS.
       const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
@@ -160,6 +161,26 @@ for (const width of [320, 390]) {
       await page.reload()
       await page.getByRole('button', { name: 'Синтетическая CVA QA', exact: true }).tap()
       await expect(form.getByRole('textbox', { name: 'Название пробы', exact: true })).toHaveValue('Синтетическая CVA QA')
+      for (const [i, indices] of sections.entries()) {
+        const readings = panels.nth(i).locator('.cva-intensity-summary')
+        await expect(readings).toHaveText(indices.map(index =>
+          (indices.length === 1 ? 'Интенсивность' : names[index]) + ' ' + intensities[index] + ' из 15'))
+        for (const reading of await readings.all()) await expect(reading).toBeVisible()
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await form.locator('.cva-descriptive').screenshot({ path: testInfo.outputPath('03-closed.png') })
+      const aroma = panels.first()
+      const toggle = aroma.locator(':scope > summary')
+      await toggle.tap()
+      await expect(aroma.locator('.cva-intensity-summary:visible')).toHaveCount(0)
+      await aroma.getByRole('combobox').last().selectOption('')
+      await toggle.tap()
+      await expect(aroma.locator('.cva-intensity-summary')).toHaveText(['Аромат сухого кофе 0 из 15'])
+      await toggle.tap()
+      await aroma.getByRole('combobox').first().selectOption('')
+      await toggle.tap()
+      await expect(aroma.locator('.cva-intensity-summary')).toHaveCount(0)
+      await expect(form.getByRole('button', { name: 'Скачать пробу CVA (JSON)' })).toBeDisabled()
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), storageKey)).toEqual(stored)
     })
   }

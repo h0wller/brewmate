@@ -220,7 +220,14 @@ export function CvaForms() {
           <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
           <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
           {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
-            <summary>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</summary>
+            <summary>
+              <span>{panel.title}{panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}</span>
+              {panel.sections.map(index => draft.intensity[index] === null ? null : (
+                <span key={index} className="cva-intensity-summary">
+                  {panel.sections.length === 1 ? 'Интенсивность' : CVA_SECTIONS[index]} {draft.intensity[index]} из 15
+                </span>
+              ))}
+            </summary>
             <div className="cva-intensity-fields">
               {panel.sections.map(index => <Scale key={index} label={'Интенсивность: ' + CVA_SECTIONS[index]}
                 min={0} max={15} value={draft.intensity[index]}

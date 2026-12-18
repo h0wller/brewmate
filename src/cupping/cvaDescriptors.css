@@ -13,6 +13,18 @@
   font-weight: 600;
 }
 
+.cva-intensity-summary {
+  display: block;
+  color: var(--bmux-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.cva-descriptor-group[open] > summary > .cva-intensity-summary {
+  display: none;
+}
+
 .cva-descriptor-group > summary:focus-visible,
 .cva-descriptor-choice:has(input:focus-visible) {
   outline: 2px solid var(--bmux-accent);
