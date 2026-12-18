@@ -345,7 +345,6 @@ main:has(.bmux-lab-home) { max-width: 1080px; }
      instead of floating it over the right edge of controls like the scale selects. */
   main:has(.cva-editor) .companion-fab {
     position: static;
-    display: block;
     margin: 8px 0 0 auto;
     z-index: auto;
   }

@@ -531,6 +531,7 @@ for (const width of [320, 390]) {
     test(`CVA-103 companion button stays clear of the CVA editor at ${width}px / ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
+      expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
       await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
       const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
       // The global offline-ready notice can cover the bottom of the viewport; dismiss it through its UI if shown.
@@ -567,6 +568,10 @@ for (const width of [320, 390]) {
       const tabsAfter = await page.locator('.tabs').boundingBox()
       expect(docked && tabsAfter).toBeTruthy()
       expect(Math.max(0, Math.min(docked!.y + docked!.height, tabsAfter!.y + tabsAfter!.height) - Math.max(docked!.y, tabsAfter!.y))).toBe(0)
+      const icon = await fab.locator('svg').boundingBox()
+      expect(icon && docked).toBeTruthy()
+      expect(Math.abs(icon!.x + icon!.width / 2 - (docked!.x + docked!.width / 2))).toBeLessThanOrEqual(1)
+      expect(Math.abs(icon!.y + icon!.height / 2 - (docked!.y + docked!.height / 2))).toBeLessThanOrEqual(1)
       const panel = page.locator('.companion-panel')
       await fab.click()
       await expect(panel).toBeVisible()
