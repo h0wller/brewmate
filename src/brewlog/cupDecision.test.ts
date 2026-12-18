@@ -84,3 +84,14 @@ it('resumes only a temperature change on V60', () => {
   expect(unfinishedTrial(cup, [trial], [cup])).toBe(trial)
   expect(unfinishedTrial(cup, [{ ...trial, doseG: 16 }], [cup])).toBeUndefined()
 })
+
+it('links a saved repeat for comparison without treating an edited repeat as a trial', () => {
+  const recipe = { ...plan, id: 'repeat', createdAt: 555, tempC: 95 }
+  const next = { ...cup, id: 'next', recipeId: recipe.id }
+  const unlink = linkSource(recipe.id, cup, 'repeat')
+  expect(unfinishedTrial(cup, [recipe], [cup])).toBeUndefined()
+  expect(trialSource(next, [cup, next])).toBe(cup)
+  expect(trialSource(next, [{ ...cup, createdAt: 777 }, next])).toBeUndefined()
+  if (unlink) unlink()
+  expect(trialSource(next, [cup, next])).toBeUndefined()
+})

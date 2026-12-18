@@ -312,9 +312,29 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     expect(page.url()).toContain(winner.id)
     await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
     await expect(page.locator('.timer-page')).toContainText('Помол · 24 клика')
-    await expect(page.locator('.timer-facts')).toContainText('250 г воды')
+    await expect(page.locator('.timer-facts span')).toHaveText(['15 г кофе', '250 г воды', '93 °C'])
     await page.getByRole('button', { name: /Изменить рецепт/ }).click()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
+    await page.getByRole('button', { name: '← Назад' }).click()
+    const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+    const [original] = await logs()
+    await page.clock.install()
+    await page.clock.fastForward(5000)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+    await page.clock.fastForward(181_000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await page.getByText('Сравнить с исходной чашкой').click()
+    const [repeat, unchanged] = await logs()
+    expect(await logs()).toHaveLength(2)
+    expect(unchanged).toEqual(original)
+    expect(repeat).toMatchObject({
+      recipeId: winner.id, beanId: original.beanId, waterG: original.waterG, doseG: original.doseG,
+      tempC: original.tempC, grind: original.grind, steps: original.steps,
+    })
+    await expect(page.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')).toHaveText(['Повторить', '—'])
+    await expect(page.getByRole('row', { name: /Помол по плану/ }).getByRole('cell')).toHaveText(['24 клика', '24 клика'])
+    await expect(page.getByText(/нет подтверждения, что кофемолка одна и та же/)).toBeVisible()
   } finally {
     await offline.close()
   }

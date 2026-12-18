@@ -127,9 +127,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>
+      {comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
+        {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
+      </ul>}
       <table>
         <caption>{source.title} → {log.title}</caption>
-        <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Проба</th></tr></thead>
+        <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Сейчас</th></tr></thead>
         <tbody>
           <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
           {comparison.rows.map(row => <tr key={row.label}>

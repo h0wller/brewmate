@@ -37,11 +37,16 @@ export function makeTrial(plan: RepeatPlan, value: number, id: string, createdAt
   return { ...plan, id, createdAt, title: 'Проба · ' + name, [field]: value }
 }
 
-export function linkSource(recipeId: string, log: BrewLog) {
+function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
+  // Keep the original two-part trial identity for existing unfinished trials.
+  return JSON.stringify(kind === 'repeat' ? [log.id, log.createdAt, kind] : [log.id, log.createdAt])
+}
+
+export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
   try {
     const key = sourceKey(recipeId)
     if (localStorage.getItem(key) !== null) return false
-    const identity = JSON.stringify([log.id, log.createdAt])
+    const identity = sourceIdentity(log, kind)
     localStorage.setItem(key, identity)
     if (localStorage.getItem(key) !== identity) return false
     return () => {
@@ -57,7 +62,9 @@ export function trialSource(log: BrewLog, history: BrewLog[]) {
   try {
     const raw = localStorage.getItem(sourceKey(log.recipeId))
     if (!raw) return
-    const matches = history.filter(row => row.id !== log.id && JSON.stringify([row.id, row.createdAt]) === raw)
+    const matches = history.filter(row => row.id !== log.id && (
+      sourceIdentity(row) === raw || sourceIdentity(row, 'repeat') === raw
+    ))
     return matches.length === 1 ? matches[0] : undefined
   } catch { return }
 }
@@ -68,7 +75,7 @@ export function unfinishedTrial(source: BrewLog, recipes: Recipe[], history: Bre
   const plan = repeatPlanFromLog(source)
   if (!plan) return
   const completed = new Set(history.map(row => row.recipeId))
-  const identity = JSON.stringify([source.id, source.createdAt])
+  const identity = sourceIdentity(source)
   for (const recipe of recipes) {
     if (!recipe.id || completed.has(recipe.id) ||
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue

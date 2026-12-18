@@ -1,5 +1,5 @@
 import { recipeBeanLabel } from './recipeStart'
-import { unfinishedTrial } from './brewlog/cupDecision'
+import { linkSource, unfinishedTrial } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -203,8 +203,13 @@ export default function App() {
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
+    if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
-    if ('error' in result) return result.error
+    if ('error' in result) {
+      unlink?.()
+      return result.error
+    }
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
