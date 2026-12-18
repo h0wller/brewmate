@@ -61,6 +61,13 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const massLabel = loggedMassLabel(log)
   const readableSteps = hasReadableSteps(log.steps)
+  const stepDescription = (index: number) => {
+    const { note, valve } = log.steps[index]
+    const action = note || `Шаг ${index + 1}`
+    if (log.method !== 'hario-switch') return action
+    const position = valve === 'open' ? 'открыт' : valve === 'closed' ? 'закрыт' : 'не указан'
+    return `${action} · Клапан ${position} по плану`
+  }
   const hasWeightTrace = Array.isArray(log.curve) && log.curve.length > 1
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))
@@ -389,7 +396,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
                 {stepStats(log.curve, log.steps).map(st => (
                   <li key={st.index}>
                     <span className="t">{fmt(st.end)}</span>
-                    <span className="n">{st.note || `Шаг ${st.index + 1}`}</span>
+                    <span className="n">{stepDescription(st.index)}</span>
                     <span className="w">
                       {st.actualG === null ? '—' : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
                     </span>
@@ -410,7 +417,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               <ol>
                 {stepStats([], repeatPlan.steps).map(step => (
                   <li key={step.index}>
-                    <span>{step.note || `Шаг ${step.index + 1}`}</span>
+                    <span>{stepDescription(step.index)}</span>
                     <span className="small">
                       {fmt(step.start)} → {fmt(step.end)} · {repeatPlan.steps[step.index].pourTo} г воды к концу шага
                     </span>

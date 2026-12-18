@@ -157,7 +157,7 @@ test('old imported bean metadata cannot block the new recipe form', async ({ pag
   expect(raw.beans[0]).toEqual(legacy)
 })
 
-test('Hario Switch recipe exposes manual valve stages in its timer', async ({ page }) => {
+test('Hario Switch preserves custom notes and planned valve positions through journal repeat', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/brew/new')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
@@ -170,6 +170,8 @@ test('Hario Switch recipe exposes manual valve stages in its timer', async ({ pa
   await expect(secondValve).toHaveValue('open')
   await firstValve.selectOption('open')
   await secondValve.selectOption('closed')
+  await page.getByLabel('Шаг 1: заметка').fill('Смочить кофе')
+  await page.getByLabel('Шаг 2: заметка').fill('Выдержать')
   await page.getByLabel('Название', { exact: true }).fill('Мой Switch')
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.getByText('Мой Switch', { exact: true }).click()
@@ -185,4 +187,14 @@ test('Hario Switch recipe exposes manual valve stages in its timer', async ({ pa
   await expect(active).toContainText('Клапан: открой вручную')
   await page.clock.fastForward(121_000)
   await expect(active).toContainText('Клапан: закрой вручную')
+  await page.clock.fastForward(61_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByText('Детали заваривания', { exact: true }).click()
+  const steps = page.getByRole('region', { name: 'Шаги по плану' }).getByRole('listitem')
+  await expect(steps).toContainText([/Смочить кофе.*Клапан открыт/, /Выдержать.*Клапан закрыт/])
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await page.getByRole('button', { name: 'Сохранить удачный план' }).click()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  await expect(page.locator('.steps li')).toContainText([/Смочить кофе.*открой вручную/, /Выдержать.*закрой вручную/])
+  await expect(page.getByRole('timer')).toHaveText('0:00')
 })

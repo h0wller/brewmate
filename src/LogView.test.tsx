@@ -96,3 +96,17 @@ describe('LogView saved mass provenance', () => {
     expect(verified).not.toContain('Сохранённая масса: 280 г')
   })
 })
+
+it('shows planned Switch positions alongside the recorded curve without inferring a valve from old notes', () => {
+  const cup = log({
+    method: 'hario-switch',
+    steps: [
+      { duration: 120, pourTo: 334, valve: 'closed', note: 'Выдержать' },
+      { duration: 120, pourTo: 334, note: 'Открыть клапан' },
+    ],
+    curve: [{ t: 0, g: 0 }, { t: 240, g: 334 }],
+  })
+  const html = renderTrial(log({ id: 'source' }), cup)
+  expect(html).toContain('Выдержать · Клапан закрыт по плану')
+  expect(html).toContain('Открыть клапан · Клапан не указан по плану')
+})
