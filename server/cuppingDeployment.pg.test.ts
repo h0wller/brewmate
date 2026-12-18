@@ -14,8 +14,9 @@ test.skipIf(!process.env.BM_QA_PGLITE).each(['sca-104-2024','sca-103-2024'] as c
     const rpcToken = 'a0'.repeat(32)
     await db.query('insert into bm_cupping_v1.access values($1)',[hash(rpcToken)])
     const grantSql = await readFile(new URL('../experiments/cupping-room/issue-organizer-code.sql',import.meta.url),'utf8')
-    const { rows } = await db.query<{ organizer_code:string; expires_at:Date }>(grantSql)
-    const grant = rows[0].organizer_code
+    const { rows } = await db.query(grantSql)
+    const grant: unknown = rows[0]?.organizer_code
+    if (typeof grant !== 'string') throw new Error('Expected an organizer code from SQL')
     expect(grant).toMatch(/^[a-f0-9]{64}$/)
     expect((await db.query('select digest from bm_cupping_v1.organizers')).rows).toEqual([{digest:hash(grant)}])
     await db.exec('set role anon')
