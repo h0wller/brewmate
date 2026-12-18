@@ -202,7 +202,7 @@ export function RecipeEditor({
       )}
       <section className="recipe-panel ">
         <h2>Параметры · {methodLabel}</h2>
-        {initial && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
+        {initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input

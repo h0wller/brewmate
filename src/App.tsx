@@ -1,5 +1,4 @@
-import { recipeBeanLabel, type BrewMethod } from './recipeStart'
-import { METHODS } from './beans/engine'
+import { recipeBeanLabel } from './recipeStart'
 import { unfinishedTrial } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
@@ -653,8 +652,8 @@ export default function App() {
     }
   }
 
-  const recipeContext = (recipe: Recipe) => recipe.beanId && (
-    <div className="meta">{METHODS[recipe.method as BrewMethod]?.label ?? 'Метод неизвестен'} · {recipeBeanLabel(recipe, beans)}</div>
+  const recipeContext = (recipe: Recipe) => recipe.method === 'v60' && recipe.beanId && (
+    <div className="meta">V60 · {recipeBeanLabel(recipe, beans)}</div>
   )
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
