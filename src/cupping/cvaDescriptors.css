@@ -70,12 +70,20 @@
   overflow-wrap: anywhere;
 }
 
-.cva-descriptor-choice[data-tone="floral"] { --cva-tone: #ba8ded; }
-.cva-descriptor-choice[data-tone="fruit"] { --cva-tone: #ef9b79; }
-.cva-descriptor-choice[data-tone="berry"] { --cva-tone: #db82ab; }
-.cva-descriptor-choice[data-tone="citrus"] { --cva-tone: #e7bd58; }
-.cva-descriptor-choice[data-tone="green"] { --cva-tone: #79b99a; }
-.cva-descriptor-choice[data-tone="roast"] { --cva-tone: #b98f73; }
+.cva-descriptor-choice[data-tone="floral"] { --cva-tone: #c44c91; }
+.cva-descriptor-choice[data-tone="fruit"] { --cva-tone: #cd5a4d; }
+.cva-descriptor-choice[data-tone="berry"] { --cva-tone: #b63956; }
+.cva-descriptor-choice[data-tone="dried-fruit"] { --cva-tone: #b96144; }
+.cva-descriptor-choice[data-tone="citrus"] { --cva-tone: #c98e24; }
+.cva-descriptor-choice[data-tone="sour"] { --cva-tone: #b49a26; }
+.cva-descriptor-choice[data-tone="fermented"] { --cva-tone: #8c902f; }
+.cva-descriptor-choice[data-tone="green"] { --cva-tone: #4c925d; }
+.cva-descriptor-choice[data-tone="chemical"] { --cva-tone: #4980ad; }
+.cva-descriptor-choice[data-tone="papery-musty"] { --cva-tone: #3695a5; }
+.cva-descriptor-choice[data-tone="roast"] { --cva-tone: #c45b37; }
+.cva-descriptor-choice[data-tone="nut-cocoa"] { --cva-tone: #967359; }
+.cva-descriptor-choice[data-tone="spice"] { --cva-tone: #a04456; }
+.cva-descriptor-choice[data-tone="sweet"] { --cva-tone: #cf7747; }
 
 .cva-descriptor-choice[data-checked="true"]:not(:has(input:focus-visible)) {
   outline: 1px solid var(--bmux-accent);

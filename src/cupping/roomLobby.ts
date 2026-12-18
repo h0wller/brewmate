@@ -4,9 +4,9 @@ import { hostProgress, joinRoom, roomClock, startRoom, type RoomWorkflow } from 
 export type LobbyActor = { role: 'host' } | { role: 'participant'; memberId: string }
 export type LobbyAction = 'join' | 'start'
 
-export function actOnLobby(room: RoomWorkflow, actor: LobbyActor, action: LobbyAction, now: number) {
+export function actOnLobby(room: RoomWorkflow, actor: LobbyActor, action: LobbyAction, now: number, expectedParticipants?:unknown) {
   if (action === 'join' && actor.role === 'participant') return joinRoom(room, actor.memberId)
-  if (action === 'start' && actor.role === 'host') return startRoom(room, now)
+  if (action === 'start' && actor.role === 'host') return startRoom(room, now, expectedParticipants)
   return { ok:false, reason:'forbidden' } as const
 }
 

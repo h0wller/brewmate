@@ -23,7 +23,7 @@ export type RoomWorkflow = {
   manualStage?: {index:number; at:number; pausedMs?:number}
   timing?: {pausedAt:number|null; pausedMs:number}
 }
-type Result = { ok: true; room: RoomWorkflow } | { ok: false; reason: 'invalid' | 'full' | 'started' | 'not-ready' | 'not-started' | 'not-member' | 'submitted' | 'stage-too-early' | 'stale-stage' | 'timer-paused' }
+type Result = { ok: true; room: RoomWorkflow } | { ok: false; reason: 'invalid' | 'full' | 'started' | 'not-ready' | 'roster-changed' | 'not-started' | 'not-member' | 'submitted' | 'stage-too-early' | 'stale-stage' | 'timer-paused' }
 const validClock = (n: number) => Number.isSafeInteger(n) && n >= 0
 const wholeBetween = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max
 
@@ -58,11 +58,15 @@ export function joinRoom(room: RoomWorkflow, id: string): Result {
 }
 
 /** Server time in milliseconds. Repeated start never resets the shared clock. */
-export function startRoom(room: RoomWorkflow, now: number): Result {
+export function startRoom(room: RoomWorkflow, now: number, expectedParticipants?:unknown): Result {
   if (room.startedAt !== null) return { ok:true, room }
   if (!validClock(now)) return { ok:false, reason:'invalid' }
-  if (room.members.length !== room.setup.target) return { ok:false, reason:'not-ready' }
-  return { ok:true, room: { ...room, startedAt:now,
+  const current = room.members.length
+  if (expectedParticipants !== undefined && expectedParticipants !== current) return {ok:false,reason:'roster-changed'}
+  if (current < 2 || current > room.setup.target || (current !== room.setup.target && expectedParticipants === undefined))
+    return {ok:false,reason:'not-ready'}
+  // Joining closes on start. The actual roster is now the target for reveal, not unused seats.
+  return { ok:true, room: { ...room, setup:current === room.setup.target ? room.setup : {...room.setup,target:current}, startedAt:now,
     ...(room.setup.manualSteps ? {manualStage:{index:0,at:now}} : {}) } }
 }
 

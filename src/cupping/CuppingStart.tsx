@@ -71,6 +71,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
         </label>)}
         <label>Число дегустаторов <input required name="scorers" type="number" min={2} max={24} value={target}
           onChange={event => { setTarget(event.target.value); setError('') }} /></label>
+        <p className="small">Это максимум. Начать можно, когда подключились хотя бы два дегустатора.</p>
         <label className="cupping-start-method"><input type="checkbox" name="host-tastes" checked={hostTastes}
           onChange={event => setHostTastes(event.target.checked)} /> Я тоже оцениваю кофе</label>
         <p className="small">{hostTastes

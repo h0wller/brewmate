@@ -181,7 +181,9 @@ export function createCuppingLobbyService({
         const stopped = setRoomTimerPaused(state.workflow,true,time)
         next = {...state,revealed:true,revealedAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
       } else {
-        const result = actOnLobby(state.workflow, actor, action, time)
+        const expected = action === 'start' && data && typeof data === 'object' && 'expectedParticipants' in data
+          ? data.expectedParticipants : undefined
+        const result = actOnLobby(state.workflow, actor, action, time, expected)
         if (!result.ok) return fail(result.reason === 'forbidden' ? 403 : 409, result.reason)
         if (result.room === state.workflow) return {status:200,body:view(state)}
         next = {...state,workflow:result.room}

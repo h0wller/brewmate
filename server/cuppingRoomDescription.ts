@@ -43,7 +43,10 @@ export function descriptiveRoomSummary(lots: readonly string[], entries: readonl
       name,count:ballots.length,
       intensity:CVA_SECTIONS.map((section,i) => {
         const values = ballots.map(ballot => ballot.intensity[i]).filter(value => validScale(value,0,15))
-        return {section,count:values.length,mean:values.length ? values.reduce((a,b) => a+b,0)/values.length : null}
+        return {
+          section,count:values.length,mean:values.length ? values.reduce((a,b) => a+b,0)/values.length : null,
+          range:values.length > 1 ? {min:Math.min(...values),max:Math.max(...values)} : null,
+        }
       }),
       tags:CVA_DESCRIPTOR_GROUPS.map(({title,options},i) => ({
         title,denominator:ballots.filter(ballot => ballot.tagGroupsReviewed[i]).length,
