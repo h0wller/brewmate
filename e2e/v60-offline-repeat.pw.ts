@@ -88,6 +88,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     // A restored tab can already be on /#/journal. A hash-only navigation
     // returns null, so request the cold document from a new blank tab.
     page = await context.newPage()
+    await page.clock.install({ time: winner.createdAt + 86_400_000 })
     const response = await page.goto('/#/')
     expect(response?.fromServiceWorker()).toBe(true)
     const card = page.locator('.card').filter({ hasText: winner.title })
@@ -301,6 +302,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
   const offline = await launch(true)
   try {
     const page = await offline.newPage()
+    await page.clock.install({ time: winner.createdAt + 86_400_000 })
     await page.goto('/')
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -318,7 +320,6 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await page.getByRole('button', { name: '← Назад' }).click()
     const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
     const [original] = await logs()
-    await page.clock.install()
     await page.clock.fastForward(5000)
     await expect(page.getByRole('timer')).toHaveText('0:00')
     await page.getByRole('button', { name: 'Старт', exact: true }).click()
@@ -328,6 +329,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     const [repeat, unchanged] = await logs()
     expect(await logs()).toHaveLength(2)
     expect(unchanged).toEqual(original)
+    expect(repeat.startedAt - original.createdAt).toBeGreaterThanOrEqual(86_400_000)
     expect(repeat).toMatchObject({
       recipeId: winner.id, beanId: original.beanId, waterG: original.waterG, doseG: original.doseG,
       tempC: original.tempC, grind: original.grind, steps: original.steps,
