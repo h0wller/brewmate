@@ -627,6 +627,7 @@ test('simulated R2 measurement survives backup export and restore in a fresh pro
   await panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('25')
   await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('100')
   await panel.getByRole('button', { name: 'Прикрепить замер к этой чашке', exact: true }).click()
+  await expect(panel.getByText('Замер с R2 сохранён на устройстве.', { exact: true })).toBeVisible()
   const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
   expect(stored).toHaveLength(1)
   expect(stored[0].measurement.readings[0]).toMatchObject({
