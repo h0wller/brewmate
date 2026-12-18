@@ -13,7 +13,6 @@ import type { ExtractionRecord } from './records'
 import { useR2LabCapture } from './readonlyLab/useR2LabCapture'
 
 const fields = [
-  ['tds', 'TDS напитка, %'],
   ['dryDose', 'Фактическая доза, г (необязательно)'],
   ['beverageMass', 'Масса напитка без тары, г (необязательно)'],
 ] as const
@@ -119,71 +118,87 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       if (inflight.current === controller) inflight.current = null
     }
   }
-  return <section aria-labelledby={title} className="card" style={{ display: 'block', marginBlock: 12 }}>
+  return <section aria-labelledby={title} className="extraction-entry log-view-section">
     <h2 id={title}>Экстракция</h2>
-    <p id={title + '-help'} className="small">Внесите TDS. Для расчёта EY нужны доза кофе и вес готового напитка.</p>
+    <p id={title + '-help'} className="small">Сохраните TDS или добавьте данные для расчёта EY.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     <form aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
-        <legend>Ручной замер</legend>
-        <label style={{ display: 'block' }}>Рефрактометр
-          <select className="select" name="instrument" style={{ display: 'block', width: '100%', minHeight: 44 }}
-            value={instrument} onChange={event => { change(); setInstrument(event.currentTarget.value === 'difluid-r2' ? 'difluid-r2' : 'other-refractometer') }}>
-            <option value="other-refractometer">Другой рефрактометр</option><option value="difluid-r2">DiFluid R2</option>
-          </select>
-        </label>
-        {fields.map(([name, label]) => <div key={name}>
-          <label style={{ display: 'block' }}>{label}
-            <input className="select" name={name} type="text" inputMode="decimal" required={name === 'tds'} maxLength={24}
-              style={{ display: 'block', width: '100%', minHeight: 44, fontSize: '1rem' }}
-              aria-describedby={name === 'dryDose' && suggestedDose && doseOverride === null ? title + '-dose' : undefined}
-              value={name === 'dryDose' ? visibleDose : values[name]}
-              onChange={event => {
+        <legend className="extraction-legend">Ручной замер</legend>
+        <div className="extraction-fields">
+          <label>TDS напитка, %
+            <input className="select" name="tds" type="text" inputMode="decimal" required maxLength={24}
+              value={values.tds} onChange={event => {
                 change()
-                const value = event.currentTarget.value
-                if (name === 'dryDose') { setDoseOverride(value); setDoseConfirmedFor('') }
-                else setValues(v => ({ ...v, [name]: value }))
+                const tds = event.currentTarget.value
+                setValues(v => ({ ...v, tds }))
               }} />
           </label>
-          {name === 'dryDose' && suggestedDose && doseOverride === null &&
-            <p className="small" id={title + '-dose'}>Из записи заваривания. Исправьте, если доза отличалась.</p>}
-        </div>)}
-        {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
-          style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-          <input type="checkbox" checked={doseConfirmed} onChange={event => {
-            change()
-            setDoseConfirmedFor(event.currentTarget.checked ? suggestedDose : '')
-          }} />
-          Я использовал {suggestedDose.replace('.', ',')} г кофе
-        </label>}
+          <label>Рефрактометр
+            <select className="select" name="instrument"
+              value={instrument} onChange={event => { change(); setInstrument(event.currentTarget.value === 'difluid-r2' ? 'difluid-r2' : 'other-refractometer') }}>
+              <option value="other-refractometer">Другой рефрактометр</option><option value="difluid-r2">DiFluid R2</option>
+            </select>
+          </label>
+        </div>
+        <details className="extraction-masses">
+          <summary>Рассчитать EY{visibleDose && Number.isFinite(Number(visibleDose.replace(',', '.'))) && ` · доза ${visibleDose.replace('.', ',')} г`}</summary>
+          <div className="extraction-fields">
+            {fields.map(([name, label]) => <div key={name}>
+              <label>{label}
+                <input className="select" name={name} type="text" inputMode="decimal" maxLength={24}
+                  aria-describedby={name === 'dryDose' && suggestedDose && doseOverride === null ? title + '-dose' : undefined}
+                  value={name === 'dryDose' ? visibleDose : values[name]}
+                  onChange={event => {
+                    change()
+                    const value = event.currentTarget.value
+                    if (name === 'dryDose') { setDoseOverride(value); setDoseConfirmedFor('') }
+                    else setValues(v => ({ ...v, [name]: value }))
+                  }} />
+              </label>
+              {name === 'dryDose' && suggestedDose && doseOverride === null &&
+                <p className="small" id={title + '-dose'}>Из записи заваривания. Исправьте, если доза отличалась.</p>}
+            </div>)}
+          </div>
+          {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
+            style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            <input type="checkbox" checked={doseConfirmed} onChange={event => {
+              change()
+              setDoseConfirmedFor(event.currentTarget.checked ? suggestedDose : '')
+            }} />
+            Я использовал {suggestedDose.replace('.', ',')} г кофе
+          </label>}
+        </details>
         <button type="submit" className="btn secondary" style={{ minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
-        <fieldset style={{ border: 0, padding: 0, margin: '12px 0 0', minInlineSize: 0 }}>
-          <legend style={{ padding: 0, fontWeight: 600 }}>DiFluid R2 по Bluetooth</legend>
-          {!r2Supported ? <p className="small">Bluetooth недоступен в этом браузере. Введите показание прибора вручную.</p> : <>
-            <p className="small">Используются те же поля дозы и веса напитка.</p>
-            {canConnectR2 && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={connectR2}>Подключить R2</button>}
-            {r2.error && <p role="status">{r2.error}</p>}
-            {r2State.kind === 'connecting' && <p role="status">Подключение к R2…</p>}
-            {r2.identity && <p className="small">Источник: DiFluid R2 · {r2.identity.model} · {r2.identity.firmware}</p>}
-            {r2State.kind === 'ready' && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={armR2}>Принять измерение с R2</button>}
-            {r2State.kind === 'arming' && <p role="status">Подготовка к измерению…</p>}
-            {r2State.kind === 'waiting' && <p role="status">Нажмите кнопку измерения на R2.</p>}
-            {r2State.kind === 'measuring' && <p role="status">Измерение…</p>}
-            {r2State.kind === 'failed' && <p role="status">Измерение не завершилось. Подключите прибор заново.</p>}
-            {r2State.kind === 'disconnected' && <p role="status">Соединение потеряно. Показания сброшены.</p>}
-            {r2Result && <>
-              <p role="status">TDS напитка: {format.format(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
-              <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
-              <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
+        <details className="extraction-r2">
+          <summary>DiFluid R2 по Bluetooth</summary>
+          <fieldset style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }} aria-label="Замер с DiFluid R2">
+            {!r2Supported ? <p className="small">Здесь Bluetooth недоступен. Введите TDS вручную. На iPhone для подключения можно открыть BrewMate в Bluefy.</p> : <>
+              <p className="small">Используются те же поля дозы и веса напитка.</p>
+              {canConnectR2 && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={connectR2}>Подключить R2</button>}
+              {r2.error && <p role="status">{r2.error}</p>}
+              {r2State.kind === 'connecting' && <p role="status">Подключение к R2…</p>}
+              {r2.identity && <p className="small">Источник: DiFluid R2 · {r2.identity.model} · {r2.identity.firmware}</p>}
+              {r2State.kind === 'ready' && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={armR2}>Принять измерение с R2</button>}
+              {r2State.kind === 'arming' && <p role="status">Подготовка к измерению…</p>}
+              {r2State.kind === 'waiting' && <p role="status">Нажмите кнопку измерения на R2.</p>}
+              {r2State.kind === 'measuring' && <p role="status">Измерение…</p>}
+              {r2State.kind === 'failed' && <p role="status">Измерение не завершилось. Подключите прибор заново.</p>}
+              {r2State.kind === 'disconnected' && <p role="status">Соединение потеряно. Показания сброшены.</p>}
+              {r2Result && <>
+                <p role="status">TDS напитка: {format.format(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
+              </>}
             </>}
-          </>}
-        </fieldset>
+          </fieldset>
+        </details>
       </fieldset>
     </form>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {history.records.length > 0 && <ul aria-label="Сохранённые замеры">
+    {history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры">
       {history.records.map((r, i) => {
         const measurement = readExtractionMeasurement(r.measurement)
         if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>

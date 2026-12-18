@@ -1,0 +1,36 @@
+.log-view { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.log-view > h1 { margin: 0; font-size: clamp(24px, 6vw, 36px); }
+.log-view > .back { justify-self: start; min-height: 44px; margin: 0; }
+.log-view-meta { color: var(--bmux-muted); margin: 0; font-size: 14px; }
+.log-view-plan {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center; margin: 0; padding: 10px 4px;
+  background: var(--bmux-surface); border-radius: 14px;
+}
+.log-view-plan dt { color: var(--bmux-muted); font-size: 12px; }
+.log-view-plan dd { margin: 4px 0 0; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.log-view > .cup-decision { margin: 0; }
+.log-view > [role="status"]:empty { display: none; }
+.log-view-section { border-top: 1px solid var(--bmux-border); padding-top: 10px; }
+.log-view-section h2, .log-view .extraction-entry h2 { font-size: 16px; margin: 0 0 8px; }
+.log-view .log-view-ratings, .log-view .log-view-tastes { flex-wrap: wrap; margin-block: 4px 8px; }
+.log-view :is(.log-view-ratings, .log-view-tastes) .chip { min-height: 44px; flex: 1 1 auto; }
+.log-view-section textarea { display: block; min-height: 52px; width: 100%; }
+.log-view-disclosure { border-top: 1px solid var(--bmux-border); }
+.log-view summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 650; }
+.log-view-disclosure-body { display: grid; gap: 8px; padding-block-end: 8px; }
+.log-view-finding + .log-view-finding { border-top: 1px solid var(--bmux-border); padding-top: 8px; }
+.log-view-record-actions .danger, .log-view-disclosure-body .btn { width: auto; min-height: 44px; margin: 0; }
+.log-view-record-actions { border-top: 1px solid var(--bmux-border); padding-top: 8px; }
+.extraction-entry > .small { margin-block: 4px 8px; }
+.extraction-legend { font-size: 13px; font-weight: 650; }
+.extraction-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.extraction-fields > * { min-width: 0; }
+.extraction-fields label { display: block; font-size: 13px; }
+.extraction-fields .select { display: block; width: 100%; min-height: 44px; margin: 0; font-size: 1rem; }
+.extraction-masses summary { font-size: 14px; }
+.extraction-fields p { margin-block: 4px 0; }
+.extraction-entry .btn { width: auto; margin-block: 6px 0; }
+.extraction-r2 { margin-top: 6px; border-top: 1px solid var(--bmux-border); }
+.extraction-r2 .small { margin-block: 3px 6px; }
+.extraction-history { padding-inline-start: 20px; margin-block: 8px 0; font-size: 14px; }

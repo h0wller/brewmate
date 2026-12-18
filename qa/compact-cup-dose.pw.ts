@@ -10,7 +10,7 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
     steps: [{ duration: 300, pourTo: 1002 }],
   }
   await page.addInitScript(log => {
-    localStorage.setItem('brewmate.logs.v1', JSON.stringify([log]))
+    if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([log]))
     localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
       id: log.recipeId, title: 'Отредактированный Moccamaster', method: log.method,
       doseG: 55, waterG: log.waterG, tempC: log.tempC, steps: log.steps, createdAt: 3000,
@@ -25,10 +25,25 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   expect((await decision.boundingBox())?.height).toBeLessThan(160)
   await decision.getByRole('button', { name: 'Повторить', exact: true }).click()
   await expect(decision.getByRole('button', { name: 'Сохранить удачный план' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Как получилась чашка?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Оценка: 4 из 5' }).click()
+  const notes = page.getByLabel('Заметка о вкусе или следующей пробе')
+  await notes.fill('Карамель. Повторить.')
+  const details = page.getByText('Детали заваривания', { exact: true })
+  await expect(page.getByLabel('Зерно', { exact: true })).not.toBeVisible()
+  await details.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Зерно', { exact: true })).toBeVisible()
+  await expect(page.getByText('Температура по плану: 96 °C')).toBeVisible()
+  await details.click()
+  await expect(page.getByLabel('Зерно', { exact: true })).not.toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   const dose = panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
   const mass = panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true })
+  await expect(dose).not.toBeVisible()
+  await panel.getByText('Рассчитать EY · доза 65 г', { exact: true }).click()
   await expect(dose).toHaveValue('65')
   await expect(mass).toHaveValue('')
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,3')
@@ -37,5 +52,9 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   await panel.getByRole('button', { name: 'Сохранить замер', exact: true }).click()
   await expect(panel.getByRole('listitem')).toContainText('расчётный EY 18%')
   await expect(dose).toHaveValue('65')
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].doseG)).toBe(65)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0])
+  expect(saved).toMatchObject({ doseG: 65, rating: 4, notes: 'Карамель. Повторить.' })
+  await page.reload()
+  await expect(notes).toHaveValue('Карамель. Повторить.')
+  await expect(panel.getByRole('listitem')).toContainText('расчётный EY 18%')
 })

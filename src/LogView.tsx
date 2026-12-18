@@ -1,3 +1,4 @@
+import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
@@ -121,28 +122,20 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [focusHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
 
   return (
-    <div>
+    <div className="log-view">
       <button className="back" onClick={onBack}>← Журнал</button>
       <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
-      <div className="small" style={{ marginTop: 0 }}>{fmtDate(log.startedAt)}</div>
-      <p>{typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</p>
+      <p className="log-view-meta">{fmtDate(log.startedAt)} · {typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</p>
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
       {pendingDeletion
         ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
         : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
 
-      <div className="card statGrid" style={{ cursor: 'default' }}>
-        <div><div className="recVal">{fmt(log.durationS)}</div><div className="small">время</div></div>
-        <div>
-          <div className="recVal">{log.finalG !== undefined ? Math.round(log.finalG) : '—'}</div>
-          <div className="small">г в итоге (план {Number.isFinite(log.waterG) ? log.waterG : '—'})</div>
-        </div>
-        <div><div className="recVal">{Number.isFinite(log.tempC) ? `${log.tempC}°` : '—'}</div><div className="small">вода</div></div>
-      </div>
-      <div className="small" style={{ marginTop: 0 }}>
-        {Number.isFinite(log.doseG) ? log.doseG : '—'} г кофе{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
-      </div>
-      {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
+      <dl className="log-view-plan" aria-label="План и время">
+        <div><dt>Кофе по плану</dt><dd>{Number.isFinite(log.doseG) ? `${log.doseG} г` : '—'}</dd></div>
+        <div><dt>Вода по плану</dt><dd>{Number.isFinite(log.waterG) ? `${log.waterG} г` : '—'}</dd></div>
+        <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
+      </dl>
 
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
@@ -150,244 +143,268 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
 
-      {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Повторяемость настройки</b>
+      <section className="log-view-section" aria-labelledby="log-tasting">
+        <h2 id="log-tasting">Как получилась чашка?</h2>
+        <div className="small" id="log-rating">Оценка</div>
+        {log.rating !== undefined && reportedRating === undefined && (
+          <div className="small" role="note">
+            {unsupportedProvenanceVersion
+              ? `Сохранённая оценка ${log.rating}/5 не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
+              : `Сохранённая оценка ${log.rating}/5 имеет неизвестное происхождение и не участвует в анализе. Выбери оценку ниже, чтобы подтвердить её как свою отметку.`}
+          </div>
+        )}
+        <div className="lotChips log-view-ratings" role="group" aria-labelledby="log-rating">
+          {[1, 2, 3, 4, 5].map(n => (
+            <button key={n} className={'chip' + (reportedRating === n ? ' on' : '')}
+              aria-pressed={reportedRating === n} aria-label={`Оценка: ${n} из 5`}
+              disabled={unsupportedProvenanceVersion || pendingDeletion}
+              onClick={() => set({ rating: reportedRating === n ? undefined : n })}>
+              {n} <span aria-hidden="true">★</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="small" id="log-taste">Вкус</div>
+        {log.taste !== undefined && reportedTaste === undefined && (
+          <div className="small" role="note">
+            {unsupportedProvenanceVersion
+              ? `Сохранённая отметка «${TASTE_LABEL[log.taste]}» не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
+              : `Сохранённая отметка «${TASTE_LABEL[log.taste]}» имеет неизвестное происхождение и не участвует в анализе. Выбери вкус ниже, чтобы подтвердить его как свою отметку.`}
+          </div>
+        )}
+        <div className="lotChips log-view-tastes" role="group" aria-labelledby="log-taste">
+          {BREW_TASTES.map(t => (
+            <button key={t} className={'chip' + (reportedTaste === t ? ' on' : '')} aria-pressed={reportedTaste === t}
+              disabled={unsupportedProvenanceVersion || pendingDeletion}
+              onClick={() => set({ taste: reportedTaste === t ? undefined : t })}>
+              {TASTE_LABEL[t]}
+            </button>
+          ))}
+        </div>
+
+        <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
+        <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
+          disabled={pendingDeletion}
+          placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
+        {notesDraft !== null && (
           <div className="small">
-            {repeatability.trials} проб с сенсорными отметками · положительных {repeatability.positive} · ухудшений {repeatability.worse} · без ясного сигнала {repeatability.unchanged}.
+            <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
+            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
           </div>
-          <div><b>{repeatability.status === 'repeatable-signal' ? 'Повторяемый практический сигнал (эвристика BrewMate)' : repeatability.status === 'promising' ? 'Перспективный, но не окончательный' : repeatability.status === 'inconsistent' ? 'Результат пока нестабилен' : 'Недостаточно проб'}</b></div>
-          <div>{repeatability.summary}</div>
-        </div>
-      )}
+        )}
+      </section>
 
-      {comparable && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Удачная чашка для этого зерна и метода</b>
-          <div className="small">
-            Исторический ориентир: {fmtDate(comparable.startedAt)} · оценка {comparable.rating}/5 · отмечен баланс.
-          </div>
-          <div>
-            {comparable.doseG} г кофе / {comparable.waterG} г воды · {comparable.tempC} °C
-            {comparable.grind ? ` · ${formatGrind(comparable.grind, { withGrinder: true })}` : ''}
-          </div>
-          <div className="small">
-            Время {fmt(comparable.durationS)}
-            {comparable.finalG !== undefined ? ` · выход ${comparable.finalG.toFixed(1)} г` : ''}.
-            Это прошлый удачный результат, а не гарантия для другой партии или степени свежести.
-          </div>
-        </div>
-      )}
-
-      {readableSteps && (log.curve && log.curve.length > 1
-        ? <CurveChart curve={log.curve} steps={log.steps} durationS={log.durationS} />
-        : <div className="small">Кривой нет: весы не были подключены.</div>)}
-
-      {readableSteps && log.curve && log.curve.length > 1 && (
-        <>
-          <div className="small">Шаги: план → факт</div>
-          <ul className="steps stats">
-            {stepStats(log.curve, log.steps).map(st => (
-              <li key={st.index}>
-                <span className="t">{fmt(st.end)}</span>
-                <span className="n">{st.note || `Шаг ${st.index + 1}`}</span>
-                <span className="w">
-                  {st.actualG === null ? '—' : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
-                </span>
-                <span className="w">
-                  {st.actualRate === null ? '' : `${Math.max(0, st.actualRate).toFixed(1)}/${st.planRate.toFixed(1)}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="small" style={{ marginTop: 0 }}>налито факт/план, г · скорость факт/план, г/с</div>
-        </>
-      )}
-
-      {log.reference && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Рецепт на основе исторической чашки</b>
-          <div className="small">
-            Исходная чашка: {sourceLog?.title ?? 'запись недоступна'} · оценка при выборе: {log.reference.sourceRating}/5.
-          </div>
-          {sourceLog && repeatPlan && (
-            <div>
-              Ориентир: {sourceLog.doseG} г / {sourceLog.waterG} г · {sourceLog.tempC} °C
-              {' → '}
-              Сейчас: {log.doseG} г / {log.waterG} г · {log.tempC} °C
-            </div>
-          )}
-          {referenceAssessment && (
-            <div style={{ marginTop: 8 }}>
-              <b>{referenceAssessment.verdict === 'promising' ? 'Положительный сигнал' : referenceAssessment.verdict === 'worse' ? 'Возможное ухудшение' : referenceAssessment.verdict === 'mixed' ? 'Нет заметного изменения' : 'Пока недостаточно данных'}</b>
-              <div>{referenceAssessment.summary}</div>
-              {referenceAssessment.evidence.map((item, i) => <div className="small" key={i}>• {item}</div>)}
-            </div>
-          )}
-        </div>
-      )}
-
-      {candidateProfile && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b>Практический повторяемый сигнал: профиль можно сохранить</b>
-          <div className="small">
-            Сохранение допускается строгой эвристикой BrewMate: {candidateProfile.positiveTrials} сбалансированных проб из {candidateProfile.totalTrials}, с близкими оценками.
-            Профиль сохраняется отдельно от ручной калибровки и привязан к зерну «{candidateProfile.beanName ?? candidateProfile.beanId}» и дате обжарки {candidateProfile.roastDate}.
-          </div>
-          <div>
-            {candidateProfile.doseG} г кофе / {candidateProfile.waterG} г воды · {candidateProfile.tempC} °C
-            {candidateProfile.grindSize ? ` · ${SIZE_LABEL[candidateProfile.grindSize]}` : ''}
-            {candidateProfile.grinderSetting ? ` · ${candidateProfile.grinderSetting}` : ''}
-          </div>
-          <button className="btn" onClick={() => {
-            if (!saveDialInProfile(candidateProfile)) {
-              setProfileSaveError('Не удалось сохранить профиль на этом устройстве. Повторите попытку или скачайте резервную копию.')
-              return
-            }
-            setProfiles(loadDialInProfiles())
-            setProfileSaveError('')
-          }}>
-            {savedProfile?.sourceLogId === log.id ? 'Обновить сохранённый профиль' : 'Сохранить как профиль кофемолка × метод'}
-          </button>
-          {profileSaveError && <div className="small" role="alert">{profileSaveError}</div>}
-          <div className="small">Это эвристический снимок конкретной серии проб, а не статистическое или причинное доказательство и не универсальный рецепт. Он не изменяет ручную калибровку кофемолки и не применяется автоматически к другим партиям.</div>
-        </div>
-      )}
-
-      {canCompareSteps && log.trial && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <b role="heading" aria-level={3}>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
-          <div className="small">
-            {trialExtraChanges.length > 0
-              ? <>Заявленный параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}. Дополнительно изменено: {trialExtraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.</>
-              : <>Проверяемый параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}.</>}
-            {' '}Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.
-          </div>
-          {sourceLog && (
-            <div>
-              Было: {sourceReportedTaste
-                ? TASTE_LABEL[sourceReportedTaste]
-                : sourceLog.taste
-                  ? `${TASTE_LABEL[sourceLog.taste]} (происхождение неизвестно)`
-                  : 'вкус не отмечен'}
-              {sourceReportedRating !== undefined
-                ? ` · оценка ${sourceReportedRating}/5`
-                : sourceLog.rating !== undefined
-                  ? ` · сохранённая оценка ${sourceLog.rating}/5 (не учтена в анализе)`
-                  : ''}
-              {' → '}
-              Сейчас: {reportedTaste
-                ? TASTE_LABEL[reportedTaste]
-                : log.taste
-                  ? `${TASTE_LABEL[log.taste]} (происхождение неизвестно)`
-                  : 'отметь вкус ниже'}
-              {reportedRating !== undefined
-                ? ` · оценка ${reportedRating}/5`
-                : log.rating !== undefined
-                  ? ` · сохранённая оценка ${log.rating}/5 (не учтена в анализе)`
-                  : ''}
-            </div>
-          )}
-          {evidenceConfidence && (
-            <div className="small" style={{ marginTop: 8 }}>
-              <b>Уровень доказательности: {evidenceConfidence.status === 'repeatable' ? 'повторяемый сигнал' : evidenceConfidence.status === 'preliminary' ? 'предварительный сигнал' : 'гипотеза'}</b>
-              <div>{evidenceConfidence.ratedTrials} чашек с оценкой и отметкой вкуса · баланс: {evidenceConfidence.balancedTrials}
-                {evidenceConfidence.meanRating !== undefined ? ` · средняя оценка ${evidenceConfidence.meanRating}/5` : ''}
-                {evidenceConfidence.ratingRange ? ` · диапазон ${evidenceConfidence.ratingRange[0]}–${evidenceConfidence.ratingRange[1]}/5` : ''}.
-              </div>
-              <div>{evidenceConfidence.summary}</div>
-            </div>
-          )}
-          {trialAssessment && (
-            <div style={{ marginTop: 8 }}>
-              <b>{trialAssessment.verdict === 'promising' ? 'Положительный сигнал' : trialAssessment.verdict === 'worse' ? 'Возможное ухудшение' : trialAssessment.verdict === 'mixed' ? 'Нет заметного изменения' : 'Пока недостаточно данных'}</b>
-              <div>{trialAssessment.summary}</div>
-              {trialAssessment.evidence.map((item, i) => <div className="small" key={i}>• {item}</div>)}
-            </div>
-          )}
-          <div className="small">Время и выход фиксируются как контекст, а не как оценка вкуса. Повтори удачную пробу, прежде чем считать настройку устойчивой.</div>
-        </div>
-      )}
-
-      <div className="small">Оценка</div>
-      {log.rating !== undefined && reportedRating === undefined && (
-        <div className="small" role="note">
-          {unsupportedProvenanceVersion
-            ? `Сохранённая оценка ${log.rating}/5 не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
-            : `Сохранённая оценка ${log.rating}/5 имеет неизвестное происхождение и не участвует в анализе. Выбери оценку ниже, чтобы подтвердить её как свою отметку.`}
-        </div>
-      )}
-      <div className="lotChips">
-        {[1, 2, 3, 4, 5].map(n => (
-          <button key={n} className={'chip' + (reportedRating === n ? ' on' : '')}
-            aria-pressed={reportedRating === n} aria-label={`Оценка: ${n} из 5`}
-            disabled={unsupportedProvenanceVersion || pendingDeletion}
-            onClick={() => set({ rating: reportedRating === n ? undefined : n })}>
-            {'★'.repeat(n)}
-          </button>
-        ))}
-      </div>
-
-      <div className="small">Как на вкус</div>
-      {log.taste !== undefined && reportedTaste === undefined && (
-        <div className="small" role="note">
-          {unsupportedProvenanceVersion
-            ? `Сохранённая отметка «${TASTE_LABEL[log.taste]}» не учитывается: запись использует неподдерживаемую версию происхождения. Обновите BrewMate перед редактированием.`
-            : `Сохранённая отметка «${TASTE_LABEL[log.taste]}» имеет неизвестное происхождение и не участвует в анализе. Выбери вкус ниже, чтобы подтвердить его как свою отметку.`}
-        </div>
-      )}
-      <div className="lotChips">
-        {BREW_TASTES.map(t => (
-          <button key={t} className={'chip' + (reportedTaste === t ? ' on' : '')} aria-pressed={reportedTaste === t}
-            disabled={unsupportedProvenanceVersion || pendingDeletion}
-            onClick={() => set({ taste: reportedTaste === t ? undefined : t })}>
-            {TASTE_LABEL[t]}
-          </button>
-        ))}
-      </div>
-
-      {reportedTaste && nextExperiment && (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <div><b>Следующий шаг: {nextExperiment.title}</b></div>
-          <div className="small">{nextExperiment.reason}</div>
-          <div className="small">Сенсорная гипотеза: {dialIn.reason}</div>
-          <div>{dialIn.action}</div>
-          <div className="small">
-            Методика: <a href={dialIn.sourceUrl} target="_blank" rel="noreferrer">Barista Hustle — Coffee Compass</a>.
-            Это проверяемая гипотеза, не диагноз: вкус зависит также от зерна, обжарки, воды и равномерности экстракции.
-          </div>
-          {trial && <button className="btn" onClick={() => onMakeTrial(trial)}>{nextExperiment.kind === 'repeat' ? 'Создать рецепт для повторной проверки' : 'Создать отдельный пробный рецепт'}</button>}
-        </div>
-      )}
-
-      <div className="small">Зерно</div>
-      <select className="select" value={log.beanId ?? ''} disabled={pendingDeletion} onChange={e => pickBean(e.target.value)}>
-        <option value="">— не выбрано —</option>
-        {!beanKnown && <option value={log.beanId}>{log.beanName ?? 'удалённое зерно'} (удалено)</option>}
-        {beans.map(b => <option key={b.id} value={b.id}>{b.name || 'Без названия'}</option>)}
-      </select>
-
-      <div className="small">Заметки: вкус, что поменять в следующий раз</div>
-      <textarea value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
-        disabled={pendingDeletion}
-        placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
-      {notesDraft !== null && (
-        <div className="small">
-          <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-          <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
-        </div>
-      )}
-
-      <button className="btn secondary" onClick={onCheckGrind}>📷 Проверить помол по фото</button>
       <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
 
-      {check && (
-        <div className="small" style={{ marginTop: 0 }}>
-          Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
-        </div>
+      {(repeatability && !log.trial && !log.reference && relatedTrials.length > 0 ||
+        comparable || log.reference || candidateProfile || canCompareSteps && log.trial ||
+        reportedTaste && nextExperiment) && (
+        <details className="log-view-disclosure">
+          <summary>Разбор чашки</summary>
+          <div className="log-view-disclosure-body">
+            {repeatability && !log.trial && !log.reference && relatedTrials.length > 0 && (
+              <div className="log-view-finding">
+                <b>Повторяемость настройки</b>
+                <div className="small">
+                  {repeatability.trials} проб с сенсорными отметками · положительных {repeatability.positive} · ухудшений {repeatability.worse} · без ясного сигнала {repeatability.unchanged}.
+                </div>
+                <div><b>{repeatability.status === 'repeatable-signal' ? 'Повторяемый практический сигнал (эвристика BrewMate)' : repeatability.status === 'promising' ? 'Перспективный, но не окончательный' : repeatability.status === 'inconsistent' ? 'Результат пока нестабилен' : 'Недостаточно проб'}</b></div>
+                <div>{repeatability.summary}</div>
+              </div>
+            )}
+
+            {comparable && (
+              <div className="log-view-finding">
+                <b>Удачная чашка для этого зерна и метода</b>
+                <div className="small">
+                  Исторический ориентир: {fmtDate(comparable.startedAt)} · оценка {comparable.rating}/5 · отмечен баланс.
+                </div>
+                <div>
+                  {comparable.doseG} г кофе / {comparable.waterG} г воды · {comparable.tempC} °C
+                  {comparable.grind ? ` · ${formatGrind(comparable.grind, { withGrinder: true })}` : ''}
+                </div>
+                <div className="small">
+                  Время {fmt(comparable.durationS)}
+                  {comparable.finalG !== undefined ? ` · последнее показание весов ${comparable.finalG.toFixed(1)} г` : ''}.
+                  Это прошлый удачный результат, а не гарантия для другой партии или степени свежести.
+                </div>
+              </div>
+            )}
+
+            {log.reference && (
+              <div className="log-view-finding">
+                <b>Рецепт на основе исторической чашки</b>
+                <div className="small">
+                  Исходная чашка: {sourceLog?.title ?? 'запись недоступна'} · оценка при выборе: {log.reference.sourceRating}/5.
+                </div>
+                {sourceLog && repeatPlan && (
+                  <div>
+                    Ориентир: {sourceLog.doseG} г / {sourceLog.waterG} г · {sourceLog.tempC} °C
+                    {' → '}
+                    Сейчас: {log.doseG} г / {log.waterG} г · {log.tempC} °C
+                  </div>
+                )}
+                {referenceAssessment && (
+                  <div style={{ marginTop: 8 }}>
+                    <b>{referenceAssessment.verdict === 'promising' ? 'Положительный сигнал' : referenceAssessment.verdict === 'worse' ? 'Возможное ухудшение' : referenceAssessment.verdict === 'mixed' ? 'Нет заметного изменения' : 'Пока недостаточно данных'}</b>
+                    <div>{referenceAssessment.summary}</div>
+                    {referenceAssessment.evidence.map((item, i) => <div className="small" key={i}>• {item}</div>)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {candidateProfile && (
+              <div className="log-view-finding">
+                <b>Практический повторяемый сигнал: профиль можно сохранить</b>
+                <div className="small">
+                  Сохранение допускается строгой эвристикой BrewMate: {candidateProfile.positiveTrials} сбалансированных проб из {candidateProfile.totalTrials}, с близкими оценками.
+                  Профиль сохраняется отдельно от ручной калибровки и привязан к зерну «{candidateProfile.beanName ?? candidateProfile.beanId}» и дате обжарки {candidateProfile.roastDate}.
+                </div>
+                <div>
+                  {candidateProfile.doseG} г кофе / {candidateProfile.waterG} г воды · {candidateProfile.tempC} °C
+                  {candidateProfile.grindSize ? ` · ${SIZE_LABEL[candidateProfile.grindSize]}` : ''}
+                  {candidateProfile.grinderSetting ? ` · ${candidateProfile.grinderSetting}` : ''}
+                </div>
+                <button className="btn" onClick={() => {
+                  if (!saveDialInProfile(candidateProfile)) {
+                    setProfileSaveError('Не удалось сохранить профиль на этом устройстве. Повторите попытку или скачайте резервную копию.')
+                    return
+                  }
+                  setProfiles(loadDialInProfiles())
+                  setProfileSaveError('')
+                }}>
+                  {savedProfile?.sourceLogId === log.id ? 'Обновить сохранённый профиль' : 'Сохранить как профиль кофемолка × метод'}
+                </button>
+                {profileSaveError && <div className="small" role="alert">{profileSaveError}</div>}
+                <div className="small">Это эвристический снимок конкретной серии проб, а не статистическое или причинное доказательство и не универсальный рецепт. Он не изменяет ручную калибровку кофемолки и не применяется автоматически к другим партиям.</div>
+              </div>
+            )}
+
+            {canCompareSteps && log.trial && (
+              <div className="log-view-finding">
+                <b role="heading" aria-level={3}>{!sourceLog ? 'Проба' : trialExtraChanges.length > 0 ? 'Проба с несколькими изменениями' : 'Контролируемая проба'}</b>
+                <div className="small">
+                  {trialExtraChanges.length > 0
+                    ? <>Заявленный параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}. Дополнительно изменено: {trialExtraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.</>
+                    : <>Проверяемый параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}.</>}
+                  {' '}Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.
+                </div>
+                {sourceLog && (
+                  <div>
+                    Было: {sourceReportedTaste
+                      ? TASTE_LABEL[sourceReportedTaste]
+                      : sourceLog.taste
+                        ? `${TASTE_LABEL[sourceLog.taste]} (происхождение неизвестно)`
+                        : 'вкус не отмечен'}
+                    {sourceReportedRating !== undefined
+                      ? ` · оценка ${sourceReportedRating}/5`
+                      : sourceLog.rating !== undefined
+                        ? ` · сохранённая оценка ${sourceLog.rating}/5 (не учтена в анализе)`
+                        : ''}
+                    {' → '}
+                    Сейчас: {reportedTaste
+                      ? TASTE_LABEL[reportedTaste]
+                      : log.taste
+                        ? `${TASTE_LABEL[log.taste]} (происхождение неизвестно)`
+                        : 'вкус не отмечен'}
+                    {reportedRating !== undefined
+                      ? ` · оценка ${reportedRating}/5`
+                      : log.rating !== undefined
+                        ? ` · сохранённая оценка ${log.rating}/5 (не учтена в анализе)`
+                        : ''}
+                  </div>
+                )}
+                {evidenceConfidence && (
+                  <div className="small" style={{ marginTop: 8 }}>
+                    <b>Уровень доказательности: {evidenceConfidence.status === 'repeatable' ? 'повторяемый сигнал' : evidenceConfidence.status === 'preliminary' ? 'предварительный сигнал' : 'гипотеза'}</b>
+                    <div>{evidenceConfidence.ratedTrials} чашек с оценкой и отметкой вкуса · баланс: {evidenceConfidence.balancedTrials}
+                      {evidenceConfidence.meanRating !== undefined ? ` · средняя оценка ${evidenceConfidence.meanRating}/5` : ''}
+                      {evidenceConfidence.ratingRange ? ` · диапазон ${evidenceConfidence.ratingRange[0]}–${evidenceConfidence.ratingRange[1]}/5` : ''}.
+                    </div>
+                    <div>{evidenceConfidence.summary}</div>
+                  </div>
+                )}
+                {trialAssessment && (
+                  <div style={{ marginTop: 8 }}>
+                    <b>{trialAssessment.verdict === 'promising' ? 'Положительный сигнал' : trialAssessment.verdict === 'worse' ? 'Возможное ухудшение' : trialAssessment.verdict === 'mixed' ? 'Нет заметного изменения' : 'Пока недостаточно данных'}</b>
+                    <div>{trialAssessment.summary}</div>
+                    {trialAssessment.evidence.map((item, i) => <div className="small" key={i}>• {item}</div>)}
+                  </div>
+                )}
+                <div className="small">Время и показания весов фиксируются как контекст, а не как оценка вкуса. Повтори удачную пробу, прежде чем считать настройку устойчивой.</div>
+              </div>
+            )}
+
+            {reportedTaste && nextExperiment && (
+              <div className="log-view-finding">
+                <div><b>Следующий шаг: {nextExperiment.title}</b></div>
+                <div className="small">{nextExperiment.reason}</div>
+                <div className="small">Сенсорная гипотеза: {dialIn.reason}</div>
+                <div>{dialIn.action}</div>
+                <div className="small">
+                  Методика: <a href={dialIn.sourceUrl} target="_blank" rel="noreferrer">Barista Hustle — Coffee Compass</a>.
+                  Это проверяемая гипотеза, не диагноз: вкус зависит также от зерна, обжарки, воды и равномерности экстракции.
+                </div>
+                {trial && <button className="btn" onClick={() => onMakeTrial(trial)}>{nextExperiment.kind === 'repeat' ? 'Создать рецепт для повторной проверки' : 'Создать отдельный пробный рецепт'}</button>}
+              </div>
+            )}
+          </div>
+        </details>
       )}
-      {!safeDeletionAvailable && <p className="small" role="status">Этот браузер не поддерживает безопасное удаление чашки. Журнал и резервная копия остаются доступны.</p>}
-      <button type="button" className="btn danger" disabled={deleting || !safeDeletionAvailable} onClick={() => void deleteEntry()}>{deleting ? 'Удаление…' : 'Удалить запись'}</button>
+
+      <details className="log-view-disclosure">
+        <summary>Детали заваривания</summary>
+        <div className="log-view-disclosure-body">
+          {Number.isFinite(log.tempC) && <div>Температура по плану: {log.tempC} °C</div>}
+          {log.grind && <div>Помол: {formatGrind(log.grind, { withGrinder: true })}</div>}
+          {log.waterTdsBand && <div className="small">Вода: {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (выбранная категория, не замер)</div>}
+          {Number.isFinite(log.finalG) && <div className="small">Последнее показание весов: {log.finalG} г</div>}
+          <label className="small" htmlFor="log-bean">Зерно</label>
+          <select id="log-bean" className="select" value={log.beanId ?? ''} disabled={pendingDeletion} onChange={e => pickBean(e.target.value)}>
+            <option value="">— не выбрано —</option>
+            {!beanKnown && <option value={log.beanId}>{log.beanName ?? 'удалённое зерно'} (удалено)</option>}
+            {beans.map(b => <option key={b.id} value={b.id}>{b.name || 'Без названия'}</option>)}
+          </select>
+
+          {readableSteps && log.curve && log.curve.length > 1 &&
+            <CurveChart curve={log.curve} steps={log.steps} durationS={log.durationS} />}
+
+          {readableSteps && log.curve && log.curve.length > 1 && (
+            <>
+              <div className="small">Шаги: план → факт</div>
+              <ul className="steps stats">
+                {stepStats(log.curve, log.steps).map(st => (
+                  <li key={st.index}>
+                    <span className="t">{fmt(st.end)}</span>
+                    <span className="n">{st.note || `Шаг ${st.index + 1}`}</span>
+                    <span className="w">
+                      {st.actualG === null ? '—' : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
+                    </span>
+                    <span className="w">
+                      {st.actualRate === null ? '' : `${Math.max(0, st.actualRate).toFixed(1)}/${st.planRate.toFixed(1)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="small" style={{ marginTop: 0 }}>налито факт/план, г · скорость факт/план, г/с</div>
+            </>
+          )}
+
+          <button className="btn secondary" onClick={onCheckGrind}>📷 Проверить помол по фото</button>
+
+          {check && (
+            <div className="small" style={{ marginTop: 0 }}>
+              Замер помола: настройка {check.setting}, типичный размер ≈ {check.d50} мкм
+            </div>
+          )}
+        </div>
+      </details>
+
+      <div className="log-view-record-actions">
+        {!safeDeletionAvailable && <p className="small" role="status">Этот браузер не поддерживает безопасное удаление чашки. Журнал и резервная копия остаются доступны.</p>}
+        <button type="button" className="btn danger" disabled={deleting || !safeDeletionAvailable} onClick={() => void deleteEntry()}>{deleting ? 'Удаление…' : 'Удалить запись'}</button>
+      </div>
     </div>
   )
 }
