@@ -21,7 +21,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [n, setN] = useState(2)
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
   const titleId = useId()
-  const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>>>({enabled:false,organizerCode:false,groupMethods:[]})
+  const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>> | null>(null)
+  const [attempt,setAttempt] = useState(0)
   const [hosted] = useState(activeHostedRoom)
   useEffect(() => {
     const controller = new AbortController()
@@ -29,7 +30,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       if (!controller.signal.aborted) setAvailability(result)
     })
     return () => controller.abort()
-  },[])
+  },[attempt])
+  const retryRooms = () => { setAvailability(null); setAttempt(value => value + 1) }
   const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string) => {
     navigate({name:'cupping-room',id:await createRoom(roster,code)})
   }
@@ -51,7 +53,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <h1>Каппинг 🧪</h1>
       {hosted && <button type="button" className="chip"
         onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
-      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability.enabled ? createShared : undefined} requiresOrganizerCode={availability.organizerCode} groupMethods={availability.groupMethods} onSolo={method => {
+      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={method => {
         if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }
         openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
       }} />} />

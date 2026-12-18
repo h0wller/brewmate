@@ -11,9 +11,14 @@ test.skipIf(!process.env.BM_QA_PGLITE).each(['sca-104-2024','sca-103-2024'] as c
     await db.exec('create role anon; create role authenticated;')
     await db.exec(await readFile(new URL('../experiments/cupping-room/deployment-storage.sql',import.meta.url),'utf8'))
     const hash = (v:string) => createHash('sha256').update(v).digest('hex')
-    const rpcToken = 'a0'.repeat(32), grant = 'b0'.repeat(32)
+    const rpcToken = 'a0'.repeat(32)
     await db.query('insert into bm_cupping_v1.access values($1)',[hash(rpcToken)])
-    await db.query("insert into bm_cupping_v1.organizers values($1,statement_timestamp()+interval '1 hour')",[hash(grant)])
+    const grantSql = await readFile(new URL('../experiments/cupping-room/issue-organizer-code.sql',import.meta.url),'utf8')
+    const { rows } = await db.query(grantSql)
+    const grant: unknown = rows[0]?.organizer_code
+    if (typeof grant !== 'string') throw new Error('Expected an organizer code from SQL')
+    expect(grant).toMatch(/^[a-f0-9]{64}$/)
+    expect((await db.query('select digest from bm_cupping_v1.organizers')).rows).toEqual([{digest:hash(grant)}])
     await db.exec('set role anon')
     const origin = 'https://brewmate.example'
     const env = {
