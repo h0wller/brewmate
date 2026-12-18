@@ -59,7 +59,7 @@ export function cuppingLobbyHttp({
       const action = commandName === 'join' || commandName === 'join-host' || commandName === 'start' || commandName === 'advance' || commandName === 'pause' || commandName === 'resume' || commandName === 'submit' || commandName === 'reveal'
         ? commandName : 'read'
       let data: unknown
-      if (action === 'submit' || action === 'advance' || (action === 'reveal' && request.body)) {
+      if (action === 'submit' || action === 'advance' || ((action === 'reveal' || action === 'start') && request.body)) {
         try { data = await readJson(request) }
         catch { return reply(400, {code:'invalid-json'}) }
       }

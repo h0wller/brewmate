@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
-import { fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
+import { activeHostedRoom, fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
+import { downloadText } from '../download'
+import { roomResultsCoverage, roomResultsText } from './roomResultsText'
 import { affectiveScore, blankCva, readCva } from './cva'
 import qr from './vendor/qrcode.js'
 
@@ -44,6 +46,68 @@ const stageFields = [
   {indices:[2,3,4,5,6,7],showReview:true},
 ] as const
 
+const resultNumber = (value:number) => value.toLocaleString('ru-RU',{maximumFractionDigits:2})
+
+function largestDifferences<T>(items:readonly T[], difference:(item:T)=>number) {
+  const max = Math.max(0,...items.map(difference))
+  return max > 0 ? items.filter(item => difference(item) === max) : []
+}
+
+function DescriptiveDiscussion({lot}:{lot:NonNullable<LobbyView['descriptiveResults']>[number]}) {
+  if (lot.count < 2) return <p>Для сравнения нужно хотя бы две карточки.</p>
+  const compared = lot.intensity.filter(item => item.count >= 2 && item.range)
+  if (!compared.length) return null
+  const topics = largestDifferences(compared, item => item.range ? item.range.max-item.range.min : 0)
+  return topics.length ? <div>
+    <h4>Что обсудить</h4>
+    <p>Здесь оценки интенсивности разошлись сильнее всего (шкала 0–15):</p>
+    <ul>{topics.map(item => item.range && <li key={item.section}>
+      {item.section}: от {item.range.min} до {item.range.max} · ответов {item.count}
+    </li>)}</ul>
+  </div> : <p>В присланных карточках оценки интенсивности совпали.</p>
+}
+
+function AffectiveDiscussion({results}:{results:NonNullable<LobbyView['results']>}) {
+  const compared = results.filter(result => result.count >= 2 && result.spread !== null)
+  if (!compared.length) return <p>Для сравнения нужно хотя бы две карточки на лот.</p>
+  const topics = largestDifferences(compared, item => item.spread ?? 0)
+  return topics.length ? <div>
+    <h3>Что обсудить</h3>
+    <p>По этим лотам итоговые оценки разошлись сильнее всего:</p>
+    <ul>{topics.map(item => item.spread !== null && <li key={item.name}>
+      {item.name}: разница в баллах: {resultNumber(item.spread)} · ответов {item.count}
+    </li>)}</ul>
+  </div> : <p>На лотах с двумя или более карточками итоговые оценки совпали.</p>
+}
+
+function RoomResultsParticipation({view}:{view:LobbyView}) {
+  const coverage = roomResultsCoverage(view)
+  if (view.revealed !== true) return null
+  return <>
+    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.</p>}
+    {view.progress && <details>
+      <summary>Карточки участников</summary>
+      <ul>{view.progress.people.map(person => {
+        const quality = view.participantResults?.find(item => item.number === person.number)
+        return <li key={person.number}>Участник {person.number}: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}
+          {person.submitted && quality?.mean != null ? ` · среднее ${resultNumber(quality.mean)}` : ''}
+        </li>
+      })}</ul>
+    </details>}
+  </>
+}
+
+function RoomResultsDownload({view}:{view:LobbyView}) {
+  const report = roomResultsText(view)
+  if (report === null) return null
+  return <div>
+    <button type="button" className="btn" onClick={() => downloadText(
+      'brewmate-cupping-results.txt',report,'text/plain;charset=utf-8'
+    )}>Скачать итоги</button>
+    <p className="small">Текстовый файл с итогами по лотам, без отдельных карточек. Откроется и после закрытия комнаты.</p>
+  </div>
+}
+
 export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
   const view = snapshot?.view
@@ -82,7 +146,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             if (snapshot.revealed || snapshot.results || snapshot.descriptiveResults) return
           }
         } catch (error) {
-          if (!stopped && revision === generation.current) setConnectionNotice(error instanceof Error ? error.message : 'Нет связи с комнатой.')
+          if (!stopped && revision === generation.current) setConnectionNotice(error instanceof Error && !(error instanceof TypeError) ? error.message : 'Нет связи с комнатой. Подключитесь к интернету, комната откроется автоматически.')
         }
       }
       if (!stopped) next = setTimeout(() => void poll(),document.visibilityState === 'visible' ? 3500 : 8000)
@@ -96,14 +160,14 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
     catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.') }
   }
 
-  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', partialConfirmed = false) {
+  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', partialConfirmed = false, expectedParticipants?:number) {
     if (working.current) return
     working.current = true
     generation.current++
     setBusy(true)
     setNotice('')
     try {
-      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed,view?.method))
+      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants))
       setConnectionNotice('')
       if (action === 'reveal') setPanel('results')
     }
@@ -133,7 +197,11 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
         <InviteCode invite={invite} />
         <p><a href={invite}>Ссылка для участника</a></p>
         {view.method === 'sca-103-2024' && <p className="small">Если участник не может войти, обновите BrewMate на его устройстве.</p>}
-        <button type="button" className="btn" disabled={busy || view.joined !== view.target} onClick={() => void act('start')}>Начать каппинг</button>
+        <button type="button" className="btn" disabled={busy || view.joined < 2} onClick={() => {
+          if (view.joined === view.target) { void act('start'); return }
+          if (window.confirm(`Начать с теми, кто уже в комнате (${view.joined} из ${view.target})? После старта подключиться нельзя.`))
+            void act('start',false,view.joined)
+        }}>Начать каппинг</button>
       </>}
       {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' &&
         <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>}
@@ -193,8 +261,11 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       {view.submitted && !closed && <p>Оценки приняты. Ждём раскрытия ведущим.</p>}
       {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
         <h2>Описание по лотам</h2>
+        <RoomResultsParticipation view={view} />
+        <RoomResultsDownload view={view} />
         {view.descriptiveResults.map(lot => <section key={lot.name}>
           <h3>{lot.name} · ответов {lot.count}</h3>
+          <DescriptiveDiscussion lot={lot} />
           <ul aria-label="Средняя интенсивность">{lot.intensity.map(value =>
             <li key={value.section}>{value.section}: {value.mean?.toLocaleString('ru-RU',{maximumFractionDigits:1}) ?? 'нет данных'} · ответов {value.count}</li>)}</ul>
           {lot.tags.map(group => <section key={group.title}>
@@ -207,12 +278,10 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       </section>}
       {view.results && showResults && <section aria-label="Итоги сессии">
         <h2>Итоги по лотам</h2>
+        <RoomResultsParticipation view={view} />
+        <RoomResultsDownload view={view} />
+        <AffectiveDiscussion results={view.results} />
         <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · ответов {result.count} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
-        {view.participantResults && <>
-          <h3>Карточки участников</h3>
-          <ul>{view.participantResults.map(person => <li key={person.number}>Участник {person.number}: {person.count
-            ? `${person.count} лот. · среднее ${person.mean?.toLocaleString('ru-RU')}` : 'не сдал'}</li>)}</ul>
-        </>}
       </section>}
     </>}
     {(notice || connectionNotice) && <p role="status">{notice || connectionNotice}</p>}
@@ -220,14 +289,19 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
 }
 
 export function RoomEntry({id,onBack}:{id:string;onBack:()=>void}) {
+  // Availability gates creating or joining a room, not reconnecting to a known
+  // hosted room. The room endpoint still checks the saved capability and expiry.
+  const [hosted] = useState(() => activeHostedRoom() === id)
   const [enabled,setEnabled] = useState<boolean>()
   useEffect(() => {
+    if (hosted) return
     const controller = new AbortController()
     void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(status => {
       if (!controller.signal.aborted) setEnabled(status.enabled)
     })
     return () => controller.abort()
-  },[])
+  },[hosted])
+  if (hosted) return <RoomLobbyView id={id} onBack={onBack} />
   if (enabled === undefined) return <p>Открываем комнату…</p>
   if (!enabled) return <section><button className="back" onClick={onBack}>← Каппинг</button>
     <h1>Комната каппинга</h1><p>Совместный режим пока недоступен.</p></section>

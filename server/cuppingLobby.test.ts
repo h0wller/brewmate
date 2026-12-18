@@ -264,3 +264,28 @@ it('keeps SCA-103 ballot and reveal separate from SCA-104 with explicit reviewed
   expect(revealed.body).not.toHaveProperty('results')
   expect((await api.room(id,b,'read')).body).not.toHaveProperty('descriptiveResults')
 })
+
+it('starts only the confirmed present roster and uses that roster for reveal after restart', async () => {
+  const f = fixture()
+  await f.api.create({...setup,target:3},true)
+  await f.api.room(id,a,'join')
+  expect(await f.api.room(id,hostKey,'start',{expectedParticipants:1})).toMatchObject({status:409,body:{code:'not-ready'}})
+  await f.api.room(id,b,'join')
+  expect(await f.api.room(id,hostKey,'start')).toMatchObject({status:409,body:{code:'not-ready'}})
+  expect(await f.api.room(id,hostKey,'start',{expectedParticipants:1})).toMatchObject({status:409,body:{code:'roster-changed'}})
+  expect(await f.api.room(id,a,'start',{expectedParticipants:2})).toMatchObject({status:403})
+  const http = (await import('./cuppingLobbyHttp')).cuppingLobbyHttp
+  const origin = 'https://brewmate.example'
+  const response = await http({service:f.api,origin,authorizeHost:async () => false})(new Request(origin+'/api/cupping/rooms/'+id+'/start',{
+    method:'POST',headers:{origin,authorization:'Bearer '+hostKey,'content-type':'application/json'},
+    body:JSON.stringify({expectedParticipants:2}),
+  }))
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({phase:'running',target:2,joined:2})
+  const restarted = f.restart()
+  expect(await restarted.room(id,'e'.repeat(32),'join')).toMatchObject({status:409,body:{code:'started'}})
+  expect(await restarted.room(id,b,'read')).toMatchObject({body:{phase:'running',target:2,joined:2}})
+  const card = {quality:Array(8).fill(7),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  for (const key of [a,b]) expect(await restarted.room(id,key,'submit',[card,card])).toMatchObject({status:200})
+  expect(await restarted.room(id,hostKey,'reveal')).toMatchObject({status:200,body:{revealed:true,results:[{count:2},{count:2}]}})
+})

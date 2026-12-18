@@ -22,11 +22,11 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
   const titleId = useId()
   const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>>>({enabled:false,organizerCode:false,groupMethods:[]})
-  const [hosted,setHosted] = useState<string>()
+  const [hosted] = useState(activeHostedRoom)
   useEffect(() => {
     const controller = new AbortController()
     void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(result => {
-      if (!controller.signal.aborted) { setAvailability(result); setHosted(activeHostedRoom()) }
+      if (!controller.signal.aborted) setAvailability(result)
     })
     return () => controller.abort()
   },[])
@@ -49,7 +49,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   return (
     <div>
       <h1>Каппинг 🧪</h1>
-      {availability.enabled && hosted && <button type="button" className="chip"
+      {hosted && <button type="button" className="chip"
         onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
       <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability.enabled ? createShared : undefined} requiresOrganizerCode={availability.organizerCode} groupMethods={availability.groupMethods} onSolo={method => {
         if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }

@@ -66,3 +66,39 @@ test('room setup rejects duplicate lots and preserves ordered names after a fail
     method: 'sca-104-2024', lots: ['Кения', 'Руанда'], target: 3, hostTastes: true,
   }))
 })
+
+test('CVA-103 distinguishes wheel families without assigning hues to mouthfeel and basic tastes', async ({page}) => {
+  await page.setViewportSize({width:320,height:780})
+  await page.goto('/#/cupping')
+  const start = page.getByRole('region',{name:'Начать каппинг'})
+  await start.getByRole('radio',{name:/SCA-103/}).check()
+  await start.getByRole('button',{name:'Самостоятельно'}).click()
+  for (const summary of await page.locator('.cva-descriptor-group > summary').all()) await summary.click()
+  for (const theme of ['light','dark'] as const) {
+    await page.locator('html[data-bmux]').evaluate((root,value) => root.setAttribute('data-theme',value),theme)
+    const colors = {
+      'Цветочный':'rgb(196, 76, 145)',
+      'Ягоды':'rgb(182, 57, 86)',
+      'Сухофрукты':'rgb(185, 97, 68)',
+      'Ферментированный':'rgb(140, 144, 47)',
+      'Землистый':'rgb(54, 149, 165)',
+      'Жареный':'rgb(196, 91, 55)',
+      'Какао':'rgb(150, 115, 89)',
+      'Ваниль':'rgb(207, 119, 71)',
+      'Гладкая':'rgb(130, 144, 161)',
+      'Солёный':'rgb(130, 144, 161)',
+    }
+    for (const [label,color] of Object.entries(colors)) {
+      const control = page.getByRole('checkbox',{name:label,exact:true}).first()
+      await expect(control.locator('..')).toHaveCSS('border-inline-start-color',color)
+    }
+    const berry = page.getByRole('checkbox',{name:'Ягоды',exact:true}).first()
+    await berry.focus()
+    await berry.press('Space')
+    await expect(berry).toBeChecked()
+    await expect(berry).toHaveAccessibleDescription('Смородина, малина')
+    await berry.press('Space')
+    await expect(berry).not.toBeChecked()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  }
+})

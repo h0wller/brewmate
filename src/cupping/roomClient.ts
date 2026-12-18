@@ -14,7 +14,7 @@ export type LobbyView = {
   revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
   results?:{name:string;count:number;mean:number|null;spread:number|null}[]
-  descriptiveResults?:{name:string;count:number;intensity:{section:string;count:number;mean:number|null}[];
+  descriptiveResults?:{name:string;count:number;intensity:{section:string;count:number;mean:number|null;range?:{min:number;max:number}|null}[];
     tags:{title:string;denominator:number;frequencies:{label:string;count:number}[]}[]}[]
   participantResults?:{number:number;count:number;mean:number|null}[]
 }
@@ -38,6 +38,8 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
       if (problem?.code === 'submission-not-open') throw new Error('Оценки можно отправить на последнем проходе.')
+      if (problem?.code === 'roster-changed') throw new Error('Состав комнаты изменился. Проверьте число участников и начните снова.')
+      if (problem?.code === 'started') throw new Error('Каппинг уже начался. Новые участники больше не могут войти.')
       if (problem?.code === 'timer-paused') throw new Error('Сначала продолжите таймер.')
       if (problem?.code === 'room-closed') throw new Error('Каппинг уже завершён.')
     }
@@ -87,7 +89,9 @@ export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, org
 export function activeHostedRoom():string|undefined {
   try {
     const value = JSON.parse(localStorage.getItem('bm-room-active-host') ?? 'null')
-    if (value && validToken(value.id) && typeof value.until === 'number' && value.until > Date.now()) return value.id
+    if (!value || !validToken(value.id) || typeof value.until !== 'number' || value.until <= Date.now()) return
+    const saved = JSON.parse(localStorage.getItem(slot(value.id)) ?? 'null')
+    if (saved?.kind === 'host' && validToken(saved.key)) return value.id
   } catch { /* Do not overwrite any data on a failed read. */ }
 }
 
@@ -95,8 +99,8 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method']): Promise<LobbyView> {
-  return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : cards?.map(card => method === 'sca-103-2024' ? {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number): Promise<LobbyView> {
+  return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
     intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
   } : ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,
