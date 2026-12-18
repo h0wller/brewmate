@@ -15,14 +15,15 @@ export type LobbyView = {
 }
 type Credential = { kind:'host'|'guest'; key:string }
 const validToken = (key: unknown): key is string => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key)
-const base = '/api/cupping/rooms'
+const base = '/rooms'
+const transport = (route:string) => '/api/cupping-room?path=' + encodeURIComponent(route)
 
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
   const headers: Record<string,string> = {}
   if (organizerCode) headers['x-cupping-organizer'] = organizerCode
   if (key) headers.authorization = 'Bearer ' + key
   if (data !== undefined) headers['content-type'] = 'application/json'
-  const response = await fetch(path, {
+  const response = await fetch(transport(path), {
     method, headers, body:data === undefined ? undefined : JSON.stringify(data),
     cache:'no-store', signal:signal ?? AbortSignal.timeout(6000),
   })
@@ -49,7 +50,7 @@ export function roomCredential(id: string): Credential {
 
 export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boolean;organizerCode:boolean}> {
   try {
-    const status = await request('/api/cupping/status','GET',undefined,undefined,signal)
+    const status = await request('/status','GET',undefined,undefined,signal)
     return {enabled:status?.enabled === true,organizerCode:status?.organizerCode === true}
   } catch { return {enabled:false,organizerCode:false} }
 }

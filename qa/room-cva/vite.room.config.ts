@@ -32,11 +32,12 @@ function loopbackRoomFixture(): Plugin {
       })
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
-        if (req.url !== '/api/cupping/status' && !req.url?.startsWith('/api/cupping/rooms')) { next(); return }
+        const requested = new URL(req.url ?? '/',origin)
+        if (requested.pathname !== '/api/cupping-room') { next(); return }
         if (req.headers.host !== '127.0.0.1:4189' || req.socket.remoteAddress !== '127.0.0.1') {
           res.writeHead(403);res.end();return
         }
-        if (req.url === '/api/cupping/status' && req.method === 'GET') {
+        if (requested.searchParams.get('path') === '/status' && req.method === 'GET') {
           res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'})
           res.end(JSON.stringify({enabled:true,organizerCode:false}));return
         }
@@ -51,7 +52,11 @@ function loopbackRoomFixture(): Plugin {
             if (total > 16_384) { req.resume();res.writeHead(413);res.end();return }
             chunks.push(chunk)
           }
-          const response = await route(new Request(origin+req.url,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))
+          const path = requested.searchParams.get('path') ?? ''
+          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|start|advance|submit|reveal))?)?$/.test(path)) {
+            res.writeHead(404);res.end();return
+          }
+          const response = await route(new Request(origin+'/api/cupping'+path,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))
           res.writeHead(response.status,Object.fromEntries(response.headers))
           res.end(await response.text())
         } catch { res.writeHead(503);res.end() }
