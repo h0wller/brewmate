@@ -29,18 +29,22 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   if (await prompt.isVisible()) await prompt.click()
   const before = await page.evaluate(() => {
     const calls: string[] = []
-    Object.assign(window, { __ratingFilterWrites: calls })
+    const keys: string[] = []
+    Object.assign(window, { __ratingFilterWrites: calls, __ratingFilterKeys: keys })
     for (const key of ['setItem', 'removeItem', 'clear'] as const) {
       const original = Storage.prototype[key]
       Object.defineProperty(Storage.prototype, key, {
         configurable: true,
         value(this: Storage, ...args: string[]) {
-          if (this === localStorage) calls.push(key)
+          if (this === localStorage) {
+            calls.push(key)
+            keys.push(key === 'clear' ? '' : args[0] ?? '')
+          }
           return Reflect.apply(original, this, args)
         },
       })
     }
-    return localStorage.getItem('brewmate.logs.v1')
+    return JSON.stringify(Object.entries(localStorage))
   })
   const filter = page.getByRole('combobox', { name: 'Оценка чашки' })
   const plain = page.getByRole('button', { name: /^Чашка без оценки/ })
@@ -85,8 +89,14 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   await historic.press('Enter')
   await expect(page).toHaveURL(/#\/journal\/historic$/)
   const after = await page.evaluate(() => ({
-    bytes: localStorage.getItem('brewmate.logs.v1'),
+    state: JSON.stringify(Object.entries(localStorage)),
     writes: (window as unknown as { __ratingFilterWrites: string[] }).__ratingFilterWrites,
+    keys: (window as unknown as { __ratingFilterKeys: string[] }).__ratingFilterKeys,
   }))
-  expect(after).toEqual({ bytes: before, writes: [] })
+  const withoutSelection = (state: string) => JSON.stringify(
+    JSON.parse(state).filter(([key]: [string, string]) => key !== 'brewmate.comparison.v1'),
+  )
+  expect(withoutSelection(after.state)).toBe(before)
+  expect(after.writes.length).toBeGreaterThan(0)
+  expect(after.writes.every((method, i) => method !== 'clear' && after.keys[i] === 'brewmate.comparison.v1')).toBe(true)
 })

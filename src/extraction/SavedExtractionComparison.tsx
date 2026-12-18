@@ -9,8 +9,12 @@ const asPercent = (value: number | null) => value === null ? '—' : percent.for
 const sourceLabel = (source: 'manual' | 'ble') =>
   source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
 
-export function SavedExtractionComparison({ first, second }: { first: BrewLog; second: BrewLog }) {
-  const [picked, setPicked] = useState<[string, string]>(['', ''])
+export function SavedExtractionComparison({ first, second, picked, onPick }: {
+  first: BrewLog
+  second: BrewLog
+  picked: [string, string]
+  onPick: (index: 0 | 1, recordId: string) => void
+}) {
   const [, refresh] = useState(0)
   useEffect(() => {
     const onStorage = () => refresh(v => v + 1)
@@ -19,9 +23,19 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
   }, [])
 
   const histories = [readExtractionHistory(first), readExtractionHistory(second)]
-  if (!histories.some(h => h.records.length || h.warning || h.unanchored)) return null
+  useEffect(() => {
+    for (const index of [0, 1] as const) {
+      const history = histories[index]
+      if (picked[index] || history.records.length !== 1) continue
+      const record = history.records[0]
+      if (readExtractionMeasurement(record.measurement)) onPick(index, record.id)
+    }
+  })
+  if (!histories.some(h => h.records.length || h.warning || h.unanchored) && !picked[0] && !picked[1]) return null
   const pair = histories.map((history, i) => {
-    const record = history.records.length === 1 ? history.records[0] : history.records.find(r => r.id === picked[i])
+    const wanted = picked[i]
+    const matching = wanted ? history.records.find(record => record.id === wanted) : undefined
+    const record = matching ?? (!wanted && history.records.length === 1 ? history.records[0] : undefined)
     const measurement = readExtractionMeasurement(record?.measurement)
     const reading = measurement ? measurement.readings[measurement.selectedReadingIndex] : null
     return {
@@ -30,6 +44,7 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
       source: reading ? sourceLabel(reading.source) : null,
       ey: calculateCupExtraction(measurement)?.yieldPercent ?? null,
       opaque: Boolean(record && !measurement),
+      missingSaved: Boolean(wanted && (!matching || !measurement)),
     }
   })
   const delta = (key: 'tds' | 'ey') => {
@@ -39,27 +54,31 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
       ? 'не рассчитано' : 'нет данных'
   }
   return <div style={{ minInlineSize: 0 }}>
-    {histories.map((history, i) => <div key={i}>
-      {(history.warning || history.unanchored || pair[i].opaque) && <p role="status">
-        {i === 0 ? 'Первая чашка: ' : 'Вторая чашка: '}
-        {history.warning ?? 'Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.'}
-      </p>}
-      {history.records.length > 1 && <label style={{ display: 'block' }}>
-        {i === 0 ? 'Замер первой чашки' : 'Замер второй чашки'}
-        <select className="select" style={{ width: '100%' }} value={history.records.some(r => r.id === picked[i]) ? picked[i] : ''}
-          onChange={event => {
-            const id = event.currentTarget.value
-            setPicked(prev => i === 0 ? [id, prev[1]] : [prev[0], id])
-          }}>
-          <option value="">Выбери замер</option>
-          {history.records.map((r, n) => {
-            const m = readExtractionMeasurement(r.measurement)
-            const reading = m ? m.readings[m.selectedReadingIndex] : null
-            return <option key={r.id} value={r.id} disabled={!m}>Замер {n + 1} · {asPercent(reading?.tdsPercent ?? null)}{reading ? ' · ' + sourceLabel(reading.source) : ''}</option>
-          })}
-        </select>
-      </label>}
-    </div>)}
+    {histories.map((history, i) => {
+      const side = i === 0 ? 0 : 1
+      return <div key={i}>
+        {(history.warning || history.unanchored || pair[i].opaque) && <p role="status">
+          {i === 0 ? 'Первая чашка: ' : 'Вторая чашка: '}
+          {history.warning ?? 'Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.'}
+        </p>}
+        {pair[i].missingSaved && <p role="status">
+          {i === 0 ? 'Первая чашка: ' : 'Вторая чашка: '}
+          Ранее выбранный замер удалён или недоступен. Выбери замер заново.
+        </p>}
+        {history.records.length > 0 && (history.records.length > 1 || pair[i].missingSaved) && <label style={{ display: 'block' }}>
+          {i === 0 ? 'Замер первой чашки' : 'Замер второй чашки'}
+          <select className="select" style={{ width: '100%' }} value={!pair[i].missingSaved && history.records.some(r => r.id === picked[i]) ? picked[i] : ''}
+            onChange={event => onPick(side, event.currentTarget.value)}>
+            <option value="">Выбери замер</option>
+            {history.records.map((r, n) => {
+              const m = readExtractionMeasurement(r.measurement)
+              const reading = m ? m.readings[m.selectedReadingIndex] : null
+              return <option key={r.id} value={r.id} disabled={!m}>Замер {n + 1} · {asPercent(reading?.tdsPercent ?? null)}{reading ? ' · ' + sourceLabel(reading.source) : ''}</option>
+            })}
+          </select>
+        </label>}
+      </div>
+    })}
     <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
       <caption>Сохранённые измерения чашек</caption>
       <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>

@@ -55,7 +55,8 @@
       "dot/cupping-sca104-production-candidate": false,
       "dot/cupping-host-seat": false,
       "feat/134-saved-comparison-clarity": false,
-      "feat/134-r2-cup-attach": false
+      "feat/134-r2-cup-attach": false,
+      "feat/134-comparison-restore": false
     }
   }
 }

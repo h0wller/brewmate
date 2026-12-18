@@ -34,7 +34,7 @@ describe('SavedExtractionComparison', () => {
         }] } },
     ])
 
-    const html = renderToStaticMarkup(<SavedExtractionComparison first={first} second={second} />)
+    const html = renderToStaticMarkup(<SavedExtractionComparison first={first} second={second} picked={['', '']} onPick={() => undefined} />)
 
     expect(html).toContain('Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.')
     expect(html).toMatch(/<th scope="row">Выбранный замер<\/th><td>—<\/td><td>Замер 1<\/td>/)

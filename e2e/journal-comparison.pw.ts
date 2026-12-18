@@ -31,13 +31,17 @@ test('compares two saved journal cups offline without writing their data', async
   const before = await page.evaluate(() => {
     const methods = ['setItem', 'removeItem', 'clear'] as const
     const calls: string[] = []
-    Object.assign(window, { __journalCompareWrites: calls })
+    const keys: string[] = []
+    Object.assign(window, { __journalCompareWrites: calls, __journalCompareKeys: keys })
     for (const key of methods) {
       const original = Storage.prototype[key]
       Object.defineProperty(Storage.prototype, key, {
         configurable: true,
         value(this: Storage, ...args: string[]) {
-          if (this === localStorage) calls.push(key)
+          if (this === localStorage) {
+            calls.push(key)
+            keys.push(key === 'clear' ? '' : args[0] ?? '')
+          }
           return Reflect.apply(original, this, args)
         },
       })
@@ -92,8 +96,14 @@ test('compares two saved journal cups offline without writing their data', async
   const after = await page.evaluate(() => ({
     state: JSON.stringify(Object.entries(localStorage)),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,
+    keys: (window as unknown as { __journalCompareKeys: string[] }).__journalCompareKeys,
   }))
-  expect(after).toEqual({ state: before, writes: [] })
+  const withoutSelection = (state: string) => JSON.stringify(
+    JSON.parse(state).filter(([key]: [string, string]) => key !== 'brewmate.comparison.v1'),
+  )
+  expect(withoutSelection(after.state)).toBe(before)
+  expect(after.writes.length).toBeGreaterThan(0)
+  expect(after.writes.every((method, i) => method !== 'clear' && after.keys[i] === 'brewmate.comparison.v1')).toBe(true)
 })
 
 test('compares weight traces for identical V60 plans without filling missing steps', async ({ context, page, request }) => {
