@@ -51,10 +51,13 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     // Exact direct request or canonical rewrite target (no second route-like query accepted).
     const url = new URL(request.url)
     if (url.origin !== origin) return OFF()
-    if (url.pathname === '/api/cupping-room' && url.searchParams.size === 1) {
+    if (url.searchParams.size === 1 && url.searchParams.has('path')) {
       const path = url.searchParams.get('path')
       if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|start|advance|submit|reveal))?)?)$/.test(path)) return OFF()
-      return dispatch(new Request(origin + '/api/cupping' + path,request))
+      const canonical = '/api/cupping' + path
+      // Vercel can pass the public path together with the rewrite destination query.
+      if (url.pathname !== '/api/cupping-room' && url.pathname !== canonical) return OFF()
+      return dispatch(new Request(origin + canonical,request))
     }
     return dispatch(request)
   }

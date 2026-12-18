@@ -22,3 +22,18 @@ test('authorized empty RPC probe enables the guarded UI; flag and main DB both f
   expect((await cuppingDeployment({...env,VITE_SUPABASE_URL:env.CUPPING_ROOM_DB_URL},fetcher)(status())).status).toBe(503)
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
+
+test('Vercel original route with injected path stays canonical and preserves the request body', async () => {
+  const calls: unknown[] = []
+  const h = cuppingDeployment(env,async (_url, init) => {
+    calls.push(JSON.parse(String(init?.body)))
+    return Response.json(true)
+  })
+  const response = await h(new Request(origin+'/api/cupping/rooms?path=%2Frooms',{
+    method:'POST',headers:{origin,'content-type':'application/json','x-cupping-organizer':'c'.repeat(64)},
+    body:JSON.stringify({method:'sca-104-2024',lots:['Кения'],target:2}),
+  }))
+  expect(response.status).toBe(201)
+  expect(calls).toHaveLength(1)
+  expect((await h(new Request(origin+'/api/cupping/status?path=%2Frooms'))).status).toBe(503)
+})
