@@ -3,7 +3,7 @@ import type { RoomMethod, RoomSetup } from '../src/cupping/roomWorkflow.js'
 // SCA-102-2024 §§6.1–6.3. Only the minimum rest period is timed;
 // physical actions, cooling and rounds require host confirmation.
 export function cuppingProtocol(method:RoomMethod): Pick<RoomSetup,'protocolVersion'|'steps'|'manualSteps'|'submitFromStage'>|undefined {
-  if (method !== 'sca-104-2024') return
+  if (method === 'sca-2004') return
   return {
     protocolVersion:'sca-102-2024-host-confirmed-v1',steps:[{label:'Сухой аромат',atSeconds:0}],
     submitFromStage:6,

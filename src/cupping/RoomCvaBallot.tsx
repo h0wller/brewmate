@@ -1,7 +1,9 @@
 import { useId, useState } from 'react'
+import { CVA_DESCRIPTOR_GROUPS } from './cvaDescriptors'
 import { CvaAssessmentFields } from './CvaAssessmentFields'
 import { affectiveScore, validScale, type CvaRecord } from './cva'
 
+export type RoomCvaDraft = CvaRecord & {tagGroupsReviewed?: boolean[]}
 type Method = 'sca-103-2024' | 'sca-104-2024'
 
 function completedRoomCvaLots(method: Method, lots: readonly CvaRecord[]) {
@@ -14,23 +16,34 @@ function completedRoomCvaLots(method: Method, lots: readonly CvaRecord[]) {
  * Controlled editor for the participant's private drafts. The room must supply
  * stable lot IDs and own persistence, delivery, and the server's acknowledgement.
  */
-export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields, onChange }: {
+export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields, descriptiveIndices, descriptiveFinal, onChange }: {
   method: Method
-  lots: readonly CvaRecord[]
+  lots: readonly RoomCvaDraft[]
   disabled?: boolean
   affectiveFields?: { indices: readonly number[]; showReview: boolean }
-  onChange: (lotId: string, patch: Partial<CvaRecord>) => void
+  descriptiveIndices?: readonly number[]
+  descriptiveFinal?: boolean
+  onChange: (lotId: string, patch: Partial<RoomCvaDraft>) => void
 }) {
   const [selectedId, select] = useState(lots[0]?.id)
   const panel = useId()
   const selected = lots.find(lot => lot.id === selectedId) ?? lots[0]
   if (!selected) return null
-  const completed = (cards: readonly CvaRecord[]) => affectiveFields && !affectiveFields.showReview
+  const reviewed = selected.tagGroupsReviewed ?? CVA_DESCRIPTOR_GROUPS.map(() => false)
+  const stageOnly = affectiveFields && !affectiveFields.showReview
+  const descriptiveStageOnly = descriptiveFinal ? undefined : descriptiveIndices
+  const completed = (cards:readonly CvaRecord[]) => stageOnly
     ? cards.filter(card => affectiveFields.indices.every(i => validScale(card.quality[i],1,9))).length
-    : completedRoomCvaLots(method,cards)
+    : descriptiveStageOnly
+      ? cards.filter(card => descriptiveStageOnly.every(i => validScale(card.intensity[i],0,15))).length
+      : completedRoomCvaLots(method,cards)
+  const relevantGroups = descriptiveIndices ? [
+    descriptiveIndices.some(i => i === 0 || i === 1), descriptiveIndices.includes(2),
+    descriptiveIndices.includes(2), descriptiveIndices.includes(6),
+  ] : [true,true,true,true]
   return <section aria-label="Ваши оценки">
     <h2>Ваши оценки</h2>
-    <p role="status">{affectiveFields && !affectiveFields.showReview ? 'Оценено на этом этапе' : 'Заполнено лотов'}: {completed(lots)} из {lots.length}</p>
+    <p role="status">{stageOnly || descriptiveStageOnly ? 'Оценено на этом этапе' : 'Заполнено лотов'}: {completed(lots)} из {lots.length}</p>
     <div role="group" aria-label="Лоты">
       {lots.map((lot, index) => <button key={lot.id} type="button"
         className={'chip' + (lot.id === selected.id ? ' on' : '')}
@@ -42,9 +55,19 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
     </div>
     <fieldset id={panel} className="cva-editor" style={{ minInlineSize: 0 }} disabled={disabled}>
       <legend>{selected.name}</legend>
-      <CvaAssessmentFields key={selected.id} draft={selected} affectiveFields={affectiveFields}
+      <CvaAssessmentFields key={selected.id} draft={selected} affectiveFields={affectiveFields} descriptiveIndices={descriptiveIndices}
         mode={method === 'sca-104-2024' ? 'affective' : 'descriptive'}
-        onChange={patch => onChange(selected.id, patch)} />
+        onChange={patch => onChange(selected.id, patch.tags ? {
+          ...patch, tagGroupsReviewed:patch.tags.map((tags,index) => tags.length > 0 || reviewed[index]),
+        } : patch)} />
+      {method === 'sca-103-2024' && <fieldset>
+        <legend>Какие группы вы проверили</legend>
+        <p className="small">Отметьте группу, даже если ни один дескриптор не подходит. Непроверенные группы не учитываются в частотах. Текстовые заметки остаются на этом устройстве.</p>
+        {CVA_DESCRIPTOR_GROUPS.map(({title},i) => relevantGroups[i] && <label key={title} className="cva-cup-toggle">
+          <input type="checkbox" checked={reviewed[i]} disabled={selected.tags[i].length > 0}
+            onChange={event => onChange(selected.id,{tagGroupsReviewed:reviewed.map((value,index) => index === i ? event.target.checked : value)})} /> {title}
+        </label>)}
+      </fieldset>}
     </fieldset>
   </section>
 }

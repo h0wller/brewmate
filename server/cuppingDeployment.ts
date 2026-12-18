@@ -36,8 +36,9 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     if (!response.ok) throw new Error('Room store unavailable.')
     return response.json()
   })
+  const descriptiveEnabled = env.CUPPING_SCA103_ENABLED === '1'
   const route = cuppingLobbyHttp({
-    service:createCuppingLobbyService({store,getProtocol:cuppingProtocol,now}),origin,
+    service:createCuppingLobbyService({store,getProtocol:method => method === 'sca-103-2024' && !descriptiveEnabled ? undefined : cuppingProtocol(method),now}),origin,
     // Returning the digest is NOT a successful redemption. Only the atomic create RPC consumes it.
     authorizeHost:async request => {
       const code = request.headers.get('x-cupping-organizer')
@@ -77,7 +78,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/api/cupping/status' && !url.search) {
       if (!await statusReady()) return OFF()
-      return Response.json({enabled:true,organizerCode:true},{headers:{'cache-control':'no-store'}})
+      return Response.json({enabled:true,organizerCode:true,...(descriptiveEnabled ? {groupMethods:['sca-103-2024','sca-104-2024']} : {})},{headers:{'cache-control':'no-store'}})
     }
     return route(request)
   }

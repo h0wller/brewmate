@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { actOnLobby, lobbyView } from '../src/cupping/roomLobby.js'
+import { parseDescriptiveBallots, descriptiveRoomSummary, type DescriptiveBallot } from './cuppingRoomDescription.js'
 import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores.js'
 import { advanceRoomStage, joinRoom, openRoom, recordProgress, roomSubmissionOpen, setRoomTimerPaused, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow.js'
 
@@ -10,6 +11,7 @@ export type LobbyRecord = {
   expiresAt: number
   workflow: RoomWorkflow
   scores?: Record<string, RoomAffectiveCard[]>
+  descriptions?: Record<string, DescriptiveBallot[]>
   revealed?: boolean
   revealedAt?: number
 }
@@ -90,7 +92,7 @@ export function createCuppingLobbyService({
     return fail(503, 'room-unavailable')
   }
 
-  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal', data?: unknown) {
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal', data?: unknown, descriptiveClient = false) {
     if (!validToken(id)) return fail(404, 'room-not-found')
     if (!validToken(key)) return fail(403, 'key-required')
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -103,6 +105,7 @@ export function createCuppingLobbyService({
       const actor = host
         ? { role:'host' as const }
         : { role:'participant' as const, memberId:scoringId }
+      const descriptive = state.workflow.setup.method === 'sca-103-2024'
       const view = (current: LobbyRecord) => {
         const own = current.workflow.members.find(member => member.id === scoringId)
         const accepted = host || Boolean(own?.submitted)
@@ -112,7 +115,7 @@ export function createCuppingLobbyService({
           canSubmit:!current.revealed && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted
-            ? {
+            ? descriptive ? { descriptiveResults:descriptiveRoomSummary(current.workflow.setup.lots,Object.values(current.descriptions ?? {})) } : {
                 results:roomScoreSummary(current.workflow.setup.lots, Object.values(current.scores ?? {})),
                 ...(host ? {participantResults:current.workflow.members.map((member,index) =>
                   participantScoreSummary(index+1,current.scores?.[member.id] ?? []))} : {}),
@@ -122,6 +125,8 @@ export function createCuppingLobbyService({
       }
       if (action === 'read') return { status:200, body:view(state) }
 
+      // An older installed PWA must not consume a descriptive seat it cannot complete.
+      if (action === 'join' && descriptive && !descriptiveClient) return fail(409,'descriptive-client-required')
       let next: LobbyRecord
       if (action === 'join-host') {
         if (!host) return fail(403,'host-required')
@@ -131,18 +136,27 @@ export function createCuppingLobbyService({
         next = {...state,workflow:result.room}
       } else if (action === 'submit') {
         if (host && !state.workflow.members.some(member => member.id === scoringId)) return fail(403,'participant-required')
-        if (state.workflow.setup.method !== 'sca-104-2024') return fail(422, 'method-not-supported')
-        const cards = parseRoomAffectiveCards(data, state.workflow.setup.lots.length)
-        if (!cards) return fail(422, 'invalid-ballot')
-        const previous = state.scores?.[scoringId]
-        if (previous) return JSON.stringify(parseRoomAffectiveCards(previous, state.workflow.setup.lots.length)) === JSON.stringify(cards)
-          ? { status:200, body:view(state) }
-          : fail(409, 'already-submitted')
-        if (state.revealed) return fail(409, 'room-closed')
-        if (state.workflow.startedAt !== null && !roomSubmissionOpen(state.workflow)) return fail(409, 'submission-not-open')
-        const result = recordProgress(state.workflow, scoringId, cards.length, true)
-        if (!result.ok) return fail(409, result.reason)
-        next = {...state, workflow:result.room, scores:{...state.scores,[scoringId]:cards}}
+        if (!descriptive && state.workflow.setup.method !== 'sca-104-2024') return fail(422, 'method-not-supported')
+        const count = state.workflow.setup.lots.length
+        const write = <T>(parse:(unknown:unknown,n:number)=>T[]|null, existing:Record<string,T[]>|undefined,
+            patch:(previous:Record<string,T[]>,workflow:RoomWorkflow)=>LobbyRecord) => {
+          const cards = parse(data,count)
+          if (!cards) return fail(422,'invalid-ballot')
+          const previous = existing?.[scoringId]
+          if (previous) return JSON.stringify(parse(previous,count)) === JSON.stringify(cards)
+            ? {status:200,body:view(state)}
+            : fail(409,'already-submitted')
+          if (state.revealed) return fail(409,'room-closed')
+          if (state.workflow.startedAt !== null && !roomSubmissionOpen(state.workflow)) return fail(409,'submission-not-open')
+          const result = recordProgress(state.workflow,scoringId,cards.length,true)
+          if (!result.ok) return fail(409,result.reason)
+          return patch({...existing,[scoringId]:cards},result.room)
+        }
+        const change = descriptive
+          ? write(parseDescriptiveBallots,state.descriptions,(descriptions,workflow) => ({...state,descriptions,workflow}))
+          : write(parseRoomAffectiveCards,state.scores,(scores,workflow) => ({...state,scores,workflow}))
+        if ('status' in change) return change
+        next = change
       } else if (action === 'pause' || action === 'resume') {
         if (!host) return fail(403,'host-required')
         if (state.revealed) return fail(409,'room-closed')
@@ -152,6 +166,7 @@ export function createCuppingLobbyService({
         next = {...state,workflow:result.room}
       } else if (action === 'advance') {
         if (!host) return fail(403,'host-required')
+        if (state.revealed) return fail(409,'room-closed')
         const expected = data && typeof data === 'object' && 'stageIndex' in data ? data.stageIndex : null
         const result = advanceRoomStage(state.workflow,expected,time)
         if (!result.ok) return fail(409,result.reason)
@@ -159,7 +174,7 @@ export function createCuppingLobbyService({
       } else if (action === 'reveal') {
         if (!host) return fail(403, 'host-required')
         if (state.revealed) return {status:200,body:view(state)}
-        const submitted = state.workflow.members.filter(member => member.submitted && state.scores?.[member.id]).length
+        const submitted = state.workflow.members.filter(member => member.submitted && (descriptive ? state.descriptions?.[member.id] : state.scores?.[member.id])).length
         const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true
         if (state.workflow.startedAt === null || submitted < 2 ||
             (submitted !== state.workflow.members.length && !confirmed)) return fail(409, 'not-all-submitted')

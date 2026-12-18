@@ -21,7 +21,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [n, setN] = useState(2)
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
   const titleId = useId()
-  const [availability,setAvailability] = useState({enabled:false,organizerCode:false})
+  const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>>>({enabled:false,organizerCode:false,groupMethods:[]})
   const [hosted,setHosted] = useState<string>()
   useEffect(() => {
     const controller = new AbortController()
@@ -51,7 +51,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <h1>Каппинг 🧪</h1>
       {availability.enabled && hosted && <button type="button" className="chip"
         onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
-      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability.enabled ? createShared : undefined} requiresOrganizerCode={availability.organizerCode} onSolo={method => {
+      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability.enabled ? createShared : undefined} requiresOrganizerCode={availability.organizerCode} groupMethods={availability.groupMethods} onSolo={method => {
         if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }
         openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
       }} />} />

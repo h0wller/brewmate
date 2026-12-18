@@ -63,7 +63,7 @@ export function cuppingLobbyHttp({
         try { data = await readJson(request) }
         catch { return reply(400, {code:'invalid-json'}) }
       }
-      const result = await service.room(id, key, action, data)
+      const result = await service.room(id, key, action, data, request.headers.get('x-bm-room-client') === 'cva-103-v1')
       return reply(result.status, result.body)
     } catch { return reply(503, {code:'room-unavailable'}) }
   }

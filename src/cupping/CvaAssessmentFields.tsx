@@ -3,47 +3,8 @@ import './cvaDescriptors.css'
 import { CvaCupReview } from './CvaCupReview'
 import { affectiveScore, CVA_SECTIONS, type CvaRecord } from './cva'
 
-// Labels remain the stored values. Examples illustrate a sensation, not a score.
-const aroma = [
-  ['Цветочный', 'Жасмин, роза', 'floral'],
-  ['Фруктовый', 'Яблоко, персик', 'fruit'],
-  ['Ягоды', 'Смородина, малина', 'berry'],
-  ['Сухофрукты', 'Изюм, чернослив', 'roast'],
-  ['Цитрусы', 'Лимонная цедра, апельсин', 'citrus'],
-  ['Кислый', 'Уксусный, кисломолочный запах', 'citrus'],
-  ['Ферментированный', 'Сидр, вино', 'berry'],
-  ['Растительный', 'Свежая трава, зелёный горошек', 'green'],
-  ['Химический', 'Растворитель, аптечный запах', 'neutral'],
-  ['Землистый', 'Влажная земля', 'roast'],
-  ['Древесный', 'Сухая древесина', 'roast'],
-  ['Жареный', 'Поджаренная хлебная корка', 'roast'],
-  ['Злаки', 'Овсяные хлопья, солод', 'roast'],
-  ['Горелый', 'Дым, зола', 'neutral'],
-  ['Табак', 'Сухой табачный лист', 'roast'],
-  ['Орехи', 'Фундук, миндаль', 'roast'],
-  ['Какао', 'Какао-порошок, тёмный шоколад', 'roast'],
-  ['Пряности', 'Корица, гвоздика', 'roast'],
-  ['Ваниль', 'Стручок ванили', 'fruit'],
-  ['Коричневый сахар', 'Тростниковый сахар, патока', 'roast'],
-] as const
-const groups = [
-  { title: 'Аромат сухой и заваренной пробы', max: 5, options: aroma },
-  { title: 'Вкус и послевкусие: ароматические оттенки', max: 5, options: aroma },
-  { title: 'Основные вкусы', max: 2, options: [
-    ['Солёный', 'Как щепотка соли', 'neutral'],
-    ['Кислый', 'Кислинка, как у лимонного сока', 'citrus'],
-    ['Сладкий', 'Сладость, как у сахарного сиропа', 'fruit'],
-    ['Горький', 'Как у несладкого какао', 'roast'],
-    ['Умами', 'Как у несолёного бульона', 'green'],
-  ] },
-  { title: 'Тактильность', max: 2, options: [
-    ['Шероховатая', 'На языке ощущается шершавость', 'roast'],
-    ['Маслянистая', 'Обволакивает, как капля масла', 'fruit'],
-    ['Гладкая', 'Ровная, шелковистая', 'floral'],
-    ['Вяжущая', 'Сушит рот, как крепкий чай', 'green'],
-    ['Металлическая', 'Напоминает ощущение металла во рту', 'neutral'],
-  ] },
-] as const
+import { CVA_DESCRIPTOR_GROUPS as groups } from './cvaDescriptors'
+
 // SCA-103 §6.3: both flavor lists share one panel; preserve all stored indices.
 const descriptivePanels = [
   { title: groups[0].title, sections: [0, 1], tagGroups: [0] },
@@ -54,21 +15,25 @@ const descriptivePanels = [
 ] as const
 const groupLegends = ['Ароматические дескрипторы', 'Ароматические дескрипторы', 'Основные вкусы', 'Дескрипторы текстуры'] as const
 const replaceAt = <T,>(values: T[], i: number, value: T) => values.map((v, j) => i === j ? value : v)
-export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFields }: {
+export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFields, descriptiveIndices }: {
   mode: 'descriptive' | 'affective'
   draft: CvaRecord
   onChange: (patch: Partial<CvaRecord>) => void
+  descriptiveIndices?: readonly number[]
   affectiveFields?: { indices: readonly number[]; showReview: boolean }
 }) {
   const titleId = useId()
   const score = mode === 'affective' ? affectiveScore(draft) : null
 
+  const panels = descriptiveIndices ? descriptivePanels
+    .map(panel => ({...panel, sections:panel.sections.filter(i => descriptiveIndices.includes(i))}))
+    .filter(panel => panel.sections.length > 0) : descriptivePanels
   return mode === 'descriptive' ? <div className="cva-descriptive">
     <h3>Описание чашки</h3>
     <p className="small">Интенсивность: от 0 до 15. Ноль означает, что признак не ощущается.</p>
-    <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>
+    {!descriptiveIndices && <label>Степень обжарки <input value={draft.roast} onChange={e => update({ roast: e.target.value })} /></label>}
     <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
-    {descriptivePanels.map(panel => <details className="cva-descriptor-group" key={panel.title}>
+    {panels.map(panel => <details className="cva-descriptor-group" key={panel.title} open={descriptiveIndices && panels.length === 1 ? true : undefined}>
       <summary>
         <span>{panel.title}{panel.tagGroups.length > 0 && <span className="cva-tag-counts">
             {panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}
@@ -125,7 +90,7 @@ export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFi
       </fieldset>
       })}
     </details>)}
-    <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>
+    {!descriptiveIndices && <label>Заметки к описанию <textarea value={draft.descriptiveNotes} onChange={e => update({ descriptiveNotes: e.target.value })} /></label>}
   </div> : <div>
     {!affectiveFields && <h3>Впечатление о качестве</h3>}
     <p className="small">{affectiveFields ? 'Оценка от 1 до 9.' : 'Оценка от 1 до 9. Укажите финальные оценки пробы.'}</p>

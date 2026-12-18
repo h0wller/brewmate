@@ -229,3 +229,38 @@ it('allows lost-ack retries of previously accepted scores in a stored manual roo
   expect(await f.api.room(id,b,'submit',[card,card])).toEqual({status:409,body:{code:'submission-not-open'}})
   expect(f.record()).toEqual(before)
 })
+
+it('keeps SCA-103 ballot and reveal separate from SCA-104 with explicit reviewed denominators', async () => {
+  let row: {version:number;state:unknown}|null = null
+  const store = lobbyRpcStore(async (action,args) => {
+    if (action === 'read') return structuredClone(row)
+    if (action === 'create') { row = {version:0,state:structuredClone(args.p_state)}; return true }
+    if (!row || row.version !== args.p_version) return false
+    row = {version:row.version+1,state:structuredClone(args.p_state)}; return true
+  })
+  const ids = [id,hostKey]
+  const api = createCuppingLobbyService({
+    store,newToken:() => ids.shift()!,
+    getProtocol:method => method === 'sca-103-2024' ? {protocolVersion:'test-103',steps:[{label:'QA',atSeconds:0}]} : undefined,
+  })
+  expect((await api.create({...setup,method:'sca-103-2024',hostTastes:true},true)).status).toBe(201)
+  expect(await api.room(id,a,'join')).toEqual({status:409,body:{code:'descriptive-client-required'}})
+  expect((await api.room(id,hostKey,'read')).body).toMatchObject({joined:1})
+  expect((await api.room(id,a,'join',undefined,true)).status).toBe(200)
+  await api.room(id,hostKey,'start')
+  const card = (score:number,tags:string[],reviewed:boolean) => ({
+    intensity:[score,1,2,3,4,5,6],tags:[tags,[],[],[]],tagGroupsReviewed:[reviewed,false,false,false],
+  })
+  expect((await api.room(id,a,'submit',[{quality:[5]}, {quality:[5]}])).status).toBe(422)
+  expect((await api.room(id,a,'submit',[card(0,['Ягоды','Цветочный'],true),card(1,[],false)])).status).toBe(200)
+  expect((await api.room(id,a,'submit',[card(0,['Цветочный','Ягоды'],true),card(1,[],false)])).status).toBe(200)
+  await api.room(id,hostKey,'submit',[card(8,[],true),card(4,[],true)])
+  expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('descriptiveResults')
+  const revealed = await api.room(id,hostKey,'reveal')
+  expect(revealed).toMatchObject({status:200,body:{descriptiveResults:[
+    {name:'Кения',count:2,tags:[{denominator:2,frequencies:[{label:'Цветочный',count:1},{label:'Ягоды',count:1}]},{denominator:0},{denominator:0},{denominator:0}]},
+    {name:'Руанда',count:2,tags:[{denominator:1},{denominator:0},{denominator:0},{denominator:0}]},
+  ]}})
+  expect(revealed.body).not.toHaveProperty('results')
+  expect((await api.room(id,b,'read')).body).not.toHaveProperty('descriptiveResults')
+})
