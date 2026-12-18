@@ -80,3 +80,6 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .recipe-offer p { margin: 6px 0; }
 .recipe-offer summary { display: list-item; cursor: pointer; padding: 12px 0; }
 .recipe-offer .btn { margin: 8px 0 0; min-height: 44px; }
+
+.step-valve { grid-column: 1 / -1; }
+.step-valve select { min-height: 44px; color: var(--bmux-text); }

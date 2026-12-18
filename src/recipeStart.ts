@@ -6,7 +6,7 @@ import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { firstBrewPlan } from './firstBrew'
 import { canRepeatStoredPlan } from './storage'
 
-export const brewingMethods = ['v60', 'french', 'aero', 'drip', 'moccamaster'] as const
+export const brewingMethods = ['v60', 'hario-switch', 'french', 'aero', 'drip', 'moccamaster'] as const
 export type BrewMethod = typeof brewingMethods[number]
 type Settings = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 
@@ -16,7 +16,7 @@ export function starter(method: BrewMethod): Settings {
     return { doseG, waterG, tempC, steps }
   }
   const spec = METHODS[method]
-  const doseG = method === 'moccamaster' ? 30 : 15
+  const doseG = method === 'moccamaster' ? 30 : method === 'hario-switch' ? 12 : 15
   const waterG = Math.round(spec.ratio * doseG)
   return {
     doseG, waterG, tempC: spec.temp, grind: { size: spec.size },
