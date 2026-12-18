@@ -7,12 +7,14 @@ import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import './cupDecision.css'
 
+export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
+
 export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTrial, doseTrialIntent = false }: {
   log: BrewLog
   history: BrewLog[]
   plan: RepeatPlan
   doseTrialIntent?: boolean
-  resumeTrial?: { recipe: Recipe; open: () => boolean }
+  resumeTrial?: ResumeTrial
   onMakeTrial: (recipe: Recipe) => void
   onSave: () => void
 }) {
@@ -35,8 +37,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   const comparison = source && compareCups(source, log)
   const value = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
   const valid = validChange(plan, field, value)
-  const pending = resumeTrial?.recipe
-  const duplicate = plan.method === 'v60' && valid && pending?.[field] === value
+  const [selectedId, setSelectedId] = useState('')
+  const duplicate = plan.method === 'v60' && valid && resumeTrial?.recipes.find(r => r[field] === value)
+  const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
+  const trialLabel = (recipe: Recipe) => recipe.doseG === plan.doseG
+    ? `${recipe.tempC} °C` : `${recipe.doseG} г`
 
   function choose(option: Decision) {
     const next = option === decision ? null : option
@@ -97,7 +102,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       ? 'Локальная оценка недоступна. План всё ещё можно сохранить.'
       : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
     {error && <p role="alert">{error}</p>}
-    {resumeTrial && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => {
+    {resumeTrial && pending && mayResume(decision) && resumeTrial.recipes.length > 1 &&
+      <label>Незавершённая проба
+        <select className="select" value={pending.id} onChange={event => {
+          setSelectedId(event.target.value)
+          if (duplicate) setDraft('')
+        }}>
+          {resumeTrial.recipes.map(recipe =>
+            <option key={recipe.id} value={recipe.id}>{trialLabel(recipe)}</option>)}
+        </select>
+      </label>}
+    {resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => {
       const current = readDecision(log)
       if (!mayResume(current)) {
         setDecision(current)
@@ -106,9 +121,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
           : 'Не удалось подтвердить текущий выбор. Обновите журнал перед продолжением.')
         return
       }
-      if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
-    }}>Продолжить пробу · {resumeTrial.recipe.doseG === plan.doseG
-      ? `${resumeTrial.recipe.tempC} °C` : `${resumeTrial.recipe.doseG} г`}</button>}
+      if (!resumeTrial.open(pending.id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
+    }}>Продолжить пробу · {trialLabel(pending)}</button>}
     {mayMakeTrial(decision) && <>
       {plan.method === 'v60' && <label>Что изменить
         <select className="select" value={field} onChange={event => {
@@ -130,7 +144,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
           : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
       }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
       {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
-      <button type="button" className="btn" disabled={!valid || duplicate} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
+      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>

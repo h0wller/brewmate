@@ -1,5 +1,5 @@
 import { recipeBeanLabel } from './recipeStart'
-import { linkSource, unfinishedTrial } from './brewlog/cupDecision'
+import { linkSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -546,7 +546,7 @@ export default function App() {
 
       case 'entry': {
         const l = logs.find(x => x.id === route.id)
-        const trial = l && unfinishedTrial(l, recipes, logs)
+        const trials = l && unfinishedTrials(l, recipes, logs).filter(r => !Object.hasOwn(deleted, r.id))
         return l ? (
           <LogView
             key={l.id}
@@ -559,16 +559,16 @@ export default function App() {
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
             doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
-            resumeTrial={trial && !Object.hasOwn(deleted, trial.id) ? {
-              recipe: trial,
-              open: () => {
+            resumeTrial={trials?.length ? {
+              recipes: trials,
+              open: id => {
                 try {
                   const current = loadRecipeListSnapshot()
                   const journal = readJournalForBackup().entries
                   if (!journal || current.raw !== rawRecipes || !canRepeatStoredPlan(l) ||
-                      Object.hasOwn(readStoredDeleted(), trial.id) ||
-                      unfinishedTrial(l, current.recipes, journal)?.id !== trial.id) return false
-                  navigate({ name: 'timer', id: trial.id })
+                      Object.hasOwn(readStoredDeleted(), id) ||
+                      !unfinishedTrials(l, current.recipes, journal).some(r => r.id === id)) return false
+                  navigate({ name: 'timer', id })
                   return true
                 } catch { return false }
               },
