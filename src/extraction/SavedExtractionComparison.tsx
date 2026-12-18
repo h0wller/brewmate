@@ -6,6 +6,8 @@ import { readExtractionHistory } from './history'
 const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const signed = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const asPercent = (value: number | null) => value === null ? '—' : percent.format(value) + '%'
+const sourceLabel = (source: 'manual' | 'ble') =>
+  source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
 
 export function SavedExtractionComparison({ first, second }: { first: BrewLog; second: BrewLog }) {
   const [picked, setPicked] = useState<[string, string]>(['', ''])
@@ -21,12 +23,20 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
   const pair = histories.map((history, i) => {
     const record = history.records.length === 1 ? history.records[0] : history.records.find(r => r.id === picked[i])
     const measurement = readExtractionMeasurement(record?.measurement)
-    const tds = measurement ? measurement.readings[measurement.selectedReadingIndex].tdsPercent : null
-    return { tds, ey: calculateCupExtraction(measurement)?.yieldPercent ?? null, opaque: Boolean(record && !measurement) }
+    const reading = measurement ? measurement.readings[measurement.selectedReadingIndex] : null
+    return {
+      number: record && measurement ? history.records.indexOf(record) + 1 : null,
+      tds: reading ? reading.tdsPercent : null,
+      source: reading ? sourceLabel(reading.source) : null,
+      ey: calculateCupExtraction(measurement)?.yieldPercent ?? null,
+      opaque: Boolean(record && !measurement),
+    }
   })
   const delta = (key: 'tds' | 'ey') => {
     const a = pair[0][key], b = pair[1][key]
-    return a === null || b === null ? '—' : signed.format(b - a) + ' п. п.'
+    if (a !== null && b !== null) return signed.format(b - a) + ' п. п.'
+    return key === 'ey' && pair[0].number !== null && pair[1].number !== null
+      ? 'не рассчитано' : 'нет данных'
   }
   return <div style={{ minInlineSize: 0 }}>
     {histories.map((history, i) => <div key={i}>
@@ -44,8 +54,8 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
           <option value="">Выбери замер</option>
           {history.records.map((r, n) => {
             const m = readExtractionMeasurement(r.measurement)
-            const tds = m ? m.readings[m.selectedReadingIndex].tdsPercent : null
-            return <option key={r.id} value={r.id} disabled={!m}>Замер {n + 1} · {asPercent(tds)}</option>
+            const reading = m ? m.readings[m.selectedReadingIndex] : null
+            return <option key={r.id} value={r.id} disabled={!m}>Замер {n + 1} · {asPercent(reading?.tdsPercent ?? null)}{reading ? ' · ' + sourceLabel(reading.source) : ''}</option>
           })}
         </select>
       </label>}
@@ -54,6 +64,8 @@ export function SavedExtractionComparison({ first, second }: { first: BrewLog; s
       <caption>Сохранённые измерения чашек</caption>
       <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
       <tbody>
+        <tr><th scope="row">Выбранный замер</th><td>{pair[0].number === null ? '—' : 'Замер ' + pair[0].number}</td><td>{pair[1].number === null ? '—' : 'Замер ' + pair[1].number}</td></tr>
+        <tr><th scope="row">Источник замера</th><td>{pair[0].source ?? '—'}</td><td>{pair[1].source ?? '—'}</td></tr>
         <tr><th scope="row">TDS напитка</th><td>{asPercent(pair[0].tds)}</td><td>{asPercent(pair[1].tds)}</td></tr>
         <tr><th scope="row">Расчётный EY</th><td>{asPercent(pair[0].ey)}</td><td>{asPercent(pair[1].ey)}</td></tr>
       </tbody>
