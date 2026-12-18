@@ -2,7 +2,7 @@ import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
-import { CupDecision } from './CupDecision'
+import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
 import type { GrindCheck } from './grind/store'
@@ -17,7 +17,7 @@ import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfid
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
-import { hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
+import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
 import type { RepeatPlan } from './brewlog/repeatPlan'
 
 export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial }: {
@@ -34,7 +34,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
-  resumeTrial?: { label: string; open: () => boolean }
+  resumeTrial?: ResumeTrial
   onMakeTrial: (recipe: Recipe) => void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -135,12 +135,12 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <div><div className="recVal">{fmt(log.durationS)}</div><div className="small">время</div></div>
         <div>
           <div className="recVal">{log.finalG !== undefined ? Math.round(log.finalG) : '—'}</div>
-          <div className="small">г в итоге (план {Number.isFinite(log.waterG) ? log.waterG : '—'})</div>
+          <div className="small">г в итоге (план {planValue(log, 'waterG', '') ?? '—'})</div>
         </div>
-        <div><div className="recVal">{Number.isFinite(log.tempC) ? `${log.tempC}°` : '—'}</div><div className="small">вода</div></div>
+        <div><div className="recVal">{planValue(log, 'tempC', '°') ?? '—'}</div><div className="small">вода</div></div>
       </div>
       <div className="small" style={{ marginTop: 0 }}>
-        {Number.isFinite(log.doseG) ? log.doseG : '—'} г кофе{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
+        {planValue(log, 'doseG', ' г кофе') ?? 'Доза не указана'}{log.grind ? ` · ${formatGrind(log.grind, { withGrinder: true })}` : ''}
       </div>
       {log.waterTdsBand && <div className="small">Вода: выбранная категория TDS — {WATER_TDS_BAND_LABEL[log.waterTdsBand]} (не измеренное значение)</div>}
 

@@ -1,5 +1,5 @@
 import { recipeBeanLabel } from './recipeStart'
-import { unfinishedTrial } from './brewlog/cupDecision'
+import { linkSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -54,7 +54,7 @@ import { buildContext } from './companion/context'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
-import type { RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { reportStorageError } from './storageError'
 
 const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
@@ -203,8 +203,13 @@ export default function App() {
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
+    if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
-    if ('error' in result) return result.error
+    if ('error' in result) {
+      unlink?.()
+      return result.error
+    }
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
@@ -429,6 +434,9 @@ export default function App() {
 
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
+        const grind = r?.method === 'v60' && formatGrind(r.grind, { withGrinder: true })
+        const savedGrinder = r?.grind?.grinder?.id
+        const currentGrinder = profile.grinder?.id
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
@@ -443,6 +451,15 @@ export default function App() {
               }
             }}>{r.title}</h1>
             {recipeContext(r)}
+            {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
+            {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
+              <div className="small">Помол не указан в плане.</div>}
+            {r.method === 'v60' && r.grind?.setting && (
+              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom'
+                ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
+                : currentGrinder && currentGrinder !== savedGrinder &&
+                  <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
+            )}
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />
@@ -529,7 +546,7 @@ export default function App() {
 
       case 'entry': {
         const l = logs.find(x => x.id === route.id)
-        const trial = l && unfinishedTrial(l, recipes, logs)
+        const trials = l && unfinishedTrials(l, recipes, logs).filter(r => !Object.hasOwn(deleted, r.id))
         return l ? (
           <LogView
             key={l.id}
@@ -542,16 +559,16 @@ export default function App() {
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
             doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
-            resumeTrial={trial && !Object.hasOwn(deleted, trial.id) ? {
-              label: trial.doseG === l.doseG ? `${trial.tempC} °C` : `${trial.doseG} г`,
-              open: () => {
+            resumeTrial={trials?.length ? {
+              recipes: trials,
+              open: id => {
                 try {
                   const current = loadRecipeListSnapshot()
                   const journal = readJournalForBackup().entries
                   if (!journal || current.raw !== rawRecipes || !canRepeatStoredPlan(l) ||
-                      Object.hasOwn(readStoredDeleted(), trial.id) ||
-                      unfinishedTrial(l, current.recipes, journal)?.id !== trial.id) return false
-                  navigate({ name: 'timer', id: trial.id })
+                      Object.hasOwn(readStoredDeleted(), id) ||
+                      !unfinishedTrials(l, current.recipes, journal).some(r => r.id === id)) return false
+                  navigate({ name: 'timer', id })
                   return true
                 } catch { return false }
               },
@@ -628,7 +645,7 @@ export default function App() {
               <div className="grow">
                 <div>{r.title}</div>
                 {recipeContext(r)}
-                <div className="meta">{r.doseG} г · {r.waterG} г воды · {r.tempC}°C{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
+                <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
                 {draftStatus && <div className="small">
                   {draftStatus === 'done'
                     ? 'Чашка готова · Записать в журнал'

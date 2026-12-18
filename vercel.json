@@ -6,6 +6,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "local/v60-grind-before-start": false,
       "feat/barista-v60": false,
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
