@@ -1,0 +1,43 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BrewLog } from '../types'
+import { EXTRACTION_RECORDS_KEY } from './storedHistoryReader'
+import { SavedExtractionComparison } from './SavedExtractionComparison'
+
+const cup = (id: string, createdAt: number): BrewLog => ({
+  id, title: id, method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+  steps: [], startedAt: createdAt + 1, createdAt, durationS: 120,
+})
+
+function stubStorage(logs: BrewLog[], records: unknown[]) {
+  const values: Record<string, string> = {
+    'brewmate.logs.v1': JSON.stringify(logs),
+    [EXTRACTION_RECORDS_KEY]: JSON.stringify(records),
+  }
+  vi.stubGlobal('localStorage', { getItem: (key: string) => values[key] ?? null })
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('SavedExtractionComparison', () => {
+  it('does not label an unsupported measurement as a selected reading', () => {
+    const first = cup('first', 10)
+    const second = cup('second', 20)
+    stubStorage([first, second], [
+      { version: 1, id: 'a-unsupported', logId: first.id,
+        cupAnchor: { createdAt: first.createdAt, startedAt: first.startedAt },
+        measurement: { version: 2 } },
+      { version: 1, id: 'b-manual', logId: second.id,
+        cupAnchor: { createdAt: second.createdAt, startedAt: second.startedAt },
+        measurement: { version: 1, selectedReadingIndex: 0, readings: [{
+          source: 'manual', instrument: 'other-refractometer', tdsPercent: 1.4, recordedAtMs: 99,
+        }] } },
+    ])
+
+    const html = renderToStaticMarkup(<SavedExtractionComparison first={first} second={second} picked={['', '']} onPick={() => undefined} />)
+
+    expect(html).toContain('Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.')
+    expect(html).toMatch(/<th scope="row">Выбранный замер<\/th><td>—<\/td><td>Замер 1<\/td>/)
+    expect(html).toMatch(/<th scope="row">Источник замера<\/th><td>—<\/td><td>вручную<\/td>/)
+  })
+})

@@ -22,10 +22,14 @@ function readParent(record: ExtractionRecord) {
 /** One immutable manual observation. All data comes from fresh local storage
  * inside the existing lock; the form never rewrites the journal or contacts a provider. */
 export function appendManualMeasurement(record: ExtractionRecord) {
+  appendObservation(record, 'manual')
+}
+
+function appendObservation(record: ExtractionRecord, expected: 'manual' | 'ble') {
   assertJournalMutationHeld()
   const entered = readExtractionMeasurement(record.measurement)
-  if (!entered || entered.readings.some(reading => reading.source !== 'manual')) {
-    throw new Error('Введённые измерения не подтверждены.')
+  if (!entered || entered.readings.some(reading => reading.source !== expected)) {
+    throw new Error(expected === 'ble' ? 'Измерение с R2 не подтверждено.' : 'Введённые измерения не подтверждены.')
   }
   const { entries, deleted } = readParent(record)
   const source = localStorage.getItem(EXTRACTION_RECORDS_KEY)
@@ -38,4 +42,10 @@ export function appendManualMeasurement(record: ExtractionRecord) {
   if (!persisted.records?.some(item => item.id === record.id && matchesExtractionRecordCup(item, parent))) {
     throw new Error('Замер не подтверждён в хранилище. Повторите сохранение.')
   }
+}
+
+/** A confirmed R2 session is stored exactly like a manual observation, but the
+ * persisted record keeps its Bluetooth provenance instead of being relabelled. */
+export function appendBleMeasurement(record: ExtractionRecord) {
+  appendObservation(record, 'ble')
 }
