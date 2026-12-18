@@ -125,3 +125,27 @@ test('expired grant, forged RPC and concurrent creates respect the shared cap',a
   expect(await create(true)).toBe(201)
   expect(await create(true)).toBe(503)
 })
+
+test('expired session with revoked refresh token keeps the open roster',async ({page}) => {
+  await setup(page,104)
+  await button(page,'Войти как ведущий').click()
+  await login(page,'host')
+  await expect(button(page,'Создать комнату')).toBeEnabled()
+  sql("UPDATE auth.refresh_tokens SET revoked=true WHERE user_id=(SELECT id::text FROM auth.users WHERE email='host@example.test')")
+  await page.evaluate(() => {
+    const key = 'bm-room-host:' + location.origin
+    const session = JSON.parse(localStorage.getItem(key)!)
+    session.expires_at = Math.floor(Date.now()/1000)-60
+    localStorage.setItem(key,JSON.stringify(session))
+  })
+  const refresh = page.waitForResponse(response => response.url().includes('grant_type=refresh_token'))
+  await button(page,'Создать комнату').click()
+  expect((await refresh).status()).toBe(400)
+  await expect(page.getByText(/Сессия истекла/)).toBeVisible()
+  await login(page,'host')
+  await button(page,'Создать комнату').click()
+  await readInvite(page)
+  expect(sql(`SELECT state#>>'{workflow,setup,method}',state#>>'{workflow,setup,target}',
+    state#>>'{workflow,setup,lots}',state->>'hostTastesAtCreation' FROM bm_cupping_v1.rooms`))
+    .toBe('sca-104-2024|3|["Кения", "Руанда"]|false')
+})
