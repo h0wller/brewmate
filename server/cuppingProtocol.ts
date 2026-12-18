@@ -1,4 +1,4 @@
-import type { RoomMethod, RoomSetup } from '../src/cupping/roomWorkflow'
+import type { RoomMethod, RoomSetup } from '../src/cupping/roomWorkflow.js'
 
 // SCA-102-2024 §§6.1–6.3. Only the minimum rest period is timed;
 // physical actions, cooling and rounds require host confirmation.

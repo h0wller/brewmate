@@ -1,4 +1,4 @@
-import type { createCuppingLobbyService } from './cuppingLobby'
+import type { createCuppingLobbyService } from './cuppingLobby.js'
 
 type LobbyService = ReturnType<typeof createCuppingLobbyService>
 

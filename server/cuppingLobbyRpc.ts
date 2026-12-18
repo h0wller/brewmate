@@ -1,4 +1,4 @@
-import type { LobbyStore } from './cuppingLobby'
+import type { LobbyStore } from './cuppingLobby.js'
 
 type RpcCall = (action: 'read' | 'create' | 'replace', args: Record<string, unknown>) => Promise<unknown>
 
