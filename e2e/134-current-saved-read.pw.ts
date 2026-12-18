@@ -611,3 +611,67 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['32,44%', '21%'])
   expect(await store()).toEqual(afterB)
 })
+
+test('simulated R2 measurement survives backup export and restore in a fresh profile with its source', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await seed(page, '[]')
+  await installSimulatedR2(page)
+  await page.goto('/#/journal/A')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await expect(panel.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await expect(panel.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
+  await panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('25')
+  await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('100')
+  await panel.getByRole('button', { name: 'Прикрепить замер к этой чашке', exact: true }).click()
+  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
+  expect(stored).toHaveLength(1)
+  expect(stored[0].measurement.readings[0]).toMatchObject({
+    source: 'ble', instrument: 'difluid-r2', tdsPercent: 8.11,
+    evidence: { mode: 'single', model: 'DFT-R102', firmware: 'V230' },
+  })
+  await page.goto('/#/settings')
+  const settingsConsent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await settingsConsent.isVisible()) await settingsConsent.click()
+  const { readFile } = await import('node:fs/promises')
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Скачать копию/ }).click(),
+  ])
+  const bytes = await readFile((await file.path())!)
+  const parsed = JSON.parse(bytes.toString())
+  expect(parsed).toMatchObject({ app: 'brewmate-measurements-backup', version: 1 })
+  expect(parsed.data.extractionRecords).toEqual(stored)
+
+  const fresh = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' })
+  try {
+    const target = await fresh.newPage()
+    await target.setViewportSize({ width: 390, height: 844 })
+    await target.goto('/#/settings')
+    const notice = target.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const [chooser] = await Promise.all([
+      target.waitForEvent('filechooser'),
+      target.getByRole('button', { name: /Загрузить из файла/ }).click(),
+    ])
+    await chooser.setFiles({ name: 'r2-backup.json', mimeType: 'application/json', buffer: bytes })
+    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+    expect(await target.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)).toEqual(stored)
+    await target.goto('/#/journal/A')
+    const cup = target.getByRole('region', { name: 'Экстракция', exact: true })
+    await expect(cup.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
+    await target.reload()
+    await expect(cup.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
+    await target.evaluate(() => { location.hash = '#/journal' })
+    await target.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    await target.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+    await target.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+    const table = target.getByRole('table', { name: 'Сохранённые измерения чашек' })
+    await expect(table.getByRole('row', { name: /TDS напитка/ }).getByRole('cell')).toHaveText(['8,11%', '—'])
+    await expect(table.getByRole('row', { name: /Источник замера/ }).getByRole('cell')).toHaveText(['DiFluid R2, Bluetooth', '—'])
+    await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['32,44%', '—'])
+  } finally { await fresh.close() }
+})
