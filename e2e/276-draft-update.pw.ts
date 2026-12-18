@@ -213,3 +213,107 @@ test('move a copy to a separate mobile profile without cloud setup', async ({ br
     await expect(next.getByLabel('Адрес проекта Supabase')).toBeHidden()
   } finally { await target.close() }
 })
+
+test('manual update explains up-to-date and offline outcomes', async ({ context, page, request }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/#/')
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true)
+  await page.goto('/#/settings')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  const card = page.getByRole('region', { name: 'Обновление приложения' })
+  const check = card.getByRole('button', { name: 'Проверить обновления' })
+  await check.press('Enter')
+  await expect(card.getByRole('status')).toHaveText(/Новой версии нет/)
+  await expect(check).toBeFocused()
+  await context.setOffline(true)
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+  await check.click()
+  await expect(card.getByRole('status')).toHaveText(/Нет интернета/)
+  await expect(check).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('manual update times out, prevents overlapping clicks and can retry', async ({ page }) => {
+  await page.goto('/#/settings')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await page.evaluate(() => {
+    let calls = 0
+    Object.defineProperty(navigator.serviceWorker, 'getRegistration', { value: () => {
+      calls++
+      if (calls === 1) return new Promise(() => {})
+      return Promise.reject(new Error('QA failed request'))
+    } })
+  })
+  await page.clock.install()
+  const card = page.getByRole('region', { name: 'Обновление приложения' })
+  const check = card.getByRole('button', { name: 'Проверить обновления' })
+  await check.press('Enter')
+  await expect(check).toBeDisabled()
+  await check.press('Enter')
+  await expect(card.getByRole('status')).toHaveText(/Проверяем/)
+  await page.clock.fastForward(10_001)
+  await expect(card.getByRole('status')).toHaveText(/Нет ответа/)
+  await expect(check).toBeEnabled()
+  await check.press('Enter')
+  await expect(card.getByRole('status')).toHaveText(/не удалась/)
+})
+
+test('manual update confirms the new version after the guarded reload', async ({ page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/#/')
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true)
+  await page.goto('/#/settings')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
+  const card = page.getByRole('region', { name: 'Обновление приложения' })
+  await card.getByRole('button', { name: 'Проверить обновления' }).click()
+  await expect(card.getByRole('status')).toHaveText('BrewMate обновлён.', { timeout: 20_000 })
+  expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('brewmate.pwa-reloaded.v1'))).toBeNull()
+  await page.reload()
+  await expect(card.getByRole('status')).toBeEmpty()
+})
+
+
+for (const manual of [false, true]) {
+  test(`PWA waits for an unsaved cupping draft (${manual ? 'from settings' : 'automatic'}), then reloads after save`, async ({ context, page, request }) => {
+    test.setTimeout(60_000)
+    await page.setViewportSize({width:320,height:844})
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await context.addInitScript(() => {
+      sessionStorage.setItem('test-document', String(Number(sessionStorage.getItem('test-document') ?? '0') + 1))
+      navigator.serviceWorker.addEventListener('controllerchange', () => sessionStorage.setItem('test-controller-changed','yes'))
+    })
+    await page.goto('/#/')
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15000}).toBe(true)
+    await page.goto('/#/cupping')
+    await page.getByRole('button', {name:'Новая проба CVA', exact:true}).click()
+    const name = page.getByRole('textbox', {name:'Название пробы', exact:true})
+    const notes = page.getByRole('textbox', {name:'Заметки к описанию', exact:true})
+    await name.fill('Незавершённый лот')
+    await notes.fill('Черновая заметка')
+    const doc = await page.evaluate(() => {
+      sessionStorage.removeItem('test-controller-changed')
+      return sessionStorage.getItem('test-document')
+    })
+    if (manual) await page.goto('/#/settings')
+    expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
+    if (manual) await page.getByRole('button', {name:'Проверить обновления', exact:true}).click()
+    else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(e => {
+      if (!String(e).includes('Execution context was destroyed')) throw e
+    })
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-controller-changed')).catch(() => null), {timeout: 15000}).toBe('yes')
+    expect(await page.evaluate(() => sessionStorage.getItem('test-document')), 'App reload before the cup can be saved').toBe(doc)
+    await expect(page.getByText('Обновление ожидает сохранения пробы')).toBeVisible()
+    if (manual) await page.goto('/#/cupping')
+    await expect(notes).toHaveValue('Черновая заметка')
+    await page.getByRole('button', {name:'Сохранить пробу CVA'}).click()
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-document')).catch(() => doc)).toBe(String(Number(doc) + 1))
+    await page.getByRole('button', {name:'Незавершённый лот', exact:true}).click()
+    await expect(notes).toHaveValue('Черновая заметка')
+  })
+}

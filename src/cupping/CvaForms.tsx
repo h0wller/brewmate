@@ -79,11 +79,12 @@ const initial: EditorState = {
 // One editor per document. Route transitions never write drafts to storage.
 let editor = initial
 const editorListeners = new Set<() => void>()
-const subscribeEditor = (listener: () => void) => {
+export const subscribeCvaEditor = (listener: () => void) => {
   editorListeners.add(listener)
   return () => { editorListeners.delete(listener) }
 }
 const readEditor = () => editor
+export const hasPendingCvaDraft = () => editor.dirty || editor.saving
 const updateEditor = (patch: Partial<EditorState>) => {
   editor = { ...editor, ...patch }
   editorListeners.forEach(listener => listener())
@@ -92,7 +93,7 @@ const updateEditor = (patch: Partial<EditorState>) => {
 export function CvaForms() {
   const titleId = useId()
   const { stored, draft, loaded, mode, status, dirty, saving } = useSyncExternalStore(
-    subscribeEditor, readEditor, () => initial,
+    subscribeCvaEditor, readEditor, () => initial,
   )
   useEffect(() => { updateEditor({ stored: readLocal() }) }, [])
 
