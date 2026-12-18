@@ -1,0 +1,146 @@
+import { expect, it } from 'vitest'
+import { createCuppingLobbyService } from './cuppingLobby'
+import { lobbyRpcStore } from './cuppingLobbyRpc'
+
+const id = 'a'.repeat(32)
+const hostKey = 'b'.repeat(32)
+const a = 'c'.repeat(32)
+const b = 'd'.repeat(32)
+const setup = { method:'sca-104-2024', lots:[' Кения ', 'Руанда'], target:2 }
+function fixture() {
+  let time = 10_000
+  let row: { version: number; state: unknown } | null = null
+  let conflicts = 0
+  const keys = [id, hostKey]
+  const store = lobbyRpcStore(async (action,args) => {
+    if (action === 'read') return structuredClone(row)
+    if (action === 'create') {
+      if (row) return false
+      row = { version:1, state:structuredClone(args.p_state) }
+      return true
+    }
+    if (!row || row.version !== args.p_version) { conflicts++; return false }
+    row = { version:row.version + 1, state:structuredClone(args.p_state) }
+    return true
+  })
+  const restart = () => createCuppingLobbyService({ store, now:() => time,
+    newToken:() => keys.shift() ?? 'e'.repeat(32),
+    getProtocol:method => method === 'sca-104-2024' ? {
+      protocolVersion:'qa-only', steps:[{ label:'Этап A', atSeconds:0 },{ label:'Этап B', atSeconds:5 }],
+    } : undefined,
+  })
+  return { api:restart(), restart, setTime:(value:number) => { time = value },
+    record:() => row, conflictCount:() => conflicts,
+    loadLegacy:() => { row = { version:7, state:{ host:'old', lots:[], expiresAt:9e7 } } },
+  }
+}
+it('authorizes creation and selection of a verified protocol at the server boundary', async () => {
+  const { api,record } = fixture()
+  expect((await api.create(setup,false)).status).toBe(403)
+  expect((await api.create({...setup, protocolVersion:'client', lots:[null]},true)).status).toBe(422)
+  expect((await api.create({...setup, method:'sca-103-2024'},true)).status).toBe(422)
+  expect(record()).toBeNull()
+  expect(await api.create({...setup, protocolVersion:'client'},true)).toEqual({status:201,body:{id,hostKey}})
+  expect(JSON.stringify(record())).not.toContain(hostKey)
+  expect(record()?.state).toMatchObject({ workflow:{setup:{protocolVersion:'qa-only',lots:['Кения','Руанда']}} })
+})
+it('keeps concurrent joins, restores the common start after restart and never returns private keys', async () => {
+  const f = fixture()
+  await f.api.create(setup,true)
+  expect(await f.api.room(id,a,'start')).toMatchObject({status:403})
+  expect(await f.api.room(id,hostKey,'start')).toMatchObject({status:409})
+  const [first,second] = await Promise.all([f.api.room(id,a,'join'),f.api.room(id,b,'join')])
+  expect(first.status).toBe(200)
+  expect(second.status).toBe(200)
+  expect(f.conflictCount()).toBe(1)
+  expect(await f.api.room(id,a,'join')).toMatchObject({body:{joined:2,joinedAsParticipant:true}})
+  expect(await f.api.room(id,hostKey,'start')).toMatchObject({body:{phase:'running',startedAt:10_000}})
+  f.setTime(16_000)
+  const restored = f.restart()
+  const host = await restored.room(id,hostKey,'start')
+  const guest = await restored.room(id,b,'read')
+  expect(host.body).toMatchObject({startedAt:10_000,clock:{current:{label:'Этап B'}},progress:{joined:2}})
+  expect(guest.body).toMatchObject({startedAt:10_000,clock:{current:{label:'Этап B'}},joinedAsParticipant:true})
+  expect(guest.body).not.toHaveProperty('progress')
+  expect(JSON.stringify([host,guest])).not.toContain(hostKey)
+  expect(JSON.stringify([host,guest])).not.toContain(a)
+  f.setTime(20_000_000)
+  expect(await f.api.room(id,hostKey,'read')).toMatchObject({status:404})
+})
+it('keeps pilot records untouched', async () => {
+  const f = fixture()
+  f.loadLegacy()
+  const before = structuredClone(f.record())
+  expect(await f.api.room(id,a,'join')).toMatchObject({status:404})
+  expect(f.record()).toEqual(before)
+})
+
+it('accepts setup and rejoins over a same-origin HTTP boundary with no keys in routes', async () => {
+  const { cuppingLobbyHttp } = await import('./cuppingLobbyHttp')
+  const origin = 'https://brewmate.example'
+  const f = fixture()
+  const http = cuppingLobbyHttp({service:f.api,origin, authorizeHost:async request => request.headers.get('x-qa-host') === 'test-only'})
+  const path = '/api/cupping/rooms'
+  const create = (headers: Record<string,string>) => http(new Request(origin + path, {
+    method:'POST', headers:{ 'content-type':'application/json',...headers },body:JSON.stringify(setup),
+  }))
+  expect((await create({origin})).status).toBe(403)
+  const response = await create({origin,'x-qa-host':'test-only'})
+  expect(response.status).toBe(201)
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  expect(await response.json()).toEqual({id,hostKey})
+  const joined = await http(new Request(origin + path + '/' + id + '/join', {
+    method:'POST', headers:{origin, authorization:'Bearer ' + a},
+  }))
+  expect(await joined.json()).toMatchObject({joined:1,joinedAsParticipant:true})
+  const again = await http(new Request(origin + path + '/' + id, {headers:{authorization:'Bearer ' + a}}))
+  expect(await again.json()).toMatchObject({joined:1,joinedAsParticipant:true})
+  expect((await http(new Request(origin + path + '/' + id + '?key=' + a))).status).toBe(404)
+})
+
+it('accepts each scorecard once and only releases aggregate results after the host closes the room', async () => {
+  const { api } = fixture()
+  await api.create(setup,true)
+  await Promise.all([api.room(id,a,'join'),api.room(id,b,'join')])
+  await api.room(id,hostKey,'start')
+  const card = (score:number) => ({quality:Array(8).fill(score),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true})
+  const cards = [card(5),card(6)]
+  expect((await api.room(id,a,'submit',cards)).status).toBe(200)
+  expect((await api.room(id,a,'submit',cards)).status).toBe(200)
+  expect((await api.room(id,a,'submit',[card(7),card(6)])).status).toBe(409)
+  expect(await api.room(id,hostKey,'reveal')).toMatchObject({status:409})
+  expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('results')
+  expect((await api.room(id,b,'submit',[card(7),card(6)])).status).toBe(200)
+  expect((await api.room(id,a,'reveal')).status).toBe(403)
+  const revealed = await api.room(id,hostKey,'reveal')
+  expect(revealed).toMatchObject({status:200,body:{results:[{name:'Кения',count:2,spread:10.5},{name:'Руанда',count:2,spread:0}]}})
+  expect((await api.room(id,b,'read')).body).toHaveProperty('results')
+  expect((await api.room(id,'e'.repeat(32),'read')).body).not.toHaveProperty('results')
+})
+
+it('allows explicit partial reveal with real response counts and host-only individual summaries', async () => {
+  const { api } = fixture()
+  const pending = '1'.repeat(32)
+  await api.create({...setup,target:3},true)
+  for (const key of [a,b,pending]) await api.room(id,key,'join')
+  await api.room(id,hostKey,'start')
+  const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  await api.room(id,a,'submit',[card,card])
+  await api.room(id,b,'submit',[card,card])
+  expect((await api.room(id,hostKey,'reveal')).status).toBe(409)
+  expect(await api.room(id,hostKey,'reveal',{partialConfirmed:true})).toMatchObject({
+    status:200,body:{results:[{name:'Кения',count:2},{name:'Руанда',count:2}],
+      participantResults:[{number:1,count:2},{number:2,count:2},{number:3,count:0,mean:null}]},
+  })
+  expect((await api.room(id,a,'read')).body).not.toHaveProperty('participantResults')
+  expect((await api.room(id,pending,'submit',[card,card])).status).toBe(409)
+})
+
+it('recovers a lost creation reply only for the same private key and setup', async () => {
+  const {api} = fixture()
+  const request = {...setup,creation:{id,key:hostKey}}
+  expect((await api.create(request,true)).status).toBe(201)
+  expect(await api.create(request,true)).toEqual({status:200,body:{id,hostKey}})
+  expect((await api.create({...request,creation:{id,key:a}},true)).status).toBe(503)
+  expect((await api.create({...request,target:3},true)).status).toBe(503)
+})

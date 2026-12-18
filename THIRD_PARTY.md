@@ -26,3 +26,8 @@
 это ориентиры, а не измерения. В интерфейсе они помечены «≈», калибровка пользователя всегда
 главнее. Данные BrewMark (brewmark.io), CoffeeOS / DiFluid и Honest Coffee Guide без их
 разрешения в проект не копируются: у них нет открытой лицензии.
+
+## QR Code Generator (local cupping room prototype)
+The local cupping-room prototype uses Kazuhiko Arase's MIT-licensed QR Code Generator,
+also used in the separate pilot, from `src/cupping/vendor/qrcode.js`.
+The accompanying `LICENSE.qrcode-generator` contains its copyright notice and license.

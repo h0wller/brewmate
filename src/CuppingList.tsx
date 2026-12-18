@@ -1,6 +1,10 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
+import { navigate } from './useRoute'
+import { activeHostedRoom, createRoom, roomAvailability } from './cupping/roomClient'
+import type { RoomRoster } from './cupping/roomWorkflow'
+import { CuppingStart } from './cupping/CuppingStart'
 import { CvaForms } from './cupping/CvaForms'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
@@ -17,6 +21,18 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [n, setN] = useState(2)
   const [form, setForm] = useState<'sca' | 'coe'>('sca')
   const titleId = useId()
+  const [availability,setAvailability] = useState({enabled:false,organizerCode:false})
+  const [hosted,setHosted] = useState<string>()
+  useEffect(() => {
+    const controller = new AbortController()
+    void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(result => {
+      if (!controller.signal.aborted) { setAvailability(result); setHosted(activeHostedRoom()) }
+    })
+    return () => controller.abort()
+  },[])
+  const createShared = async (roster: RoomRoster, code?:string) => {
+    navigate({name:'cupping-room',id:await createRoom(roster,code)})
+  }
 
   const create = () => {
     onCreate({
@@ -33,7 +49,12 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   return (
     <div>
       <h1>Каппинг 🧪</h1>
-      <CvaForms />
+      {availability.enabled && hosted && <button type="button" className="chip"
+        onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
+      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability.enabled ? createShared : undefined} requiresOrganizerCode={availability.organizerCode} onSolo={method => {
+        if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }
+        openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
+      }} />} />
       <div className="header">
         <h2>Классический каппинг</h2>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}

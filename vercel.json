@@ -51,7 +51,26 @@
       "dot/pwa-update-feedback": false,
       "fix/303-cva-closed-intensity": false,
       "dot/v60-compare-next-trial": false,
-      "dot/cva-five-cup-review": false
+      "dot/cva-five-cup-review": false,
+      "dot/cupping-sca104-production-candidate": false
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/cupping/status",
+      "destination": "/api/cupping-room?path=/status"
+    },
+    {
+      "source": "/api/cupping/rooms",
+      "destination": "/api/cupping-room?path=/rooms"
+    },
+    {
+      "source": "/api/cupping/rooms/:id",
+      "destination": "/api/cupping-room?path=/rooms/:id"
+    },
+    {
+      "source": "/api/cupping/rooms/:id/:action",
+      "destination": "/api/cupping-room?path=/rooms/:id/:action"
+    }
+  ]
 }

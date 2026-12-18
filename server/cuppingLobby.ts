@@ -1,0 +1,153 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { actOnLobby, lobbyView } from '../src/cupping/roomLobby'
+import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores'
+import { advanceRoomStage, openRoom, recordProgress, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow'
+
+export type LobbyRecord = {
+  kind: 'brewmate-lobby-v1'
+  hostDigest: string
+  expiresAt: number
+  workflow: RoomWorkflow
+  scores?: Record<string, RoomAffectiveCard[]>
+  revealed?: boolean
+}
+type LobbyRow = { version: number; state: unknown }
+export type LobbyStore = {
+  read(id: string): Promise<LobbyRow | null>
+  create(id: string, state: LobbyRecord, organizerProof?: string): Promise<boolean>
+  replace(id: string, version: number, state: LobbyRecord): Promise<boolean>
+}
+
+const token = () => randomBytes(16).toString('hex')
+const validToken = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s)
+const digest = (id: string, key: string, role: 'host' | 'guest') =>
+  createHash('sha256').update(role + ':' + id + ':' + key).digest('hex')
+
+function asLobby(state: unknown): LobbyRecord | null {
+  if (!state || typeof state !== 'object' || !('kind' in state) || state.kind !== 'brewmate-lobby-v1') return null
+  if (!('hostDigest' in state) || typeof state.hostDigest !== 'string' || !/^[a-f0-9]{64}$/.test(state.hostDigest) ||
+      !('expiresAt' in state) || !Number.isSafeInteger(state.expiresAt) ||
+      !('workflow' in state) || !state.workflow || typeof state.workflow !== 'object') return null
+  return state as LobbyRecord
+}
+
+const fail = (status: number, code: string) => ({ status, body:{ code } })
+
+function makeSetup(data: unknown, getProtocol: (method: RoomRoster['method']) => Pick<RoomSetup,'protocolVersion'|'steps'|'manualSteps'> | undefined) {
+  if (!data || typeof data !== 'object' || !('method' in data) ||
+      (data.method !== 'sca-103-2024' && data.method !== 'sca-104-2024' && data.method !== 'sca-2004') ||
+      !('lots' in data) || !Array.isArray(data.lots) || data.lots.length > 12 ||
+      !data.lots.every((lot: unknown) => typeof lot === 'string' && lot.length <= 160) ||
+      !('target' in data) || typeof data.target !== 'number') return null
+  const protocol = getProtocol(data.method)
+  if (!protocol) return null
+  return openRoom({ method:data.method, lots:data.lots, target:data.target, ...protocol })
+}
+
+/** Command service. The HTTP boundary must authenticate creation and enforce its origin before calling it. */
+export function createCuppingLobbyService({
+  store, getProtocol, now = Date.now, newToken = token,
+}: {
+  store: LobbyStore
+  getProtocol: Parameters<typeof makeSetup>[1]
+  now?: () => number
+  newToken?: () => string
+}) {
+  const ttl = 4 * 60 * 60_000
+  async function create(data: unknown, hostAuthorized: boolean | string) {
+    if (!hostAuthorized) return fail(403, 'host-required')
+    const result = makeSetup(data, getProtocol)
+    if (!result?.ok) return fail(422, 'invalid-setup')
+    const intent = data && typeof data === 'object' && 'creation' in data ? data.creation : undefined
+    if (intent !== undefined && (!intent || typeof intent !== 'object' || !('id' in intent) ||
+        !('key' in intent) || !validToken(intent.id) || !validToken(intent.key))) return fail(422,'invalid-creation')
+    const id = intent && typeof intent === 'object' && 'id' in intent && validToken(intent.id) ? intent.id : newToken()
+    const hostKey = intent && typeof intent === 'object' && 'key' in intent && validToken(intent.key) ? intent.key : newToken()
+    const hostDigest = digest(id, hostKey, 'host')
+    const expected = result.room.setup
+    const saved = await store.create(id, {
+      kind:'brewmate-lobby-v1', hostDigest,
+      expiresAt:now() + ttl, workflow:result.room,
+    }, typeof hostAuthorized === 'string' ? hostAuthorized : undefined)
+    if (saved) return { status:201, body:{ id, hostKey } }
+    // A previous response may have been lost. Only the same private key and
+    // immutable setup can recover the created room, never the invitation alone.
+    if (intent) {
+      const existing = asLobby((await store.read(id))?.state)
+      if (existing && existing.expiresAt > now() &&
+          timingSafeEqual(Buffer.from(existing.hostDigest,'hex'),Buffer.from(hostDigest,'hex')) &&
+          existing.workflow.setup.method === expected.method && existing.workflow.setup.target === expected.target &&
+          JSON.stringify(existing.workflow.setup.lots) === JSON.stringify(expected.lots))
+        return {status:200,body:{id,hostKey}}
+    }
+    return fail(503, 'room-unavailable')
+  }
+
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'start' | 'advance' | 'submit' | 'reveal', data?: unknown) {
+    if (!validToken(id)) return fail(404, 'room-not-found')
+    if (!validToken(key)) return fail(403, 'key-required')
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const row = await store.read(id)
+      const state = asLobby(row?.state)
+      const time = now()
+      if (!row || !state || state.expiresAt <= time) return fail(404, 'room-not-found')
+      const host = timingSafeEqual(Buffer.from(state.hostDigest, 'hex'), Buffer.from(digest(id, key, 'host'), 'hex'))
+      const actor = host
+        ? { role:'host' as const }
+        : { role:'participant' as const, memberId:digest(id, key, 'guest') }
+      const view = (current: LobbyRecord) => {
+        const accepted = host || current.workflow.members.some(member => member.id === digest(id, key, 'guest') && member.submitted)
+        return {
+          ...lobbyView(current.workflow, actor, time),
+          ...(current.revealed && accepted
+            ? {
+                results:roomScoreSummary(current.workflow.setup.lots, Object.values(current.scores ?? {})),
+                ...(host ? {participantResults:current.workflow.members.map((member,index) =>
+                  participantScoreSummary(index+1,current.scores?.[member.id] ?? []))} : {}),
+              }
+            : {}),
+        }
+      }
+      if (action === 'read') return { status:200, body:view(state) }
+
+      let next: LobbyRecord
+      if (action === 'submit') {
+        if (actor.role !== 'participant') return fail(403, 'participant-required')
+        if (state.workflow.setup.method !== 'sca-104-2024') return fail(422, 'method-not-supported')
+        const cards = parseRoomAffectiveCards(data, state.workflow.setup.lots.length)
+        if (!cards) return fail(422, 'invalid-ballot')
+        const previous = state.scores?.[actor.memberId]
+        if (previous) return JSON.stringify(previous) === JSON.stringify(cards)
+          ? { status:200, body:view(state) }
+          : fail(409, 'already-submitted')
+        if (state.revealed) return fail(409, 'room-closed')
+        const result = recordProgress(state.workflow, actor.memberId, cards.length, true)
+        if (!result.ok) return fail(409, result.reason)
+        next = {...state, workflow:result.room, scores:{...state.scores,[actor.memberId]:cards}}
+      } else if (action === 'advance') {
+        if (!host) return fail(403,'host-required')
+        const expected = data && typeof data === 'object' && 'stageIndex' in data ? data.stageIndex : null
+        const result = advanceRoomStage(state.workflow,expected,time)
+        if (!result.ok) return fail(409,result.reason)
+        next = {...state,workflow:result.room}
+      } else if (action === 'reveal') {
+        if (!host) return fail(403, 'host-required')
+        if (state.revealed) return {status:200,body:view(state)}
+        const submitted = state.workflow.members.filter(member => member.submitted && state.scores?.[member.id]).length
+        const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true
+        if (state.workflow.startedAt === null || submitted < 2 ||
+            (submitted !== state.workflow.members.length && !confirmed)) return fail(409, 'not-all-submitted')
+        next = {...state,revealed:true}
+      } else {
+        const result = actOnLobby(state.workflow, actor, action, time)
+        if (!result.ok) return fail(result.reason === 'forbidden' ? 403 : 409, result.reason)
+        if (result.room === state.workflow) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room}
+      }
+      if (await store.replace(id, row.version, next)) return {status:200,body:view(next)}
+
+    }
+    return fail(503, 'room-busy')
+  }
+  return { create, room }
+}
