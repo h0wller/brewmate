@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, test } from '@playwright/test'
+import { chromium, expect, test, webkit } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
 
 test('two actual journal writes and a cold offline V60 repeat', async ({ request }) => {
@@ -254,4 +254,66 @@ test('Today preserves opaque timer drafts while showing valid paused sessions', 
   await expect(page.getByText('draft-unknown', { exact: true })).toBeVisible()
   await expect(page.getByText('Незавершённое заваривание · Продолжить', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('brewmate.active-brew.v1:draft-unknown'))).toBe(raw)
+})
+
+test('WebKit cold offline V60 opens the saved plan in the same profile', async ({ browserName, baseURL, request }, info) => {
+  test.skip(browserName !== 'webkit', 'Chromium has its own persistent profile scenario')
+  const profile = info.outputPath('profile')
+  const launch = (offline: boolean) => webkit.launchPersistentContext(profile, {
+    baseURL, offline, isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 },
+  })
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const online = await launch(false)
+  let winner: Recipe
+  try {
+    const page = await online.newPage()
+    await page.addInitScript(() => localStorage.setItem('brewmate.beans.v1', JSON.stringify([
+      { id: 'lot', name: 'Эфиопия', roastDate: '2026-05-01', createdAt: 1 },
+    ])))
+    await page.goto('/')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    if (await button('Понятно').isVisible()) await button('Понятно').click()
+    await button('Начать с V60').click()
+    await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
+    await page.getByLabel('Настройка', { exact: true }).fill('24 клика')
+    await button('Сохранить').click()
+    await page.getByText('Стартовый V60 · 15 г', { exact: true }).click()
+    await page.clock.install()
+    await button('Старт').click()
+    await page.clock.fastForward(181_000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await button('Повторить').click()
+    await button('Сохранить удачный план').click()
+    await expect(button('Старт')).toBeEnabled()
+    winner = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+    expect(winner).toMatchObject({
+      method: 'v60', beanId: 'lot', beanRoastDate: '2026-05-01', waterG: 250, grind: { setting: '24 клика' },
+    })
+    expect(page.url()).toContain(winner.id)
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await online.setOffline(true)
+  } finally {
+    await online.close()
+  }
+
+  const offline = await launch(true)
+  try {
+    const page = await offline.newPage()
+    await page.goto('/')
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    const card = page.locator('.card').filter({ hasText: winner.title })
+    await expect(card).toContainText('V60 · Эфиопия · 2026-05-01')
+    await expect(card).toContainText('24 клика')
+    await card.getByText(winner.title, { exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    expect(page.url()).toContain(winner.id)
+    await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
+    await expect(page.locator('.timer-facts')).toContainText('250 г воды')
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
+  } finally {
+    await offline.close()
+  }
 })
