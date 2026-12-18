@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { doseTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrial } from './cupDecision'
+import { makeTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -43,11 +43,11 @@ it('rejects blocked and silently ignored writes', () => {
 })
 
 it.each([0, -1, 15, Infinity, NaN])('refuses unusable dose %s', dose => {
-  expect(doseTrial(plan, dose, 'new', 300)).toBeUndefined()
+  expect(makeTrial(plan, dose, 'new', 300, 'doseG')).toBeUndefined()
 })
 
 it('compares by local source identity and never infers taste or measurements', () => {
-  expect(doseTrial(plan, 16, 'new', 300)).toEqual({
+  expect(makeTrial(plan, 16, 'new', 300, 'doseG')).toEqual({
     ...plan, id: 'new', title: 'Проба · Стартовый V60', doseG: 16, createdAt: 300,
   })
   const second = { ...cup, id: 'two', recipeId: 'new' }
@@ -62,7 +62,7 @@ it('compares by local source identity and never infers taste or measurements', (
 })
 
 it('resumes only the original unfinished dose trial, never a completed or edited plan', () => {
-  const trial = doseTrial(plan, 16, 'new', 300)!
+  const trial = makeTrial(plan, 16, 'new', 300, 'doseG')!
   expect(unfinishedTrial(cup, [trial], [cup])).toBeUndefined()
   linkSource(trial.id, cup)
   expect(unfinishedTrial(cup, [trial], [cup])).toBe(trial)
@@ -70,4 +70,17 @@ it('resumes only the original unfinished dose trial, never a completed or edited
   expect(unfinishedTrial(cup, [trial, trial], [cup])).toBeUndefined()
   expect(unfinishedTrial(cup, [{ ...trial, waterG: 300 }], [cup])).toBeUndefined()
   expect(unfinishedTrial(cup, [trial], [cup, { ...cup, id: 'second', recipeId: trial.id }])).toBeUndefined()
+})
+
+it.each([0, -1, 94, 100.1, Infinity, NaN])('rejects invalid or unchanged temperature %s', value => {
+  expect(makeTrial(plan, value, 'new', 300, 'tempC')).toBeUndefined()
+})
+
+it('resumes only a temperature change on V60', () => {
+  expect(makeTrial({ ...plan, method: 'french' }, 95, 'new', 300, 'tempC')).toBeUndefined()
+  const trial = makeTrial(plan, 100, 'new', 300, 'tempC')!
+  expect(trial).toEqual({ ...plan, id: 'new', createdAt: 300, title: 'Проба · Стартовый V60', tempC: 100 })
+  linkSource(trial.id, cup)
+  expect(unfinishedTrial(cup, [trial], [cup])).toBe(trial)
+  expect(unfinishedTrial(cup, [{ ...trial, doseG: 16 }], [cup])).toBeUndefined()
 })

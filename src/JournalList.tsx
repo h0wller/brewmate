@@ -141,7 +141,7 @@ export function JournalList({ logs, onOpen }: {
                 {([first, second] as const).map((cup, index) =>
                   cup.method === 'v60' && repeatPlanFromLog(cup) && (
                     <a className="btn secondary" key={cup.id} href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
-                      Изменить дозу · {index === 0 ? 'первая чашка' : 'вторая чашка'}
+                      Изменить дозу или температуру · {index === 0 ? 'первая чашка' : 'вторая чашка'}
                     </a>
                   ))}
               </div>

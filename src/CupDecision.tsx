@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
 import type { RepeatPlan } from './brewlog/repeatPlan'
-import { decisions, doseTrial, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
+import { decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
@@ -12,11 +12,13 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   history: BrewLog[]
   plan: RepeatPlan
   doseTrialIntent?: boolean
-  resumeTrial?: { dose: number; open: () => boolean }
+  resumeTrial?: { label: string; open: () => boolean }
   onMakeTrial: (recipe: Recipe) => void
   onSave: () => void
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
+  const [temperature, setTemperature] = useState(false)
+  const field = temperature ? 'tempC' : 'doseG'
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -25,12 +27,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     heading.current?.focus({ preventScroll: true })
     heading.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
   }, [doseTrialIntent])
-  const mayChangeDose = (choice: Decision | null | undefined) => choice === 'Доработать' ||
+  const mayMakeTrial = (choice: Decision | null | undefined) => choice === 'Доработать' ||
     (doseTrialIntent && choice !== 'Не повторять' && choice !== undefined)
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
-  const dose = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
-  const valid = Number.isFinite(dose) && dose > 0 && dose !== plan.doseG
+  const value = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
+  const valid = validChange(plan, field, value)
 
   function choose(option: Decision) {
     const next = option === decision ? null : option
@@ -43,10 +45,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   }
 
   function startTrial() {
-    const recipe = doseTrial(plan, dose, uid(), Date.now())
+    const recipe = makeTrial(plan, value, uid(), Date.now(), field)
     if (!recipe) return
     const current = readDecision(log)
-    if (!mayChangeDose(current)) {
+    if (!mayMakeTrial(current)) {
       setDecision(current)
       setError('Проба не создана. Проверьте текущий выбор для этой чашки.')
       return
@@ -77,7 +79,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
 
   return <section className="cup-decision recipe-panel" aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
-      {doseTrialIntent ? 'Новая проба V60: изменить дозу' : 'Как поступить с рецептом?'}
+      {doseTrialIntent ? 'Новая проба V60: один параметр' : 'Как поступить с рецептом?'}
     </h2>
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&
@@ -90,10 +92,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       ? 'Локальная оценка недоступна. План всё ещё можно сохранить.'
       : decision ? 'Выбор сохранён только на этом устройстве.' : 'Личная отметка на этом устройстве. Заметка по желанию.'}</p>
     {error && <p role="alert">{error}</p>}
-    {mayChangeDose(decision) && <>
+    {mayMakeTrial(decision) && <>
       {resumeTrial && <button type="button" className="btn secondary" onClick={() => {
         const current = readDecision(log)
-        if (!mayChangeDose(current)) {
+        if (!mayMakeTrial(current)) {
           setDecision(current)
           setError(current === 'Не повторять'
             ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
@@ -101,15 +103,27 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
           return
         }
         if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
-      }}>Продолжить пробу · {resumeTrial.dose} г</button>}
-      <label>Новая доза кофе, г
-        <input inputMode="decimal" value={draft} placeholder={String(plan.doseG)}
+      }}>Продолжить пробу · {resumeTrial.label}</button>}
+      {plan.method === 'v60' && <label>Что изменить
+        <select className="select" value={field} onChange={event => {
+          setTemperature(event.target.value === 'tempC')
+          setDraft('')
+        }}>
+          <option value="doseG">Дозу кофе</option>
+          <option value="tempC">Температуру воды</option>
+        </select>
+      </label>}
+      <label>{temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
+        <input inputMode="decimal" value={draft} placeholder={String(plan[field])}
           aria-describedby="trial-help" aria-invalid={!!draft && !valid}
           onChange={event => setDraft(event.target.value)} />
       </label>
-      <p className="small" id="trial-help">Сейчас {plan.doseG} г. Укажите другую дозу больше нуля.
-        Вода {plan.waterG} г, температура {plan.tempC} °C, помол и проливы останутся прежними.</p>
-      <button type="button" className="btn" disabled={!valid} onClick={startTrial}>Создать пробу с новой дозой</button>
+      <p className="small" id="trial-help">{
+        temperature
+          ? <>Сейчас {plan.tempC} °C. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
+          : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {plan.tempC} °C</>
+      }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
+      <button type="button" className="btn" disabled={!valid} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>

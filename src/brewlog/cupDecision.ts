@@ -24,10 +24,17 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export function doseTrial(plan: RepeatPlan, doseG: number, id: string, createdAt: number): Recipe | undefined {
-  if (!Number.isFinite(doseG) || doseG <= 0 || doseG === plan.doseG) return
+export type TrialField = 'doseG' | 'tempC'
+
+export function validChange(plan: RepeatPlan, field: TrialField, value: number) {
+  return Number.isFinite(value) && value > 0 && value !== plan[field] &&
+    (field === 'doseG' || (plan.method === 'v60' && value <= 100))
+}
+
+export function makeTrial(plan: RepeatPlan, value: number, id: string, createdAt: number, field: TrialField): Recipe | undefined {
+  if (!validChange(plan, field, value)) return
   const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
-  return { ...plan, id, createdAt, title: 'Проба · ' + name, doseG }
+  return { ...plan, id, createdAt, title: 'Проба · ' + name, [field]: value }
 }
 
 export function linkSource(recipeId: string, log: BrewLog) {
@@ -63,10 +70,13 @@ export function unfinishedTrial(source: BrewLog, recipes: Recipe[], history: Bre
   const completed = new Set(history.map(row => row.recipeId))
   const identity = JSON.stringify([source.id, source.createdAt])
   for (const recipe of recipes) {
-    if (!recipe.id || completed.has(recipe.id) || recipe.doseG === plan.doseG ||
+    if (!recipe.id || completed.has(recipe.id) ||
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
     const next = repeatPlanFromLog(recipe)
-    if (!next || JSON.stringify({ ...next, title: plan.title, doseG: plan.doseG }) !== JSON.stringify(plan)) continue
+    if (!next) continue
+    const field = next.doseG !== plan.doseG ? 'doseG' : 'tempC'
+    if (!validChange(plan, field, next[field]) ||
+        JSON.stringify({ ...next, title: plan.title, [field]: plan[field] }) !== JSON.stringify(plan)) continue
     try {
       if (localStorage.getItem(sourceKey(recipe.id)) === identity &&
           recipes.filter(item => item.id === recipe.id).length === 1) return recipe
