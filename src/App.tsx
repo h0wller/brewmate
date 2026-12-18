@@ -42,11 +42,10 @@ import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
-import { shellSectionOf } from './route'
+import { formatRoute, shellSectionOf } from './route'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
-import { clickableProps } from './a11y'
 import { LazyVisionBench } from './LazyVisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
@@ -653,16 +652,15 @@ export default function App() {
             <p className="library-count">Рецептов: {recipes.length}</p>
           )}
           {recipes.map(r => (
-            <div className="card" key={r.id} {...clickableProps(() => navigate({ name: 'timer', id: r.id }))}>
-              <div className="grow">
+            <div className="card recipe-card" key={r.id}>
+              <a className="grow recipe-card-link" href={formatRoute({ name: 'timer', id: r.id })}>
                 <div>{r.title}</div>
                 {recipeContext(r)}
                 <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
-              </div>
-              <button className={'heart' + (r.favorite ? ' on' : '')}
+              </a>
+              <button type="button" className={'heart' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
-                onClick={e => {
-                  e.stopPropagation()
+                onClick={() => {
                   saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
                 }}>
                 {r.favorite ? '♥' : '♡'}

@@ -91,7 +91,7 @@ test('mobile Brew action gives visible feedback for saved recipes without starti
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
   await page.goForward()
-  await page.locator('.today .card').filter({ hasText: 'Мой V60' }).click()
+  await page.getByRole('link', { name: /^Мой V60/ }).press('Enter')
   await expect(page).toHaveURL(/#\/brew\/my-v60$/)
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
