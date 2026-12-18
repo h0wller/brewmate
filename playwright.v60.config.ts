@@ -3,7 +3,7 @@ import config from './playwright.config'
 
 export default defineConfig({
   ...config,
-  grep: /V60 saved grinder|WebKit cold offline V60|V60 editor|only V60 trial|quick local decision|two actual journal writes|trial checks fresh source/,
+  grep: /two paused V60|V60 saved grinder|WebKit cold offline V60|V60 editor|only V60 trial|quick local decision|two actual journal writes|trial checks fresh source/,
   use: { ...config.use, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
