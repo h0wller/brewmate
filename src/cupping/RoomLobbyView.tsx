@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
-import { RoomCvaBallot } from './RoomCvaBallot'
+import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
 import { fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
-import { affectiveScore, blankCva, readCva, type CvaRecord } from './cva'
+import { affectiveScore, blankCva, readCva } from './cva'
 import qr from './vendor/qrcode.js'
 
 
@@ -22,11 +22,16 @@ function InviteCode({ invite }: {invite:string}) {
   </svg>
 }
 
-function readDraft(id:string, lots:string[]) {
+function readDraft(id:string, lots:string[], descriptive:boolean) {
   const blank = lots.map((name,index) => ({...blankCva(),id:String(index+1),name}))
-  const existing = readCva(localStorage.getItem('bm-room-draft:' + id))
-  return existing.length === blank.length && existing.every((c,i) => c.id === blank[i].id && c.name === blank[i].name)
-    ? existing : blank
+  const raw = localStorage.getItem('bm-room-draft:' + id)
+  const existing = readCva(raw)
+  if (existing.length !== blank.length || existing.some((c,i) => c.id !== blank[i].id || c.name !== blank[i].name)) return blank
+  if (!descriptive) return existing
+  return existing.map(card => {
+    const reviewed:unknown = (card as RoomCvaDraft).tagGroupsReviewed
+    return {...card, tagGroupsReviewed:card.tags.map((tags,i) => tags.length > 0 || (Array.isArray(reviewed) && reviewed[i] === true))}
+  })
 }
 
 // Only the third pass opens final submission. Earlier dry/wet marks can
@@ -42,7 +47,8 @@ const stageFields = [
 export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
   const view = snapshot?.view
-  const closed = Boolean(view?.revealed || view?.results)
+  const hasResults = Boolean(view?.results || view?.descriptiveResults)
+  const closed = Boolean(view?.revealed || hasResults)
   const [openPanel,setPanel] = useState<'stages'|'results'>()
   const [earlier,setEarlier] = useState<0|2>()
   const stage = view?.clock?.stageIndex
@@ -50,12 +56,12 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   const correction = canSubmit && stage !== undefined ? earlier : undefined
   const fields = stage === undefined ? undefined : stageFields[correction ?? stage]
   const hasFields = stage === undefined || fields !== undefined
-  const showResults = Boolean(view?.results) && openPanel !== 'stages'
+  const showResults = hasResults && openPanel !== 'stages'
   const acceptSnapshot = (value: LobbyView) => setSnapshot({ view:value, receivedAt:performance.now() })
   const [notice,setNotice] = useState('')
   const [connectionNotice,setConnectionNotice] = useState('')
   const [busy,setBusy] = useState(false)
-  const [draft,setDraft] = useState<CvaRecord[]>()
+  const [draft,setDraft] = useState<RoomCvaDraft[]>()
   const working = useRef(false)
   const generation = useRef(0)
   const invite = roomInvite(location.origin,id)
@@ -73,7 +79,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
           if (!stopped && revision === generation.current) {
             acceptSnapshot(snapshot)
             setConnectionNotice('')
-            if (snapshot.revealed || snapshot.results) return
+            if (snapshot.revealed || snapshot.results || snapshot.descriptiveResults) return
           }
         } catch (error) {
           if (!stopped && revision === generation.current) setConnectionNotice(error instanceof Error ? error.message : 'Нет связи с комнатой.')
@@ -86,7 +92,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   },[id])
 
   const startDraft = (current: LobbyView) => {
-    try { setDraft(readDraft(id,current.lots)) }
+    try { setDraft(readDraft(id,current.lots,current.method === 'sca-103-2024')) }
     catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.') }
   }
 
@@ -97,7 +103,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
     setBusy(true)
     setNotice('')
     try {
-      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed))
+      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed,view?.method))
       setConnectionNotice('')
       if (action === 'reveal') setPanel('results')
     }
@@ -105,7 +111,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
     finally { working.current = false; setBusy(false) }
   }
 
-  function update(lotId:string,patch:Partial<CvaRecord>) {
+  function update(lotId:string,patch:Partial<RoomCvaDraft>) {
     if (!draft || working.current) return
     const next = draft.map(card => card.id === lotId ? {...card,...patch} : card)
     try { localStorage.setItem('bm-room-draft:' + id,JSON.stringify(next)); setDraft(next) }
@@ -115,7 +121,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   return <section>
     <button className="back" onClick={onBack}>← Каппинг</button>
     <h1>Комната каппинга</h1>
-    <p className="small">Оценка качества · SCA‑104</p>
+    <p className="small">{view?.method === 'sca-103-2024' ? 'Описание чашки · SCA‑103' : 'Оценка качества · SCA‑104'}</p>
     {!view && !connectionNotice && <p>Открываем комнату…</p>}
     {view && <>
       <p>Дегустаторы: {view.joined} из {view.target}</p>
@@ -126,12 +132,13 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
         <InviteCode invite={invite} />
         <p><a href={invite}>Ссылка для участника</a></p>
+        {view.method === 'sca-103-2024' && <p className="small">Если участник не может войти, обновите BrewMate на его устройстве.</p>}
         <button type="button" className="btn" disabled={busy || view.joined !== view.target} onClick={() => void act('start')}>Начать каппинг</button>
       </>}
       {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' &&
         <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>}
       {!view.progress && view.joinedAsParticipant && view.phase === 'waiting' && <p>Вы в комнате. Ожидаем ведущего.</p>}
-      {view.results && <div role="group" aria-label="Экран комнаты">
+      {hasResults && <div role="group" aria-label="Экран комнаты">
         <button type="button" className={'chip' + (!showResults ? ' on' : '')} aria-pressed={!showResults}
           onClick={() => setPanel('stages')}>К этапам</button>
         <button type="button" className={'chip' + (showResults ? ' on' : '')} aria-pressed={showResults}
@@ -139,7 +146,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       </div>}
       {view.clock && !showResults && <section aria-label="Общий таймер">
         {closed && <p>Каппинг завершён. Оценки больше не меняются.</p>}
-        {closed && !view.results && view.joinedAsParticipant && <p>Ваша карточка не была отправлена до завершения.</p>}
+        {closed && !hasResults && view.joinedAsParticipant && <p>Ваша карточка не была отправлена до завершения.</p>}
         <h2>{view.clock.current.label}</h2>
         <RoomStageTimer clock={view.clock} receivedAt={snapshot!.receivedAt} stopped={closed}
           canControl={Boolean(view.progress)} busy={busy} onAdvance={() => void act('advance')}
@@ -176,13 +183,28 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             Аромат напитка
           </button>
         </div>}
-        <RoomCvaBallot method="sca-104-2024" lots={draft} affectiveFields={view.submitted || closed ? undefined : fields}
-          disabled={busy || Boolean(view.submitted || closed)} onChange={update} />
+        <RoomCvaBallot method={view.method} lots={draft} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? fields : undefined}
+          descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
+          descriptiveFinal={fields?.showReview} disabled={busy || Boolean(view.submitted || closed)} onChange={update} />
         {!view.submitted && !closed && canSubmit && correction === undefined &&
-          <button type="button" className="btn" disabled={busy || draft.some(card => affectiveScore(card) === null)}
+          <button type="button" className="btn" disabled={busy || draft.some(card => view.method === 'sca-103-2024' ? card.intensity.some(value => value === null) : affectiveScore(card) === null)}
             onClick={() => void act('submit')}>Отправить оценки</button>}
       </>}
       {view.submitted && !closed && <p>Оценки приняты. Ждём раскрытия ведущим.</p>}
+      {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
+        <h2>Описание по лотам</h2>
+        {view.descriptiveResults.map(lot => <section key={lot.name}>
+          <h3>{lot.name} · ответов {lot.count}</h3>
+          <ul aria-label="Средняя интенсивность">{lot.intensity.map(value =>
+            <li key={value.section}>{value.section}: {value.mean?.toLocaleString('ru-RU',{maximumFractionDigits:1}) ?? 'нет данных'} · ответов {value.count}</li>)}</ul>
+          {lot.tags.map(group => <section key={group.title}>
+            <h4>{group.title}</h4>
+            <p>Проверили группу: {group.denominator}</p>
+            {group.frequencies.length ? <ul>{group.frequencies.map(tag =>
+              <li key={tag.label}>{tag.label}: {tag.count} из {group.denominator}</li>)}</ul> : <p>{group.denominator ? 'Дескрипторы не выбраны' : 'Нет данных'}</p>}
+          </section>)}
+        </section>)}
+      </section>}
       {view.results && showResults && <section aria-label="Итоги сессии">
         <h2>Итоги по лотам</h2>
         <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · ответов {result.count} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>

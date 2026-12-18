@@ -8,11 +8,12 @@ const methods: ReadonlyArray<{id: RoomMethod; label: string}> = [
   { id: 'sca-2004', label: 'Классический SCA' },
 ]
 
-export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = false }: {
+export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = false, groupMethods = ['sca-104-2024'] }: {
   onSolo: (method: RoomMethod) => void
   /** Optional until an authenticated room transport is available. */
   onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) => Promise<void>
   requiresOrganizerCode?:boolean
+  groupMethods?:readonly RoomMethod[]
 }) {
   const title = useId()
   const lotCount = useId()
@@ -48,7 +49,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
     </fieldset>
     {method && <div className="cupping-start-mode" role="group" aria-label="Как провести каппинг">
       <button type="button" className="chip" disabled={creating} onClick={() => { setError(''); setTogether(false); onSolo(method) }}>Самостоятельно</button>
-      {onCreateRoom && method === 'sca-104-2024' && <button type="button" className="chip" aria-expanded={together} disabled={creating}
+      {onCreateRoom && groupMethods.includes(method) && <button type="button" className="chip" aria-expanded={together} disabled={creating}
         onClick={() => { setError(''); setTogether(value => !value) }}>Вместе</button>}
     </div>}
     {method && together && onCreateRoom && <form onSubmit={event => { event.preventDefault(); void create() }}>

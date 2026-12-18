@@ -4,7 +4,8 @@ import { createCuppingLobbyService, type LobbyRecord } from '../../server/cuppin
 import { cuppingProtocol } from '../../server/cuppingProtocol'
 import { cuppingLobbyHttp } from '../../server/cuppingLobbyHttp'
 
-const origin = 'http://127.0.0.1:4189'
+const port = Number(process.env.BM_ROOM_QA_PORT ?? 4189)
+const origin = 'http://127.0.0.1:' + port
 
 const protocol = cuppingProtocol('sca-104-2024')!
 const stageProtocol = { ...protocol, manualSteps:protocol.manualSteps?.map(step =>
@@ -30,18 +31,18 @@ function loopbackRoomFixture(): Plugin {
             return true
           },
         },
-        getProtocol:method => method === 'sca-104-2024' ? stageProtocol : undefined,
+        getProtocol:method => method !== 'sca-2004' ? stageProtocol : undefined,
       })
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
         const requested = new URL(req.url ?? '/',origin)
         if (requested.pathname !== '/api/cupping-room') { next(); return }
-        if (req.headers.host !== '127.0.0.1:4189' || req.socket.remoteAddress !== '127.0.0.1') {
+        if (req.headers.host !== new URL(origin).host || req.socket.remoteAddress !== '127.0.0.1') {
           res.writeHead(403);res.end();return
         }
         if (requested.searchParams.get('path') === '/status' && req.method === 'GET') {
           res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'})
-          res.end(JSON.stringify({enabled:true,organizerCode:false}));return
+          res.end(JSON.stringify({enabled:true,organizerCode:false,groupMethods:['sca-103-2024','sca-104-2024']}));return
         }
         try {
           const method = req.method ?? 'GET'
@@ -70,5 +71,5 @@ function loopbackRoomFixture(): Plugin {
 export default defineConfig(mergeConfig(app,{
   define:{'import.meta.env.VITE_BM_CUPPING_LOCAL':JSON.stringify('1')},
   plugins:[loopbackRoomFixture()],
-  server:{host:'127.0.0.1',port:4189,strictPort:true},
+  server:{host:'127.0.0.1',port,strictPort:true},
 }))

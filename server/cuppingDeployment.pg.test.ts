@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import { expect,test } from 'vitest'
 import { cuppingDeployment } from './cuppingDeployment'
 
-test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolated SQL redeem a host code once and restore a room',async () => {
+test.skipIf(!process.env.BM_QA_PGLITE).each(['sca-104-2024','sca-103-2024'] as const)(
+  'production-shaped HTTP and isolated SQL: %s survives restart and keeps the selected method',async method => {
   const {PGlite} = await import(process.env.BM_QA_PGLITE!)
   const db = new PGlite()
   try {
@@ -32,29 +33,45 @@ test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolate
       catch { return Response.json({}, {status:403}) }
     }
     let now = Date.now()
-    const run = () => cuppingDeployment(env,fetcher,() => now)
+    const descriptive = method === 'sca-103-2024'
+    const run = () => cuppingDeployment({...env,...(descriptive ? {CUPPING_SCA103_ENABLED:'1'} : {})},fetcher,() => now)
     const endpoint = run()
     const auth = {origin,'content-type':'application/json','x-cupping-organizer':grant}
-    expect(await (await endpoint(new Request(origin+'/api/cupping-room?path=/status'))).json()).toEqual({enabled:true,organizerCode:true})
+    expect(await (await endpoint(new Request(origin+'/api/cupping-room?path=/status'))).json()).toEqual({enabled:true,organizerCode:true,...(descriptive ? {groupMethods:['sca-103-2024','sca-104-2024']} : {})})
     const create = (headers:Record<string,string>) => endpoint(new Request(origin+'/api/cupping-room?path=/rooms',{
-      method:'POST',headers,body:JSON.stringify({method:'sca-104-2024',target:2,lots:['Кения','Руанда']}),
+      method:'POST',headers,body:JSON.stringify({method,target:2,lots:['Кения','Руанда']}),
     }))
+    if (descriptive) {
+      const disabled = cuppingDeployment(env,fetcher,() => now)
+      const rejected = await disabled(new Request(origin+'/api/cupping-room?path=/rooms',{
+        method:'POST',headers:auth,body:JSON.stringify({method,target:2,lots:['Кения','Руанда']}),
+      }))
+      expect(rejected.status).toBe(422)
+    }
     expect((await create({origin,'content-type':'application/json'})).status).toBe(403)
     const [one,two] = await Promise.all([create(auth),create(auth)])
     expect([one.status,two.status].sort()).toEqual([201,503])
     const created = await (one.status === 201 ? one : two).json()
     const path = origin+'/api/cupping-room?path=/rooms/'+created.id
-    const post = (handler:ReturnType<typeof run>,act:string,key:string,data?:unknown) => handler(new Request(path+'/'+act,{
-      method:'POST',headers:{origin,authorization:'Bearer '+key,...(data ? {'content-type':'application/json'} : {})},
+    const post = (handler:ReturnType<typeof run>,act:string,key:string,data?:unknown,supportsDescription = descriptive) => handler(new Request(path+'/'+act,{
+      method:'POST',headers:{origin,authorization:'Bearer '+key,...(supportsDescription ? {'x-bm-room-client':'cva-103-v1'} : {}),...(data ? {'content-type':'application/json'} : {})},
       body:data ? JSON.stringify(data) : undefined,
     }))
+    if (descriptive) {
+      const rejected = await post(endpoint,'join','11'.repeat(16),undefined,false)
+      expect(rejected.status).toBe(409)
+      expect(await rejected.json()).toEqual({code:'descriptive-client-required'})
+      expect(await (await endpoint(new Request(path,{headers:{authorization:'Bearer '+created.hostKey}}))).json())
+        .toMatchObject({joined:0})
+    }
     expect((await post(endpoint,'join','11'.repeat(16))).status).toBe(200)
     expect((await post(endpoint,'join','22'.repeat(16))).status).toBe(200)
     expect(await (await post(run(),'start',created.hostKey)).json()).toMatchObject({joined:2,phase:'running',clock:{stageIndex:0,current:{label:'Сухой аромат'}}})
     const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
-    const submission = () => new Request(path+'/submit',{
-      method:'POST',headers:{origin,authorization:'Bearer '+'11'.repeat(16),'content-type':'application/json'},
-      body:JSON.stringify([card,card]),
+    const description = {intensity:[0,1,2,3,4,5,15],tags:[['Ягоды'],[],[],[]],tagGroupsReviewed:[true,false,false,false]}
+    const submission = (key = '11'.repeat(16)) => new Request(path+'/submit',{
+      method:'POST',headers:{origin,authorization:'Bearer '+key,'content-type':'application/json'},
+      body:JSON.stringify(descriptive ? [description,description] : [card,card]),
     })
     expect(await (await endpoint(submission())).json()).toEqual({code:'submission-not-open'})
     expect((await post(endpoint,'pause',created.hostKey)).status).toBe(200)
@@ -67,6 +84,14 @@ test.skipIf(!process.env.BM_QA_PGLITE)('production-shaped HTTP and exact isolate
     expect((await endpoint(submission())).status).toBe(200)
     expect(await (await run()(submission())).json()).toMatchObject({submitted:true})
     expect((await db.query('select public.bm_cupping_v1_read($1,$2) as data',[created.id,rpcToken])).rows[0].data.version).toBe(12)
+    if (descriptive) {
+      expect((await endpoint(submission('22'.repeat(16)))).status).toBe(200)
+      const reveal = await (await post(run(),'reveal',created.hostKey)).json()
+      expect(reveal).toMatchObject({revealed:true,descriptiveResults:[{
+        name:'Кения',count:2,tags:expect.arrayContaining([{title:'Аромат сухой и заваренной пробы',denominator:2,frequencies:[{label:'Ягоды',count:2}]}]),
+      },{name:'Руанда',count:2}]})
+      expect(reveal).not.toHaveProperty('results')
+    }
     const noDirect = await db.query('select public.bm_cupping_v1_replace($1,$2,$3::jsonb,$4)',[created.id,0,'{}',rpcToken])
     expect(noDirect.rows[0].bm_cupping_v1_replace).toBe(false)
     expect((await cuppingDeployment({...env,CUPPING_ENABLED:'0'},fetcher)(new Request(origin+'/api/cupping-room?path=/status'))).status).toBe(503)

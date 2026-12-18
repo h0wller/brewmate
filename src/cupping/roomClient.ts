@@ -1,8 +1,9 @@
 import type { RoomRoster, RoomStep } from './roomWorkflow'
-import type { CvaRecord } from './cva'
+import type { RoomCvaDraft } from './RoomCvaBallot'
 
 export type LobbyView = {
   phase:'waiting'|'running'
+  method:'sca-103-2024'|'sca-104-2024'
   lots:string[]
   target:number
   joined:number
@@ -13,6 +14,8 @@ export type LobbyView = {
   revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
   results?:{name:string;count:number;mean:number|null;spread:number|null}[]
+  descriptiveResults?:{name:string;count:number;intensity:{section:string;count:number;mean:number|null}[];
+    tags:{title:string;denominator:number;frequencies:{label:string;count:number}[]}[]}[]
   participantResults?:{number:number;count:number;mean:number|null}[]
 }
 type Credential = { kind:'host'|'guest'; key:string }
@@ -23,6 +26,7 @@ const transport = (route:string) => '/api/cupping-room?path=' + encodeURICompone
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
   const headers: Record<string,string> = {}
   if (organizerCode) headers['x-cupping-organizer'] = organizerCode
+  if (method === 'POST' && path.endsWith('/join')) headers['x-bm-room-client'] = 'cva-103-v1'
   if (key) headers.authorization = 'Bearer ' + key
   if (data !== undefined) headers['content-type'] = 'application/json'
   const response = await fetch(transport(path), {
@@ -32,6 +36,7 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
   if (!response.ok) {
     if (response.status === 409) {
       const problem = await response.json().catch(() => null)
+      if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
       if (problem?.code === 'submission-not-open') throw new Error('Оценки можно отправить на последнем проходе.')
       if (problem?.code === 'timer-paused') throw new Error('Сначала продолжите таймер.')
       if (problem?.code === 'room-closed') throw new Error('Каппинг уже завершён.')
@@ -58,11 +63,11 @@ export function roomCredential(id: string): Credential {
   return saved
 }
 
-export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boolean;organizerCode:boolean}> {
+export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boolean;organizerCode:boolean;groupMethods:('sca-103-2024'|'sca-104-2024')[]}> {
   try {
     const status = await request('/status','GET',undefined,undefined,signal)
-    return {enabled:status?.enabled === true,organizerCode:status?.organizerCode === true}
-  } catch { return {enabled:false,organizerCode:false} }
+    return {enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
+  } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }
 export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) {
   const pendingSlot = 'bm-room-pending-create'
@@ -90,8 +95,10 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: CvaRecord[], stageIndex?:number, partialConfirmed?:boolean): Promise<LobbyView> {
-  return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : cards?.map(card => ({
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method']): Promise<LobbyView> {
+  return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : cards?.map(card => method === 'sca-103-2024' ? {
+    intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
+  } : ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,
   })))
 }
