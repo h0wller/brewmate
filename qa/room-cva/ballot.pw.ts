@@ -19,6 +19,44 @@ test('SCA-104 uses the shared editor and keeps lot drafts separate', async ({ pa
   expect(await page.evaluate(() => localStorage.getItem('brewmate.cva.103-104.v1'))).toBeNull()
 })
 
+
+for (const width of [320, 390]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`SCA-104 quality scales at ${width}px / ${theme} have a readable label and touch target`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 })
+      await page.goto('/#/cupping')
+      await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
+      const start = page.getByRole('region', { name: 'Начать каппинг' })
+      await start.getByRole('radio', { name: /SCA-104/ }).check()
+      await start.getByRole('button', { name: 'Самостоятельно' }).click()
+      const scales = page.getByRole('combobox', { name: /^Качество:/ })
+      await expect(scales).toHaveCount(8)
+      await scales.first().focus()
+      for (let i = 0; i < 8; i++) {
+        const scale = scales.nth(i)
+        await expect(scale).toBeFocused()
+        await expect(scale.locator('option')).toHaveText(['Не оценено','1','2','3','4','5','6','7','8','9'])
+        await expect(scale).toHaveCSS('color-scheme', theme)
+        const box = await scale.evaluate(node => {
+          const label = node.closest('label')!
+          const text = document.createRange()
+          text.setStartBefore(label.firstChild!)
+          text.setEndAfter(label.firstChild!)
+          const field = node.getBoundingClientRect()
+          return { height: field.height, gap: field.top - text.getBoundingClientRect().bottom }
+        })
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.gap).toBeGreaterThanOrEqual(4)
+        await scale.selectOption('5')
+        if (i < 7) await page.keyboard.press('Tab')
+      }
+      await page.getByRole('checkbox', { name: 'Я проверил все пять чашек' }).check()
+      await expect(page.getByText('Итог SCA-104: 79')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    })
+  }
+}
+
 test('SCA-103 counts explicit zero and does not display a quality score', async ({ page }) => {
   await page.goto('/qa/room-cva/?103')
   for (const summary of await page.locator('.cva-descriptor-group > summary').all()) await summary.click()

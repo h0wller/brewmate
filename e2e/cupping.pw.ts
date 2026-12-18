@@ -594,7 +594,10 @@ test('CVA five cups keep separate flags, explicit review and original score afte
   await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Синтетические пять чашек')
   const quality = page.getByRole('button', { name: 'Качество · SCA-104', exact: true })
   await quality.click()
-  for (const scale of await page.getByRole('combobox', { name: /^Качество:/ }).all()) await scale.selectOption('5')
+  for (const scale of await page.getByRole('combobox', { name: /^Качество:/ }).all()) {
+    expect((await scale.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await scale.selectOption('5')
+  }
   const review = page.getByRole('group', { name: 'Проверка пяти чашек', exact: true })
   const choose = (n: number) => review.getByRole('button', { name: new RegExp('^Чашка ' + n + ':') })
   const selected = (n: number) => review.getByRole('group', { name: 'Чашка ' + n, exact: true })

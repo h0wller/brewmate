@@ -94,10 +94,12 @@ export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFi
   </div> : <div>
     {!affectiveFields && <h3>Впечатление о качестве</h3>}
     <p className="small">{affectiveFields ? 'Оценка от 1 до 9.' : 'Оценка от 1 до 9. Укажите финальные оценки пробы.'}</p>
-    {[...CVA_SECTIONS, 'Общее впечатление'].map((section, i) => (!affectiveFields || affectiveFields.indices.includes(i)) && <div key={section}>
-      <Scale label={'Качество: ' + section} min={1} max={9} value={draft.quality[i]}
-        onChange={v => update({ quality: replaceAt(draft.quality, i, v) })} />
-    </div>)}
+    <div className="cva-quality-fields">
+      {[...CVA_SECTIONS, 'Общее впечатление'].map((section, i) => (!affectiveFields || affectiveFields.indices.includes(i)) && (
+        <Scale key={section} label={'Качество: ' + section} min={1} max={9} value={draft.quality[i]}
+          onChange={v => update({ quality: replaceAt(draft.quality, i, v) })} />
+      ))}
+    </div>
     {(!affectiveFields || affectiveFields.showReview) && <>
     <CvaCupReview key={draft.id} review={draft} onChange={update} />
     <label>Заметки к качеству <textarea value={draft.affectiveNotes} onChange={e => update({ affectiveNotes: e.target.value })} /></label>
