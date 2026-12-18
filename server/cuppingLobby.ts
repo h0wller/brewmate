@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { actOnLobby, lobbyView } from '../src/cupping/roomLobby'
-import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores'
-import { advanceRoomStage, openRoom, recordProgress, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow'
+import { actOnLobby, lobbyView } from '../src/cupping/roomLobby.js'
+import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores.js'
+import { advanceRoomStage, openRoom, recordProgress, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow.js'
 
 export type LobbyRecord = {
   kind: 'brewmate-lobby-v1'

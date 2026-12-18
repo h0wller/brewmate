@@ -1,4 +1,4 @@
-import { hostProgress, joinRoom, roomClock, startRoom, type RoomWorkflow } from './roomWorkflow'
+import { hostProgress, joinRoom, roomClock, startRoom, type RoomWorkflow } from './roomWorkflow.js'
 
 /** Called on the server after resolving a capability. Never accept this role from JSON. */
 export type LobbyActor = { role: 'host' } | { role: 'participant'; memberId: string }

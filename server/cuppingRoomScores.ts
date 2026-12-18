@@ -1,4 +1,4 @@
-import { affectiveScore, blankCva, CVA_DEFECTS, validScale, type CvaRecord } from '../src/cupping/cva'
+import { affectiveScore, blankCva, CVA_DEFECTS, validScale, type CvaRecord } from '../src/cupping/cva.js'
 
 export type RoomAffectiveCard = Pick<CvaRecord, 'quality'|'uneven'|'defective'|'defect'|'reviewed'>
 
