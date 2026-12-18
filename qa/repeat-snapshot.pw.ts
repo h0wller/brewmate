@@ -118,8 +118,8 @@ test('repeat does not write over a deletion, edit or addition committed by anoth
   const editable = { ...original, id: 'editable', title: 'Editable' }
   await openEntry(page, [original, editable], log)
   const other = await context.newPage()
-  await other.goto('/')
-  await expect(other.getByText('Editable', { exact: true })).toBeVisible()
+  await other.goto('/#/recipes')
+  await expect(other.getByRole('link', { name: /^Editable/ })).toBeVisible()
   const changed = { ...editable, title: 'Edited by the other tab' }
   const added = { ...original, id: 'added', title: 'Added by the other tab' }
   await other.evaluate(({ key, recipes }) => localStorage.setItem(key, JSON.stringify(recipes)),
