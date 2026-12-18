@@ -4,7 +4,8 @@ import type { WaterTdsBand } from './water/tds'
 /* Как на вкус результат (отметка пользователя в журнале; необязательна) */
 export type BrewTaste = 'sour' | 'bitter' | 'weak' | 'balanced'
 
-export interface BrewStep { duration: number; pourTo: number; note?: string }
+export type SwitchValve = 'open' | 'closed'
+export interface BrewStep { valve?: SwitchValve; duration: number; pourTo: number; note?: string }
 
 /* Помол. Три независимых способа его описать (формат совместим с CoffeeJSON):
    настройка на конкретной кофемолке («22 клика»), уровень крупности и сама кофемолка.

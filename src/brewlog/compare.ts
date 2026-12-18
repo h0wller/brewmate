@@ -18,17 +18,19 @@ function timer(log: BrewLog) {
     ? value(log.durationS, 'с') : undefined
 }
 
-function plannedSteps({ steps, waterG }: BrewLog): string | undefined {
+function plannedSteps({ steps, waterG, method }: BrewLog): string | undefined {
   if (!hasReadableSteps(steps) || steps.length === 0) return undefined
   const knownWater = Number.isFinite(waterG) && waterG > 0 ? waterG : undefined
   let previousTarget = 0
   let totalDuration = 0
   const labels: string[] = []
-  for (const { duration, pourTo } of steps) {
+  for (const { duration, pourTo, valve } of steps) {
     totalDuration += duration
     if (duration <= 0 || !Number.isFinite(totalDuration) || pourTo < previousTarget ||
       (knownWater !== undefined && pourTo > knownWater)) return undefined
-    labels.push(`${labels.length + 1}: ${duration} с / ${pourTo} г`)
+    const setting = valve === 'open' ? 'открыт' : valve === 'closed' ? 'закрыт' : 'не указан'
+    const suffix = method === 'hario-switch' ? ` / клапан ${setting}` : ''
+    labels.push(`${labels.length + 1}: ${duration} с / ${pourTo} г${suffix}`)
     previousTarget = pourTo
   }
   return labels.join('; ')

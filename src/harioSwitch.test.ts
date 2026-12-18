@@ -1,3 +1,4 @@
+import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { expect, test } from 'vitest'
 import { starter } from './recipeStart'
 import { toCoffeeJSON, parseCoffeeJSON } from './coffeejson/coffeejson'
@@ -7,6 +8,9 @@ test('Hario Switch retains separate immersion and drawdown steps', () => {
   expect(plan).toMatchObject({ doseG: 12, waterG: 200 })
   expect(plan.steps.map(step => [step.duration, step.pourTo])).toEqual([[120, 200], [60, 200]])
   const recipe = { ...plan, id: 'switch', title: 'Switch', method: 'hario-switch', createdAt: 1 }
+  expect(repeatPlanFromLog(recipe)?.steps).toMatchObject([{ valve: 'closed' }, { valve: 'open' }])
+  const older = { ...recipe, steps: [{ duration: 120, pourTo: 200, note: 'Закрой клапан' }] }
+  expect(repeatPlanFromLog(older)?.steps[0]).not.toHaveProperty('valve')
   const transfer = toCoffeeJSON([recipe])
   expect(JSON.parse(transfer).coffeejson).toBe('1.3')
   expect(transfer).toContain('hario-switch')

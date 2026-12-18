@@ -866,3 +866,12 @@ describe('historical recipe context guards', () => {
     })).toBeUndefined()
   })
 })
+
+it('does not count a Switch trial with a changed or unknown valve as a dose-only trial', () => {
+  const step = { duration: 120, pourTo: 334, note: 'Закрой клапан' }
+  const source = log({ method: 'hario-switch', steps: [{ ...step, valve: 'closed' }] })
+  const trial = log({ doseG: 21, method: 'hario-switch', trial: { sourceLogId: source.id, variable: 'dose', baselineTaste: 'sour' } })
+  expect(extraTrialChanges(source, { ...trial, steps: [{ ...step, valve: 'open' }] }).map(change => change.key)).toEqual(['steps'])
+  expect(extraTrialChanges(source, { ...trial, steps: [step] }).map(change => change.key)).toEqual(['steps'])
+  expect(extraTrialChanges(source, { ...trial, steps: [{ ...step, valve: 'closed', note: 'Другая заметка' }] })).toEqual([])
+})

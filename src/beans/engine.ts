@@ -198,6 +198,12 @@ export function recipeFromBean(
   }
 }
 
+// Keep these human instructions useful in older consumers which do not read valve.
+export const SWITCH_STARTER_NOTES = {
+  closed: 'Закрой клапан. Залей всю воду и дай кофе настояться.',
+  open: 'Открой клапан. Дождись, пока кофе стечёт. Время слива ориентировочное.',
+} as const
+
 export function methodSteps(method: MethodKey, dose: number, water: number,
   rec: Pick<Recommendation, 'bloom' | 'moccamasterMode'>): BrewStep[] {
   let steps: BrewStep[]
@@ -207,8 +213,8 @@ export function methodSteps(method: MethodKey, dose: number, water: number,
     { duration: 30, pourTo: water, note: 'Медленно опусти поршень' },
   ]
   else if (method === 'hario-switch') steps = [
-    { duration: 120, pourTo: water, note: 'Закрой клапан и залей всю воду. Оставь кофе настаиваться с закрытым клапаном.' },
-    { duration: 60, pourTo: water, note: 'Открой клапан и дождись, пока кофе стечёт. Время слива ориентировочное.' },
+    { duration: 120, pourTo: water, valve: 'closed', note: SWITCH_STARTER_NOTES.closed },
+    { duration: 60, pourTo: water, valve: 'open', note: SWITCH_STARTER_NOTES.open },
   ]
   else if (method === 'cupping') steps = [
     { duration: 240, pourTo: water, note: 'залить и настоять 4 мин' },

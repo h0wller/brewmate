@@ -53,8 +53,15 @@ function grindSignature(grind: BrewLog['grind']): string {
   })
 }
 
-function stepsSignature(steps: BrewLog['steps']): string {
-  return JSON.stringify(steps.map(step => ({ duration: step.duration, pourTo: step.pourTo })))
+function analyticalSteps({ steps, method }: Pick<BrewLog, 'steps' | 'method'>) {
+  return steps.map(step => ({
+    duration: step.duration, pourTo: step.pourTo,
+    ...(method === 'hario-switch' ? { valve: step.valve ?? null } : {}),
+  }))
+}
+
+function stepsSignature(log: Pick<BrewLog, 'steps' | 'method'>): string {
+  return JSON.stringify(analyticalSteps(log))
 }
 
 /** Recipe parameters that differ between a trial cup and its source cup. */
@@ -64,7 +71,7 @@ export function changedTrialParameters(source: BrewLog, trial: BrewLog): TrialPa
   if (source.waterG !== trial.waterG) changed.push({ key: 'water', label: TRIAL_PARAMETER_LABEL.water })
   if (source.tempC !== trial.tempC) changed.push({ key: 'temp', label: TRIAL_PARAMETER_LABEL.temp })
   if (grindSignature(source.grind) !== grindSignature(trial.grind)) changed.push({ key: 'grind', label: TRIAL_PARAMETER_LABEL.grind })
-  if (stepsSignature(source.steps) !== stepsSignature(trial.steps)) changed.push({ key: 'steps', label: TRIAL_PARAMETER_LABEL.steps })
+  if (stepsSignature(source) !== stepsSignature(trial)) changed.push({ key: 'steps', label: TRIAL_PARAMETER_LABEL.steps })
   return changed
 }
 
@@ -498,7 +505,7 @@ function trialSignature(log: BrewLog): string {
     grinderId: log.grind?.grinder?.id,
     grinderSetting: log.grind?.setting,
     waterTdsBand: log.waterTdsBand,
-    steps: log.steps.map(step => ({ duration: step.duration, pourTo: step.pourTo })),
+    steps: analyticalSteps(log),
   })
 }
 
