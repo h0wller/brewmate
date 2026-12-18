@@ -7,7 +7,7 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   const log: BrewLog = {
     id: 'moccamaster-cup', title: 'Проба Moccamaster', recipeId: 'live-recipe', method: 'moccamaster',
     doseG: 65, waterG: 1002, tempC: 96, durationS: 1, startedAt: 1000, createdAt: 2000,
-    steps: [{ duration: 300, pourTo: 1002 }],
+    steps: [{ duration: 30, pourTo: 50, note: 'Смочить кофе' }, { duration: 270, pourTo: 1002, note: 'Дождаться окончания' }],
   }
   await page.addInitScript(log => {
     if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([log]))
@@ -35,6 +35,12 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   await page.keyboard.press('Enter')
   await expect(page.getByLabel('Зерно', { exact: true })).toBeVisible()
   await expect(page.getByText('Температура по плану: 96 °C')).toBeVisible()
+  const plan = page.getByRole('region', { name: 'Шаги по плану' })
+  await expect(plan.getByText('Показаний весов нет. Ниже только план этой чашки.')).toBeVisible()
+  await expect(plan.getByRole('listitem')).toHaveText([
+    'Смочить кофе0:00 → 0:30 · 50 г воды к концу шага',
+    'Дождаться окончания0:30 → 5:00 · 1002 г воды к концу шага',
+  ])
   await details.click()
   await expect(page.getByLabel('Зерно', { exact: true })).not.toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)

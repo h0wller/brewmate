@@ -43,3 +43,10 @@
 @media (min-width: 375px) {
   .log-view .log-view-tastes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.log-view-planned-steps h3 { margin: 0 0 4px; font-size: 15px; }
+.log-view-planned-steps p { margin: 0 0 6px; }
+.log-view-planned-steps ol { margin: 0; padding-inline-start: 22px; }
+.log-view-planned-steps li { padding-block: 4px; }
+.log-view-planned-steps li + li { border-top: 1px solid var(--bmux-border); }
+.log-view-planned-steps li .small { display: block; margin-top: 2px; }

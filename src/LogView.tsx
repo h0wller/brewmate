@@ -53,6 +53,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const readableSteps = hasReadableSteps(log.steps)
+  const hasWeightTrace = Array.isArray(log.curve) && log.curve.length > 1
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))
   const reportedRating = hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined
@@ -125,7 +126,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     <div className="log-view">
       <button className="back" onClick={onBack}>← Журнал</button>
       <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
-      <p className="log-view-meta">{fmtDate(log.startedAt)} · {typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</p>
+      <p className="log-view-meta">
+        {fmtDate(log.startedAt)} · <span>{typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</span>
+      </p>
+      {log.trial && <p className="log-view-meta">Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.</p>}
       {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
       {pendingDeletion
         ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
@@ -288,7 +292,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
                   {trialExtraChanges.length > 0
                     ? <>Заявленный параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}. Дополнительно изменено: {trialExtraChanges.map(change => change.label).join(', ')}. Результат нельзя приписать одному изменению.</>
                     : <>Проверяемый параметр: {log.trial.variable === 'dose' ? 'доза кофе' : 'крупность помола'}.</>}
-                  {' '}Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.
                 </div>
                 {sourceLog && (
                   <div>
@@ -367,10 +370,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
             {beans.map(b => <option key={b.id} value={b.id}>{b.name || 'Без названия'}</option>)}
           </select>
 
-          {readableSteps && log.curve && log.curve.length > 1 &&
+          {readableSteps && hasWeightTrace && log.curve &&
             <CurveChart curve={log.curve} steps={log.steps} durationS={log.durationS} />}
 
-          {readableSteps && log.curve && log.curve.length > 1 && (
+          {readableSteps && hasWeightTrace && log.curve && (
             <>
               <div className="small">Шаги: план → факт</div>
               <ul className="steps stats">
@@ -389,6 +392,23 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               </ul>
               <div className="small" style={{ marginTop: 0 }}>налито факт/план, г · скорость факт/план, г/с</div>
             </>
+          )}
+
+          {!hasWeightTrace && repeatPlan && (
+            <section aria-label="Шаги по плану" className="log-view-planned-steps">
+              <h3>Шаги по плану</h3>
+              <p className="small">Показаний весов нет. Ниже только план этой чашки.</p>
+              <ol>
+                {stepStats([], repeatPlan.steps).map(step => (
+                  <li key={step.index}>
+                    <span>{step.note || `Шаг ${step.index + 1}`}</span>
+                    <span className="small">
+                      {fmt(step.start)} → {fmt(step.end)} · {repeatPlan.steps[step.index].pourTo} г воды к концу шага
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
           )}
 
           <button className="btn secondary" onClick={onCheckGrind}>📷 Проверить помол по фото</button>
