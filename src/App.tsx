@@ -435,6 +435,8 @@ export default function App() {
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
         const grind = r?.method === 'v60' && formatGrind(r.grind, { withGrinder: true })
+        const savedGrinder = r?.grind?.grinder?.id
+        const currentGrinder = profile.grinder?.id
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
@@ -450,6 +452,14 @@ export default function App() {
             }}>{r.title}</h1>
             {recipeContext(r)}
             {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
+            {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
+              <div className="small">Помол не указан в плане.</div>}
+            {r.method === 'v60' && r.grind?.setting && (
+              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom'
+                ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
+                : currentGrinder && currentGrinder !== savedGrinder &&
+                  <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
+            )}
             <BrewTimer key={r.id} recipe={r} onLog={addLog} />
           </div>
         ) : <NotFound to={{ name: 'brew' }} label="Рецепты" />

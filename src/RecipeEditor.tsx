@@ -56,7 +56,11 @@ export function RecipeEditor({
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
-  const borrowedGrind = useRef(false)
+  // Never attach today's grinder or calibration to an older V60 setting.
+  const borrowedGrind = useRef(initial?.method === 'v60' && (
+    !initial.grind?.grinder || initial.grind.grinder.id === 'custom' ||
+    initial.grind.grinder.id !== profile.grinder?.id
+  ))
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -305,7 +309,7 @@ export function RecipeEditor({
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
           <input id={settingId} value={grind.setting ?? ''}
             onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
-            placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
+            placeholder={profile.grinder && !borrowedGrind.current ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
 
         <div style={{ marginBottom: 10 }}>

@@ -339,3 +339,35 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await offline.close()
   }
 })
+
+test('V60 saved grinder is never inferred from the current profile', async ({ page, context }) => {
+  const plan = {
+    createdAt: 1, method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+    steps: [{ duration: 90, pourTo: 250 }],
+  }
+  const recipes = [
+    { ...plan, id: 'old', title: 'Вчера', grind: { grinder: { id: 'comandante-c40' }, setting: '24 клика' } },
+    { ...plan, id: 'unknown', title: 'Без модели', grind: { setting: '15 кликов' } },
+    { ...plan, id: 'empty', title: 'Без помола' },
+  ]
+  await page.goto('/')
+  await page.evaluate(async rows => {
+    await navigator.serviceWorker.ready
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify(rows))
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: { id: 'timemore-c3' } }))
+  }, recipes)
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  const notice = page.getByRole('button', { name: 'Понятно' })
+  if (await notice.isVisible()) await notice.click()
+  for (const [i, message] of ['В профиле другая кофемолка', 'Кофемолка не подтверждена', 'Помол не указан'].entries()) {
+    await page.getByText(recipes[i].title, { exact: true }).click()
+    await expect(page.locator('.timer-page')).toContainText(message)
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(saved[i].grind).toEqual(recipes[i].grind)
+  }
+})
