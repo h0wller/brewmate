@@ -1,5 +1,5 @@
 import './recipeJournal.css'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
@@ -10,6 +10,9 @@ import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
+import {
+  clearComparisonSelection, readComparisonSelection, saveComparisonSelection,
+} from './extraction/comparisonSelection'
 
 type RatingFilter = 'all' | 'rated' | 'unconfirmed'
 const COMPARE_OPTION_LIMIT = 30
@@ -28,10 +31,30 @@ export function JournalList({ logs, onOpen }: {
   const [comparing, setComparing] = useState(false)
   const [compareQuery, setCompareQuery] = useState('')
   const compareSearchId = useId()
-  const [firstId, setFirstId] = useState('')
-  const [secondId, setSecondId] = useState('')
+  const [initialSelection] = useState(readComparisonSelection)
+  const [firstId, setFirstId] = useState(initialSelection?.firstId ?? '')
+  const [secondId, setSecondId] = useState(initialSelection?.secondId ?? '')
+  const [picked, setPicked] = useState<[string, string]>(
+    initialSelection ? [initialSelection.firstRecordId, initialSelection.secondRecordId] : ['', ''],
+  )
+  const selectionHydrated = useRef(false)
+  useEffect(() => {
+    if (!selectionHydrated.current) {
+      selectionHydrated.current = true
+      return
+    }
+    if (!firstId && !secondId) {
+      clearComparisonSelection()
+      return
+    }
+    saveComparisonSelection({
+      version: 1, firstId, secondId,
+      firstRecordId: picked[0], secondRecordId: picked[1],
+    })
+  }, [firstId, secondId, picked])
   const first = logs.find(log => log.id === firstId)
   const second = logs.find(log => log.id === secondId)
+  const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
   const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
@@ -84,7 +107,9 @@ export function JournalList({ logs, onOpen }: {
           </label>
           {sorted.length >= 2 && (
             <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
-              if (comparing) { setFirstId(''); setSecondId(''); setCompareQuery('') }
+              if (comparing) {
+                setFirstId(''); setSecondId(''); setCompareQuery(''); setPicked(['', ''])
+              }
               setComparing(!comparing)
             }}>{comparing ? 'Закрыть сравнение' : 'Сравнить чашки'}</button>
           )}
@@ -94,6 +119,9 @@ export function JournalList({ logs, onOpen }: {
       {comparing && sorted.length >= 2 && (
         <section className="journal-comparison" aria-label="Сравнение чашек">
           {(ratingFilter !== 'all' || terms.length > 0) && <p className="small">Фильтр меняет только список. В сравнении можно найти любую чашку.</p>}
+          {missingSavedCup && <p className="small" role="status">
+            Ранее выбранная чашка удалена или недоступна. Выбери чашки заново.
+          </p>}
           {canSearchComparison && (
             <div className="journal-comparison-search">
               <label htmlFor={compareSearchId}>Поиск чашек для сравнения</label>
@@ -110,13 +138,19 @@ export function JournalList({ logs, onOpen }: {
             </div>
           )}
           <label style={{ display: 'block' }}>Первая чашка
-            <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => setFirstId(e.target.value)}>
+            <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => {
+              setFirstId(e.target.value)
+              setPicked(prev => ['', prev[1]])
+            }}>
               <option value="">Выбери чашку</option>
               {compareOptions.map(log => <option key={log.id} value={log.id} disabled={log.id === second?.id}>{log.label}</option>)}
             </select>
           </label>
           <label style={{ display: 'block' }}>Вторая чашка
-            <select className="select" style={{ display: 'block', width: '100%' }} value={second?.id ?? ''} onChange={e => setSecondId(e.target.value)}>
+            <select className="select" style={{ display: 'block', width: '100%' }} value={second?.id ?? ''} onChange={e => {
+              setSecondId(e.target.value)
+              setPicked(prev => [prev[0], ''])
+            }}>
               <option value="">Выбери чашку</option>
               {compareOptions.map(log => <option key={log.id} value={log.id} disabled={log.id === first?.id}>{log.label}</option>)}
             </select>
@@ -155,7 +189,9 @@ export function JournalList({ logs, onOpen }: {
                   </tr>
                 ))}</tbody>
               </table>
-              <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second} />
+              <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second}
+                picked={picked} onPick={(index, recordId) => setPicked(prev =>
+                  index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />
               {first.method === 'v60' && second.method === 'v60' && (
                 <ExtractionComparison key={JSON.stringify([first.id, second.id])}
                   firstTitle={first.title} secondTitle={second.title} />
