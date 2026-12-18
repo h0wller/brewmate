@@ -1,33 +1,113 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { createDeferredReloadController } from './deferredReload'
+import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
 import './updatePrompt.css'
 
 import type { createBeanEditQueue } from '../beans/editQueue'
 
+const UPDATE_RELOADED = 'brewmate.pwa-reloaded.v1'
+const CHECK_LIMIT_MS = 10_000
+
+function waitForInstall(worker: ServiceWorker, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const finish = (error?: Error) => {
+      worker.removeEventListener('statechange', onState)
+      signal.removeEventListener('abort', onAbort)
+      if (error) reject(error)
+      else resolve()
+    }
+    const onAbort = () => finish(new Error('Update check ended'))
+    const onState = () => {
+      if (worker.state === 'redundant') finish(new Error('Update failed to install'))
+      else if (worker.state !== 'parsed' && worker.state !== 'installing') finish()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    worker.addEventListener('statechange', onState)
+    if (signal.aborted) onAbort()
+    else onState()
+  })
+}
+
 export function CheckForUpdate() {
-  const [status, setStatus] = useState('')
-  if (!('serviceWorker' in navigator)) return null
+  const [status, setStatus] = useState(() => {
+    try { return sessionStorage.getItem(UPDATE_RELOADED) ? 'BrewMate обновлён.' : '' }
+    catch { return '' }
+  })
+  const checkRef = useRef<AbortController | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    try { sessionStorage.removeItem(UPDATE_RELOADED) } catch { /* Optional status across reload. */ }
+    return () => {
+      const current = checkRef.current
+      checkRef.current = null
+      current?.abort()
+    }
+  }, [])
 
   async function check() {
-    setStatus('Проверяем…')
+    if (checkRef.current) return
+    try { sessionStorage.removeItem(UPDATE_RELOADED) } catch { /* Optional status across reload. */ }
+    if (!navigator.onLine) { setStatus('Нет интернета. Подключись к сети и попробуй снова.'); return }
+    if (!('serviceWorker' in navigator)) {
+      setStatus('В этом браузере проверка обновлений недоступна.')
+      return
+    }
+
+    const controller = new AbortController()
+    checkRef.current = controller
+    setBusy(true)
+    setStatus('Проверяем, есть ли новая версия…')
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const registration = await navigator.serviceWorker.getRegistration()
-      if (!registration) throw new Error()
-      // Activation uses the same guarded onNeedReload as automatic updates.
-      await registration.update()
-      setStatus(registration.installing || registration.waiting ? 'Загружаем обновление…' : 'Проверка завершена')
+      const result = await Promise.race([
+        (async () => {
+          const registration = await navigator.serviceWorker.getRegistration()
+          if (controller.signal.aborted) return ''
+          if (!registration?.active) return 'BrewMate ещё готовится к работе офлайн. Попробуй чуть позже.'
+          const active = registration.active
+          await registration.update()
+          if (controller.signal.aborted) return ''
+          if (registration.installing) {
+            setStatus('Загружаем новую версию…')
+            await waitForInstall(registration.installing, controller.signal)
+            return 'Новая версия загружена. BrewMate применит её автоматически.'
+          }
+          if (registration.waiting || registration.active !== active) {
+            return 'Новая версия загружена. BrewMate применит её автоматически.'
+          }
+          return 'Новой версии нет. У тебя уже актуальный BrewMate.'
+        })(),
+        new Promise<string>(resolve => {
+          timer = setTimeout(() => {
+            resolve('Нет ответа от сервера обновлений. Попробуй снова.')
+            controller.abort()
+          }, CHECK_LIMIT_MS)
+          controller.signal.addEventListener('abort', () => resolve(''), { once: true })
+        }),
+      ])
+      if (checkRef.current === controller) setStatus(result)
     } catch {
-      setStatus('Не удалось проверить обновления. Попробуй позже.')
+      if (checkRef.current === controller) {
+        setStatus(navigator.onLine ? 'Проверка обновлений не удалась. Попробуй снова.' : 'Нет интернета. Подключись к сети и попробуй снова.')
+      }
+    } finally {
+      clearTimeout(timer)
+      if (checkRef.current === controller) {
+        checkRef.current = null
+        setBusy(false)
+      }
     }
   }
 
   return (
-    <div>
-      <button type="button" className="btn secondary" onClick={check}>Проверить обновления</button>
-      <span role="status">{status}</span>
-    </div>
+    <section className="card pwa-update-check" aria-label="Обновление приложения">
+      <strong>Обновление BrewMate</strong>
+      <p className="small">Проверяет версию приложения. Записи в журнале не обновляет.</p>
+      <button type="button" className="btn secondary" aria-disabled={busy} onClick={check}>Проверить обновления</button>
+      <p className="small" role="status" aria-atomic="true">{status}</p>
+    </section>
   )
 }
 
@@ -40,13 +120,17 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
     isBrewTimerActive,
     isBrewTimerActive,
   )
+  const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || isBrewTimerActive()
+      return pending > 0 || saving || hasPendingCvaDraft() || isBrewTimerActive()
     },
-    () => window.location.reload(),
+    () => {
+      try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
+      window.location.reload()
+    },
   ))
   const reloadPending = useSyncExternalStore(
     reloadController.subscribe,
@@ -68,7 +152,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, cvaBusy, reloadPending, reloadController])
 
   if (!reloadPending && !offlineReady) return null
 
@@ -78,6 +162,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
         <>
           <strong>Обновление отложено</strong>
           <p>Сохрани или отмени правку в разделе «Зерно». Черновик пока только в этой вкладке.</p>
+        </>
+      ) : reloadPending && cvaBusy ? (
+        <>
+          <strong>Обновление ожидает сохранения пробы</strong>
+          <p>Открой «Каппинг» и сохрани пробу CVA. После этого BrewMate обновится сам.</p>
         </>
       ) : reloadPending ? (
         <>
