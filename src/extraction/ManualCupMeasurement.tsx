@@ -138,7 +138,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
           <label>Рефрактометр
             <select className="select" name="instrument"
               value={instrument} onChange={event => { change(); setInstrument(event.currentTarget.value === 'difluid-r2' ? 'difluid-r2' : 'other-refractometer') }}>
-              <option value="other-refractometer">Другой рефрактометр</option><option value="difluid-r2">DiFluid R2</option>
+              <option value="other-refractometer">Другой</option><option value="difluid-r2">DiFluid R2</option>
             </select>
           </label>
         </div>

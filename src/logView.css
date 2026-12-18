@@ -34,3 +34,12 @@
 .extraction-r2 { margin-top: 6px; border-top: 1px solid var(--bmux-border); }
 .extraction-r2 .small { margin-block: 3px 6px; }
 .extraction-history { padding-inline-start: 20px; margin-block: 8px 0; font-size: 14px; }
+.log-view > .cup-decision { border-bottom: 0; padding-bottom: 0; }
+.log-view .log-view-ratings,
+.log-view .log-view-tastes { display: grid; overflow: visible; }
+.log-view .log-view-ratings { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.log-view .log-view-tastes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.log-view :is(.log-view-ratings, .log-view-tastes) .chip { min-width: 0; padding-inline: 5px; }
+@media (min-width: 375px) {
+  .log-view .log-view-tastes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
