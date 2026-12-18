@@ -560,7 +560,7 @@ export default function App() {
             repeatPlanAvailable={canRepeatStoredPlan(l)}
             doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
             resumeTrial={trial && !Object.hasOwn(deleted, trial.id) ? {
-              label: trial.doseG === l.doseG ? `${trial.tempC} °C` : `${trial.doseG} г`,
+              recipe: trial,
               open: () => {
                 try {
                   const current = loadRecipeListSnapshot()

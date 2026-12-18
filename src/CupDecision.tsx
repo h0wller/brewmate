@@ -12,7 +12,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   history: BrewLog[]
   plan: RepeatPlan
   doseTrialIntent?: boolean
-  resumeTrial?: { label: string; open: () => boolean }
+  resumeTrial?: { recipe: Recipe; open: () => boolean }
   onMakeTrial: (recipe: Recipe) => void
   onSave: () => void
 }) {
@@ -35,6 +35,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   const comparison = source && compareCups(source, log)
   const value = /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
   const valid = validChange(plan, field, value)
+  const pending = resumeTrial?.recipe
+  const duplicate = plan.method === 'v60' && valid && pending?.[field] === value
 
   function choose(option: Decision) {
     const next = option === decision ? null : option
@@ -47,6 +49,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   }
 
   function startTrial() {
+    if (duplicate) return
     const recipe = makeTrial(plan, value, uid(), Date.now(), field)
     if (!recipe) return
     const current = readDecision(log)
@@ -104,7 +107,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
         return
       }
       if (!resumeTrial.open()) setError('Проба изменилась или уже заварена. Обновите журнал.')
-    }}>Продолжить пробу · {resumeTrial.label}</button>}
+    }}>Продолжить пробу · {resumeTrial.recipe.doseG === plan.doseG
+      ? `${resumeTrial.recipe.tempC} °C` : `${resumeTrial.recipe.doseG} г`}</button>}
     {mayMakeTrial(decision) && <>
       {plan.method === 'v60' && <label>Что изменить
         <select className="select" value={field} onChange={event => {
@@ -125,7 +129,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
           ? <>{planValue(plan, 'tempC', ' °C') ?? 'Температура не указана'}. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
           : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
       }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
-      <button type="button" className="btn" disabled={!valid} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
+      {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
+      <button type="button" className="btn" disabled={!valid || duplicate} onClick={startTrial}>Создать пробу с новой {temperature ? 'температурой' : 'дозой'}</button>
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>
