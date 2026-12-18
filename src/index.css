@@ -341,4 +341,12 @@ main:has(.bmux-lab-home) { max-width: 1080px; }
     z-index: auto;
   }
   main:has(.storageWarn) :is(.bmux-lab-home, .journal-page) + .companion-fab { grid-row: 2; }
+  /* CVA fields span the full column width; dock the companion below the form
+     instead of floating it over the right edge of controls like the scale selects. */
+  main:has(.cva-editor) .companion-fab {
+    position: static;
+    display: block;
+    margin: 8px 0 0 auto;
+    z-index: auto;
+  }
 }
