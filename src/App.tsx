@@ -531,6 +531,7 @@ export default function App() {
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
+            doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
             resumeTrial={trial && !Object.hasOwn(deleted, trial.id) ? {
               dose: trial.doseG,
               open: () => {
