@@ -63,6 +63,6 @@ test('room setup rejects duplicate lots and preserves ordered names after a fail
   await expect(second).toHaveValue('Руанда')
   await create.click()
   await expect(page.getByLabel('Тестовый запрос')).toHaveText(JSON.stringify({
-    method: 'sca-104-2024', lots: ['Кения', 'Руанда'], target: 3,
+    method: 'sca-104-2024', lots: ['Кения', 'Руанда'], target: 3, hostTastes: true,
   }))
 })

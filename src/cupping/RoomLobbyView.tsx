@@ -66,7 +66,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
     catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.') }
   }
 
-  async function act(action: 'join'|'start'|'advance'|'submit'|'reveal', partialConfirmed = false) {
+  async function act(action: 'join'|'join-host'|'start'|'advance'|'submit'|'reveal', partialConfirmed = false) {
     if (working.current) return
     working.current = true
     generation.current++
@@ -90,16 +90,19 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
     <p className="small">Оценка качества · SCA‑104</p>
     {!view && <p>Открываем комнату…</p>}
     {view && <>
-      <p>Участники: {view.joined} из {view.target}</p>
+      <p>Дегустаторы: {view.joined} из {view.target}</p>
       <ol aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
       {view.progress && view.phase === 'waiting' && <>
+        {view.joinedAsParticipant ? <p>Вы учтены как дегустатор.</p> :
+          <button type="button" className="chip" disabled={busy || view.joined >= view.target}
+            onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
         <InviteCode invite={invite} />
         <p><a href={invite}>Ссылка для участника</a></p>
         <button type="button" className="btn" disabled={busy || view.joined !== view.target} onClick={() => void act('start')}>Начать каппинг</button>
       </>}
       {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' &&
         <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>}
-      {view.joinedAsParticipant && view.phase === 'waiting' && <p>Вы в комнате. Ожидаем ведущего.</p>}
+      {!view.progress && view.joinedAsParticipant && view.phase === 'waiting' && <p>Вы в комнате. Ожидаем ведущего.</p>}
       {view.clock && !view.results && <section aria-label="Общий таймер">
         <h2>{view.clock.current.label}</h2><p>По серверу: {view.clock.stageSeconds ?? view.clock.elapsedSeconds} с</p>
         {view.clock.current.hint && <p>{view.clock.current.hint}</p>}

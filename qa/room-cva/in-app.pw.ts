@@ -49,6 +49,7 @@ test('BrewMate joins two separate guests from QR and reveals only after both sub
     await entry.getByRole('button',{name:'Вместе'}).click()
     await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
     await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     const invite = await readInvite(host)
     const start = host.getByRole('button',{name:'Начать каппинг'})
@@ -82,4 +83,31 @@ test('BrewMate joins two separate guests from QR and reveals only after both sub
     }
     await expect(guestB.getByRole('button',{name:'Открыть результаты'})).toHaveCount(0)
   } finally { await Promise.all(contexts.map(context => context.close())) }
+})
+
+test('host in an existing lobby can take the second seat and taste with one guest',async ({page:host,browser}) => {
+  const context = await browser.newContext()
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Вместе'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await context.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await expect(host.getByRole('button',{name:'Начать каппинг'})).toBeDisabled()
+    await host.getByRole('button',{name:'Я тоже оцениваю кофе'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await ballot(host,'5')
+    await ballot(guest,'7')
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toContainText('ответов 2 · разброс 10,5')
+  } finally { await context.close() }
 })
