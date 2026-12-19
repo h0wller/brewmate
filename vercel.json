@@ -16,6 +16,7 @@
       "fix/137-recipe-grind-preservation": false,
       "fix/67-keep-scenario-advice-local": false,
       "fix/journal-step-coverage": false,
+      "dot/journal-read-no-rewrite": false,
       "feat/bmux-01-foundation": false,
       "feat/bmux-02a-shell": false,
       "dot/bm-scale-picker-cancel": false,
