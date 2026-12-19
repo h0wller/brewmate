@@ -21,6 +21,8 @@ on:
       - 'src/brewlog/cupDecision.ts'
       - 'src/LogView.tsx'
       - 'src/JournalList.tsx'
+      - 'src/brewlog/compare.ts'
+      - 'src/CupDecision.tsx'
       - 'playwright.water.config.ts'
       - 'playwright.config.ts'
       - 'scripts/e2e/**'

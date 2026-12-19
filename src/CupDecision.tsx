@@ -179,6 +179,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
         <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Сейчас</th></tr></thead>
         <tbody>
           <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
+          {comparison.water && <tr style={{ overflowWrap: 'anywhere' }}>
+            <th scope="row">Вода</th><td>{comparison.water.first}</td><td>{comparison.water.second}</td>
+          </tr>}
           {comparison.rows.map(row => <tr key={row.label}>
             <th scope="row">{row.label}</th><td>{row.first ?? '—'}</td><td>{row.second ?? '—'}</td>
           </tr>)}

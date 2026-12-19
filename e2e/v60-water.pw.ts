@@ -133,3 +133,51 @@ test('V60 water is confirmed at start, survives a paused reload and is not prese
   await expect(chooser(page)).toHaveValue('')
   await expect(button(page, 'Старт')).toBeEnabled()
 })
+
+for (const width of [320, 390]) {
+  test(`compare V60 snapshots after profile changes at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 })
+    const name = 'ВодаБезПробелов'.repeat(4)
+    const partial = { ...legacy, id: 'partial', waterSnapshot: { name: 'Родник', gh: 20, tds: 0 } }
+    const original = { id: 'original', name, gh: 0, alkalinity: 12.5 }
+    await page.goto('/')
+    await page.evaluate(({ key, recipe, original, legacy, partial }) => {
+      localStorage.setItem(key, JSON.stringify([original, { id: 'spring', ...partial.waterSnapshot }]))
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([partial, legacy]))
+    }, { key: WATER_KEY, recipe, original, legacy, partial })
+    await page.reload()
+    await page.goto('/#/brew/v60')
+    if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+    await chooser(page).selectOption(original.id)
+    await button(page, 'Старт').click()
+    await finish(page)
+    const before = await logs(page)
+    // Rename the first profile and remove the second, then remount the app.
+    await page.evaluate(key => localStorage.setItem(key, JSON.stringify([
+      { id: 'original', name: 'После правки', gh: 99 },
+    ])), WATER_KEY)
+    await page.reload()
+    await page.goto('/#/journal')
+    await button(page, 'Сравнить чашки').click()
+    const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+    await panel.getByLabel('Первая чашка').selectOption(before[0].id)
+    const second = panel.getByLabel('Вторая чашка')
+    await second.selectOption(partial.id)
+    const summary = panel.getByText(/^Вода · А/)
+    await expect(summary).toHaveText(`Вода · А — ${name} · Б — Родник`)
+    const details = panel.locator('.journal-comparison-details')
+    await expect(details.getByText('Щёлочность')).toBeHidden()
+    await details.locator('summary').click()
+    const row = (label: string) => details.getByRole('row').filter({ hasText: label })
+    await expect(row('Жёсткость GH')).toContainText('Различается')
+    await expect(row('Жёсткость GH').locator('td')).toHaveText(['0 мг/л CaCO₃', '20 мг/л CaCO₃'])
+    await expect(row('Щёлочность').locator('td')).toHaveText(['12.5 мг/л CaCO₃', 'Нет данных'])
+    await expect(row('TDS воды').filter({ hasNotText: 'Категория' }).locator('td')).toHaveText(['Нет данных', '0 мг/л'])
+    await expect(details.getByText('Различается', { exact: true })).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await second.selectOption(legacy.id)
+    await expect(summary).toHaveText(`Вода · А — ${name} · Б — Не указана`)
+    expect(await logs(page)).toEqual(before)
+  })
+}

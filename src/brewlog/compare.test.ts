@@ -173,3 +173,15 @@ it('does not highlight a V60 click change across profiles or on model evidence a
     expect(result.context).toContain('нет подтверждения, что профиль кофемолки один и тот же')
   }
 })
+
+it('compares only recorded V60 water values, separately from plan changes', () => {
+  const a = { ...cup, waterSnapshot: { name: 'Фильтр', gh: 0, tds: 0 } }
+  const b = { ...cup, id: 'b', waterSnapshot: { name: 'Фильтр', gh: 15 } }
+  const result = compareCups(a, b)
+  expect(result.water).toEqual({ first: 'Фильтр', second: 'Фильтр' })
+  expect(result.keyChanges).toEqual([])
+  expect(result.rows.filter(x => x.differs).map(x => x.label)).toEqual(['Жёсткость GH'])
+  expect(row(a, b, 'TDS воды')).toMatchObject({ first: '0 мг/л', second: undefined, differs: false })
+  expect(compareCups(cup, cup).water).toEqual({ first: 'Не указана', second: 'Не указана' })
+  expect(compareCups(a, { ...b, method: 'french' }).water).toBeUndefined()
+})
