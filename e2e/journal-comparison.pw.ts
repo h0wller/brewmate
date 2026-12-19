@@ -291,6 +291,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   await expect(title).toBeFocused()
   await expect(page.getByText('Исходная чашка:', { exact: false }).filter({ hasText: second.title })).toBeVisible()
   const parameter = page.getByRole('combobox', { name: 'Что изменить' })
+  await parameter.selectOption('doseG')
   if (temperature) {
     await page.getByLabel('Новая доза кофе, г').fill('17')
     await parameter.selectOption('tempC')
@@ -316,7 +317,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   // Clear the simulated other-tab decision and reopen the same offline deep link.
   await page.evaluate(key => localStorage.removeItem(key), key)
   await page.reload()
-  if (temperature) await parameter.selectOption('tempC')
+  await parameter.selectOption(temperature ? 'tempC' : 'doseG')
   await input.fill(temperature ? '95,5' : '16,5')
   await create.click()
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
@@ -331,7 +332,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   expect(await page.evaluate(id => localStorage.getItem('brewmate.trial-source.v1.' + id), recipes[0].id))
     .toBe(JSON.stringify([second.id, second.createdAt]))
   await page.goto('#/journal/base%2Fb/dose-trial')
-  if (temperature) await parameter.selectOption('tempC')
+  await parameter.selectOption(temperature ? 'tempC' : 'doseG')
   await input.fill(temperature ? '95.50' : '16.50')
   await expect(create).toBeDisabled()
   await expect(page.getByText(/Такая проба уже есть/)).toBeVisible()
@@ -354,6 +355,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)).toEqual(recipes)
   // A different plan must not hide the earlier paused trial.
   await page.goto('/#/journal/base%2Fb/dose-trial')
+  await parameter.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('17')
   await button('Создать пробу с новой дозой').click()
   await expect(button('Старт')).toBeEnabled()

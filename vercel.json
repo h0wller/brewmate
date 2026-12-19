@@ -6,6 +6,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/v60-next-cup": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
       "feat/barista-v60": false,
