@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
-import { activeHostedRoom, fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
+import { activeHostedRoom, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
 import { roomResultsCoverage, roomResultsText } from './roomResultsText'
@@ -290,18 +290,18 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
 
 export function RoomEntry({id,onBack}:{id:string;onBack:()=>void}) {
   // Availability gates creating or joining a room, not reconnecting to a known
-  // hosted room. The room endpoint still checks the saved capability and expiry.
-  const [hosted] = useState(() => activeHostedRoom() === id)
+  // room. The room endpoint still checks the saved capability and expiry.
+  const [known] = useState(() => activeHostedRoom() === id || hasRoomSession(id))
   const [enabled,setEnabled] = useState<boolean>()
   useEffect(() => {
-    if (hosted) return
+    if (known) return
     const controller = new AbortController()
     void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(status => {
       if (!controller.signal.aborted) setEnabled(status.enabled)
     })
     return () => controller.abort()
-  },[hosted])
-  if (hosted) return <RoomLobbyView id={id} onBack={onBack} />
+  },[known])
+  if (known) return <RoomLobbyView id={id} onBack={onBack} />
   if (enabled === undefined) return <p>Открываем комнату…</p>
   if (!enabled) return <section><button className="back" onClick={onBack}>← Каппинг</button>
     <h1>Комната каппинга</h1><p>Совместный режим пока недоступен.</p></section>
