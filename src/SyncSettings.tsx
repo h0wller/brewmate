@@ -12,6 +12,7 @@ import { assertLocalJournalWritable, readJournalForBackup, readStoredBeans, read
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
+import { loadWaterProfiles, mergeWaterProfiles, saveWaterProfiles, waterProfilesFrom } from './water/profiles'
 import { withJournalMutation } from './journalMutation'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
@@ -90,12 +91,22 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       const rawProfiles = raw && typeof raw === 'object'
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
         : []
-      if (!incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
+      const water = waterProfilesFrom(raw)
+      let waterAdded = 0
+      const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !restored && !rawProfiles.length) {
-        throw new Error('в файле нет данных BrewMate')
-      }
+        && !incoming.photoProfiles.length && !restored && !rawProfiles.length
+      if (onlyWater && !water.length) throw new Error('в файле нет данных BrewMate')
       const failed = await withJournalMutation(() => {
+        const currentWater = water.length ? loadWaterProfiles() : []
+        const mergedWater = mergeWaterProfiles(currentWater, water)
+        waterAdded = mergedWater.length - currentWater.length
+        // A file containing only water must not trigger writes to the journal,
+        // even when an otherwise empty backup still contains deletion markers.
+        if (onlyWater && !measurements?.length) {
+          if (waterAdded) saveWaterProfiles(currentWater, mergedWater)
+          return []
+        }
         const snapshot = freshBeanSnapshot()
         assertNoLiveBeanBackupCollision(snapshot, incoming)
         const currentJournal = readJournalForBackup()
@@ -122,6 +133,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             failures.push(EXTRACTION_RECORDS_KEY)
           }
         }
+        if (!failures.length && waterAdded) {
+          try { saveWaterProfiles(currentWater, mergedWater) }
+          catch { failures.push('профили воды') }
+        }
         if (!failures.length) {
           onMerged(dataToApply)
           if (restored) onProfile(restored)
@@ -136,7 +151,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         `✅ Импортировано: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
         `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, замеров напитка ${measurements?.length ?? 0}, ` +
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
-        `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)`,
+        `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)` +
+        (water.length ? `. Добавлено профилей воды: ${waterAdded}. Уже сохранённые профили оставлены без изменений.` : ''),
       )
     } catch (e) { setBackupMsg('❌ Импорт: ' + (e as Error).message) }
   }
@@ -183,7 +199,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           <li>На старом устройстве нажмите «Скачать копию». Сохраните файл у себя или отправьте себе.</li>
           <li>На новом откройте BrewMate → Настройки → «Загрузить из файла» и выберите этот файл.</li>
         </ol>
-        <p>Копия не обновляется сама. При загрузке BrewMate объединит записи из файла с теми, что уже есть на устройстве.</p>
+        <p>Профили воды входят в копию. Копия не обновляется сама. При загрузке BrewMate объединит записи из файла с теми, что уже есть на устройстве.</p>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
         <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>

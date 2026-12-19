@@ -1,0 +1,8 @@
+import { defineConfig } from '@playwright/test'
+import config from './playwright.config'
+
+export default defineConfig({
+  ...config,
+  testMatch: '**/water-profiles.pw.ts',
+  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }, { name: 'webkit', use: { browserName: 'webkit' } }],
+})
