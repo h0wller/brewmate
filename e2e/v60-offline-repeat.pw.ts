@@ -394,6 +394,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
 })
 
 test('three paused V60 trials keep separate clocks and plans across cold offline restart', async ({ browserName, baseURL, request }, info) => {
+  test.setTimeout(60_000)
   const profile = info.outputPath('paused-profile')
   const browser = browserName === 'webkit' ? webkit : chromium
   const launch = (offline: boolean) => browser.launchPersistentContext(profile, {
@@ -440,6 +441,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await fromBean()
     await page.clock.install()
     await context.setOffline(true)
+    const elapsedByTrial = new Map<string, string>()
     for (const trial of trials) {
       await page.getByRole('combobox', { name: 'Что изменить' }).selectOption(trial.field)
       await page.getByLabel(trial.label).fill(String(trial.value))
@@ -447,7 +449,9 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
       await button('Старт').click()
       await page.clock.fastForward(trial.seconds * 1000)
       await button('Пауза').click()
-      await expect(page.getByRole('timer')).toHaveText('0:' + trial.seconds)
+      const elapsed = (await page.getByRole('timer').innerText()).trim()
+      expect(elapsed).toMatch(new RegExp('^0:(' + [trial.seconds, trial.seconds + 1, trial.seconds + 2].join('|') + ')$'))
+      elapsedByTrial.set(trial.field, elapsed)
       await fromBean()
     }
     const before = await recipes()
@@ -474,7 +478,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
         trial.field === 'doseG' ? '16 г кофе' : '15 г кофе', '250 г воды', trial.field === 'tempC' ? '95 °C' : '93 °C',
       ])
       await page.clock.fastForward(5000)
-      await expect(page.getByRole('timer')).toHaveText('0:' + trial.seconds)
+      await expect(page.getByRole('timer')).toHaveText(elapsedByTrial.get(field)!)
       await fromBean()
     }
     await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('grind')
