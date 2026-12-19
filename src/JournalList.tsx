@@ -65,7 +65,13 @@ export function JournalList({ logs, onOpen }: {
   const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
   const compareResults = useMemo(() => {
     if (!comparing) return { count: 0, recent: [] }
-    const words = canSearchComparison ? searchText(compareQuery).split(/\s+/).filter(Boolean) : []
+    const query = canSearchComparison ? searchText(compareQuery) : ''
+    const byNumber = /^[№#]\s*(\d+)$/.exec(query)
+    if (byNumber) {
+      const cup = sorted[sorted.length - Number(byNumber[1])]
+      return cup ? { count: 1, recent: [cup] } : { count: 0, recent: [] }
+    }
+    const words = query.split(/\s+/).filter(Boolean)
     if (!words.length) return { count: sorted.length, recent: sorted.slice(0, COMPARE_OPTION_LIMIT) }
     const recent: BrewLog[] = []
     let count = 0
@@ -134,14 +140,14 @@ export function JournalList({ logs, onOpen }: {
           {canSearchComparison && (
             <div className="journal-comparison-search">
               <label htmlFor={compareSearchId}>Поиск чашек для сравнения</label>
-              <input id={compareSearchId} type="search" value={compareQuery}
+              <input id={compareSearchId} type="search" value={compareQuery} placeholder="Зерно, заметка или № чашки"
                 aria-describedby={compareSearchId + '-results'}
                 onChange={event => setCompareQuery(event.currentTarget.value)} />
               <p className="small" role="status" id={compareSearchId + '-results'}>
                 {!searchText(compareQuery) ? 'Показаны 30 недавних чашек. Поиск работает по всему журналу.'
                   : compareResults.count === 0 ? 'Чашки не найдены.'
                   : compareResults.count > COMPARE_OPTION_LIMIT
-                    ? `Первые 30 из ${compareResults.count}. Уточни поиск.`
+                    ? `Первые 30 из ${compareResults.count}. Уточни поиск или введи номер с карточки, например #2.`
                     : `Найдено чашек: ${compareResults.count}.`}
               </p>
             </div>

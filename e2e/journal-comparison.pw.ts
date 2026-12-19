@@ -189,6 +189,7 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   cups[298] = { ...cups[298], title: 'V60 299', beanName: 'Кения', doseG: 16 }
   cups[297] = { ...cups[297], title: 'V60 299', beanName: 'Кения', doseG: 16 }
   cups[299].beanName = 'Руанда'
+  for (const cup of cups.slice(1, 32)) cup.title = 'Одинаковая проба'
   const key = 'brewmate.logs.v1'
   await context.addInitScript(({ cups, key }) => localStorage.setItem(key, JSON.stringify(cups)), { cups, key })
   await page.goto('/#/journal')
@@ -203,6 +204,17 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   await expect(first.getByRole('option')).toHaveCount(31)
   await expect(first.getByRole('option', { name: /Старая проба/ })).toHaveCount(0)
 
+  await search.fill('Одинаковая проба')
+  await expect(first.getByRole('option')).toHaveCount(31)
+  await expect(first.getByRole('option', { name: /№2 ·/ })).toHaveCount(0)
+  await search.fill('#2')
+  await expect(first.getByRole('option', { name: /№2 ·/ })).toHaveCount(1)
+  await search.fill('№2')
+  await expect(first.getByRole('option')).toHaveCount(2)
+  await first.press('ArrowDown')
+  await expect(first).toHaveValue('rank-1')
+  await first.selectOption('')
+  await search.clear()
   await search.focus()
   await page.keyboard.type('старое зерно')
   await expect(search).toBeFocused()
