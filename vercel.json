@@ -76,7 +76,8 @@
       "dot/cva-103-tone-contrast": false,
       "fix/room-cupping-reconnect": false,
       "feat/134-equipment-catalog-auto": false,
-      "bot/equipment-catalog-*": false
+      "bot/equipment-catalog-*": false,
+      "dot/cupping-single-entry": false
     }
   }
 }
