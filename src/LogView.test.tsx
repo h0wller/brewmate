@@ -36,6 +36,20 @@ function renderTrial(source: BrewLog, trial: BrewLog): string {
   )
 }
 
+it('does not present a missing step as a measured pour or an observed zero', () => {
+  const cup = log({
+    method:'v60', waterG:200,
+    steps:[{duration:10,pourTo:50},{duration:10,pourTo:100},{duration:10,pourTo:150},{duration:10,pourTo:200}],
+    curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}],
+  })
+  const html = renderTrial(log({id:'source'}), cup)
+  expect(html.match(/50\/50 г/g)).toHaveLength(1)
+  expect(html.match(/—\/50 г/g)).toHaveLength(2)
+  expect(html).toContain('0/50 г')
+  expect(html.match(/5\.0\/5\.0/g)).toHaveLength(1)
+  expect(html).toContain('0.0/5.0')
+})
+
 describe('LogView trial honesty', () => {
   it('does not label a trial that also changed temperature as controlled', () => {
     const source = log({ id: 'source', taste: 'sour', rating: 3 })

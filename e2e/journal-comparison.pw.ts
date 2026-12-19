@@ -334,3 +334,36 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   await expect(resume).toHaveCount(0)
   await expect(button('Продолжить пробу · 17 г')).toBeVisible()
 })
+
+test('offline journal and comparison distinguish missing steps from a measured zero', async ({page,context}) => {
+  const cup = { id:'sparse', title:'С пропуском', method:'v60', doseG:12, waterG:200,
+    tempC:93, startedAt:1, createdAt:40001, durationS:40,
+    steps:[50,100,150,200].map(pourTo => ({duration:10,pourTo})),
+    curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}] }
+  const full = { ...cup, id:'full',title:'Полная запись', startedAt:50001,createdAt:90001,
+    curve:[0,50,100,150,200].map((g,i) => ({t:i*10,g})) }
+  const journal = JSON.stringify([cup,full])
+  await page.goto('/')
+  await page.evaluate(async data => {
+    await navigator.serviceWorker.ready
+    localStorage.setItem('brewmate.logs.v1',data)
+  },journal)
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  const notice = page.getByRole('button',{name:'Понятно'})
+  if (await notice.isVisible()) await notice.click()
+  await page.goto('/#/journal/sparse')
+  await page.getByText('Детали заваривания',{exact:true}).click()
+  await expect(page.locator('.steps.stats .w')).toHaveText([
+    '50/50 г','5.0/5.0','—/50 г','—/5.0','—/50 г','—/5.0','0/50 г','0.0/5.0',
+  ])
+  await page.goto('/#/journal')
+  await page.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+  await page.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption(cup.id)
+  await page.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption(full.id)
+  for (const [i,value] of ['50 г','Нет замера','Нет замера','0 г'].entries()) {
+    await expect(page.getByRole('row',{name:new RegExp('Шаг '+(i+1)+': прирост')}).getByRole('cell')).toHaveText([value,'50 г'])
+  }
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})

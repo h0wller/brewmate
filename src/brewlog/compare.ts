@@ -6,7 +6,7 @@ import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField } from './provenance'
 import { isBrewTaste, TASTE_LABEL } from './taste'
 import { planValue, hasReadableSteps } from './repeatPlan'
-import { stepStats } from './curve'
+import { coveredStepStats } from './curve'
 
 const value = (n: number | undefined, unit: string) =>
   typeof n === 'number' && Number.isFinite(n) ? `${n} ${unit}` : undefined
@@ -38,22 +38,8 @@ function plannedSteps({ steps, waterG, method }: BrewLog): string | undefined {
 
 // A trace estimates the change in scale weight, not the mass of the beverage.
 function traceSteps({ curve, steps }: BrewLog) {
-  if (!Array.isArray(curve) || curve.length < 2 || curve.some((point, index) =>
-    !point || !Number.isFinite(point.t) || !Number.isFinite(point.g) ||
-    point.t < 0 || (index > 0 && point.t <= curve[index - 1].t))) return []
-  const boundaryCovered = (time: number, stepDuration: number) => {
-    const next = curve.findIndex(({ t }) => t >= time)
-    return next >= 0 && (curve[next].t === time ||
-      (next > 0 && curve[next].t - curve[next - 1].t <= stepDuration))
-  }
-  return stepStats(curve, steps).map(({ start, end, actualG }) => {
-    // Do not infer a step from a trace that skips the step itself.
-    const localPoints = curve.filter(({ t }) => t >= start && t <= end)
-    if (localPoints.length < 2 || actualG === null || !Number.isFinite(actualG)) return undefined
-    // A boundary crossed during a gap longer than the step has no useful estimate.
-    if (!boundaryCovered(start, end - start) || !boundaryCovered(end, end - start)) return undefined
-    return `${Number(actualG.toFixed(1))} г`
-  })
+  return coveredStepStats(curve ?? [], steps).map(({ actualG }) =>
+    actualG === null ? undefined : `${Number(actualG.toFixed(1))} г`)
 }
 
 const keySettings = {

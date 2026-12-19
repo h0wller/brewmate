@@ -12,6 +12,7 @@
       "fix/moccamaster-modes-236": false,
       "fix/238-local-history-test": false,
       "fix/67-keep-scenario-advice-local": false,
+      "fix/journal-step-coverage": false,
       "feat/bmux-01-foundation": false,
       "feat/bmux-02a-shell": false,
       "dot/bm-scale-picker-cancel": false,
