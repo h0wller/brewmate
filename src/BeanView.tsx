@@ -12,6 +12,8 @@ import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
+import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
+import { SameLotRecipeCard } from './beans/SameLotRecipeCard'
 import { AIError, loadAIConfig, recognizePackage } from './ai/client'
 import { prepareImage } from './ai/image'
 import { buildAIResult } from './ai/recipe'
@@ -42,7 +44,7 @@ function loadStarterWater() {
   } catch { return 'unknown' }
 }
 
-export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull }: {
+export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, onRepeatSameLot }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
@@ -58,6 +60,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   recipeBlocked?: boolean
   onStarterBrew?: (r: Recipe) => void
   onOpenFull?: () => void
+  onRepeatSameLot: (context: SameLotContext, selected: SameLotPlan) => void
 }) {
   /* В обычном редакторе нет дефолтов; в стартовом сценарии 15 г видны и редактируются. */
   const [method, setMethod] = useState<MethodKey | null>(selection?.method ?? null)
@@ -88,14 +91,17 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const rec = ready ? recommend(bean, method, water ?? 'balanced', dose, moccamasterMode) : null
   const photoProfiles = loadPhotoProfiles()
   const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
-  const historicalRecipe = method !== null && doseOk && dose !== null
-    ? recipeFromBestHistoricalBrew(bean, method, dose, method === 'v60'
-      ? history.filter(log => log.beanId === bean.id && readDecision(log) !== 'Не повторять')
-      : history, {
-      grinderId: profile.grinder?.id,
-      roastDate: bean.roastDate,
-      waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
-    })
+  const lotContext: SameLotContext | undefined = method && doseOk && dose !== null ? {
+    beanId: bean.id, roastDate: bean.roastDate, method, doseG: dose, grinder: profile.grinder,
+    waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
+  } : undefined
+  const sameLot = lotContext ? selectSameLotPlan(history, lotContext, readDecision) : undefined
+  const lotCard = sameLot && lotContext && <SameLotRecipeCard selected={sameLot} blocked={recipeBlocked}
+    onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
+  const historicalRecipe = lotContext && method !== null && method !== 'v60' && dose !== null
+    ? recipeFromBestHistoricalBrew(bean, method, dose,
+      history.filter(log => log.beanId === bean.id && !['Не повторять', 'Доработать'].includes(readDecision(log) ?? '')),
+      { grinderId: profile.grinder?.id, roastDate: bean.roastDate, waterTdsBand: lotContext.waterTdsBand })
     : undefined
   const historyEvidence = method !== null
     ? summarizeBeanHistory(bean, method, profile.grinder?.id, history, water ? waterTdsBandFromKey(water) : undefined)
@@ -224,6 +230,24 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       : bean.roastLevel === 'light'
         ? 'Для светлой обжарки рецепт предлагает воду горячее и помол мельче, чтобы помочь экстракции.'
         : 'Базовые настройки для выбранного способа. После первой чашки их можно подстроить по вкусу.'
+    const starterCard = rec && ready && (
+        <section className="starter-recipe" aria-label="Стартовый рецепт">
+          <h2>Стартовый рецепт</h2>
+          <p className="starter-plan"><b>{dose} г кофе · {Math.round(dose * rec.ratio)} г воды · {rec.temp} °C</b><br />
+            Помол: {mySetting ? `${mySetting} · ${SIZE_LABEL[rec.size]}` : SIZE_LABEL[rec.size]}</p>
+          <p><b>Почему так:</b> {rationale}</p>
+          <button type="button" className="btn" disabled={recipeBlocked} onClick={() => onStarterBrew(recipeFromBean(
+            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
+          ))}>Заварить</button>
+          <details>
+            <summary>Подробнее о рецепте</summary>
+            <p className="small">{PRESET_DISCLAIMER} {PRESET_EVIDENCE[method].boundary}</p>
+            <p className="small">Что меняет план: способ, доза, обжарка и, для некоторых методов, её дата. Происхождение, разновидность, обработка и высота описывают лот: по ним не назначаем градусы или помол автоматически.</p>
+            {rec.tips.map((tip, index) => <p className="small" key={index}>{tip}</p>)}
+            {PRESET_EVIDENCE[method].source && <p className="small"><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{PRESET_EVIDENCE[method].source?.label}</a></p>}
+          </details>
+        </section>
+    )
     return <div className="beanEditor starter-recipe">
       <button type="button" className="back" onClick={onBack}>← Сегодня</button>
       <h1 tabIndex={-1} ref={heading => { if (heading && document.activeElement === document.body) heading.focus() }}>{bean.name}</h1>
@@ -247,22 +271,8 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         </select></label>
         <p className="small">Тип воды не говорит о её составе. Настройки рецепта от этого выбора не меняются.</p>
         <details><summary>Доза кофе · {doseOk ? `${dose} г` : 'указать'}{method === 'moccamaster' ? ' и режим' : ''}</summary>{doseControls}{moccamasterControls}</details>
-        {rec && ready && <section className="starter-recipe" aria-label="Стартовый рецепт">
-          <h2>Стартовый рецепт</h2>
-          <p className="starter-plan"><b>{dose} г кофе · {Math.round(dose * rec.ratio)} г воды · {rec.temp} °C</b><br />
-            Помол: {mySetting ? `${mySetting} · ${SIZE_LABEL[rec.size]}` : SIZE_LABEL[rec.size]}</p>
-          <p><b>Почему так:</b> {rationale}</p>
-          <button type="button" className="btn" disabled={recipeBlocked} onClick={() => onStarterBrew(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
-          ))}>Заварить</button>
-          <details>
-            <summary>Подробнее о рецепте</summary>
-            <p className="small">{PRESET_DISCLAIMER} {PRESET_EVIDENCE[method].boundary}</p>
-            <p className="small">Что меняет план: способ, доза, обжарка и, для некоторых методов, её дата. Происхождение, разновидность, обработка и высота описывают лот: по ним не назначаем градусы или помол автоматически.</p>
-            {rec.tips.map((tip, index) => <p className="small" key={index}>{tip}</p>)}
-            {PRESET_EVIDENCE[method].source && <p className="small"><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{PRESET_EVIDENCE[method].source?.label}</a></p>}
-          </details>
-        </section>}
+        {lotCard}
+        {lotCard ? <details><summary>Посмотреть стартовый рецепт вместо повтора</summary>{starterCard}</details> : starterCard}
       </>}
       <button type="button" className="btn secondary" onClick={onOpenFull}>Все настройки зерна</button>
     </div>
@@ -279,7 +289,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         {recipeBlocked ? 'Изменения ещё не сохранены.' : 'Изменения сохраняются автоматически на этом устройстве.'}
       </p>
 
-      {previousV60 && !/\p{Surrogate}/u.test(previousV60.id) &&
+      {!sameLot && previousV60 && !/\p{Surrogate}/u.test(previousV60.id) &&
         <section aria-label="Удачная чашка V60">
           <h2>Удачная чашка V60</h2>
           <p style={{ overflowWrap: 'anywhere' }}>{previousV60.label}</p>
@@ -340,6 +350,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <div className="small">2. Доза кофе</div>
       {doseControls}
       {moccamasterControls}
+      {lotCard}
       <div className="small">3. Вода (по желанию)</div>
       <div className="beanChoices" role="group" aria-label="Вода">
         {(Object.keys(WATER_PROFILES) as WaterKey[]).map(w => (

@@ -1,5 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
-import { isLinkedGrindTrial, linkSource, unfinishedTrials } from './brewlog/cupDecision'
+import { isLinkedGrindTrial, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -31,6 +31,7 @@ import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
+import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { FirstBagEntry } from './FirstBagEntry'
 import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
@@ -362,6 +363,36 @@ export default function App() {
       if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
     } finally { beanRecipeWritePending.current = false }
   }
+  const repeatSameLot = async (bean: BeanProfile, context: SameLotContext, displayed: SameLotPlan) => {
+    if (beanRecipeWritePending.current) return
+    const originHash = window.location.hash
+    setBeanCommandError('')
+    beanRecipeWritePending.current = true
+    try {
+      await withBeanRecipeCreation(() => {
+        if (window.location.hash !== originHash) return
+        const localBean = beanQueue.state()
+        const current = readStoredBeans().find(item => item.id === bean.id)
+        const markers = readStoredDeleted()
+        if (localBean.pending || localBean.saving || !current ||
+            Object.hasOwn(markers, bean.id) || stableJson(current) !== stableJson(bean)) {
+          throw new Error('Партия изменилась. Открой карточку заново перед повтором.')
+        }
+        const entries = readJournalForBackup().entries
+        if (!entries) throw new Error('Не удалось проверить сохранённые чашки.')
+        const live = entries.filter(log => log && (!Object.hasOwn(markers, log.id) || markers[log.id] < (log.updatedAt ?? 0)))
+        const selected = selectSameLotPlan(live, { ...context, grinder: loadProfile().grinder }, readDecision)
+        if (!selected || selected.log.id !== displayed.log.id || selected.log.createdAt !== displayed.log.createdAt ||
+            selected.evidence !== displayed.evidence || stableJson(selected.plan) !== stableJson(displayed.plan)) {
+          throw new Error('Чашка или настройки изменились. Открой карточку заново перед повтором.')
+        }
+        const error = saveRepeatedRecipe(selected.log, selected.plan)
+        if (error) throw new Error(error)
+      })
+    } catch (error) {
+      if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
+    } finally { beanRecipeWritePending.current = false }
+  }
   const beanFeedback = (route.name === 'beans' || route.name === 'bean') && (
     <div>
       {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
@@ -525,7 +556,7 @@ export default function App() {
             key={b.id}
             bean={b}
             profile={profile}
-            history={logs}
+            history={logs.filter(log => !Object.hasOwn(deleted, log.id) || deleted[log.id] < (log.updatedAt ?? 0))}
             onOpenGrinder={() => navigate({ name: 'grinder' })}
             onOpenGrindHelp={() => navigate({ name: 'grind' })}
             onOpenAI={() => navigate({ name: 'ai' })}
@@ -537,6 +568,7 @@ export default function App() {
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             recipeBlocked={beanWritesPending}
             onMakeRecipe={r => void makeRecipeFromBean(b, r)}
+            onRepeatSameLot={(context, selected) => void repeatSameLot(b, context, selected)}
           />
         ) : <NotFound to={{ name: 'beans' }} label="Зерно" />
       }

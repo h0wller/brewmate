@@ -19,7 +19,7 @@ function renderBean(
       selection={selection}
       onChange={() => undefined}
       onBack={() => undefined}
-      onMakeRecipe={() => undefined}
+      onMakeRecipe={() => undefined} onRepeatSameLot={() => undefined}
       onOpenGrinder={() => undefined}
       onOpenGrindHelp={() => undefined}
       onOpenAI={() => undefined}

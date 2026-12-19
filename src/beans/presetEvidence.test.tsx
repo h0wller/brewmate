@@ -30,7 +30,7 @@ describe('generic preset provenance', () => {
       bean={bean} profile={{ calibration: {} }} history={[]}
       selection={{ beanId: bean.id, method, dose: 15, water: null }}
       onChange={() => undefined} onBack={() => undefined}
-      onMakeRecipe={() => undefined} onOpenGrinder={() => undefined}
+      onMakeRecipe={() => undefined} onRepeatSameLot={() => undefined} onOpenGrinder={() => undefined}
       onOpenGrindHelp={() => undefined} onOpenAI={() => undefined}
     />)
     expect(html).toContain('Подсказка без фото:')
@@ -64,7 +64,7 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
       bean={bean} profile={{ calibration: {} }} history={[]}
       selection={{ beanId: bean.id, method: 'moccamaster', dose: 15, water: null }}
       onChange={() => undefined} onBack={() => undefined}
-      onMakeRecipe={() => undefined} onOpenGrinder={() => undefined}
+      onMakeRecipe={() => undefined} onRepeatSameLot={() => undefined} onOpenGrinder={() => undefined}
       onOpenGrindHelp={() => undefined} onOpenAI={() => undefined}
     />)
     expect(html).not.toContain(former)

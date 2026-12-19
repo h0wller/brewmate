@@ -50,3 +50,9 @@
 .first-bag-bean-facts legend { padding: 0; margin-block-end: 8px; }
 .bean-elevation-field { display: grid; gap: 6px; min-inline-size: 0; }
 .bean-elevation-field input[aria-invalid="true"] { border-color: var(--warn, #ff6961); }
+.card.starter-recipe {
+  display: grid;
+  align-items: normal;
+  cursor: default;
+  gap: 10px;
+}
