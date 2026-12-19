@@ -103,6 +103,62 @@ test('recovery download is byte-exact and memory copy is explicitly separate', a
   expect(await readJournal(page)).toBe(rawJournal)
 })
 
+test('protected journal: import the separate memory download in a fresh profile without reviving a deleted cup', async ({ context, page, browser, baseURL }, testInfo) => {
+  const marker = { [log.id]: 5, 'previously-deleted': 50 }
+  const bytes = JSON.stringify(marker)
+  await seedProtected(context, rawJournal, bytes, [recipe])
+  await page.goto('/#/settings')
+  const download = async (label: string, filename: string) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      warning(page).getByRole('button', { name: label, exact: true }).click(),
+    ])
+    const path = testInfo.outputPath(filename)
+    await file.saveAs(path)
+    return path
+  }
+  const rawPath = await download('Скачать защищённую копию', 'raw-journal.json')
+  const memoryPath = await download('Скачать отдельную копию из памяти', 'memory-backup.json')
+  expect(await readFile(rawPath, 'utf8')).toBe(rawJournal)
+  const memory = JSON.parse(await readFile(memoryPath, 'utf8'))
+  expect(memory.deleted).toEqual(marker)
+  expect(memory.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+
+  const clean = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  try {
+    const target = await clean.newPage()
+    await target.goto('/#/settings')
+    await expect(target.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    const before = await storageSnapshot(target)
+    const importFile = async (path: string) => {
+      const [chooser] = await Promise.all([
+        target.waitForEvent('filechooser'),
+        target.getByRole('button', { name: /Загрузить из файла/ }).click(),
+      ])
+      await chooser.setFiles(path)
+    }
+    await importFile(rawPath)
+    await expect(target.getByText(/^❌ Импорт:/)).toBeVisible()
+    expect(await storageSnapshot(target)).toEqual(before)
+    await importFile(memoryPath)
+    await expect(target.getByText(/^✅ Импортировано:/)).toBeVisible()
+    expect(JSON.parse((await readJournal(target))!)).toEqual(memory.logs)
+    expect(JSON.parse((await readDeleted(target))!)).toEqual(marker)
+
+    const deletedCup = { ...memory.logs[0], id: 'previously-deleted', title: 'Старая удалённая чашка' }
+    await upload(target, { app: 'brewmate', version: 1, logs: [deletedCup] })
+    await expect(target.getByText(/^✅ Импортировано:/)).toBeVisible()
+    await target.goto('/#/journal')
+    await target.reload()
+    await expect(target.getByText(log.title, { exact: true })).toBeVisible()
+    await expect(target.getByText(deletedCup.title, { exact: true })).toHaveCount(0)
+    expect(JSON.parse((await readJournal(target))!)).toEqual(memory.logs)
+    expect(JSON.parse((await readDeleted(target))!)).toEqual(marker)
+  } finally { await clean.close() }
+  expect(await readJournal(page)).toBe(rawJournal)
+  expect(await readDeleted(page)).toBe(bytes)
+})
+
 test('protected local journal rejects valid import and sync before writes or network', async ({ context, page }) => {
   await seedProtected(context)
   const requests: string[] = []
