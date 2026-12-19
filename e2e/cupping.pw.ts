@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -7,10 +8,40 @@ test.beforeEach(async ({ page, request }) => {
   const response = await request.post('/__e2e/switch', { data: { version: 'v1' } })
   expect(response.ok()).toBe(true)
   await page.goto('/#/cupping')
-  await page.getByRole('button', { name: 'Новый каппинг' }).press('Enter')
 })
 
+for (const width of [320, 390]) {
+  test(`one cupping entry for classic, CoE and CVA-103/104 at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 })
+    const start = page.getByRole('region', { name: 'Начать каппинг' })
+    await expect(start).toHaveCount(1)
+    await expect(start.getByRole('radio')).toHaveCount(4)
+    await expect(page.getByRole('button', { name: 'Новый каппинг', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Новая проба CVA', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Самостоятельно', exact: true })).toHaveCount(0)
+    await openSoloCupping(page, 'sca')
+    await expect(page.getByRole('button', { name: 'Создать', exact: true })).toHaveCount(1)
+    await expect(start.getByRole('button', { name: 'Настроить комнату' })).toHaveCount(0)
+    await openSoloCupping(page, 'coe')
+    await expect(page.getByRole('heading', { name: 'Настройка CoE' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Создать', exact: true })).toHaveCount(1)
+    await expect(start.getByRole('button', { name: 'Настроить комнату' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Отмена', exact: true }).press('Enter')
+    await expect(start.getByRole('button', { name: 'Самостоятельно', exact: true })).toBeFocused()
+    for (const [mode, tab] of [['cva-103', 'Описание · SCA-103'], ['cva-104', 'Качество · SCA-104']] as const) {
+      await openSoloCupping(page, mode)
+      await expect(page.getByRole('button', { name: 'Создать', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('group', { name: 'Редактор пробы CVA' })).toHaveCount(1)
+      await expect(page.getByRole('group', { name: 'Редактор пробы CVA' })).toBeFocused()
+      await expect(page.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    }
+    await expect(page.getByRole('button', { name: 'Самостоятельно', exact: true })).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}
+
 test('the cupping title has a visible label that focuses its input', async ({ page }) => {
+  await openSoloCupping(page, 'sca')
   const title = page.getByRole('textbox', { name: 'Название', exact: true })
   await expect(title).toBeVisible()
   await page.getByText('Название', { exact: true }).click()
@@ -18,15 +49,18 @@ test('the cupping title has a visible label that focuses its input', async ({ pa
 })
 
 test('the selected cupping form is exposed and can be changed with the keyboard', async ({ page }) => {
-  const sca = page.getByRole('button', { name: 'SCA', exact: true })
-  const coe = page.getByRole('button', { name: 'CoE', exact: true })
-  await expect(sca).toHaveAttribute('aria-pressed', 'true')
-  await expect(coe).toHaveAttribute('aria-pressed', 'false')
-
+  const start = page.getByRole('region', { name: 'Начать каппинг' })
+  const sca = start.getByRole('radio', { name: 'Классический SCA', exact: true })
+  const coe = start.getByRole('radio', { name: 'CoE', exact: true })
+  await sca.press('Space')
+  await expect(sca).toBeChecked()
+  await expect(coe).not.toBeChecked()
   await coe.press('Space')
   await expect(coe).toBeFocused()
-  await expect(sca).toHaveAttribute('aria-pressed', 'false')
-  await expect(coe).toHaveAttribute('aria-pressed', 'true')
+  await expect(sca).not.toBeChecked()
+  await expect(coe).toBeChecked()
+  await start.getByRole('button', { name: 'Самостоятельно', exact: true }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Настройка CoE' })).toBeFocused()
 
   await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /· COE$/ })).toBeVisible()
@@ -35,6 +69,7 @@ test('the selected cupping form is exposed and can be changed with the keyboard'
 })
 
 test('CVA saves modern descriptive and affective assessments offline without changing classic sessions', async ({ context, page }) => {
+  await openSoloCupping(page, 'sca')
   await page.setViewportSize({ width: 320, height: 780 })
   await context.setOffline(true)
   await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
@@ -42,7 +77,7 @@ test('CVA saves modern descriptive and affective assessments offline without cha
   await page.getByRole('button', { name: '← Каппинги' }).click()
   const classicBefore = await page.evaluate(() => localStorage.getItem('brewmate.cupping.v1'))
   expect(JSON.parse(classicBefore ?? '[]')).toHaveLength(1)
-  await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).press('Enter')
+  await openSoloCupping(page)
   await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Кения CVA')
   await page.getByText('Аромат сухой и заваренной пробы · 0/5', { exact: true }).click()
   await page.locator('.cva-descriptor-group').first().locator('.cva-specific-notes > summary').click()
@@ -77,7 +112,7 @@ test('CVA never overwrites distinct concurrent probes or ambiguous stored IDs', 
   const other = await context.newPage()
   await other.goto('/#/cupping')
   for (const [tab, title] of [[page, 'Первая'], [other, 'Вторая']] as const) {
-    await tab.getByRole('button', { name: 'Новая проба CVA' }).click()
+    await openSoloCupping(tab)
     await tab.getByRole('textbox', { name: 'Название пробы' }).fill(title)
   }
   await Promise.all([page, other].map(tab => tab.getByRole('button', { name: 'Сохранить пробу CVA' }).click()))
@@ -88,13 +123,14 @@ test('CVA never overwrites distinct concurrent probes or ambiguous stored IDs', 
   await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key, ambiguous])
   await page.reload()
   await expect(page.getByRole('alert').filter({ hasText: 'Сохранённые пробы CVA' })).toBeVisible()
-  await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+  await openSoloCupping(page)
   await page.getByRole('textbox', { name: 'Название пробы' }).fill('Не перезаписать')
   await expect(page.getByRole('button', { name: 'Сохранить пробу CVA' })).toBeDisabled()
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(ambiguous)
 })
 
 test('CVA downloads only the saved probe offline without rewriting data', async ({ context, page }) => {
+  await openSoloCupping(page, 'sca')
   const snapshot = () => page.evaluate(() => ({
     cva: localStorage.getItem('brewmate.cva.103-104.v1'),
     classic: localStorage.getItem('brewmate.cupping.v1'),
@@ -105,7 +141,7 @@ test('CVA downloads only the saved probe offline without rewriting data', async 
   expect((await snapshot()).classic).not.toBeNull()
   await context.setOffline(true)
 
-  await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+  await openSoloCupping(page)
   const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
   const downloadButton = page.getByRole('button', { name: 'Скачать пробу CVA (JSON)', exact: true })
   await name.fill('Кения для экспорта')
@@ -141,7 +177,7 @@ test('CVA downloads only the saved probe offline without rewriting data', async 
 test('CVA refuses to download an open probe changed elsewhere', async ({ context, page }) => {
   const other = await context.newPage()
   await other.goto('/#/cupping')
-  await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+  await openSoloCupping(page)
   await page.getByRole('textbox', { name: 'Название пробы' }).fill('Старая версия')
   await page.getByRole('button', { name: 'Сохранить пробу CVA' }).click()
   await expect(page.getByText('Проба сохранена в этом браузере.')).toBeVisible()
@@ -162,6 +198,7 @@ test.describe('CVA draft recovery', () => {
   test.use({ viewport: { width: 320, height: 780 } })
 
   test('CVA retains an unfinished assessment across in-app navigation', async ({ context, page }) => {
+    await openSoloCupping(page, 'sca')
     await page.setViewportSize({ width: 320, height: 780 })
     await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
     await page.getByRole('button', { name: '← Каппинги' }).click()
@@ -172,7 +209,7 @@ test.describe('CVA draft recovery', () => {
     const before = await snapshot()
     expect(before.classic).not.toBeNull()
     await context.setOffline(true)
-    await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+    await openSoloCupping(page)
     const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
     await name.fill('Незавершённая проба')
     await page.getByText('Аромат сухой и заваренной пробы · 0/5', { exact: true }).click()
@@ -197,7 +234,7 @@ test.describe('CVA draft recovery', () => {
     const name = (tab: typeof page) => tab.getByRole('textbox', { name: 'Название пробы', exact: true })
     const save = (tab: typeof page) => tab.getByRole('button', { name: 'Сохранить пробу CVA' })
     await page.setViewportSize({ width: 320, height: 780 })
-    await page.getByRole('button', { name: 'Новая проба CVA' }).click()
+    await openSoloCupping(page)
     await name(page).fill('Исходная')
     await save(page).click()
     await expect(page.getByText('Проба сохранена в этом браузере.')).toBeVisible()
@@ -242,6 +279,7 @@ test.describe('CVA draft recovery', () => {
   })
 
   test('CVA draft survives opening a classic session and returning', async ({ context, page }) => {
+    await openSoloCupping(page, 'sca')
     await page.getByRole('textbox', { name: 'Название', exact: true }).fill('QA classic control')
     await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
     await page.getByRole('button', { name: '← Каппинги' }).click()
@@ -252,7 +290,7 @@ test.describe('CVA draft recovery', () => {
     const before = await snapshot()
     expect(before.classic).not.toBeNull()
     await context.setOffline(true)
-    await page.getByRole('button', { name: 'Новая проба CVA' }).press('Enter')
+    await openSoloCupping(page)
     const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
     await name.fill('QA CVA unfinished')
     await page.getByRole('textbox', { name: 'Заметки к описанию' }).fill('QA note')
@@ -266,7 +304,7 @@ test.describe('CVA draft recovery', () => {
 
   test('CVA keeps its draft when the storage read or save lock fails', async ({ page }) => {
     const key = 'brewmate.cva.103-104.v1'
-    await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+    await openSoloCupping(page)
     const name = page.getByRole('textbox', { name: 'Название пробы', exact: true })
     await name.fill('Сохранить позже')
     const save = page.getByRole('button', { name: 'Сохранить пробу CVA', exact: true })
@@ -307,10 +345,11 @@ test('cupping methods are distinguished before and after saving without rewritin
   await page.setViewportSize({ width: 320, height: 720 })
   const scaHelp = /на основе протокола SCA 2004 года.*не CVA/
   const coeHelp = /не является официальной оценкой Cup of Excellence/
+  await openSoloCupping(page, 'sca')
   await expect(page.getByRole('note')).toHaveText(scaHelp)
-  await page.getByRole('button', { name: 'CoE', exact: true }).press('Space')
+  await openSoloCupping(page, 'coe')
   await expect(page.getByRole('note')).toHaveText(coeHelp)
-  await page.getByRole('button', { name: 'SCA', exact: true }).press('Space')
+  await openSoloCupping(page, 'sca')
   await expect(page.getByRole('note')).toHaveText(scaHelp)
 
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Сверка SCA')
@@ -333,7 +372,7 @@ test('cupping methods are distinguished before and after saving without rewritin
 test('CVA-103 shows sensory examples, enforces limits and restores choices offline', async ({ context, page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
   await context.setOffline(true)
-  await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+  await openSoloCupping(page)
   await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Подсказки CVA')
   await page.getByText('Аромат сухой и заваренной пробы · 0/5', { exact: true }).click()
   const berry = page.getByRole('checkbox', { name: 'Ягоды', exact: true })
@@ -479,7 +518,7 @@ for (const width of [320, 390]) {
 
     test(`CVA-103 new probe completes all sensory sections at ${width}px / ${theme}`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 844 })
-      await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+      await openSoloCupping(page)
       await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
       expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
       await context.setOffline(true)
@@ -554,7 +593,7 @@ for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 })
       await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
       expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
-      await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+      await openSoloCupping(page)
       const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
       // The global offline-ready notice can cover the bottom of the viewport; dismiss it through its UI if shown.
       await notice.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => undefined)
@@ -612,7 +651,7 @@ for (const width of [320, 390]) {
 test('CVA five cups keep separate flags, explicit review and original score after reload', async ({ context, page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
   const key = 'brewmate.cva.103-104.v1'
-  await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).click()
+  await openSoloCupping(page)
   await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Синтетические пять чашек')
   const quality = page.getByRole('button', { name: 'Качество · SCA-104', exact: true })
   await quality.click()

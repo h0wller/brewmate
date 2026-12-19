@@ -77,7 +77,8 @@
       "fix/room-cupping-reconnect": false,
       "dot/journal-comparison-v0-recovery": false,
       "feat/134-equipment-catalog-auto": false,
-      "bot/equipment-catalog-*": false
+      "bot/equipment-catalog-*": false,
+      "dot/cupping-single-entry": false
     }
   }
 }
