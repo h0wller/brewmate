@@ -1,4 +1,5 @@
-import { buildPackagePrompt } from './prompt'
+import { buildPackageLabelPrompt, buildPackagePrompt } from './prompt'
+import { readPackageLabel, type PackageLabel } from './packageLabel'
 import type { PromptOptions } from './prompt'
 import { reportStorageError, safeRemove, safeWrite } from '../storageError'
 export { buildPackagePrompt }
@@ -123,12 +124,25 @@ export async function recognizePackage(
   cfg: AIConfig | null, methodLabel: string, image: string, opts: PromptOptions = {},
 ): Promise<any> {
   if (cfg?.apiKey && cfg.baseUrl) return askVision(cfg, image, buildPackagePrompt(methodLabel, opts))
+  return askVisionProxy({ task: 'package', methodLabel, image, ...opts })
+}
+
+export async function recognizePackageLabel(cfg: AIConfig | null, image: string): Promise<PackageLabel> {
+  const result: unknown = cfg?.apiKey && cfg.baseUrl
+    ? await askVision(cfg, image, buildPackageLabelPrompt())
+    : await askVisionProxy({ task: 'package-label', image })
+  const label = readPackageLabel(result && typeof result === 'object' && 'bean' in result ? result.bean : null)
+  if (!label) throw new AIError('bad', 'Не удалось прочитать этикетку. Можно ввести данные вручную.')
+  return label
+}
+
+async function askVisionProxy(payload: object): Promise<unknown> {
   let res: Response
   try {
     res = await fetch('/api/vision', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'package', methodLabel, image, ...opts }),
+      body: JSON.stringify(payload),
     })
   } catch {
     throw new AIError('network', 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.')

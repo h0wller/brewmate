@@ -31,6 +31,8 @@ import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
+import { FirstBagEntry } from './FirstBagEntry'
+import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
@@ -80,7 +82,6 @@ function acknowledgeDeletionIntents(pending: Map<string, number>, saved: Tombsto
 
 export default function App() {
   const route = useRoute()
-  const section = shellSectionOf(route)
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
   const [expandedComparison, setExpandedComparison] = useState<string>()
@@ -131,6 +132,9 @@ export default function App() {
   // Only the editor renders optimistic drafts; other consumers receive acknowledged records.
   const beans = beanQueue.confirmedRecords()
   const beanWritesPending = beanState.pending > 0 || beanState.saving
+  const [firstBagBeanId, setFirstBagBeanId] = useState<string | null>(null)
+  const inFirstBag = route.name === 'bean' && route.id === firstBagBeanId
+  const section = inFirstBag ? 'today' : shellSectionOf(route)
   const [beanCommandError, setBeanCommandError] = useState('')
   const beanRecipeWritePending = useRef(false)
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
@@ -267,20 +271,38 @@ export default function App() {
     }
   }
 
-  const createBean = async () => {
+  const createBean = async (label?: PackageLabel): Promise<boolean> => {
     setBeanCommandError('')
     const originHash = window.location.hash
     try {
+      const input = label && readPackageLabel(label)
+      if (label && !input?.name) return false
       const id = await withJournalMutation(() => {
+        if (window.location.hash !== originHash) return null
         if (beanQueue.state().pending || beanQueue.state().saving) throw new Error('Сначала сохрани или отмени правку зерна.')
-        const bean: BeanProfile = { id: uid(), name: '', createdAt: Date.now() }
+        const bean: BeanProfile = {
+          id: uid(), name: input?.name ?? '', createdAt: Date.now(),
+          ...(input?.origin ? { origin: input.origin } : {}),
+          ...(input?.notes ? { notes: input.notes } : {}),
+          ...(input?.process ? { process: input.process } : {}),
+          ...(input?.roastLevel ? { roastLevel: input.roastLevel } : {}),
+          ...(input?.roastDate ? { roastDate: input.roastDate } : {}),
+        }
         const result = mutateStoredBean({ kind: 'create', bean })
         if ('error' in result) throw new Error(result.error)
         beanQueue.replace(result.beans)
         return bean.id
       })
-      if (window.location.hash === originHash) navigate({ name: 'bean', id })
-    } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
+      if (id && window.location.hash === originHash) {
+        if (input) setFirstBagBeanId(id)
+        navigate({ name: 'bean', id })
+        return true
+      }
+      return false
+    } catch (error) {
+      if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
+      return false
+    }
   }
   const deleteBean = async (id: string) => {
     setBeanCommandError('')
@@ -297,7 +319,7 @@ export default function App() {
       })
     } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
   }
-  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe) => {
+  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe, destination: 'edit' | 'timer' = 'edit') => {
     if (beanRecipeWritePending.current) return
     const originHash = window.location.hash
     setBeanCommandError('')
@@ -326,7 +348,10 @@ export default function App() {
         return 'saved'
       })
       if (window.location.hash !== originHash) return
-      if (result === 'saved') navigate({ name: 'edit', id: recipe.id })
+      if (result === 'saved') {
+        if (destination === 'timer') prebrewDestination.current = recipe.id
+        navigate({ name: destination, id: recipe.id })
+      }
       if (result === 'removed') {
         navigate({ name: 'beans' })
         setBeanCommandError('Это зерно удалено. Рецепт не создан.')
@@ -501,7 +526,9 @@ export default function App() {
             onOpenGrindHelp={() => navigate({ name: 'grind' })}
             onOpenAI={() => navigate({ name: 'ai' })}
             onChange={nb => { setBeanCommandError(''); return beanQueue.edit(b, nb) }}
-            onBack={() => navigate({ name: 'beans' })}
+            onBack={() => navigate({ name: inFirstBag ? 'brew' : 'beans' })}
+            onStarterBrew={inFirstBag ? r => void makeRecipeFromBean(b, r, 'timer') : undefined}
+            onOpenFull={() => setFirstBagBeanId(null)}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             recipeBlocked={beanWritesPending}
@@ -602,6 +629,8 @@ export default function App() {
             <h1>Сегодня</h1>
             <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
           </div>
+          <FirstBagEntry onConfirm={createBean} />
+          {beanCommandError && <p role="alert">{beanCommandError}</p>}
           {prepared && <PreparedV60Card
             model={prepared}
             grindLabel={formatGrind(prepared.recipe.grind)}
