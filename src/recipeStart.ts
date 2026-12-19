@@ -45,7 +45,9 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
       (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
     const plan = repeatPlanFromLog(log)
     if (plan && canRepeatStoredPlan(log)) {
-      return { historical: true, source: 'Чашка · ' + log.title + ' · ' + (decision ?? log.rating + '/5'), plan }
+      const rating = hasUserReportedBrewLogField(log, 'rating') ? log.rating + '/5' : undefined
+      const source = ['Чашка', log.title, decision, rating].filter(Boolean).join(' · ')
+      return { historical: true, logId: log.id, startedAt: log.startedAt, source, plan }
     }
   }
   return { historical: false, source: 'Стартовый рецепт', plan: starter(method) }

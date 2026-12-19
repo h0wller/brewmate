@@ -1,3 +1,4 @@
+import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
@@ -291,7 +292,7 @@ for (const manual of [false, true]) {
     await page.goto('/#/')
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15000}).toBe(true)
     await page.goto('/#/cupping')
-    await page.getByRole('button', {name:'Новая проба CVA', exact:true}).click()
+    await openSoloCupping(page)
     const name = page.getByRole('textbox', {name:'Название пробы', exact:true})
     const notes = page.getByRole('textbox', {name:'Заметки к описанию', exact:true})
     await name.fill('Незавершённый лот')
