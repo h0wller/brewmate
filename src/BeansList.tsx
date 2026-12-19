@@ -1,19 +1,8 @@
 import { useId, useState } from 'react'
 import type { BeanProfile } from './types'
-import { LEVEL_LABEL } from './beans/engine'
+import { LEVEL_LABEL, localDay, recordedRoastDate } from './beans/engine'
 import { beanProcessLabel } from './beans/processLabel'
 import { clickableProps } from './a11y'
-
-function localDay(now: Date): string {
-  return [String(now.getFullYear()).padStart(4, '0'), String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0')].join('-')
-}
-
-function recordedRoastDate(value: BeanProfile['roastDate'], today: string): string | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') || value > today) return null
-  const parsed = new Date(value + 'T00:00:00Z')
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null
-}
 
 type BeanOrder = 'default' | 'newest' | 'oldest'
 
