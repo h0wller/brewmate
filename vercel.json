@@ -10,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/v60-next-cup": false,
       "test/primary-entry-guard": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
