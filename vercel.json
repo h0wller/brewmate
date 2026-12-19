@@ -51,6 +51,7 @@
       "dot/library-row-consistency": false,
       "dot/255-mobile-v60-prebrew": false,
       "dot/brewmate-core-ux-equipment": false,
+      "fix/134-equipment-catalog-clarity": false,
       "astra/bean-method": false,
       "dot/134-manual-measurements-after-ux": false,
       "dot/bean-editor-mobile": false,
