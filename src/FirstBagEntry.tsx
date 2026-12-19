@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, Fragment, useEffect, useId, useRef, useState } from 'react'
 import { AIError, loadAIConfig, recognizePackageLabel } from './ai/client'
 import { prepareLabelImage } from './ai/image'
 import { BEAN_PROCESSES } from './beans/processLabel'
@@ -31,7 +31,7 @@ export function FirstBagEntry({ onConfirm }: {
   const titleId = useId()
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
-  const nameInput = useRef<HTMLInputElement>(null)
+  const nameInput = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   const labelSummary = useRef<HTMLElement>(null)
   const targetSelect = useRef<HTMLSelectElement>(null)
   const heightInput = useRef<HTMLInputElement>(null)
@@ -45,7 +45,10 @@ export function FirstBagEntry({ onConfirm }: {
   const file = photo?.file
   const [elevationText, setElevationText] = useState('')
   const [heightTouched, setHeightTouched] = useState(false)
-  const [form, setForm] = useState(false)
+  // Keep the initial scan separate so typing or clearing a value never moves a focused field.
+  const [form, setForm] = useState<false | 'manual' | PackageLabel>(false)
+  const scan = form && form !== 'manual' ? form : null
+  const extra = useRef<HTMLDetailsElement>(null)
   const [label, setLabel] = useState<PackageLabel>(EMPTY_PACKAGE_LABEL)
   const [busy, setBusy] = useState<'cloud' | 'local' | false>(false)
   const [localText, setLocalText] = useState('')
@@ -58,13 +61,15 @@ export function FirstBagEntry({ onConfirm }: {
   useEffect(() => () => { generation.current++; localRun.current?.abort() }, [])
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
-    if (form) (labelSummary.current ?? nameInput.current)?.focus()
-    else if (file) photoCaption.current?.focus()
+    if (form) {
+      (labelSummary.current ?? nameInput.current)?.focus()
+      if (scan) nameInput.current?.closest('section')?.scrollIntoView({ block: 'start' })
+    } else if (file) photoCaption.current?.focus()
     else if (returnFocus.current) {
       returnFocus.current = false
       cameraButton.current?.focus()
     }
-  }, [form, file])
+  }, [form, file, scan])
 
   const reset = (focus = true) => {
     generation.current++
@@ -87,7 +92,7 @@ export function FirstBagEntry({ onConfirm }: {
   const manual = () => {
     reset(false)
     setLocalText(localText)
-    setForm(true)
+    setForm('manual')
   }
   const select = (next?: File) => {
     if (!next) return
@@ -115,9 +120,9 @@ export function FirstBagEntry({ onConfirm }: {
       setLocalText('')
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
-      setStatus('Проверь, что прочиталось. Пустые поля можно оставить пустыми.')
+      setStatus('Проверьте данные с этикетки.')
       setPhoto(null)
-      setForm(true)
+      setForm(result)
     } catch (error) {
       if (request !== generation.current) return
       setStatus(error instanceof AIError ? scanErrors[error.kind] : scanErrors.busy)
@@ -152,7 +157,7 @@ export function FirstBagEntry({ onConfirm }: {
       setElevationText(formatBeanElevation(fields.elevationM))
       setStatus('Текст прочитан на устройстве. Проверь поля перед сохранением.')
       setPhoto(null)
-      setForm(true)
+      setForm(fields)
     } catch {
       if (request !== generation.current) return
       setStatus('Локальное чтение недоступно. Для первой загрузки нужен интернет. Можно переснять или ввести зерно вручную.')
@@ -185,6 +190,7 @@ export function FirstBagEntry({ onConfirm }: {
       return
     }
     if (target === 'name') nameInput.current?.setCustomValidity('')
+    if (scan && target !== 'name' && !scan[target] && extra.current) extra.current.open = true
     update({ [target]: next })
     setLastInsertion({ target, previous })
     setLabelFeedback(`«${line}» ${target === 'name' || !previous ? 'добавлено' : 'вставлено вместо прежнего значения'} в поле «${title}».`)
@@ -231,6 +237,30 @@ export function FirstBagEntry({ onConfirm }: {
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
 
+  const fields = {
+    origin: <label>Страна или регион<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>,
+    process: <label>Обработка<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
+      <option value="">Не указана</option>
+      {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    </select></label>,
+    variety: <label>Разновидность<input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon" onChange={e => editLabelField('variety', e.target.value)} /></label>,
+    elevationM: <BeanElevationField inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />,
+    roastLevel: <label>Обжарка<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
+      <option value="">Не указана</option><option value="light">Светлая</option><option value="medium">Средняя</option><option value="dark">Тёмная</option>
+    </select></label>,
+    roastDate: <label>Дата обжарки<input type="date" value={label.roastDate ?? ''} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>,
+    notes: <label>Заметки с пачки<textarea value={label.notes} maxLength={400} rows={2} onChange={e => update({ notes: e.target.value })} /></label>,
+  }
+  const NameField = scan ? 'textarea' : 'input'
+  const visible: ReactNode[] = []
+  const additional: ReactNode[] = []
+  if (scan) {
+    for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+      const group = scan[key] ? visible : additional
+      group.push(<Fragment key={key}>{fields[key]}</Fragment>)
+    }
+  }
+
   return <section className="card first-bag" aria-labelledby={titleId}>
     <h2 id={titleId}>Новая пачка кофе</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
@@ -266,9 +296,11 @@ export function FirstBagEntry({ onConfirm }: {
         {busy === 'local' ? 'Читаю на устройстве…' : 'Прочитать на устройстве'}
       </button>
     </details>}
-    {status && <p role="status" className="small">{status}</p>}
+    {status && <p role="status" id={titleId + '-status'} className="small">
+      {scan && !label.name.trim() ? 'Допишите название зерна' : status}
+    </p>}
     {file && labelText}
-    {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {
+    {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)
       if (saving) return
@@ -277,30 +309,31 @@ export function FirstBagEntry({ onConfirm }: {
         nameInput.current?.reportValidity()
         return
       }
-      if (badElevation) { heightInput.current?.focus(); return }
+      if (badElevation) {
+        if (scan && !scan.elevationM && extra.current) extra.current.open = true
+        heightInput.current?.focus()
+        return
+      }
       setSaving(true)
       if (!await onConfirm({ ...label, elevationM, name: label.name.trim(), origin: label.origin.trim(), notes: label.notes.trim() })) setSaving(false)
     }}>
-      <label>Название зерна<input ref={nameInput} value={label.name} required maxLength={labelTargets.name.maxLength} onChange={e => { e.currentTarget.setCustomValidity(''); editLabelField('name', e.target.value) }} /></label>
-      <label>Страна или регион<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>
+      <label>Название зерна
+        <NameField ref={(node: HTMLInputElement | HTMLTextAreaElement | null) => { nameInput.current = node }} rows={scan ? 1 : undefined}
+          aria-describedby={scan ? titleId + '-status' : undefined} value={label.name} required maxLength={labelTargets.name.maxLength}
+          onChange={e => { e.currentTarget.setCustomValidity(''); editLabelField('name', e.target.value.replace(/[\r\n]+/g, ' ')) }} />
+      </label>
+      {!scan && fields.origin}
       {labelText}
-      <fieldset className="first-bag-fields first-bag-bean-facts">
+      {scan ? visible : <fieldset className="first-bag-fields first-bag-bean-facts">
         <legend>Характеристики зерна · необязательно</legend>
-        <label>Обработка<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
-          <option value="">Не указана</option>
-          {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-        </select></label>
-        <label>Разновидность<input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon" onChange={e => editLabelField('variety', e.target.value)} /></label>
-        <BeanElevationField inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />
-      </fieldset>
-      <details className="first-bag-fields">
-        <summary>Обжарка и заметки{label.roastLevel ? ` · ${{ light: 'светлая', medium: 'средняя', dark: 'тёмная' }[label.roastLevel]}` : ''}{label.roastDate ? ` · ${label.roastDate}` : ''}</summary>
-        <label>Обжарка<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
-          <option value="">Не указана</option><option value="light">Светлая</option><option value="medium">Средняя</option><option value="dark">Тёмная</option>
-        </select></label>
-        <label>Дата обжарки<input type="date" value={label.roastDate ?? ''} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>
-        <label>Заметки с пачки<textarea value={label.notes} maxLength={400} rows={2} onChange={e => update({ notes: e.target.value })} /></label>
-      </details>
+        {fields.process}{fields.variety}{fields.elevationM}
+      </fieldset>}
+      {(!scan || additional.length > 0) && <details ref={extra}>
+        <summary>{scan ? 'Дополнить данные о зерне' : 'Обжарка и заметки'}</summary>
+        <div className="first-bag-fields">
+          {scan ? additional : <>{fields.roastLevel}{fields.roastDate}{fields.notes}</>}
+        </div>
+      </details>}
       <div className="first-bag-actions">
         <button type="submit" className="btn" disabled={saving}>Подтвердить зерно</button>
         <button type="button" className="btn secondary" disabled={saving} onClick={() => reset()}>Отмена</button>
