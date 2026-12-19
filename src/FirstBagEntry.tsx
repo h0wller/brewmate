@@ -8,6 +8,14 @@ import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/pa
 import { localLabelFields } from './ai/localLabelText'
 import './firstBag.css'
 
+const labelTargets = {
+  name: { title: 'Название зерна', maxLength: 120 },
+  origin: { title: 'Страна или регион', maxLength: 160 },
+  variety: { title: 'Разновидность', maxLength: 140 },
+}
+type LabelTarget = keyof typeof labelTargets
+const labelTargetKeys = Object.keys(labelTargets) as LabelTarget[]
+
 const scanErrors = {
   limit_user: 'Личный бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
   limit_global: 'Общий бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
@@ -24,6 +32,8 @@ export function FirstBagEntry({ onConfirm }: {
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const labelSummary = useRef<HTMLElement>(null)
+  const targetSelect = useRef<HTMLSelectElement>(null)
   const heightInput = useRef<HTMLInputElement>(null)
   const cameraButton = useRef<HTMLButtonElement>(null)
   const photoCaption = useRef<HTMLElement>(null)
@@ -39,12 +49,16 @@ export function FirstBagEntry({ onConfirm }: {
   const [label, setLabel] = useState<PackageLabel>(EMPTY_PACKAGE_LABEL)
   const [busy, setBusy] = useState<'cloud' | 'local' | false>(false)
   const [localText, setLocalText] = useState('')
+  const [target, setTarget] = useState<LabelTarget>('name')
+  const [lastInsertion, setLastInsertion] = useState<{ target: LabelTarget; previous: string } | null>(null)
+  const [labelFeedback, setLabelFeedback] = useState('')
+  const [showRawText, setShowRawText] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   useEffect(() => () => { generation.current++; localRun.current?.abort() }, [])
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
-    if (form) nameInput.current?.focus()
+    if (form) (labelSummary.current ?? nameInput.current)?.focus()
     else if (file) photoCaption.current?.focus()
     else if (returnFocus.current) {
       returnFocus.current = false
@@ -56,6 +70,10 @@ export function FirstBagEntry({ onConfirm }: {
     generation.current++
     localRun.current?.abort()
     setLocalText('')
+    setTarget('name')
+    setLastInsertion(null)
+    setLabelFeedback('')
+    setShowRawText(false)
     setPhoto(null)
     setPreviewFailed(false)
     setForm(false)
@@ -146,6 +164,70 @@ export function FirstBagEntry({ onConfirm }: {
     }
   }
   const update = (patch: Partial<PackageLabel>) => setLabel(old => ({ ...old, ...patch }))
+  const editLabelField = (field: LabelTarget, value: string) => {
+    if (lastInsertion?.target === field) {
+      setLastInsertion(null)
+      setLabelFeedback('')
+    }
+    update({ [field]: value })
+  }
+  const insertLabelLine = (line: string) => {
+    const previous = label[target] ?? ''
+    const trimmed = previous.trimEnd()
+    const { title, maxLength } = labelTargets[target]
+    if (trimmed === line || (target === 'name' && trimmed.endsWith(' ' + line))) {
+      setLabelFeedback(`Строка уже есть в поле «${title}».`)
+      return
+    }
+    const next = target === 'name' && trimmed ? `${trimmed} ${line}` : line
+    if (next.length > maxLength) {
+      setLabelFeedback(`Строка не поместится в поле «${title}».`)
+      return
+    }
+    if (target === 'name') nameInput.current?.setCustomValidity('')
+    update({ [target]: next })
+    setLastInsertion({ target, previous })
+    setLabelFeedback(`«${line}» ${target === 'name' || !previous ? 'добавлено' : 'вставлено вместо прежнего значения'} в поле «${title}».`)
+  }
+  const undoLabelInsertion = () => {
+    if (!lastInsertion) return
+    update({ [lastInsertion.target]: lastInsertion.previous })
+    setLabelFeedback(`Вставка в поле «${labelTargets[lastInsertion.target].title}» отменена.`)
+    setLastInsertion(null)
+    targetSelect.current?.focus()
+  }
+  const copyLabelText = async () => {
+    try {
+      await navigator.clipboard.writeText(localText)
+      setLabelFeedback('Текст с этикетки скопирован.')
+    } catch {
+      setShowRawText(true)
+      setLabelFeedback('Копирование недоступно. Текст ниже можно выделить вручную.')
+    }
+  }
+  const labelText = localText && <details className="first-bag-label-text">
+    <summary ref={form ? labelSummary : undefined}>Текст с этикетки</summary>
+    {form && <div className="first-bag-fields">
+      <label htmlFor={titleId + '-label-target'}>Куда вставить строку</label>
+      <select id={titleId + '-label-target'} ref={targetSelect} value={target} onChange={e => setTarget(e.target.value as LabelTarget)}>
+        {labelTargetKeys.map(key => <option key={key} value={key}>{labelTargets[key].title}</option>)}
+      </select>
+      <p className="small">{target === 'name' ? 'Нажимай строки по порядку, чтобы собрать название.' : 'Нажми строку, чтобы заменить значение поля.'}</p>
+      <div className="first-bag-actions">
+        <button type="button" className="btn secondary" onClick={() => void copyLabelText()}>Скопировать весь текст</button>
+        {lastInsertion && <button type="button" className="btn secondary" onClick={undoLabelInsertion}>Отменить вставку</button>}
+      </div>
+      <p className="small" role="status">{labelFeedback}</p>
+      <ul className="first-bag-label-lines" role="list">
+        {[...new Set(localText.split(/\r?\n/).map(line => line.trim()).filter(Boolean))].map(line => <li key={line}>
+          <button type="button" className="btn secondary"
+            aria-label={`${line}: ${target === 'name' ? 'добавить' : 'вставить'} в поле «${labelTargets[target].title}»`}
+            onClick={() => insertLabelLine(line)}>{line}</button>
+        </li>)}
+      </ul>
+    </div>}
+    {(!form || showRawText) && <p className="first-bag-label-raw">{localText}</p>}
+  </details>
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
 
@@ -185,11 +267,7 @@ export function FirstBagEntry({ onConfirm }: {
       </button>
     </details>}
     {status && <p role="status" className="small">{status}</p>}
-    {file && localText && <details>
-      <summary>Текст с этикетки</summary>
-      <label htmlFor={titleId + "-ocr-text"}>Распознанный текст</label>
-      <textarea id={titleId + "-ocr-text"} readOnly rows={3} value={localText} />
-    </details>}
+    {file && labelText}
     {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)
@@ -203,20 +281,16 @@ export function FirstBagEntry({ onConfirm }: {
       setSaving(true)
       if (!await onConfirm({ ...label, elevationM, name: label.name.trim(), origin: label.origin.trim(), notes: label.notes.trim() })) setSaving(false)
     }}>
-      <label>Название зерна<input ref={nameInput} value={label.name} required maxLength={120} onChange={e => { e.currentTarget.setCustomValidity(''); update({ name: e.target.value }) }} /></label>
-      <label>Страна или регион<input value={label.origin} maxLength={160} onChange={e => update({ origin: e.target.value })} /></label>
-      {localText && <details>
-        <summary>Текст с этикетки</summary>
-        <label htmlFor={titleId + "-ocr-text"}>Распознанный текст</label>
-        <textarea id={titleId + "-ocr-text"} readOnly rows={3} value={localText} />
-      </details>}
+      <label>Название зерна<input ref={nameInput} value={label.name} required maxLength={labelTargets.name.maxLength} onChange={e => { e.currentTarget.setCustomValidity(''); editLabelField('name', e.target.value) }} /></label>
+      <label>Страна или регион<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>
+      {labelText}
       <fieldset className="first-bag-fields first-bag-bean-facts">
         <legend>Характеристики зерна · необязательно</legend>
         <label>Обработка<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
           <option value="">Не указана</option>
           {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select></label>
-        <label>Разновидность<input value={label.variety ?? ''} maxLength={140} placeholder="Например, Bourbon" onChange={e => update({ variety: e.target.value })} /></label>
+        <label>Разновидность<input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon" onChange={e => editLabelField('variety', e.target.value)} /></label>
         <BeanElevationField inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />
       </fieldset>
       <details className="first-bag-fields">
