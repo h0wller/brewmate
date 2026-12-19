@@ -4,8 +4,9 @@ import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
+import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
-import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
 import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
@@ -57,10 +58,20 @@ export function JournalList({ logs, onOpen }: {
   const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
+  // Positions in the full journal stay the same as either search changes.
+  const cupNumbers = useMemo(() => comparing
+    ? new Map(sorted.map((log, index) => [log.id, sorted.length - index]))
+    : null, [comparing, sorted])
   const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
   const compareResults = useMemo(() => {
     if (!comparing) return { count: 0, recent: [] }
-    const words = canSearchComparison ? searchText(compareQuery).split(/\s+/).filter(Boolean) : []
+    const query = canSearchComparison ? searchText(compareQuery) : ''
+    const byNumber = /^[№#]\s*(\d+)$/.exec(query)
+    if (byNumber) {
+      const cup = sorted[sorted.length - Number(byNumber[1])]
+      return cup ? { count: 1, recent: [cup] } : { count: 0, recent: [] }
+    }
+    const words = query.split(/\s+/).filter(Boolean)
     if (!words.length) return { count: sorted.length, recent: sorted.slice(0, COMPARE_OPTION_LIMIT) }
     const recent: BrewLog[] = []
     let count = 0
@@ -76,7 +87,14 @@ export function JournalList({ logs, onOpen }: {
   const compareOptions = [
     ...[first, second].filter((cup): cup is BrewLog => Boolean(cup && !compareResults.recent.some(log => log.id === cup.id))),
     ...compareResults.recent,
-  ].map(log => ({ id: log.id, label: `${log.title} · ${fmtDate(log.startedAt)}` }))
+  ].map(log => {
+    const number = cupNumbers?.get(log.id)
+    return {
+      id: log.id,
+      label: [log.title, number === undefined ? undefined : `№${number}`, log.beanName, planValue(log, 'doseG', ' г'), fmtDate(log.startedAt)]
+        .filter(Boolean).join(' · '),
+    }
+  })
   const matches = terms.length ? sorted.filter(log => {
     const text = searchText([log.title, log.beanName, log.notes].join(' '))
     return terms.every(term => text.includes(term))
@@ -125,14 +143,14 @@ export function JournalList({ logs, onOpen }: {
           {canSearchComparison && (
             <div className="journal-comparison-search">
               <label htmlFor={compareSearchId}>Поиск чашек для сравнения</label>
-              <input id={compareSearchId} type="search" value={compareQuery}
+              <input id={compareSearchId} type="search" value={compareQuery} placeholder="Зерно, заметка или № чашки"
                 aria-describedby={compareSearchId + '-results'}
                 onChange={event => setCompareQuery(event.currentTarget.value)} />
               <p className="small" role="status" id={compareSearchId + '-results'}>
                 {!searchText(compareQuery) ? 'Показаны 30 недавних чашек. Поиск работает по всему журналу.'
                   : compareResults.count === 0 ? 'Чашки не найдены.'
                   : compareResults.count > COMPARE_OPTION_LIMIT
-                    ? `Первые 30 из ${compareResults.count}. Уточни поиск.`
+                    ? `Первые 30 из ${compareResults.count}. Уточни поиск или введи номер с карточки, например #2.`
                     : `Найдено чашек: ${compareResults.count}.`}
               </p>
             </div>
@@ -175,19 +193,28 @@ export function JournalList({ logs, onOpen }: {
                 {([first, second] as const).map((cup, index) =>
                   cup.method === 'v60' && repeatPlanFromLog(cup) && (
                     <a className="btn secondary" key={cup.id} href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
-                      Изменить дозу или температуру · {index === 0 ? 'первая чашка' : 'вторая чашка'}
+                      Изменить один параметр · {index === 0 ? 'первая чашка' : 'вторая чашка'}
                     </a>
                   ))}
               </div>
               <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
                 <caption>Параметры и наблюдения</caption>
                 <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
-                <tbody>{comparison.rows.map(row => (
-                  <tr key={row.label}>
-                    <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
-                    <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
+                <tbody>
+                  <tr>
+                    <th scope="row">Мой выбор на этом устройстве</th>
+                    {[first, second].map(cup => {
+                      const choice = readDecision(cup)
+                      return <td key={cup.id}>{choice === undefined ? 'Отметка недоступна' : choice ?? 'Нет отметки'}</td>
+                    })}
                   </tr>
-                ))}</tbody>
+                  {comparison.rows.map(row => (
+                    <tr key={row.label}>
+                      <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
+                      <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
               <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second}
                 picked={picked} onPick={(index, recordId) => setPicked(prev =>
@@ -218,7 +245,7 @@ export function JournalList({ logs, onOpen }: {
       {cards.map(({ log: l, confirmedRating }) => (
         <div className="card" key={l.id} {...clickableProps(() => onOpen(l.id))}>
           <div className="grow">
-            <div>{l.title}{confirmedRating !== undefined ? (
+            <div>{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
               <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
             ) : null}</div>
             {confirmedRating === undefined && (
@@ -231,7 +258,7 @@ export function JournalList({ logs, onOpen }: {
               {[
                 fmtDate(l.startedAt),
                 l.beanName,
-                `${l.doseG} → ${journalWeight(l)}`,
+                `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
                 fmt(l.durationS),
               ].filter(Boolean).join(' · ')}
             </div>

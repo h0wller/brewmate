@@ -1,4 +1,5 @@
 import type { Recipe } from './types'
+import { normalizeGrind } from './grinders/grind'
 
 export interface RecipeListSnapshot {
   recipes: Recipe[]
@@ -15,6 +16,20 @@ function indexRecipes(records: unknown): Map<string, Recipe> {
     byId.set(recipe.id, recipe)
   }
   return byId
+}
+
+// The display projection deliberately omits fields from newer clients.
+export function hasHiddenGrindFields(raw: RecipeListSnapshot['raw'], id: string): boolean {
+  if (!raw) return false
+  try {
+    const grind = indexRecipes(JSON.parse(raw)).get(id)?.grind
+    if (!grind || typeof grind !== 'object') return false
+    const known = normalizeGrind(grind)
+    const hidden = (value: object, projection?: object) =>
+      Object.keys(value).some(key => !projection || !Object.hasOwn(projection, key))
+    return hidden(grind, known) || (!!grind.grinder && typeof grind.grinder === 'object' &&
+      hidden(grind.grinder, known?.grinder))
+  } catch { return true }
 }
 
 /* The projection is for display, not a lossless copy. Check the original
@@ -42,9 +57,10 @@ export function prepareRecipeListChange(
       throw new Error('Рецепт уже удалён. Перезагрузите страницу перед сохранением.')
     }
     if (!original) return recipe
-    // Only the explicit favorite operation can preserve grind on a changed
-    // record. The editor continues to write its intentionally normalized grind.
-    if (recipe.id === favoriteId) return { ...recipe, grind: original.grind }
+    // Never round-trip untouched grind data through the editor projection.
+    if (recipe.id === favoriteId || JSON.stringify(previous.get(recipe.id)?.grind) === JSON.stringify(recipe.grind)) {
+      return { ...recipe, grind: original.grind }
+    }
     return recipe
   })
 }
