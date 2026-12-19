@@ -6,6 +6,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "local/switch-journal": false,
       "local/v60-grind-before-start": false,
       "feat/barista-v60": false,
       "fix/234-timer-rollback-checkpoint": false,
