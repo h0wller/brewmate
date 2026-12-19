@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,8 @@ const NEW_SEED = {
   sourceVersion: '2026-12-15',
   scales: [{ id: 'acaia-lunar', label: 'Acaia Lunar' }, { id: 'new-scale', label: 'New Scale' }],
 }
+const NEW_BRANCH = 'bot/equipment-catalog-2026-12-15-' + createHash('sha256')
+  .update(JSON.stringify(NEW_SEED)).digest('hex').slice(0, 16)
 const seedText = value => JSON.stringify(value, null, 2) + '\n'
 const dirs = []
 
@@ -82,7 +85,7 @@ it('создаёт ветку и Draft PR при изменении seed', () =>
   const result = publishEquipmentCatalogUpdate({
     repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: runner.run,
   })
-  expect(result).toMatchObject({ status: 'pr-created', reused: false, branch: 'bot/equipment-catalog-2026-12-15' })
+  expect(result).toMatchObject({ status: 'pr-created', reused: false, branch: NEW_BRANCH })
   const branch = result.branch
   expect(remoteBranch(repo, branch)).toMatch(/^[0-9a-f]{40}$/)
   const remoteRef = `refs/remotes/origin/${branch}`
@@ -109,7 +112,7 @@ it('после сбоя gh pr create повторно открывает PR из
   expect(() => publishEquipmentCatalogUpdate({
     repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: first.run,
   })).toThrow(/HTTP 500/)
-  const branch = 'bot/equipment-catalog-2026-12-15'
+  const branch = NEW_BRANCH
   const shaAfterPush = remoteBranch(repo, branch)
   expect(shaAfterPush).toMatch(/^[0-9a-f]{40}$/)
   expect(first.gitCalls.some(args => args.includes('push'))).toBe(true)
@@ -142,7 +145,7 @@ it('после сбоя gh pr create и нового коммита в main бе
   expect(() => publishEquipmentCatalogUpdate({
     repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: first.run,
   })).toThrow(/HTTP 500/)
-  const branch = 'bot/equipment-catalog-2026-12-15'
+  const branch = NEW_BRANCH
   const shaAfterPush = remoteBranch(repo, branch)
 
   git(repo, 'checkout', 'main')
@@ -180,7 +183,7 @@ it('не переиспользует ветку, если main изменил s
   expect(() => publishEquipmentCatalogUpdate({
     repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: first.run,
   })).toThrow(/HTTP 500/)
-  const branch = 'bot/equipment-catalog-2026-12-15'
+  const branch = NEW_BRANCH
   const shaAfterPush = remoteBranch(repo, branch)
 
   git(repo, 'checkout', 'main')
@@ -203,7 +206,7 @@ it('не переиспользует ветку, если main изменил s
 
 function foreignBranchUntouched(variant) {
   const { repo, seedPath, reportPath } = setup()
-  const branch = 'bot/equipment-catalog-2026-12-15'
+  const branch = NEW_BRANCH
   git(repo, 'checkout', '--', SEED_REL)
   git(repo, 'checkout', '-b', branch)
   if (variant === 'extra-file') {
@@ -238,6 +241,40 @@ it('не трогает существующую ветку с другим seed
   foreignBranchUntouched('other-seed')
 })
 
+it('не скрывает изменившийся каталог, если версия источника осталась прежней', () => {
+  const { repo, seedPath, reportPath } = setup()
+  const opened = new Set()
+  const gh = args => {
+    const branch = args[args.indexOf('--head') + 1]
+    if (args[1] === 'list') return opened.has(branch) ? '[{"number":1}]' : '[]'
+    if (args[1] === 'create') {
+      opened.add(branch)
+      return 'https://example.test/pr/' + opened.size
+    }
+    throw new Error('unexpected gh ' + args.join(' '))
+  }
+  const runner = makeRunner(repo, gh)
+  const publish = () => publishEquipmentCatalogUpdate({
+    repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: runner.run,
+  })
+  const first = publish()
+  expect(first.status).toBe('pr-created')
+  const firstHead = remoteBranch(repo, first.branch)
+  git(repo, 'checkout', 'main')
+  writeFileSync(seedPath, seedText(NEW_SEED))
+  expect(publish()).toMatchObject({ status: 'pr-exists', branch: first.branch })
+  const revised = { ...NEW_SEED, scales: [...NEW_SEED.scales, { id: 'another-scale', label: 'Another Scale' }] }
+  writeFileSync(seedPath, seedText(revised))
+  const second = publish()
+  expect(second.status).toBe('pr-created')
+  expect(second.branch).not.toBe(first.branch)
+  expect(opened.size).toBe(2)
+  expect(remoteBranch(repo, first.branch)).toBe(firstHead)
+  const remoteRef = `refs/remotes/origin/${second.branch}`
+  git(repo, 'fetch', 'origin', `refs/heads/${second.branch}:${remoteRef}`)
+  expect(JSON.parse(git(repo, 'show', `${remoteRef}:${SEED_REL}`))).toEqual(revised)
+})
+
 it('ничего не публикует при ручном запуске не из main', () => {
   const { repo, seedPath, reportPath } = setup()
   let called = false
@@ -248,6 +285,6 @@ it('ничего не публикует при ручном запуске не
   })
   expect(result.status).toBe('skipped-ref')
   expect(called).toBe(false)
-  expect(git(repo, 'branch', '--list', 'bot/equipment-catalog-2026-12-15')).toBe('')
-  expect(remoteBranch(repo, 'bot/equipment-catalog-2026-12-15')).toBe('')
+  expect(git(repo, 'branch', '--list', NEW_BRANCH)).toBe('')
+  expect(remoteBranch(repo, NEW_BRANCH)).toBe('')
 })

@@ -4,12 +4,13 @@
    Запускается workflow .github/workflows/equipment-catalog-update.yml после
    scripts/import-coffeejson-gear.mjs --equipment: импортёр меняет seed и пишет
    отчёт только при изменениях. Здесь seed коммитится в ветку
-   bot/equipment-catalog-<версия>, затем создаётся Draft PR; в main не пишется.
+   bot/equipment-catalog-<версия>-<отпечаток>, затем создаётся Draft PR; в main не пишется.
 
    Безопасный повтор: если ветка уже есть на origin, она переиспользуется только
    когда от общей базы она меняет лишь seed, main этот seed не менял, а seed
    ветки совпадает с ожидаемым. Иначе скрипт падает и не трогает ветку. */
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -57,7 +58,9 @@ export function publishEquipmentCatalogUpdate({
     throw new Error('в seed некорректная sourceVersion')
   }
   const version = localSeed.sourceVersion
-  const branch = `bot/equipment-catalog-${version}`
+  // The upstream date is not a unique identifier for different seed contents.
+  const fingerprint = createHash('sha256').update(JSON.stringify(localSeed)).digest('hex').slice(0, 16)
+  const branch = `bot/equipment-catalog-${version}-${fingerprint}`
   const title = `chore(equipment): CoffeeJSON catalog ${version}`
   const prs = JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number']) || '[]')
   if (!Array.isArray(prs)) throw new Error('gh pr list вернул неожиданный ответ')

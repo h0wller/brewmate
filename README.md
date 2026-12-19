@@ -40,7 +40,7 @@ node scripts/import-coffeejson-gear.mjs --equipment [url|path] [--report file]  
 npm run preview   # предпросмотр сборки
 ```
 
-Автообновление каталога оборудования: `.github/workflows/equipment-catalog-update.yml` (еженедельно и вручную из `main`) проверяет источник и при изменениях открывает Draft PR из ветки `bot/equipment-catalog-<версия>`; в `main` не пишет. Для создания PR через `GITHUB_TOKEN` включите в GitHub Settings → Actions → General → Workflow permissions пункт «Allow GitHub Actions to create and approve pull requests». Если у такого PR появится кнопка «Approve workflows to run», CI запускает пользователь с правом записи; отдельный токен не нужен.
+Автообновление каталога оборудования: `.github/workflows/equipment-catalog-update.yml` (еженедельно и вручную из `main`) проверяет источник и при изменениях открывает Draft PR из ветки `bot/equipment-catalog-<версия>-<отпечаток>`; в `main` не пишет. Повтор того же снимка не создаёт дубликат; новый список с той же версией попадёт на ревью отдельно. Для создания PR через `GITHUB_TOKEN` включите в GitHub Settings → Actions → General → Workflow permissions пункт «Allow GitHub Actions to create and approve pull requests». Если у такого PR появится кнопка «Approve workflows to run», CI запускает пользователь с правом записи; отдельный токен не нужен.
 
 ## Структура
 
