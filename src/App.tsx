@@ -1,5 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
-import { linkSource, unfinishedTrials } from './brewlog/cupDecision'
+import { isLinkedGrindTrial, linkSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -446,7 +446,10 @@ export default function App() {
                 : currentGrinder && currentGrinder !== savedGrinder &&
                   <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
             )}
-            <BrewTimer key={r.id} recipe={r} onLog={addLog} />
+            <BrewTimer key={r.id} recipe={r} onLog={addLog}
+              checkGrinder={isLinkedGrindTrial(r, logs)
+                ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
+                : undefined} />
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }

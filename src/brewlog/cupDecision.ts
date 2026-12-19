@@ -77,6 +77,17 @@ export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repe
   } catch { return false }
 }
 
+// Timer routes also open from Today, Recipes and bookmarks, bypassing the journal.
+export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
+  if (recipe.method !== 'v60' || !recipe.grind?.setting) return false
+  try {
+    const raw = localStorage.getItem(sourceKey(recipe.id))
+    if (!raw) return false
+    const source = history.find(row => sourceIdentity(row) === raw)
+    return !!source?.grind?.setting && !sameSetting(source.grind.setting, recipe.grind.setting)
+  } catch { return false }
+}
+
 export function trialSource(log: BrewLog, history: BrewLog[]) {
   if (!log.recipeId) return
   try {
