@@ -5,6 +5,7 @@ import { BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
+import { localLabelFields } from './ai/localLabelText'
 import './firstBag.css'
 
 const scanErrors = {
@@ -27,6 +28,7 @@ export function FirstBagEntry({ onConfirm }: {
   const cameraButton = useRef<HTMLButtonElement>(null)
   const photoCaption = useRef<HTMLElement>(null)
   const generation = useRef(0)
+  const localRun = useRef<AbortController | null>(null)
   const returnFocus = useRef(false)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
@@ -35,10 +37,11 @@ export function FirstBagEntry({ onConfirm }: {
   const [heightTouched, setHeightTouched] = useState(false)
   const [form, setForm] = useState(false)
   const [label, setLabel] = useState<PackageLabel>(EMPTY_PACKAGE_LABEL)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'cloud' | 'local' | false>(false)
+  const [localText, setLocalText] = useState('')
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
-  useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => () => { generation.current++; localRun.current?.abort() }, [])
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) nameInput.current?.focus()
@@ -51,6 +54,8 @@ export function FirstBagEntry({ onConfirm }: {
 
   const reset = (focus = true) => {
     generation.current++
+    localRun.current?.abort()
+    setLocalText('')
     setPhoto(null)
     setPreviewFailed(false)
     setForm(false)
@@ -73,7 +78,7 @@ export function FirstBagEntry({ onConfirm }: {
   const recognize = async () => {
     if (!file || busy) return
     const request = ++generation.current
-    setBusy(true)
+    setBusy('cloud')
     setStatus('')
     try {
       const image = await prepareLabelImage(file).catch(() => null)
@@ -100,6 +105,40 @@ export function FirstBagEntry({ onConfirm }: {
       if (request === generation.current) setBusy(false)
     }
   }
+  const recognizeLocally = async () => {
+    if (!file || busy) return
+    const request = ++generation.current
+    const controller = new AbortController()
+    localRun.current = controller
+    setBusy('local')
+    setStatus('')
+    try {
+      const jpeg = await prepareLabelImage(file)
+      if (request !== generation.current) return
+      const { readLabelOnDevice } = await import('./ai/localLabelOcr')
+      const text = await readLabelOnDevice(jpeg, controller.signal)
+      if (request !== generation.current) return
+      if ((text.match(/\p{L}/gu)?.length ?? 0) < 8) {
+        setStatus('Локально прочитать этикетку не получилось. Пересними её крупнее или введи зерно вручную.')
+        return
+      }
+      const fields = localLabelFields(text)
+      setLabel(fields)
+      setElevationText(formatBeanElevation(fields.elevationM))
+      setLocalText(text)
+      setStatus('Текст прочитан на устройстве. Проверь поля перед сохранением.')
+      setPhoto(null)
+      setForm(true)
+    } catch {
+      if (request !== generation.current) return
+      setStatus('Локальное чтение недоступно. Для первой загрузки нужен интернет. Можно переснять или ввести зерно вручную.')
+    } finally {
+      if (request === generation.current) {
+        localRun.current = null
+        setBusy(false)
+      }
+    }
+  }
   const update = (patch: Partial<PackageLabel>) => setLabel(old => ({ ...old, ...patch }))
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
@@ -121,17 +160,24 @@ export function FirstBagEntry({ onConfirm }: {
     </figure>}
     {file && <div className="first-bag-fields">
       <p className="small">Уменьшенная копия уйдёт AI‑сервису только после нажатия «Распознать».</p>
-      <button type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
-        {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
+      <button type="button" className="btn" aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
+        {busy === 'cloud' ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
       </button>
     </div>}
     {!form && <div className="first-bag-actions">
-      <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={busy}>
+      <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={Boolean(busy)}>
         {file ? 'Переснять' : 'Сфотографировать пачку'}
       </button>
       <button type="button" className="btn secondary" onClick={manual}>Ввести вручную</button>
-      <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={busy}>Выбрать фото из галереи</button>
+      <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={Boolean(busy)}>Выбрать фото из галереи</button>
     </div>}
+    {file && <details>
+      <summary>Прочитать без отправки фото</summary>
+      <p className="small">Первый запуск загружает движок и словари. Фото остаётся на устройстве.</p>
+      <button type="button" className="linkBtn" aria-disabled={Boolean(busy)} onClick={() => void recognizeLocally()}>
+        {busy === 'local' ? 'Читаю на устройстве…' : 'Прочитать на устройстве'}
+      </button>
+    </details>}
     {status && <p role="status" className="small">{status}</p>}
     {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
@@ -148,6 +194,10 @@ export function FirstBagEntry({ onConfirm }: {
     }}>
       <label>Название зерна<input ref={nameInput} value={label.name} required maxLength={120} onChange={e => { e.currentTarget.setCustomValidity(''); update({ name: e.target.value }) }} /></label>
       <label>Страна или регион<input value={label.origin} maxLength={160} onChange={e => update({ origin: e.target.value })} /></label>
+      {localText && <details>
+        <summary>Текст с этикетки</summary>
+        <label>Распознанный текст<textarea readOnly rows={3} value={localText} /></label>
+      </details>}
       <fieldset className="first-bag-fields first-bag-bean-facts">
         <legend>Характеристики зерна · необязательно</legend>
         <label>Обработка<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>

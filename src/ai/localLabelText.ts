@@ -1,0 +1,24 @@
+import { EMPTY_PACKAGE_LABEL, readPackageLabel, type PackageLabel } from './packageLabel'
+import { parseBeanElevation } from '../beans/beanFacts'
+
+/** Only unambiguous, explicitly labelled lines. The user must confirm even these. */
+export function localLabelFields(text: string): PackageLabel {
+  const field = (keys: string) => {
+    const pattern = new RegExp(`^(?:${keys})[^\\S\\r\\n]*:[^\\S\\r\\n]*([^\\r\\n]+)$`, 'gimu')
+    const values = [...new Set([...text.matchAll(pattern)].map(row => row[1].trim()).filter(Boolean))]
+    return values.length === 1 ? values[0] : undefined
+  }
+  const processing = field('process(?:ing)?|обработка')?.toLowerCase()
+  const process = processing === 'мытая' || processing === 'мытый' ? 'washed'
+    : processing === 'натуральная' || processing === 'натуральный' ? 'natural'
+    : processing === 'хани' ? 'honey' : processing
+  const height = field('altitude|elevation|высота')
+  const metres = height?.match(/^([\d–—\-\s]+)\s*(?:m|м|masl)$/iu)?.[1]?.trim()
+  return readPackageLabel({
+    name: field('name|coffee name|название'),
+    origin: field('country|origin|страна|происхождение'),
+    variety: field('variety|разновидность'),
+    elevationM: metres ? parseBeanElevation(metres) : undefined,
+    process,
+  }) ?? EMPTY_PACKAGE_LABEL
+}

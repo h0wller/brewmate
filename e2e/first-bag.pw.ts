@@ -196,3 +196,51 @@ test('reviews and replaces a local photo without sending it', async ({ page }) =
   expect(requests).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
+
+test('can read a clear label on device without sending the photo', async ({ context, page, baseURL }) => {
+  test.setTimeout(90_000)
+  const origin = new URL(baseURL!).origin
+  const outbound: string[] = []
+  const assets: string[] = []
+  const requests = (req: { method(): string; url(): string }) => {
+    const url = new URL(req.url())
+    if (url.origin !== origin || req.method() !== 'GET' || url.pathname === '/api/vision') outbound.push(req.url())
+    if (url.pathname.startsWith('/local-ocr/')) assets.push(url.pathname)
+  }
+  context.on('request', requests)
+  await context.route('**/*', route => {
+    const r = route.request()
+    return r.method() === 'GET' && new URL(r.url()).origin === origin
+      ? route.continue()
+      : route.abort()
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 900
+    canvas.height = 490
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#121212'
+    ctx.font = '44px sans-serif'
+    const lines = ['Coffee name: Rwanda Kivu', 'Country: Rwanda', 'Variety: Bourbon', 'Process: washed', 'Altitude: 1850 m']
+    lines.forEach((text, i) => ctx.fillText(text, 40, 90 + 75 * i))
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles({ name: 'test-label.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await expect(bag.getByRole('img')).toHaveJSProperty('naturalWidth', 900)
+  expect(assets).toHaveLength(0)
+  await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
+  await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
+  await expect(bag.getByLabel('Распознанный текст')).toHaveValue(/Rwanda Kivu/i, { timeout: 60_000 })
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('Rwanda Kivu')
+  await expect(bag.getByLabel('Страна или регион')).toHaveValue('Rwanda')
+  await expect(bag.getByLabel('Разновидность')).toHaveValue('Bourbon')
+  expect(assets).toContain('/local-ocr/v7/worker.min.js')
+  expect(outbound).toEqual([])
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
+})
