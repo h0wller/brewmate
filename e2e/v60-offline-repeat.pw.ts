@@ -78,6 +78,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     const panel = page.getByRole('region', { name: 'Сравнение чашек' })
     await panel.getByLabel('Первая чашка').selectOption(first.id)
     await panel.getByLabel('Вторая чашка').selectOption(second.id)
+    await panel.getByText('Подробнее', { exact: true }).click()
     await expect(panel.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
     expect(await raw()).toBe(saved)
     console.log('Offline journal: 2 cups, dose 15 → 15.8 g; water, temperature, pours unchanged')

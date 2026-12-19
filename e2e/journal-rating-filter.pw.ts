@@ -85,6 +85,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
   await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(rated.id)
   await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(old.id)
+  await comparison.getByText('Подробнее', { exact: true }).press('Enter')
   const rating = comparison.getByRole('row').filter({ hasText: 'Оценка чашки' }).getByRole('cell')
   await expect(rating).toHaveText(['4 / 5', 'Нет данных'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
