@@ -1,3 +1,4 @@
+import type { WaterSnapshot } from './water/profiles'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample, WeightSampleReading } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
@@ -59,6 +60,7 @@ export function useBrewTimer(recipe: Recipe) {
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
   /* актуальный вес для таймера: интервал читает его из ref, а не из замыкания */
   const liveRef = useRef<WeightSampleReading | null>(null)
+  const water = useRef<WaterSnapshot | undefined>(undefined)
   const samples = useRef<WeightSample[]>([])
   const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
     liveRef.current = reading
@@ -95,6 +97,7 @@ export function useBrewTimer(recipe: Recipe) {
     const saved = saveActiveBrewSession(storage, {
       recipeId: recipe.id,
       status: nextStatus,
+      waterSnapshot: water.current,
       elapsed: Math.max(0, nextElapsed),
       savedAt,
       samples: downsample(samples.current),
@@ -116,6 +119,7 @@ export function useBrewTimer(recipe: Recipe) {
     const restore = () => {
       const session = storage ? restoreActiveBrewSession(storage, recipe.id, total) : null
       if (!session) return
+      water.current = session.waterSnapshot
       samples.current = session.samples
       base.current = session.elapsed
       lastObservedElapsed.current = session.elapsed
@@ -218,7 +222,7 @@ export function useBrewTimer(recipe: Recipe) {
     }
   }, [stepIndex, status])
 
-  const start = () => {
+  const start = (selectedWater?: WaterSnapshot) => {
     if (!canControl) return
     base.current = 0
     samples.current = []
@@ -233,6 +237,7 @@ export function useBrewTimer(recipe: Recipe) {
       const result = beginActiveBrewSession(storage, {
         recipeId: recipe.id,
         status: 'run',
+        waterSnapshot: selectedWater,
         elapsed: 0,
         savedAt,
         samples: [],
@@ -245,6 +250,7 @@ export function useBrewTimer(recipe: Recipe) {
     } else {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
     }
+    water.current = selectedWater
     transitionStatus('run')
     beep(1)
   }
@@ -275,6 +281,7 @@ export function useBrewTimer(recipe: Recipe) {
     samples.current = []
     setElapsed(0)
     setRestored(false)
+    water.current = undefined
     transitionStatus('idle')
     return true
   }
@@ -283,6 +290,7 @@ export function useBrewTimer(recipe: Recipe) {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, restored, lockState, canControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
+    getWater: () => water.current,
     getCurve: () => downsample(samples.current),
     start, pause, resume, reset,
   }

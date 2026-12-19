@@ -1,0 +1,217 @@
+import { expect, test, chromium, webkit, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { WATER_KEY } from '../src/water/profiles'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const record = (page: Page, name: string) => page.locator('.library-record-primary').filter({ hasText: name })
+const backup = (page: Page) => page.getByRole('region', { name: 'Резервная копия' })
+const noOverflow = async (page: Page) => expect(await page.evaluate(() =>
+  document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+for (const width of [320, 390]) for (const theme of ['light', 'dark'] as const) {
+  test(`water profiles ${width}px ${theme}`, async ({ browserName, baseURL, request }, info) => {
+    test.setTimeout(60_000)
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    const engine = browserName === 'webkit' ? webkit : chromium
+    const launch = (dir: string, offline = false) => engine.launchPersistentContext(info.outputPath(dir), {
+      baseURL, offline, isMobile: true, hasTouch: true, viewport: { width, height: 740 }, colorScheme: theme,
+    })
+    async function visit(page: Page, route: string) {
+      await page.goto('/#/' + route)
+      await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bmux-bg').trim().toLowerCase()))
+        .toBe(theme === 'light' ? '#f7f6f2' : '#141b17')
+      const prompt = button(page, 'Понятно')
+      if (await prompt.isVisible()) await prompt.click()
+    }
+    const original = await launch('original')
+    try {
+      const page = await original.newPage()
+      await visit(page, 'lab')
+      await page.evaluate(async () => { await navigator.serviceWorker.ready })
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+      if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+      await original.setOffline(true)
+      await button(page, 'Вода').click()
+      await button(page, 'Добавить воду').click()
+      await button(page, 'Бутилированная без газа').click()
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'Бутилированная без газа')).toContainText('Без измерений')
+      await button(page, 'Добавить воду').click()
+      await button(page, 'Из фильтра').click()
+      await page.locator('.water-profiles summary').click()
+      await page.getByLabel(/Общая жёсткость/).fill('0')
+      await page.getByLabel(/Щёлочность/).fill('12,5')
+      await page.getByLabel(/Источник данных/).fill('Тест дома')
+      await noOverflow(page)
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'Из фильтра')).toContainText('GH 0 мг/л')
+      await noOverflow(page)
+    } finally { await original.close() }
+
+    const reopened = await launch('original', true)
+    const path = info.outputPath('backup.json')
+    try {
+      const page = await reopened.newPage()
+      await visit(page, 'lab/water')
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await expect(record(page, 'Бутилированная без газа')).toContainText('Без измерений')
+      await record(page, 'Из фильтра').click()
+      await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue('0')
+      await expect(page.getByLabel(/Щёлочность/)).toHaveValue('12.5')
+      await expect(page.getByLabel(/TDS/)).toHaveValue('')
+      await page.getByLabel('Название воды').fill('После фильтра')
+      await page.getByLabel(/TDS/).fill('98')
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'После фильтра')).toContainText('TDS 98 мг/л')
+      await button(page, '← Лаборатория').click()
+      await button(page, 'Настройки').click()
+      const downloading = page.waitForEvent('download')
+      await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+      await (await downloading).saveAs(path)
+      const json = JSON.parse(await readFile(path, 'utf8'))
+      expect(json.waterProfiles).toEqual([
+        { id: expect.any(String), name: 'После фильтра', gh: 0, alkalinity: 12.5, tds: 98, source: 'Тест дома' },
+        { id: expect.any(String), name: 'Бутилированная без газа' },
+      ])
+    } finally { await reopened.close() }
+
+    const clean = await launch('clean')
+    try {
+      const page = await clean.newPage()
+      await visit(page, 'settings')
+      expect(await page.evaluate(key => localStorage.getItem(key), WATER_KEY)).toBeNull()
+      const upload = backup(page).locator('input[type=file]')
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено профилей воды: 2')
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено профилей воды: 0')
+      await visit(page, 'lab/water')
+      await expect(page.locator('.library-record')).toHaveCount(2)
+      await record(page, 'После фильтра').click()
+      await expect(page.getByLabel(/Источник данных/)).toHaveValue('Тест дома')
+      await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue('0')
+      await expect(page.getByLabel(/TDS/)).toHaveValue('98')
+      page.once('dialog', dialog => dialog.accept())
+      await button(page, 'Удалить профиль').click()
+      await expect(record(page, 'После фильтра')).toHaveCount(0)
+      await page.reload()
+      await expect(page.locator('.library-record')).toHaveCount(1)
+      await expect(record(page, 'Бутилированная без газа')).toContainText('Без измерений')
+      await noOverflow(page)
+    } finally { await clean.close() }
+  })
+}
+
+test('older backups keep water, mixed backups keep existing records and reject malformed amounts before writing', async ({ page }) => {
+  await page.goto('/#/lab/water')
+  await button(page, 'Добавить воду').click()
+  await button(page, 'Своя смесь').click()
+  await button(page, 'Сохранить').click()
+  const original = await page.evaluate(key => localStorage.getItem(key), WATER_KEY)
+  await page.goto('/#/settings')
+  const upload = (obj: unknown) => backup(page).locator('input[type=file]').setInputFiles({
+    name: 'data.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(obj)),
+  })
+  const status = backup(page).getByRole('status')
+  const old = { app: 'brewmate', version: 1, beans: [{ id: 'legacy', name: 'Кения', createdAt: 123 }] }
+  await upload(old)
+  await expect(status).toContainText('Импортировано')
+  expect(await page.evaluate(key => localStorage.getItem(key), WATER_KEY)).toBe(original)
+  const before = await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))
+  expect(before).toContain('Кения')
+  const next = { id: 'new', name: 'Новый профиль', alkalinity: 0 }
+  const mixed = { ...old, beans: [{ id: 'new-bean', name: 'Перу', createdAt: 456 }] }
+  await upload({ ...mixed, waterProfiles: [{ ...next, gh: -1 }] })
+  await expect(status).toContainText('Проверь данные профилей воды')
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toBe(before)
+  await upload({ ...mixed, waterProfiles: [next] })
+  await expect(status).toContainText('Добавлено профилей воды: 1')
+  const downloading = page.waitForEvent('download')
+  await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+  const file = JSON.parse(await readFile(await (await downloading).path(), 'utf8'))
+  expect(file.waterProfiles).toEqual([...JSON.parse(original!), next])
+  expect(file.beans).toEqual(expect.arrayContaining([...old.beans, ...mixed.beans]))
+})
+
+test('invalid input and storage errors retain the form, clearing a value removes only that measurement', async ({ page }) => {
+  await page.goto('/#/lab/water')
+  await button(page, 'Добавить воду').click()
+  await page.getByLabel('Название воды').fill('Дом')
+  await page.locator('.water-profiles summary').click()
+  const tds = page.getByLabel(/TDS/)
+  await tds.fill('-3')
+  await button(page, 'Сохранить').click()
+  await expect(page.getByRole('alert')).toContainText('TDS')
+  await tds.fill('0')
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (k, v) {
+      if (k === key) {
+        Storage.prototype.setItem = write
+        throw new DOMException('Storage full', 'QuotaExceededError')
+      }
+      return write.call(this, k, v)
+    }
+  }, WATER_KEY)
+  await button(page, 'Сохранить').click()
+  await expect(page.getByRole('alert')).toContainText('Не удалось сохранить')
+  await expect(tds).toHaveValue('0')
+  await button(page, 'Сохранить').click()
+  await record(page, 'Дом').click()
+  await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue('')
+  await expect(page.getByLabel(/Щёлочность/)).toHaveValue('')
+  await tds.clear()
+  await button(page, 'Сохранить').click()
+  await expect(record(page, 'Дом')).toContainText('Без измерений')
+  await page.reload()
+  await expect(record(page, 'Дом')).toContainText('Без измерений')
+})
+
+test('mixed import shows restored beans immediately when only water fails and retries without duplicates', async ({ page }) => {
+  const localBean = { id: 'existing', name: 'Эфиопия', createdAt: 100 }
+  const localWater = { id: 'filter', name: 'Из фильтра', gh: 0 }
+  const bean = { id: 'imported', name: 'Кения', createdAt: 200 }
+  const water = { id: 'bottle', name: 'Без газа', tds: 87 }
+  await page.addInitScript(({ key, localBean, localWater }) => {
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([localBean]))
+    localStorage.setItem(key, JSON.stringify([localWater]))
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (k, v) {
+      if (this === localStorage && k === key) {
+        Storage.prototype.setItem = write
+        throw new DOMException('Storage full', 'QuotaExceededError')
+      }
+      return write.call(this, k, v)
+    }
+  }, { key: WATER_KEY, localBean, localWater })
+  await page.goto('/#/settings')
+  const upload = () => backup(page).locator('input[type=file]').setInputFiles({
+    name: 'mixed.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, beans: [bean], waterProfiles: [water] })),
+  })
+  const status = backup(page).getByRole('status')
+  const stored = (key: string) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '[]'), key)
+  await upload()
+  await expect(status).not.toBeEmpty()
+  expect(await stored(WATER_KEY)).toEqual([localWater])
+  const beans = await stored('brewmate.beans.v1')
+  expect(beans).toHaveLength(2)
+  expect(beans).toEqual(expect.arrayContaining([localBean, bean]))
+  await expect.soft(status).toContainText('Не удалось восстановить только профили воды')
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Зерно').click()
+  await expect(record(page, bean.name)).toBeVisible()
+  await expect(record(page, localBean.name)).toBeVisible()
+
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Настройки').click()
+  await upload()
+  await expect(status).toContainText('Добавлено профилей воды: 1')
+  expect(await stored('brewmate.beans.v1')).toEqual(beans)
+  expect(await stored(WATER_KEY)).toEqual([localWater, water])
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Вода').click()
+  await expect(record(page, water.name)).toHaveCount(1)
+  await expect(record(page, localWater.name)).toContainText('GH 0 мг/л')
+})
