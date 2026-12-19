@@ -1,0 +1,47 @@
+name: Water profiles
+
+on:
+  pull_request:
+    paths: &water_paths
+      - 'src/water/**'
+      - 'src/backup*.ts'
+      - 'src/SyncSettings.tsx'
+      - 'src/StorageWarning.tsx'
+      - 'src/extraction/backupRecords*.ts'
+      - 'src/sync/applyLocal*.ts'
+      - 'src/sync/merge.ts'
+      - 'src/storage.ts'
+      - 'src/route.ts'
+      - 'src/ui/shell/LiveNavigation.tsx'
+      - 'e2e/water-profiles.pw.ts'
+      - 'playwright.water.config.ts'
+      - 'playwright.config.ts'
+      - 'scripts/e2e/**'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/water-profiles.yml'
+  push:
+    branches: [main]
+    paths: *water_paths
+
+permissions:
+  contents: read
+
+jobs:
+  water-profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test water profiles, offline restart and backup recovery
+        run: npx playwright test --config playwright.water.config.ts

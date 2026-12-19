@@ -1,3 +1,5 @@
+import { useRoute } from '../../useRoute'
+import { WaterProfiles } from '../../water/WaterProfiles'
 import { Icon } from './Icon'
 import { useId } from 'react'
 import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
@@ -41,6 +43,7 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
 
 const groups = [
   { title: 'Чашка', items: [
+    { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
     { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
   ] },
   { title: 'Зерно и помол', items: [
@@ -57,6 +60,8 @@ const groups = [
 
 export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
+  const route = useRoute()
+  if (route.name === 'lab' && route.tool === 'water') return <WaterProfiles onBack={() => onOpen({ name: 'lab' })} />
   return (
     <div className="bmux-lab-home">
       <h1>Лаборатория</h1>
