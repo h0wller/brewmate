@@ -20,7 +20,9 @@ for (const width of [320, 390]) {
       await page.goto('/#/cupping')
       // Verify a real touch event on the loaded page, not a browser capability
       // value from about:blank (WebKit may report zero there).
-      const newCupping = page.getByRole('button', { name: 'Новый каппинг' })
+      const entry = page.getByRole('region', { name: 'Начать каппинг' })
+      await entry.getByRole('radio', { name: /SCA-103/ }).check()
+      const newCupping = entry.getByRole('button', { name: 'Самостоятельно', exact: true })
       await newCupping.evaluate(button => {
         button.addEventListener('touchstart', event => {
           if (event.isTrusted && event.touches.length > 0) document.documentElement.dataset.cvaQaTouch = 'received'
@@ -28,7 +30,6 @@ for (const width of [320, 390]) {
       })
       await newCupping.tap()
       await expect(page.locator('html')).toHaveAttribute('data-cva-qa-touch', 'received')
-      await page.getByRole('button', { name: 'Новая проба CVA', exact: true }).tap()
       const applyTheme = async () => {
         await page.locator('html[data-bmux]').evaluate((root, mode) => root.setAttribute('data-theme', mode), theme)
         expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')

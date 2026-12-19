@@ -7,7 +7,7 @@ const bean = (p: Partial<BeanProfile> = {}): BeanProfile => ({ id: 'b', name: 't
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.setSystemTime(new Date('2026-10-22T12:00:00Z'))
+  vi.setSystemTime(new Date(2026, 9, 22, 12))
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -21,13 +21,23 @@ describe('levelFromAgtron', () => {
 })
 
 describe('daysSince', () => {
-  it('считает полные дни', () => {
+  it('считает календарные дни', () => {
     expect(daysSince('2026-10-19')).toBe(3)
   })
-  it('пусто, мусор и будущая дата дают null/null/0', () => {
+  it('пустая, ошибочная и будущая даты не определяют возраст', () => {
     expect(daysSince(undefined)).toBeNull()
     expect(daysSince('не дата')).toBeNull()
-    expect(daysSince('2026-12-01')).toBe(0)
+    expect(daysSince('2026-12-01')).toBeNull()
+    expect(daysSince('2026-02-29')).toBeNull()
+    expect(daysSince('2026-10-22T00:00:00Z')).toBeNull()
+  })
+  it('с седьмого местного дня не удлиняет предсмачивание', () => {
+    vi.setSystemTime(new Date(2026, 9, 22, 0, 5))
+    expect(daysSince('2026-10-15')).toBe(7)
+    expect(recommend(bean({ roastDate: '2026-10-15' }), 'v60').bloom).toBe(45)
+  })
+  it.each(['v60', 'drip'] as const)('не меняет план %s при будущей дате', method => {
+    expect(recommend(bean({ roastDate: '2026-10-23' }), method)).toEqual(recommend(bean(), method))
   })
 })
 
