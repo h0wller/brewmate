@@ -26,6 +26,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   const hasPreset = Boolean(getGrinderScale(profile.grinder?.id))
 
   const setGrinder = (id: string, label: string) => {
+    if (id !== 'custom' && profile.grinder?.id === id) return
     if (profile.grinder && profile.grinder.id !== id && hasCalibration(profile)
       && !window.confirm('Настройки помола прежней кофемолки будут сброшены. Продолжить?')) return
     onChange(withGrinder(profile, id, label))
@@ -46,7 +47,20 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
     onChange({ ...profile, calibration: factoryCalibration(profile.grinder.id, profile.redClix) })
   }
 
-  const toggleRedClix = () => onChange(withRedClix(profile, !profile.redClix))
+  const model = findGrinder(profile.grinder?.id)
+  const setProfileName = (label: string) => {
+    if (!model) return
+    const renamed = profile.grinder?.label?.trim() !== label.trim()
+    const reset = hasCalibration(profile) && renamed
+    if (reset && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
+    onChange({ ...profile, grinder: { id: model.id, label, profileId: renamed ? crypto.randomUUID() : profile.grinder?.profileId }, calibration: reset ? {} : profile.calibration })
+  }
+
+  const toggleRedClix = () => {
+    const next = withRedClix(profile, !profile.redClix)
+    // The click scale changed. Require a separate name before comparing again.
+    onChange(model ? { ...next, grinder: { id: model.id, label: model.label } } : next)
+  }
 
   return (
     <div>
@@ -74,6 +88,12 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
               onClick={() => onChange({ ...profile, grinder: undefined, redClix: undefined })}>×</button>
           )}
         </div>
+        {model && <label>Имя профиля кофемолки
+          <input maxLength={120} placeholder="Например, домашняя C40"
+            value={profile.grinder?.label ?? ''}
+            onChange={event => setProfileName(event.target.value)} />
+          <span className="small">Для проб V60 задайте имя перед сохранением рецепта. Любое переименование создаёт новый профиль, даже если вернуть прежнее имя.</span>
+        </label>}
         {isComandante && (
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #2c2c31' }}>
             <button
