@@ -31,6 +31,7 @@ import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
+import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { FirstBagEntry } from './FirstBagEntry'
 import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
@@ -54,7 +55,7 @@ import { LazyVisionBench } from './LazyVisionBench'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
-import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus } from './brewlog/activeSession'
+import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
@@ -393,6 +394,28 @@ export default function App() {
       if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
     } finally { beanRecipeWritePending.current = false }
   }
+  const openRoasterRecipe = (bean: BeanProfile, context: SameLotContext, shown: RoasterPlan) => {
+    setBeanCommandError('')
+    try {
+      const current = loadRecipeListSnapshot()
+      const currentBean = readStoredBeans().find(item => item.id === bean.id)
+      const markers = readStoredDeleted()
+      const stored = selectRoasterPlan(current.recipes, { ...context, grinder: loadProfile().grinder }, markers)
+      if (current.raw !== rawRecipes || !currentBean || beanWritesPending || Object.hasOwn(markers, bean.id) ||
+          stableJson(currentBean) !== stableJson(bean) || !stored || stored.recipe.id !== shown.recipe.id ||
+          stableJson(stored.source) !== stableJson(shown.source) || hasHiddenGrindFields(current.raw, stored.recipe.id)) {
+        throw new Error('Партия, рецепт или настройки изменились. Открой карточку заново.')
+      }
+      const session = inspectActiveBrewSession(window.localStorage, stored.recipe.id)
+      if (session.kind !== 'none') {
+        throw new Error('Сначала проверь незавершённое заваривание в разделе «Заварить».')
+      }
+      prebrewDestination.current = stored.recipe.id
+      navigate({ name: 'timer', id: stored.recipe.id })
+    } catch (error) {
+      setBeanCommandError(error instanceof Error ? error.message : String(error))
+    }
+  }
   const beanFeedback = (route.name === 'beans' || route.name === 'bean') && (
     <div>
       {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
@@ -569,6 +592,9 @@ export default function App() {
             recipeBlocked={beanWritesPending}
             onMakeRecipe={r => void makeRecipeFromBean(b, r)}
             onRepeatSameLot={(context, selected) => void repeatSameLot(b, context, selected)}
+            recipes={recipes}
+            deleted={deleted}
+            onOpenRoaster={(context, selected) => openRoasterRecipe(b, context, selected)}
           />
         ) : <NotFound to={{ name: 'beans' }} label="Зерно" />
       }

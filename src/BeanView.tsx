@@ -14,6 +14,8 @@ import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './b
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { SameLotRecipeCard } from './beans/SameLotRecipeCard'
+import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
+import { RoasterRecipeCard } from './beans/RoasterRecipeCard'
 import { AIError, loadAIConfig, recognizePackage } from './ai/client'
 import { prepareImage } from './ai/image'
 import { buildAIResult } from './ai/recipe'
@@ -44,7 +46,7 @@ function loadStarterWater() {
   } catch { return 'unknown' }
 }
 
-export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, onRepeatSameLot }: {
+export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
@@ -61,6 +63,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   onStarterBrew?: (r: Recipe) => void
   onOpenFull?: () => void
   onRepeatSameLot: (context: SameLotContext, selected: SameLotPlan) => void
+  recipes?: readonly Recipe[]
+  deleted?: Readonly<Record<string, number>>
+  onOpenRoaster?: (context: SameLotContext, selected: RoasterPlan) => void
 }) {
   /* В обычном редакторе нет дефолтов; в стартовом сценарии 15 г видны и редактируются. */
   const [method, setMethod] = useState<MethodKey | null>(selection?.method ?? null)
@@ -98,6 +103,10 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const sameLot = lotContext ? selectSameLotPlan(history, lotContext, readDecision) : undefined
   const lotCard = sameLot && lotContext && <SameLotRecipeCard selected={sameLot} blocked={recipeBlocked}
     onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
+  const roaster = !sameLot && lotContext ? selectRoasterPlan(recipes, lotContext, deleted) : undefined
+  const sourceCard = lotCard ?? (roaster && lotContext && onOpenRoaster
+    ? <RoasterRecipeCard selected={roaster} blocked={recipeBlocked} onOpen={() => onOpenRoaster(lotContext, roaster)} />
+    : undefined)
   const historicalRecipe = lotContext && method !== null && method !== 'v60' && dose !== null
     ? recipeFromBestHistoricalBrew(bean, method, dose,
       history.filter(log => log.beanId === bean.id && !['Не повторять', 'Доработать'].includes(readDecision(log) ?? '')),
@@ -271,8 +280,8 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         </select></label>
         <p className="small">Тип воды не говорит о её составе. Настройки рецепта от этого выбора не меняются.</p>
         <details><summary>Доза кофе · {doseOk ? `${dose} г` : 'указать'}{method === 'moccamaster' ? ' и режим' : ''}</summary>{doseControls}{moccamasterControls}</details>
-        {lotCard}
-        {lotCard ? <details><summary>Посмотреть стартовый рецепт вместо повтора</summary>{starterCard}</details> : starterCard}
+        {sourceCard}
+        {sourceCard ? <details><summary>Посмотреть стартовый рецепт</summary>{starterCard}</details> : starterCard}
       </>}
       <button type="button" className="btn secondary" onClick={onOpenFull}>Все настройки зерна</button>
     </div>
@@ -350,7 +359,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <div className="small">2. Доза кофе</div>
       {doseControls}
       {moccamasterControls}
-      {lotCard}
+      {sourceCard}
       <div className="small">3. Вода (по желанию)</div>
       <div className="beanChoices" role="group" aria-label="Вода">
         {(Object.keys(WATER_PROFILES) as WaterKey[]).map(w => (

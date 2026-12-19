@@ -1,3 +1,4 @@
+import type { RoasterSourceV1 } from './beans/roasterPlan'
 import type { BeanElevationM } from './beans/beanFacts'
 import type { GrindSize } from './grinders/size'
 import type { WaterTdsBand } from './water/tds'
@@ -36,6 +37,8 @@ export interface HistoricalReference {
 }
 
 export interface Recipe {
+  /** User-attested URL for an explicitly associated V60 plan. Never fetched. */
+  roasterSource?: RoasterSourceV1
   reference?: HistoricalReference
   trial?: TrialMetadata
   /** A one-variable V60 grinder trial requires its saved grinder profile at start/resume. */
