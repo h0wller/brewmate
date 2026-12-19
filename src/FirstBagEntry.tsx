@@ -1,11 +1,20 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { loadAIConfig, recognizePackageLabel } from './ai/client'
+import { AIError, loadAIConfig, recognizePackageLabel } from './ai/client'
 import { prepareLabelImage } from './ai/image'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
 import './firstBag.css'
+
+const scanErrors = {
+  limit_user: 'Личный бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
+  limit_global: 'Общий бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
+  busy: 'Сервис распознавания не ответил. Попробуй чуть позже или введи зерно вручную.',
+  unavailable: 'Сервис распознавания сейчас недоступен. Фото сохранено на этом экране.',
+  network: 'Нет связи с сервисом. Проверь интернет или введи зерно вручную.',
+  bad: 'Не удалось прочитать этикетку. Можно переснять её или ввести зерно вручную.',
+}
 
 export function FirstBagEntry({ onConfirm }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
@@ -16,10 +25,12 @@ export function FirstBagEntry({ onConfirm }: {
   const nameInput = useRef<HTMLInputElement>(null)
   const heightInput = useRef<HTMLInputElement>(null)
   const cameraButton = useRef<HTMLButtonElement>(null)
-  const recognizeButton = useRef<HTMLButtonElement>(null)
+  const photoCaption = useRef<HTMLElement>(null)
   const generation = useRef(0)
   const returnFocus = useRef(false)
-  const [file, setFile] = useState<File | null>(null)
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const file = photo?.file
   const [elevationText, setElevationText] = useState('')
   const [heightTouched, setHeightTouched] = useState(false)
   const [form, setForm] = useState(false)
@@ -28,9 +39,10 @@ export function FirstBagEntry({ onConfirm }: {
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) nameInput.current?.focus()
-    else if (file) recognizeButton.current?.focus()
+    else if (file) photoCaption.current?.focus()
     else if (returnFocus.current) {
       returnFocus.current = false
       cameraButton.current?.focus()
@@ -39,7 +51,8 @@ export function FirstBagEntry({ onConfirm }: {
 
   const reset = (focus = true) => {
     generation.current++
-    setFile(null)
+    setPhoto(null)
+    setPreviewFailed(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
     setElevationText('')
@@ -55,7 +68,7 @@ export function FirstBagEntry({ onConfirm }: {
   const select = (next?: File) => {
     if (!next) return
     reset(false)
-    setFile(next)
+    setPhoto({ file: next, url: URL.createObjectURL(next) })
   }
   const recognize = async () => {
     if (!file || busy) return
@@ -63,24 +76,28 @@ export function FirstBagEntry({ onConfirm }: {
     setBusy(true)
     setStatus('')
     try {
-      const image = await prepareLabelImage(file)
+      const image = await prepareLabelImage(file).catch(() => null)
       if (request !== generation.current) return
+      if (!image) {
+        setStatus('Не удалось открыть это фото. Пересними этикетку или выбери JPEG из галереи.')
+        return
+      }
       const result = await recognizePackageLabel(loadAIConfig(), image)
       if (request !== generation.current) return
+      if (!hasPackageLabel(result)) {
+        setStatus('Этикетка не прочиталась. Пересними её крупнее или введи зерно вручную.')
+        return
+      }
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
-      setStatus(hasPackageLabel(result)
-        ? 'Проверь, что прочиталось. Пустые поля можно оставить пустыми.'
-        : 'Этикетка не прочиталась. Заполни то, что знаешь.')
-    } catch {
+      setStatus('Проверь, что прочиталось. Пустые поля можно оставить пустыми.')
+      setPhoto(null)
+      setForm(true)
+    } catch (error) {
       if (request !== generation.current) return
-      setStatus('Не удалось распознать фото. Введи зерно вручную или попробуй другой снимок.')
+      setStatus(error instanceof AIError ? scanErrors[error.kind] : scanErrors.busy)
     } finally {
-      if (request === generation.current) {
-        setBusy(false)
-        setFile(null)
-        setForm(true)
-      }
+      if (request === generation.current) setBusy(false)
     }
   }
   const update = (patch: Partial<PackageLabel>) => setLabel(old => ({ ...old, ...patch }))
@@ -93,19 +110,27 @@ export function FirstBagEntry({ onConfirm }: {
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
-    {!form && !file && <p className="small">Можно прочитать этикетку с фото или ввести данные самому.</p>}
+    {!form && !photo && <p className="small">Сними этикетку крупным планом. Вся пачка в кадре не нужна.</p>}
+    {photo && <figure className="first-bag-photo">
+      <figcaption tabIndex={-1} ref={photoCaption} className="small">
+        Фото выбрано. Если мелкий текст не читается, пересними этикетку ближе.
+      </figcaption>
+      {!previewFailed && <img key={photo.url} src={photo.url} alt="Выбранное фото пачки"
+        onError={() => setPreviewFailed(true)} />}
+      {previewFailed && <p className="small" role="status">Не удалось показать фото. Можно переснять или выбрать другое.</p>}
+    </figure>}
+    {file && <div className="first-bag-fields">
+      <p className="small">Уменьшенная копия уйдёт AI‑сервису только после нажатия «Распознать».</p>
+      <button type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
+        {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
+      </button>
+    </div>}
     {!form && <div className="first-bag-actions">
-      <button ref={cameraButton} type="button" className="btn" onClick={() => capture.current?.click()} disabled={busy}>
+      <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={busy}>
         {file ? 'Переснять' : 'Сфотографировать пачку'}
       </button>
       <button type="button" className="btn secondary" onClick={manual}>Ввести вручную</button>
       <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={busy}>Выбрать фото из галереи</button>
-    </div>}
-    {file && <div className="first-bag-fields">
-      <p className="small">Фото выбрано. Для распознавания уменьшенная копия уйдёт AI‑сервису. BrewMate не добавляет снимок в журнал.</p>
-      <button ref={recognizeButton} type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
-        {busy ? 'Читаю этикетку…' : 'Распознать этикетку'}
-      </button>
     </div>}
     {status && <p role="status" className="small">{status}</p>}
     {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {
