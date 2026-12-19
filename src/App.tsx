@@ -6,8 +6,8 @@ import './today.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
 import {
-  loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
-  readJournalForBackup, readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveLogs, saveRecipeListChange, saveSessions, uid,
+  assertLocalJournalWritable, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
+  readJournalForBackup, readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveRecipeListChange, saveSessions, uid,
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
@@ -140,14 +140,12 @@ export default function App() {
   useEffect(() => { saveProfile(profile) }, [profile])
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
-  const savedLogs = useRef<BrewLog[] | null>(null)
+  // Reading must not replay a possibly stale journal snapshot. Every writer
+  // persists first; still surface protected/unreadable content on startup.
   useEffect(() => {
-    if (savedLogs.current !== logs && saveLogs(logs)) savedLogs.current = logs
-  }, [logs])
-  const publishSavedLogs = (next: BrewLog[]) => {
-    savedLogs.current = next
-    setLogs(next)
-  }
+    try { assertLocalJournalWritable() }
+    catch (error) { reportStorageError('brewmate.logs.v1', error) }
+  }, [])
 
   /* замеры помола: входят в копию и синхронизацию, как журнал */
   const [grindChecks, setGrindChecks] = useState<GrindCheck[]>(loadChecks)
@@ -230,7 +228,7 @@ export default function App() {
     })
     const nextLogs = [l, ...logs]
     if (!saveJournalChange(logs, nextLogs)) return false
-    publishSavedLogs(nextLogs)
+    setLogs(nextLogs)
     navigate({ name: 'entry', id: l.id })
     return true
   }
@@ -241,7 +239,7 @@ export default function App() {
     const saved = previous.grind === edited.grind ? carryLogGrindSource(previous, edited) : edited
     const next = logs.map(log => log === previous ? saved : log)
     if (!saveJournalChange(logs, next)) return false
-    publishSavedLogs(next)
+    setLogs(next)
     return true
   }
   const delLog = async (id: string): Promise<boolean> => {
@@ -252,7 +250,7 @@ export default function App() {
       // A marker may be committed even when removing the entry fails.
       publishSavedDeleted(result.deleted)
       if (result.status === 'marker_only') return false
-      publishSavedLogs(result.logs)
+      setLogs(result.logs)
       if (window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
       return true
     }
