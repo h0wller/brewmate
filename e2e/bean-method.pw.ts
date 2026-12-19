@@ -306,3 +306,49 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.getByRole('button', { name: /Red Clix/ }).click()
   await expect(profile).toHaveValue('Comandante C40')
 })
+
+test('reusing a profile name cannot unlock clicks from the earlier grinder', async ({page,context}) => {
+  const button = (name:string) => page.getByRole('button',{name,exact:true})
+  const profile = page.getByLabel('Имя профиля кофемолки')
+  const parameter = page.getByRole('combobox',{name:'Что изменить'})
+  const resume = button('Продолжить пробу · помол · 25 кликов')
+  await page.goto('/#/grinder')
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
+  await button('Comandante C40').click()
+  await profile.fill('Дом')
+  const cup = await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    const {grinder} = JSON.parse(localStorage.getItem('brewmate.grinder.v1')!)
+    const source = {id:'source',title:'Эфиопия',createdAt:42,startedAt:32,durationS:10,method:'v60',
+      doseG:15,waterG:250,tempC:93,steps:[{duration:10,pourTo:250}],grind:{grinder,setting:'24 клика'}}
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([source]))
+    return source
+  })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  await page.goto('/#/journal/source')
+  await button('Доработать').click()
+  await parameter.selectOption('grind')
+  await page.getByLabel('Новая настройка помола').fill('25 кликов')
+  await button('Создать пробу с новым помолом').click()
+  await expect(button('Старт')).toBeEnabled()
+  await page.goto('/#/journal/source')
+  await expect(resume).toBeVisible()
+  for (const name of ['Офис','Дом']) {
+    await page.goto('/#/grinder')
+    await profile.fill(name)
+    await page.reload()
+    await expect(profile).toHaveValue(name)
+    await page.goto('/#/journal/source')
+    await expect(parameter.locator('option')).toHaveText(['Дозу кофе','Температуру воды'])
+    await expect(resume).toHaveCount(0)
+  }
+  await button('Повторить').click()
+  await button('Сохранить удачный план').click()
+  await expect(page.getByText(/Кофемолка не подтверждена/)).toBeVisible()
+  await button('Старт').click()
+  await expect(button('Пауза')).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([cup])
+})
