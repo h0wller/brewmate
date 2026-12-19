@@ -120,7 +120,7 @@ export function FirstBagEntry({ onConfirm }: {
       {previewFailed && <p className="small" role="status">Не удалось показать фото. Можно переснять или выбрать другое.</p>}
     </figure>}
     {file && <div className="first-bag-fields">
-      <p className="small">До нажатия «Распознать» фото остаётся на устройстве. После нажатия уменьшенная копия уйдёт AI‑сервису.</p>
+      <p className="small">Уменьшенная копия уйдёт AI‑сервису только после нажатия «Распознать».</p>
       <button type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
         {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
       </button>
