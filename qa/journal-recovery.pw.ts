@@ -424,7 +424,7 @@ for (const partial of [false, true]) {
     await page.getByRole('navigation', { name: 'Основная навигация' })
       .getByRole('button', { name: 'Сегодня', exact: true }).click()
     await expect(page).toHaveURL(/#\/$/)
-    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     await expect(page).toHaveURL(/#\/recipes$/)
     await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
   })

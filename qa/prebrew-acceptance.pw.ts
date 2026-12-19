@@ -92,7 +92,7 @@ for (const viewport of [{width:320,height:568},{width:390,height:844}]) {
       await page.addInitScript(({key,raw})=>{if(!sessionStorage.getItem('qa-prebrew-seeded')){localStorage.setItem(key,raw);sessionStorage.setItem('qa-prebrew-seeded','1')}},{key:draftKey,raw:opaque})
       await page.goto('/#/'); await ready(page)
       await expect(shortcut(page)).toHaveCount(0)
-      await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+      await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
       await expect(manualHeading(page)).toBeVisible()
       expect((await bytes(page)).drafts).toEqual([[draftKey,opaque]])
       await page.reload(); await expect(manualHeading(page)).toBeVisible(); await expect(shortcut(page)).toHaveCount(0)
@@ -108,7 +108,7 @@ for (const viewport of [{width:320,height:568},{width:390,height:844}]) {
       // A storage-event refresh may have hidden the shortcut; otherwise exercise its click-time recheck.
       if(await shortcut(page).isVisible()) await shortcut(page).press('Enter')
       await expect(shortcut(page)).toHaveCount(0); await expect(page).toHaveURL(/#\/$/)
-      await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+      await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
       await expect(manualHeading(page)).toBeVisible()
       expect(await bytes(page)).toEqual(before)
       await page.getByText(recipe.title,{exact:true}).click()
