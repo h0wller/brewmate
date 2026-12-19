@@ -95,7 +95,13 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         <p>Профили хранятся на этом устройстве и входят в резервную копию.</p>
         <button className="btn" onClick={() => open({ id: '', name: '' })}>Добавить воду</button>
         <p role="status">{notice}</p>
-        {!profiles.length && <p>Для первого профиля достаточно названия.</p>}
+        <details>
+          <summary>Как выбрать воду</summary>
+          <p>Начни с питьевой воды, которую легко взять снова. Для профиля хватит названия, например «Из фильтра дома». Если измерений нет, оставь состав пустым.</p>
+          <p><strong>Общая жёсткость (GH)</strong> зависит в основном от количества растворённых ионов кальция и магния.</p>
+          <p><strong>Щёлочность</strong> показывает, сколько кислоты может нейтрализовать вода. Оба показателя указывают в мг/л в пересчёте на CaCO₃.</p>
+          <p><strong>TDS</strong> — общее количество растворённых веществ в мг/л. При одинаковом TDS в одной воде может быть больше кальция, в другой — натрия. Поэтому по одному TDS нельзя определить ни жёсткость, ни щёлочность.</p>
+        </details>
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>
