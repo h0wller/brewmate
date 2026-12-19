@@ -36,6 +36,7 @@ npm run build     # tsc + production-сборка
 npm run lint      # oxlint
 npm test          # юнит-тесты (vitest)
 node scripts/import-coffeejson-gear.mjs <gear.json> <commit>   # обновить каталог кофемолок
+node scripts/import-coffeejson-gear.mjs --equipment [url|path] [--report file]   # проверить/обновить каталог оборудования CoffeeJSON
 npm run preview   # предпросмотр сборки
 ```
 

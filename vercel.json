@@ -64,7 +64,9 @@
       "dot/release-cupping-room-workflow": false,
       "dot/today-and-brew": false,
       "dot/equipment-hario-switch": false,
-      "dot/cupping-organizer-entry": false
+      "dot/cupping-organizer-entry": false,
+      "feat/134-equipment-catalog-auto": false,
+      "bot/equipment-catalog-*": false
     }
   }
 }

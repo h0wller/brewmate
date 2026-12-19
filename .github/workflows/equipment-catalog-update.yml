@@ -1,0 +1,57 @@
+name: Equipment catalog update
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: equipment-catalog-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check CoffeeJSON equipment registry
+        run: node scripts/import-coffeejson-gear.mjs --equipment --report equipment-catalog-report.md
+      - name: Open Draft PR for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f equipment-catalog-report.md ]; then
+            echo "Каталог оборудования не изменился: отчёт и PR не создаются."
+            exit 0
+          fi
+          if git diff --quiet -- src/equipment/coffeejsonSeed.json; then
+            echo "Seed не изменился: PR не создаётся."
+            exit 0
+          fi
+          VERSION=$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('src/equipment/coffeejsonSeed.json','utf8')).sourceVersion)")
+          BRANCH="bot/equipment-catalog-$VERSION"
+          if gh pr list --head "$BRANCH" --state all --json number --jq 'length' | grep -q '^[1-9]'; then
+            echo "PR для $BRANCH уже существует; оставляю на ревью."
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "Ветка $BRANCH уже существует без PR; нужна ручная проверка."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add src/equipment/coffeejsonSeed.json
+          git commit -m "chore(equipment): update CoffeeJSON catalog $VERSION"
+          git push origin "$BRANCH"
+          gh pr create --draft --base main --head "$BRANCH" \
+            --title "chore(equipment): CoffeeJSON catalog $VERSION" \
+            --body-file equipment-catalog-report.md
