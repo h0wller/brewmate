@@ -10,11 +10,11 @@
   },
   "git": {
     "deploymentEnabled": {
-      "feat/v60-next-cup": false,
       "test/primary-entry-guard": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
       "feat/barista-v60": false,
+      "feat/v60-next-cup": false,
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
       "fix/journal-cup-choice": false,

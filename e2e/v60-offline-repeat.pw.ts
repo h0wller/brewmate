@@ -550,6 +550,8 @@ for (const width of [320, 390]) test(`rated V60 → choose one change → idle t
   await page.clock.install()
   await button('Создать пробу с новой температурой').click()
   await expect(button('Старт')).toBeEnabled()
+  await expect(page.getByText(/^Исходная чашка · Утро · .*\d{2}:\d{2}/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   await expect(page.getByText(/^Вода исходной чашки · Фильтр/))
     .toContainText('GH 0 мг/л CaCO₃ · Щёлочность 12.5 мг/л CaCO₃ · TDS 87 мг/л')
   await expect(page.getByRole('combobox', { name: /Вода для этой чашки/ })).toHaveValue('')

@@ -1,4 +1,5 @@
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, waterSnapshot } from './water/profiles'
+import { fmtDate } from './brewlog/format'
 import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -240,6 +241,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
           <div className="now"><div className="note">Готово ☕️</div></div>
         )}
         {canControl && status === 'idle' && recipe.method === 'v60' && <>
+          {sourceCup && <p className="small" style={{ overflowWrap: 'anywhere' }}>
+            Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
+            {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
+          </p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
           <label>Вода для этой чашки (необязательно)
             <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
