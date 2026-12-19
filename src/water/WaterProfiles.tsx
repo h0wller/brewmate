@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { uid } from '../storage'
+import { Icon } from '../ui/shell/Icon'
+import { loadWaterProfiles, parseAmount, saveWaterProfiles, type WaterProfile } from './profiles'
+import './water.css'
+
+const amounts = [
+  ['gh', 'Общая жёсткость GH', 'мг/л в пересчёте на CaCO₃', 'Показывает суммарное содержание ионов кальция и магния.'],
+  ['alkalinity', 'Щёлочность', 'мг/л в пересчёте на CaCO₃', 'Способность воды нейтрализовать кислоту.'],
+  ['tds', 'TDS', 'мг/л', 'Общее содержание растворённых веществ. По TDS нельзя определить жёсткость или щёлочность.'],
+] as const
+
+export function WaterProfiles({ onBack }: { onBack: () => void }) {
+  const [profiles, setProfiles] = useState(() => {
+    try { return loadWaterProfiles() } catch { return null }
+  })
+  const [draft, setDraft] = useState<WaterProfile | null>(null)
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  function open(profile: WaterProfile | null) {
+    setDraft(profile)
+    setName(profile?.name ?? '')
+    setError('')
+    setNotice('')
+  }
+
+  function commit(next: WaterProfile[], message: string) {
+    if (!profiles) return
+    try {
+      saveWaterProfiles(profiles, next)
+      setProfiles(next)
+      open(null)
+      setNotice(message)
+    } catch (e) {
+      setError(e instanceof Error && !(e instanceof DOMException || e instanceof SyntaxError) ? e.message : 'Не удалось сохранить воду. Проверь доступ к хранилищу и свободное место.')
+    }
+  }
+
+  return <div className="water-profiles">
+    <button className="back" onClick={onBack}>← Лаборатория</button>
+    <h1>Вода</h1>
+    {!profiles ? <p role="alert">Не удалось прочитать профили воды. Данные не изменены.</p>
+      : draft ? <form onSubmit={event => {
+        event.preventDefault()
+        if (!name.trim()) { setError('Укажи название воды.'); return }
+        const form = event.currentTarget
+        const data = new FormData(form)
+        const profile = { ...draft, id: draft.id || uid(), name: name.trim(), source: String(data.get('source')).trim() || undefined }
+        for (const [key, label] of amounts) {
+          const value = String(data.get(key))
+          if (value === String(draft[key] ?? '')) continue
+          try { profile[key] = parseAmount(value) } catch {
+            setError(label + ' — введи число от нуля или оставь поле пустым.')
+            const details = form.querySelector('details')
+            if (details) details.open = true
+            form.querySelector<HTMLInputElement>(`[name="${key}"]`)?.focus()
+            return
+          }
+        }
+        commit(draft.id ? profiles.map(p => p.id === draft.id ? profile : p) : [profile, ...profiles], 'Профиль сохранён')
+      }}>
+        <label>Название воды
+          <input required value={name} onChange={event => setName(event.target.value)} />
+        </label>
+        {!draft.id && <div className="water-choices">
+          {['Бутилированная без газа', 'Из фильтра', 'Своя смесь'].map(title =>
+            <button type="button" className="chip" key={title} aria-pressed={name === title}
+              onClick={() => setName(title)}>{title}</button>)}
+        </div>}
+        <details open={amounts.some(([key]) => draft[key] !== undefined) || !!draft.source}>
+          <summary>Состав</summary>
+          <p>Заполни только известные значения. Пустое поле означает «неизвестно».</p>
+          {amounts.map(([key, label, unit, hint]) => <div key={key}>
+            <label>{label}, {unit}
+              <input name={key} type="text" inputMode="decimal" aria-describedby={'water-' + key}
+                defaultValue={draft[key] ?? ''} />
+            </label>
+            <p id={'water-' + key}>{hint}</p>
+          </div>)}
+          <label>Источник данных (необязательно)
+            <input name="source" placeholder="Например, этикетка или тест" defaultValue={draft.source ?? ''} />
+          </label>
+        </details>
+        {error && <p role="alert">{error}</p>}
+        <button className="btn" type="submit">Сохранить</button>
+        <button className="btn secondary" type="button" onClick={() => open(null)}>Отмена</button>
+        {draft.id && <button className="btn danger" type="button" onClick={() => {
+          if (window.confirm('Удалить профиль «' + draft.name + '»?')) {
+            commit(profiles.filter(p => p.id !== draft.id), 'Профиль удалён')
+          }
+        }}>Удалить профиль</button>}
+      </form> : <>
+        <p>Профили хранятся на этом устройстве и входят в резервную копию.</p>
+        <button className="btn" onClick={() => open({ id: '', name: '' })}>Добавить воду</button>
+        <p role="status">{notice}</p>
+        {!profiles.length && <p>Для первого профиля достаточно названия.</p>}
+        {profiles.map(profile => <div className="card library-record" key={profile.id}>
+          <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
+            <span className="library-record-title">{profile.name}</span>
+            <span className="meta">{amounts.filter(([key]) => profile[key] !== undefined)
+              .map(([key, label, unit]) => (key === 'gh' ? 'GH' : label) + ' ' + profile[key] + ' ' + unit)
+              .join(' · ') || 'Без измерений'}</span>
+          </button>
+          <Icon name="arrow" size={18} />
+        </div>)}
+      </>}
+  </div>
+}

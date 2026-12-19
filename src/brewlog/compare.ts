@@ -1,3 +1,4 @@
+import { waterSnapshot } from '../water/profiles'
 import type { BrewLog } from '../types'
 import { METHODS } from '../beans/engine'
 import type { MethodKey } from '../beans/engine'
@@ -86,6 +87,24 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     const second = read(right)
     return { label, first, second, differs: first !== undefined && second !== undefined && first !== second }
   })
+  const v60Pair = left.method === 'v60' && right.method === 'v60'
+  const firstWater = v60Pair ? waterSnapshot(left.waterSnapshot) : undefined
+  const secondWater = v60Pair ? waterSnapshot(right.waterSnapshot) : undefined
+  const water = v60Pair ? {
+    first: firstWater?.name ?? 'Не указана',
+    second: secondWater?.name ?? 'Не указана',
+  } : undefined
+  if (firstWater || secondWater) {
+    for (const [key, label, unit] of [
+      ['gh', 'Жёсткость GH', 'мг/л CaCO₃'],
+      ['alkalinity', 'Щёлочность', 'мг/л CaCO₃'],
+      ['tds', 'TDS воды', 'мг/л'],
+    ] as const) {
+      const first = value(firstWater?.[key], unit)
+      const second = value(secondWater?.[key], unit)
+      rows.push({ label, first, second, differs: first !== undefined && second !== undefined && first !== second })
+    }
+  }
   const firstSteps = plannedSteps(left)
   const secondSteps = plannedSteps(right)
   if (firstSteps !== undefined || secondSteps !== undefined) {
@@ -98,7 +117,7 @@ export function compareCups(left: BrewLog, right: BrewLog) {
   // Compare trace estimates over the same time windows, even when the targets were changed on purpose.
   const comparableWindows = firstSteps !== undefined && secondSteps !== undefined &&
     left.steps.length === right.steps.length && left.steps.every(({ duration }, i) => duration === right.steps[i].duration)
-  if (left.method === 'v60' && right.method === 'v60' && comparableWindows) {
+  if (v60Pair && comparableWindows) {
     const firstTrace = traceSteps(left)
     const secondTrace = traceSteps(right)
     if (firstTrace.some(x => x !== undefined) || secondTrace.some(x => x !== undefined)) {
@@ -117,7 +136,7 @@ export function compareCups(left: BrewLog, right: BrewLog) {
   // Put known differences first, but never count missing values as equal or different.
   const differences = rows.filter(row => row.differs)
   return {
-    context,
+    context, water,
     // Keep recorded settings in the table; a dial change isn't comparable across models.
     keyChanges: differences.filter(row => keySettingLabels.has(row.label) &&
       (row.label !== keySettings.grind || comparableGrind)),

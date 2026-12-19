@@ -161,6 +161,7 @@ export interface BrewLog {
   beanRoastDate?: string
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
+  waterSnapshot?: import('./water/profiles').WaterSnapshot
   startedAt: number
   durationS: number
   finalG?: number         // последняя точка кривой при подтверждённом provenance; legacy: источник неизвестен; не масса напитка
@@ -174,7 +175,7 @@ export interface BrewLog {
 
 /* Что таймер передаёт приложению при «Записать в журнал»; остальное (id, даты) добавляет App */
 export type LogDraft = Pick<BrewLog,
-  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' |
+  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterSnapshot' |
   'durationS' | 'finalG' | 'curve' | 'trial' | 'reference'>
 
 export interface BeanProfile {

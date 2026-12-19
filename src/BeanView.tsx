@@ -32,12 +32,13 @@ import { readDecision } from './brewlog/cupDecision'
 import { formatRoute } from './route'
 import type { BeanRecipeSelection } from './companion/types'
 import { safeWrite } from './storageError'
+import { SIMPLE_WATER_OPTIONS } from './water/profiles'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
 const WATER_SOURCE_KEY = 'brewmate.starter-water.v1'
 const WATER_SOURCE_OPTIONS = [
-  ['unknown', 'Не знаю'], ['bottled', 'Бутилированная без газа'], ['filter', 'Из фильтра'], ['blend', 'Своя смесь'],
+  ['unknown', 'Не знаю'], ...SIMPLE_WATER_OPTIONS,
 ] as const
 function loadStarterWater() {
   try {
@@ -270,15 +271,17 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         {(Object.keys(METHODS) as MethodKey[]).map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
       </select></label>
       {method && <>
-        <label>Вода <select value={starterWater} onChange={e => {
-          const value = WATER_SOURCE_OPTIONS.find(([key]) => key === e.target.value)?.[0]
-          if (!value) return
-          setStarterWater(value)
-          safeWrite(localStorage, WATER_SOURCE_KEY, value)
-        }}>
-          {WATER_SOURCE_OPTIONS.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-        </select></label>
-        <p className="small">Тип воды не говорит о её составе. Настройки рецепта от этого выбора не меняются.</p>
+        {method !== 'v60' && <>
+          <label>Вода <select value={starterWater} onChange={e => {
+            const value = WATER_SOURCE_OPTIONS.find(([key]) => key === e.target.value)?.[0]
+            if (!value) return
+            setStarterWater(value)
+            safeWrite(localStorage, WATER_SOURCE_KEY, value)
+          }}>
+            {WATER_SOURCE_OPTIONS.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select></label>
+          <p className="small">Тип воды не говорит о её составе. Настройки рецепта от этого выбора не меняются.</p>
+        </>}
         <details><summary>Доза кофе · {doseOk ? `${dose} г` : 'указать'}{method === 'moccamaster' ? ' и режим' : ''}</summary>{doseControls}{moccamasterControls}</details>
         {sourceCard}
         {sourceCard ? <details><summary>Посмотреть стартовый рецепт</summary>{starterCard}</details> : starterCard}

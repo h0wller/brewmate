@@ -38,7 +38,7 @@ for (const width of [320, 390]) {
       { name: 'Руанда Киву', variety: 'Red Bourbon', process: 'washed', elevationM: { min: 1700, max: 1900 } },
     ])
     await page.getByRole('combobox', { name: 'Способ заваривания', exact: true }).selectOption('v60')
-    await page.getByRole('combobox', { name: 'Вода', exact: true }).selectOption('bottled')
+    await expect(page.getByRole('combobox', { name: 'Вода', exact: true })).toHaveCount(0)
     const plan = page.getByRole('region', { name: 'Стартовый рецепт' })
     await expect(plan.getByText('Почему так:')).toBeVisible()
     await expect(plan.locator('details')).not.toHaveAttribute('open', '')
@@ -48,6 +48,9 @@ for (const width of [320, 390]) {
     await plan.getByRole('button', { name: 'Заварить', exact: true }).click()
     await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeVisible()
+    const water = page.getByRole('combobox', { name: 'Вода для этой чашки (необязательно)', exact: true })
+    await expect(water).toHaveCount(1)
+    await expect(water).toHaveValue('')
     const timerGrind = page.locator('.timer-summary').getByText(/Помол ·/).first()
     await expect(timerGrind).toBeVisible()
     expect((await timerGrind.boundingBox())?.width).toBeGreaterThan(width / 2)
@@ -82,4 +85,28 @@ test('photo failure and explicit manual path both keep the first bean editable',
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
   await expect(page.getByRole('heading', { name: 'Зерно без сети', exact: true })).toBeVisible()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toMatchObject([{ name: 'Зерно без сети' }])
+})
+
+test('V60 saves a simple water choice without guessing chemistry or adding a profile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => {
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+      id: 'plain-water', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, createdAt: 1,
+      steps: [{ duration: 180, pourTo: 250 }],
+    }]))
+  })
+  await page.goto('/#/brew/plain-water')
+  const water = page.getByRole('combobox', { name: 'Вода для этой чашки (необязательно)', exact: true })
+  await expect(water).toHaveValue('')
+  await water.selectOption({ label: 'Бутилированная без газа' })
+  await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  await page.getByRole('button', { name: 'Пауза', exact: true }).click()
+  await page.getByRole('button', { name: /Закончить и записать/ }).click()
+  await expect(page.getByText('Вода чашки · Бутилированная без газа', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].waterSnapshot))
+    .toEqual({ name: 'Бутилированная без газа' })
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.water-profiles.v1'))).toBeNull()
+  await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
+  await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
+  await expect(water).toHaveValue('')
 })

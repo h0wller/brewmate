@@ -273,8 +273,12 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   }
   const key = 'brewmate.decision.v1.' + JSON.stringify([second.id, second.createdAt])
   const journal = JSON.stringify([first, second])
+  // Supply the fixture before App reads the journal, not during startup.
+  await context.addInitScript(journal => {
+    const key = 'brewmate.logs.v1'
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, journal)
+  }, journal)
   await page.goto('/#/journal')
-  await page.evaluate(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
   await page.reload()
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -464,3 +468,44 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     expect(recipes[0]).toMatchObject({ method: 'v60', doseG: 15, waterG: 250, tempC: 94, steps: b.steps })
   })
 }
+
+test('opening the journal for reading never rewrites an existing local journal', async ({ context, page }) => {
+  const key = 'brewmate.logs.v1'
+  const cup: BrewLog = {
+    id: 'existing', title: 'Сохранённая проба', method: 'v60',
+    doseG: 15, waterG: 250, tempC: 93, startedAt: 1, createdAt: 100001, durationS: 90,
+    steps: [{ duration: 90, pourTo: 250 }],
+  }
+  const raw = JSON.stringify([cup], null, 2)
+  const latest = JSON.stringify([cup, { ...cup, id: 'newer', title: 'Проба из другой вкладки' }], null, 2)
+  await context.addInitScript(({ key, raw, latest }) => {
+    const write = Storage.prototype.setItem
+    if (localStorage.getItem(key) === null) write.call(localStorage, key, raw)
+    const read = Storage.prototype.getItem
+    let simulatedWrite = false
+    Storage.prototype.getItem = function (k) {
+      const current = read.call(this, k)
+      if (this === localStorage && k === key && current === raw && !simulatedWrite) {
+        simulatedWrite = true
+        // Model another tab saving just after this tab obtained its snapshot.
+        write.call(this, key, latest)
+      }
+      return current
+    }
+    let journalWrites = 0
+    Object.defineProperty(globalThis, '__journalWrites', { get: () => journalWrites })
+    Storage.prototype.setItem = function (k, v) {
+      if (this === localStorage && k === key) journalWrites++
+      return write.call(this, k, v)
+    }
+  }, { key, raw, latest })
+  await page.goto('/#/journal')
+  await expect(page.getByRole('button', { name: /Сохранённая проба/ })).toBeVisible()
+  // Let passive effects run, then assert byte preservation, not only the UI projection.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  expect.soft(await page.evaluate(() => Reflect.get(globalThis, '__journalWrites'))).toBe(0)
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(latest)
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Проба из другой вкладки/ })).toBeVisible()
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(latest)
+})

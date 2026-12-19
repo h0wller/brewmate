@@ -1,4 +1,8 @@
 {
+  "rewrites": [
+    { "source": "/r", "destination": "/index.html" },
+    { "source": "/r/", "destination": "/index.html" }
+  ],
   "functions": {
     "api/vision.ts": {
       "maxDuration": 60
@@ -6,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "test/primary-entry-guard": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
       "feat/barista-v60": false,
@@ -16,6 +21,7 @@
       "fix/137-recipe-grind-preservation": false,
       "fix/67-keep-scenario-advice-local": false,
       "fix/journal-step-coverage": false,
+      "dot/journal-read-no-rewrite": false,
       "feat/bmux-01-foundation": false,
       "feat/bmux-02a-shell": false,
       "dot/bm-scale-picker-cancel": false,
@@ -29,6 +35,9 @@
       "feat/bm05-journal-cup-comparison": false,
       "feat/bm09-bean-library-search": false,
       "feat/ux016-lab-groups": false,
+      "feat/lab-water-profiles": false,
+      "feat/v60-cup-water": false,
+      "feat/v60-compare-water": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
@@ -47,6 +56,7 @@
       "fix/131-fresh-journal-backup": false,
       "dot/protected-journal-recovery-guide": false,
       "dot/142-bean-edit-integrity": false,
+      "dot/coffeejson-lot-link": false,
       "dot/journal-fast-cup-picker": false,
       "dot/library-row-consistency": false,
       "dot/255-mobile-v60-prebrew": false,
