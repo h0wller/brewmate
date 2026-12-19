@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { deflateSync } from 'node:zlib'
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const document = {
   coffeejson: '1.3',
@@ -18,12 +18,21 @@ const document = {
   }],
 }
 for (const width of [320, 390]) {
-  test(`CoffeeJSON share preview at ${width}px does not write to the journal`, async ({ page }) => {
+  test(`CoffeeJSON share preview at ${width}px does not write to the journal`, async ({ page, baseURL }, info) => {
     await page.setViewportSize({ width, height: 844 })
     let sourceVisited = false
     await page.route('https://theangryroaster.com/**', route => { sourceVisited = true; return route.abort() })
-    const payload = (width === 320 ? deflateSync(JSON.stringify(document)) : Buffer.from(JSON.stringify(document))).toString('base64url')
-    await page.goto('/r?d=' + payload)
+    const plain = Buffer.from(JSON.stringify(document)).toString('base64url')
+    let url = '/r?d=' + plain
+    if (width === 320) {
+      await mkdir(info.outputDir, { recursive: true })
+      const input = info.outputPath('lot.json')
+      const qr = info.outputPath('lot.svg')
+      await writeFile(input, JSON.stringify(document))
+      url = execFileSync(process.execPath, ['scripts/coffeejson-qr.mjs', '--public', baseURL!, input, qr], { encoding: 'utf8' }).trim()
+      expect(await readFile(qr, 'utf8')).toContain('<svg')
+    }
+    await page.goto(url)
     await expect(page.getByRole('heading', { name: 'Gesha Buesaco', exact: true })).toBeVisible()
     await expect(page.getByText('93 °C', { exact: true })).toBeVisible()
     await expect(page.getByRole('list', { name: 'Шаги из ссылки' }).getByRole('listitem')).toHaveText([
