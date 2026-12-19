@@ -74,7 +74,9 @@
       "dot/cupping-organizer-entry": false,
       "dot/barista-and-journal-delivery": false,
       "dot/cva-103-tone-contrast": false,
-      "fix/room-cupping-reconnect": false
+      "fix/room-cupping-reconnect": false,
+      "feat/134-equipment-catalog-auto": false,
+      "bot/equipment-catalog-*": false
     }
   }
 }
