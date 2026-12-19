@@ -6,7 +6,6 @@
   },
   "git": {
     "deploymentEnabled": {
-      "local/switch-journal": false,
       "local/v60-grind-before-start": false,
       "feat/barista-v60": false,
       "fix/234-timer-rollback-checkpoint": false,
@@ -31,6 +30,7 @@
       "fix/r2-bluefy-help": false,
       "feat/bm06-first-brew-intent": false,
       "feat/bm05-compare-pour-steps": false,
+      "local/switch-journal": false,
       "feat/bm07-cva-forms": false,
       "feat/bm07-cva-probe-export": false,
       "fix/270-cva-draft-recovery": false,
