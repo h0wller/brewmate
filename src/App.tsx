@@ -283,6 +283,8 @@ export default function App() {
         const bean: BeanProfile = {
           id: uid(), name: input?.name ?? '', createdAt: Date.now(),
           ...(input?.origin ? { origin: input.origin } : {}),
+          ...(input?.variety ? { variety: input.variety } : {}),
+          ...(input?.elevationM ? { elevationM: input.elevationM } : {}),
           ...(input?.notes ? { notes: input.notes } : {}),
           ...(input?.process ? { process: input.process } : {}),
           ...(input?.roastLevel ? { roastLevel: input.roastLevel } : {}),

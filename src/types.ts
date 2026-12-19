@@ -1,3 +1,4 @@
+import type { BeanElevationM } from './beans/beanFacts'
 import type { GrindSize } from './grinders/size'
 import type { WaterTdsBand } from './water/tds'
 
@@ -177,6 +178,9 @@ export interface BeanProfile {
   id: string
   name: string
   origin?: string
+  variety?: string
+  /** Label altitude in metres above sea level; a single value has equal bounds. */
+  elevationM?: BeanElevationM
   process?: string
   roastLevel?: 'light' | 'medium' | 'dark'
   agtron?: number

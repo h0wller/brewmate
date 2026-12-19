@@ -10,7 +10,7 @@ for (const width of [320, 390]) {
     let requestBody: Record<string, unknown> | undefined
     await page.route('**/api/vision', async route => {
       requestBody = route.request().postDataJSON()
-      await route.fulfill({ json: { result: { bean: { name: 'Руанда', origin: '', roastLevel: 'light', temp: 100 } } } })
+      await route.fulfill({ json: { result: { bean: { name: 'Руанда', origin: '', variety: 'Red Bourbon', process: 'washed', elevationM: { min: 1700, max: 1900 }, roastLevel: 'light', temp: 100 } } } })
     })
     await page.goto('/#/')
     const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
@@ -26,10 +26,17 @@ for (const width of [320, 390]) {
     await expect(bag.getByLabel('Название зерна')).toHaveValue('Руанда')
     expect(requestBody).toEqual({ task: 'package-label', image: expect.stringMatching(/^data:image\/jpeg;base64,/) })
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+    await expect(bag.getByRole('combobox', { name: 'Обработка' })).toHaveValue('washed')
+    await expect(bag.getByLabel('Разновидность')).toHaveValue('Red Bourbon')
+    await expect(bag.getByLabel('Высота, м над уровнем моря')).toHaveValue('1700–1900')
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
     await bag.getByLabel('Название зерна').fill('Руанда Киву')
     await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
     await expect(page.getByRole('heading', { name: 'Руанда Киву' })).toBeVisible()
+    await expect(page.getByText('Мытый · Red Bourbon · 1700–1900 м', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toMatchObject([
+      { name: 'Руанда Киву', variety: 'Red Bourbon', process: 'washed', elevationM: { min: 1700, max: 1900 } },
+    ])
     await page.getByRole('combobox', { name: 'Способ заваривания', exact: true }).selectOption('v60')
     await page.getByRole('combobox', { name: 'Вода', exact: true }).selectOption('bottled')
     const plan = page.getByRole('region', { name: 'Стартовый рецепт' })
@@ -67,6 +74,11 @@ test('photo failure and explicit manual path both keep the first bean editable',
   await expect(bag.getByRole('status')).toContainText('Введи зерно вручную')
   await expect(bag.getByLabel('Название зерна')).toHaveValue('')
   await bag.getByLabel('Название зерна').fill('Зерно без сети')
+  await bag.getByLabel('Высота, м над уровнем моря').fill('2000–1800')
+  await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
+  await expect(bag.getByRole('alert')).toContainText('Укажи число или диапазон')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
+  await bag.getByLabel('Высота, м над уровнем моря').fill('')
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
   await expect(page.getByRole('heading', { name: 'Зерно без сети', exact: true })).toBeVisible()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toMatchObject([{ name: 'Зерно без сети' }])

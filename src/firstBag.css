@@ -41,3 +41,12 @@
   padding-inline: 10px;
 }
 .first-bag-gallery { padding-inline: 8px; }
+
+.first-bag-bean-facts {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.first-bag-bean-facts legend { padding: 0; margin-block-end: 8px; }
+.bean-elevation-field { display: grid; gap: 6px; min-inline-size: 0; }
+.bean-elevation-field input[aria-invalid="true"] { border-color: var(--warn, #ff6961); }

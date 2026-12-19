@@ -6,7 +6,9 @@ import {
 } from './beans/engine'
 import type { MethodKey, MoccamasterMode, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
-import { beanProcessLabel } from './beans/processLabel'
+import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
+import { BeanElevationField } from './beans/BeanElevationField'
+import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
@@ -66,6 +68,8 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const basicsTitle = useId()
   const fieldId = useId()
   const brewTitle = useId()
+  const [elevationText, setElevationText] = useState(() => formatBeanElevation(bean.elevationM))
+  const [elevationError, setElevationError] = useState(false)
   const [starterWater, setStarterWater] = useState(loadStarterWater)
   const [busy, setBusy] = useState(false)
   const [busyAI, setBusyAI] = useState(false)
@@ -206,6 +210,13 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   )
 
   if (onStarterBrew) {
+    const elevation = formatBeanElevation(bean.elevationM)
+    const lotFacts = [
+      bean.origin,
+      bean.process && beanProcessLabel(bean.process),
+      typeof bean.variety === 'string' ? bean.variety : '',
+      elevation && elevation + ' м',
+    ].filter(Boolean).join(' · ')
     const rationale = method === 'moccamaster'
       ? 'Выбран режим капельной кофеварки: объём воды и помол рассчитаны для неё.'
       : bean.roastLevel === 'dark'
@@ -216,6 +227,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     return <div className="beanEditor starter-recipe">
       <button type="button" className="back" onClick={onBack}>← Сегодня</button>
       <h1 tabIndex={-1} ref={heading => { if (heading && document.activeElement === document.body) heading.focus() }}>{bean.name}</h1>
+      {lotFacts && <p className="small">{lotFacts}</p>}
       <label>Способ заваривания<select value={method ?? ''} onChange={e => {
         const value = e.target.value as MethodKey
         if (Object.hasOwn(METHODS, value)) chooseMethod(value)
@@ -246,6 +258,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           <details>
             <summary>Подробнее о рецепте</summary>
             <p className="small">{PRESET_DISCLAIMER} {PRESET_EVIDENCE[method].boundary}</p>
+            <p className="small">Что меняет план: способ, доза, обжарка и, для некоторых методов, её дата. Происхождение, разновидность, обработка и высота описывают лот: по ним не назначаем градусы или помол автоматически.</p>
             {rec.tips.map((tip, index) => <p className="small" key={index}>{tip}</p>)}
             {PRESET_EVIDENCE[method].source && <p className="small"><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{PRESET_EVIDENCE[method].source?.label}</a></p>}
           </details>
@@ -285,13 +298,24 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <div className="row"><label htmlFor={fieldId + "-origin"}>Регион</label>
         <input id={fieldId + "-origin"} value={bean.origin ?? ''} onChange={e => set({ origin: e.target.value })} placeholder="Yirgacheffe" /></div>
 
-      <div className="row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Обработка"><span>Обработка</span>
-        {['washed', 'natural', 'honey', 'anaerobic'].map(p => (
-          <button key={p} className={'chip' + (bean.process === p ? ' on' : '')}
-            aria-pressed={bean.process === p}
-            onClick={() => set({ process: bean.process === p ? undefined : p })}>{beanProcessLabel(p)}</button>
-        ))}
+      <div className="row"><label htmlFor={fieldId + "-process"}>Обработка</label>
+        <select id={fieldId + "-process"} value={bean.process ?? ''} onChange={e => set({ process: e.target.value || undefined })}>
+          <option value="">Не указана</option>
+          {bean.process && !BEAN_PROCESSES.some(([key]) => key === bean.process) && <option value={bean.process}>{bean.process}</option>}
+          {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+        </select>
       </div>
+      <div className="row"><label htmlFor={fieldId + "-variety"}>Разновидность</label>
+        <input id={fieldId + "-variety"} value={typeof bean.variety === 'string' ? bean.variety : ''} maxLength={140}
+          onChange={e => set({ variety: e.target.value || undefined })} /></div>
+      <BeanElevationField value={elevationText} onChange={value => { setElevationText(value); setElevationError(false) }}
+        onBlur={() => {
+          const elevation = parseBeanElevation(elevationText)
+          if (elevationText.trim() && !elevation) { setElevationError(true); return }
+          const formatted = formatBeanElevation(elevation)
+          if (formatted !== formatBeanElevation(bean.elevationM)) set({ elevationM: elevation })
+          setElevationText(formatted)
+        }} invalid={elevationError} />
 
       <div className="row"><label htmlFor={fieldId + "-date"}>Дата обжарки</label>
         <input id={fieldId + "-date"} type="date" value={bean.roastDate ?? ''}
