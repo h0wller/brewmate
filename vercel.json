@@ -10,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "test/brewmate-quality-gate": false,
       "feat/scan-bean-details": false,
       "feat/first-bag-local-ocr": false,
       "fix/first-bag-scan-recovery": false,
