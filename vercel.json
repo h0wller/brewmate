@@ -10,6 +10,7 @@
       "feat/barista-v60": false,
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
+      "fix/journal-cup-choice": false,
       "fix/238-local-history-test": false,
       "fix/67-keep-scenario-advice-local": false,
       "feat/bmux-01-foundation": false,

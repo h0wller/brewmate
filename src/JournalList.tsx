@@ -5,7 +5,7 @@ import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { compareCups } from './brewlog/compare'
-import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
 import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
@@ -57,6 +57,10 @@ export function JournalList({ logs, onOpen }: {
   const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
+  // Positions in the full journal stay the same as either search changes.
+  const cupNumbers = useMemo(() => comparing
+    ? new Map(sorted.map((log, index) => [log.id, sorted.length - index]))
+    : null, [comparing, sorted])
   const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
   const compareResults = useMemo(() => {
     if (!comparing) return { count: 0, recent: [] }
@@ -76,7 +80,11 @@ export function JournalList({ logs, onOpen }: {
   const compareOptions = [
     ...[first, second].filter((cup): cup is BrewLog => Boolean(cup && !compareResults.recent.some(log => log.id === cup.id))),
     ...compareResults.recent,
-  ].map(log => ({ id: log.id, label: `${log.title} · ${fmtDate(log.startedAt)}` }))
+  ].map(log => ({
+    id: log.id,
+    label: [`№${cupNumbers?.get(log.id)}`, log.title, log.beanName, planValue(log, 'doseG', ' г'), fmtDate(log.startedAt)]
+      .filter(Boolean).join(' · '),
+  }))
   const matches = terms.length ? sorted.filter(log => {
     const text = searchText([log.title, log.beanName, log.notes].join(' '))
     return terms.every(term => text.includes(term))
@@ -218,7 +226,7 @@ export function JournalList({ logs, onOpen }: {
       {cards.map(({ log: l, confirmedRating }) => (
         <div className="card" key={l.id} {...clickableProps(() => onOpen(l.id))}>
           <div className="grow">
-            <div>{l.title}{confirmedRating !== undefined ? (
+            <div>{cupNumbers && `№${cupNumbers.get(l.id)} · `}{l.title}{confirmedRating !== undefined ? (
               <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
             ) : null}</div>
             {confirmedRating === undefined && (

@@ -168,6 +168,10 @@ test('finds older cups offline with bounded pickers and retains the selected pai
     method: 'v60', doseG: 15, waterG: 250, finalG: 225, tempC: 93, steps: [],
     startedAt: i + 1, createdAt: i + 1001, durationS: 90,
   }))
+  // Three saved cups with the same title in the same minute, including two identical plans.
+  cups[298] = { ...cups[298], title: 'V60 299', beanName: 'Кения', doseG: 16 }
+  cups[297] = { ...cups[297], title: 'V60 299', beanName: 'Кения', doseG: 16 }
+  cups[299].beanName = 'Руанда'
   const key = 'brewmate.logs.v1'
   await context.addInitScript(({ cups, key }) => localStorage.setItem(key, JSON.stringify(cups)), { cups, key })
   await page.goto('/#/journal')
@@ -189,7 +193,17 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   await first.press('ArrowDown')
   await expect(first).toHaveValue('rank-0')
   await search.fill('V60 299')
-  await second.selectOption('rank-299')
+  await expect(second.getByRole('option', { name: /V60 299/ })).toHaveCount(3)
+  const names = await second.getByRole('option', { name: /V60 299/ }).allTextContents()
+  expect(new Set(names).size).toBe(3)
+  expect(names[0]).toMatch(/Руанда.*15 г/)
+  expect(names[1]).toMatch(/Кения.*16 г/)
+  await expect(page.getByRole('button', { name: /№299 · V60 299.*Кения/ })).toHaveCount(1)
+  await second.selectOption({ label: names[1] })
+  await expect(second).toHaveValue('rank-298')
+  await search.fill('Руанда')
+  await expect(second.locator('option:checked')).toHaveText(names[1])
+  await second.selectOption({ label: names[0] })
   await expect(first).toHaveValue('rank-0')
   await expect(second.getByRole('option', { name: /Старая проба/ })).toBeDisabled()
 
