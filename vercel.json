@@ -10,6 +10,9 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/scan-bean-details": false,
+      "feat/first-bag-local-ocr": false,
+      "fix/first-bag-scan-recovery": false,
       "test/primary-entry-guard": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
@@ -98,7 +101,8 @@
       "dot/journal-comparison-v0-recovery": false,
       "feat/134-equipment-catalog-auto": false,
       "bot/equipment-catalog-*": false,
-      "dot/cupping-single-entry": false
+      "dot/cupping-single-entry": false,
+      "dot/recipes-menu-label": false
     }
   }
 }

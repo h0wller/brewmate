@@ -74,7 +74,10 @@ test('photo failure and explicit manual path both keep the first bean editable',
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Выбрать фото' }).click()])
   await chooser.setFiles(image)
   await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
-  await expect(bag.getByRole('status')).toContainText('Введи зерно вручную')
+  await expect(bag.getByRole('status')).toContainText('Нет связи')
+  await expect(bag.getByLabel('Название зерна')).toHaveCount(0)
+  await expect(bag.getByRole('button', { name: 'Повторить распознавание' })).toBeVisible()
+  await bag.getByRole('button', { name: 'Ввести вручную' }).click()
   await expect(bag.getByLabel('Название зерна')).toHaveValue('')
   await bag.getByLabel('Название зерна').fill('Зерно без сети')
   await bag.getByLabel('Высота, м над уровнем моря').fill('2000–1800')
@@ -110,3 +113,300 @@ test('V60 saves a simple water choice without guessing chemistry or adding a pro
   await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
   await expect(water).toHaveValue('')
 })
+
+test('empty scans and limits keep the same photo and require an explicit retry', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/vision', async route => {
+    requests++
+    if (requests === 1) return route.fulfill({ json: { result: { bean: {} } } })
+    if (requests === 2) return route.fulfill({ status: 429, json: { error: 'limit', scope: 'user' } })
+    if (requests === 3) return route.fulfill({ status: 503, json: { error: 'busy' } })
+    return route.fulfill({ json: { result: { bean: { name: 'Кения', origin: 'Nyeri' } } } })
+  })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles(image)
+  await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+  const retry = bag.getByRole('button', { name: 'Повторить распознавание' })
+  for (const reason of [/Этикетка не прочиталась/, /Личный бесплатный лимит/, /Сервис распознавания не ответил/]) {
+    await expect(bag.getByRole('status')).toContainText(reason)
+    await expect(bag.getByLabel('Название зерна')).toHaveCount(0)
+    await expect(bag.getByText('Фото выбрано.', { exact: false })).toBeVisible()
+    await retry.click()
+  }
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('Кения')
+  expect(requests).toBe(4)
+})
+
+test('camera fallback still sends a newly encoded JPEG, never the original', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.createImageBitmap = async () => { throw new DOMException('Format not supported', 'NotSupportedError') }
+  })
+  await page.route('**/api/vision', async route => {
+    const body = route.request().postDataJSON()
+    expect(body.image).toMatch(/^data:image\/jpeg;base64,/)
+    await route.fulfill({ json: { result: { bean: { name: 'С камеры' } } } })
+  })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles(image)
+  await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('С камеры')
+})
+
+test('reviews and replaces a local photo without sending it', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => {
+    const revoke = URL.revokeObjectURL.bind(URL)
+    const revoked: string[] = []
+    Object.defineProperty(window, 'testRevokedPhotoUrls', { value: revoked })
+    URL.revokeObjectURL = (url: string) => {
+      revoked.push(url)
+      revoke(url)
+    }
+  })
+  let requests = 0
+  await page.route('**/api/vision', async route => { requests++; await route.abort() })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  await expect(bag.getByText('Сними этикетку крупным планом.', { exact: false })).toBeVisible()
+  const select = async (label: string, name: string) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      bag.getByRole('button', { name: label, exact: true }).click(),
+    ])
+    await chooser.setFiles({ ...image, name })
+  }
+  await select('Сфотографировать пачку', 'first.png')
+  const preview = bag.getByRole('img', { name: 'Выбранное фото пачки' })
+  await expect(preview).toBeVisible()
+  await expect(preview).toHaveJSProperty('naturalWidth', 16)
+  await expect(preview).toHaveAttribute('src', /^blob:/)
+  const firstUrl = await preview.getAttribute('src')
+  await select('Переснять', 'second.png')
+  await expect(preview).not.toHaveAttribute('src', firstUrl!)
+  await expect(preview).toHaveJSProperty('naturalWidth', 16)
+  const secondUrl = await preview.getAttribute('src')
+  await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+  await expect(preview).toHaveCount(0)
+  await expect(bag.getByLabel('Название зерна')).toBeFocused()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testRevokedPhotoUrls'))).toEqual([firstUrl, secondUrl])
+  expect(requests).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('can read a clear label on device without sending the photo', async ({ context, page, baseURL }) => {
+  test.setTimeout(90_000)
+  const origin = new URL(baseURL!).origin
+  const outbound: string[] = []
+  const assets: string[] = []
+  const requests = (req: { method(): string; url(): string }) => {
+    const url = new URL(req.url())
+    if (url.origin !== origin || req.method() !== 'GET' || url.pathname === '/api/vision') outbound.push(req.url())
+    if (url.pathname.startsWith('/local-ocr/')) assets.push(url.pathname)
+  }
+  context.on('request', requests)
+  await context.route('**/*', route => {
+    const r = route.request()
+    return r.method() === 'GET' && new URL(r.url()).origin === origin
+      ? route.continue()
+      : route.abort()
+  })
+  await page.goto('/#/')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 900
+    canvas.height = 490
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#121212'
+    ctx.font = '44px sans-serif'
+    const lines = ['Coffee name: Rwanda Kivu', 'Country: Rwanda', 'Variety: Bourbon', 'Process: washed', 'Altitude: 1850 m']
+    lines.forEach((text, i) => ctx.fillText(text, 40, 90 + 75 * i))
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles({ name: 'test-label.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await expect(bag.getByRole('img')).toHaveJSProperty('naturalWidth', 900)
+  expect(assets).toHaveLength(0)
+  await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
+  await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
+  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveValue('Rwanda Kivu', { timeout: 60_000 })
+  await bag.getByText('Текст с этикетки', { exact: true }).click()
+  await expect(bag.getByRole('button', { name: /Coffee name: Rwanda Kivu/i })).toBeVisible()
+  await expect(bag.getByRole('textbox', { name: 'Страна или регион', exact: true })).toHaveValue('Rwanda')
+  await expect(bag.getByRole('textbox', { name: 'Разновидность', exact: true })).toHaveValue('Bourbon')
+  expect(assets).toContain('/local-ocr/v7/worker.min.js')
+  expect(outbound).toEqual([])
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
+})
+
+test('unclassified local text waits for manual entry and can fill chosen fields line by line', async ({ context, page, baseURL }) => {
+  test.setTimeout(90_000)
+  const width = page.viewportSize()?.width === 390 ? 390 : 320
+  await page.setViewportSize({ width, height: 568 })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => {
+          if (Reflect.has(window, 'copiedLabel')) throw new Error('Clipboard permission denied')
+          Reflect.set(window, 'copiedLabel', value)
+        },
+      },
+    })
+  })
+  const origin = new URL(baseURL!).origin
+  let outbound = 0
+  await context.route('**/*', route => {
+    const r = route.request()
+    const url = new URL(r.url())
+    if (r.method() === 'GET' && url.origin === origin && url.pathname !== '/api/vision') return route.continue()
+    outbound++
+    return route.abort()
+  })
+  await page.goto('/#/')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 750
+    canvas.height = 300
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#111'
+    ctx.font = '58px sans-serif'
+    const lines = ['NORTH STAR', 'KIVU', 'Washing Station', 'Rwanda']
+    lines.forEach((line, i) => ctx.fillText(line, 36, 60 + 72 * i))
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles({ name: 'unlabelled.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
+  await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
+  await expect(bag.getByRole('status')).toContainText('Не удалось заполнить поля', { timeout: 60_000 })
+  await expect(bag.getByRole('img')).toBeVisible()
+  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveCount(0)
+  await bag.getByText('Текст с этикетки', { exact: true }).click()
+  await expect(bag.locator('.first-bag-label-raw')).toContainText(/KIVU.*Washing Station/s)
+  await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+  const name = bag.getByRole('textbox', { name: 'Название зерна', exact: true })
+  const country = bag.getByRole('textbox', { name: 'Страна или регион', exact: true })
+  const variety = bag.getByRole('textbox', { name: 'Разновидность', exact: true })
+  await expect(name).toHaveValue('')
+  await bag.getByText('Текст с этикетки', { exact: true }).click()
+  const copy = bag.getByRole('button', { name: 'Скопировать весь текст' })
+  await copy.click()
+  await expect(bag.getByText('Текст с этикетки скопирован.', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'copiedLabel'))).toMatch(/NORTH STAR\s+KIVU\s+Washing Station\s+Rwanda/)
+  await copy.click()
+  await expect(bag.getByText(/Копирование недоступно/)).toBeVisible()
+  await expect(bag.locator('.first-bag-label-raw')).toContainText(/KIVU.*Washing Station/s)
+  const target = bag.getByLabel('Куда вставить строку')
+  await expect(target).toHaveValue('name')
+  await country.fill('Кения')
+  await bag.getByRole('button', { name: /^KIVU/ }).press('Enter')
+  const station = bag.getByRole('button', { name: /^Washing Station/ })
+  await station.click()
+  await station.click()
+  await expect(name).toHaveValue('KIVU Washing Station')
+  await expect(country).toHaveValue('Кения')
+  await target.selectOption('origin')
+  await bag.getByRole('button', { name: /^Rwanda/ }).click()
+  await expect(country).toHaveValue('Rwanda')
+  await bag.getByRole('button', { name: 'Отменить вставку' }).click()
+  await expect(country).toHaveValue('Кения')
+  await target.selectOption('variety')
+  await bag.getByRole('button', { name: /^KIVU/ }).click()
+  await expect(variety).toHaveValue('KIVU')
+  await variety.fill('Bourbon')
+  await expect(bag.getByRole('button', { name: 'Отменить вставку' })).toBeHidden()
+  await target.selectOption('name')
+  await name.fill('A'.repeat(120))
+  await station.click()
+  await expect(name).toHaveValue('A'.repeat(120))
+  await expect(bag.getByText(/не поместится/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
+  await name.fill('KIVU Washing Station')
+  await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
+  await expect(page.getByRole('heading', { name: 'KIVU Washing Station' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toMatchObject([
+    { name: 'KIVU Washing Station', origin: 'Кения', variety: 'Bourbon' },
+  ])
+  expect(outbound).toBe(0)
+})
+
+for (const width of [320, 390]) {
+  test(`partial scan after network retry keeps the photo and asks for a name at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    const sent: string[] = []
+    await page.route('**/api/vision', route => {
+      sent.push(route.request().postDataJSON().image)
+      return sent.length === 1 ? route.abort() : route.fulfill({
+        json: { result: { bean: { origin: 'Руанда', process: 'washed', variety: 'Red Bourbon' } } },
+      })
+    })
+    await page.goto('/#/')
+    const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+    await chooser.setFiles(image)
+    const preview = bag.getByRole('img')
+    const photo = await preview.getAttribute('src')
+    await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+    const retry = bag.getByRole('button', { name: 'Повторить распознавание' })
+    await expect(retry).toBeVisible()
+    await expect(preview).toHaveAttribute('src', photo!)
+    await expect(bag.getByRole('form')).toHaveCount(0)
+    await retry.click()
+    const name = bag.getByLabel('Название зерна')
+    await expect(name).toHaveAccessibleDescription('Допишите название зерна')
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toBe(sent[0])
+    await expect(bag.getByLabel('Страна или регион')).toHaveValue('Руанда')
+    await expect(bag.getByLabel('Обработка')).toHaveValue('washed')
+    await expect(bag.getByLabel('Разновидность')).toHaveValue('Red Bourbon')
+    const date = bag.getByLabel('Дата обжарки')
+    await expect(date).toBeHidden()
+    const save = bag.locator('button[type=submit]')
+    await expect(save).toHaveCount(1)
+    await expect(save).toBeInViewport({ ratio: 1 })
+    await save.click()
+    await expect(name).toBeFocused()
+    await name.fill('Киву')
+    await expect(bag.getByText('Допишите название зерна')).toHaveCount(0)
+    await bag.getByText('Дополнить данные о зерне').click()
+    await date.fill('2026-03-10')
+    await expect(date).toBeVisible()
+    const beans = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))
+    expect(await beans()).toEqual([])
+    await save.click()
+    await expect(page.getByRole('heading', { name: 'Киву', exact: true })).toBeVisible()
+    expect(await beans()).toMatchObject([{ name: 'Киву', roastDate: '2026-03-10', origin: 'Руанда', process: 'washed', variety: 'Red Bourbon' }])
+    await expect(page.getByRole('timer')).toHaveCount(0)
+  })
+
+  test(`long scanned name and roast details stay visible until confirmation at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    const bean = { name: 'Эфиопия Гуджи '.repeat(7).trim(), roastLevel: 'light', roastDate: '2026-03-10', notes: 'Мёд' }
+    await page.route('**/api/vision', route => route.fulfill({ json: { result: { bean } } }))
+    await page.goto('/#/')
+    const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+    await chooser.setFiles(image)
+    await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+    const name = bag.getByLabel('Название зерна')
+    await expect(name).toHaveValue(bean.name)
+    expect(await name.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await expect(bag.getByRole('combobox', { name: 'Обжарка', exact: true })).toHaveValue('light')
+    await expect(bag.getByLabel('Дата обжарки')).toBeVisible()
+    await expect(bag.getByLabel('Заметки с пачки')).toBeVisible()
+    await expect(bag.getByLabel('Страна или регион')).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
+    await expect(page.getByRole('timer')).toHaveCount(0)
+  })
+}

@@ -397,7 +397,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await page.getByRole('navigation', { name: 'Основная навигация' })
     .getByRole('button', { name: 'Сегодня', exact: true }).click()
   await expect(page).toHaveURL(/#\/$/)
-  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
   await expect(page).toHaveURL(/#\/recipes$/)
   await expect(page.getByText(created.title, { exact: true })).toBeVisible()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
