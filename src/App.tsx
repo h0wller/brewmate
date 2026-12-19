@@ -452,7 +452,8 @@ export default function App() {
             <BrewTimer key={r.id} recipe={r} onLog={addLog}
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
-                : undefined} />
+                : undefined}
+              history={logs} />
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }

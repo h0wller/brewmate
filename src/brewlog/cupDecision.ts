@@ -98,7 +98,7 @@ export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
     !sameSetting(sources[0].grind.setting, recipe.grind.setting)
 }
 
-export function trialSource(log: BrewLog, history: BrewLog[]) {
+export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[]) {
   if (!log.recipeId) return
   try {
     const raw = localStorage.getItem(sourceKey(log.recipeId))

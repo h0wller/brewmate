@@ -54,3 +54,33 @@ export function saveWaterProfiles(previous: WaterProfile[], next: WaterProfile[]
   }
   storage.setItem(WATER_KEY, JSON.stringify(validate(next)))
 }
+
+// A cup records what was selected, without the mutable profile ID or private source note.
+export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds'>
+
+export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const row = value as Record<string, unknown>
+  const name = row.name
+  if (typeof name !== 'string' || !name.trim()) return
+  const result: WaterSnapshot = { name }
+  for (const key of ['gh', 'alkalinity', 'tds'] as const) {
+    const amount = row[key]
+    if (typeof amount === 'number' && Number.isFinite(amount) && amount >= 0) {
+      result[key] = amount
+    }
+  }
+  return result
+}
+
+export function describeWater(value: unknown) {
+  const water = waterSnapshot(value)
+  if (!water) return 'не указана'
+  const { name, gh, alkalinity, tds } = water
+  return [
+    name,
+    gh === undefined ? undefined : `GH ${gh} мг/л CaCO₃`,
+    alkalinity === undefined ? undefined : `Щёлочность ${alkalinity} мг/л CaCO₃`,
+    tds === undefined ? undefined : `TDS ${tds} мг/л`,
+  ].filter(Boolean).join(' · ')
+}
