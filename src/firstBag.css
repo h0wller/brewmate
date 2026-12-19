@@ -93,3 +93,11 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+.first-bag-scan { gap: 6px; }
+.first-bag-scan > label { gap: 3px; }
+.first-bag-scan > label > textarea[required] {
+  field-sizing: content;
+  padding-block: 9px;
+  overflow-wrap: anywhere;
+}
