@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
@@ -15,11 +15,16 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   onCreate: (s: CuppingSession) => void
   onDelete: (id: string) => void
 }) {
-  const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
   const [n, setN] = useState(2)
-  const [form, setForm] = useState<'sca' | 'coe'>('sca')
+  const [form, setForm] = useState<CuppingSession['form'] | null>(null)
   const titleId = useId()
+  const setupHeading = useId()
+  const classicHeading = useRef<HTMLHeadingElement>(null)
+  const startAction = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (form) classicHeading.current?.focus()
+  }, [form])
   const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>> | null>(null)
   const [attempt,setAttempt] = useState(0)
   const [hosted] = useState(activeHostedRoom)
@@ -36,6 +41,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   }
 
   const create = () => {
+    if (!form) return
     onCreate({
       id: uid(),
       title: title.trim() || `Каппинг ${new Date().toLocaleDateString('ru-RU')}`,
@@ -43,7 +49,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       createdAt: Date.now(),
       lots: Array.from({ length: n }, (_, i) => emptyLot(`Лот ${i + 1}`)),
     })
-    setCreating(false)
+    setForm(null)
     setTitle('')
   }
 
@@ -52,42 +58,40 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <h1>Каппинг 🧪</h1>
       {hosted && <button type="button" className="chip"
         onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
-      <CvaForms entry={openCva => <CuppingStart onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={method => {
-        if (method === 'sca-2004') { setForm('sca'); setCreating(true); return }
-        openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
-      }} />} />
-      <div className="header">
-        <h2>Классический каппинг</h2>
-        <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-          aria-label="Новый каппинг" aria-expanded={creating}
-          onClick={() => setCreating(c => !c)}>+</button>
-      </div>
-
-      {creating && (
-        <div className="card" style={{ display: 'block', cursor: 'default' }}>
-          <div className="row">
-            <label htmlFor={titleId}>Название</label>
-            <input id={titleId} value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
-          </div>
-          <div className="row">
-            <label>Лотов</label>
-            <div className="stepper">
-              <button aria-label="Меньше лотов" onClick={() => setN(v => Math.max(1, v - 1))}>−</button>
-              <span className="val">{n}</span>
-              <button aria-label="Больше лотов" onClick={() => setN(v => Math.min(8, v + 1))}>+</button>
+      <CvaForms entry={openCva => <>
+        <CuppingStart onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={(method, action) => {
+          if (method === 'sca-2004' || method === 'coe') {
+            startAction.current = action
+            setForm(method === 'coe' ? 'coe' : 'sca')
+            if (form === (method === 'coe' ? 'coe' : 'sca')) classicHeading.current?.focus()
+            return
+          }
+          setForm(null)
+          openCva(method === 'sca-104-2024' ? 'affective' : 'descriptive')
+        }} />
+        {form && (
+          <form className="card" style={{ display: 'block', cursor: 'default' }} aria-labelledby={setupHeading}
+            onSubmit={event => { event.preventDefault(); create() }}>
+            <h3 id={setupHeading} ref={classicHeading} tabIndex={-1}>{form === 'sca' ? 'Настройка классического SCA' : 'Настройка CoE'}</h3>
+            <div className="row">
+              <label htmlFor={titleId}>Название</label>
+              <input id={titleId} name="title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Эфиопия vs Кения" />
             </div>
-          </div>
-          <div className="row">
-            <label>Форма</label>
-            <button className={'chip' + (form === 'sca' ? ' on' : '')} aria-pressed={form === 'sca'}
-              onClick={() => setForm('sca')}>SCA</button>
-            <button className={'chip' + (form === 'coe' ? ' on' : '')} aria-pressed={form === 'coe'}
-              onClick={() => setForm('coe')}>CoE</button>
-          </div>
-          <p className="small" role="note">{CUPPING_METHOD_LABEL[form]}</p>
-          <button className="btn" onClick={create}>Создать</button>
-        </div>
-      )}
+            <div className="row">
+              <span>Лотов</span>
+              <div className="stepper">
+                <button type="button" aria-label="Меньше лотов" onClick={() => setN(v => Math.max(1, v - 1))}>−</button>
+                <span className="val">{n}</span>
+                <button type="button" aria-label="Больше лотов" onClick={() => setN(v => Math.min(8, v + 1))}>+</button>
+              </div>
+            </div>
+            <p className="small" role="note">{CUPPING_METHOD_LABEL[form]}</p>
+            <button type="submit" className="btn">Создать</button>
+            <button type="button" className="chip" onClick={() => { setForm(null); startAction.current?.focus() }}>Отмена</button>
+          </form>
+        )}
+      </>} />
+      <h2>Классические сессии</h2>
 
       {sessions.map(s => {
         const scores = s.lots.map(l => scoreFor(s.form, l))
@@ -113,7 +117,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         )
       })}
 
-      {sessions.length === 0 && !creating && <div className="small">Нет сессий — создай первую 🧪</div>}
+      {sessions.length === 0 && <p className="small">Классических сессий пока нет.</p>}
     </div>
   )
 }
