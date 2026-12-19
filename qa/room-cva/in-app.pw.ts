@@ -494,3 +494,41 @@ test('SCA-103 guest returns to a paused room after losing connection and keeps d
     await expect(host.getByRole('region',{name:'Итоги сессии'})).toBeVisible()
   } finally { await guestContext.close() }
 })
+
+test('guest who opened an invitation without joining is not offered entry until availability returns', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  let available = true
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await guestContext.newPage()
+    await guest.route(/\/api\/cupping-room\?/, route => {
+      const path = new URL(route.request().url()).searchParams.get('path')
+      if (path === '/status') return route.fulfill(available
+        ? {json:{enabled:true,organizerCode:false,groupMethods:['sca-103-2024','sca-104-2024']}}
+        : {status:503,json:{enabled:false}})
+      return route.continue()
+    })
+    await guest.goto(invite)
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible()
+    await expect(host.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await guest.getByRole('button',{name:'← Каппинг'}).click()
+    await expect(guest.getByRole('region',{name:'Начать каппинг'})).toBeVisible()
+    available = false
+    await guest.goto(invite)
+    await expect(guest.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await expect(guest.getByText('Совместный режим пока недоступен.')).toBeVisible()
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toHaveCount(0)
+    available = true
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible({timeout:12_000})
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible({timeout:10_000})
+  } finally { await guestContext.close() }
+})
