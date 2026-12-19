@@ -10,6 +10,9 @@ describe('local label hints', () => {
     expect(localLabelFields('Country:\nVariety: Bourbon\nProcess: washed\nОбработка: натуральная'))
       .toEqual({ name: '', origin: '', variety: 'Bourbon', notes: '' })
   })
+  it('removes a stray separator at the end of a labelled variety', () => {
+    expect(localLabelFields('GESHA BUESACO\nVariety: GESHA:').variety).toBe('GESHA')
+  })
   it('does not turn unsupported values or free text into facts', () => {
     expect(localLabelFields('RWANDA KIVU\nWashed\nElevation: 6080 ft\nОбработка: супер сухая\n1850'))
       .toEqual({ name: '', origin: '', notes: '' })

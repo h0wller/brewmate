@@ -244,3 +244,43 @@ test('can read a clear label on device without sending the photo', async ({ cont
   expect(outbound).toEqual([])
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
 })
+
+test('unclassified local text never opens an empty form by itself', async ({ context, page, baseURL }) => {
+  test.setTimeout(90_000)
+  const origin = new URL(baseURL!).origin
+  let outbound = 0
+  await context.route('**/*', route => {
+    const r = route.request()
+    const url = new URL(r.url())
+    if (r.method() === 'GET' && url.origin === origin && url.pathname !== '/api/vision') return route.continue()
+    outbound++
+    return route.abort()
+  })
+  await page.goto('/#/')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 750
+    canvas.height = 300
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#111'
+    ctx.font = '58px sans-serif'
+    ctx.fillText('GESHA BUESACO', 36, 110)
+    ctx.fillText('LAVENDER AND LIME', 36, 220)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles({ name: 'unlabelled.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
+  await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
+  await expect(bag.getByRole('status')).toContainText('Не удалось заполнить поля', { timeout: 60_000 })
+  await expect(bag.getByRole('img')).toBeVisible()
+  await expect(bag.getByLabel('Название зерна')).toHaveCount(0)
+  await expect(bag.getByLabel('Распознанный текст', { exact: true })).toHaveValue(/GESHA BUESACO/i)
+  await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await expect(bag.getByLabel('Распознанный текст', { exact: true })).toHaveValue(/GESHA BUESACO/i)
+  expect(outbound).toBe(0)
+})

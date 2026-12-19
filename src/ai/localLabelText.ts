@@ -17,7 +17,7 @@ export function localLabelFields(text: string): PackageLabel {
   return readPackageLabel({
     name: field('name|coffee name|название'),
     origin: field('country|origin|страна|происхождение'),
-    variety: field('variety|разновидность'),
+    variety: field('variety|разновидность')?.replace(/:+$/u, '').trimEnd(),
     elevationM: metres ? parseBeanElevation(metres) : undefined,
     process,
   }) ?? EMPTY_PACKAGE_LABEL

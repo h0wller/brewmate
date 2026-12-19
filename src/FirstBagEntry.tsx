@@ -68,6 +68,7 @@ export function FirstBagEntry({ onConfirm }: {
   }
   const manual = () => {
     reset(false)
+    setLocalText(localText)
     setForm(true)
   }
   const select = (next?: File) => {
@@ -93,6 +94,7 @@ export function FirstBagEntry({ onConfirm }: {
         setStatus('Этикетка не прочиталась. Пересними её крупнее или введи зерно вручную.')
         return
       }
+      setLocalText('')
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
       setStatus('Проверь, что прочиталось. Пустые поля можно оставить пустыми.')
@@ -123,9 +125,13 @@ export function FirstBagEntry({ onConfirm }: {
         return
       }
       const fields = localLabelFields(text)
+      setLocalText(text)
+      if (!hasPackageLabel(fields)) {
+        setStatus('Не удалось заполнить поля. Можно сверить прочитанное, переснять этикетку или ввести зерно вручную.')
+        return
+      }
       setLabel(fields)
       setElevationText(formatBeanElevation(fields.elevationM))
-      setLocalText(text)
       setStatus('Текст прочитан на устройстве. Проверь поля перед сохранением.')
       setPhoto(null)
       setForm(true)
@@ -179,6 +185,11 @@ export function FirstBagEntry({ onConfirm }: {
       </button>
     </details>}
     {status && <p role="status" className="small">{status}</p>}
+    {file && localText && <details>
+      <summary>Текст с этикетки</summary>
+      <label htmlFor={titleId + "-ocr-text"}>Распознанный текст</label>
+      <textarea id={titleId + "-ocr-text"} readOnly rows={3} value={localText} />
+    </details>}
     {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)
