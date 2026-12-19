@@ -10,7 +10,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
     doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }],
     startedAt: 1, createdAt: 100001, durationS: 45,
   }
-  const old = { ...raw, id: 'historic', title: 'Историческая чашка', rating: 5, beanName: 'Кения', notes: 'Мёд и ягоды' }
+  const old = { ...raw, id: 'historic', finalG: null, waterG: 0, doseG: 0, title: 'Историческая чашка', rating: 5, beanName: 'Кения', notes: 'Мёд и ягоды' }
   const ratedDraft = { ...raw, id: 'rated', title: 'Оценённая чашка' }
   const rated = updateBrewLogWithProvenance(
     { ...ratedDraft, provenance: createBrewLogProvenance(ratedDraft, 100001) }, { rating: 4, taste: 'balanced' }, 100002,
@@ -53,6 +53,8 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   await expect(filter).toHaveValue('all')
   await expect(plain.getByText('Оценка не поставлена')).toBeVisible()
   await expect(historic.getByText('Сохранённая оценка: 5/5, источник не подтверждён')).toBeVisible()
+  await expect(historic).toContainText('Доза не указана → Вода не указана')
+  await expect(plain).toContainText('15 г → план 250 г')
   await expect(historic.locator('.stars')).toHaveCount(0)
   await expect(scored.locator('.stars')).toHaveText('★★★★☆')
 
