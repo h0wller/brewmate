@@ -129,6 +129,78 @@ it('после сбоя gh pr create повторно открывает PR из
   expect(calls.filter(args => args[0] === 'pr' && args[1] === 'create')).toHaveLength(2)
 })
 
+it('после сбоя gh pr create и нового коммита в main без изменения seed переиспользует ветку без push', () => {
+  const { repo, seedPath, reportPath } = setup()
+  let failCreate = true
+  const { gh, calls } = makeGh({
+    create: () => {
+      if (failCreate) throw new Error('gh pr create: HTTP 500')
+      return 'https://example.test/pr/1'
+    },
+  })
+  const first = makeRunner(repo, gh)
+  expect(() => publishEquipmentCatalogUpdate({
+    repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: first.run,
+  })).toThrow(/HTTP 500/)
+  const branch = 'bot/equipment-catalog-2026-12-15'
+  const shaAfterPush = remoteBranch(repo, branch)
+
+  git(repo, 'checkout', 'main')
+  writeFileSync(join(repo, 'docs-note.txt'), 'main moved\n')
+  git(repo, 'add', '--', 'docs-note.txt')
+  git(repo, 'commit', '-m', 'main: unrelated change')
+  git(repo, 'push', 'origin', 'main')
+  writeFileSync(seedPath, seedText(NEW_SEED))
+  writeFileSync(reportPath, '## Обновление\n')
+
+  failCreate = false
+  const second = makeRunner(repo, gh)
+  const result = publishEquipmentCatalogUpdate({
+    repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: second.run,
+  })
+  expect(result).toMatchObject({ status: 'pr-created', reused: true, branch })
+  expect(second.gitCalls.some(args => args.includes('push'))).toBe(false)
+  expect(remoteBranch(repo, branch)).toBe(shaAfterPush)
+  expect(calls.filter(args => args[0] === 'pr' && args[1] === 'create')).toHaveLength(2)
+  const remoteRef = `refs/remotes/origin/${branch}`
+  git(repo, 'fetch', 'origin', `refs/heads/${branch}:${remoteRef}`)
+  expect(JSON.parse(git(repo, 'show', `${remoteRef}:${SEED_REL}`))).toEqual(NEW_SEED)
+})
+
+it('не переиспользует ветку, если main изменил seed после её создания', () => {
+  const { repo, seedPath, reportPath } = setup()
+  let failCreate = true
+  const { gh, calls } = makeGh({
+    create: () => {
+      if (failCreate) throw new Error('gh pr create: HTTP 500')
+      return 'https://example.test/pr/1'
+    },
+  })
+  const first = makeRunner(repo, gh)
+  expect(() => publishEquipmentCatalogUpdate({
+    repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: first.run,
+  })).toThrow(/HTTP 500/)
+  const branch = 'bot/equipment-catalog-2026-12-15'
+  const shaAfterPush = remoteBranch(repo, branch)
+
+  git(repo, 'checkout', 'main')
+  writeFileSync(seedPath, seedText({ sourceVersion: '2026-12-16', scales: [{ id: 'main-scale', label: 'Main Scale' }] }))
+  git(repo, 'add', '--', SEED_REL)
+  git(repo, 'commit', '-m', 'main: change seed')
+  git(repo, 'push', 'origin', 'main')
+  writeFileSync(seedPath, seedText(NEW_SEED))
+  writeFileSync(reportPath, '## Обновление\n')
+
+  failCreate = false
+  const second = makeRunner(repo, gh)
+  expect(() => publishEquipmentCatalogUpdate({
+    repoRoot: repo, seedPath, reportPath, env: { GITHUB_REF: 'refs/heads/main' }, run: second.run,
+  })).toThrow(/main изменил seed/)
+  expect(second.gitCalls.some(args => args.includes('push'))).toBe(false)
+  expect(remoteBranch(repo, branch)).toBe(shaAfterPush)
+  expect(calls.filter(args => args[0] === 'pr' && args[1] === 'create')).toHaveLength(1)
+})
+
 function foreignBranchUntouched(variant) {
   const { repo, seedPath, reportPath } = setup()
   const branch = 'bot/equipment-catalog-2026-12-15'

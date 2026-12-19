@@ -7,8 +7,8 @@
    bot/equipment-catalog-<версия>, затем создаётся Draft PR; в main не пишется.
 
    Безопасный повтор: если ветка уже есть на origin, она переиспользуется только
-   когда её diff относительно текущего HEAD — это ровно ожидаемый seed. Иначе
-   скрипт падает и не трогает ветку. */
+   когда от общей базы она меняет лишь seed, main этот seed не менял, а seed
+   ветки совпадает с ожидаемым. Иначе скрипт падает и не трогает ветку. */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
@@ -69,9 +69,15 @@ export function publishEquipmentCatalogUpdate({
   if (remoteBranch) {
     const remoteRef = `refs/remotes/origin/${branch}`
     run('git', ['fetch', 'origin', `+refs/heads/${branch}:${remoteRef}`])
-    const changed = run('git', ['diff', '--name-only', 'HEAD', remoteRef]).split(/\r?\n/).filter(Boolean)
-    if (changed.length !== 1 || changed[0] !== seedRel) {
-      throw new Error(`ветка ${branch} уже существует на origin и содержит посторонние изменения (${changed.join(', ') || 'нет отличий'}); не перезаписываю, нужно ручное ревью`)
+    const base = run('git', ['merge-base', 'HEAD', remoteRef]).trim()
+    if (!base) throw new Error(`не найдена общая база ветки ${branch} с HEAD; не перезаписываю, нужно ручное ревью`)
+    const branchChanges = run('git', ['diff', '--name-only', base, remoteRef]).split(/\r?\n/).filter(Boolean)
+    if (branchChanges.length !== 1 || branchChanges[0] !== seedRel) {
+      throw new Error(`ветка ${branch} уже существует на origin и содержит посторонние изменения от общей базы (${branchChanges.join(', ') || 'нет изменений'}); не перезаписываю, нужно ручное ревью`)
+    }
+    const mainChanges = run('git', ['diff', '--name-only', base, 'HEAD']).split(/\r?\n/).filter(Boolean)
+    if (mainChanges.includes(seedRel)) {
+      throw new Error(`main изменил seed после создания ветки ${branch}; не перезаписываю, нужно ручное ревью`)
     }
     let branchSeed
     try {
