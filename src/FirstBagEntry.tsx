@@ -93,8 +93,8 @@ export function FirstBagEntry({ onConfirm }: {
       <button ref={cameraButton} type="button" className="btn" onClick={() => capture.current?.click()} disabled={busy}>
         {file ? 'Переснять' : 'Сфотографировать пачку'}
       </button>
-      <button type="button" className="btn secondary" onClick={() => gallery.current?.click()} disabled={busy}>Выбрать фото</button>
       <button type="button" className="btn secondary" onClick={manual}>Ввести вручную</button>
+      <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={busy}>Выбрать фото из галереи</button>
     </div>}
     {file && <div className="first-bag-fields">
       <p className="small">Фото выбрано. Для распознавания уменьшенная копия уйдёт AI‑сервису. BrewMate не добавляет снимок в журнал.</p>

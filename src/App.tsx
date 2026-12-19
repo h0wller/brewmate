@@ -463,17 +463,19 @@ export default function App() {
                 heading.focus()
               }
             }}>{r.title}</h1>
-            {recipeContext(r)}
-            {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
-            {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
-              <div className="small">Помол не указан в плане.</div>}
-            {r.method === 'v60' && r.grind?.setting && (
-              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom' ||
-              !currentGrinder || (savedGrinder === currentGrinder && !sameGrinderProfile(r.grind.grinder, profile.grinder))
-                ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
-                : currentGrinder && currentGrinder !== savedGrinder &&
-                  <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
-            )}
+            <div className="timer-summary">
+              {recipeContext(r)}
+              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
+              {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
+                <div className="small">Помол не указан в плане.</div>}
+              {r.method === 'v60' && r.grind?.setting && (
+                !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom' ||
+                !currentGrinder || (savedGrinder === currentGrinder && !sameGrinderProfile(r.grind.grinder, profile.grinder))
+                  ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
+                  : currentGrinder && currentGrinder !== savedGrinder &&
+                    <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
+              )}
+            </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog}
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
@@ -662,8 +664,8 @@ export default function App() {
                 </button>
               ))}
             </section>
-          ) : !prepared && !prebrewBlocked && !recipesUnavailable
-            ? <p className="meta">{recipesAreEmpty ? 'Первую чашку можно начать в разделе «Заварить».' : 'Нет незавершённых чашек. Чтобы начать новую, откройте «Заварить».'}</p>
+          ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
+            ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Заварить».</p>
             : null}
         </div>
         )
