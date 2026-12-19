@@ -10,12 +10,14 @@ import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
 import { clickableProps } from './a11y'
 
-export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
+export function CuppingList({ sessions, onOpen, onCreate, onDelete, roomLaunch }: {
+  roomLaunch?: string
   sessions: CuppingSession[]
   onOpen: (id: string) => void
   onCreate: (s: CuppingSession) => void
   onDelete: (id: string) => void
 }) {
+  const [choosing, setChoosing] = useState(false)
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
   const [n, setN] = useState(2)
@@ -60,9 +62,20 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
       <div className="header">
         <h2>Классический каппинг</h2>
         <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-          aria-label="Новый каппинг" aria-expanded={creating}
-          onClick={() => setCreating(c => !c)}>+</button>
+          aria-label="Новый каппинг" aria-expanded={creating || choosing}
+          onClick={() => {
+            if (creating) setCreating(false)
+            else if (roomLaunch) setChoosing(c => !c)
+            else setCreating(true)
+          }}>+</button>
       </div>
+
+      {choosing && roomLaunch && (
+        <div className="card" role="group" aria-label="Как провести каппинг">
+          <button type="button" className="btn" onClick={() => { setChoosing(false); setCreating(true) }}>Одиночный каппинг</button>
+          <a className="btn secondary" href={roomLaunch}>Создать комнату</a>
+        </div>
+      )}
 
       {creating && (
         <div className="card" style={{ display: 'block', cursor: 'default' }}>
@@ -112,7 +125,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         )
       })}
 
-      {sessions.length === 0 && !creating && <div className="small">Нет сессий — создай первую 🧪</div>}
+      {sessions.length === 0 && !creating && !choosing && <div className="small">Нет сессий — создай первую 🧪</div>}
     </div>
   )
 }

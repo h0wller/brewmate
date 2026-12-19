@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test'
+
+test('BrewMate cupping entry offers solo and opens the real host lobby before tasting setup', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/cupping')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const create = page.getByRole('button', { name: 'Новый каппинг', exact: true })
+  await create.click()
+  const choice = page.getByRole('group', { name: 'Как провести каппинг' })
+  await expect(choice).toBeVisible()
+  await choice.getByRole('button', { name: 'Одиночный каппинг', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Соло V60')
+  await page.getByRole('button', { name: 'Создать', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^Соло V60/ })).toBeVisible()
+
+  await page.goto('/#/cupping')
+  await create.click()
+  await choice.getByRole('link', { name: 'Создать комнату', exact: true }).click()
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:4138\/#([a-f0-9]{32})$/)
+  await expect(page.getByRole('img', { name: 'QR-код для входа в комнату' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Создать каппинг', exact: true })).toBeVisible()
+  const room = page.url()
+  const hostKey = await page.evaluate(() => JSON.parse(localStorage.getItem('bm-cupping-prototype:' + location.hash.slice(1))!).host)
+  expect(room).not.toContain(hostKey)
+  const guest = await browser.newContext()
+  try {
+    const participant = await guest.newPage()
+    await participant.goto(room)
+    await expect(participant.getByRole('status')).toContainText('Ждём, пока ведущий создаст каппинг')
+    await expect(participant.getByRole('img', { name: 'QR-код для входа в комнату' })).toBeHidden()
+    await page.reload()
+    await expect(page).toHaveURL(room)
+    await expect(page.getByRole('img', { name: 'QR-код для входа в комнату' })).toBeVisible()
+    await page.getByRole('button', { name: 'Создать каппинг', exact: true }).click()
+    await expect(participant.getByText('Образцы: A, B, C')).toBeVisible()
+  } finally { await guest.close() }
+})
