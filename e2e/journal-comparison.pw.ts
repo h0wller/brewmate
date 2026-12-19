@@ -46,7 +46,7 @@ test('compares two saved journal cups offline without writing their data', async
         },
       })
     }
-    return JSON.stringify(Object.entries(localStorage))
+    return JSON.stringify(Object.entries(localStorage).sort())
   })
 
   await context.setOffline(true)
@@ -104,7 +104,7 @@ test('compares two saved journal cups offline without writing their data', async
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const after = await page.evaluate(() => ({
-    state: JSON.stringify(Object.entries(localStorage)),
+    state: JSON.stringify(Object.entries(localStorage).sort()),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,
     keys: (window as unknown as { __journalCompareKeys: string[] }).__journalCompareKeys,
   }))

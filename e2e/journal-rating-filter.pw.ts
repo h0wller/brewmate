@@ -44,7 +44,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
         },
       })
     }
-    return JSON.stringify(Object.entries(localStorage))
+    return JSON.stringify(Object.entries(localStorage).sort())
   })
   const filter = page.getByRole('combobox', { name: 'Оценка чашки' })
   const plain = page.getByRole('button', { name: /^Чашка без оценки/ })
@@ -89,7 +89,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   await historic.press('Enter')
   await expect(page).toHaveURL(/#\/journal\/historic$/)
   const after = await page.evaluate(() => ({
-    state: JSON.stringify(Object.entries(localStorage)),
+    state: JSON.stringify(Object.entries(localStorage).sort()),
     writes: (window as unknown as { __ratingFilterWrites: string[] }).__ratingFilterWrites,
     keys: (window as unknown as { __ratingFilterKeys: string[] }).__ratingFilterKeys,
   }))
