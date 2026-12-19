@@ -8,7 +8,6 @@ import { CuppingStart } from './cupping/CuppingStart'
 import { CvaForms } from './cupping/CvaForms'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
-import { clickableProps } from './a11y'
 
 export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   sessions: CuppingSession[]
@@ -96,18 +95,20 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         const best = completed.length ? Math.max(...completed) : null
         const pending = scores.length - completed.length
         return (
-          <div className="card" key={s.id} {...clickableProps(() => onOpen(s.id))}>
+          <div className="card library-record" key={s.id}>
             <div className="grow">
-              <div>{s.title}</div>
-              <div className="meta">
-                {s.form.toUpperCase()} · {s.lots.length} лот. · {best === null ? 'нет оценённых лотов' : `лучший балл ${q(best)}`} · не оценено {pending}
-              </div>
-              <div className="small" role="note" style={{ marginTop: 4 }}>
+              <button type="button" className="library-record-primary" onClick={() => onOpen(s.id)}>
+                <span className="library-record-title">{s.title}</span>
+                <span className="meta">
+                  {s.form.toUpperCase()} · {s.lots.length} лот. · {best === null ? 'нет оценённых лотов' : `лучший балл ${q(best)}`} · не оценено {pending}
+                </span>
+              </button>
+              <div className="meta" role="note">
                 {CUPPING_METHOD_LABEL[s.form]}
               </div>
             </div>
-            <button className="x" aria-label={`Удалить: ${s.title}`}
-              onClick={e => { e.stopPropagation(); onDelete(s.id) }}>×</button>
+            <button type="button" className="library-record-action x" aria-label={`Удалить: ${s.title}`}
+              onClick={() => onDelete(s.id)}>×</button>
           </div>
         )
       })}

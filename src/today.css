@@ -41,13 +41,8 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 .today-title > span { color: var(--bmux-muted); font-size: 15px; }
 .today-title > span::first-letter { text-transform: uppercase; }
 .today .new-recipe { margin-left: auto; }
-.today .card { padding: 20px; overflow-wrap: anywhere; }
-.today .recipe-card { cursor: default; }
-.today .recipe-card-link { display: block; min-width: 0; min-height: 44px; color: inherit; text-decoration: none; }
-.today .recipe-card-link:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 4px; border-radius: 4px; }
-.today .card .grow > :first-child { font-size: 19px; font-weight: 600; }
-.today .card .meta, .library-count { font-size: 15px; margin-top: 6px; color: var(--bmux-muted); }
-.today .heart { min-width: 44px; min-height: 44px; cursor: pointer; font-size: 26px; }
+.library-count { font-size: 15px; margin-top: 6px; color: var(--bmux-muted); }
+.today .heart { cursor: pointer; font-size: 26px; }
 .bmux-recipes-heading[data-empty="true"]:not(:focus-visible) {
   position: absolute;
   width: 1px;
