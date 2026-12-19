@@ -2,7 +2,6 @@ import { useId, useState } from 'react'
 import type { BeanProfile } from './types'
 import { LEVEL_LABEL, localDay, recordedRoastDate } from './beans/engine'
 import { beanProcessLabel } from './beans/processLabel'
-import { clickableProps } from './a11y'
 
 type BeanOrder = 'default' | 'newest' | 'oldest'
 
@@ -68,20 +67,20 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
       )}
 
       {visibleBeans.map(({ bean: b, roastDate }) => (
-        <div className="card" key={b.id} {...clickableProps(() => onOpen(b.id))}>
-          <div className="grow">
-            <div>{b.name || 'Без названия'}</div>
-            <div className="meta">
+        <div className="card library-record" key={b.id}>
+          <button type="button" className="library-record-primary grow" onClick={() => onOpen(b.id)}>
+            <span className="library-record-title">{b.name || 'Без названия'}</span>
+            <span className="meta">
               {[b.origin, b.process, b.roastLevel && LEVEL_LABEL[b.roastLevel]]
                 .filter(Boolean).join(' · ') || 'нет данных'}
-            </div>
-            <div className="meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            </span>
+            <span className="meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
               {roastDate ? `Обжарка: ${roastDate.split('-').reverse().join('.')}`
                 : b.roastDate ? 'Нет корректной даты обжарки' : 'Дата обжарки не указана'}
-            </div>
-          </div>
-          <button className="x" aria-label={`Удалить: ${b.name || 'Без названия'}`}
-            onClick={e => { e.stopPropagation(); onDelete(b.id) }}>×</button>
+            </span>
+          </button>
+          <button type="button" className="library-record-action x" aria-label={`Удалить: ${b.name || 'Без названия'}`}
+            onClick={() => onDelete(b.id)}>×</button>
         </div>
       ))}
 

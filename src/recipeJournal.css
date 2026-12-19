@@ -55,8 +55,6 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .journal-comparison table { border-collapse: collapse; margin-top: 16px; }
 .journal-comparison caption { text-align: start; font-weight: 650; margin-bottom: 12px; }
 .journal-comparison :is(th, td) { padding: 10px 6px; border-bottom: 1px solid var(--bmux-panel); vertical-align: top; }
-.journal-page .card { padding: 16px; overflow-wrap: anywhere; }
-.journal-page .grow > :first-child { font-size: 18px; font-weight: 650; }
 .journal-empty { color: var(--bmux-muted); }
 .journal-empty h2 { color: var(--bmux-text); }
 .journal-empty a { display: flex; align-items: center; min-height: 44px; margin-top: 10px; color: var(--bmux-accent); }

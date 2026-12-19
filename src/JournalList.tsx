@@ -3,7 +3,6 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
-import { clickableProps } from './a11y'
 import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
@@ -278,26 +277,26 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
         }}>Показать все чашки</button>
       )}
       {cards.map(({ log: l, confirmedRating }) => (
-        <div className="card" key={l.id} {...clickableProps(() => onOpen(l.id))}>
-          <div className="grow">
-            <div>{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
+        <div className="card library-record" key={l.id}>
+          <button type="button" className="library-record-primary grow" onClick={() => onOpen(l.id)}>
+            <span className="library-record-title">{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
               <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
-            ) : null}</div>
+            ) : null}</span>
             {confirmedRating === undefined && (
-              <div className="meta">{l.rating === undefined ? 'Оценка не поставлена'
+              <span className="meta">{l.rating === undefined ? 'Оценка не поставлена'
                 : Number.isInteger(l.rating) && l.rating >= 1 && l.rating <= 5
                   ? `Сохранённая оценка: ${l.rating}/5, источник не подтверждён`
-                  : 'Сохранённая оценка требует проверки'}</div>
+                  : 'Сохранённая оценка требует проверки'}</span>
             )}
-            <div className="meta">
+            <span className="meta">
               {[
                 fmtDate(l.startedAt),
                 l.beanName,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
                 fmt(l.durationS),
               ].filter(Boolean).join(' · ')}
-            </div>
-          </div>
+            </span>
+          </button>
         </div>
       ))}
 

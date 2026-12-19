@@ -41,6 +41,47 @@ h1 { font: 700 var(--bmux-heading) system-ui, sans-serif; margin: 8px 0 14px; }
 .heart { background: none; border: 0; font-size: 20px; color: var(--bmux-muted); padding: 6px; }
 .heart.on { color: #e0565c; }
 
+/* Shared rows for saved records; other surfaces keep the base card style. */
+.card.library-record {
+  padding: 12px 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.library-record > .grow { min-width: 0; }
+.library-record .library-record-primary {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: inherit;
+  cursor: pointer;
+}
+.library-record-title {
+  display: block;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.library-record .meta { display: block; margin-top: 4px; font-size: 14px; }
+.library-record .library-record-action {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.library-record :is(.library-record-primary, .library-record-action):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
 /* --- Buttons --- */
 .btn {
   display: block; width: 100%; min-height: var(--bmux-primary-target); border: 0; border-radius: var(--bmux-radius-md);

@@ -665,13 +665,13 @@ export default function App() {
             <p className="library-count">Рецептов: {recipes.length}</p>
           )}
           {recipes.map(r => (
-            <div className="card recipe-card" key={r.id}>
-              <a className="grow recipe-card-link" href={formatRoute({ name: 'timer', id: r.id })}>
-                <div>{r.title}</div>
+            <div className="card library-record recipe-card" key={r.id}>
+              <a className="grow library-record-primary" href={formatRoute({ name: 'timer', id: r.id })}>
+                <div className="library-record-title">{r.title}</div>
                 {recipeContext(r)}
                 <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
               </a>
-              <button type="button" className={'heart' + (r.favorite ? ' on' : '')}
+              <button type="button" className={'heart library-record-action' + (r.favorite ? ' on' : '')}
                 aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
                 onClick={() => {
                   saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
