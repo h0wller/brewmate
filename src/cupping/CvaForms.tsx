@@ -1,4 +1,4 @@
-import { useEffect, useId, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { uid } from '../storage'
 import { downloadText } from '../download'
 import { CvaAssessmentFields } from './CvaAssessmentFields'
@@ -39,13 +39,20 @@ const updateEditor = (patch: Partial<EditorState>) => {
 }
 
 export function CvaForms({ entry }: {
-  entry?: (start: (mode: EditorState['mode']) => void) => ReactNode
-} = {}) {
+  entry: (start: (mode: EditorState['mode']) => void) => ReactNode
+}) {
   const titleId = useId()
+  const editorForm = useRef<HTMLFieldSetElement>(null)
+  const focusNewlyOpened = useRef(false)
   const { stored, draft, loaded, mode, status, dirty, saving } = useSyncExternalStore(
     subscribeCvaEditor, readEditor, () => initial,
   )
   useEffect(() => { updateEditor({ stored: readLocal() }) }, [])
+  useEffect(() => {
+    if (!draft || !focusNewlyOpened.current) return
+    focusNewlyOpened.current = false
+    editorForm.current?.focus()
+  }, [draft])
 
   function open(id?: string, initialMode: EditorState['mode'] = 'descriptive') {
     if (editor.saving) return
@@ -81,6 +88,7 @@ export function CvaForms({ entry }: {
       updateEditor({ stored: fresh, status: 'Проба больше не доступна. Черновик не изменён.' })
       return
     }
+    focusNewlyOpened.current = true
     updateEditor({
       stored: fresh, draft: record ?? blankCva(), loaded: record ?? null,
       dirty: false, mode: initialMode, status: '',
@@ -142,12 +150,11 @@ export function CvaForms({ entry }: {
   }
 
   return <>
-    {entry?.(mode => open(undefined, mode))}
+    {entry(mode => open(undefined, mode))}
     <section aria-labelledby={titleId} className="bmux-lab-group">
       <h2 id={titleId}>Каппинг CVA</h2>
       <p className="small">Описание чашки и впечатление о качестве записываются отдельно.
         {' '}<a href="https://sca.coffee/value-assessment/">Методика SCA</a></p>
-      <button type="button" className="btn" onClick={() => open()}>Новая проба CVA</button>
       {stored.failed && <p role="alert">Сохранённые пробы CVA не удалось прочитать. Они не будут перезаписаны.</p>}
       {stored.records.length > 0 && (
         <ul aria-label="Сохранённые пробы CVA">
@@ -158,7 +165,7 @@ export function CvaForms({ entry }: {
           ))}
         </ul>
       )}
-      {draft && <fieldset disabled={saving} aria-label="Редактор пробы CVA" className="cva-editor" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
+      {draft && <fieldset ref={editorForm} tabIndex={-1} disabled={saving} aria-label="Редактор пробы CVA" className="cva-editor" style={{ minInlineSize: 0, border: 0, padding: 0, margin: 0 }}>
         <label>Название пробы <input value={draft.name} onChange={e => update({ name: e.target.value })} /></label>
         <div role="group" aria-label="Форма CVA" className="cva-modes">
           <button type="button" className={'chip' + (mode === 'descriptive' ? ' on' : '')} aria-pressed={mode === 'descriptive'} onClick={() => updateEditor({ mode: 'descriptive' })}>Описание · SCA-103</button>

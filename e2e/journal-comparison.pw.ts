@@ -46,7 +46,7 @@ test('compares two saved journal cups offline without writing their data', async
         },
       })
     }
-    return JSON.stringify(Object.entries(localStorage))
+    return JSON.stringify(Object.entries(localStorage).sort())
   })
 
   await context.setOffline(true)
@@ -69,6 +69,10 @@ test('compares two saved journal cups offline without writing their data', async
   await right.selectOption('')
   await left.selectOption(first.id)
   await right.selectOption(legacy.id)
+  const details = panel.locator('details.journal-comparison-details')
+  await expect(details).not.toHaveAttribute('open')
+  await expect(details.getByRole('table', { includeHidden: true })).toBeHidden()
+  await details.locator('summary').press('Enter')
   await expect(panel.getByRole('row', { name: /Помол по плану/ }).getByRole('cell'))
     .toHaveText(['24 клика', '18 кликов'])
   const rating = panel.getByRole('row').filter({ hasText: 'Оценка чашки' }).getByRole('cell')
@@ -89,6 +93,7 @@ test('compares two saved journal cups offline without writing their data', async
   await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).press('Enter')
   await left.selectOption(legacy.id)
   await right.selectOption(first.id)
+  await panel.getByText('Подробнее', { exact: true }).click()
   await panel.getByRole('button', { name: 'Открыть вторую чашку', exact: true }).press('Enter')
   await expect(page).toHaveURL(/#\/journal\/compare-first$/)
   await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeFocused()
@@ -104,7 +109,7 @@ test('compares two saved journal cups offline without writing their data', async
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const after = await page.evaluate(() => ({
-    state: JSON.stringify(Object.entries(localStorage)),
+    state: JSON.stringify(Object.entries(localStorage).sort()),
     writes: (window as unknown as { __journalCompareWrites: string[] }).__journalCompareWrites,
     keys: (window as unknown as { __journalCompareKeys: string[] }).__journalCompareKeys,
   }))
@@ -114,6 +119,24 @@ test('compares two saved journal cups offline without writing their data', async
   expect(withoutSelection(after.state)).toBe(before)
   expect(after.writes.length).toBeGreaterThan(0)
   expect(after.writes.every((method, i) => method !== 'clear' && after.keys[i] === 'brewmate.comparison.v1')).toBe(true)
+
+  // Personal choices stay local, independent of both evidence and the trial plan.
+  const backToPair = async () => {
+    await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  }
+  await decision.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await backToPair()
+  await expect(details).toHaveAttribute('open', '')
+  const choices = panel.getByText(/^Решение:/)
+  await expect(choices).toHaveText(['Решение: Нет отметки', 'Решение: Повторить'])
+  await panel.getByRole('button', { name: 'Открыть первую чашку', exact: true }).click()
+  await decision.getByRole('button', { name: 'Не повторять', exact: true }).click()
+  await backToPair()
+  await expect(choices).toHaveText(['Решение: Не повторять', 'Решение: Повторить'])
+  await expect(rating).toHaveText(['Нет данных', '4 / 5'])
+  await expect(changes.getByRole('listitem')).toHaveText(['Доза по плану: 16 г → 15 г'])
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
 
 test('compares weight traces for identical V60 plans without filling missing steps', async ({ context, page, request }) => {
@@ -140,6 +163,9 @@ test('compares weight traces for identical V60 plans without filling missing ste
   await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('trace-first')
   await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-second')
   await expect(panel.getByRole('region', { name: 'Что изменилось в плане' })).toHaveCount(0)
+  const details = panel.getByText('Подробнее', { exact: true })
+  await expect(panel.locator("details.journal-comparison-details")).toHaveCount(1)
+  await details.click()
   const plan = panel.getByRole('row', { name: /Шаги по плану/ })
   await expect(plan.getByText('Различается')).toHaveCount(0)
   const first = panel.getByRole('row', { name: /Шаг 1: прирост веса/ })
@@ -149,9 +175,11 @@ test('compares weight traces for identical V60 plans without filling missing ste
   await expect(second.getByRole('cell')).toHaveText(['205 г', 'Нет замера'])
   await expect(second.getByText('Различается')).toHaveCount(0)
   await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-gap')
+  await details.click()
   await expect(second.getByRole('cell')).toHaveText(['205 г', 'Нет замера'])
   await expect(second.getByText('Различается')).toHaveCount(0)
   await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-new-target')
+  await details.click()
   await expect(plan.getByText('Различается')).toBeVisible()
   await expect(panel.getByText(/цели пролива различаются; данные весов сопоставлены по одинаковым интервалам/)).toBeVisible()
   await expect(first.getByRole('cell')).toHaveText(['45 г', '55 г'])
@@ -168,6 +196,11 @@ test('finds older cups offline with bounded pickers and retains the selected pai
     method: 'v60', doseG: 15, waterG: 250, finalG: 225, tempC: 93, steps: [],
     startedAt: i + 1, createdAt: i + 1001, durationS: 90,
   }))
+  // Three saved cups with the same title in the same minute, including two identical plans.
+  cups[298] = { ...cups[298], title: 'V60 299', beanName: 'Кения', doseG: 16 }
+  cups[297] = { ...cups[297], title: 'V60 299', beanName: 'Кения', doseG: 16 }
+  cups[299].beanName = 'Руанда'
+  for (const cup of cups.slice(1, 32)) cup.title = 'Одинаковая проба'
   const key = 'brewmate.logs.v1'
   await context.addInitScript(({ cups, key }) => localStorage.setItem(key, JSON.stringify(cups)), { cups, key })
   await page.goto('/#/journal')
@@ -182,6 +215,17 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   await expect(first.getByRole('option')).toHaveCount(31)
   await expect(first.getByRole('option', { name: /Старая проба/ })).toHaveCount(0)
 
+  await search.fill('Одинаковая проба')
+  await expect(first.getByRole('option')).toHaveCount(31)
+  await expect(first.getByRole('option', { name: /№2 ·/ })).toHaveCount(0)
+  await search.fill('#2')
+  await expect(first.getByRole('option', { name: /№2 ·/ })).toHaveCount(1)
+  await search.fill('№2')
+  await expect(first.getByRole('option')).toHaveCount(2)
+  await first.press('ArrowDown')
+  await expect(first).toHaveValue('rank-1')
+  await first.selectOption('')
+  await search.clear()
   await search.focus()
   await page.keyboard.type('старое зерно')
   await expect(search).toBeFocused()
@@ -189,7 +233,17 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   await first.press('ArrowDown')
   await expect(first).toHaveValue('rank-0')
   await search.fill('V60 299')
-  await second.selectOption('rank-299')
+  await expect(second.getByRole('option', { name: /V60 299/ })).toHaveCount(3)
+  const names = await second.getByRole('option', { name: /V60 299/ }).allTextContents()
+  expect(new Set(names).size).toBe(3)
+  expect(names[0]).toMatch(/Руанда.*15 г/)
+  expect(names[1]).toMatch(/Кения.*16 г/)
+  await expect(page.getByRole('button', { name: /^V60 299 · №299.*Кения/ })).toHaveCount(1)
+  await second.selectOption({ label: names[1] })
+  await expect(second).toHaveValue('rank-298')
+  await search.fill('Руанда')
+  await expect(second.locator('option:checked')).toHaveText(names[1])
+  await second.selectOption({ label: names[0] })
   await expect(first).toHaveValue('rank-0')
   await expect(second.getByRole('option', { name: /Старая проба/ })).toBeDisabled()
 
@@ -197,6 +251,7 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   await expect(panel.getByRole('status')).toHaveText('Чашки не найдены.')
   await expect(first).toHaveValue('rank-0')
   await expect(second).toHaveValue('rank-299')
+  await panel.getByText('Подробнее', { exact: true }).click()
   await expect(panel.getByRole('table', { name: 'Параметры и наблюдения' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
@@ -231,7 +286,7 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
   await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
   await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
-  await comparison.getByRole('link', { name: 'Изменить дозу или температуру · вторая чашка', exact: true }).click()
+  await comparison.getByRole('link', { name: 'Изменить один параметр · вторая чашка', exact: true }).click()
   const title = page.getByRole('heading', { name: 'Новая проба V60: один параметр', exact: true })
   await expect(title).toBeFocused()
   await expect(page.getByText('Исходная чашка:', { exact: false }).filter({ hasText: second.title })).toBeVisible()
@@ -334,3 +389,78 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   await expect(resume).toHaveCount(0)
   await expect(button('Продолжить пробу · 17 г')).toBeVisible()
 })
+
+test('offline journal and comparison distinguish missing steps from a measured zero', async ({page,context}) => {
+  const cup = { id:'sparse', title:'С пропуском', method:'v60', doseG:12, waterG:200,
+    tempC:93, startedAt:1, createdAt:40001, durationS:40,
+    steps:[50,100,150,200].map(pourTo => ({duration:10,pourTo})),
+    curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}] }
+  const full = { ...cup, id:'full',title:'Полная запись', startedAt:50001,createdAt:90001,
+    curve:[0,50,100,150,200].map((g,i) => ({t:i*10,g})) }
+  const journal = JSON.stringify([cup,full])
+  await page.goto('/')
+  await page.evaluate(async data => {
+    await navigator.serviceWorker.ready
+    localStorage.setItem('brewmate.logs.v1',data)
+  },journal)
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  const notice = page.getByRole('button',{name:'Понятно'})
+  if (await notice.isVisible()) await notice.click()
+  await page.goto('/#/journal/sparse')
+  await page.getByText('Детали заваривания',{exact:true}).click()
+  await expect(page.locator('.steps.stats .w')).toHaveText([
+    '50/50 г','5.0/5.0','—/50 г','—/5.0','—/50 г','—/5.0','0/50 г','0.0/5.0',
+  ])
+  await page.goto('/#/journal')
+  await page.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+  await page.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption(cup.id)
+  await page.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption(full.id)
+  await page.getByText('Подробнее', { exact: true }).click()
+  for (const [i,value] of ['50 г','Нет замера','Нет замера','0 г'].entries()) {
+    await expect(page.getByRole('row',{name:new RegExp('Шаг '+(i+1)+': прирост')}).getByRole('cell')).toHaveText([value,'50 г'])
+  }
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})
+
+for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
+  test(`repeats B manually from the compact comparison at ${width}px / ${theme}`, async ({ page, context, request }) => {
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.setViewportSize({ width, height: 568 })
+    const a: BrewLog = {
+      id: 'compact-a', title: 'Проба А', recipeId: 'recipe-a', method: 'v60',
+      doseG: 15, waterG: 250, tempC: 92, startedAt: 1, createdAt: 100001, durationS: 90,
+      steps: [{ duration: 30, pourTo: 45 }, { duration: 60, pourTo: 250 }],
+    }
+    const note = width === 320 ? 'Длинная заметка с описанием вкуса и послевкусия. '.repeat(5).trim() : 'Мягкий вкус.'
+    const b = { ...a, id: 'compact-b', title: 'Проба Б', tempC: 94, notes: note }
+    const original = JSON.stringify([a, b])
+    await context.addInitScript(journal => localStorage.setItem('brewmate.logs.v1', journal), original)
+    await page.goto('/#/journal')
+    const notice = page.getByRole('button', { name: 'Понятно' })
+    if (await notice.isVisible()) await notice.click()
+    await page.locator('html').evaluate((el, theme) => el.setAttribute('data-theme', theme), theme)
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+    await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(a.id)
+    await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(b.id)
+    await expect(panel.getByText('Температура по плану: 92 °C → 94 °C')).toBeVisible()
+    await expect(panel.getByRole('region', { name: 'Чашка Б' }).getByText(note)).toBeVisible()
+    const repeat = panel.getByRole('button', { name: 'Повторить план Б' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await repeat.evaluate(el => getComputedStyle(el).position)).toBe('static')
+    await repeat.scrollIntoViewIfNeeded()
+    const box = await repeat.boundingBox()
+    expect(box).not.toBeNull()
+    if (box) {
+      expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.journal-repeat-b')),
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe(true)
+    }
+    await repeat.click()
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(original)
+    const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    expect(recipes[0]).toMatchObject({ method: 'v60', doseG: 15, waterG: 250, tempC: 94, steps: b.steps })
+  })
+}

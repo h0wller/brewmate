@@ -114,3 +114,21 @@ describe('App recipe-list persistence (#137)', () => {
     expect(JSON.parse(memory.get(key)!)).toEqual([created])
   })
 })
+
+describe('editor preserves fields it cannot display (#137)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['A', 'Новое название'])('keeps both nested extensions on save of %s', title => {
+    let raw = JSON.stringify([a, b])
+    vi.stubGlobal('localStorage', {
+      getItem: (name: string) => name === key ? raw : null,
+      setItem: (name: string, value: string) => { if (name === key) raw = value },
+    })
+    const snapshot = loadRecipeListSnapshot()
+    const edited = { ...snapshot.recipes[0], grind: { ...snapshot.recipes[0].grind }, title, updatedAt: 4 }
+    const saved = saveRecipeListChange(snapshot, [edited, snapshot.recipes[1]])
+    expect(saved).toBeDefined()
+    expect(JSON.parse(raw)).toEqual([{ ...a, title, updatedAt: 4 }, b])
+    expect(saved?.recipes[0].grind).not.toHaveProperty('future')
+  })
+})

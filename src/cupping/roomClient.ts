@@ -95,6 +95,13 @@ export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, org
   return id
 }
 
+export function hasRoomSession(id: string): boolean {
+  try {
+    const saved = JSON.parse(localStorage.getItem(slot(id)) ?? 'null')
+    return Boolean(saved) && (saved.kind === 'host' || saved.kind === 'guest') && validToken(saved.key)
+  } catch { return false }
+}
+
 export function activeHostedRoom():string|undefined {
   try {
     const value = JSON.parse(localStorage.getItem('bm-room-active-host') ?? 'null')
