@@ -35,7 +35,7 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
           fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z M17 9h2a2 2 0 0 1 0 4h-2 M4 22h15 M8 3v2 M12 3v2" />
         </svg>
-        <span className="bmux-nav-label">Заварить</span>
+        <span className="bmux-nav-label">Рецепты</span>
       </button>
     </nav>
   )
