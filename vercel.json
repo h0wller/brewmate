@@ -57,6 +57,7 @@
       "dot/bean-editor-mobile": false,
       "dot/255-compare-summary": false,
       "dot/journal-settings-readability": false,
+      "dot/competitive-roadmap": false,
       "dot/cva-103-descriptors": false,
       "fix/cva-103-single-pass": false,
       "fix/292-cva-main-tastes": false,
