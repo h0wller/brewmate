@@ -217,6 +217,9 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                   </section>
                 })}
               </div>
+              {comparison.water && <p className="small" style={{ overflowWrap: 'anywhere' }}>
+                <strong>Вода</strong> · А — {comparison.water.first} · Б — {comparison.water.second}
+              </p>}
               <p className="small">Одной пробы мало, чтобы подтвердить, что повлияло на вкус.</p>
               {repeatB && onRepeat && (
                 <button type="button" className="btn journal-repeat-b" onClick={() => setRepeatError(onRepeat(second, repeatB))}>
