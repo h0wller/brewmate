@@ -232,7 +232,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                     </a>
                   ))}
               </div>
-              <details key={pairKey} className="journal-comparison-details" open={expandedPair === pairKey}
+              <details key={'details:' + pairKey} className="journal-comparison-details" open={expandedPair === pairKey}
                 onToggle={event => {
                   const open = event.currentTarget.open
                   if (open !== (expandedPair === pairKey)) onExpandedPair?.(open ? pairKey : undefined)

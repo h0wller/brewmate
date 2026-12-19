@@ -164,6 +164,7 @@ test('compares weight traces for identical V60 plans without filling missing ste
   await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('trace-second')
   await expect(panel.getByRole('region', { name: 'Что изменилось в плане' })).toHaveCount(0)
   const details = panel.getByText('Подробнее', { exact: true })
+  await expect(panel.locator("details.journal-comparison-details")).toHaveCount(1)
   await details.click()
   const plan = panel.getByRole('row', { name: /Шаги по плану/ })
   await expect(plan.getByText('Различается')).toHaveCount(0)
