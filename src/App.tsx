@@ -740,7 +740,6 @@ export default function App() {
                 node.focus()
               }
             }}>Рецепты</h1>
-            <button type="button" onClick={() => navigate({ name: 'edit' })}>Новый рецепт</button>
             {!recipesAreEmpty && !recipesUnavailable && (
               <button type="button" className="new-recipe" aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>
                 <Icon name="plus" /><span>Новый рецепт</span>
