@@ -167,3 +167,51 @@ test('invalid input and storage errors retain the form, clearing a value removes
   await page.reload()
   await expect(record(page, 'Дом')).toContainText('Без измерений')
 })
+
+test('mixed import shows restored beans immediately when only water fails and retries without duplicates', async ({ page }) => {
+  const localBean = { id: 'existing', name: 'Эфиопия', createdAt: 100 }
+  const localWater = { id: 'filter', name: 'Из фильтра', gh: 0 }
+  const bean = { id: 'imported', name: 'Кения', createdAt: 200 }
+  const water = { id: 'bottle', name: 'Без газа', tds: 87 }
+  await page.addInitScript(({ key, localBean, localWater }) => {
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([localBean]))
+    localStorage.setItem(key, JSON.stringify([localWater]))
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (k, v) {
+      if (this === localStorage && k === key) {
+        Storage.prototype.setItem = write
+        throw new DOMException('Storage full', 'QuotaExceededError')
+      }
+      return write.call(this, k, v)
+    }
+  }, { key: WATER_KEY, localBean, localWater })
+  await page.goto('/#/settings')
+  const upload = () => backup(page).locator('input[type=file]').setInputFiles({
+    name: 'mixed.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, beans: [bean], waterProfiles: [water] })),
+  })
+  const status = backup(page).getByRole('status')
+  const stored = (key: string) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '[]'), key)
+  await upload()
+  await expect(status).not.toBeEmpty()
+  expect(await stored(WATER_KEY)).toEqual([localWater])
+  const beans = await stored('brewmate.beans.v1')
+  expect(beans).toHaveLength(2)
+  expect(beans).toEqual(expect.arrayContaining([localBean, bean]))
+  await expect.soft(status).toContainText('Не удалось восстановить только профили воды')
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Зерно').click()
+  await expect(record(page, bean.name)).toBeVisible()
+  await expect(record(page, localBean.name)).toBeVisible()
+
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Настройки').click()
+  await upload()
+  await expect(status).toContainText('Добавлено профилей воды: 1')
+  expect(await stored('brewmate.beans.v1')).toEqual(beans)
+  expect(await stored(WATER_KEY)).toEqual([localWater, water])
+  await button(page, 'Лаборатория').click()
+  await button(page, 'Вода').click()
+  await expect(record(page, water.name)).toHaveCount(1)
+  await expect(record(page, localWater.name)).toContainText('GH 0 мг/л')
+})

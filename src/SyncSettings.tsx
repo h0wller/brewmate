@@ -133,15 +133,18 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             failures.push(EXTRACTION_RECORDS_KEY)
           }
         }
-        if (!failures.length && waterAdded) {
+        if (failures.length) return failures
+
+        // These keys are already persisted. A separate water write cannot undo them.
+        onMerged(dataToApply)
+        if (restored) onProfile(restored)
+        if (waterAdded) {
           try { saveWaterProfiles(currentWater, mergedWater) }
-          catch { failures.push('профили воды') }
+          catch {
+            throw new Error('Не удалось восстановить только профили воды. Остальные данные сохранены. Повторите импорт этого файла, чтобы добавить воду.')
+          }
         }
-        if (!failures.length) {
-          onMerged(dataToApply)
-          if (restored) onProfile(restored)
-        }
-        return failures
+        return []
       })
       if (failed.length) {
         setBackupMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
