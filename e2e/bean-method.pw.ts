@@ -96,6 +96,8 @@ test('a stale tab cannot resume a trial cancelled on the source cup', async ({ p
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
   await page.getByRole('button', { name: 'Доработать', exact: true }).click()
+  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('16')
   await page.getByRole('button', { name: 'Создать пробу с новой дозой' }).click()
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
@@ -247,6 +249,7 @@ test('bean card opens the repeatable V60 cup for this roast offline', async ({ p
 
   // The profile can change in another tab after the form was opened.
   await button('Доработать').click()
+  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
   const parameter = page.getByRole('combobox', { name: 'Что изменить' })
   await parameter.selectOption('grind')
   const setting = page.getByLabel('Новая настройка помола')
@@ -331,6 +334,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await page.reload()
   await page.goto('/#/journal/source')
   await button('Доработать').click()
+  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
   await parameter.selectOption('grind')
   await page.getByLabel('Новая настройка помола').fill('25 кликов')
   await button('Создать пробу с новым помолом').click()
@@ -351,7 +355,8 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
     await page.reload()
     await expect(profile).toHaveValue(name)
     await page.goto('/#/journal/source')
-    await expect(parameter.locator('option')).toHaveText(['Дозу кофе','Температуру воды'])
+    await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+    await expect(parameter.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе','Температуру воды'])
     await expect(resume).toHaveCount(0)
   }
   await page.goto('/#/')
