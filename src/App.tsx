@@ -11,6 +11,7 @@ import {
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
+import { METHODS, type MethodKey } from './beans/engine'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
@@ -672,9 +673,14 @@ export default function App() {
     }
   }
 
-  const recipeContext = (recipe: Recipe) => recipe.method === 'v60' && recipe.beanId && (
-    <div className="meta">V60 · {recipeBeanLabel(recipe, beans)}</div>
-  )
+  const recipeContext = (recipe: Recipe) => {
+    const method = typeof recipe.method === 'string' && recipe.method.trim()
+      ? METHODS[recipe.method as MethodKey]?.label ?? recipe.method
+      : 'Метод неизвестен'
+    return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
+      {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+    </div>
+  }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined

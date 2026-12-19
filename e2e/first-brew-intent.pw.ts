@@ -186,3 +186,34 @@ test('Hario Switch recipe exposes manual valve stages in its timer', async ({ pa
   await page.clock.fastForward(121_000)
   await expect(active).toContainText('Клапан: закрой вручную')
 })
+
+test('distinguishes identically named saved recipes by method on an offline reopen', async ({ context, page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/')
+  const recipes = JSON.stringify(['v60', 'hario-switch', 'legacy-dripper'].map(method => ({
+    id: 'plan-' + method, method, title: 'Утро', doseG: 15, waterG: 250, tempC: 93,
+    steps: [{ duration: 60, pourTo: 250 }], createdAt: 1,
+  })))
+  await page.evaluate(async data => {
+    localStorage.setItem('brewmate.recipes.v1', data)
+    await navigator.serviceWorker.ready
+  }, recipes)
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await page.close()
+  await context.setOffline(true)
+  const offline = await context.newPage()
+  await offline.setViewportSize({ width: 320, height: 720 })
+  await offline.goto('/#/recipes')
+  const prompt = offline.getByRole('button', { name: 'Понятно', exact: true })
+  if (await prompt.isVisible()) await prompt.click()
+  const cards = offline.getByRole('link', { name: /Утро/ })
+  await expect(cards).toHaveCount(3)
+  expect(new Set(await cards.allTextContents()).size).toBe(3)
+  await expect(offline.getByRole('link', { name: /Утро.*V60/ })).toHaveAttribute('href', '#/brew/plan-v60')
+  await expect(offline.getByRole('link', { name: /Утро.*legacy-dripper/ })).toHaveCount(1)
+  await offline.getByRole('link', { name: /Утро.*Hario Switch/ }).click()
+  await expect(offline).toHaveURL(/#\/brew\/plan-hario-switch$/)
+  await expect(offline.getByText('Hario Switch', { exact: true })).toBeVisible()
+  await expect(offline.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  expect(await offline.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipes)
+})

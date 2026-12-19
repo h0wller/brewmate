@@ -18,6 +18,7 @@
       "dot/bm-sync-setup-help": false,
       "dot/bm-simple-data-settings": false,
       "fix/grind-wrap-320": false,
+      "fix/library-method-choice": false,
       "fix/231-recipe-library-read-state": false,
       "fix/cupping-create-a11y": false,
       "fix/67-companion-send-accessible-name": false,
