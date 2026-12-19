@@ -196,7 +196,8 @@ export function FirstBagEntry({ onConfirm }: {
       <label>Страна или регион<input value={label.origin} maxLength={160} onChange={e => update({ origin: e.target.value })} /></label>
       {localText && <details>
         <summary>Текст с этикетки</summary>
-        <label>Распознанный текст<textarea readOnly rows={3} value={localText} /></label>
+        <label htmlFor={titleId + "-ocr-text"}>Распознанный текст</label>
+        <textarea id={titleId + "-ocr-text"} readOnly rows={3} value={localText} />
       </details>}
       <fieldset className="first-bag-fields first-bag-bean-facts">
         <legend>Характеристики зерна · необязательно</legend>
