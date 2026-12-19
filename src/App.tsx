@@ -54,6 +54,7 @@ import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatu
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
+import { hasHiddenGrindFields } from './recipeListStorage'
 import { reportStorageError } from './storageError'
 
 const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
@@ -457,6 +458,7 @@ export default function App() {
           <RecipeEditor
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
             initial={r}
+            protectedGrind={!!r && hasHiddenGrindFields(rawRecipes, r.id)}
             preset={route.preset}
             recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
