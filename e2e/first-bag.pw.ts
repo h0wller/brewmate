@@ -74,7 +74,10 @@ test('photo failure and explicit manual path both keep the first bean editable',
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Выбрать фото' }).click()])
   await chooser.setFiles(image)
   await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
-  await expect(bag.getByRole('status')).toContainText('Введи зерно вручную')
+  await expect(bag.getByRole('status')).toContainText('Нет связи')
+  await expect(bag.getByLabel('Название зерна')).toHaveCount(0)
+  await expect(bag.getByRole('button', { name: 'Повторить распознавание' })).toBeVisible()
+  await bag.getByRole('button', { name: 'Ввести вручную' }).click()
   await expect(bag.getByLabel('Название зерна')).toHaveValue('')
   await bag.getByLabel('Название зерна').fill('Зерно без сети')
   await bag.getByLabel('Высота, м над уровнем моря').fill('2000–1800')
@@ -109,4 +112,46 @@ test('V60 saves a simple water choice without guessing chemistry or adding a pro
   await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
   await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
   await expect(water).toHaveValue('')
+})
+
+test('empty scans and limits keep the same photo and require an explicit retry', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/vision', async route => {
+    requests++
+    if (requests === 1) return route.fulfill({ json: { result: { bean: {} } } })
+    if (requests === 2) return route.fulfill({ status: 429, json: { error: 'limit', scope: 'user' } })
+    if (requests === 3) return route.fulfill({ status: 503, json: { error: 'busy' } })
+    return route.fulfill({ json: { result: { bean: { name: 'Кения', origin: 'Nyeri' } } } })
+  })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles(image)
+  await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+  const retry = bag.getByRole('button', { name: 'Повторить распознавание' })
+  for (const reason of [/Этикетка не прочиталась/, /Личный бесплатный лимит/, /Сервис распознавания не ответил/]) {
+    await expect(bag.getByRole('status')).toContainText(reason)
+    await expect(bag.getByLabel('Название зерна')).toHaveCount(0)
+    await expect(bag.getByText('Фото выбрано.', { exact: false })).toBeVisible()
+    await retry.click()
+  }
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('Кения')
+  expect(requests).toBe(4)
+})
+
+test('camera fallback still sends a newly encoded JPEG, never the original', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.createImageBitmap = async () => { throw new DOMException('Format not supported', 'NotSupportedError') }
+  })
+  await page.route('**/api/vision', async route => {
+    const body = route.request().postDataJSON()
+    expect(body.image).toMatch(/^data:image\/jpeg;base64,/)
+    await route.fulfill({ json: { result: { bean: { name: 'С камеры' } } } })
+  })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  await chooser.setFiles(image)
+  await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('С камеры')
 })

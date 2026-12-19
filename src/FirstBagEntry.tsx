@@ -1,11 +1,20 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { loadAIConfig, recognizePackageLabel } from './ai/client'
+import { AIError, loadAIConfig, recognizePackageLabel } from './ai/client'
 import { prepareLabelImage } from './ai/image'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
 import './firstBag.css'
+
+const scanErrors = {
+  limit_user: 'Личный бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
+  limit_global: 'Общий бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
+  busy: 'Сервис распознавания не ответил. Попробуй чуть позже или введи зерно вручную.',
+  unavailable: 'Сервис распознавания сейчас недоступен. Фото сохранено на этом экране.',
+  network: 'Нет связи с сервисом. Проверь интернет или введи зерно вручную.',
+  bad: 'Не удалось прочитать этикетку. Можно переснять её или ввести зерно вручную.',
+}
 
 export function FirstBagEntry({ onConfirm }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
@@ -63,24 +72,28 @@ export function FirstBagEntry({ onConfirm }: {
     setBusy(true)
     setStatus('')
     try {
-      const image = await prepareLabelImage(file)
+      const image = await prepareLabelImage(file).catch(() => null)
       if (request !== generation.current) return
+      if (!image) {
+        setStatus('Не удалось открыть это фото. Пересними этикетку или выбери JPEG из галереи.')
+        return
+      }
       const result = await recognizePackageLabel(loadAIConfig(), image)
       if (request !== generation.current) return
+      if (!hasPackageLabel(result)) {
+        setStatus('Этикетка не прочиталась. Пересними её крупнее или введи зерно вручную.')
+        return
+      }
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
-      setStatus(hasPackageLabel(result)
-        ? 'Проверь, что прочиталось. Пустые поля можно оставить пустыми.'
-        : 'Этикетка не прочиталась. Заполни то, что знаешь.')
-    } catch {
+      setStatus('Проверь, что прочиталось. Пустые поля можно оставить пустыми.')
+      setFile(null)
+      setForm(true)
+    } catch (error) {
       if (request !== generation.current) return
-      setStatus('Не удалось распознать фото. Введи зерно вручную или попробуй другой снимок.')
+      setStatus(error instanceof AIError ? scanErrors[error.kind] : scanErrors.busy)
     } finally {
-      if (request === generation.current) {
-        setBusy(false)
-        setFile(null)
-        setForm(true)
-      }
+      if (request === generation.current) setBusy(false)
     }
   }
   const update = (patch: Partial<PackageLabel>) => setLabel(old => ({ ...old, ...patch }))
@@ -104,7 +117,7 @@ export function FirstBagEntry({ onConfirm }: {
     {file && <div className="first-bag-fields">
       <p className="small">Фото выбрано. Для распознавания уменьшенная копия уйдёт AI‑сервису. BrewMate не добавляет снимок в журнал.</p>
       <button ref={recognizeButton} type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
-        {busy ? 'Читаю этикетку…' : 'Распознать этикетку'}
+        {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
       </button>
     </div>}
     {status && <p role="status" className="small">{status}</p>}
