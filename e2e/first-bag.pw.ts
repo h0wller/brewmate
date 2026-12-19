@@ -155,3 +155,44 @@ test('camera fallback still sends a newly encoded JPEG, never the original', asy
   await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
   await expect(bag.getByLabel('Название зерна')).toHaveValue('С камеры')
 })
+
+test('reviews and replaces a local photo without sending it', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => {
+    const revoke = URL.revokeObjectURL.bind(URL)
+    const revoked: string[] = []
+    Object.defineProperty(window, 'testRevokedPhotoUrls', { value: revoked })
+    URL.revokeObjectURL = (url: string) => {
+      revoked.push(url)
+      revoke(url)
+    }
+  })
+  let requests = 0
+  await page.route('**/api/vision', async route => { requests++; await route.abort() })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  await expect(bag.getByText('Сними этикетку крупным планом.', { exact: false })).toBeVisible()
+  const select = async (label: string, name: string) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      bag.getByRole('button', { name: label, exact: true }).click(),
+    ])
+    await chooser.setFiles({ ...image, name })
+  }
+  await select('Сфотографировать пачку', 'first.png')
+  const preview = bag.getByRole('img', { name: 'Выбранное фото пачки' })
+  await expect(preview).toBeVisible()
+  await expect(preview).toHaveJSProperty('naturalWidth', 16)
+  await expect(preview).toHaveAttribute('src', /^blob:/)
+  const firstUrl = await preview.getAttribute('src')
+  await select('Переснять', 'second.png')
+  await expect(preview).not.toHaveAttribute('src', firstUrl!)
+  await expect(preview).toHaveJSProperty('naturalWidth', 16)
+  const secondUrl = await preview.getAttribute('src')
+  await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+  await expect(preview).toHaveCount(0)
+  await expect(bag.getByLabel('Название зерна')).toBeFocused()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testRevokedPhotoUrls'))).toEqual([firstUrl, secondUrl])
+  expect(requests).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})

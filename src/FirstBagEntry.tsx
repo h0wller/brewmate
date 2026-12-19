@@ -25,10 +25,12 @@ export function FirstBagEntry({ onConfirm }: {
   const nameInput = useRef<HTMLInputElement>(null)
   const heightInput = useRef<HTMLInputElement>(null)
   const cameraButton = useRef<HTMLButtonElement>(null)
-  const recognizeButton = useRef<HTMLButtonElement>(null)
+  const photoCaption = useRef<HTMLElement>(null)
   const generation = useRef(0)
   const returnFocus = useRef(false)
-  const [file, setFile] = useState<File | null>(null)
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const file = photo?.file
   const [elevationText, setElevationText] = useState('')
   const [heightTouched, setHeightTouched] = useState(false)
   const [form, setForm] = useState(false)
@@ -37,9 +39,10 @@ export function FirstBagEntry({ onConfirm }: {
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) nameInput.current?.focus()
-    else if (file) recognizeButton.current?.focus()
+    else if (file) photoCaption.current?.focus()
     else if (returnFocus.current) {
       returnFocus.current = false
       cameraButton.current?.focus()
@@ -48,7 +51,8 @@ export function FirstBagEntry({ onConfirm }: {
 
   const reset = (focus = true) => {
     generation.current++
-    setFile(null)
+    setPhoto(null)
+    setPreviewFailed(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
     setElevationText('')
@@ -64,7 +68,7 @@ export function FirstBagEntry({ onConfirm }: {
   const select = (next?: File) => {
     if (!next) return
     reset(false)
-    setFile(next)
+    setPhoto({ file: next, url: URL.createObjectURL(next) })
   }
   const recognize = async () => {
     if (!file || busy) return
@@ -87,7 +91,7 @@ export function FirstBagEntry({ onConfirm }: {
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
       setStatus('Проверь, что прочиталось. Пустые поля можно оставить пустыми.')
-      setFile(null)
+      setPhoto(null)
       setForm(true)
     } catch (error) {
       if (request !== generation.current) return
@@ -106,19 +110,27 @@ export function FirstBagEntry({ onConfirm }: {
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
-    {!form && !file && <p className="small">Можно прочитать этикетку с фото или ввести данные самому.</p>}
+    {!form && !photo && <p className="small">Сними этикетку крупным планом. Вся пачка в кадре не нужна.</p>}
+    {photo && <figure className="first-bag-photo">
+      <figcaption tabIndex={-1} ref={photoCaption} className="small">
+        Фото выбрано. Если мелкий текст не читается, пересними этикетку ближе.
+      </figcaption>
+      {!previewFailed && <img key={photo.url} src={photo.url} alt="Выбранное фото пачки"
+        onError={() => setPreviewFailed(true)} />}
+      {previewFailed && <p className="small" role="status">Не удалось показать фото. Можно переснять или выбрать другое.</p>}
+    </figure>}
+    {file && <div className="first-bag-fields">
+      <p className="small">До нажатия «Распознать» фото остаётся на устройстве. После нажатия уменьшенная копия уйдёт AI‑сервису.</p>
+      <button type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
+        {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
+      </button>
+    </div>}
     {!form && <div className="first-bag-actions">
-      <button ref={cameraButton} type="button" className="btn" onClick={() => capture.current?.click()} disabled={busy}>
+      <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={busy}>
         {file ? 'Переснять' : 'Сфотографировать пачку'}
       </button>
       <button type="button" className="btn secondary" onClick={manual}>Ввести вручную</button>
       <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={busy}>Выбрать фото из галереи</button>
-    </div>}
-    {file && <div className="first-bag-fields">
-      <p className="small">Фото выбрано. Для распознавания уменьшенная копия уйдёт AI‑сервису. BrewMate не добавляет снимок в журнал.</p>
-      <button ref={recognizeButton} type="button" className="btn" aria-disabled={busy} onClick={() => void recognize()}>
-        {busy ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
-      </button>
     </div>}
     {status && <p role="status" className="small">{status}</p>}
     {form && <form className="first-bag-fields" aria-labelledby={titleId} onSubmit={async e => {

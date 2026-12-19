@@ -41,6 +41,20 @@
   padding-inline: 10px;
 }
 .first-bag-gallery { padding-inline: 8px; }
+.first-bag-photo {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+}
+.first-bag-photo img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: min(30vh, 14rem);
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--bmux-surface);
+}
 
 .first-bag-bean-facts {
   border: 0;
