@@ -157,7 +157,7 @@ test('old imported bean metadata cannot block the new recipe form', async ({ pag
   expect(raw.beans[0]).toEqual(legacy)
 })
 
-test('Hario Switch recipe exposes manual valve stages in its timer', async ({ page }) => {
+test('Hario Switch preserves custom notes and planned valve positions through journal repeat', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/brew/new')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
@@ -170,6 +170,8 @@ test('Hario Switch recipe exposes manual valve stages in its timer', async ({ pa
   await expect(secondValve).toHaveValue('open')
   await firstValve.selectOption('open')
   await secondValve.selectOption('closed')
+  await page.getByLabel('Шаг 1: заметка').fill('Смочить кофе')
+  await page.getByLabel('Шаг 2: заметка').fill('Выдержать')
   await page.getByLabel('Название', { exact: true }).fill('Мой Switch')
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.getByText('Мой Switch', { exact: true }).click()
@@ -185,4 +187,70 @@ test('Hario Switch recipe exposes manual valve stages in its timer', async ({ pa
   await expect(active).toContainText('Клапан: открой вручную')
   await page.clock.fastForward(121_000)
   await expect(active).toContainText('Клапан: закрой вручную')
+  await page.clock.fastForward(61_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByText('Детали заваривания', { exact: true }).click()
+  const steps = page.getByRole('region', { name: 'Шаги по плану' }).getByRole('listitem')
+  await expect(steps).toContainText([/Смочить кофе.*Клапан открыт/, /Выдержать.*Клапан закрыт/])
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await page.getByRole('button', { name: 'Сохранить удачный план' }).click()
+  await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  await expect(page.locator('.steps li')).toContainText([/Смочить кофе.*открой вручную/, /Выдержать.*закрой вручную/])
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+})
+
+test('legacy Hario Switch notes never assign a valve on journal repeat', async ({page}) => {
+  const button = (name:string) => page.getByRole('button',{name,exact:true})
+  const recipe = { id:'legacy-switch',title:'Старый Switch',method:'hario-switch',createdAt:1,
+    doseG:12,waterG:200,tempC:93,steps:[{duration:20,pourTo:200,note:'Открой клапан'}] }
+  await page.goto('/')
+  await page.evaluate(r => localStorage.setItem('brewmate.recipes.v1',JSON.stringify([r])),recipe)
+  await page.reload()
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await page.goto('/#/brew/legacy-switch')
+  await expect(page.locator('.steps li')).toContainText('Клапан: положение не указано')
+  await page.clock.install()
+  await button('Старт').click()
+  await page.clock.fastForward(21_000)
+  await page.getByRole('button',{name:/Записать в журнал/}).click()
+  await page.getByText('Детали заваривания',{exact:true}).click()
+  await expect(page.getByRole('region',{name:'Шаги по плану'})).toContainText('Клапан не указан по плану')
+  await button('Создать рецепт').click()
+  await expect(button('Старт')).toBeEnabled()
+  await expect(page.locator('.steps li')).toContainText('Клапан: положение не указано')
+  const plans = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+  expect(plans).toHaveLength(2)
+  expect(plans[0].steps).toEqual(recipe.steps)
+  expect(plans[1]).toEqual(recipe)
+})
+
+test('distinguishes identically named saved recipes by method on an offline reopen', async ({ context, page, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/')
+  const recipes = JSON.stringify(['v60', 'hario-switch', 'legacy-dripper'].map(method => ({
+    id: 'plan-' + method, method, title: 'Утро', doseG: 15, waterG: 250, tempC: 93,
+    steps: [{ duration: 60, pourTo: 250 }], createdAt: 1,
+  })))
+  await page.evaluate(async data => {
+    localStorage.setItem('brewmate.recipes.v1', data)
+    await navigator.serviceWorker.ready
+  }, recipes)
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await page.close()
+  await context.setOffline(true)
+  const offline = await context.newPage()
+  await offline.setViewportSize({ width: 320, height: 720 })
+  await offline.goto('/#/recipes')
+  const prompt = offline.getByRole('button', { name: 'Понятно', exact: true })
+  if (await prompt.isVisible()) await prompt.click()
+  const cards = offline.getByRole('link', { name: /Утро/ })
+  await expect(cards).toHaveCount(3)
+  expect(new Set(await cards.allTextContents()).size).toBe(3)
+  await expect(offline.getByRole('link', { name: /Утро.*V60/ })).toHaveAttribute('href', '#/brew/plan-v60')
+  await expect(offline.getByRole('link', { name: /Утро.*legacy-dripper/ })).toHaveCount(1)
+  await offline.getByRole('link', { name: /Утро.*Hario Switch/ }).click()
+  await expect(offline).toHaveURL(/#\/brew\/plan-hario-switch$/)
+  await expect(offline.getByText('Hario Switch', { exact: true })).toBeVisible()
+  await expect(offline.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  expect(await offline.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipes)
 })

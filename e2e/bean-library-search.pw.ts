@@ -130,3 +130,27 @@ test('sorts filtered beans by recorded roast date without changing the saved lib
   expect(await snapshot()).toBe(before)
   expect(writes).toEqual([])
 })
+
+test.describe('local roast dates', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' })
+
+  test('bean card uses local midnight and rejects future or impossible dates offline', async ({ page, context, request }) => {
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.clock.setFixedTime(new Date('2026-03-08T00:05:00+09:00'))
+    await page.goto('/')
+    const rows = JSON.stringify(['2026-03-01', '2026-03-09', '2026-02-29', '2026-03-08']
+      .map((roastDate, i) => ({ ...beans[i], roastDate })))
+    await page.evaluate(async rows => {
+      localStorage.setItem('brewmate.beans.v1', rows)
+      await navigator.serviceWorker.ready
+    }, rows)
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await context.setOffline(true)
+    await page.reload()
+    for (const [index, expected] of ['Обжарке: 7 дн.', 'Проверь дату обжарки.', 'Проверь дату обжарки.', 'Обжарке: 0 дн.'].entries()) {
+      await page.goto('/#/beans/' + beans[index].id)
+      await expect(page.getByLabel('Дата обжарки', { exact: true })).toHaveAccessibleDescription(expected)
+    }
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toBe(rows)
+  })
+})

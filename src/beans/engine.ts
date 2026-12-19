@@ -46,11 +46,22 @@ export const METHODS: Record<MethodKey, { label: string; ratio: number; size: Gr
 export const levelFromAgtron = (a: number): RoastLevel =>
   a >= 70 ? 'light' : a >= 55 ? 'medium' : 'dark'
 
+export function localDay(now: Date): string {
+  return [String(now.getFullYear()).padStart(4, '0'), String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0')].join('-')
+}
+
+export function recordedRoastDate(value: BeanProfile['roastDate'], today: string): string | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') || value > today) return null
+  const parsed = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null
+}
+
 export const daysSince = (iso?: string): number | null => {
-  if (!iso) return null
-  const t = new Date(iso).getTime()
-  if (isNaN(t)) return null
-  return Math.max(0, Math.floor((Date.now() - t) / 86400000))
+  const today = localDay(new Date())
+  const roast = recordedRoastDate(iso, today)
+  // Count local calendar dates, independent of the hour or DST changes.
+  return roast ? (Date.parse(today) - Date.parse(roast)) / 86400000 : null
 }
 
 /* Фото зерна → средний цвет → прикидка Agtron.

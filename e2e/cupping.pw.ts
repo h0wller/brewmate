@@ -434,6 +434,28 @@ for (const width of [320, 390]) {
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual([original])
       const aroma = panels.first()
       await aroma.locator(':scope > summary').click()
+      const accents = await aroma.locator('.cva-descriptor-choice').evaluateAll(chips => {
+        const luminance = (rgb: string) => {
+          const values = rgb.match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number) ?? []
+          if (values.length !== 3) throw new Error('Unsupported computed color: ' + rgb)
+          const [red, green, blue] = values.map(value => {
+            const srgb = value / 255
+            return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        }
+        return chips.map(chip => {
+          const style = getComputedStyle(chip)
+          const color = style.borderInlineStartColor
+          const ink = luminance(color)
+          const panel = luminance(style.backgroundColor)
+          return { tone: chip.getAttribute('data-tone'), color, ratio: (Math.max(ink, panel) + 0.05) / (Math.min(ink, panel) + 0.05) }
+        })
+      })
+      expect(accents).toHaveLength(20)
+      for (const { tone, ratio } of accents) expect(ratio, tone ?? 'missing tone').toBeGreaterThanOrEqual(3)
+      expect(accents.find(chip => chip.tone === 'papery-musty')?.color)
+        .not.toBe(accents.find(chip => chip.tone === 'chemical')?.color)
       const floral = aroma.getByRole('checkbox', { name: 'Цветочный', exact: true })
       await floral.check()
       await expect(floral).toBeChecked()

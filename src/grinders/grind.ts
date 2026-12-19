@@ -5,6 +5,9 @@ import { findGrinder } from './catalog'
 const str = (v: unknown, max = 200): string | undefined =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
 
+const validProfileId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)
+
 /* Приводит что угодно к Grind. Старые рецепты хранили помол строкой
    («Comandante 24 клика») — она становится настройкой как есть. */
 export function normalizeGrind(v: unknown): Grind | undefined {
@@ -18,7 +21,8 @@ export function normalizeGrind(v: unknown): Grind | undefined {
   const gr = o.grinder
   if (gr && typeof gr === 'object') {
     const id = str((gr as Record<string, unknown>).id, 80)
-    if (id) g.grinder = { id, label: str((gr as Record<string, unknown>).label, 120) }
+    const { label, profileId } = gr as Record<string, unknown>
+    if (id) g.grinder = { id, label: str(label, 120), ...(validProfileId(profileId) ? { profileId } : {}) }
   }
   const setting = str(o.setting)
   if (setting) g.setting = setting
@@ -46,6 +50,17 @@ export function readSnapshotGrind(value: unknown): Grind | undefined {
     if (!str(id) || (label !== undefined && typeof label !== 'string')) return
   }
   return normalizeGrind(value)
+}
+
+// The picker stores the catalogue label by default. It cannot identify a profile.
+export function sameGrinderProfile(saved: Grind['grinder'], current: Grind['grinder']) {
+  const name = saved?.label?.trim()
+  if (!saved || !name || !validProfileId(saved.profileId) || saved.profileId !== current?.profileId ||
+      saved.id === 'custom' || saved.id !== current?.id ||
+      name !== current.label?.trim()) return false
+  const model = findGrinder(saved.id)
+  return !!model && ![model.id, model.label, ...(model.aliases ?? [])]
+    .some(label => label.toLowerCase() === name.toLowerCase())
 }
 
 export const grinderLabel = (g: Grind | undefined): string | undefined =>

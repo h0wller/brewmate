@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
-import { activeHostedRoom, fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
+import { activeHostedRoom, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
 import { roomResultsCoverage, roomResultsText } from './roomResultsText'
@@ -108,7 +108,7 @@ function RoomResultsDownload({view}:{view:LobbyView}) {
   </div>
 }
 
-export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
+export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;canJoin?:boolean}) {
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
   const view = snapshot?.view
   const hasResults = Boolean(view?.results || view?.descriptiveResults)
@@ -203,8 +203,9 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             void act('start',false,view.joined)
         }}>Начать каппинг</button>
       </>}
-      {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' &&
-        <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>}
+      {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' && (canJoin === true
+        ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
+        : canJoin === false && <p>Совместный режим пока недоступен.</p>)}
       {!view.progress && view.joinedAsParticipant && view.phase === 'waiting' && <p>Вы в комнате. Ожидаем ведущего.</p>}
       {hasResults && <div role="group" aria-label="Экран комнаты">
         <button type="button" className={'chip' + (!showResults ? ' on' : '')} aria-pressed={!showResults}
@@ -289,21 +290,28 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
 }
 
 export function RoomEntry({id,onBack}:{id:string;onBack:()=>void}) {
-  // Availability gates creating or joining a room, not reconnecting to a known
-  // hosted room. The room endpoint still checks the saved capability and expiry.
+  // A saved key only opens the recovery screen; the server's
+  // joinedAsParticipant decides participation, and availability gates joining.
   const [hosted] = useState(() => activeHostedRoom() === id)
+  const [known] = useState(() => hosted || hasRoomSession(id))
   const [enabled,setEnabled] = useState<boolean>()
   useEffect(() => {
     if (hosted) return
+    let stopped = false
+    let next: ReturnType<typeof setTimeout>
     const controller = new AbortController()
-    void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(status => {
-      if (!controller.signal.aborted) setEnabled(status.enabled)
-    })
-    return () => controller.abort()
+    const check = async () => {
+      const status = await roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)]))
+      if (stopped) return
+      setEnabled(status.enabled)
+      if (!status.enabled) next = setTimeout(() => void check(), 3500)
+    }
+    void check()
+    return () => { stopped = true; controller.abort(); clearTimeout(next) }
   },[hosted])
-  if (hosted) return <RoomLobbyView id={id} onBack={onBack} />
+  if (known) return <RoomLobbyView id={id} onBack={onBack} canJoin={enabled} />
   if (enabled === undefined) return <p>Открываем комнату…</p>
   if (!enabled) return <section><button className="back" onClick={onBack}>← Каппинг</button>
     <h1>Комната каппинга</h1><p>Совместный режим пока недоступен.</p></section>
-  return <RoomLobbyView id={id} onBack={onBack} />
+  return <RoomLobbyView id={id} onBack={onBack} canJoin={enabled} />
 }

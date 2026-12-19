@@ -51,7 +51,8 @@ export function smartSettingFor(
 ): string | undefined {
   const manual = p.calibration[size]
   if (manual && !manual.trim().startsWith(APPROX)) return manual
-  const photo = p.grinder?.id
+  // Photo calibration records identify only a model, never a particular profile.
+  const photo = p.grinder?.id && !p.grinder.profileId
     ? photoProfiles.find(x => x.grinderId === p.grinder?.id && x.size === size)
     : undefined
   if (photo) {
