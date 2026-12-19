@@ -82,7 +82,7 @@ export function JournalList({ logs, onOpen }: {
     ...compareResults.recent,
   ].map(log => ({
     id: log.id,
-    label: [`№${cupNumbers?.get(log.id)}`, log.title, log.beanName, planValue(log, 'doseG', ' г'), fmtDate(log.startedAt)]
+    label: [log.title, `№${cupNumbers?.get(log.id)}`, log.beanName, planValue(log, 'doseG', ' г'), fmtDate(log.startedAt)]
       .filter(Boolean).join(' · '),
   }))
   const matches = terms.length ? sorted.filter(log => {
@@ -226,7 +226,7 @@ export function JournalList({ logs, onOpen }: {
       {cards.map(({ log: l, confirmedRating }) => (
         <div className="card" key={l.id} {...clickableProps(() => onOpen(l.id))}>
           <div className="grow">
-            <div>{cupNumbers && `№${cupNumbers.get(l.id)} · `}{l.title}{confirmedRating !== undefined ? (
+            <div>{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
               <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
             ) : null}</div>
             {confirmedRating === undefined && (

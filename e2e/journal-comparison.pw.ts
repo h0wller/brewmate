@@ -198,7 +198,7 @@ test('finds older cups offline with bounded pickers and retains the selected pai
   expect(new Set(names).size).toBe(3)
   expect(names[0]).toMatch(/Руанда.*15 г/)
   expect(names[1]).toMatch(/Кения.*16 г/)
-  await expect(page.getByRole('button', { name: /№299 · V60 299.*Кения/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /^V60 299 · №299.*Кения/ })).toHaveCount(1)
   await second.selectOption({ label: names[1] })
   await expect(second).toHaveValue('rank-298')
   await search.fill('Руанда')
