@@ -1,3 +1,4 @@
+import { describeWater } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
@@ -157,6 +158,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
 
+      {log.method === 'v60' && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />

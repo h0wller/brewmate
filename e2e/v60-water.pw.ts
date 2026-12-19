@@ -1,0 +1,135 @@
+import { chromium, expect, test, webkit, type Page } from '@playwright/test'
+import { WATER_KEY } from '../src/water/profiles'
+import type { BrewLog } from '../src/types'
+
+const plan = { title: 'Утро', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }] }
+const recipe = { ...plan, id: 'v60', createdAt: 1 }
+const legacy = { ...plan, id: 'old', title: 'Старая чашка', startedAt: 2, durationS: 180, createdAt: 3 }
+const water = { name: 'Фильтр', gh: 0, alkalinity: 12.5, tds: 87 }
+const profiles = [{ ...water, id: 'original', source: 'Заметка только в профиле' }, { id: 'other', name: 'Другая вода' }]
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const chooser = (page: Page) => page.getByRole('combobox', { name: /Вода для этой чашки/ })
+const backup = (page: Page) => page.getByRole('region', { name: 'Резервная копия' })
+const logs = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+
+async function finish(page: Page) {
+  await button(page, 'Пауза').click()
+  await page.getByRole('button', { name: /Закончить и записать/ }).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+}
+
+async function checkRepeat(page: Page) {
+  await expect(page.getByText(/^Вода чашки · Фильтр/)).toContainText('GH 0 мг/л CaCO₃ · Щёлочность 12.5 мг/л CaCO₃ · TDS 87 мг/л')
+  await button(page, 'Создать рецепт').click()
+  await expect(page.getByText(/^Вода исходной чашки · Фильтр/)).toContainText('TDS 87 мг/л')
+  await expect(chooser(page)).toHaveValue('')
+  await expect(button(page, 'Старт')).toBeEnabled()
+}
+
+test('V60 water survives profile edit, deletion, cold offline restart and transfer without carrying over', async ({ browserName, baseURL, request }, info) => {
+  test.setTimeout(60_000)
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const engine = browserName === 'webkit' ? webkit : chromium
+  const launch = (dir: string, offline = false) => engine.launchPersistentContext(info.outputPath(dir), {
+    baseURL, offline, isMobile: true, hasTouch: true, viewport: { width: 320, height: 740 },
+  })
+  const file = info.outputPath('backup.json')
+  let ctx = await launch('original')
+  try {
+    let page = await ctx.newPage()
+    await page.goto('/')
+    await page.evaluate(async ({ key, recipe, profiles, legacy }) => {
+      localStorage.setItem(key, JSON.stringify(profiles))
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([legacy]))
+      await navigator.serviceWorker.ready
+    }, { key: WATER_KEY, recipe, profiles, legacy })
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await page.reload()
+    await page.goto('/#/brew/v60')
+    if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+    await expect(chooser(page)).toHaveValue('')
+    await chooser(page).selectOption('original')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await button(page, 'Старт').click()
+    await finish(page)
+    const [cup] = await logs(page)
+    expect(cup).toMatchObject(plan)
+    expect(cup.waterSnapshot).toEqual(water)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
+    await page.goto('/#/lab/water')
+    await page.getByText('Фильтр', { exact: true }).click()
+    await page.getByLabel('Название воды').fill('Новая вода')
+    await page.getByLabel(/Общая жёсткость/).fill('77')
+    await button(page, 'Сохранить').click()
+    await page.getByText('Новая вода', { exact: true }).click()
+    expect((await logs(page))[0]).toEqual(cup)
+    page.once('dialog', d => d.accept())
+    await button(page, 'Удалить профиль').click()
+    await expect(page.getByText('Новая вода')).toHaveCount(0)
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), WATER_KEY)).toEqual([profiles[1]])
+    await ctx.close()
+
+    ctx = await launch('original', true)
+    page = await ctx.newPage()
+    await page.goto('/#/journal')
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    await page.getByRole('button', { name: /Утро.*Фильтр/ }).click()
+    await checkRepeat(page)
+    await button(page, 'Старт').click()
+    await finish(page)
+    const [repeat, original] = await logs(page)
+    expect(original).toEqual(cup)
+    expect(repeat).toMatchObject({ doseG: 15, tempC: 93, waterG: 250, steps: plan.steps })
+    expect(repeat).not.toHaveProperty('waterSnapshot')
+    await page.goto('/#/journal/old')
+    await expect(page.getByText('Вода чашки · не указана')).toBeVisible()
+    await button(page, 'Создать рецепт').click()
+    await expect(chooser(page)).toHaveValue('')
+    await expect(button(page, 'Старт')).toBeEnabled()
+    await page.goto('/#/settings')
+    const downloading = page.waitForEvent('download')
+    await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+    await (await downloading).saveAs(file)
+    await ctx.close()
+
+    ctx = await launch('clean')
+    page = await ctx.newPage()
+    await page.goto('/#/settings')
+    await backup(page).locator('input[type=file]').setInputFiles(file)
+    await expect(backup(page).getByRole('status')).toContainText('Импортировано')
+    expect((await logs(page)).find(row => row.id === cup.id)).toEqual(cup)
+    await page.goto('/#/journal/' + cup.id)
+    await checkRepeat(page)
+  } finally { await ctx.close() }
+})
+
+test('V60 water is confirmed at start, survives a paused reload and is not preselected on repeat', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/')
+  await page.evaluate(({ key, recipe, profiles }) => {
+    localStorage.setItem(key, JSON.stringify(profiles))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+  }, { key: WATER_KEY, recipe, profiles })
+  await page.reload()
+  await page.goto('/#/brew/v60')
+  await chooser(page).selectOption('original')
+  const changed = { id: 'original', name: 'Фильтр', tds: 0 }
+  await page.evaluate(({ key, changed }) => localStorage.setItem(key, JSON.stringify([changed])), { key: WATER_KEY, changed })
+  await button(page, 'Старт').click()
+  await expect(page.getByText(/Профиль воды изменился/)).toBeVisible()
+  await expect(chooser(page)).toHaveValue('')
+  await chooser(page).selectOption('original')
+  await button(page, 'Старт').click()
+  await button(page, 'Пауза').click()
+  await page.evaluate(({ key, profiles }) => localStorage.setItem(key, JSON.stringify(profiles)), { key: WATER_KEY, profiles })
+  await page.reload()
+  await expect(button(page, 'Продолжить')).toBeEnabled()
+  await page.getByRole('button', { name: /Закончить и записать/ }).click()
+  await expect(page.getByText('Вода чашки · Фильтр · TDS 0 мг/л', { exact: true })).toBeVisible()
+  expect((await logs(page))[0].waterSnapshot).toEqual({ name: 'Фильтр', tds: 0 })
+  await button(page, 'Создать рецепт').click()
+  await expect(page.getByText('Вода исходной чашки · Фильтр · TDS 0 мг/л', { exact: true })).toBeVisible()
+  await expect(chooser(page)).toHaveValue('')
+  await expect(button(page, 'Старт')).toBeEnabled()
+})

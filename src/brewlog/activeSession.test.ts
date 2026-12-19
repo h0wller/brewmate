@@ -347,3 +347,17 @@ describe('active brew session persistence', () => {
   })
 
 })
+
+it('freezes just the chosen water at start and retains it on pause without inventing unknown values', () => {
+  const storage = memoryStorage()
+  const profile = { id: 'one', name: 'Фильтр', gh: 0, tds: 87, source: 'Личная заметка' }
+  const session = { recipeId: 'v60', status: 'run' as const, savedAt: 1, elapsed: 0, samples: [], waterSnapshot: profile }
+  beginActiveBrewSession(storage, session)
+  profile.gh = 50
+  const restored = restoreActiveBrewSession(storage, 'v60', 90, 1001)
+  expect(restored?.status).toBe('pause')
+  expect(restored?.waterSnapshot).toStrictEqual({ name: 'Фильтр', gh: 0, tds: 87 })
+  expect(JSON.parse(storage.raw(activeBrewSessionKey('v60'))!).waterSnapshot).toEqual(restored?.waterSnapshot)
+  beginActiveBrewSession(storage, { ...session, waterSnapshot: undefined })
+  expect(restoreActiveBrewSession(storage, 'v60', 90, 1001)?.waterSnapshot).toBeUndefined()
+})
