@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { makeTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials } from './cupDecision'
+import { isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -94,4 +94,81 @@ it('links a saved repeat for comparison without treating an edited repeat as a t
   expect(trialSource(next, [{ ...cup, createdAt: 777 }, next])).toBeUndefined()
   if (unlink) unlink()
   expect(trialSource(next, [cup, next])).toBeUndefined()
+})
+
+const grinder = { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' }
+const ground = { ...cup, beanId: 'lot', grind: { grinder, setting: '24 клика' } }
+const groundPlan = repeatPlanFromLog(ground)!
+
+it('changes only a saved setting and rejects mixed or completed trials on resume', () => {
+  const trial = makeTrial(groundPlan, ' 25 кликов ', 'new', 300, 'grind', grinder)!
+  expect(trial).toEqual({ ...groundPlan, id: 'new', createdAt: 300, title: 'Проба · Стартовый V60', grindTrial: true,
+    grind: { ...groundPlan.grind, setting: '25 кликов' } })
+  expect(groundPlan.grind?.setting).toBe('24 клика')
+  linkSource(trial.id, ground)
+  expect(unfinishedTrials(ground, [trial], [ground], grinder)).toEqual([trial])
+  expect(unfinishedTrials(ground, [trial], [ground], { id: 'timemore-c3', label: grinder.label })).toEqual([])
+  expect(unfinishedTrials(ground, [trial], [ground, { ...cup, recipeId: trial.id }], grinder)).toEqual([])
+  for (const patch of [{ doseG: 17 }, { tempC: 95 }, { grind: { ...trial.grind, size: 'fine' as const } },
+    { grind: { ...trial.grind, grinder: { id: 'timemore-c3' } } }]) {
+    expect(unfinishedTrials(ground, [{ ...trial, ...patch }], [ground], grinder)).toEqual([])
+  }
+})
+
+it('keeps new and legacy grind trials guarded if the source is missing, without blocking ordinary repeats', () => {
+  const trial = makeTrial(groundPlan, '25 кликов', 'guarded', 300, 'grind', grinder)!
+  expect(isLinkedGrindTrial(trial, [])).toBe(true)
+  const { grindTrial, ...legacy } = trial
+  expect(grindTrial).toBe(true)
+  linkSource(legacy.id, ground)
+  expect(isLinkedGrindTrial(legacy, [])).toBe(true)
+  const dose = makeTrial(groundPlan, 16, 'dose', 300, 'doseG')!
+  linkSource(dose.id, ground)
+  expect(isLinkedGrindTrial(dose, [ground])).toBe(false)
+  const repeat = { ...trial, grindTrial: undefined, id: 'repeat' }
+  linkSource(repeat.id, ground, 'repeat')
+  expect(isLinkedGrindTrial(repeat, [])).toBe(false)
+})
+
+it('requires a distinct setting, V60 and matching known grinder IDs', () => {
+  for (const value of [' ', '24 КЛИКА', '24   клика', '1'.repeat(201), 25]) {
+    expect(makeTrial(groundPlan, value, 'new', 1, 'grind', grinder)).toBeUndefined()
+  }
+  for (const current of [undefined, { id: 'timemore-c3', label: grinder.label }]) {
+    expect(makeTrial(groundPlan, '25', 'new', 1, 'grind', current)).toBeUndefined()
+  }
+  for (const id of ['custom', 'unregistered']) {
+    const grind = { grinder: { id }, setting: '24' }
+    expect(makeTrial({ ...plan, grind }, '25', 'new', 1, 'grind', { id })).toBeUndefined()
+  }
+  for (const invalid of [plan, { ...groundPlan, method: 'french' }, { ...plan, grind: { grinder } }]) {
+    expect(makeTrial(invalid, '25', 'new', 1, 'grind', grinder)).toBeUndefined()
+  }
+})
+
+it('does not create or resume a grind trial on another profile of the same model', () => {
+  const trial = makeTrial(groundPlan, '25 кликов', 'new', 300, 'grind', grinder)!
+  linkSource(trial.id, ground)
+  for (const label of ['Профиль B', 'Comandante C40', undefined]) {
+    const current = { id: grinder.id, label }
+    expect(makeTrial(groundPlan, '25 кликов', 'other', 301, 'grind', current)).toBeUndefined()
+    expect(unfinishedTrials(ground, [trial], [ground], current)).toEqual([])
+    if (label !== 'Профиль B') {
+      const unknown = { ...groundPlan, grind: { ...ground.grind, grinder: current } }
+      expect(makeTrial(unknown, '25 кликов', 'other', 301, 'grind', current)).toBeUndefined()
+    }
+  }
+  expect(unfinishedTrials(ground, [trial], [ground], { ...grinder })).toEqual([trial])
+})
+
+it('rejects reused profile names and historical labels without a profile identity only for grind trials', () => {
+  const other = { ...grinder, profileId: '01234567-1234-4321-8123-456789abcdee' }
+  const trial = makeTrial(groundPlan, '25', 'new', 300, 'grind', grinder)!
+  linkSource(trial.id, ground)
+  expect(makeTrial(groundPlan, '25', 'new', 300, 'grind', other)).toBeUndefined()
+  expect(unfinishedTrials(ground, [trial], [ground], other)).toEqual([])
+  const legacy = repeatPlanFromLog({ ...ground, grind: { ...ground.grind, grinder: { id: grinder.id, label: grinder.label } } })!
+  expect(legacy.grind?.setting).toBe('24 клика')
+  expect(makeTrial(legacy, '25', 'new', 300, 'grind', grinder)).toBeUndefined()
+  expect(makeTrial(legacy, 17, 'new', 300, 'doseG', grinder)).toBeDefined()
 })

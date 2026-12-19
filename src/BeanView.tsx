@@ -22,16 +22,18 @@ import { inRange } from './numFieldFormat'
 import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
+import { readDecision } from './brewlog/cupDecision'
 import { formatRoute } from './route'
 import type { BeanRecipeSelection } from './companion/types'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
 const DOSES = [15, 18, 30, 60]
 
-export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false }: {
+export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
+  previousV60?: { id: string; label: string; startedAt: number }
   onOpenGrinder: () => void
   onOpenGrindHelp: () => void
   onOpenAI: () => void
@@ -69,7 +71,9 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
   const photoProfiles = loadPhotoProfiles()
   const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
   const historicalRecipe = method !== null && doseOk && dose !== null
-    ? recipeFromBestHistoricalBrew(bean, method, dose, history, {
+    ? recipeFromBestHistoricalBrew(bean, method, dose, method === 'v60'
+      ? history.filter(log => log.beanId === bean.id && readDecision(log) !== 'Не повторять')
+      : history, {
       grinderId: profile.grinder?.id,
       roastDate: bean.roastDate,
       waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
@@ -162,6 +166,17 @@ export function BeanView({ bean, profile, history, onChange, onBack, onMakeRecip
       <p className="small" role="status">
         {recipeBlocked ? 'Изменения ещё не сохранены.' : 'Изменения сохраняются автоматически на этом устройстве.'}
       </p>
+
+      {previousV60 && !/\p{Surrogate}/u.test(previousV60.id) &&
+        <section aria-label="Удачная чашка V60">
+          <h2>Удачная чашка V60</h2>
+          <p style={{ overflowWrap: 'anywhere' }}>{previousV60.label}</p>
+          <p className="small">{Number.isFinite(previousV60.startedAt) && previousV60.startedAt > 0
+            ? new Date(previousV60.startedAt).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+            : 'Дата заваривания неизвестна'}</p>
+          <a className="btn secondary" href={formatRoute({ name: 'entry', id: previousV60.id })}>Открыть чашку и её план</a>
+          <a href={formatRoute({ name: 'entry', id: previousV60.id, intent: 'dose-trial' })}>Изменить один параметр</a>
+        </section>}
 
       <section aria-labelledby={basicsTitle}>
         <h2 id={basicsTitle}>Данные зерна</h2>

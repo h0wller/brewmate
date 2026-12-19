@@ -10,7 +10,7 @@ import {
   presetSettingByCoarseness,
   presetSettingForSize,
 } from './presets'
-import { factoryCalibration, smartSettingFor, withGrinder, withRedClix, hasCalibration } from './profile'
+import { factoryCalibration, grindFor, smartSettingFor, withGrinder, withRedClix, hasCalibration } from './profile'
 import { CATALOG } from './catalog'
 import type { GrinderProfile } from '../types'
 import type { PhotoGrindProfile } from '../grind/store'
@@ -124,6 +124,14 @@ describe('smartSettingFor: профиль по фото', () => {
     const profile: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: {} }
     expect(smartSettingFor(profile, 'medium_fine', 2, [photo])).toBe('25 кл.')
     expect(smartSettingFor({ ...profile, calibration: { medium_fine: '≈ 24 кл.' } }, 'medium_fine', 2, [photo])).toBe('25 кл.')
+  })
+
+  it('не переносит настройку по фото модели на именованный профиль при показе и создании рецепта', () => {
+    const grinder = { id: photo.grinderId, label: 'B', profileId: '01234567-1234-4321-8123-456789abcdef' }
+    const profile = { grinder, calibration: {} }
+    expect(smartSettingFor(profile, photo.size, 2, [photo])).toBeUndefined()
+    expect(grindFor(profile, photo.size, 2, [photo])).toEqual({ grinder, size: photo.size })
+    expect(smartSettingFor({ ...profile, calibration: { medium_fine: '21' } }, photo.size, 2, [photo])).toBe('21')
   })
 
   it('ручная настройка имеет приоритет над фото', () => {

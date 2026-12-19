@@ -1,5 +1,5 @@
-import { recipeBeanLabel } from './recipeStart'
-import { linkSource, unfinishedTrials } from './brewlog/cupDecision'
+import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
+import { isLinkedGrindTrial, linkSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -11,6 +11,7 @@ import {
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
 import { loadPhotoProfiles } from './grind/store'
+import { METHODS, type MethodKey } from './beans/engine'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
@@ -40,7 +41,7 @@ import { GrinderSettings } from './GrinderSettings'
 import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
-import { formatGrind } from './grinders/grind'
+import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
 import { formatRoute, shellSectionOf } from './route'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
@@ -54,6 +55,7 @@ import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatu
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
+import { hasHiddenGrindFields } from './recipeListStorage'
 import { reportStorageError } from './storageError'
 
 const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
@@ -81,6 +83,7 @@ export default function App() {
   const section = shellSectionOf(route)
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
+  const [expandedComparison, setExpandedComparison] = useState<string>()
   const [prebrewBlocked, setPrebrewBlocked] = useState(false)
   useEffect(() => {
     if (route.name !== 'brew') setPrebrewBlocked(false)
@@ -440,12 +443,16 @@ export default function App() {
             {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
               <div className="small">Помол не указан в плане.</div>}
             {r.method === 'v60' && r.grind?.setting && (
-              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom'
+              !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom' ||
+              !currentGrinder || (savedGrinder === currentGrinder && !sameGrinderProfile(r.grind.grinder, profile.grinder))
                 ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
                 : currentGrinder && currentGrinder !== savedGrinder &&
                   <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
             )}
-            <BrewTimer key={r.id} recipe={r} onLog={addLog} />
+            <BrewTimer key={r.id} recipe={r} onLog={addLog}
+              checkGrinder={isLinkedGrindTrial(r, logs)
+                ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
+                : undefined} />
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }
@@ -457,6 +464,7 @@ export default function App() {
           <RecipeEditor
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
             initial={r}
+            protectedGrind={!!r && hasHiddenGrindFields(rawRecipes, r.id)}
             preset={route.preset}
             recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
@@ -479,8 +487,12 @@ export default function App() {
 
       case 'bean': {
         const b = beanState.beans.find(x => x.id === route.id)
+        const previous = b && !beanWritesPending
+          ? recipeSuggestion('v60', { beanId: b.id, beanRoastDate: b.roastDate }, [], logs, deleted)
+          : undefined
         return b ? (
           <BeanView
+            previousV60={previous?.logId ? { id: previous.logId, label: previous.source, startedAt: previous.startedAt } : undefined}
             key={b.id}
             bean={b}
             profile={profile}
@@ -526,12 +538,13 @@ export default function App() {
       }
 
       case 'journal': return (
-        <JournalList logs={logs} onOpen={id => navigate({ name: 'entry', id })} />
+        <JournalList logs={logs} onOpen={id => navigate({ name: 'entry', id })} onRepeat={saveRepeatedRecipe}
+          expandedPair={expandedComparison} onExpandedPair={setExpandedComparison} />
       )
 
       case 'entry': {
         const l = logs.find(x => x.id === route.id)
-        const trials = l && unfinishedTrials(l, recipes, logs).filter(r => !Object.hasOwn(deleted, r.id))
+        const trials = l && unfinishedTrials(l, recipes, logs, profile.grinder).filter(r => !Object.hasOwn(deleted, r.id))
         return l ? (
           <LogView
             key={l.id}
@@ -552,7 +565,7 @@ export default function App() {
                   const journal = readJournalForBackup().entries
                   if (!journal || current.raw !== rawRecipes || !canRepeatStoredPlan(l) ||
                       Object.hasOwn(readStoredDeleted(), id) ||
-                      !unfinishedTrials(l, current.recipes, journal).some(r => r.id === id)) return false
+                      !unfinishedTrials(l, current.recipes, journal, loadProfile().grinder).some(r => r.id === id)) return false
                   navigate({ name: 'timer', id })
                   return true
                 } catch { return false }
@@ -672,9 +685,14 @@ export default function App() {
     }
   }
 
-  const recipeContext = (recipe: Recipe) => recipe.method === 'v60' && recipe.beanId && (
-    <div className="meta">V60 · {recipeBeanLabel(recipe, beans)}</div>
-  )
+  const recipeContext = (recipe: Recipe) => {
+    const method = typeof recipe.method === 'string' && recipe.method.trim()
+      ? METHODS[recipe.method as MethodKey]?.label ?? recipe.method
+      : 'Метод неизвестен'
+    return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
+      {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+    </div>
+  }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined

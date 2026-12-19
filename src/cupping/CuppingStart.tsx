@@ -3,14 +3,17 @@ import './cuppingStart.css'
 import { RoomCreationError } from './roomClient'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
 
-const methods: ReadonlyArray<{id: RoomMethod; label: string}> = [
+type CuppingMethod = RoomMethod | 'coe'
+
+const methods: ReadonlyArray<{id: CuppingMethod; label: string}> = [
   { id: 'sca-103-2024', label: 'SCA-103 · Описание чашки' },
   { id: 'sca-104-2024', label: 'SCA-104 · Впечатление о качестве' },
   { id: 'sca-2004', label: 'Классический SCA' },
+  { id: 'coe', label: 'CoE' },
 ]
 
 export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = false, groupMethods = ['sca-104-2024'], checkingRooms = false, onRetryRooms }: {
-  onSolo: (method: RoomMethod) => void
+  onSolo: (method: CuppingMethod, action: HTMLButtonElement) => void
   /** Optional until an authenticated room transport is available. */
   onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) => Promise<void>
   requiresOrganizerCode?:boolean
@@ -22,7 +25,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
   const lotCount = useId()
   const roomForm = useId()
   const organizerHelp = useId()
-  const [method, selectMethod] = useState<RoomMethod | null>(null)
+  const [method, selectMethod] = useState<CuppingMethod | null>(null)
   const [together, setTogether] = useState(false)
   const [creating, setCreating] = useState(false)
   const [lots, setLots] = useState(['', ''])
@@ -30,11 +33,12 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
   const [error, setError] = useState('')
   const [code, setCode] = useState('')
   const [hostTastes,setHostTastes] = useState(true)
-  const canCreate = Boolean(method && onCreateRoom && groupMethods.includes(method))
+  const roomMethod = method === 'sca-103-2024' || method === 'sca-104-2024' ? method : null
+  const canCreate = Boolean(roomMethod && onCreateRoom && groupMethods.includes(roomMethod))
 
   async function create() {
-    if (!method || !onCreateRoom || !canCreate || creating) return
-    const setup = normalizeRoomRoster({ method, lots, target: Number(target) })
+    if (!roomMethod || !onCreateRoom || !canCreate || creating) return
+    const setup = normalizeRoomRoster({ method: roomMethod, lots, target: Number(target) })
     if (!setup) { setError('Введите разные названия лотов и число дегустаторов от 2 до 24.'); return }
     if (requiresOrganizerCode && !/^[a-f0-9]{64}$/.test(code.trim())) { setError('Введите одноразовый код ведущего.'); return }
     setCreating(true)
@@ -58,10 +62,10 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
     </fieldset>
     {method && <fieldset className="cupping-start-mode" disabled={creating}>
       <legend>2. Как провести</legend>
-      <button type="button" className="chip" onClick={() => { setError(''); setTogether(false); onSolo(method) }}>Самостоятельно</button>
+      <button type="button" className="chip" onClick={event => { setError(''); setTogether(false); onSolo(method, event.currentTarget) }}>Самостоятельно</button>
       {canCreate && <button type="button" className="chip" aria-expanded={together} aria-controls={together ? roomForm : undefined}
         onClick={() => { setError(''); setTogether(value => !value) }}>Настроить комнату</button>}
-      {method === 'sca-2004' ? <p className="small">Классическая форма доступна для самостоятельного каппинга.</p> :
+      {!roomMethod ? <p className="small">Этот формат доступен для самостоятельного каппинга.</p> :
         !canCreate && <div>
           <p className="small" role="status">{checkingRooms ? 'Проверяем доступность комнат…' :
             onCreateRoom ? 'Комнаты для этого формата сейчас выключены. Самостоятельная оценка доступна.' :
