@@ -7,6 +7,7 @@ import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfi
 import type { DialInProfile } from './beans/dialInProfile'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
+import { loadWaterProfiles } from './water/profiles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 
@@ -193,7 +194,13 @@ export function prepareLocalBackupDownload(
   }
   // Older importers look only at top-level payload fields and reject empty data.
   // Never put importable cup records beside measurements on that old surface.
-  const content = { ...backup, ...observations }
+  let waterProfiles: ReturnType<typeof loadWaterProfiles> = []
+  try {
+    waterProfiles = loadWaterProfiles()
+  } catch {
+    notices.push('Копия неполная. Не удалось прочитать профили воды.')
+  }
+  const content = { ...backup, ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}) }
   const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),

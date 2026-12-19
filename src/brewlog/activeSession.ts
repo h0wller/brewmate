@@ -1,3 +1,4 @@
+import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
 import type { WeightSample } from '../types'
 import { downsample } from './curve'
 import { reportStorageError, safeWrite } from '../storageError'
@@ -10,12 +11,14 @@ export interface ActiveBrewSession {
   elapsed: number
   savedAt: number
   samples: WeightSample[]
+  waterSnapshot?: WaterSnapshot
 }
 
 export interface RestoredActiveBrewSession {
   status: 'pause' | 'done'
   elapsed: number
   samples: WeightSample[]
+  waterSnapshot?: WaterSnapshot
   restored: true
 }
 
@@ -127,6 +130,7 @@ function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
       status: parsed.status,
       elapsed: parsed.elapsed,
       savedAt: parsed.savedAt,
+      waterSnapshot: waterSnapshot(parsed.waterSnapshot),
       samples: sanitizeSamples(parsed.samples),
     }
   } catch {
@@ -167,6 +171,7 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
     status: session.status,
     elapsed: session.elapsed,
     savedAt: session.savedAt,
+    waterSnapshot: waterSnapshot(session.waterSnapshot),
     samples: sanitizeSamples(session.samples),
   }
   return safeWrite(storage, activeBrewSessionKey(session.recipeId), stored)
@@ -195,6 +200,7 @@ export function restoreActiveBrewSession(
   return {
     status,
     elapsed,
+    waterSnapshot: saved.waterSnapshot,
     samples: saved.samples,
     restored: true,
   }

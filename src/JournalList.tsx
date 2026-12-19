@@ -1,3 +1,4 @@
+import { waterSnapshot } from './water/profiles'
 import './recipeJournal.css'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BrewLog } from './types'
@@ -216,6 +217,9 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                   </section>
                 })}
               </div>
+              {comparison.water && <p className="small" style={{ overflowWrap: 'anywhere' }}>
+                <strong>Вода</strong> · А — {comparison.water.first} · Б — {comparison.water.second}
+              </p>}
               <p className="small">Одной пробы мало, чтобы подтвердить, что повлияло на вкус.</p>
               {repeatB && onRepeat && (
                 <button type="button" className="btn journal-repeat-b" onClick={() => setRepeatError(onRepeat(second, repeatB))}>
@@ -292,6 +296,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
               {[
                 fmtDate(l.startedAt),
                 l.beanName,
+                l.method === 'v60' && waterSnapshot(l.waterSnapshot)?.name,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
                 fmt(l.durationS),
               ].filter(Boolean).join(' · ')}

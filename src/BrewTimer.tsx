@@ -1,6 +1,8 @@
+import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
+import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { LogDraft, Recipe } from './types'
+import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
@@ -20,13 +22,41 @@ const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
 }).map(step => step.note)
 
 
-export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; checkGrinder?: () => boolean; onLog?: (d: LogDraft) => boolean }) {
+function availableWater() {
+  try { return loadWaterProfiles() } catch { return null }
+}
+
+export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
+  recipe: Recipe
+  history?: BrewLog[]
+  checkGrinder?: () => boolean
+  onLog?: (d: LogDraft) => boolean
+}) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
+    liveG, setLiveReading, flow, getCurve, getWater, restored, lockState, canControl,
     start, pause, resume, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+
+  const [profiles, setProfiles] = useState(() => recipe.method === 'v60' ? availableWater() : [])
+  const [waterId, setWaterId] = useState('')
+  const sourceCup = recipe.method === 'v60' && status === 'idle' && history
+    ? trialSource({ recipeId: recipe.id }, history) : undefined
+  const startCup = () => {
+    if (!waterId) return start()
+    const fresh = availableWater()
+    const selected = waterSnapshot(fresh?.find(p => p.id === waterId))
+    const shown = waterSnapshot(profiles?.find(p => p.id === waterId))
+    if (!selected || JSON.stringify(selected) !== JSON.stringify(shown)) {
+      setProfiles(fresh)
+      setWaterId('')
+      setActionError('Профиль воды изменился или недоступен. Выбери воду заново или начни без неё.')
+      return
+    }
+    start(selected)
+    setWaterId('')
+  }
 
   // A held keyboard gesture belongs to the action visible at keydown, not
   // a new action displayed when the same native button is reused.
@@ -52,6 +82,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; che
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     const curve = getCurve()
+    const water = recipe.method === 'v60' ? getWater() : undefined
     // A paused cup can still be recorded after a profile change. Keep the plan
     // but do not assert that the original grinder was used.
     const grind = checkGrinder && !checkGrinder() && recipe.grind?.grinder
@@ -64,6 +95,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; che
       beanId: recipe.beanId,
       beanRoastDate: recipe.beanRoastDate,
       waterTdsBand: recipe.waterTdsBand,
+      ...(water ? { waterSnapshot: water } : {}),
       title: recipe.title,
       method: recipe.method,
       doseG: recipe.doseG,
@@ -195,6 +227,17 @@ export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; che
         {canControl && status === 'done' && (
           <div className="now"><div className="note">Готово ☕️</div></div>
         )}
+        {canControl && status === 'idle' && recipe.method === 'v60' && <>
+          {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+          {profiles === null ? <p>Не удалось прочитать профили воды. Можно заварить без выбора воды.</p>
+            : profiles.length > 0 && <label>Вода для этой чашки (необязательно)
+              <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
+                value={waterId} onChange={event => { setWaterId(event.currentTarget.value); setActionError('') }}>
+                <option value="">Не указывать</option>
+                {profiles.map(p => <option key={p.id} value={p.id}>{describeWater(p)}</option>)}
+              </select>
+            </label>}
+        </>}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from
             another control when a brew finishes automatically. */}
@@ -226,7 +269,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; che
                 return
               }
               setActionError('')
-              const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+              const act = status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
               act()
             }}
           >
