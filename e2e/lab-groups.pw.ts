@@ -234,7 +234,7 @@ test.describe('catalog registry network', () => {
     await expect(page.getByText(/Модели из CoffeeJSON, для которых в BrewMate нет драйвера — подключить их сейчас нельзя:/)).toBeVisible()
     await expect(page.getByText(/На iPhone и iPad откройте BrewMate в Bluefy/)).toBeVisible()
     await expect(page.getByText('DiFluid R2', { exact: true })).toBeVisible()
-    await expect(page.getByText(/Физически проверено только для DFT-R102\/V230 в iPhone Bluefy: один замер/)).toBeVisible()
+    await expect(page.getByText(/Физически проверено владельцем ранее, не на текущей сборке: один замер DFT-R102\/V230 на iPhone через Bluefy/)).toBeVisible()
     await expect(page.getByText(/список поддерживаемых устройств/)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await page.setViewportSize({ width: 390, height: 844 })
