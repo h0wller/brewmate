@@ -126,6 +126,7 @@
 .cva-editor > label,
 .cva-descriptive > label,
 .cva-intensity-fields > label,
+.cva-quality-fields > label,
 .cva-specific-notes > label {
   display: grid;
   gap: 6px;
@@ -133,7 +134,8 @@
   min-inline-size: 0;
 }
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), textarea, select) {
+.cva-descriptive :is(input:not([type=checkbox]), textarea, select),
+.cva-quality-fields select {
   display: block;
   width: 100%;
   min-inline-size: 0;
@@ -146,7 +148,8 @@
 }
 /* Keep the native select semantics/picker, but do not let WebKit paint a
    native dark control over the light theme's explicit panel and text colors. */
-.cva-descriptive .cva-intensity-fields select {
+.cva-descriptive .cva-intensity-fields select,
+.cva-quality-fields select {
   -webkit-appearance: none;
   appearance: none;
   padding-inline-end: 36px;
@@ -159,7 +162,8 @@
 }
 /* Textarea keeps its taller global min-height instead of the 44px control target. */
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), select) {
+.cva-descriptive :is(input:not([type=checkbox]), select),
+.cva-quality-fields select {
   min-height: var(--bmux-target);
 }
 .cva-modes {
@@ -191,3 +195,7 @@
 
 /* Long category names stay readable even in the compact two-column layout. */
 .cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }
+
+@media (forced-colors: active) {
+  .cva-quality-fields select { appearance: auto; background-image: none; }
+}
