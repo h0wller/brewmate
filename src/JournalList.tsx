@@ -6,7 +6,7 @@ import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
 import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
-import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
@@ -22,10 +22,14 @@ function searchText(value: string) {
   return value.trim().toLowerCase().replaceAll('ё', 'е')
 }
 
-export function JournalList({ logs, onOpen }: {
+export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPair }: {
   logs: BrewLog[]
   onOpen: (id: string) => void
+  onRepeat?: (cup: BrewLog, plan: RepeatPlan) => string | undefined
+  expandedPair?: string
+  onExpandedPair?: (pair: string | undefined) => void
 }) {
+  const [repeatError, setRepeatError] = useState<string>()
   const [query, setQuery] = useState('')
   const terms = searchText(query).split(/\s+/).filter(Boolean)
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all')
@@ -57,6 +61,13 @@ export function JournalList({ logs, onOpen }: {
   const second = logs.find(log => log.id === secondId)
   const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
+  const pairKey = JSON.stringify([firstId, secondId])
+  const taste = comparison?.rows.find(row => row.label === 'Отметка вкуса')
+  const repeatB = second?.method === 'v60' ? repeatPlanFromLog(second) : undefined
+  const clearDetails = () => {
+    onExpandedPair?.(undefined)
+    setRepeatError(undefined)
+  }
   const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
   // Positions in the full journal stay the same as either search changes.
   const cupNumbers = useMemo(() => comparing
@@ -126,6 +137,7 @@ export function JournalList({ logs, onOpen }: {
           {sorted.length >= 2 && (
             <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
               if (comparing) {
+                clearDetails()
                 setFirstId(''); setSecondId(''); setCompareQuery(''); setPicked(['', ''])
               }
               setComparing(!comparing)
@@ -157,6 +169,7 @@ export function JournalList({ logs, onOpen }: {
           )}
           <label style={{ display: 'block' }}>Первая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => {
+              clearDetails()
               setFirstId(e.target.value)
               setPicked(prev => ['', prev[1]])
             }}>
@@ -166,6 +179,7 @@ export function JournalList({ logs, onOpen }: {
           </label>
           <label style={{ display: 'block' }}>Вторая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={second?.id ?? ''} onChange={e => {
+              clearDetails()
               setSecondId(e.target.value)
               setPicked(prev => [prev[0], ''])
             }}>
@@ -186,10 +200,31 @@ export function JournalList({ logs, onOpen }: {
                   </ul>
                 </section>
               )}
-              <p className="small">Это сравнение записей, а не доказательство причин изменения вкуса.</p>
+              <div className="journal-comparison-pair">
+                {([first, second] as const).map((cup, index) => {
+                  const letter = index === 0 ? 'А' : 'Б'
+                  const recordedTaste = index === 0 ? taste?.first : taste?.second
+                  const decision = readDecision(cup)
+                  const note = typeof cup.notes === 'string' ? cup.notes.trim() : undefined
+                  return <section key={cup.id} aria-label={'Чашка ' + letter}>
+                    <h3><span className="small">Чашка {letter}</span>{cup.title}</h3>
+                    <p>{recordedTaste ?? 'Вкус не отмечен'}</p>
+                    {note && <p className="small">{note}</p>}
+                    <p className="small">Решение: <strong>{decision === undefined ? 'Отметка недоступна' : decision ?? 'Нет отметки'}</strong></p>
+                    <button type="button" className="back" onClick={() => onOpen(cup.id)}>
+                      {index === 0 ? 'Открыть первую чашку' : 'Открыть вторую чашку'}
+                    </button>
+                  </section>
+                })}
+              </div>
+              <p className="small">Одной пробы мало, чтобы подтвердить, что повлияло на вкус.</p>
+              {repeatB && onRepeat && (
+                <button type="button" className="btn journal-repeat-b" onClick={() => setRepeatError(onRepeat(second, repeatB))}>
+                  Повторить план Б
+                </button>
+              )}
+              {repeatError && <p className="small" role="status">{repeatError}</p>}
               <div className="row" style={{ flexWrap: 'wrap' }}>
-                <button type="button" className="btn secondary" onClick={() => onOpen(first.id)}>Открыть первую чашку</button>
-                <button type="button" className="btn secondary" onClick={() => onOpen(second.id)}>Открыть вторую чашку</button>
                 {([first, second] as const).map((cup, index) =>
                   cup.method === 'v60' && repeatPlanFromLog(cup) && (
                     <a className="btn secondary" key={cup.id} href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
@@ -197,25 +232,25 @@ export function JournalList({ logs, onOpen }: {
                     </a>
                   ))}
               </div>
-              <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
-                <caption>Параметры и наблюдения</caption>
-                <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
-                <tbody>
-                  <tr>
-                    <th scope="row">Мой выбор на этом устройстве</th>
-                    {[first, second].map(cup => {
-                      const choice = readDecision(cup)
-                      return <td key={cup.id}>{choice === undefined ? 'Отметка недоступна' : choice ?? 'Нет отметки'}</td>
-                    })}
-                  </tr>
-                  {comparison.rows.map(row => (
-                    <tr key={row.label}>
-                      <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
-                      <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <details key={pairKey} className="journal-comparison-details" open={expandedPair === pairKey}
+                onToggle={event => {
+                  const open = event.currentTarget.open
+                  if (open !== (expandedPair === pairKey)) onExpandedPair?.(open ? pairKey : undefined)
+                }}>
+                <summary>Подробнее</summary>
+                <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
+                  <caption>Параметры и наблюдения</caption>
+                  <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
+                  <tbody>
+                    {comparison.rows.map(row => (
+                      <tr key={row.label}>
+                        <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
+                        <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
               <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second}
                 picked={picked} onPick={(index, recordId) => setPicked(prev =>
                   index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />

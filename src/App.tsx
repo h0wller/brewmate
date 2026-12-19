@@ -83,6 +83,7 @@ export default function App() {
   const section = shellSectionOf(route)
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
+  const [expandedComparison, setExpandedComparison] = useState<string>()
   const [prebrewBlocked, setPrebrewBlocked] = useState(false)
   useEffect(() => {
     if (route.name !== 'brew') setPrebrewBlocked(false)
@@ -537,7 +538,8 @@ export default function App() {
       }
 
       case 'journal': return (
-        <JournalList logs={logs} onOpen={id => navigate({ name: 'entry', id })} />
+        <JournalList logs={logs} onOpen={id => navigate({ name: 'entry', id })} onRepeat={saveRepeatedRecipe}
+          expandedPair={expandedComparison} onExpandedPair={setExpandedComparison} />
       )
 
       case 'entry': {
