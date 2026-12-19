@@ -9,7 +9,7 @@ import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
-import { formatGrind, normalizeGrind } from './grinders/grind'
+import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
 import { settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
@@ -21,6 +21,7 @@ import type { WaterTdsBand } from './water/tds'
 
 export function RecipeEditor({
   initial,
+  protectedGrind = false,
   preset,
   beans, recipes = [], logs = [], deleted = {},
   profile,
@@ -29,6 +30,7 @@ export function RecipeEditor({
   onDelete,
 }: {
   initial?: Recipe
+  protectedGrind?: boolean
   preset?: 'v60-starter'
   recipes?: readonly Recipe[]
   logs?: readonly BrewLog[]
@@ -59,10 +61,8 @@ export function RecipeEditor({
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to an older V60 setting.
-  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' && (
-    !initial.grind?.grinder || initial.grind.grinder.id === 'custom' ||
-    initial.grind.grinder.id !== profile.grinder?.id
-  ))
+  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
+    !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -156,8 +156,10 @@ export function RecipeEditor({
       setErrorMsg('Нужны название и хотя бы один шаг')
       return
     }
-    /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
-    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder) })
+    // A display-only projection cannot replace the original grind or adopt today's grinder.
+    const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
+      ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
+    })
     const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
     if (preset && saved === true) presetSaved.current = true
   }
@@ -337,15 +339,16 @@ export function RecipeEditor({
         <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
 
         <div className="small">Помол <HelpTip termId="grind" /></div>
+        {protectedGrind && <p className="small">В рецепте есть дополнительные данные помола. Помол доступен только для чтения. Остальные настройки можно менять.</p>}
         <div className="lotChips">
           {GRIND_SIZES.map(size => (
-            <button key={size} className={'chip' + (grind.size === size ? ' on' : '')}
+            <button key={size} disabled={protectedGrind} className={'chip' + (grind.size === size ? ' on' : '')}
               onClick={() => pickSize(grind.size === size ? undefined : size)}>{SIZE_LABEL[size]}</button>
           ))}
         </div>
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-          <input id={settingId} value={grind.setting ?? ''}
+          <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
             onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
             placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
@@ -355,6 +358,7 @@ export function RecipeEditor({
             type="button"
             className="chip"
             style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+            disabled={protectedGrind}
             ref={converterToggle}
             aria-expanded={showConverter}
             onClick={() => setShowConverter(s => !s)}

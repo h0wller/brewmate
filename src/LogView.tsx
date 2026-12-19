@@ -13,7 +13,7 @@ import { fmtDate } from './brewlog/format'
 import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
-import { stepStats } from './brewlog/curve'
+import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
@@ -61,6 +61,13 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const massLabel = loggedMassLabel(log)
   const readableSteps = hasReadableSteps(log.steps)
+  const stepDescription = (index: number) => {
+    const { note, valve } = log.steps[index]
+    const action = note || `Шаг ${index + 1}`
+    if (log.method !== 'hario-switch') return action
+    const position = valve === 'open' ? 'открыт' : valve === 'closed' ? 'закрыт' : 'не указан'
+    return `${action} · Клапан ${position} по плану`
+  }
   const hasWeightTrace = Array.isArray(log.curve) && log.curve.length > 1
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))
@@ -384,22 +391,22 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
           {readableSteps && hasWeightTrace && log.curve && (
             <>
-              <div className="small">Шаги: план → факт</div>
+              <div className="small">Шаги · оценка по весам / план</div>
               <ul className="steps stats">
-                {stepStats(log.curve, log.steps).map(st => (
+                {coveredStepStats(log.curve, log.steps).map(st => (
                   <li key={st.index}>
                     <span className="t">{fmt(st.end)}</span>
-                    <span className="n">{st.note || `Шаг ${st.index + 1}`}</span>
+                    <span className="n">{stepDescription(st.index)}</span>
                     <span className="w">
-                      {st.actualG === null ? '—' : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
+                      {st.actualG === null ? `—/${Math.round(st.planG)} г` : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
                     </span>
                     <span className="w">
-                      {st.actualRate === null ? '' : `${Math.max(0, st.actualRate).toFixed(1)}/${st.planRate.toFixed(1)}`}
+                      {st.actualRate === null ? `—/${st.planRate.toFixed(1)}` : `${st.actualRate.toFixed(1)}/${st.planRate.toFixed(1)}`}
                     </span>
                   </li>
                 ))}
               </ul>
-              <div className="small" style={{ marginTop: 0 }}>налито факт/план, г · скорость факт/план, г/с</div>
+              <div className="small" style={{ marginTop: 0 }}>Изменение веса, г · средняя скорость, г/с. Прочерк означает, что для шага недостаточно показаний.</div>
             </>
           )}
 
@@ -410,7 +417,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               <ol>
                 {stepStats([], repeatPlan.steps).map(step => (
                   <li key={step.index}>
-                    <span>{step.note || `Шаг ${step.index + 1}`}</span>
+                    <span>{stepDescription(step.index)}</span>
                     <span className="small">
                       {fmt(step.start)} → {fmt(step.end)} · {repeatPlan.steps[step.index].pourTo} г воды к концу шага
                     </span>

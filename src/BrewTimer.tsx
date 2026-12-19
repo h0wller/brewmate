@@ -20,7 +20,7 @@ const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
 }).map(step => step.note)
 
 
-export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
+export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; checkGrinder?: () => boolean; onLog?: (d: LogDraft) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
@@ -52,6 +52,11 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     const curve = getCurve()
+    // A paused cup can still be recorded after a profile change. Keep the plan
+    // but do not assert that the original grinder was used.
+    const grind = checkGrinder && !checkGrinder() && recipe.grind?.grinder
+      ? { ...recipe.grind, grinder: { ...recipe.grind.grinder, profileId: undefined } }
+      : recipe.grind
     const saved = onLog?.({
       recipeId: recipe.id,
       trial: recipe.trial,
@@ -64,7 +69,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       doseG: recipe.doseG,
       waterG: recipe.waterG,
       tempC: recipe.tempC,
-      grind: recipe.grind,
+      grind,
       steps: recipe.steps,
       durationS: Math.round(elapsed),
       finalG: finalWeight(curve),
@@ -216,6 +221,11 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
             onBlur={() => { spacePress.current = null }}
             onClick={() => {
               spacePress.current = null
+              if ((status === 'idle' || status === 'pause') && checkGrinder && !checkGrinder()) {
+                setActionError('Профиль пробы изменился. Для этой кофемолки создайте новый рецепт.')
+                return
+              }
+              setActionError('')
               const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
               act()
             }}
