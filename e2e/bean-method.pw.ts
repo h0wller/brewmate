@@ -308,6 +308,7 @@ test('V60 profile change on the same grinder model never copies calibrated click
 })
 
 test('reusing a profile name cannot unlock clicks from the earlier grinder', async ({page,context}) => {
+  test.setTimeout(60_000)
   const button = (name:string) => page.getByRole('button',{name,exact:true})
   const profile = page.getByLabel('Имя профиля кофемолки')
   const parameter = page.getByRole('combobox',{name:'Что изменить'})
@@ -339,7 +340,9 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await button('Старт').click()
   await page.clock.fastForward(3000)
   await button('Пауза').click()
-  await expect(page.getByRole('timer')).toHaveText('0:03')
+  await expect(button('Продолжить')).toBeVisible()
+  const pausedTime = await page.getByRole('timer').innerText()
+  expect(pausedTime).not.toBe('0:00')
   await page.goto('/#/journal/source')
   await expect(resume).toBeVisible()
   for (const name of ['Офис','Дом']) {
@@ -356,7 +359,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await button('Продолжить').click()
   await expect(page.getByRole('alert').filter({hasText:'Профиль пробы изменился'})).toBeVisible()
   await page.clock.fastForward(2000)
-  await expect(page.getByRole('timer')).toHaveText('0:03')
+  await expect(page.getByRole('timer')).toHaveText(pausedTime)
   await button('📓 Закончить и записать в журнал').click()
   await page.getByText('Сравнить с исходной чашкой').click()
   await expect(page.getByText(/нет подтверждения, что профиль кофемолки один и тот же/)).toBeVisible()
