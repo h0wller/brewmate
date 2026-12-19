@@ -249,7 +249,7 @@ export function JournalList({ logs, onOpen }: {
               {[
                 fmtDate(l.startedAt),
                 l.beanName,
-                `${l.doseG} → ${journalWeight(l)}`,
+                `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
                 fmt(l.durationS),
               ].filter(Boolean).join(' · ')}
             </div>
