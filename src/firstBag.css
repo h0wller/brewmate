@@ -71,3 +71,25 @@
   cursor: default;
   gap: 10px;
 }
+
+.first-bag-label-text { min-inline-size: 0; overflow-wrap: anywhere; }
+.first-bag-label-text > summary { cursor: pointer; padding-block: 10px; }
+.first-bag-label-text:not([open]) > :not(summary) { display: none; }
+.first-bag-label-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.first-bag-label-lines .btn {
+  inline-size: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.first-bag-label-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
