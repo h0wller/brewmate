@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 for (const { screen, route, readyButton } of [
-  { screen: 'Today', route: '/#/', readyButton: 'Заварить' },
+  { screen: 'Today', route: '/#/', readyButton: 'Рецепты' },
   { screen: 'empty recipes', route: '/#/recipes', readyButton: 'Создать свой рецепт' },
   { screen: 'saved recipes', route: '/#/recipes', readyButton: 'Новый рецепт' },
   { screen: 'recipe editor', route: '/#/brew/new', readyButton: 'Сохранить' },

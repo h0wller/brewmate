@@ -638,9 +638,15 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
       await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current', 'page')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
+    const recipes = nav.getByRole('button', { name: 'Рецепты', exact: true })
+    await expect(recipes).toBeInViewport({ ratio: 1 })
+    expect((await recipes.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await recipes.click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    await expect(recipes).toHaveAttribute('aria-current', 'page')
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
-  await nav.getByRole('button', { name: 'Заварить', exact: true }).click()
-  await expect(page).toHaveURL(/#\/recipes$/)
   await page.getByRole('button', { name: 'Начать с V60' }).click()
   await expect(page).toHaveURL(/#\/first-brew$/)
   await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
@@ -649,13 +655,13 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
   expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
 })
 
-test('live shell exposes Today, Journal, Lab and an explicit brew action', async ({ page }) => {
+test('live shell exposes Today, Journal, Lab and a single recipe library', async ({ page }) => {
   await page.goto('/#/')
   await dismissOfflineReadyPrompt(page)
   const nav = page.getByRole('navigation', { name: 'Основная навигация' })
   await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
   await expect(nav.getByRole('button')).toHaveCount(4)
-  const brew = nav.getByRole('button', { name: 'Заварить', exact: true })
+  const brew = nav.getByRole('button', { name: 'Рецепты', exact: true })
   await expect(brew).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Сегодня', exact: true })).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Лаборатория', exact: true }).click()
