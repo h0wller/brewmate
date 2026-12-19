@@ -53,7 +53,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
     }
   }, [id, createdAt, startedAt])
   const change = () => { attempt.current = null; r2Attempt.current = null; setError(''); setNotice('') }
-  const connectR2 = () => { r2Attempt.current = null; setError(''); setNotice(''); void r2.connect() }
+  const connectR2 = (discovery: Parameters<typeof r2.connect>[0]) => {
+    r2Attempt.current = null
+    setError('')
+    setNotice('')
+    void r2.connect(discovery)
+  }
   const armR2 = () => { r2Attempt.current = null; setError(''); setNotice(''); void r2.arm() }
   const resetR2 = () => { r2Attempt.current = null; setError(''); setNotice(''); r2.reset() }
   const save = async () => {
@@ -176,7 +181,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
           <fieldset style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }} aria-label="Замер с DiFluid R2">
             {!r2Supported ? <p className="small">Здесь Bluetooth недоступен. Введите TDS вручную. На iPhone для подключения можно открыть BrewMate в Bluefy.</p> : <>
               <p className="small">Используются те же поля дозы и веса напитка.</p>
-              {canConnectR2 && <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={connectR2}>Подключить R2</button>}
+              {canConnectR2 && <>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }}
+                  onClick={() => connectR2('standard')}>Подключить R2</button>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }}
+                  onClick={() => connectR2('service-filter')}>Подключить R2 через Bluefy</button>
+              </>}
               {r2.error && <p role="status">{r2.error}</p>}
               {r2State.kind === 'connecting' && <p role="status">Подключение к R2…</p>}
               {r2.identity && <p className="small">Источник: DiFluid R2 · {r2.identity.model} · {r2.identity.firmware}</p>}

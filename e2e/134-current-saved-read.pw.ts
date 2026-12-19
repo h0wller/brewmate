@@ -532,15 +532,20 @@ async function installSimulatedR2(page: import('@playwright/test').Page) {
       Object.defineProperty(device, 'gatt', { value: gatt })
       return device
     }
+    const requested: unknown[] = []
+    Object.assign(window, { qaR2RequestedOptions: requested })
     Object.defineProperty(navigator, 'bluetooth', {
       configurable: true,
-      value: { requestDevice: async () => makeDevice() },
+      value: { requestDevice: async (options: unknown) => {
+        requested.push(options)
+        return makeDevice()
+      } },
     })
   })
 }
 
-test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, cup B manual fallback, compare', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, standard reconnect and cup B manual fallback', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
   await seed(page, '[]')
   await installSimulatedR2(page)
   await page.goto('/#/journal/A')
@@ -550,7 +555,15 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   const store = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
   const originalJournal = await page.evaluate(key => localStorage.getItem(key), journal)
   await panel.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
-  await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  const requested = () => page.evaluate(() => (window as unknown as { qaR2RequestedOptions: unknown[] }).qaR2RequestedOptions)
+  const bluefy = panel.getByRole('button', { name: 'Подключить R2 через Bluefy', exact: true })
+  expect(await requested()).toEqual([])
+  await expect(bluefy).toBeVisible()
+  expect((await bluefy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await bluefy.click()
+  expect(await requested()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2', services: [255] }] }])
+  await expect(bluefy).toHaveCount(0)
   await expect(panel.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(panel.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
@@ -596,6 +609,7 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   // Незакреплённое показание R2 из A не переносится в B после перехода.
   await reloaded.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
   await reloaded.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  expect(await requested()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [255] }])
   await expect(reloaded.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
   await reloaded.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()

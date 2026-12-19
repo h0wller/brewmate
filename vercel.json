@@ -34,6 +34,7 @@
       "feat/bm09-roast-date-sort": false,
       "fix/bean-local-roast-age": false,
       "fix/r2-bluefy-help": false,
+      "dot/r2-bluefy-cup": false,
       "feat/bm06-first-brew-intent": false,
       "feat/bm05-compare-pour-steps": false,
       "local/switch-journal": false,
