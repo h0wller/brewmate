@@ -6,7 +6,7 @@ import { BREW_KNOWLEDGE } from './knowledge'
 import type { WaterTdsBand } from '../water/tds'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
-export type MethodKey = 'v60' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
+export type MethodKey = 'v60' | 'hario-switch' | 'drip' | 'moccamaster' | 'french' | 'aero' | 'cupping'
 // Legacy identifiers are kept for compatibility; they represent TDS buckets, not water hardness.
 export type MoccamasterMode = 'standard' | 'manual-prewet'
 export type WaterKey = 'balanced' | 'soft' | 'hard'
@@ -35,6 +35,7 @@ export const WATER_PROFILES: Record<WaterKey, { label: string; sub: string }> = 
    через калибровку пользователя (grinders/profile.ts). */
 export const METHODS: Record<MethodKey, { label: string; ratio: number; size: GrindSize; temp: number; bloom: number }> = {
   v60: { label: 'V60', ratio: 16, size: 'medium_fine', temp: 93, bloom: 45 },
+  'hario-switch': { label: 'Hario Switch', ratio: 16.7, size: 'medium', temp: 93, bloom: 0 },
   drip: { label: 'Капельная', ratio: 15, size: 'medium', temp: 93, bloom: 30 },
   moccamaster: { label: 'Moccamaster', ratio: 16.7, size: 'medium_coarse', temp: 94, bloom: 35 },
   french: { label: 'Френч-пресс', ratio: 15, size: 'coarse', temp: 95, bloom: 0 },
@@ -45,11 +46,22 @@ export const METHODS: Record<MethodKey, { label: string; ratio: number; size: Gr
 export const levelFromAgtron = (a: number): RoastLevel =>
   a >= 70 ? 'light' : a >= 55 ? 'medium' : 'dark'
 
+export function localDay(now: Date): string {
+  return [String(now.getFullYear()).padStart(4, '0'), String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0')].join('-')
+}
+
+export function recordedRoastDate(value: BeanProfile['roastDate'], today: string): string | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') || value > today) return null
+  const parsed = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null
+}
+
 export const daysSince = (iso?: string): number | null => {
-  if (!iso) return null
-  const t = new Date(iso).getTime()
-  if (isNaN(t)) return null
-  return Math.max(0, Math.floor((Date.now() - t) / 86400000))
+  const today = localDay(new Date())
+  const roast = recordedRoastDate(iso, today)
+  // Count local calendar dates, independent of the hour or DST changes.
+  return roast ? (Date.parse(today) - Date.parse(roast)) / 86400000 : null
 }
 
 /* Фото зерна → средний цвет → прикидка Agtron.
@@ -197,6 +209,12 @@ export function recipeFromBean(
   }
 }
 
+// Keep these human instructions useful in older consumers which do not read valve.
+export const SWITCH_STARTER_NOTES = {
+  closed: 'Закрой клапан. Залей всю воду и дай кофе настояться.',
+  open: 'Открой клапан. Дождись, пока кофе стечёт. Время слива ориентировочное.',
+} as const
+
 export function methodSteps(method: MethodKey, dose: number, water: number,
   rec: Pick<Recommendation, 'bloom' | 'moccamasterMode'>): BrewStep[] {
   let steps: BrewStep[]
@@ -204,6 +222,10 @@ export function methodSteps(method: MethodKey, dose: number, water: number,
     { duration: 60, pourTo: water, note: 'Залей всю воду' },
     { duration: 240, pourTo: water, note: 'Дай кофе настояться. В конце сними корку.' },
     { duration: 30, pourTo: water, note: 'Медленно опусти поршень' },
+  ]
+  else if (method === 'hario-switch') steps = [
+    { duration: 120, pourTo: water, valve: 'closed', note: SWITCH_STARTER_NOTES.closed },
+    { duration: 60, pourTo: water, valve: 'open', note: SWITCH_STARTER_NOTES.open },
   ]
   else if (method === 'cupping') steps = [
     { duration: 240, pourTo: water, note: 'залить и настоять 4 мин' },

@@ -31,6 +31,7 @@ export class CoffeeJSONError extends Error {
 
 const METHOD_OUT: Record<string, { method: string; brewer?: string }> = {
   v60: { method: 'pour_over', brewer: 'hario-v60' },
+  'hario-switch': { method: 'immersion', brewer: 'hario-switch' },
   drip: { method: 'drip' },
   moccamaster: { method: 'drip', brewer: 'technivorm-moccamaster' },
   french: { method: 'french_press', brewer: 'french-press' },
@@ -65,8 +66,13 @@ export function recipeToCoffeeJSON(r: Recipe): Record<string, unknown> {
   out.water = grams(r.waterG)
   if (r.doseG > 0 && r.waterG > 0) out.ratio = Math.round((r.waterG / r.doseG) * 10) / 10
   out.water_temp = { value: r.tempC, unit: 'celsius' }
-  if (isWaterTdsBand(r.waterTdsBand)) {
-    out.ext = { 'org.brewmate': { water_tds_band: r.waterTdsBand } }
+  const valveStates = r.method === 'hario-switch' ? r.steps.map(step => step.valve ?? null) : []
+  const hasValveStates = valveStates.some(state => state === 'open' || state === 'closed')
+  if (isWaterTdsBand(r.waterTdsBand) || hasValveStates) {
+    out.ext = { 'org.brewmate': {
+      ...(isWaterTdsBand(r.waterTdsBand) ? { water_tds_band: r.waterTdsBand } : {}),
+      ...(hasValveStates ? { switch_valves: valveStates } : {}),
+    } }
   }
 
   if (r.grind) {
@@ -96,6 +102,10 @@ export function recipeToCoffeeJSON(r: Recipe): Record<string, unknown> {
       at_s: at,
       to_water: grams(s.pourTo),
     }
+    if (r.method === 'hario-switch' && i > 0 && s.pourTo === r.steps[i - 1].pourTo && (s.valve === 'open' || (s.valve === undefined && /^Открой клапан/.test(s.note ?? '')))) {
+      step.kind = 'valve_open'
+      delete step.to_water
+    }
     if (s.note) step.instruction = s.note
     at += s.duration
     return step
@@ -108,10 +118,12 @@ export function recipeToCoffeeJSON(r: Recipe): Record<string, unknown> {
 }
 
 export function toCoffeeJSON(recipes: Recipe[], app = { name: 'BrewMate', version: '0.0.0' }): string {
+  const encoded = recipes.map(recipeToCoffeeJSON)
+  const needsValveVocabulary = encoded.some(recipe => Array.isArray(recipe.steps) && recipe.steps.some(step => step.kind === 'valve_open'))
   return JSON.stringify({
-    coffeejson: COFFEEJSON_VERSION,
+    coffeejson: needsValveVocabulary ? '1.3' : COFFEEJSON_VERSION,
     generator: { name: app.name, version: app.version },
-    recipes: recipes.map(recipeToCoffeeJSON),
+    recipes: encoded,
   }, null, 2)
 }
 
@@ -187,33 +199,51 @@ function importRecipe(raw: unknown, notes: string[]): { recipe?: Recipe; skip?: 
     : undefined
   if (coffee.approx || water.approx || temp?.approx) notes.push(`«${title}»: доза, вода или температура были заданы диапазоном — взята середина`)
 
+  const method = str(raw.method)
+  const brewer = isObj(raw.brewer) ? str(raw.brewer.id) : undefined
+  const importedMethod = method === 'drip' && brewer === 'technivorm-moccamaster'
+    ? 'moccamaster'
+    : method === 'immersion' && (brewer === 'hario-switch' || brewer === 'hario-v60-switch')
+      ? 'hario-switch'
+      : method ? METHOD_IN[method] ?? method : 'v60'
+
   /* шаги: только «водные» — у которых есть и время, и вес (правило данных); порядок не меняем */
   const rawSteps = Array.isArray(raw.steps) ? raw.steps : []
-  const wet: { at: number; to: number; note?: string }[] = []
+  const wet: { at: number; to: number; note?: string; valve?: BrewStep['valve'] }[] = []
   for (const s of rawSteps) {
     if (!isObj(s)) continue
     const at = num(s.at_s)
     const to = measure(s.to_water, WATER)
+    if (importedMethod === 'hario-switch' && (s.kind === 'valve_open' || s.kind === 'valve_close')) {
+      if (s.kind === 'valve_open' && !to && at !== undefined && wet.length && at > wet[wet.length - 1].at) {
+        wet.push({ at, to: wet[wet.length - 1].to, valve: 'open', note: str(s.instruction) || 'Открой клапан и дождись, пока кофе стечёт.' })
+        continue
+      }
+      return skip('Действия клапана Hario Switch нельзя перенести в таймер без потерь. Сверь исходные инструкции и создай рецепт вручную; для импорта добавь открытие клапана отдельным шагом с явным временем после вливания, а закрытие укажи в инструкции к вливанию.')
+    }
     if (at !== undefined && at >= 0 && to) wet.push({ at, to: to.value, note: str(s.instruction) })
   }
   if (rawSteps.length > wet.length) {
     notes.push(`«${title}»: шагов без времени или веса пропущено ${rawSteps.length - wet.length} (в таймер они не входят)`)
   }
 
+  const valveStates = brewMateExtension.switch_valves
+  if (valveStates !== undefined && (importedMethod !== 'hario-switch' || !Array.isArray(valveStates) ||
+    valveStates.length !== rawSteps.length || wet.length !== rawSteps.length ||
+    valveStates.some((state, index) => (state !== null && state !== 'open' && state !== 'closed') ||
+      (state === 'closed' && wet[index].valve === 'open')))) {
+    return skip('Невозможно безопасно восстановить положения клапана. Проверь файл с рецептом.')
+  }
   const finish = num(raw.finish_s)
   const steps: BrewStep[] = wet.map((w, i) => {
     const end = i + 1 < wet.length ? wet[i + 1].at : finish !== undefined && finish > w.at ? finish : w.at + DEFAULT_LAST_STEP_S
-    return { duration: Math.max(1, Math.round(end - w.at)), pourTo: round1(w.to), ...(w.note ? { note: w.note } : {}) }
+    const valve = Array.isArray(valveStates) ? valveStates[i] ?? w.valve : w.valve
+    return { ...(valve ? { valve } : {}), duration: Math.max(1, Math.round(end - w.at)), pourTo: round1(w.to), ...(w.note ? { note: w.note } : {}) }
   })
   if (!steps.length) {
     steps.push({ duration: finish !== undefined && finish > 0 ? Math.round(finish) : 180, pourTo: round1(water.value) })
   }
 
-  const method = str(raw.method)
-  const brewer = isObj(raw.brewer) ? str(raw.brewer.id) : undefined
-  const importedMethod = method === 'drip' && brewer === 'technivorm-moccamaster'
-    ? 'moccamaster'
-    : method ? METHOD_IN[method] ?? method : 'v60'
   const recipe: Recipe = stamp({
     id: uid(),
     title,

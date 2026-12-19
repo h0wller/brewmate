@@ -36,3 +36,11 @@ describe('JournalList weight display', () => {
     expect(html).not.toContain('план 240 г')
   })
 })
+
+it('не выдаёт пустую массу старой записи за измеренный ноль и не подставляет нулевой план V60', () => {
+  const unknown = renderLogs([JSON.parse(JSON.stringify(log({ doseG: 0, waterG: 0, finalG: NaN })))])
+  expect(unknown).toContain('Доза не указана → Вода не указана')
+  expect(unknown).not.toContain('→ 0 г')
+  expect(renderLogs([log({ finalG: 0 })])).toContain('15 г → 0 г')
+  expect(renderLogs([log({ finalG: undefined, waterG: 250 })])).toContain('15 г → план 250 г')
+})

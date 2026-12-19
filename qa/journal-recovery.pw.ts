@@ -298,7 +298,7 @@ for (const partial of [false, true]) {
     await expect(page.getByPlaceholder('V60 15 г')).toHaveValue(recipe.title)
     await failWrites(page, deletedKey)
     await page.getByRole('button', { name: 'Удалить рецепт' }).click()
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/recipes$/)
     await expect(warning(page)).toContainText('Не удалось сохранить данные')
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
     expect(JSON.parse((await readDeleted(page))!)).toEqual(historical)
@@ -368,6 +368,8 @@ for (const partial of [false, true]) {
     await page.getByRole('navigation', { name: 'Основная навигация' })
       .getByRole('button', { name: 'Сегодня', exact: true }).click()
     await expect(page).toHaveURL(/#\/$/)
+    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await expect(page).toHaveURL(/#\/recipes$/)
     await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
   })
 }

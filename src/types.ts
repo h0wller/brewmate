@@ -4,20 +4,21 @@ import type { WaterTdsBand } from './water/tds'
 /* Как на вкус результат (отметка пользователя в журнале; необязательна) */
 export type BrewTaste = 'sour' | 'bitter' | 'weak' | 'balanced'
 
-export interface BrewStep { duration: number; pourTo: number; note?: string }
+export type SwitchValve = 'open' | 'closed'
+export interface BrewStep { valve?: SwitchValve; duration: number; pourTo: number; note?: string }
 
 /* Помол. Три независимых способа его описать (формат совместим с CoffeeJSON):
    настройка на конкретной кофемолке («22 клика»), уровень крупности и сама кофемолка.
    Настройки разных кофемолок между собой не конвертируются. */
 export interface Grind {
-  grinder?: { id: string; label?: string }  // id из каталога или 'custom'
+  grinder?: { id: string; label?: string; profileId?: string }  // id из каталога или 'custom'
   setting?: string                          // как выражено на этой кофемолке
   size?: GrindSize
 }
 
 /* «Моя кофемолка»: какая она и какую настройку пользователь ставит для каждого уровня */
 export interface GrinderProfile {
-  grinder?: { id: string; label?: string }
+  grinder?: Grind['grinder']
   calibration: Partial<Record<GrindSize, string>>
   redClix?: boolean
 }
@@ -36,6 +37,8 @@ export interface HistoricalReference {
 export interface Recipe {
   reference?: HistoricalReference
   trial?: TrialMetadata
+  /** A one-variable V60 grinder trial requires its saved grinder profile at start/resume. */
+  grindTrial?: true
   id: string; title: string; method: string;
   beanId?: string
   beanRoastDate?: string

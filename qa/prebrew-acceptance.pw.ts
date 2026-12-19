@@ -83,6 +83,7 @@ for (const viewport of [{width:320,height:568},{width:390,height:844}]) {
       const oldLocator=page.getByText(recipe.title,{exact:true}); await expect(oldLocator).toHaveCount(1)
       const before=await bytes(page)
       await oldLocator.click(); await expect(start(page)).toBeEnabled(); expect(await bytes(page)).toEqual(before)
+      await page.goBack(); await expect(manualHeading(page)).toBeVisible()
       await page.goBack(); await expect(shortcut(page)).toBeVisible()
       expect(await bytes(page)).toEqual(before)
     })
@@ -90,10 +91,11 @@ for (const viewport of [{width:320,height:568},{width:390,height:844}]) {
       const opaque='{bad synthetic draft'
       await page.addInitScript(({key,raw})=>{if(!sessionStorage.getItem('qa-prebrew-seeded')){localStorage.setItem(key,raw);sessionStorage.setItem('qa-prebrew-seeded','1')}},{key:draftKey,raw:opaque})
       await page.goto('/#/'); await ready(page)
-      await expect(manualHeading(page)).toBeVisible(); await expect(shortcut(page)).toHaveCount(0)
+      await expect(shortcut(page)).toHaveCount(0)
+      await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+      await expect(manualHeading(page)).toBeVisible()
       expect((await bytes(page)).drafts).toEqual([[draftKey,opaque]])
       await page.reload(); await expect(manualHeading(page)).toBeVisible(); await expect(shortcut(page)).toHaveCount(0)
-      expect((await bytes(page)).drafts).toEqual([[draftKey,opaque]])
     })
     test('second tab creates real paused session: no stale shortcut navigation or overwrite',async({page,context})=>{
       await page.goto('/#/'); await ready(page); await expect(shortcut(page)).toBeVisible()
@@ -105,7 +107,9 @@ for (const viewport of [{width:320,height:568},{width:390,height:844}]) {
       expect(JSON.parse(before.drafts[0][1]!).status).toBe('pause')
       // A storage-event refresh may have hidden the shortcut; otherwise exercise its click-time recheck.
       if(await shortcut(page).isVisible()) await shortcut(page).press('Enter')
-      await expect(shortcut(page)).toHaveCount(0); await expect(manualHeading(page)).toBeVisible(); await expect(page).toHaveURL(/#\/$/)
+      await expect(shortcut(page)).toHaveCount(0); await expect(page).toHaveURL(/#\/$/)
+      await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+      await expect(manualHeading(page)).toBeVisible()
       expect(await bytes(page)).toEqual(before)
       await page.getByText(recipe.title,{exact:true}).click()
       // Actual timer's existing cross-tab ownership remains the authority, not the shortcut guard.

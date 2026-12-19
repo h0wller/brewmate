@@ -1,0 +1,197 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { actOnLobby, lobbyView } from '../src/cupping/roomLobby.js'
+import { parseDescriptiveBallots, descriptiveRoomSummary, type DescriptiveBallot } from './cuppingRoomDescription.js'
+import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores.js'
+import { advanceRoomStage, joinRoom, openRoom, recordProgress, roomSubmissionOpen, setRoomTimerPaused, type RoomRoster, type RoomSetup, type RoomWorkflow } from '../src/cupping/roomWorkflow.js'
+
+export type LobbyRecord = {
+  kind: 'brewmate-lobby-v1'
+  hostDigest: string
+  hostTastesAtCreation?: boolean
+  expiresAt: number
+  workflow: RoomWorkflow
+  scores?: Record<string, RoomAffectiveCard[]>
+  descriptions?: Record<string, DescriptiveBallot[]>
+  revealed?: boolean
+  revealedAt?: number
+}
+type LobbyRow = { version: number; state: unknown }
+export type LobbyStore = {
+  read(id: string): Promise<LobbyRow | null>
+  create(id: string, state: LobbyRecord, organizerProof?: string): Promise<boolean>
+  replace(id: string, version: number, state: LobbyRecord): Promise<boolean>
+}
+
+const token = () => randomBytes(16).toString('hex')
+const validToken = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s)
+const digest = (id: string, key: string, role: 'host' | 'guest' | 'host-taster') =>
+  createHash('sha256').update(role + ':' + id + ':' + key).digest('hex')
+
+function asLobby(state: unknown): LobbyRecord | null {
+  if (!state || typeof state !== 'object' || !('kind' in state) || state.kind !== 'brewmate-lobby-v1') return null
+  if (!('hostDigest' in state) || typeof state.hostDigest !== 'string' || !/^[a-f0-9]{64}$/.test(state.hostDigest) ||
+      !('expiresAt' in state) || !Number.isSafeInteger(state.expiresAt) ||
+      !('workflow' in state) || !state.workflow || typeof state.workflow !== 'object') return null
+  return state as LobbyRecord
+}
+
+const fail = (status: number, code: string) => ({ status, body:{ code } })
+
+function makeSetup(data: unknown, getProtocol: (method: RoomRoster['method']) => Pick<RoomSetup,'protocolVersion'|'steps'|'manualSteps'|'submitFromStage'> | undefined) {
+  if (!data || typeof data !== 'object' || !('method' in data) ||
+      (data.method !== 'sca-103-2024' && data.method !== 'sca-104-2024' && data.method !== 'sca-2004') ||
+      !('lots' in data) || !Array.isArray(data.lots) || data.lots.length > 12 ||
+      !data.lots.every((lot: unknown) => typeof lot === 'string' && lot.length <= 160) ||
+      !('target' in data) || typeof data.target !== 'number') return null
+  const protocol = getProtocol(data.method)
+  if (!protocol) return null
+  return openRoom({ method:data.method, lots:data.lots, target:data.target, ...protocol })
+}
+
+/** Command service. The HTTP boundary must authenticate creation and enforce its origin before calling it. */
+export function createCuppingLobbyService({
+  store, getProtocol, now = Date.now, newToken = token,
+}: {
+  store: LobbyStore
+  getProtocol: Parameters<typeof makeSetup>[1]
+  now?: () => number
+  newToken?: () => string
+}) {
+  const ttl = 4 * 60 * 60_000
+  async function create(data: unknown, hostAuthorized: boolean | string) {
+    if (!hostAuthorized) return fail(403, 'host-required')
+    const result = makeSetup(data, getProtocol)
+    if (!result?.ok) return fail(422, 'invalid-setup')
+    const intent = data && typeof data === 'object' && 'creation' in data ? data.creation : undefined
+    if (intent !== undefined && (!intent || typeof intent !== 'object' || !('id' in intent) ||
+        !('key' in intent) || !validToken(intent.id) || !validToken(intent.key))) return fail(422,'invalid-creation')
+    const id = intent && typeof intent === 'object' && 'id' in intent && validToken(intent.id) ? intent.id : newToken()
+    const hostKey = intent && typeof intent === 'object' && 'key' in intent && validToken(intent.key) ? intent.key : newToken()
+    const hostDigest = digest(id, hostKey, 'host')
+    const hostTastes = data && typeof data === 'object' && 'hostTastes' in data ? data.hostTastes : undefined
+    if (hostTastes !== undefined && typeof hostTastes !== 'boolean') return fail(422,'invalid-setup')
+    const joined = hostTastes ? joinRoom(result.room,digest(id,hostKey,'host-taster')) : result
+    if (!joined.ok) return fail(422,'invalid-setup')
+    const expected = joined.room.setup
+    const saved = await store.create(id, {
+      kind:'brewmate-lobby-v1', hostDigest, hostTastesAtCreation:hostTastes === true,
+      expiresAt:now() + ttl, workflow:joined.room,
+    }, typeof hostAuthorized === 'string' ? hostAuthorized : undefined)
+    if (saved) return { status:201, body:{ id, hostKey } }
+    // A previous response may have been lost. Only the same private key and
+    // immutable setup can recover the created room, never the invitation alone.
+    if (intent) {
+      const existing = asLobby((await store.read(id))?.state)
+      if (existing && existing.expiresAt > now() &&
+          timingSafeEqual(Buffer.from(existing.hostDigest,'hex'),Buffer.from(hostDigest,'hex')) &&
+          Boolean(existing.hostTastesAtCreation) === Boolean(hostTastes) &&
+          existing.workflow.setup.method === expected.method && existing.workflow.setup.target === expected.target &&
+          JSON.stringify(existing.workflow.setup.lots) === JSON.stringify(expected.lots))
+        return {status:200,body:{id,hostKey}}
+    }
+    return fail(503, 'room-unavailable')
+  }
+
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal', data?: unknown, descriptiveClient = false) {
+    if (!validToken(id)) return fail(404, 'room-not-found')
+    if (!validToken(key)) return fail(403, 'key-required')
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const row = await store.read(id)
+      const state = asLobby(row?.state)
+      const time = now()
+      if (!row || !state || state.expiresAt <= time) return fail(404, 'room-not-found')
+      const host = timingSafeEqual(Buffer.from(state.hostDigest, 'hex'), Buffer.from(digest(id, key, 'host'), 'hex'))
+      const scoringId = digest(id,key,host ? 'host-taster' : 'guest')
+      const actor = host
+        ? { role:'host' as const }
+        : { role:'participant' as const, memberId:scoringId }
+      const descriptive = state.workflow.setup.method === 'sca-103-2024'
+      const view = (current: LobbyRecord) => {
+        const own = current.workflow.members.find(member => member.id === scoringId)
+        const accepted = host || Boolean(own?.submitted)
+        return {
+          ...lobbyView(current.workflow, actor, current.revealedAt ?? time),
+          ...(current.revealed ? {revealed:true} : {}),
+          canSubmit:!current.revealed && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
+          ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
+          ...(current.revealed && accepted
+            ? descriptive ? { descriptiveResults:descriptiveRoomSummary(current.workflow.setup.lots,Object.values(current.descriptions ?? {})) } : {
+                results:roomScoreSummary(current.workflow.setup.lots, Object.values(current.scores ?? {})),
+                ...(host ? {participantResults:current.workflow.members.map((member,index) =>
+                  participantScoreSummary(index+1,current.scores?.[member.id] ?? []))} : {}),
+              }
+            : {}),
+        }
+      }
+      if (action === 'read') return { status:200, body:view(state) }
+
+      // An older installed PWA must not consume a descriptive seat it cannot complete.
+      if (action === 'join' && descriptive && !descriptiveClient) return fail(409,'descriptive-client-required')
+      let next: LobbyRecord
+      if (action === 'join-host') {
+        if (!host) return fail(403,'host-required')
+        const result = joinRoom(state.workflow,scoringId)
+        if (!result.ok) return fail(409,result.reason)
+        if (result.room === state.workflow) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room}
+      } else if (action === 'submit') {
+        if (host && !state.workflow.members.some(member => member.id === scoringId)) return fail(403,'participant-required')
+        if (!descriptive && state.workflow.setup.method !== 'sca-104-2024') return fail(422, 'method-not-supported')
+        const count = state.workflow.setup.lots.length
+        const write = <T>(parse:(unknown:unknown,n:number)=>T[]|null, existing:Record<string,T[]>|undefined,
+            patch:(previous:Record<string,T[]>,workflow:RoomWorkflow)=>LobbyRecord) => {
+          const cards = parse(data,count)
+          if (!cards) return fail(422,'invalid-ballot')
+          const previous = existing?.[scoringId]
+          if (previous) return JSON.stringify(parse(previous,count)) === JSON.stringify(cards)
+            ? {status:200,body:view(state)}
+            : fail(409,'already-submitted')
+          if (state.revealed) return fail(409,'room-closed')
+          if (state.workflow.startedAt !== null && !roomSubmissionOpen(state.workflow)) return fail(409,'submission-not-open')
+          const result = recordProgress(state.workflow,scoringId,cards.length,true)
+          if (!result.ok) return fail(409,result.reason)
+          return patch({...existing,[scoringId]:cards},result.room)
+        }
+        const change = descriptive
+          ? write(parseDescriptiveBallots,state.descriptions,(descriptions,workflow) => ({...state,descriptions,workflow}))
+          : write(parseRoomAffectiveCards,state.scores,(scores,workflow) => ({...state,scores,workflow}))
+        if ('status' in change) return change
+        next = change
+      } else if (action === 'pause' || action === 'resume') {
+        if (!host) return fail(403,'host-required')
+        if (state.revealed) return fail(409,'room-closed')
+        const result = setRoomTimerPaused(state.workflow,action === 'pause',time)
+        if (!result.ok) return fail(409,result.reason)
+        if (result.room === state.workflow) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room}
+      } else if (action === 'advance') {
+        if (!host) return fail(403,'host-required')
+        if (state.revealed) return fail(409,'room-closed')
+        const expected = data && typeof data === 'object' && 'stageIndex' in data ? data.stageIndex : null
+        const result = advanceRoomStage(state.workflow,expected,time)
+        if (!result.ok) return fail(409,result.reason)
+        next = {...state,workflow:result.room}
+      } else if (action === 'reveal') {
+        if (!host) return fail(403, 'host-required')
+        if (state.revealed) return {status:200,body:view(state)}
+        const submitted = state.workflow.members.filter(member => member.submitted && (descriptive ? state.descriptions?.[member.id] : state.scores?.[member.id])).length
+        const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true
+        if (state.workflow.startedAt === null || submitted < 2 ||
+            (submitted !== state.workflow.members.length && !confirmed)) return fail(409, 'not-all-submitted')
+        const stopped = setRoomTimerPaused(state.workflow,true,time)
+        next = {...state,revealed:true,revealedAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
+      } else {
+        const expected = action === 'start' && data && typeof data === 'object' && 'expectedParticipants' in data
+          ? data.expectedParticipants : undefined
+        const result = actOnLobby(state.workflow, actor, action, time, expected)
+        if (!result.ok) return fail(result.reason === 'forbidden' ? 403 : 409, result.reason)
+        if (result.room === state.workflow) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room}
+      }
+      if (await store.replace(id, row.version, next)) return {status:200,body:view(next)}
+
+    }
+    return fail(503, 'room-busy')
+  }
+  return { create, room }
+}

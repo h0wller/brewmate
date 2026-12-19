@@ -1,0 +1,534 @@
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
+
+async function downloadResults(page:Page) {
+  // A disclosed snapshot should still be exportable if the connection drops.
+  await page.context().setOffline(true)
+  try {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button',{name:'Скачать итоги',exact:true}).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('brewmate-cupping-results.txt')
+    return await readFile(await download.path(),'utf8')
+  } finally { await page.context().setOffline(false) }
+}
+
+async function readInvite(host: Page) {
+  const img = host.getByRole('img',{name:'QR-код для входа в комнату'})
+  await expect(img).toBeVisible()
+  const link = await host.getByRole('link',{name:'Ссылка для участника'}).getAttribute('href')
+  expect(new URL(link!).origin).toBe(new URL(host.url()).origin)
+  expect(new URL(link!).hash).toMatch(/^#\/cupping-room\/[a-f0-9]{32}$/)
+  if (process.env.BM_QA_JSQR) {
+    await host.addScriptTag({path:process.env.BM_QA_JSQR})
+    const encoded = await img.evaluate(async svg => {
+      const image = new Image()
+      const xml = new XMLSerializer().serializeToString(svg)
+      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml)
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 440
+      const renderer = canvas.getContext('2d')!
+      renderer.drawImage(image,0,0,440,440)
+      const pixels = renderer.getImageData(0,0,440,440)
+      const decode = (window as unknown as {jsQR:(d:Uint8ClampedArray,w:number,h:number)=>{data:string}|null}).jsQR
+      return decode(pixels.data,440,440)?.data ?? null
+    })
+    expect(encoded).toBe(link)
+    return encoded!
+  }
+  return link!
+}
+
+const nextStage = (page:Page) => page.getByRole('button',{name:'Подтвердить следующий этап'})
+const scoreScales = (page:Page) => page.getByRole('combobox',{name:/^Качество:/})
+const timer = (page:Page) => page.getByRole('timer',{name:'Время этапа'})
+
+async function reachFinal(host:Page) {
+  for (let i=0;i<6;i++) await nextStage(host).click()
+  await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+}
+
+async function ballot(page: Page, score: string, beforeComplete?: () => Promise<void>) {
+  await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+  const open = page.getByRole('button',{name:'Открыть мою карточку'})
+  if (await open.isVisible()) await open.click()
+  for (const [label,lot] of [['1. Кения','Кения'],['2. Руанда','Руанда']] as const) {
+    await page.getByRole('button',{name:new RegExp(label)}).click()
+    await expect(page.getByRole('group',{name:lot,exact:true})).toBeVisible()
+    for (const phase of ['Сухой аромат','Аромат напитка']) {
+      const earlier = page.getByRole('button',{name:phase,exact:true})
+      await earlier.click()
+      await expect(scoreScales(page)).toHaveCount(1)
+      await scoreScales(page).first().selectOption(score)
+      await earlier.click()
+    }
+    await expect(scoreScales(page)).toHaveCount(6)
+    for (const scale of await scoreScales(page).all()) await scale.selectOption(score)
+    if (lot === 'Кения') await beforeComplete?.()
+    await page.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
+  }
+  await page.getByRole('button',{name:'Отправить оценки'}).click()
+  await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+}
+
+test('group room guides stages, synchronizes pause and closes unsubmitted guest on partial reveal', async ({page:host,browser}) => {
+  const contexts = await Promise.all([browser.newContext(),browser.newContext(),browser.newContext()])
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
+    await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const start = host.getByRole('button',{name:'Начать каппинг'})
+    await expect(start).toBeDisabled()
+    const [guestA,guestB,guestC] = await Promise.all(contexts.map(context => context.newPage()))
+    for (const guest of [guestA,guestB,guestC]) {
+      await guest.goto(invite)
+      await guest.getByRole('button',{name:'Войти участником'}).click()
+      await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    }
+    // In a partially filled room Start is also enabled but requires confirmation.
+    await expect(host.getByText('Дегустаторы: 3 из 3')).toBeVisible()
+    await expect(start).toBeEnabled()
+    await start.click()
+    await expect(host.getByRole('region',{name:'Общий таймер'})).toBeVisible()
+    await expect(guestA.getByRole('region',{name:'Общий таймер'})).toBeVisible()
+    const reveal = host.getByRole('button',{name:'Открыть результаты'})
+    await expect(reveal).toBeDisabled()
+    await expect(guestA.getByRole('heading',{name:'Сухой аромат',exact:true})).toBeVisible()
+    await guestA.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(scoreScales(guestA)).toHaveCount(1)
+    await expect(scoreScales(guestA).first()).toHaveAccessibleName('Качество: Аромат сухого кофе')
+    await expect(guestA.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    const rejected = await guestA.evaluate(async () => {
+      const room = location.hash.split('/').at(-1)!
+      const credential = JSON.parse(localStorage.getItem('bm-room-session:' + room)!)
+      const card = {quality:Array(8).fill(7),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+      const response = await fetch('/api/cupping-room?path=' + encodeURIComponent('/rooms/' + room + '/submit'),{
+        method:'POST',headers:{authorization:'Bearer ' + credential.key,'content-type':'application/json'},
+        body:JSON.stringify([card,card]),
+      })
+      return response.status
+    })
+    expect(rejected).toBe(409)
+    await expect(host.getByText('Сдали оценки: 0 из 3')).toBeVisible()
+    await scoreScales(guestA).first().selectOption('5')
+    await expect(timer(host)).not.toHaveText('00:00')
+    await host.getByRole('button',{name:'Пауза',exact:true}).click()
+    await expect(host.getByText('Таймер на паузе')).toBeVisible()
+    await expect(guestA.getByText('Таймер на паузе')).toBeVisible()
+    const pausedAt = await timer(host).textContent()
+    await expect(timer(guestA)).toHaveText(pausedAt!)
+    await expect(nextStage(host)).toBeDisabled()
+    await guestA.reload()
+    await expect(guestA.getByText('Таймер на паузе')).toBeVisible()
+    await expect(timer(guestA)).toHaveText(pausedAt!)
+    await guestA.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(scoreScales(guestA).first()).toHaveValue('5')
+    await host.context().setOffline(true)
+    try {
+      await host.getByRole('button',{name:'← Каппинг'}).click()
+      await host.getByRole('button',{name:'Вернуться в мою комнату'}).click()
+      await expect(host.getByText('Нет связи с комнатой.',{exact:false})).toBeVisible()
+    } finally { await host.context().setOffline(false) }
+    await expect(host.getByText('Таймер на паузе')).toBeVisible({timeout:12_000})
+    await expect(timer(host)).toHaveText(pausedAt!)
+    await expect(host.getByText('Сдали оценки: 0 из 3')).toBeVisible()
+    await host.getByRole('button',{name:'Продолжить таймер'}).click()
+    await expect(timer(host)).not.toHaveText(pausedAt!)
+    await reachFinal(host)
+    await ballot(guestA,'5',async () => {
+      await guestA.reload()
+      await guestA.getByRole('button',{name:'Открыть мою карточку'}).click()
+      await expect(guestA.getByRole('combobox',{name:/^Качество:/}).first()).toHaveValue('5')
+    })
+    await expect(reveal).toBeDisabled()
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await ballot(guestB,'7')
+    await guestC.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await scoreScales(guestC).first().selectOption('9')
+    await expect(reveal).toBeDisabled()
+    await expect(host.getByRole('button',{name:'Скачать итоги'})).toHaveCount(0)
+    host.once('dialog',dialog => void dialog.accept())
+    await host.getByRole('button',{name:'Завершить без оставшихся оценок'}).click()
+    await expect(guestC.getByText('Ваша карточка не была отправлена до завершения.')).toBeVisible()
+    await expect(guestC.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await expect(scoreScales(guestC).first()).toBeDisabled()
+    await expect(guestC.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    for (const page of [host,guestA,guestB]) {
+      const results = page.getByRole('region',{name:'Итоги сессии'})
+      await expect(results).toBeVisible()
+      await expect(results).toContainText('В итогах 2 из 3 карточек.')
+      await expect(results).toContainText('ответов 2 · разброс 10,5')
+      await expect(results.getByRole('heading',{name:'Что обсудить'})).toBeVisible()
+      await expect(results).toContainText('разница в баллах: 10,5 · ответов 2')
+    }
+    await host.getByText('Карточки участников',{exact:true}).click()
+    await expect(host.getByText('Участник 3: не вошёл в итоги',{exact:true})).toBeVisible()
+    await expect(guestA.getByText('Карточки участников',{exact:true})).toHaveCount(0)
+    const report = await downloadResults(host)
+    expect(report).toContain('В итогах 2 из 3 карточек.')
+    expect(report).toContain('разброс: 10,5')
+    expect(report).not.toContain('Участник')
+    await expect(guestC.getByRole('button',{name:'Скачать итоги'})).toHaveCount(0)
+    await expect(guestB.getByRole('button',{name:'Открыть результаты'})).toHaveCount(0)
+    for (const page of [host,guestB]) {
+      await page.getByRole('button',{name:'К этапам'}).click()
+      await expect(page.getByRole('region',{name:'Общий таймер'})).toBeVisible()
+      await page.getByText('Пройденные этапы',{exact:true}).click()
+      await expect(page.getByRole('listitem').filter({hasText:'Сухой аромат'})).toBeVisible()
+      await expect(nextStage(page)).toHaveCount(0)
+      await page.getByRole('button',{name:'Результаты',exact:true}).click()
+      await expect(page.getByRole('region',{name:'Итоги сессии'})).toBeVisible()
+    }
+  } finally { await Promise.all(contexts.map(context => context.close())) }
+})
+
+test('host in an existing lobby can take the second seat and taste with one guest',async ({page:host,browser}) => {
+  const context = await browser.newContext()
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await context.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await expect(host.getByRole('button',{name:'Начать каппинг'})).toBeDisabled()
+    await host.getByRole('button',{name:'Я тоже оцениваю кофе'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    await ballot(host,'5')
+    await ballot(guest,'7')
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toContainText('ответов 2 · разброс 10,5')
+  } finally { await context.close() }
+})
+
+test('group SCA-103 reveals descriptor counts and intensities without a quality score',async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-103/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату',exact:true}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    await expect(host.getByText('Если участник не может войти, обновите BrewMate на его устройстве.')).toBeVisible()
+    expect(await host.getByText('Дегустаторы: 1 из 3').isVisible()).toBe(true)
+    const guest = await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    const start = host.getByRole('button',{name:'Начать каппинг'})
+    await expect(start).toBeEnabled()
+    host.once('dialog',async dialog => {
+      expect(dialog.message()).toContain('2 из 3')
+      await dialog.dismiss()
+    })
+    await start.click()
+    await expect(start).toBeVisible()
+    host.once('dialog',dialog => void dialog.accept())
+    await start.click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await expect(guest.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    const scales = (page:Page) => page.getByRole('combobox',{name:/^Интенсивность:/})
+    for (const [page,intensity] of [[host,'0'],[guest,'8']] as const) {
+      await page.getByRole('button',{name:'Открыть мою карточку'}).click()
+      await expect(scales(page)).toHaveCount(1)
+      await scales(page).first().selectOption(intensity)
+      if (page === host) await page.getByRole('checkbox',{name:'Ягоды',exact:true}).first().check()
+      else await page.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true}).check()
+      await expect(page.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    }
+    await guest.reload()
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(guest.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true})).toBeChecked()
+    await reachFinal(host)
+    for (const [page,intensity] of [[host,'0'],[guest,'8']] as const) {
+      await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+      const earlier = page.getByRole('button',{name:'Аромат напитка',exact:true})
+      await earlier.click()
+      await scales(page).first().selectOption(intensity)
+      await earlier.click()
+      for (const summary of await page.locator('.cva-descriptor-group > summary').all()) await summary.click()
+      await expect(scales(page)).toHaveCount(5)
+      for (const scale of await scales(page).all()) await scale.selectOption(intensity)
+      await page.getByRole('button',{name:'Отправить оценки'}).click()
+      await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+    }
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    const outcome = guest.getByRole('region',{name:'Итоги сессии'})
+    await expect(outcome).toContainText('Аромат сухого кофе: 4 · ответов 2')
+    await expect(outcome).toContainText('Ягоды: 1 из 2')
+    await expect(outcome).toContainText('В итогах 2 из 2 карточек.')
+    await host.getByText('Карточки участников',{exact:true}).click()
+    await expect(host.getByText('Участник 1: в итогах',{exact:true})).toBeVisible()
+    await expect(guest.getByText('Карточки участников',{exact:true})).toHaveCount(0)
+    await expect(outcome.getByRole('heading',{name:'Что обсудить'})).toBeVisible()
+    await expect(outcome).toContainText('Аромат сухого кофе: от 0 до 8 · ответов 2')
+    await expect(outcome).not.toContainText('Итог SCA-104')
+    const report = await downloadResults(guest)
+    expect(report).toContain('Ягоды: 1 из 2')
+    expect(report).toContain('от 0 до 8')
+    expect(report).not.toContain('CVA-104')
+    await guest.getByRole('button',{name:'К этапам'}).click()
+    await expect(guest.getByText('Каппинг завершён. Оценки больше не меняются.')).toBeVisible()
+    await guest.getByRole('button',{name:'Результаты',exact:true}).click()
+    await expect(outcome).toBeVisible()
+  } finally { await guestContext.close() }
+})
+
+test('CVA-103 room entry recovers availability and separates the host code from the guest invitation', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  const acceptedCode = 'b'.repeat(64)
+  let roomsRespond = false
+  let posts = 0
+  await host.route(/\/api\/cupping-room\?/, async route => {
+    const path = new URL(route.request().url()).searchParams.get('path')
+    if (path === '/status') {
+      if (!roomsRespond) return route.fulfill({ status:503, json:{enabled:false} })
+      return route.fulfill({ json:{enabled:true,organizerCode:true,groupMethods:['sca-103-2024','sca-104-2024']} })
+    }
+    if (path === '/rooms') {
+      posts += 1
+      expect(route.request().postDataJSON()).toMatchObject({
+        method:'sca-103-2024', lots:['Кения','Руанда'], target:3, hostTastes:true,
+      })
+      if (route.request().headers()['x-cupping-organizer'] !== acceptedCode) {
+        return route.fulfill({status:403,json:{code:'host-required'}})
+      }
+    }
+    return route.continue()
+  })
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    const method = entry.getByRole('radio',{name:/SCA-103/})
+    await method.check()
+    await expect(entry.getByText(/^Комнаты сейчас недоступны/)).toBeVisible()
+    roomsRespond = true
+    await entry.getByRole('button',{name:'Проверить ещё раз'}).click()
+    await expect(method).toBeChecked()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    const code = entry.getByLabel('Одноразовый код ведущего')
+    await expect(code).toHaveAccessibleDescription(/QR для входа/)
+    await code.fill('a'.repeat(64))
+    await entry.getByRole('button',{name:'Создать комнату',exact:true}).click()
+    await expect(entry.getByRole('alert')).toContainText('Сервер не принял код ведущего')
+    await expect(entry.getByRole('textbox',{name:'Лот 1',exact:true})).toHaveValue('Кения')
+    await code.fill(acceptedCode)
+    await entry.getByRole('button',{name:'Создать комнату',exact:true}).click()
+    const invite = await readInvite(host)
+    expect(invite).not.toContain(acceptedCode)
+    const guest = await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 3')).toBeVisible()
+    expect(posts).toBe(2)
+  } finally { await guestContext.close() }
+})
+
+test('guest returns to a paused room after losing connection without losing draft or seat', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await expect(guest.getByRole('heading',{name:'Сухой аромат',exact:true})).toBeVisible()
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await scoreScales(guest).first().selectOption('5')
+    await expect(guest.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    const rejected = await guest.evaluate(async () => {
+      const room = location.hash.split('/').at(-1)!
+      const credential = JSON.parse(localStorage.getItem('bm-room-session:' + room)!)
+      const card = {quality:Array(8).fill(7),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+      const response = await fetch('/api/cupping-room?path=' + encodeURIComponent('/rooms/' + room + '/submit'),{
+        method:'POST',headers:{authorization:'Bearer ' + credential.key,'content-type':'application/json'},
+        body:JSON.stringify([card,card]),
+      })
+      return response.status
+    })
+    expect(rejected).toBe(409)
+    await host.getByRole('button',{name:'Пауза',exact:true}).click()
+    const pausedAt = await timer(host).textContent()
+    await expect(guest.getByText('Таймер на паузе')).toBeVisible()
+    await guestContext.setOffline(true)
+    try {
+      await guest.getByRole('button',{name:'← Каппинг'}).click()
+      await expect(guest.getByRole('region',{name:'Начать каппинг'})).toBeVisible()
+      await guest.goBack()
+      await expect(guest.getByText('Нет связи с комнатой. Подключитесь к интернету, комната откроется автоматически.')).toBeVisible()
+      await expect(guest.getByText('Совместный режим пока недоступен.')).toHaveCount(0)
+    } finally { await guestContext.setOffline(false) }
+    await expect(guest.getByRole('heading',{name:'Сухой аромат',exact:true})).toBeVisible({timeout:12_000})
+    await expect(guest.getByText('Таймер на паузе')).toBeVisible()
+    await expect(timer(guest)).toHaveText(pausedAt!)
+    await expect(guest.getByRole('button',{name:'Открыть мою карточку'})).toBeVisible()
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(scoreScales(guest).first()).toHaveValue('5')
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Продолжить таймер'}).click()
+    await expect(timer(host)).not.toHaveText(pausedAt!)
+    await reachFinal(host)
+    await ballot(guest,'5')
+    await ballot(host,'7')
+    const reveal = host.getByRole('button',{name:'Открыть результаты'})
+    await expect(reveal).toBeEnabled()
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await reveal.click()
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toContainText('разброс')
+  } finally { await guestContext.close() }
+})
+
+test('SCA-103 guest returns to a paused room after losing connection and keeps draft', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-103/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату',exact:true}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await expect(guest.getByRole('heading',{name:'Сухой аромат',exact:true})).toBeVisible()
+    const intensity = (page:Page) => page.getByRole('combobox',{name:/^Интенсивность:/})
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(intensity(guest)).toHaveCount(1)
+    await intensity(guest).first().selectOption('5')
+    await expect(guest.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    const rejected = await guest.evaluate(async () => {
+      const room = location.hash.split('/').at(-1)!
+      const credential = JSON.parse(localStorage.getItem('bm-room-session:' + room)!)
+      const card = {intensity:[5,1,2,3,4,5,6],tags:[[],[],[],[]],tagGroupsReviewed:[false,false,false,false]}
+      const response = await fetch('/api/cupping-room?path=' + encodeURIComponent('/rooms/' + room + '/submit'),{
+        method:'POST',headers:{authorization:'Bearer ' + credential.key,'content-type':'application/json'},
+        body:JSON.stringify([card]),
+      })
+      return response.status
+    })
+    expect(rejected).toBe(409)
+    await host.getByRole('button',{name:'Пауза',exact:true}).click()
+    const pausedAt = await timer(host).textContent()
+    await expect(guest.getByText('Таймер на паузе')).toBeVisible()
+    await guestContext.setOffline(true)
+    try {
+      await guest.getByRole('button',{name:'← Каппинг'}).click()
+      await expect(guest.getByRole('region',{name:'Начать каппинг'})).toBeVisible()
+      await guest.goBack()
+      await expect(guest.getByText('Нет связи с комнатой. Подключитесь к интернету, комната откроется автоматически.')).toBeVisible()
+      await expect(guest.getByText('Совместный режим пока недоступен.')).toHaveCount(0)
+    } finally { await guestContext.setOffline(false) }
+    await expect(guest.getByRole('heading',{name:'Сухой аромат',exact:true})).toBeVisible({timeout:12_000})
+    await expect(guest.getByText('Таймер на паузе')).toBeVisible()
+    await expect(timer(guest)).toHaveText(pausedAt!)
+    await expect(guest.getByRole('button',{name:'Открыть мою карточку'})).toBeVisible()
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(intensity(guest).first()).toHaveValue('5')
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Продолжить таймер'}).click()
+    await reachFinal(host)
+    const complete103 = async (page:Page, score:string) => {
+      await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+      const open = page.getByRole('button',{name:'Открыть мою карточку'})
+      if (await open.isVisible()) await open.click()
+      for (const section of ['Сухой аромат','Аромат напитка']) {
+        const earlier = page.getByRole('button',{name:section,exact:true})
+        await earlier.click()
+        await intensity(page).first().selectOption(score)
+        await earlier.click()
+      }
+      for (const summary of await page.locator('.cva-descriptor-group > summary').all()) await summary.click()
+      await expect(intensity(page)).toHaveCount(5)
+      for (const scale of await intensity(page).all()) await scale.selectOption(score)
+      await page.getByRole('button',{name:'Отправить оценки'}).click()
+      await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+    }
+    await complete103(guest,'5')
+    await expect(host.getByRole('button',{name:'Открыть результаты'})).toBeDisabled()
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await complete103(host,'7')
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    const results = guest.getByRole('region',{name:'Итоги сессии'})
+    await expect(results).toBeVisible()
+    await expect(results).toContainText('Аромат сухого кофе: 6 · ответов 2')
+    await expect(results).toContainText('В итогах 2 из 2 карточек.')
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toBeVisible()
+  } finally { await guestContext.close() }
+})
+
+test('guest who opened an invitation without joining is not offered entry until availability returns', async ({page:host,browser}) => {
+  const guestContext = await browser.newContext()
+  let available = true
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await guestContext.newPage()
+    await guest.route(/\/api\/cupping-room\?/, route => {
+      const path = new URL(route.request().url()).searchParams.get('path')
+      if (path === '/status') return route.fulfill(available
+        ? {json:{enabled:true,organizerCode:false,groupMethods:['sca-103-2024','sca-104-2024']}}
+        : {status:503,json:{enabled:false}})
+      return route.continue()
+    })
+    await guest.goto(invite)
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible()
+    await expect(host.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await guest.getByRole('button',{name:'← Каппинг'}).click()
+    await expect(guest.getByRole('region',{name:'Начать каппинг'})).toBeVisible()
+    available = false
+    await guest.goto(invite)
+    await expect(guest.getByText('Дегустаторы: 1 из 2')).toBeVisible()
+    await expect(guest.getByText('Совместный режим пока недоступен.')).toBeVisible()
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toHaveCount(0)
+    available = true
+    await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible({timeout:12_000})
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible({timeout:10_000})
+  } finally { await guestContext.close() }
+})

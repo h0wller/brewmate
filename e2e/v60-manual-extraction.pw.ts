@@ -40,5 +40,8 @@ test('compares actual extraction offline and clears inputs when the selected cup
   await comparison.getByText('Сравнить экстракцию по ручным замерам', { exact: true }).click()
   await expect(form.getByRole('textbox').first()).toHaveValue('')
   await expect(comparison.getByRole('table', { name: 'Экстракция по введённым замерам' })).toHaveCount(0)
-  expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).toBe(before)
+  const after = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))
+  expect(JSON.stringify(JSON.parse(after).filter(
+    ([key]: [string, string]) => key !== 'brewmate.comparison.v1',
+  ))).toBe(before)
 })

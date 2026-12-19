@@ -211,7 +211,7 @@ test('loads Bench only on demand and isolates a failed chunk from other routes',
       return url.origin === origin && !url.pathname.startsWith('/api/') ? route.continue() : route.abort()
     })
     await page.goto('/#/')
-    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
     expect(requested.some(path => benchChunk.test(path))).toBe(false)
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
     await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
@@ -236,7 +236,7 @@ test('loads Bench only on demand and isolates a failed chunk from other routes',
     await page.getByRole('button', { name: 'Вернуться в лабораторию', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Сегодня', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
   } finally { await broken.close() }
 })
 
@@ -245,7 +245,7 @@ test('first Bench visit works offline after service worker installation', async 
   try {
     const page = await context.newPage()
     await page.goto('/#/')
-    await expect(page.getByRole('button', { name: 'Начать с V60', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
     await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
     await context.setOffline(true)

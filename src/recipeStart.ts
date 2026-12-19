@@ -1,4 +1,4 @@
-import type { BrewLog, Recipe } from './types'
+import type { BeanProfile, BrewLog, Recipe } from './types'
 import { METHODS, methodSteps } from './beans/engine'
 import { readDecision } from './brewlog/cupDecision'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -6,7 +6,7 @@ import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { firstBrewPlan } from './firstBrew'
 import { canRepeatStoredPlan } from './storage'
 
-export const brewingMethods = ['v60', 'french', 'aero', 'drip', 'moccamaster'] as const
+export const brewingMethods = ['v60', 'hario-switch', 'french', 'aero', 'drip', 'moccamaster'] as const
 export type BrewMethod = typeof brewingMethods[number]
 type Settings = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 
@@ -16,7 +16,7 @@ export function starter(method: BrewMethod): Settings {
     return { doseG, waterG, tempC, steps }
   }
   const spec = METHODS[method]
-  const doseG = method === 'moccamaster' ? 30 : 15
+  const doseG = method === 'moccamaster' ? 30 : method === 'hario-switch' ? 12 : 15
   const waterG = Math.round(spec.ratio * doseG)
   return {
     doseG, waterG, tempC: spec.temp, grind: { size: spec.size },
@@ -45,8 +45,17 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
       (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
     const plan = repeatPlanFromLog(log)
     if (plan && canRepeatStoredPlan(log)) {
-      return { historical: true, source: 'Чашка · ' + log.title + ' · ' + (decision ?? log.rating + '/5'), plan }
+      const rating = hasUserReportedBrewLogField(log, 'rating') ? log.rating + '/5' : undefined
+      const source = ['Чашка', log.title, decision, rating].filter(Boolean).join(' · ')
+      return { historical: true, logId: log.id, startedAt: log.startedAt, source, plan }
     }
   }
   return { historical: false, source: 'Стартовый рецепт', plan: starter(method) }
+}
+
+export function recipeBeanLabel(recipe: Recipe, beans: readonly BeanProfile[]) {
+  const linked = beans.filter(bean => bean.id === recipe.beanId)
+  const name = linked.length === 1 && typeof linked[0].name === 'string' && linked[0].name.trim()
+  const date = typeof recipe.beanRoastDate === 'string' && recipe.beanRoastDate
+  return (name || 'Связанное зерно не найдено') + (date ? ' · ' + date : '')
 }

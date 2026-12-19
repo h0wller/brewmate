@@ -10,7 +10,7 @@ test('filters by confirmed ratings without losing historical notes or excluding 
     doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 45, pourTo: 250 }],
     startedAt: 1, createdAt: 100001, durationS: 45,
   }
-  const old = { ...raw, id: 'historic', title: 'Историческая чашка', rating: 5, beanName: 'Кения', notes: 'Мёд и ягоды' }
+  const old = { ...raw, id: 'historic', finalG: null, waterG: 0, doseG: 0, title: 'Историческая чашка', rating: 5, beanName: 'Кения', notes: 'Мёд и ягоды' }
   const ratedDraft = { ...raw, id: 'rated', title: 'Оценённая чашка' }
   const rated = updateBrewLogWithProvenance(
     { ...ratedDraft, provenance: createBrewLogProvenance(ratedDraft, 100001) }, { rating: 4, taste: 'balanced' }, 100002,
@@ -29,18 +29,22 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   if (await prompt.isVisible()) await prompt.click()
   const before = await page.evaluate(() => {
     const calls: string[] = []
-    Object.assign(window, { __ratingFilterWrites: calls })
+    const keys: string[] = []
+    Object.assign(window, { __ratingFilterWrites: calls, __ratingFilterKeys: keys })
     for (const key of ['setItem', 'removeItem', 'clear'] as const) {
       const original = Storage.prototype[key]
       Object.defineProperty(Storage.prototype, key, {
         configurable: true,
         value(this: Storage, ...args: string[]) {
-          if (this === localStorage) calls.push(key)
+          if (this === localStorage) {
+            calls.push(key)
+            keys.push(key === 'clear' ? '' : args[0] ?? '')
+          }
           return Reflect.apply(original, this, args)
         },
       })
     }
-    return localStorage.getItem('brewmate.logs.v1')
+    return JSON.stringify(Object.entries(localStorage).sort())
   })
   const filter = page.getByRole('combobox', { name: 'Оценка чашки' })
   const plain = page.getByRole('button', { name: /^Чашка без оценки/ })
@@ -49,6 +53,8 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   await expect(filter).toHaveValue('all')
   await expect(plain.getByText('Оценка не поставлена')).toBeVisible()
   await expect(historic.getByText('Сохранённая оценка: 5/5, источник не подтверждён')).toBeVisible()
+  await expect(historic).toContainText('Доза не указана → Вода не указана')
+  await expect(plain).toContainText('15 г → план 250 г')
   await expect(historic.locator('.stars')).toHaveCount(0)
   await expect(scored.locator('.stars')).toHaveText('★★★★☆')
 
@@ -79,14 +85,21 @@ test('filters by confirmed ratings without losing historical notes or excluding 
   const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
   await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(rated.id)
   await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(old.id)
+  await comparison.getByText('Подробнее', { exact: true }).press('Enter')
   const rating = comparison.getByRole('row').filter({ hasText: 'Оценка чашки' }).getByRole('cell')
   await expect(rating).toHaveText(['4 / 5', 'Нет данных'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await historic.press('Enter')
   await expect(page).toHaveURL(/#\/journal\/historic$/)
   const after = await page.evaluate(() => ({
-    bytes: localStorage.getItem('brewmate.logs.v1'),
+    state: JSON.stringify(Object.entries(localStorage).sort()),
     writes: (window as unknown as { __ratingFilterWrites: string[] }).__ratingFilterWrites,
+    keys: (window as unknown as { __ratingFilterKeys: string[] }).__ratingFilterKeys,
   }))
-  expect(after).toEqual({ bytes: before, writes: [] })
+  const withoutSelection = (state: string) => JSON.stringify(
+    JSON.parse(state).filter(([key]: [string, string]) => key !== 'brewmate.comparison.v1'),
+  )
+  expect(withoutSelection(after.state)).toBe(before)
+  expect(after.writes.length).toBeGreaterThan(0)
+  expect(after.writes.every((method, i) => method !== 'clear' && after.keys[i] === 'brewmate.comparison.v1')).toBe(true)
 })

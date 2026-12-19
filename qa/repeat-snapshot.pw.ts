@@ -38,7 +38,15 @@ async function openEntry(page: Page, recipes: Recipe[], entry: BrewLog, history 
 const readRecipes = (page: Page): Promise<Recipe[]> =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), recipeKey)
 
-const repeat = (page: Page) => page.getByRole('button', { name: 'Создать рецепт по плану записи' })
+const repeat = (page: Page) => page.getByRole('button', { name: 'Создать рецепт' })
+
+async function expectSavedDoseAndGrind(page: Page) {
+  const overview = page.locator('dl[aria-label="План и время"]')
+  await expect(overview.getByText('15 г', { exact: true })).toBeVisible()
+  await page.getByText('Детали заваривания', { exact: true }).click()
+  await expect(page.getByText(/^Помол:.*22 клика/)).toBeVisible()
+}
+
 
 for (const scenario of ['edited', 'deleted'] as const) {
   test(`repeats the saved 250 g plan offline after the original was ${scenario}`, async ({ page, context }) => {
@@ -110,8 +118,8 @@ test('repeat does not write over a deletion, edit or addition committed by anoth
   const editable = { ...original, id: 'editable', title: 'Editable' }
   await openEntry(page, [original, editable], log)
   const other = await context.newPage()
-  await other.goto('/')
-  await expect(other.getByText('Editable', { exact: true })).toBeVisible()
+  await other.goto('/#/recipes')
+  await expect(other.getByRole('link', { name: /^Editable/ })).toBeVisible()
   const changed = { ...editable, title: 'Edited by the other tab' }
   const added = { ...original, id: 'added', title: 'Added by the other tab' }
   await other.evaluate(({ key, recipes }) => localStorage.setItem(key, JSON.stringify(recipes)),
@@ -179,14 +187,14 @@ test('opening or editing a cup preserves the usable and damaged parts of saved g
   const entry = { ...log, grind } as unknown as BrewLog
   const readStoredLog = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]')[0], logKey)
   await openEntry(page, [original], entry)
-  await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+  await expectSavedDoseAndGrind(page)
   expect(await readStoredLog()).toEqual(entry)
   await expect(repeat(page)).toHaveCount(0)
 
   await page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…').fill('Новая заметка')
   expect(await readStoredLog()).toMatchObject({ grind, notes: 'Новая заметка' })
   await page.reload()
-  await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+  await expectSavedDoseAndGrind(page)
   await expect(repeat(page)).toHaveCount(0)
   expect(await readRecipes(page)).toEqual([original])
 })
@@ -240,7 +248,7 @@ for (const incomingDamaged of [false, true]) {
     }
     await page.goto(`/#/journal/${log.id}`)
     await page.reload()
-    await expect(page.getByText(/15 г кофе.*22 клика/)).toBeVisible()
+    await expectSavedDoseAndGrind(page)
     if (incomingDamaged) {
       await expect(page.getByText('План записи неполный или повреждён — повтор недоступен.')).toBeVisible()
       await expect(repeat(page)).toHaveCount(0)
@@ -267,6 +275,7 @@ test('a damaged historical trial is excluded without changing the verdict for va
   }))
   const damaged = { ...validTrials[0], id: 'damaged', steps: null } as unknown as BrewLog
   await openEntry(page, [original], source, [source, damaged, ...validTrials])
+  await page.getByText('Разбор чашки', { exact: true }).click()
   await expect(page.getByText('3 проб с сенсорными отметками · положительных 3', { exact: false })).toBeVisible()
   await expect(page.getByText('Повторяемый практический сигнал (эвристика BrewMate)')).toBeVisible()
   await repeat(page).press('Enter')
@@ -337,7 +346,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await other.goto('/#/brew/' + original.id + '/edit')
   await expect(other.getByPlaceholder('V60 15 г')).toHaveValue(original.title)
   await other.getByRole('button', { name: 'Удалить рецепт' }).click()
-  await expect(other).toHaveURL('/#/')
+  await expect(other).toHaveURL('/#/recipes')
   await expect.poll(() => readRecipes(other)).toEqual([])
   await expect.poll(async () => (await readMarkers(other))[original.id]).toBeGreaterThanOrEqual(original.updatedAt!)
   const confirmed = await readMarkers(other)
@@ -388,5 +397,8 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await page.getByRole('navigation', { name: 'Основная навигация' })
     .getByRole('button', { name: 'Сегодня', exact: true }).click()
   await expect(page).toHaveURL(/#\/$/)
+  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/recipes$/)
+  await expect(page.getByText(created.title, { exact: true })).toBeVisible()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)
 })

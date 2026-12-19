@@ -1,13 +1,15 @@
+import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
+import { inspectActiveBrewSession } from './brewlog/activeSession'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
-import { METHODS } from './beans/engine'
-import { brewingMethods, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
-import { formatGrind, normalizeGrind } from './grinders/grind'
+import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
+import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
+import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
 import { settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
@@ -19,6 +21,7 @@ import type { WaterTdsBand } from './water/tds'
 
 export function RecipeEditor({
   initial,
+  protectedGrind = false,
   preset,
   beans, recipes = [], logs = [], deleted = {},
   profile,
@@ -27,6 +30,7 @@ export function RecipeEditor({
   onDelete,
 }: {
   initial?: Recipe
+  protectedGrind?: boolean
   preset?: 'v60-starter'
   recipes?: readonly Recipe[]
   logs?: readonly BrewLog[]
@@ -56,7 +60,9 @@ export function RecipeEditor({
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
-  const borrowedGrind = useRef(false)
+  // Never attach today's grinder or calibration to an older V60 setting.
+  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
+    !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -90,7 +96,7 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
-    borrowedGrind.current = historical
+    setBorrowedGrind(historical)
     setApplied(source)
     setErrorMsg('')
   }
@@ -120,7 +126,7 @@ export function RecipeEditor({
   /* выбор уровня: если настройка не вводилась руками (пусто или взята из калибровки
      прежнего уровня) — подставляем настройку пользователя для нового уровня */
   const pickSize = (size: GrindSize | undefined) => {
-    if (borrowedGrind.current) { set({ grind: { ...grind, size } }); return }
+    if (borrowedGrind) { set({ grind: { ...grind, size } }); return }
     const prevCal = grind.size ? settingFor(profile, grind.size) : undefined
     const auto = !grind.setting || grind.setting === prevCal
     const next: Grind = { ...grind, size }
@@ -135,13 +141,25 @@ export function RecipeEditor({
   const save = () => {
     if (switching) return
     if (preset && presetSaved.current) return
+    // A resumed timer reads its plan by recipe ID, including edits from another tab.
+    if (initial?.method === 'v60') {
+      const session = inspectActiveBrewSession(window.localStorage, initial.id)
+      if (session.kind !== 'none') {
+        setErrorMsg(session.kind === 'present'
+          ? 'У рецепта есть незавершённое заваривание. Вернитесь к таймеру и завершите его перед изменением плана.'
+          : 'Не удалось проверить черновик заваривания. План не изменён.')
+        return
+      }
+    }
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
       return
     }
-    /* кофемолка рецепта: уже указанная, иначе «моя» из профиля */
-    const finalGrind = normalizeGrind({ ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind.current ? undefined : profile.grinder) })
+    // A display-only projection cannot replace the original grind or adopt today's grinder.
+    const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
+      ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
+    })
     const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
     if (preset && saved === true) presetSaved.current = true
   }
@@ -179,10 +197,15 @@ export function RecipeEditor({
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
             </select>
           </label>
+          {method === 'hario-switch' && <p className="small">
+            Клапан переключается вручную. <a href="https://global.hario.com/pdf2021/2021catalog.pdf#page=22">У HARIO</a>:
+            сначала настаивание 2 минуты, затем слив. Доза, температура и время слива в плане — ориентиры BrewMate.
+            Не превышай вместимость воронки.
+          </p>}
           <div className="recipe-offer">
             <div aria-live="polite">
               <strong>{source}</strong>
-              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {plan.tempC} °C</p>
+              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
               {plan.grind && <p>Помол · {formatGrind(plan.grind, { withGrinder: true })}</p>}
               {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
               {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
@@ -202,6 +225,7 @@ export function RecipeEditor({
       )}
       <section className="recipe-panel ">
         <h2>Параметры · {methodLabel}</h2>
+        {initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
@@ -247,6 +271,27 @@ export function RecipeEditor({
               onValue={n => setStep(i, { pourTo: n ?? 0 })} /></label>
             <label className="step-note"><span>Действие</span><input className="note" value={s.note ?? ''} aria-label={`Шаг ${i + 1}: заметка`}
               onChange={(e) => setStep(i, { note: e.target.value })} /></label>
+            {r.method === 'hario-switch' && (
+              <label className="step-valve"><span>Клапан (вручную)</span>
+                <select className="select" aria-label={`Шаг ${i + 1}: клапан`}
+                  value={s.valve === 'open' || s.valve === 'closed' ? s.valve : ''}
+                  onChange={event => {
+                    const value = event.target.value
+                    const valve = value === 'open' || value === 'closed' ? value : undefined
+                    // Keep legacy action text aligned only for exact generated notes.
+                    const command = valve === 'open' ? 'Открой клапан. ' : valve === 'closed' ? 'Закрой клапан. ' : ''
+                    const generatedBody = Object.values(SWITCH_STARTER_NOTES)
+                      .map(note => note.split('. ').slice(1).join('. '))
+                      .find(body => ['', 'Открой клапан. ', 'Закрой клапан. ']
+                        .some(prefix => prefix + body === s.note))
+                    setStep(i, { valve, ...(generatedBody ? { note: command + generatedBody } : {}) })
+                  }}>
+                  <option value="">Не указан</option>
+                  <option value="open">Открыт</option>
+                  <option value="closed">Закрыт</option>
+                </select>
+              </label>
+            )}
             <button className="x" aria-label={`Удалить шаг ${i + 1}`}
               onClick={() => update({ ...r, steps: r.steps.filter((_, j) => j !== i) })}>
               ×
@@ -294,17 +339,18 @@ export function RecipeEditor({
         <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
 
         <div className="small">Помол <HelpTip termId="grind" /></div>
+        {protectedGrind && <p className="small">В рецепте есть дополнительные данные помола. Помол доступен только для чтения. Остальные настройки можно менять.</p>}
         <div className="lotChips">
           {GRIND_SIZES.map(size => (
-            <button key={size} className={'chip' + (grind.size === size ? ' on' : '')}
+            <button key={size} disabled={protectedGrind} className={'chip' + (grind.size === size ? ' on' : '')}
               onClick={() => pickSize(grind.size === size ? undefined : size)}>{SIZE_LABEL[size]}</button>
           ))}
         </div>
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-          <input id={settingId} value={grind.setting ?? ''}
+          <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
             onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
-            placeholder={profile.grinder ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
+            placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
 
         <div style={{ marginBottom: 10 }}>
@@ -312,6 +358,7 @@ export function RecipeEditor({
             type="button"
             className="chip"
             style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+            disabled={protectedGrind}
             ref={converterToggle}
             aria-expanded={showConverter}
             onClick={() => setShowConverter(s => !s)}

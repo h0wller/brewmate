@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from './types'
 import { LogView } from './LogView'
+import { createBrewLogProvenance } from './brewlog/provenance'
 
 const log = (p: Partial<BrewLog> = {}): BrewLog => ({
   id: 'log-1',
@@ -34,6 +35,20 @@ function renderTrial(source: BrewLog, trial: BrewLog): string {
     />,
   )
 }
+
+it('does not present a missing step as a measured pour or an observed zero', () => {
+  const cup = log({
+    method:'v60', waterG:200,
+    steps:[{duration:10,pourTo:50},{duration:10,pourTo:100},{duration:10,pourTo:150},{duration:10,pourTo:200}],
+    curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}],
+  })
+  const html = renderTrial(log({id:'source'}), cup)
+  expect(html.match(/50\/50 г/g)).toHaveLength(1)
+  expect(html.match(/—\/50 г/g)).toHaveLength(2)
+  expect(html).toContain('0/50 г')
+  expect(html.match(/5\.0\/5\.0/g)).toHaveLength(1)
+  expect(html).toContain('0.0/5.0')
+})
 
 describe('LogView trial honesty', () => {
   it('does not label a trial that also changed temperature as controlled', () => {
@@ -81,4 +96,31 @@ describe('LogView trial honesty', () => {
     expect(html).not.toContain('Контролируемая проба')
     expect(html).toContain('запись недоступна')
   })
+})
+
+describe('LogView saved mass provenance', () => {
+  it('distinguishes a legacy mass from a proven last scale reading', () => {
+    const source = log({ id: 'source' })
+    const imported = log({ finalG: 280, curve: [{ t: 0, g: 0 }, { t: 180, g: 280 }] })
+    const html = renderTrial(source, imported)
+    expect(html).toContain('Сохранённая масса: 280 г (источник не подтверждён)')
+    expect(html).not.toContain('Последняя точка графика веса')
+    const verified = renderTrial(source, { ...imported, provenance: createBrewLogProvenance(imported, 1000) })
+    expect(verified).toContain('Последняя точка графика веса: 280 г')
+    expect(verified).not.toContain('Сохранённая масса: 280 г')
+  })
+})
+
+it('shows planned Switch positions alongside the recorded curve without inferring a valve from old notes', () => {
+  const cup = log({
+    method: 'hario-switch',
+    steps: [
+      { duration: 120, pourTo: 334, valve: 'closed', note: 'Выдержать' },
+      { duration: 120, pourTo: 334, note: 'Открыть клапан' },
+    ],
+    curve: [{ t: 0, g: 0 }, { t: 240, g: 334 }],
+  })
+  const html = renderTrial(log({ id: 'source' }), cup)
+  expect(html).toContain('Выдержать · Клапан закрыт по плану')
+  expect(html).toContain('Открыть клапан · Клапан не указан по плану')
 })

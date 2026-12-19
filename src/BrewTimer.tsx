@@ -1,3 +1,4 @@
+import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
@@ -11,13 +12,15 @@ import { starter } from './recipeStart'
 // Step notes are part of the persisted plan. Positive targets alone cannot
 // distinguish a manual prewet from an edited standard machine cycle.
 const dripNotes = starter('drip').steps.map(step => step.note)
+const valveCue = (state: unknown) =>
+  state === 'open' ? 'Клапан: открой вручную' : state === 'closed' ? 'Клапан: закрой вручную' : 'Клапан: положение не указано'
 const standardMachineNotes = starter('moccamaster').steps.map(step => step.note)
 const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
   bloom: 35, moccamasterMode: 'manual-prewet',
 }).map(step => step.note)
 
 
-export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDraft) => boolean }) {
+export function BrewTimer({ recipe, onLog, checkGrinder }: { recipe: Recipe; checkGrinder?: () => boolean; onLog?: (d: LogDraft) => boolean }) {
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, restored, lockState, canControl,
@@ -49,6 +52,11 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     const curve = getCurve()
+    // A paused cup can still be recorded after a profile change. Keep the plan
+    // but do not assert that the original grinder was used.
+    const grind = checkGrinder && !checkGrinder() && recipe.grind?.grinder
+      ? { ...recipe.grind, grinder: { ...recipe.grind.grinder, profileId: undefined } }
+      : recipe.grind
     const saved = onLog?.({
       recipeId: recipe.id,
       trial: recipe.trial,
@@ -61,7 +69,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       doseG: recipe.doseG,
       waterG: recipe.waterG,
       tempC: recipe.tempC,
-      grind: recipe.grind,
+      grind,
       steps: recipe.steps,
       durationS: Math.round(elapsed),
       finalG: finalWeight(curve),
@@ -169,6 +177,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
         {inProgress && cur && (
           <div className="now">
             <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             <div className="sub">
               {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
@@ -212,6 +221,11 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
             onBlur={() => { spacePress.current = null }}
             onClick={() => {
               spacePress.current = null
+              if ((status === 'idle' || status === 'pause') && checkGrinder && !checkGrinder()) {
+                setActionError('Профиль пробы изменился. Для этой кофемолки создайте новый рецепт.')
+                return
+              }
+              setActionError('')
               const act = status === 'idle' ? start : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
               act()
             }}
@@ -230,9 +244,9 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
       </section>
       <section className="pour-plan" aria-label="План рецепта">
         <div className="timer-facts">
-          <span><Icon name="bean" />{recipe.doseG} г кофе</span>
-          <span><Icon name="water" />{recipe.waterG} г воды</span>
-          <span><Icon name="heat" />{recipe.tempC} °C</span>
+          <span><Icon name="bean" />{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
+          <span><Icon name="water" />{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
+          <span><Icon name="heat" />{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
         </div>
         <h2>Шаги заваривания</h2>
         <div className="pour-head"><span>До</span><span>Цель</span><span>Действие</span></div>
@@ -246,7 +260,7 @@ export function BrewTimer({ recipe, onLog }: { recipe: Recipe; onLog?: (d: LogDr
               }>
               <span className="t">{fmt(r.end)}</span>
               <span className="w">{r.pour ? `${r.pourTo} г` : r.tankG > 0 ? `${r.tankG} г` : '—'}</span>
-              <span className="n">{r.note || `Шаг ${r.i + 1}`}</span>
+              <span className="n">{r.note || `Шаг ${r.i + 1}`}{recipe.method === 'hario-switch' && <small style={{ display: 'block' }}>{valveCue(r.valve)}</small>}</span>
             </li>
           ))}
         </ul>

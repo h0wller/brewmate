@@ -1,4 +1,5 @@
-import type { BrewLog, Recipe } from '../types'
+import { sameGrinderProfile } from '../grinders/grind'
+import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
@@ -24,17 +25,48 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export function doseTrial(plan: RepeatPlan, doseG: number, id: string, createdAt: number): Recipe | undefined {
-  if (!Number.isFinite(doseG) || doseG <= 0 || doseG === plan.doseG) return
-  const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
-  return { ...plan, id, createdAt, title: 'Проба · ' + name, doseG }
+export type TrialField = 'doseG' | 'tempC' | 'grind'
+
+export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
+  return plan.method === 'v60' && !!plan.grind?.setting?.trim() &&
+    sameGrinderProfile(plan.grind.grinder, grinder)
 }
 
-export function linkSource(recipeId: string, log: BrewLog) {
+export function sameSetting(left: string, right: string) {
+  const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/(\d),(?=\d)/g, '$1.')
+  return key(left) === key(right)
+}
+
+export function validChange(plan: RepeatPlan, field: TrialField, value: number | string, grinder?: Grind['grinder']) {
+  if (field === 'grind') {
+    return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
+      value.length <= 200 && !sameSetting(plan.grind!.setting!, value)
+  }
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value !== plan[field] &&
+    (field === 'doseG' || (plan.method === 'v60' && value <= 100))
+}
+
+export function makeTrial(plan: RepeatPlan, value: number | string, id: string, createdAt: number,
+  field: TrialField, grinder?: Grind['grinder']): Recipe | undefined {
+  if (!validChange(plan, field, value, grinder)) return
+  const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
+  const recipe = { ...plan, id, createdAt, title: 'Проба · ' + name }
+  if (field === 'grind' && typeof value === 'string') {
+    return { ...recipe, grindTrial: true, grind: { ...plan.grind, setting: value.trim() } }
+  }
+  return { ...recipe, [field]: value }
+}
+
+function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
+  // Keep the original two-part trial identity for existing unfinished trials.
+  return JSON.stringify(kind === 'repeat' ? [log.id, log.createdAt, kind] : [log.id, log.createdAt])
+}
+
+export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
   try {
     const key = sourceKey(recipeId)
     if (localStorage.getItem(key) !== null) return false
-    const identity = JSON.stringify([log.id, log.createdAt])
+    const identity = sourceIdentity(log, kind)
     localStorage.setItem(key, identity)
     if (localStorage.getItem(key) !== identity) return false
     return () => {
@@ -45,31 +77,72 @@ export function linkSource(recipeId: string, log: BrewLog) {
   } catch { return false }
 }
 
+// Timer routes also open from Today, Recipes and bookmarks, bypassing the journal.
+export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
+  if (recipe.method !== 'v60') return false
+  // New recipes keep the safety requirement even after importing a backup or
+  // losing the source cup. The older two-part link can only classify a trial
+  // from its source; if the source cannot be proven, require a profile match.
+  if (recipe.grindTrial === true) return true
+  if (!recipe.grind?.setting) return false
+  let raw: string | null
+  try { raw = localStorage.getItem(sourceKey(recipe.id)) }
+  catch { return false }
+  if (!raw) return false
+  let link: unknown
+  try { link = JSON.parse(raw) }
+  catch { return true }
+  if (Array.isArray(link) && link.length === 3 && link[2] === 'repeat') return false
+  const sources = history.filter(row => sourceIdentity(row) === raw)
+  return sources.length !== 1 || !sources[0].grind?.setting ||
+    !sameSetting(sources[0].grind.setting, recipe.grind.setting)
+}
+
 export function trialSource(log: BrewLog, history: BrewLog[]) {
   if (!log.recipeId) return
   try {
     const raw = localStorage.getItem(sourceKey(log.recipeId))
     if (!raw) return
-    const matches = history.filter(row => row.id !== log.id && JSON.stringify([row.id, row.createdAt]) === raw)
+    const matches = history.filter(row => row.id !== log.id && (
+      sourceIdentity(row) === raw || sourceIdentity(row, 'repeat') === raw
+    ))
     return matches.length === 1 ? matches[0] : undefined
   } catch { return }
 }
 
 // A local link identifies the source, but an edited recipe may no longer be
 // a one-variable trial. Compare only repeatable plan fields, never outcomes.
-export function unfinishedTrial(source: BrewLog, recipes: Recipe[], history: BrewLog[]) {
+export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: BrewLog[], grinder?: Grind['grinder']) {
   const plan = repeatPlanFromLog(source)
-  if (!plan) return
+  if (!plan) return []
+  const pending: Recipe[] = []
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { id } of recipes) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
   const completed = new Set(history.map(row => row.recipeId))
-  const identity = JSON.stringify([source.id, source.createdAt])
+  const identity = sourceIdentity(source)
   for (const recipe of recipes) {
-    if (!recipe.id || completed.has(recipe.id) || recipe.doseG === plan.doseG ||
+    if (!recipe.id || duplicates.has(recipe.id) || completed.has(recipe.id) ||
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
     const next = repeatPlanFromLog(recipe)
-    if (!next || JSON.stringify({ ...next, title: plan.title, doseG: plan.doseG }) !== JSON.stringify(plan)) continue
+    if (!next) continue
+    const field = next.doseG !== plan.doseG ? 'doseG' : next.tempC !== plan.tempC ? 'tempC' : 'grind'
+    const value = field === 'grind' ? next.grind?.setting : next[field]
+    if (value === undefined || !validChange(plan, field, value, grinder)) continue
+    // Restore only the setting, so a change of grinder or grind size also rejects the trial.
+    const restored = field === 'grind'
+      ? { ...next, grind: { ...next.grind, setting: plan.grind?.setting } }
+      : { ...next, [field]: plan[field] }
+    if (JSON.stringify({ ...restored, title: plan.title }) !== JSON.stringify(plan)) continue
     try {
-      if (localStorage.getItem(sourceKey(recipe.id)) === identity &&
-          recipes.filter(item => item.id === recipe.id).length === 1) return recipe
-    } catch { return }
+      if (localStorage.getItem(sourceKey(recipe.id)) === identity) {
+        pending.push(recipe)
+        if (source.method !== 'v60') break
+      }
+    } catch { return [] }
   }
+  return pending
 }
