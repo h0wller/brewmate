@@ -114,6 +114,23 @@ test('compares two saved journal cups offline without writing their data', async
   expect(withoutSelection(after.state)).toBe(before)
   expect(after.writes.length).toBeGreaterThan(0)
   expect(after.writes.every((method, i) => method !== 'clear' && after.keys[i] === 'brewmate.comparison.v1')).toBe(true)
+
+  // Personal choices stay local, independent of both evidence and the trial plan.
+  const backToPair = async () => {
+    await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  }
+  await decision.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await backToPair()
+  const choices = panel.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')
+  await expect(choices).toHaveText(['Нет отметки', 'Повторить'])
+  await panel.getByRole('button', { name: 'Открыть первую чашку', exact: true }).click()
+  await decision.getByRole('button', { name: 'Не повторять', exact: true }).click()
+  await backToPair()
+  await expect(choices).toHaveText(['Не повторять', 'Повторить'])
+  await expect(rating).toHaveText(['Нет данных', '4 / 5'])
+  await expect(changes.getByRole('listitem')).toHaveText(['Доза по плану: 16 г → 15 г'])
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
 
 test('compares weight traces for identical V60 plans without filling missing steps', async ({ context, page, request }) => {

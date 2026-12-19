@@ -4,6 +4,7 @@ import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { clickableProps } from './a11y'
+import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
 import { formatRoute } from './route'
@@ -190,12 +191,21 @@ export function JournalList({ logs, onOpen }: {
               <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
                 <caption>Параметры и наблюдения</caption>
                 <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
-                <tbody>{comparison.rows.map(row => (
-                  <tr key={row.label}>
-                    <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
-                    <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
+                <tbody>
+                  <tr>
+                    <th scope="row">Мой выбор на этом устройстве</th>
+                    {[first, second].map(cup => {
+                      const choice = readDecision(cup)
+                      return <td key={cup.id}>{choice === undefined ? 'Отметка недоступна' : choice ?? 'Нет отметки'}</td>
+                    })}
                   </tr>
-                ))}</tbody>
+                  {comparison.rows.map(row => (
+                    <tr key={row.label}>
+                      <th scope="row" style={{ textAlign: 'start' }}>{row.label}{row.differs && <div className="small">Различается</div>}</th>
+                      <td>{row.first ?? 'Нет данных'}</td><td>{row.second ?? 'Нет данных'}</td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
               <SavedExtractionComparison key={'saved:' + JSON.stringify([first.id, second.id])} first={first} second={second}
                 picked={picked} onPick={(index, recordId) => setPicked(prev =>
