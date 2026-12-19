@@ -1,3 +1,4 @@
+import { readPackageLabel } from '../src/ai/packageLabel.js'
 /* Серверная часть бесплатного AI: фото пачки → JSON с зерном и рецептом.
    Ключи провайдеров лежат только в переменных окружения сервера. Клиент не присылает свой текст запроса
    (только метод заваривания и картинку), а число запросов ограничено на человека и на всех в день,
@@ -5,7 +6,7 @@
 
    Весь ввод-вывод передаётся снаружи (fetch, хранилище счётчиков, часы), поэтому логика проверяется тестами. */
 
-import { buildGrindPrompt, buildPackagePrompt, isGrindTaste, isPromptWater } from '../src/ai/prompt.js'
+import { buildGrindPrompt, buildPackageLabelPrompt, buildPackagePrompt, isGrindTaste, isPromptWater } from '../src/ai/prompt.js'
 import type { GrindFacts, PromptBeanContext, PromptWater } from '../src/ai/prompt.js'
 import { isGrindSize } from '../src/grinders/size.js'
 
@@ -163,6 +164,7 @@ export function loadLimits(env: Env): Limits {
 export type VisionRequest =
   | { task: 'package'; methodLabel: string; image: string; water?: PromptWater; doseG?: number; bean?: PromptBeanContext; providerId?: string }
   | { task: 'grind'; image: string; grind: GrindFacts }
+  | { task: 'package-label'; image: string }
 
 export interface ChatHistoryMessage { role: 'user' | 'assistant'; content: string }
 export interface ChatRequest { message: string; context?: string; history?: ChatHistoryMessage[] }
@@ -170,6 +172,7 @@ export interface ChatRequest { message: string; context?: string; history?: Chat
 const promptFor = (req: VisionRequest): string =>
   req.task === 'grind'
     ? buildGrindPrompt(req.grind)
+    : req.task === 'package-label' ? buildPackageLabelPrompt()
     : buildPackagePrompt(req.methodLabel, { water: req.water, doseG: req.doseG, bean: req.bean })
 
 const inRange = (v: unknown, lo: number, hi: number): v is number =>
@@ -199,7 +202,7 @@ export function validateRequest(
 ): { ok: true; value: VisionRequest } | { ok: true; task: 'chat'; value: ChatRequest } | { ok: false; message: string } {
   if (!body || typeof body !== 'object') return { ok: false, message: 'ожидается JSON-объект' }
   const b = body as Record<string, unknown>
-  if (b.task !== 'package' && b.task !== 'grind' && b.task !== 'chat') return { ok: false, message: 'неизвестная задача' }
+  if (b.task !== 'package' && b.task !== 'package-label' && b.task !== 'grind' && b.task !== 'chat') return { ok: false, message: 'неизвестная задача' }
   if (b.task === 'chat') {
     if (typeof b.message !== 'string' || b.message.trim().length === 0 || b.message.length > 500) {
       return { ok: false, message: 'некорректное сообщение' }
@@ -234,6 +237,7 @@ export function validateRequest(
     const grind = validateGrind(b.grind)
     return grind ? { ok: true, value: { task: 'grind', image: b.image, grind } } : { ok: false, message: 'некорректные данные замера' }
   }
+  if (b.task === 'package-label') return { ok: true, value: { task: b.task, image: b.image } }
   if (typeof b.methodLabel !== 'string' || !LABEL_RE.test(b.methodLabel)) {
     return { ok: false, message: 'некорректный метод заваривания' }
   }
@@ -480,6 +484,12 @@ function validIsoDate(value: unknown): boolean {
 /** Проверяет и нормализует недоверенный JSON модели по задаче. */
 export function normalizeVisionResult(task: VisionRequest['task'], value: unknown): unknown {
   if (!isRecord(value)) throw new ProviderError(502, 'модель вернула JSON не того формата')
+
+  if (task === 'package-label') {
+    const bean = readPackageLabel(value.bean)
+    if (!bean) throw new ProviderError(502, 'модель не вернула данные этикетки')
+    return { bean }
+  }
 
   if (task === 'package') {
     const bean = value.bean

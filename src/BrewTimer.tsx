@@ -1,7 +1,7 @@
-import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
+import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, waterSnapshot } from './water/profiles'
 import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
@@ -40,22 +40,34 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   const [actionError, setActionError] = useState('')
 
   const [profiles, setProfiles] = useState(() => recipe.method === 'v60' ? availableWater() : [])
-  const [waterId, setWaterId] = useState('')
+  const [waterChoice, setWaterChoice] = useState('')
+  const profileNameCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const profile of profiles ?? []) counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1)
+    return counts
+  }, [profiles])
   const sourceCup = recipe.method === 'v60' && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
   const startCup = () => {
-    if (!waterId) return start()
+    if (!waterChoice) return start()
+    const simple = SIMPLE_WATER_OPTIONS.find(([key]) => waterChoice === 'type:' + key)
+    if (simple) {
+      start({ name: simple[1] })
+      setWaterChoice('')
+      return
+    }
+    const match = (profile: { id: string }) => waterChoice === 'profile:' + profile.id
     const fresh = availableWater()
-    const selected = waterSnapshot(fresh?.find(p => p.id === waterId))
-    const shown = waterSnapshot(profiles?.find(p => p.id === waterId))
+    const selected = waterSnapshot(fresh?.find(match))
+    const shown = waterSnapshot(profiles?.find(match))
     if (!selected || JSON.stringify(selected) !== JSON.stringify(shown)) {
       setProfiles(fresh)
-      setWaterId('')
+      setWaterChoice('')
       setActionError('Профиль воды изменился или недоступен. Выбери воду заново или начни без неё.')
       return
     }
     start(selected)
-    setWaterId('')
+    setWaterChoice('')
   }
 
   // A held keyboard gesture belongs to the action visible at keydown, not
@@ -229,14 +241,21 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
         )}
         {canControl && status === 'idle' && recipe.method === 'v60' && <>
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
-          {profiles === null ? <p>Не удалось прочитать профили воды. Можно заварить без выбора воды.</p>
-            : profiles.length > 0 && <label>Вода для этой чашки (необязательно)
-              <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
-                value={waterId} onChange={event => { setWaterId(event.currentTarget.value); setActionError('') }}>
-                <option value="">Не указывать</option>
-                {profiles.map(p => <option key={p.id} value={p.id}>{describeWater(p)}</option>)}
-              </select>
-            </label>}
+          <label>Вода для этой чашки (необязательно)
+            <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
+              value={waterChoice} onChange={event => { setWaterChoice(event.currentTarget.value); setActionError('') }}>
+              <option value="">Не указывать</option>
+              {!!profiles?.length && <optgroup label="Сохранённые профили">
+                {profiles.map(p => <option key={p.id} value={'profile:' + p.id}>
+                  {profileNameCounts.get(p.name) === 1 ? p.name : describeWater(p)}
+                </option>)}
+              </optgroup>}
+              <optgroup label="Без данных о составе">
+                {SIMPLE_WATER_OPTIONS.map(([key, label]) => <option key={key} value={'type:' + key}>{label}</option>)}
+              </optgroup>
+            </select>
+          </label>
+          {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
         </>}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from

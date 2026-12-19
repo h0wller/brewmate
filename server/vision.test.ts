@@ -1202,3 +1202,16 @@ describe('shared AI store configuration regression cases', () => {
     expect(warnings[0]).not.toContain('private details')
   })
 })
+
+describe('package-label vision request', () => {
+  it('accepts an image without inventing method, dose, water or a provider override', () => {
+    expect(validateRequest({ task: 'package-label', image: IMG, methodLabel: 'V60', water: 'soft', providerId: 'other' }, 100000))
+      .toEqual({ ok: true, value: { task: 'package-label', image: IMG } })
+    expect(validateRequest({ task: 'package-label', image: 'https://example.com' }, 100000).ok).toBe(false)
+  })
+  it('does not relay a recipe or unknown output fields to the browser', () => {
+    expect(normalizeVisionResult('package-label', {
+      bean: { name: ' Kivu ', roastLevel: 'dark', roastDate: null, water: 'high' }, recipe: { temperature: 101 },
+    })).toEqual({ bean: { name: 'Kivu', origin: '', notes: '', roastLevel: 'dark' } })
+  })
+})

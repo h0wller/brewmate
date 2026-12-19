@@ -9,6 +9,10 @@ export type WaterProfile = {
 
 export const WATER_KEY = 'brewmate.water-profiles.v1'
 
+export const SIMPLE_WATER_OPTIONS = [
+  ['bottled', 'Бутилированная без газа'], ['filter', 'Из фильтра'], ['blend', 'Своя смесь'],
+] as const
+
 export function parseAmount(text: string): number | undefined {
   const cleaned = text.trim().replace(',', '.')
   if (!cleaned) return undefined

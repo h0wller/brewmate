@@ -1,3 +1,4 @@
+import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRoasterUrl } from './beans/roasterPlan'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
@@ -63,6 +64,8 @@ export function RecipeEditor({
   // Never attach today's grinder or calibration to an older V60 setting.
   const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
+  const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
+  const [roasterEdited, setRoasterEdited] = useState(false)
   const [applied, setApplied] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
@@ -160,19 +163,32 @@ export function RecipeEditor({
     const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
       ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
     })
-    const saved = onSave({ ...r, title: r.title.trim(), steps, grind: finalGrind })
+    const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind }
+    let source = confirmedRoasterSource(finalized)
+    if (roasterEdited) {
+      source = undefined
+      if (roasterUrl.trim()) {
+        const bean = beans.find(b => b.id === r.beanId)
+        if (!readRoasterUrl(roasterUrl)) {
+          setErrorMsg('Нужна ссылка HTTPS на рецепт обжарщика.')
+          return
+        }
+        if (!bean || (bean.roastDate || undefined) !== r.beanRoastDate) {
+          setErrorMsg('Выбери конкретную партию зерна перед привязкой источника.')
+          return
+        }
+        source = makeRoasterSource(finalized, roasterUrl)
+        if (!source) {
+          setErrorMsg('Проверь, что у V60 заполнены доза, вода, температура и шаги, затем сохрани источник.')
+          return
+        }
+      }
+    }
+    const saved = onSave({ ...finalized, roasterSource: source })
     if (preset && saved === true) presetSaved.current = true
   }
 
-  return (
-    <div className="recipeEditor">
-      <button className="back" onClick={onCancel}>← Назад</button>
-      <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
-
-      <div className="recipe-panels">
-      {!initial && (
-        <section className="recipe-panel recipe-bean-panel">
-          <h2>Зерно и метод</h2>
+  const beanChooser = <>
           <div className="row">
             <label htmlFor={beanId}>Зерно</label>
             <select id={beanId} className="select recipe-bean-select" value={r.beanId ?? ''}
@@ -180,7 +196,7 @@ export function RecipeEditor({
               onChange={event => {
                 const bean = beans.find(item => item.id === event.target.value)
                 setApplied('')
-                set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate : undefined })
+                set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate || undefined : undefined })
               }}>
               <option value="">Без привязки к зерну</option>
               {beans.map(bean => (
@@ -192,6 +208,18 @@ export function RecipeEditor({
             </select>
           </div>
           {!beans.length && <p id={beanId + '-hint'} className="small">Можно начать без зерна.</p>}
+  </>
+
+  return (
+    <div className="recipeEditor">
+      <button className="back" onClick={onCancel}>← Назад</button>
+      <h1>{initial ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
+
+      <div className="recipe-panels">
+      {!initial && (
+        <section className="recipe-panel recipe-bean-panel">
+          <h2>Зерно и метод</h2>
+          {beanChooser}
           <label className="recipe-method">Метод
             <select className="select" value={method} onChange={e => setMethod(e.target.value as BrewMethod)}>
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
@@ -391,6 +419,20 @@ export function RecipeEditor({
       </section>
       </div>
 
+      {canMarkAsRoasterPlan(r) && !switching && <details className="recipe-panel first-bag-fields">
+        <summary>Источник: рецепт обжарщика</summary>
+        <p className="small">Укажи партию и ссылку только если параметры совпадают с опубликованным рецептом. BrewMate не скачивает рецепт по ссылке.</p>
+        {initial && beanChooser}
+        <label>Ссылка на рецепт обжарщика
+          <input type="url" inputMode="url" maxLength={1000} value={roasterUrl}
+            onChange={event => { setRoasterEdited(true); setRoasterUrl(event.target.value); setErrorMsg('') }}
+            placeholder="https://…" />
+        </label>
+        {r.roasterSource && !confirmedRoasterSource(r) && !roasterEdited && <p className="small">
+          Параметры изменились. Старый источник не закрепится за этим планом. Если новые параметры тоже взяты у обжарщика, подтверди ссылку заново.
+          <button type="button" className="linkBtn" onClick={() => setRoasterEdited(true)}>Подтвердить ссылку для нового плана</button>
+        </p>}
+      </details>}
       {errorMsg && (
         <div className="small" role="alert" style={{ color: '#ff6961', margin: '8px 0' }}>
           {errorMsg}

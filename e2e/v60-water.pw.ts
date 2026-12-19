@@ -49,7 +49,7 @@ test('V60 water survives profile edit, deletion, cold offline restart and transf
     await page.goto('/#/brew/v60')
     if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
     await expect(chooser(page)).toHaveValue('')
-    await chooser(page).selectOption('original')
+    await chooser(page).selectOption('profile:original')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await button(page, 'Старт').click()
     await finish(page)
@@ -113,13 +113,13 @@ test('V60 water is confirmed at start, survives a paused reload and is not prese
   }, { key: WATER_KEY, recipe, profiles })
   await page.reload()
   await page.goto('/#/brew/v60')
-  await chooser(page).selectOption('original')
+  await chooser(page).selectOption('profile:original')
   const changed = { id: 'original', name: 'Фильтр', tds: 0 }
   await page.evaluate(({ key, changed }) => localStorage.setItem(key, JSON.stringify([changed])), { key: WATER_KEY, changed })
   await button(page, 'Старт').click()
   await expect(page.getByText(/Профиль воды изменился/)).toBeVisible()
   await expect(chooser(page)).toHaveValue('')
-  await chooser(page).selectOption('original')
+  await chooser(page).selectOption('profile:original')
   await button(page, 'Старт').click()
   await button(page, 'Пауза').click()
   await page.evaluate(({ key, profiles }) => localStorage.setItem(key, JSON.stringify(profiles)), { key: WATER_KEY, profiles })
@@ -135,21 +135,21 @@ test('V60 water is confirmed at start, survives a paused reload and is not prese
 })
 
 for (const width of [320, 390]) {
-  test(`compare V60 snapshots after profile changes at ${width}px`, async ({ page }) => {
+  test(`compare V60 snapshots after profile changes at ${width}px`, async ({ context, page }) => {
     await page.setViewportSize({ width, height: 760 })
     const name = 'ВодаБезПробелов'.repeat(4)
     const partial = { ...legacy, id: 'partial', waterSnapshot: { name: 'Родник', gh: 20, tds: 0 } }
     const original = { id: 'original', name, gh: 0, alkalinity: 12.5 }
-    await page.goto('/')
-    await page.evaluate(({ key, recipe, original, legacy, partial }) => {
+    await context.addInitScript(({ key, recipe, original, legacy, partial }) => {
+      const recipesKey = 'brewmate.recipes.v1'
+      if (localStorage.getItem(recipesKey) !== null) return
       localStorage.setItem(key, JSON.stringify([original, { id: 'spring', ...partial.waterSnapshot }]))
-      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      localStorage.setItem(recipesKey, JSON.stringify([recipe]))
       localStorage.setItem('brewmate.logs.v1', JSON.stringify([partial, legacy]))
     }, { key: WATER_KEY, recipe, original, legacy, partial })
-    await page.reload()
     await page.goto('/#/brew/v60')
     if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
-    await chooser(page).selectOption(original.id)
+    await chooser(page).selectOption('profile:' + original.id)
     await button(page, 'Старт').click()
     await finish(page)
     const before = await logs(page)
