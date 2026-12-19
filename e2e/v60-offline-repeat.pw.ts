@@ -517,7 +517,11 @@ for (const width of [320, 390]) test(`rated V60 → choose one change → idle t
     method: 'v60', doseG: 15, waterG: 250, tempC: 93, beanId: 'lot', beanRoastDate: '2026-03-01',
     grind: { setting: '24 клика' }, steps: [{ duration: 30, pourTo: 45 }, { duration: 90, pourTo: 250 }],
   }
-  const source = { ...plan, id: 'cup', title: 'Утро', startedAt: 1, createdAt: 2, durationS: 120 }
+  const source = {
+    ...plan, id: 'cup', title: 'Утро', startedAt: 1, createdAt: 2, durationS: 120,
+    // The historical composition is still available without the saved profile.
+    waterSnapshot: { name: 'Фильтр', gh: 0, alkalinity: 12.5, tds: 87 },
+  }
   await page.addInitScript(cup => {
     if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
   }, source)
@@ -546,6 +550,9 @@ for (const width of [320, 390]) test(`rated V60 → choose one change → idle t
   await page.clock.install()
   await button('Создать пробу с новой температурой').click()
   await expect(button('Старт')).toBeEnabled()
+  await expect(page.getByText(/^Вода исходной чашки · Фильтр/))
+    .toContainText('GH 0 мг/л CaCO₃ · Щёлочность 12.5 мг/л CaCO₃ · TDS 87 мг/л')
+  await expect(page.getByRole('combobox', { name: /Вода для этой чашки/ })).toHaveValue('')
   await page.clock.fastForward(5000)
   await expect(page.getByRole('timer')).toHaveText('0:00')
   const trials = await recipes()

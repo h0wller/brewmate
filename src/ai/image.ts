@@ -42,6 +42,16 @@ export async function prepareImage(file: File): Promise<string> {
   }
 }
 
+/** For new label uploads never fall back to the original (which can carry camera/location metadata). */
+export async function prepareLabelImage(file: File): Promise<string> {
+  let out = await render(file, MAX_SIDE, 0.8)
+  if (out.length > MAX_DATA_URL_CHARS) out = await render(file, 768, 0.7)
+  if (!out.startsWith('data:image/jpeg;base64,') || out.length > MAX_DATA_URL_CHARS) {
+    throw new Error('Не удалось подготовить фото. Попробуй другое или введи зерно вручную.')
+  }
+  return out
+}
+
 /* Уже загруженный снимок (пиксели с холста) → JPEG для AI, тот же предел размера, что и у фото пачки */
 export function imageDataToJpeg(img: ImageData): string {
   const src = document.createElement('canvas')

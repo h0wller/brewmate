@@ -822,3 +822,64 @@ for (const state of libraryReadCases) {
     expect(raw).toBe(state.seed)
   })
 }
+
+test.describe('V60 timing boundaries', () => {
+  const recipe = {
+    id: 'v60-boundaries', title: 'V60: границы шагов', method: 'v60', doseG: 15, waterG: 250, tempC: 93, createdAt: 1,
+    steps: [
+      { duration: 45, pourTo: 45, note: 'Предсмачивание' },
+      { duration: 45, pourTo: 150, note: 'Второе вливание' },
+      { duration: 90, pourTo: 250, note: 'Третье вливание' },
+    ],
+  }
+
+  async function openTimer(page: import('@playwright/test').Page) {
+    await page.clock.install({ time: new Date('2026-12-19T12:00:00Z') })
+    await page.addInitScript(fixture => {
+      const key = 'brewmate.recipes.v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([fixture]))
+    }, recipe)
+    await page.goto('/#/brew/' + recipe.id)
+    await dismissOfflineReadyPrompt(page)
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Пауза', exact: true })).toBeVisible()
+    return page.getByRole('region', { name: 'План рецепта' }).locator('[aria-current="step"]')
+  }
+
+  test('V60 timing boundaries follow elapsed time without adding seconds, including pause and reload', async ({ page }) => {
+    const active = await openTimer(page)
+    await page.clock.runFor(44_800)
+    await expect(active).toContainText('Предсмачивание')
+    await page.clock.runFor(200)
+    await expect(active).toContainText('Второе вливание')
+
+    await page.clock.runFor(44_800)
+    await expect(active).toContainText('Второе вливание')
+    await page.getByRole('button', { name: 'Пауза', exact: true }).click()
+    await page.clock.fastForward(10_000)
+    await page.reload()
+    await expect(active).toContainText('Второе вливание')
+    await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await page.clock.runFor(200)
+    await expect(active).toContainText('Третье вливание')
+
+    await page.clock.runFor(89_800)
+    await expect(active).toContainText('Третье вливание')
+    await page.clock.runFor(200)
+    await expect(active).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
+  })
+
+  test('V60 timing boundaries catch up after browser callbacks are suspended', async ({ page }) => {
+    const active = await openTimer(page)
+    await expect(active).toContainText('Предсмачивание')
+    // Advance the clock but dispatch at most one tick, as on waking a suspended tab.
+    await page.clock.fastForward(90_200)
+    await expect(active).toContainText('Третье вливание')
+    await page.clock.fastForward(90_000)
+    await expect(active).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
+  })
+})
