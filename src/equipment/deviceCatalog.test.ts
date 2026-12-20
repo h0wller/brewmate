@@ -2,13 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cachedCatalog, GEAR_SOURCE, parseRegistry, refreshCatalog } from './deviceCatalog'
 
 const row = { id: 'scale-example', label: 'Scale Example', roles: ['scale'], supportsBrewMate: true }
-const make = (v = '2026-12-15', gear = [row]) => ({ version: v, gear })
+const make = (v = '2026-12-15', gear: unknown[] = [row]) => ({ version: v, gear })
 const get = (payload: unknown) => async () => new Response(JSON.stringify(payload))
 
 afterEach(() => vi.unstubAllGlobals())
 
 it('keeps only catalog metadata and rejects duplicate IDs', () => {
-  expect(parseRegistry(make(), 1).scales).toEqual([{ id: 'scale-example', label: 'Scale Example' }])
+  expect(parseRegistry(make(), 1).models).toEqual([{ roles: ['scale'], id: 'scale-example', label: 'Scale Example' }])
   expect(() => parseRegistry(make(undefined, [row, row]), 1)).toThrow()
 })
 
@@ -39,5 +39,19 @@ it('refuses downgrades and unavailable or oversized data without replacing the s
     await expect(refreshCatalog(current, () => ({ setItem: write }), signal)).rejects.toThrow()
   }
   expect(write).not.toHaveBeenCalled()
-  expect(current.scales.length).toBeGreaterThan(0)
+  expect(current.models.length).toBeGreaterThan(0)
+})
+
+it('retains all registry roles without duplicating models or trusting compatibility claims', () => {
+  const snapshot = parseRegistry(make(undefined, [
+    row,
+    { ...row, id: 'dual', label: 'Dual use', roles: ['grinder', 'brewer'], driver: 'external' },
+    { ...row, id: 'new-role', label: 'New Role', roles: ['future-role'] },
+  ]), 1)
+  expect(snapshot.models).toEqual([
+    { id: 'dual', label: 'Dual use', roles: ['brewer', 'grinder'] },
+    { id: 'new-role', label: 'New Role', roles: ['future-role'] },
+    { id: 'scale-example', label: 'Scale Example', roles: ['scale'] },
+  ])
+  expect(() => parseRegistry(make(undefined, [row, { ...row, roles: ['grinder'] }]), 1)).toThrow()
 })

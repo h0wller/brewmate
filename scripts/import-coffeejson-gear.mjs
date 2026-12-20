@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseEquipmentRegistry, parseEquipmentSeed } from '../src/equipment/registrySnapshot.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -21,11 +22,7 @@ const EQUIPMENT_SEED = resolve(root, 'src/equipment/coffeejsonSeed.json')
 
 export const GEAR_SOURCE = 'https://coffeejson.org/registries/gear.json'
 const MAX_REGISTRY_BYTES = 256 * 1024
-const MAX_GEAR = 2000
-const MAX_SCALES = 200
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const VERSION = /^\d{4}-\d{2}-\d{2}$/
-
 export function buildGrinderCatalog(registry, commit = 'unknown') {
   if (!registry || typeof registry !== 'object' || !Array.isArray(registry.gear)) {
     throw new Error('в файле нет массива gear')
@@ -64,54 +61,21 @@ export const CATALOG: CatalogGrinder[] = ${JSON.stringify(grinders, null, 2)}
 `
 }
 
-function scaleEntry(row) {
-  if (!row || typeof row !== 'object') throw new Error('некорректная запись каталога')
-  const { id, label } = row
-  if (typeof id !== 'string' || id.length > 80 || !SLUG.test(id)) throw new Error(`некорректный id: ${id}`)
-  if (typeof label !== 'string' || !label.trim() || label.length > 120 || /[\u0000-\u001f\u007f]/.test(label)) {
-    throw new Error(`некорректный label у ${id}`)
-  }
-  return { id, label }
-}
-
-function normalizeScales(rows) {
-  if (!Array.isArray(rows) || rows.length < 1 || rows.length > MAX_SCALES) {
-    throw new Error('некорректное число моделей весов')
-  }
-  const seen = new Set()
-  const scales = rows.map(scaleEntry)
-  for (const scale of scales) {
-    if (seen.has(scale.id)) throw new Error(`повторяется id: ${scale.id}`)
-    seen.add(scale.id)
-  }
-  return scales.sort((a, b) => a.label.localeCompare(b.label, 'en'))
-}
-
-export function parseEquipmentRegistry(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('реестр не является объектом')
-  if (typeof raw.version !== 'string' || !VERSION.test(raw.version)) throw new Error('некорректная версия реестра')
-  if (!Array.isArray(raw.gear) || raw.gear.length > MAX_GEAR) throw new Error('некорректный список gear')
-  const scales = normalizeScales(raw.gear.filter(row => Array.isArray(row?.roles) && row.roles.includes('scale')))
-  return { sourceVersion: raw.version, scales }
-}
-
-function parseEquipmentSeed(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('сохранённый каталог не является объектом')
-  if (typeof raw.sourceVersion !== 'string' || !VERSION.test(raw.sourceVersion)) throw new Error('некорректная версия сохранённого каталога')
-  return { sourceVersion: raw.sourceVersion, scales: normalizeScales(raw.scales) }
-}
-
 function compareEquipment(current, next) {
-  const currentById = new Map(current.scales.map(s => [s.id, s.label]))
-  const nextById = new Map(next.scales.map(s => [s.id, s.label]))
-  const added = next.scales.filter(s => !currentById.has(s.id))
-  const removed = current.scales.filter(s => !nextById.has(s.id))
-  const renamed = next.scales
-    .filter(s => currentById.has(s.id) && currentById.get(s.id) !== s.label)
-    .map(s => ({ id: s.id, from: currentById.get(s.id), to: s.label }))
-  const versionChanged = current.sourceVersion !== next.sourceVersion
-  return { changed: versionChanged || added.length > 0 || removed.length > 0 || renamed.length > 0, versionChanged, added, removed, renamed }
+  const currentById = new Map(current.models.map(model => [model.id, model]))
+  const nextById = new Map(next.models.map(model => [model.id, model]))
+  const added = next.models.filter(model => !currentById.has(model.id))
+  const removed = current.models.filter(model => !nextById.has(model.id))
+  const edited = next.models.flatMap(model => {
+    const before = currentById.get(model.id)
+    if (!before || (before.label === model.label && before.roles.join() === model.roles.join())) return []
+    return [{ before, after: model }]
+  })
+  return { changed: current.sourceVersion !== next.sourceVersion || added.length > 0 || removed.length > 0 || edited.length > 0, added, removed, edited }
 }
+
+const escapeLabel = label => label.replace(/[\\`*_{}<>\[\]@!]/g, character => '&#' + character.charCodeAt(0) + ';')
+const describeModel = model => escapeLabel(model.label) + ' (' + model.id + '; ' + model.roles.join(', ') + ')'
 
 function formatEquipmentReport(current, next, diff, source) {
   const lines = [
@@ -120,19 +84,19 @@ function formatEquipmentReport(current, next, diff, source) {
     `Источник: ${source}`,
     `Версия источника: ${current.sourceVersion} → ${next.sourceVersion}`,
   ]
-  if (diff.added.length === 0 && diff.removed.length === 0 && diff.renamed.length === 0) {
+  if (diff.added.length === 0 && diff.removed.length === 0 && diff.edited.length === 0) {
     lines.push('', 'Список моделей не изменился.')
   }
   if (diff.added.length > 0) {
-    lines.push('', 'Добавлены модели:', ...diff.added.map(s => `- ${s.label} (\`${s.id}\`)`))
+    lines.push('', 'Добавлены модели:', ...diff.added.map(model => `- ${describeModel(model)}`))
   }
   if (diff.removed.length > 0) {
-    lines.push('', 'Удалены модели:', ...diff.removed.map(s => `- ${s.label} (\`${s.id}\`)`))
+    lines.push('', 'Удалены модели:', ...diff.removed.map(model => `- ${describeModel(model)}`))
   }
-  if (diff.renamed.length > 0) {
-    lines.push('', 'Изменены названия:', ...diff.renamed.map(s => `- \`${s.id}\`: ${s.from} → ${s.to}`))
+  if (diff.edited.length > 0) {
+    lines.push('', 'Изменены названия или категории:', ...diff.edited.map(({ before, after }) => `- ${describeModel(before)} → ${describeModel(after)}`))
   }
-  lines.push('', 'Новые и изменённые записи добавлены только как реестр моделей (id и название), без статуса «есть драйвер» или «физически проверено».')
+  lines.push('', 'Новые и изменённые записи добавлены только как реестр моделей (id, название и категории), без статуса «есть драйвер» или «физически проверено».')
   return lines.join('\n')
 }
 
