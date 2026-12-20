@@ -11,3 +11,8 @@
 .water-profiles details[open] { padding-bottom: 16px; }
 .water-profiles summary { padding: 16px 0; font-weight: 600; cursor: pointer; }
 .water-profiles [role=alert] { color: var(--bmux-text); font-weight: 600; }
+
+.water-mixer { display: grid; gap: 12px; }
+.water-mixer fieldset { display: grid; min-inline-size: 0; gap: 10px; padding: 10px; }
+.water-mixer fieldset p { margin: 0; }
+.water-mixer input { width: 100%; min-width: 0; }
