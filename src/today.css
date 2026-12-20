@@ -172,3 +172,7 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
   .today-title { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; }
   .today .new-recipe { grid-area: 1 / 2 / 3; }
 }
+
+.today-weekly { margin-block-start: 16px; overflow-wrap: anywhere; }
+.today-weekly h2, .today-weekly p { margin: 0 0 6px; }
+.today-weekly .linkBtn { display: inline-flex; align-items: center; min-height: 44px; }

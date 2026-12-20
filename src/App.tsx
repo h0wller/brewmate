@@ -48,6 +48,7 @@ import { loadAIConfig } from './ai/client'
 import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
 import { formatRoute, shellSectionOf } from './route'
+import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
@@ -494,8 +495,8 @@ export default function App() {
           <button className="back" onClick={() => goBack({ name: 'settings' })}>← Настройки</button>
           <h1>Расширенные настройки AI</h1>
           <div className="small">
-            Обычно это не нужно: «Сфоткать пачку» работает бесплатно без настройки, но несколько раз в день.
-            Свой ключ снимает дневной лимит, и запросы идут напрямую в выбранный сервис.
+            Без своего ключа BrewMate распознаёт пачку через свой сервер, с дневным лимитом запросов.
+            Свой ключ не отменяет лимиты и возможную оплату у провайдера: запросы идут напрямую в выбранный сервис, и фото пачки уходит туда же.
           </div>
           <AISettings
             initial={loadAIConfig()}
@@ -740,6 +741,7 @@ export default function App() {
           ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
             ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Рецепты».</p>
             : null}
+          <WeeklySummary logs={logs} />
         </div>
         )
       }

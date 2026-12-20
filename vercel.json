@@ -119,7 +119,12 @@
       "dot/recipes-menu-label": false,
       "feat/equipment-catalog-search": false,
       "fix/lab-water-equipment-rows": false,
-      "dot/water-evidence-design": false
+      "dot/water-evidence-design": false,
+      "feat/local-label-fields": false,
+      "fix/ai-settings-clarity": false,
+      "dot/brewmate-changelog": false,
+      "dot/today-weekly-summary": false,
+      "dot/release-home-scan-ai": false
     }
   }
 }
