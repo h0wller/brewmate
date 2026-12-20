@@ -1,0 +1,35 @@
+.grind-check h1 { margin-block: 4px 12px; }
+.grind-check-context { overflow-wrap: anywhere; }
+.grind-setup { display: grid; gap: 10px; min-inline-size: 0; }
+.grind-setup-modes, .grind-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.grind-setup-modes .chip { min-block-size: 44px; margin: 0; white-space: normal; }
+.grind-setup-grinder {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding: 8px 10px;
+  text-align: start;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  font: inherit;
+  cursor: pointer;
+}
+.grind-setup-grinder span:first-child { overflow-wrap: anywhere; }
+.grind-setup-change { color: var(--bmux-accent); font-size: .85em; }
+.grind-setup-fields label { display: grid; align-content: end; gap: 4px; min-inline-size: 0; font-size: .875em; }
+.grind-setup-fields select, .grind-setup-fields input { min-block-size: 44px; min-inline-size: 0; inline-size: 100%; }
+.grind-setup-setting { display: flex; align-items: center; gap: 4px; }
+.grind-setup-setting > span { flex: none; color: var(--bmux-muted); }
+.grind-setup p { margin: 0; }
+.grind-setup .grind-setup-photo { margin: 0; min-block-size: 48px; }
+.grind-setup details { border-block-start: 1px solid var(--bmux-border, var(--bmux-surface)); }
+.grind-setup summary { padding-block: 12px; cursor: pointer; min-block-size: 44px; }
+.grind-setup details p, .grind-setup details .row { margin-block: 4px 8px; }
