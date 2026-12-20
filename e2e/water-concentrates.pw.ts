@@ -7,6 +7,10 @@ const record = (page: Page, name: string) => page.locator('.library-record-prima
 const backup = (page: Page) => page.getByRole('region', { name: 'Резервная копия' })
 const noOverflow = async (page: Page) => expect(await page.evaluate(() =>
   document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+// The offline-ready prompt can appear after navigation and cover the shell navigation.
+const dismissPrompt = async (page: Page) => {
+  await button(page, 'Понятно').click({ timeout: 3000 }).catch(() => {})
+}
 
 for (const width of [320, 390]) {
   test(`saved concentrate bottle goes from recipe to cold offline repeat at ${width}px`, async ({ browserName, baseURL, request }, info) => {
@@ -92,6 +96,7 @@ for (const width of [320, 390]) {
       const page = await reopened.newPage()
       await page.goto('/#/lab/water')
       expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await dismissPrompt(page)
       await page.getByText('Мои концентраты', { exact: true }).click()
       await expect(record(page, 'Магний домашний')).toContainText('MgSO₄·7H₂O')
       await expect(record(page, 'Смесь из бутылки')).toBeVisible()
@@ -115,6 +120,7 @@ for (const width of [320, 390]) {
     try {
       const page = await clean.newPage()
       await page.goto('/#/settings')
+      await dismissPrompt(page)
       expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
       const upload = backup(page).locator('input[type=file]')
       await upload.setInputFiles(path)
@@ -123,6 +129,7 @@ for (const width of [320, 390]) {
       await upload.setInputFiles(path)
       await expect(backup(page).getByRole('status')).toContainText('Добавлено концентратов: 0')
       await page.goto('/#/lab/water')
+      await dismissPrompt(page)
       await page.getByText('Мои концентраты', { exact: true }).click()
       await expect(record(page, 'Магний домашний')).toBeVisible()
       await expect(record(page, 'Смесь из бутылки')).toBeVisible()
