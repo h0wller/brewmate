@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "revision": 1,
+  "revision": 2,
   "entries": [
     {
       "id": "process:washed",
@@ -61,6 +61,18 @@
         "en": "A compact Arabica variety. Plant stature does not establish water temperature or grind setting."
       },
       "source": "https://varieties.worldcoffeeresearch.org/varieties/caturra"
+    },
+    {
+      "id": "variety:sl28",
+      "title": {
+        "ru": "SL28",
+        "en": "SL28"
+      },
+      "text": {
+        "ru": "SL28 — разновидность арабики, которую отобрали в Кении в 1935 году. Её выращивают и в Уганде, поэтому по надписи SL28 на пачке нельзя определить страну происхождения кофе.",
+        "en": "SL28 is an Arabica variety selected in Kenya in 1935. It is also grown in Uganda, so the name SL28 on a bag alone cannot tell you where the coffee was grown."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/sl28"
     },
     {
       "id": "origin",
