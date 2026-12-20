@@ -5,13 +5,19 @@ import { parseBeanElevation } from '../beans/beanFacts'
 export function localLabelFields(text: string): PackageLabel {
   const space = '[^\\S\\r\\n]'
   const separator = `${space}*(?::|[–—]|-(?=${space}))${space}*`
-  const field = (keys: string, allowSpaceOnly = false) => {
+  const field = (keys: string, allowSpaceOnly = false, fallback?: string) => {
     const gap = allowSpaceOnly ? `(?:${separator}|${space}+)` : separator
     const pattern = new RegExp(`^(?:${keys})${gap}([^\\r\\n]+)$`, 'gimu')
     const values = [...new Set([...text.matchAll(pattern)].map(row => row[1].trim()).filter(Boolean))]
+    if (!values.length) return fallback
     return values.length === 1 ? values[0] : undefined
   }
-  const processing = field('process(?:ing)?|обработка|способ обработки')?.toLowerCase()
+  // Sparse OCR can split bilingual columns and put a numeric row between the two labels.
+  // Require the complete translation pair, then use the usual conflict check.
+  const rows = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n')
+  const columns = rows.split(/^proceso *\/ *process *:\n/im)
+  const bilingualWashed = columns.length === 2 && /^(?:\d+\n)?lavado *\/ *washed(?:\n|$)/i.test(columns[1])
+  const processing = field('process(?:ing)?|обработка|способ обработки', false, bilingualWashed ? 'washed' : undefined)?.toLowerCase()
   const process = processing === 'мытая' || processing === 'мытый' ? 'washed'
     : processing === 'натуральная' || processing === 'натуральный' ? 'natural'
     : processing === 'хани' ? 'honey' : processing
@@ -22,6 +28,6 @@ export function localLabelFields(text: string): PackageLabel {
     origin: field('country|origin|region|страна|происхождение|регион'),
     variety: field('variety|разновидность|сорт')?.replace(/:+$/u, '').trimEnd(),
     elevationM: metres ? parseBeanElevation(metres) : undefined,
-    process,
+    process: bilingualWashed && process !== 'washed' ? undefined : process,
   }) ?? EMPTY_PACKAGE_LABEL
 }
