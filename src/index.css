@@ -348,6 +348,11 @@ main:has(.bmux-lab-home) { max-width: 1080px; }
 .bmux-lab-home .bmux-lab-group h2 { margin: 0 0 12px; color: #dec59f; }
 .bmux-lab-home details { overflow-wrap: anywhere; }
 .bmux-lab-home summary { font-weight: 650; }
+/* Сворачиваемые карточки-инструменты лаборатории: block вместо flex-строки .card,
+   единая цель нажатия 44px; вертикальное центрирование и курсор как у раскрытий «Воды». */
+.card.lab-tool-card { display: block; cursor: pointer; }
+.card.lab-tool-card[open] { cursor: default; }
+.card.lab-tool-card > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .bmux-lab-home summary:focus-visible { outline: 2px solid var(--bmux-accent); }
 .bmux-lab-link svg { flex: none; color: var(--bmux-accent); }
 .bmux-lab-link span { flex: 1; }

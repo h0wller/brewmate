@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { r2BluetoothSupported } from '../../bt/difluidR2Connection'
 import type { R2Sample } from '../../bt/difluidR2Session'
+import { ToolCard } from '../../ui/shell/ToolCard'
 import { useR2LabCapture } from './useR2LabCapture'
 
 const format = (n: number) => String(n).replace('.', ',')
@@ -78,11 +79,9 @@ function LiveReadings() {
 }
 
 export function R2ReadOnlyTool() {
-  const [open, setOpen] = useState(false)
   return (
-    <details className="card" style={{ display: 'block' }} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary style={{ minHeight: 44, paddingBlock: 10 }}>DiFluid R2: живые показания</summary>
-      {open && <LiveReadings />}
-    </details>
+    <ToolCard title="DiFluid R2: живые показания">
+      <LiveReadings />
+    </ToolCard>
   )
 }

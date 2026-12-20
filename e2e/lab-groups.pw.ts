@@ -443,3 +443,84 @@ test.describe('catalog registry network', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   })
 })
+
+test('both Lab tool cards share one style with readable 44px headers and keyboard toggles at 320 and 390px', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true })
+  })
+  await page.route(/coffeejson\.org/, route => route.abort())
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/#/lab')
+  const cards = page.locator('.bmux-lab-home details.card.lab-tool-card')
+  const r2 = cards.filter({ hasText: 'DiFluid R2: живые показания' })
+  const catalog = cards.filter({ hasText: 'Каталог оборудования' })
+  await expect(cards).toHaveCount(2)
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 844 })
+    const metrics = await cards.evaluateAll(nodes => nodes.map(node => {
+      const summary = node.querySelector('summary') as HTMLElement
+      const style = getComputedStyle(summary)
+      const rect = summary.getBoundingClientRect()
+      return {
+        title: summary.textContent?.trim() ?? '',
+        minHeight: style.minHeight,
+        display: style.display,
+        paddingTop: style.paddingTop,
+        paddingBottom: style.paddingBottom,
+        cursor: style.cursor,
+        height: rect.height,
+        right: rect.right,
+        cardRight: node.getBoundingClientRect().right,
+        scrollWidth: summary.scrollWidth,
+        clientWidth: summary.clientWidth,
+        scrollHeight: summary.scrollHeight,
+        clientHeight: summary.clientHeight,
+        overflowX: style.overflowX,
+        overflowY: style.overflowY,
+        viewport: window.innerWidth,
+      }
+    }))
+    expect(metrics.map(metric => metric.title)).toEqual(['DiFluid R2: живые показания', 'Каталог оборудования'])
+    for (const metric of metrics) {
+      expect(metric.height).toBeGreaterThanOrEqual(44)
+      expect(metric.minHeight).toBe('44px')
+      expect(metric.display).toBe('flex')
+      expect(metric.paddingTop).toBe('0px')
+      expect(metric.paddingBottom).toBe('0px')
+      expect(metric.cursor).toBe('pointer')
+      expect(metric.scrollWidth, metric.title).toBeLessThanOrEqual(metric.clientWidth)
+      expect(metric.scrollHeight, metric.title).toBeLessThanOrEqual(metric.clientHeight)
+      expect(metric.overflowX, metric.title).not.toBe('hidden')
+      expect(metric.overflowY, metric.title).not.toBe('hidden')
+      expect(metric.right, metric.title).toBeLessThanOrEqual(Math.min(metric.cardRight, metric.viewport))
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+
+    await catalog.locator(':scope > summary').click()
+    await expect(catalog).toHaveAttribute('open', '')
+    await expect(r2).not.toHaveAttribute('open', '')
+    await expect(page.getByText(/Реестр CoffeeJSON: \d+ моделей/)).toBeVisible()
+    await expect(page.getByText('Bluetooth недоступен в этом браузере.', { exact: true })).toHaveCount(0)
+    if (width === 320) {
+      for (const title of ['Весы', 'Кофемолки', 'Устройства для заваривания', 'Чайники', 'Корзины для эспрессо']) {
+        await expect(page.getByText(new RegExp('^' + title + ' \\(\\d+\\)$'))).toBeVisible()
+      }
+    }
+
+    await r2.locator(':scope > summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(r2).toHaveAttribute('open', '')
+    await expect(page.getByText('Bluetooth недоступен в этом браузере.', { exact: true })).toBeVisible()
+    await expect(catalog).toHaveAttribute('open', '')
+
+    await catalog.locator(':scope > summary').focus()
+    await page.keyboard.press('Space')
+    await expect(catalog).not.toHaveAttribute('open', '')
+    await expect(r2).toHaveAttribute('open', '')
+    await r2.locator(':scope > summary').focus()
+    await page.keyboard.press('Space')
+    await expect(r2).not.toHaveAttribute('open', '')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+})

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { ToolCard } from '../ui/shell/ToolCard'
 import { cachedCatalog, GEAR_SOURCE, refreshCatalog } from './deviceCatalog'
 
 import './equipmentCatalog.css'
@@ -81,9 +82,9 @@ function Models() {
 }
 
 export function EquipmentCatalog() {
-  const [open, setOpen] = useState(false)
-  return <details className="card" style={{ display: 'block' }} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary style={{ minHeight: 44, alignContent: 'center' }}>Каталог оборудования</summary>
-    {open && <Models />}
-  </details>
+  return (
+    <ToolCard title="Каталог оборудования">
+      <Models />
+    </ToolCard>
+  )
 }

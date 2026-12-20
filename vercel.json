@@ -10,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
       "dot/equipment-catalog-categories": false,
       "feat/first-bag-varieties": false,
@@ -108,7 +109,8 @@
       "bot/equipment-catalog-*": false,
       "dot/cupping-single-entry": false,
       "dot/recipes-menu-label": false,
-      "feat/equipment-catalog-search": false
+      "feat/equipment-catalog-search": false,
+      "fix/lab-water-equipment-rows": false
     }
   }
 }
