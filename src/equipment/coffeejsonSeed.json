@@ -1,45 +1,1913 @@
 {
   "sourceVersion": "2026-12-07",
-  "scales": [
+  "models": [
+    {
+      "id": "1zpresso-diamond-a",
+      "label": "1Zpresso Diamond A",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-j-max",
+      "label": "1Zpresso J-Max",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-j-ultra",
+      "label": "1Zpresso J-Ultra",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-jx",
+      "label": "1Zpresso JX",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-jx-pro",
+      "label": "1Zpresso JX-Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-k-max",
+      "label": "1Zpresso K-Max",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-k-plus",
+      "label": "1Zpresso K-Plus",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-k-pro",
+      "label": "1Zpresso K-Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-k-ultra",
+      "label": "1Zpresso K-Ultra",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-q",
+      "label": "1Zpresso Q",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-q-air",
+      "label": "1Zpresso Q Air",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-x-pro",
+      "label": "1Zpresso X-Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-x-ultra",
+      "label": "1Zpresso X-Ultra",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "1zpresso-zp6",
+      "label": "1Zpresso ZP6",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "9barista",
+      "label": "9Barista",
+      "roles": [
+        "brewer"
+      ]
+    },
     {
       "id": "acaia-lunar",
-      "label": "Acaia Lunar"
+      "label": "Acaia Lunar",
+      "roles": [
+        "scale"
+      ]
+    },
+    {
+      "id": "acaia-orbit",
+      "label": "Acaia Orbit",
+      "roles": [
+        "grinder"
+      ]
     },
     {
       "id": "acaia-pearl",
-      "label": "Acaia Pearl"
+      "label": "Acaia Pearl",
+      "roles": [
+        "scale"
+      ]
     },
     {
       "id": "acaia-pearl-model-s",
-      "label": "Acaia Pearl Model S"
+      "label": "Acaia Pearl Model S",
+      "roles": [
+        "scale"
+      ]
     },
     {
       "id": "acaia-pyxis",
-      "label": "Acaia Pyxis"
+      "label": "Acaia Pyxis",
+      "roles": [
+        "scale"
+      ]
+    },
+    {
+      "id": "aeropress",
+      "label": "AeroPress",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "american-press",
+      "label": "American Press",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "anfim-best",
+      "label": "Anfim BEST",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "anfim-luna",
+      "label": "Anfim LUNA",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "april",
+      "label": "April Brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "april-hybrid-brewer",
+      "label": "April Hybrid Brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "baratza-encore",
+      "label": "Baratza Encore",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-encore-esp",
+      "label": "Baratza Encore ESP",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-forte-ap",
+      "label": "Baratza Forté AP",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-forte-bg",
+      "label": "Baratza Forté BG",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-sette-270",
+      "label": "Baratza Sette 270",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-sette-30",
+      "label": "Baratza Sette 30",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-vario-w-plus",
+      "label": "Baratza Vario W+",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-vario-plus",
+      "label": "Baratza Vario+",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "baratza-virtuoso-plus",
+      "label": "Baratza Virtuoso+",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "bialetti-moka-express",
+      "label": "Bialetti Moka Express",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "black-decker-quicktouch",
+      "label": "BLACK+DECKER QuickTouch Programmable Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "bodum-bean",
+      "label": "Bodum BEAN Cold Brew Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "bodum-cin-cin",
+      "label": "Bodum CIN CIN Coffee Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "bodum-pebo",
+      "label": "Bodum PEBO Vacuum Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "bonavita-classic-gooseneck",
+      "label": "Bonavita Classic Gooseneck Electric Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "bonavita-connoisseur",
+      "label": "Bonavita Connoisseur",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "bonavita-cosmopolitan-gooseneck",
+      "label": "Bonavita Cosmopolitan Gooseneck Electric Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "bonavita-enthusiast",
+      "label": "Bonavita Enthusiast",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "breville-bambino",
+      "label": "Breville Bambino",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "breville-bambino-plus",
+      "label": "Breville Bambino Plus",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "breville-barista-express",
+      "label": "Breville Barista Express",
+      "roles": [
+        "brewer",
+        "grinder"
+      ]
+    },
+    {
+      "id": "breville-barista-express-impress",
+      "label": "Breville Barista Express Impress",
+      "roles": [
+        "brewer",
+        "grinder"
+      ]
+    },
+    {
+      "id": "breville-barista-pro",
+      "label": "Breville Barista Pro",
+      "roles": [
+        "brewer",
+        "grinder"
+      ]
+    },
+    {
+      "id": "breville-dose-control-pro",
+      "label": "Breville Dose Control Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "breville-dual-boiler",
+      "label": "Breville Dual Boiler",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "breville-smart-grinder-pro",
+      "label": "Breville Smart Grinder Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "brewista-artisan-gooseneck",
+      "label": "Brewista Artisan Gooseneck Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "bunn-infusion-series",
+      "label": "BUNN Infusion Series",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "cafec-flower",
+      "label": "CAFEC Flower Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "cafelat-robot",
+      "label": "Cafelat Robot",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "cafflano-kompresso",
+      "label": "Cafflano Kompresso",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "ceado-e37j",
+      "label": "Ceado E37J",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "ceado-e37s",
+      "label": "Ceado E37S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "ceado-e37z-naked",
+      "label": "Ceado E37Z-Naked",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "ceado-e5p",
+      "label": "Ceado E5P",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "cezve",
+      "label": "Cezve",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "chemex",
+      "label": "Chemex",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "chemex-gooseneck-chettle",
+      "label": "Chemex Gooseneck Chettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "chemex-ottomatic",
+      "label": "Chemex Ottomatic",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "clever-dripper",
+      "label": "Clever Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "comandante-c40",
+      "label": "Comandante C40",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "comandante-c60",
+      "label": "Comandante C60",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "comandante-x25",
+      "label": "Comandante X25",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "compak-e6",
+      "label": "Compak E6",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "compak-k10-conic",
+      "label": "Compak K10 Conic",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "compak-k3",
+      "label": "Compak K3",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "compak-k6",
+      "label": "Compak K6",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "compak-k8-silenzio",
+      "label": "Compak K8 Silenzio",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "cosori-original-gooseneck",
+      "label": "COSORI Original Electric Gooseneck Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "cosori-smart-gooseneck",
+      "label": "COSORI Smart Electric Gooseneck Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "cuisinart-dbm-8",
+      "label": "Cuisinart DBM-8 Supreme Grind",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "delonghi-dedica-kg521",
+      "label": "De'Longhi Dedica KG521",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "delonghi-dedica-maestro-plus",
+      "label": "De'Longhi Dedica Maestro Plus",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "delonghi-kg79",
+      "label": "De'Longhi KG79",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "decent-de1",
+      "label": "Decent DE1",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "df54",
+      "label": "DF54",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "df64",
+      "label": "DF64",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "df64v",
+      "label": "DF64V",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "df83",
+      "label": "DF83",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "ditting-804",
+      "label": "Ditting 804",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "ecm-synchronika",
+      "label": "ECM Synchronika",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "eureka-atom-specialty",
+      "label": "Eureka Atom Specialty",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-drogheria",
+      "label": "Eureka Drogheria",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-crono",
+      "label": "Eureka Mignon Crono",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-filtro",
+      "label": "Eureka Mignon Filtro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-libra",
+      "label": "Eureka Mignon Libra",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-perfetto",
+      "label": "Eureka Mignon Perfetto",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-silenzio",
+      "label": "Eureka Mignon Silenzio",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-specialita",
+      "label": "Eureka Mignon Specialità",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-turbo",
+      "label": "Eureka Mignon Turbo",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-xl",
+      "label": "Eureka Mignon XL",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "eureka-mignon-zero",
+      "label": "Eureka Mignon Zero",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "fellow-aiden",
+      "label": "Fellow Aiden",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "fellow-corvo-ekg",
+      "label": "Fellow Corvo EKG",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "fellow-espresso-series-1",
+      "label": "Fellow Espresso Series 1",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "fellow-ode",
+      "label": "Fellow Ode",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "fellow-opus",
+      "label": "Fellow Opus",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "fellow-stagg-x",
+      "label": "Fellow Stagg [X]",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "fellow-stagg-xf",
+      "label": "Fellow Stagg [XF]",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "fellow-stagg-ekg",
+      "label": "Fellow Stagg EKG",
+      "roles": [
+        "kettle"
+      ]
     },
     {
       "id": "fellow-tally-pro",
-      "label": "Fellow Tally Pro"
+      "label": "Fellow Tally Pro",
+      "roles": [
+        "scale"
+      ]
+    },
+    {
+      "id": "fiorenzato-allground-classic",
+      "label": "Fiorenzato All Ground Classic",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "fiorenzato-f4-evo",
+      "label": "Fiorenzato F4 EVO",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "fiorenzato-f64-evo",
+      "label": "Fiorenzato F64 EVO",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "flair-58",
+      "label": "Flair 58",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "flair-neo-flex",
+      "label": "Flair NEO Flex",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "flair-pro-2",
+      "label": "Flair PRO 2",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "french-press",
+      "label": "French press",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "gaggia-classic-pro",
+      "label": "Gaggia Classic Pro",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "goat-story-gina",
+      "label": "GOAT STORY GINA",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "graycano",
+      "label": "Graycano Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "grosche-milano",
+      "label": "GROSCHE MILANO",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "gsi-outdoors-collapsible-javadrip",
+      "label": "GSI Outdoors Collapsible JavaDrip",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "gsi-outdoors-miniespresso-set",
+      "label": "GSI Outdoors MiniEspresso Set",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "gsi-outdoors-moka-espresso-pot",
+      "label": "GSI Outdoors Moka Espresso Pot",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "gsi-outdoors-ultralight-java-drip",
+      "label": "GSI Outdoors Ultralight Java Drip",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hamilton-beach-2-way-programmable",
+      "label": "Hamilton Beach 2-Way Programmable Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hamilton-beach-bold-brew",
+      "label": "Hamilton Beach Bold Brew Programmable Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hamilton-beach-frontfill",
+      "label": "Hamilton Beach FrontFill Programmable Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hamilton-beach-hot-iced",
+      "label": "Hamilton Beach Hot & Iced Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hamilton-beach-programmable-easy-access-deluxe",
+      "label": "Hamilton Beach Programmable Easy Access Deluxe Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-syphon-next",
+      "label": "Hario Coffee Syphon NEXT",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-syphon-technica",
+      "label": "Hario Coffee Syphon Technica",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-mini-slim-plus",
+      "label": "Hario Mini-Slim+",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "hario-pegasus",
+      "label": "Hario Pegasus Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-skerton-pro",
+      "label": "Hario Skerton Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "hario-v60",
+      "label": "Hario V60",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-v60-neo",
+      "label": "Hario V60 Dripper NEO",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-v60-mugen",
+      "label": "Hario V60 MUGEN",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hario-switch",
+      "label": "Hario V60 Switch",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "hugh-leverpresso",
+      "label": "HUGH Leverpresso",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "ikape-variable-diameter-convex",
+      "label": "IKAPE Variable Diameter Convex basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "ims-precision",
+      "label": "IMS Precision basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "javapresse-manual",
+      "label": "JavaPresse Manual Burr Coffee Grinder",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kafatek-monolith-conical",
+      "label": "KafaTek Monolith Conical",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kafatek-monolith-flat-max",
+      "label": "KafaTek Monolith Flat MAX",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kalita-101",
+      "label": "Kalita 101",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "kalita-wave",
+      "label": "Kalita Wave",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "kingrinder-k0",
+      "label": "KINGrinder K0",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kingrinder-k2",
+      "label": "KINGrinder K2",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kingrinder-k4",
+      "label": "KINGrinder K4",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kingrinder-k6",
+      "label": "KINGrinder K6",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kingrinder-p0",
+      "label": "KINGrinder P0",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kingrinder-p2",
+      "label": "KINGrinder P2",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kinto-scs-coffee-carafe-set",
+      "label": "KINTO SCS Coffee Carafe Set",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "kinto-scs-s04-brewer",
+      "label": "KINTO SCS-S04 Brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "kinu-m47",
+      "label": "Kinu M47",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "kono-meimon",
+      "label": "Kōno Meimon Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-gb5-s",
+      "label": "La Marzocco GB5 S",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-gs3",
+      "label": "La Marzocco GS3",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-linea-classic-s",
+      "label": "La Marzocco Linea Classic S",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-linea-micra",
+      "label": "La Marzocco Linea Micra",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-linea-mini",
+      "label": "La Marzocco Linea Mini",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-linea-pb",
+      "label": "La Marzocco Linea PB",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-strada-s",
+      "label": "La Marzocco Strada S",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "la-marzocco-strada-x",
+      "label": "La Marzocco Strada X",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "lelit-bianca",
+      "label": "Lelit Bianca",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "lelit-marax",
+      "label": "Lelit MaraX",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "loveramics-brewers-dripper",
+      "label": "Loveramics Brewers Coffee Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "loveramics-flatbed-dripper",
+      "label": "Loveramics Flatbed Coffee Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "made-by-knock-aergrind",
+      "label": "Made By Knock Aergrind",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "made-by-knock-feld47",
+      "label": "Made By Knock Feld47",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-e65s",
+      "label": "Mahlkönig E65S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-e80s",
+      "label": "Mahlkönig E80S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-ek43",
+      "label": "Mahlkönig EK43",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-guatemala",
+      "label": "Mahlkönig Guatemala",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-k30",
+      "label": "Mahlkönig K30",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-k30-twin",
+      "label": "Mahlkönig K30 TWIN",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-peak",
+      "label": "Mahlkönig Peak",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mahlkonig-x54",
+      "label": "Mahlkönig X54",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mazzer-mini",
+      "label": "Mazzer Mini",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mazzer-philos",
+      "label": "Mazzer Philos",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mazzer-super-jolly",
+      "label": "Mazzer Super Jolly",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "mazzer-zm",
+      "label": "Mazzer ZM",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "miir-pourigami",
+      "label": "MiiR Pourigami",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "moka-pot",
+      "label": "Moka pot",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "mr-coffee-3-ways-to-brew",
+      "label": "Mr. Coffee Programmable Coffee Maker with 3 Ways to Brew System",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "mr-coffee-strong-brew-selector",
+      "label": "Mr. Coffee Programmable Coffeemaker with Strong Brew Selector",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "mr-coffee-simple-brew",
+      "label": "Mr. Coffee Simple Brew",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "nextlevel-pulsar",
+      "label": "NextLevel Pulsar Brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "niche-duo",
+      "label": "Niche Duo",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "niche-zero",
+      "label": "Niche Zero",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "odyssey-argos",
+      "label": "Odyssey Argos",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "olympia-express-cremina",
+      "label": "Olympia Express Cremina",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "option-o-lagom-01",
+      "label": "Option-O Lagom 01",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "option-o-lagom-casa",
+      "label": "Option-O Lagom Casa",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "option-o-lagom-mini",
+      "label": "Option-O Lagom Mini",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "option-o-lagom-p100",
+      "label": "Option-O Lagom P100",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "option-o-lagom-p64",
+      "label": "Option-O Lagom P64",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "orea",
+      "label": "Orea Brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "origami",
+      "label": "Origami Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "orphan-espresso-lido-3",
+      "label": "Orphan Espresso Lido 3",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "orphan-espresso-pharos",
+      "label": "Orphan Espresso Pharos",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "outin-nano",
+      "label": "OutIn Nano",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "oxo-conical-burr",
+      "label": "OXO Conical Burr Coffee Grinder",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "porlex-mini",
+      "label": "Porlex Mini",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "porlex-tall",
+      "label": "Porlex Tall",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "profitec-go",
+      "label": "Profitec Go",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "profitec-pro-600",
+      "label": "Profitec Pro 600",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "profitec-pro-800",
+      "label": "Profitec Pro 800",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "pullman-876",
+      "label": "Pullman 876 Filtration basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "rancilio-rocky",
+      "label": "Rancilio Rocky",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "rancilio-silvia",
+      "label": "Rancilio Silvia",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "ratio-eight",
+      "label": "Ratio Eight",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "ratio-six",
+      "label": "Ratio Six",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "rocket-appartamento",
+      "label": "Rocket Appartamento",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "sanremo-cafe-racer",
+      "label": "Sanremo Café Racer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "siphon",
+      "label": "Siphon brewer",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "slayer-espresso",
+      "label": "Slayer Espresso",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "slayer-espresso-single-group",
+      "label": "Slayer Espresso Single Group",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "slayer-steam-ep",
+      "label": "Slayer Steam EP",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "staresso-classic",
+      "label": "Staresso Classic",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "staresso-plus",
+      "label": "Staresso Plus",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "sworksdesign-billet",
+      "label": "SWORKSDESIGN Billet basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "synesso-mvp-hydra",
+      "label": "Synesso MVP Hydra",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "synesso-s-series",
+      "label": "Synesso S-Series",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "technivorm-moccamaster",
+      "label": "Technivorm Moccamaster",
+      "roles": [
+        "brewer"
+      ]
     },
     {
       "id": "timemore-black-mirror-basic",
-      "label": "Timemore Black Mirror Basic"
+      "label": "Timemore Black Mirror Basic",
+      "roles": [
+        "scale"
+      ]
     },
     {
       "id": "timemore-black-mirror-nano",
-      "label": "Timemore Black Mirror Nano"
+      "label": "Timemore Black Mirror Nano",
+      "roles": [
+        "scale"
+      ]
+    },
+    {
+      "id": "timemore-bricks-01s",
+      "label": "Timemore Bricks 01S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-c2",
+      "label": "Timemore Chestnut C2",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-c2s",
+      "label": "Timemore Chestnut C2S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-c3",
+      "label": "Timemore Chestnut C3",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-c5",
+      "label": "Timemore Chestnut C5",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-nano",
+      "label": "Timemore Chestnut Nano",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-s3",
+      "label": "Timemore Chestnut S3",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-s5-pro",
+      "label": "Timemore Chestnut S5 Pro",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-slim",
+      "label": "Timemore Chestnut Slim",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-chestnut-x",
+      "label": "Timemore Chestnut X",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-crystal-eye-b75",
+      "label": "Timemore Crystal Eye B75",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "timemore-crystal-eye-vector",
+      "label": "Timemore Crystal Eye VECTOR Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "timemore-fish-smart",
+      "label": "Timemore Fish Smart Electric Coffee Kettle",
+      "roles": [
+        "kettle"
+      ]
+    },
+    {
+      "id": "timemore-sculptor-064",
+      "label": "Timemore Sculptor 064",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-sculptor-064s",
+      "label": "Timemore Sculptor 064S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-sculptor-078",
+      "label": "Timemore Sculptor 078",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-sculptor-078s",
+      "label": "Timemore Sculptor 078S",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "timemore-millab-m01",
+      "label": "Timemore X Millab M01",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "toddy-cold-brew-system",
+      "label": "Toddy Cold Brew System",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "torch-donut",
+      "label": "Torch Donut Coffee Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "torch-mountain",
+      "label": "Torch Mountain Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "tricolate",
+      "label": "Tricolate",
+      "roles": [
+        "brewer"
+      ]
     },
     {
       "id": "varia-aku",
-      "label": "Varia AKU"
+      "label": "Varia AKU",
+      "roles": [
+        "scale"
+      ]
     },
     {
       "id": "varia-aku-mini",
-      "label": "Varia AKU Mini"
+      "label": "Varia AKU Mini",
+      "roles": [
+        "scale"
+      ]
     },
     {
       "id": "varia-aku-pro",
-      "label": "Varia AKU PRO"
+      "label": "Varia AKU PRO",
+      "roles": [
+        "scale"
+      ]
+    },
+    {
+      "id": "varia-flo",
+      "label": "Varia FLO Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "varia-vs3",
+      "label": "Varia VS3",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "varia-vs6",
+      "label": "Varia VS6",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "verve-dwell",
+      "label": "Verve Dwell Dripper",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "victoria-arduino-black-eagle-maverick",
+      "label": "Victoria Arduino Black Eagle Maverick",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "victoria-arduino-eagle-one",
+      "label": "Victoria Arduino Eagle One",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "vst-precision",
+      "label": "VST Precision basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "wacaco-minipresso-gr",
+      "label": "Wacaco Minipresso GR",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "wacaco-minipresso-ns",
+      "label": "Wacaco Minipresso NS",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "wacaco-nanopresso",
+      "label": "Wacaco Nanopresso",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "wacaco-picopresso",
+      "label": "Wacaco Picopresso",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "wafo-soe-spirit",
+      "label": "Wafo SOE/SPIRIT basket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "weber-eg-1",
+      "label": "Weber EG-1",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "weber-hg-2",
+      "label": "Weber HG-2",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "weber-key",
+      "label": "Weber Key",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "weber-unibasket",
+      "label": "Weber Unibasket",
+      "roles": [
+        "basket"
+      ]
+    },
+    {
+      "id": "wilfa-aroma",
+      "label": "Wilfa Aroma",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "wilfa-performance",
+      "label": "Wilfa Performance",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "wilfa-uniform",
+      "label": "Wilfa Uniform",
+      "roles": [
+        "grinder"
+      ]
+    },
+    {
+      "id": "wilfa-zense-brewer",
+      "label": "Wilfa Zense Coffee Maker",
+      "roles": [
+        "brewer"
+      ]
+    },
+    {
+      "id": "xbloom-studio",
+      "label": "xBloom Studio",
+      "roles": [
+        "brewer",
+        "grinder"
+      ]
+    },
+    {
+      "id": "zerno-z1",
+      "label": "Zerno Z1",
+      "roles": [
+        "grinder"
+      ]
     }
   ]
 }

@@ -36,11 +36,13 @@ npm run build     # tsc + production-сборка
 npm run lint      # oxlint
 npm test          # юнит-тесты (vitest)
 node scripts/import-coffeejson-gear.mjs <gear.json> <commit>   # обновить каталог кофемолок
-node scripts/import-coffeejson-gear.mjs --equipment [url|path] [--report file]   # проверить/обновить каталог оборудования CoffeeJSON
+node scripts/import-coffeejson-gear.mjs --equipment [url|path] [--report file]   # обновить справочник CoffeeJSON по всем категориям
 npm run preview   # предпросмотр сборки
 ```
 
 Автообновление каталога оборудования: `.github/workflows/equipment-catalog-update.yml` (еженедельно и вручную из `main`) проверяет источник и при изменениях открывает Draft PR из ветки `bot/equipment-catalog-<версия>-<отпечаток>`; в `main` не пишет. Повтор того же снимка не создаёт дубликат; новый список с той же версией попадёт на ревью отдельно. Для создания PR через `GITHUB_TOKEN` включите в GitHub Settings → Actions → General → Workflow permissions пункт «Allow GitHub Actions to create and approve pull requests». Если у такого PR появится кнопка «Approve workflows to run», CI запускает пользователь с правом записи; отдельный токен не нужен.
+
+Справочник оборудования в «Лаборатории» группирует модели CoffeeJSON по назначению, доступен без сети и не обозначает совместимость. Драйверы и физические проверки описаны отдельно. Еженедельный импорт проверяет все категории и при изменениях предлагает Draft PR; он не обновляет настройки кофемолки или код подключения.
 
 Справочник разновидностей для ручного ввода зерна работает без сети. Подсказки CoffeeJSON не ограничивают ввод и не меняют ранее сохранённые значения. Обновить снимок (CC0-1.0, полный коммит, SHA-256 исходных данных): `node scripts/import-coffeejson-varietals.mjs <40-символьный SHA>`. Ошибки источника или неоднозначные синонимы оставляют предыдущий снимок без изменений. После проверки diff снимок публикуется обычным PR. Автоматический график этого справочника пока не включён.
 

@@ -1,0 +1,5 @@
+.equipment-category > summary {
+  min-block-size: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
