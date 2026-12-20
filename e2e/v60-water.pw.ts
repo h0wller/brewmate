@@ -166,6 +166,7 @@ for (const width of [320, 390]) {
     await second.selectOption(partial.id)
     const summary = panel.getByText(/^Вода · А/)
     await expect(summary).toHaveText(`Вода · А — ${name} · Б — Родник`)
+    await expect(panel.getByText(/^Важный контекст:/)).toContainText('это не доказывает её влияние на вкус')
     const details = panel.locator('.journal-comparison-details')
     await expect(details.getByText('Щёлочность')).toBeHidden()
     await details.locator('summary').click()
@@ -178,6 +179,7 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await second.selectOption(legacy.id)
     await expect(summary).toHaveText(`Вода · А — ${name} · Б — Не указана`)
+    await expect(panel.getByText(/^Важный контекст:/)).toContainText('вода указана только для одной чашки')
     expect(await logs(page)).toEqual(before)
   })
 }
