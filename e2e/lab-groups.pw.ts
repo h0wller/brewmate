@@ -212,6 +212,25 @@ test('Lab offers a manual Bluefy handoff when browser Bluetooth is unavailable',
 
 test.describe('catalog registry network', () => {
   test.use({ serviceWorkers: 'block' })
+  test('bundled equipment categories stay available when CoffeeJSON is unreachable', async ({ context, page }) => {
+    await context.route('https://coffeejson.org/registries/gear.json', route => route.abort())
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/#/lab')
+    await page.getByText('Каталог оборудования', { exact: true }).click()
+    await expect(page.getByText(/Показан последний доступный список/)).toBeVisible()
+    for (const [title, example] of [
+      ['Весы', 'Acaia Lunar'],
+      ['Кофемолки', '1Zpresso Diamond A'],
+    ]) {
+      const group = page.getByText(new RegExp('^' + title + ' \\(\\d+\\)$'))
+      await group.press('Enter')
+      await expect(page.getByText(example, { exact: true })).toBeVisible()
+      await group.press('Enter')
+      await expect(page.getByText(example, { exact: true })).toBeHidden()
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+
   test('equipment catalog keeps unverified models separate and retains its latest list when the source fails', async ({ context, page }) => {
     const source = 'https://coffeejson.org/registries/gear.json'
     let healthy = true
@@ -219,7 +238,10 @@ test.describe('catalog registry network', () => {
     await context.route(source, route => {
       requests++
       return healthy ? route.fulfill({ json: { version: '2026-12-15',
-        gear: [{ id: 'scale-example', label: 'Scale Example', roles: ['scale'], supportsBrewMate: true }],
+        gear: [
+          { id: 'scale-example', label: 'Scale Example', roles: ['scale'], supportsBrewMate: true },
+          { id: 'grinder-example', label: 'Grinder Example', roles: ['grinder'] },
+        ],
       }, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.abort()
     })
     await page.setViewportSize({ width: 320, height: 640 })
@@ -227,11 +249,13 @@ test.describe('catalog registry network', () => {
     const summary = page.getByText('Каталог оборудования', { exact: true })
     expect(requests).toBe(0)
     await summary.click()
+    await page.getByText('Весы (1)', { exact: true }).click()
     await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
-    const listed = page.getByRole('listitem').filter({ hasText: 'Scale Example' })
-    await expect(listed).toContainText('драйвера нет')
+    const grinders = page.getByText('Кофемолки (1)', { exact: true })
+    await expect(page.getByText('Grinder Example', { exact: true })).toBeHidden()
+    await grinders.press('Enter')
+    await expect(page.getByText('Grinder Example', { exact: true })).toBeVisible()
     await expect(page.getByText(/FUTULA \/ LFSmart.*драйвер есть, но физическая совместимость конкретной модели и браузера не подтверждена/)).toBeVisible()
-    await expect(page.getByText(/Модели из CoffeeJSON, для которых в BrewMate нет драйвера — подключить их сейчас нельзя:/)).toBeVisible()
     await expect(page.getByText(/На iPhone и iPad откройте BrewMate в Bluefy/)).toBeVisible()
     await expect(page.getByText('DiFluid R2', { exact: true })).toBeVisible()
     await expect(page.getByText(/Физически проверено владельцем ранее, не на текущей сборке: один замер DFT-R102\/V230 на iPhone через Bluefy/)).toBeVisible()
@@ -241,10 +265,11 @@ test.describe('catalog registry network', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await summary.click()
+    await page.getByText('Весы (1)', { exact: true }).click()
     await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
     expect(requests).toBe(1)
     await page.evaluate(() => {
-      const key = 'brewmate.equipment-catalog.v1'
+      const key = 'brewmate.equipment-catalog.v2'
       const snapshot = JSON.parse(localStorage.getItem(key)!)
       snapshot.checkedAt -= 25 * 60 * 60_000
       localStorage.setItem(key, JSON.stringify(snapshot))
@@ -253,6 +278,7 @@ test.describe('catalog registry network', () => {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await summary.click()
     await expect(page.getByText(/Показан последний доступный список/)).toBeVisible()
+    await page.getByText('Весы (1)', { exact: true }).click()
     await expect(page.getByText('Scale Example', { exact: true })).toBeVisible()
     expect(requests).toBe(2)
   })

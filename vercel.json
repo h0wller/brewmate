@@ -10,6 +10,10 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/equipment-catalog-categories": false,
+      "feat/first-bag-varieties": false,
+      "feat/coffeejson-varietal-suggestions": false,
+      "dot/workbox-glob-security": false,
       "feat/scan-bean-details": false,
       "feat/first-bag-local-ocr": false,
       "fix/first-bag-scan-recovery": false,

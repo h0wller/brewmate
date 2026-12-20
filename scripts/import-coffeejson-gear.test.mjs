@@ -8,7 +8,7 @@ import { updateEquipmentCatalog } from './import-coffeejson-gear.mjs'
 const dirs = []
 const row = (id, label, extra = {}) => ({ id, label, roles: ['scale'], ...extra })
 const registry = (version, gear) => ({ version, gear })
-const seed = { sourceVersion: '2026-12-07', scales: [{ id: 'acaia-lunar', label: 'Acaia Lunar' }] }
+const seed = { sourceVersion: '2026-12-07', models: [row('acaia-lunar', 'Acaia Lunar')] }
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'brewmate-catalog-'))
@@ -38,13 +38,13 @@ it('добавляет новую модель из источника без с
   const saved = JSON.parse(readFileSync(seedPath, 'utf8'))
   expect(saved).toEqual({
     sourceVersion: '2026-12-15',
-    scales: [
-      { id: 'acaia-lunar', label: 'Acaia Lunar' },
-      { id: 'new-scale', label: 'New Scale' },
+    models: [
+      row('acaia-lunar', 'Acaia Lunar'),
+      row('new-scale', 'New Scale'),
     ],
   })
-  expect(saved.scales.every(scale => Object.keys(scale).sort().join(',') === 'id,label')).toBe(true)
-  expect(parseRegistry(payload, 1).scales).toEqual(saved.scales)
+  expect(saved.models.every(model => Object.keys(model).sort().join(',') === 'id,label,roles')).toBe(true)
+  expect(parseRegistry(payload, 1).models).toEqual(saved.models)
   const report = readFileSync(reportPath, 'utf8')
   expect(report).toContain('New Scale')
   expect(report).toContain('без статуса «есть драйвер» или «физически проверено»')
@@ -81,4 +81,15 @@ it('не портит последний каталог при битом отв
     expect(readFileSync(seedPath, 'utf8')).toBe(before)
     expect(existsSync(reportPath)).toBe(false)
   }
+})
+
+it('reports category changes without requiring an upstream version bump', async () => {
+  const { seedPath, reportPath } = setup()
+  const changed = row('acaia-lunar', 'Acaia Lunar', { roles: ['brewer'] })
+  const fetchImpl = fetchJson(registry(seed.sourceVersion, [changed]))
+  const result = await updateEquipmentCatalog({ source: 'https://example.test/gear.json', seedPath, reportPath, fetchImpl })
+  expect(result.snapshot.models).toEqual([changed])
+  expect(result.report).toContain('scale) → Acaia Lunar (acaia-lunar; brewer)')
+  const repeat = await updateEquipmentCatalog({ source: 'https://example.test/gear.json', seedPath, fetchImpl })
+  expect(repeat.changed).toBe(false)
 })

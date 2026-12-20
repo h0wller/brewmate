@@ -64,6 +64,10 @@
   min-block-size: 44px;
 }
 
+.beanEditor .row select {
+  min-inline-size: 0;
+}
+
 .beanNotes summary {
   min-block-size: 44px;
   padding-block: 10px;

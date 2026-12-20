@@ -1,0 +1,864 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "commit": "39379ad245a05b8759e02b3a4fa2300060a94dd5",
+    "sha256": "cd8ea2e0b70cafb8d6a61ef76c721e0541949a51fa0ee4bf8d241067f15506fa",
+    "url": "https://raw.githubusercontent.com/coffeejson-org/coffeejson/39379ad245a05b8759e02b3a4fa2300060a94dd5/registries/varietals.json",
+    "license": "CC0-1.0"
+  },
+  "varieties": [
+    {
+      "name": "74110",
+      "aliases": [
+        "JARC 74110"
+      ]
+    },
+    {
+      "name": "74112",
+      "aliases": [
+        "JARC 74112"
+      ]
+    },
+    {
+      "name": "74114",
+      "aliases": [
+        "JARC 74114"
+      ]
+    },
+    {
+      "name": "74158",
+      "aliases": [
+        "JARC 74158"
+      ]
+    },
+    {
+      "name": "AB3",
+      "aliases": []
+    },
+    {
+      "name": "Anacafe 14",
+      "aliases": []
+    },
+    {
+      "name": "Anthonyi",
+      "aliases": [
+        "Coffea anthonyi"
+      ]
+    },
+    {
+      "name": "Arusha",
+      "aliases": [
+        "アルーシャ"
+      ]
+    },
+    {
+      "name": "BA-10",
+      "aliases": [
+        "BA10"
+      ]
+    },
+    {
+      "name": "Batian",
+      "aliases": []
+    },
+    {
+      "name": "Bernardina",
+      "aliases": []
+    },
+    {
+      "name": "Blue Mountain",
+      "aliases": [
+        "Jamaica Blue Mountain",
+        "ブルーマウンテン"
+      ]
+    },
+    {
+      "name": "Bourbon",
+      "aliases": [
+        "ブルボン"
+      ]
+    },
+    {
+      "name": "Bourbon de Colasay",
+      "aliases": [
+        "Bourbon Colasay"
+      ]
+    },
+    {
+      "name": "Bourbon Mayaguez 139",
+      "aliases": []
+    },
+    {
+      "name": "Bourbon Mayaguez 71",
+      "aliases": [
+        "BM71"
+      ]
+    },
+    {
+      "name": "BP 534",
+      "aliases": []
+    },
+    {
+      "name": "BP 936",
+      "aliases": []
+    },
+    {
+      "name": "BP 939",
+      "aliases": []
+    },
+    {
+      "name": "BPL10",
+      "aliases": [
+        "Blawan-Pasoemah",
+        "BLP"
+      ]
+    },
+    {
+      "name": "Brevipes",
+      "aliases": [
+        "Coffea brevipes"
+      ]
+    },
+    {
+      "name": "BRS 1216",
+      "aliases": []
+    },
+    {
+      "name": "BRS 2299",
+      "aliases": []
+    },
+    {
+      "name": "BRS 2314",
+      "aliases": []
+    },
+    {
+      "name": "BRS 2336",
+      "aliases": []
+    },
+    {
+      "name": "BRS 2357",
+      "aliases": []
+    },
+    {
+      "name": "BRS 3137",
+      "aliases": []
+    },
+    {
+      "name": "BRS 3193",
+      "aliases": []
+    },
+    {
+      "name": "BRS 3210",
+      "aliases": []
+    },
+    {
+      "name": "BRS 3213",
+      "aliases": []
+    },
+    {
+      "name": "BRS 3220",
+      "aliases": []
+    },
+    {
+      "name": "Casiopea",
+      "aliases": [
+        "L4A34"
+      ]
+    },
+    {
+      "name": "Castillo",
+      "aliases": [
+        "カスティージョ"
+      ]
+    },
+    {
+      "name": "CAT129",
+      "aliases": [
+        "Catimor 129",
+        "Nyika"
+      ]
+    },
+    {
+      "name": "Catigua MG2",
+      "aliases": [
+        "Catiguá MG2"
+      ]
+    },
+    {
+      "name": "Catimor",
+      "aliases": [
+        "カティモール"
+      ]
+    },
+    {
+      "name": "Catisic",
+      "aliases": []
+    },
+    {
+      "name": "Catuai",
+      "aliases": [
+        "Catuaí",
+        "H-2077",
+        "Red Catuai",
+        "Red Catuaí",
+        "Yellow Catuai",
+        "Yellow Catuaí",
+        "カトゥアイ"
+      ]
+    },
+    {
+      "name": "Catucai",
+      "aliases": [
+        "Catucaí"
+      ]
+    },
+    {
+      "name": "Caturra",
+      "aliases": [
+        "Nanico",
+        "カトゥーラ"
+      ]
+    },
+    {
+      "name": "Caturron",
+      "aliases": [
+        "カトゥーロン"
+      ]
+    },
+    {
+      "name": "Cenicafe 1",
+      "aliases": [
+        "Cenicafé 1"
+      ]
+    },
+    {
+      "name": "Charrieriana",
+      "aliases": [
+        "Coffea Charrieriana"
+      ]
+    },
+    {
+      "name": "Chiroso",
+      "aliases": [
+        "Chiroso Field Blend",
+        "チロソ"
+      ]
+    },
+    {
+      "name": "Colombia",
+      "aliases": [
+        "Var. Colombia",
+        "コロンビア"
+      ]
+    },
+    {
+      "name": "Congensis",
+      "aliases": [
+        "Coffea Congensis"
+      ]
+    },
+    {
+      "name": "Conilon",
+      "aliases": [
+        "Conillon",
+        "Kouillou",
+        "Quillou"
+      ]
+    },
+    {
+      "name": "Costa Rica 95",
+      "aliases": []
+    },
+    {
+      "name": "Cuscatleco",
+      "aliases": []
+    },
+    {
+      "name": "Dega",
+      "aliases": [
+        "デガ"
+      ]
+    },
+    {
+      "name": "EC15",
+      "aliases": [
+        "MundoMex"
+      ]
+    },
+    {
+      "name": "Esperanza",
+      "aliases": [
+        "L4 A5",
+        "L4A5"
+      ]
+    },
+    {
+      "name": "Eugenioides",
+      "aliases": [
+        "Coffea Eugenioides",
+        "ユーゲニオイデス"
+      ]
+    },
+    {
+      "name": "Evaluna",
+      "aliases": [
+        "EC18"
+      ]
+    },
+    {
+      "name": "Excelsa",
+      "aliases": [
+        "Coffea dewevrei",
+        "Coffea Excelsa",
+        "Coffea liberica var. dewevrei",
+        "エクセルサ"
+      ]
+    },
+    {
+      "name": "Fronton",
+      "aliases": []
+    },
+    {
+      "name": "Gesha",
+      "aliases": [
+        "Geisha",
+        "Yellow Geisha",
+        "ゲイシャ"
+      ]
+    },
+    {
+      "name": "H1",
+      "aliases": [
+        "Centroamericano"
+      ]
+    },
+    {
+      "name": "H3",
+      "aliases": []
+    },
+    {
+      "name": "Harar Rwanda",
+      "aliases": []
+    },
+    {
+      "name": "Heirloom",
+      "aliases": [
+        "Ethiopia Heirloom",
+        "Ethiopian Heirloom",
+        "Local Heirloom",
+        "エチオピア原種"
+      ]
+    },
+    {
+      "name": "IAPAR 59",
+      "aliases": []
+    },
+    {
+      "name": "Icatu",
+      "aliases": []
+    },
+    {
+      "name": "IHCAFE 90",
+      "aliases": [
+        "IHCAFE-90",
+        "IHCAFE90"
+      ]
+    },
+    {
+      "name": "INIFAP 00-24",
+      "aliases": [
+        "Clon 24"
+      ]
+    },
+    {
+      "name": "INIFAP 95-9",
+      "aliases": [
+        "Clon Romex 51",
+        "Clone ROMEX 51"
+      ]
+    },
+    {
+      "name": "INIFAP 97-14",
+      "aliases": [
+        "Clon 14"
+      ]
+    },
+    {
+      "name": "IPR 103",
+      "aliases": []
+    },
+    {
+      "name": "IPR 107",
+      "aliases": []
+    },
+    {
+      "name": "Jackson",
+      "aliases": [
+        "Jackson 2/1257",
+        "Jackson Bourbon"
+      ]
+    },
+    {
+      "name": "Java",
+      "aliases": [
+        "ジャバ"
+      ]
+    },
+    {
+      "name": "K7",
+      "aliases": [
+        "K-7"
+      ]
+    },
+    {
+      "name": "Kapakata",
+      "aliases": [
+        "Coffea kapakata"
+      ]
+    },
+    {
+      "name": "Kartika 1",
+      "aliases": []
+    },
+    {
+      "name": "Kent",
+      "aliases": []
+    },
+    {
+      "name": "Kivuensis",
+      "aliases": [
+        "Coffea kivuensis"
+      ]
+    },
+    {
+      "name": "Kona Typica",
+      "aliases": [
+        "Kona",
+        "コナ"
+      ]
+    },
+    {
+      "name": "KP423",
+      "aliases": []
+    },
+    {
+      "name": "Kurume",
+      "aliases": [
+        "クルメ"
+      ]
+    },
+    {
+      "name": "Laurina",
+      "aliases": [
+        "Bourbon Pointu",
+        "ローリナ"
+      ]
+    },
+    {
+      "name": "Lempira",
+      "aliases": [
+        "レンピラ"
+      ]
+    },
+    {
+      "name": "Liberica",
+      "aliases": [
+        "Barako",
+        "Coffea Liberica",
+        "リベリカ"
+      ]
+    },
+    {
+      "name": "Maracaturra",
+      "aliases": [
+        "マラカトゥーラ"
+      ]
+    },
+    {
+      "name": "Maragogipe",
+      "aliases": [
+        "Maragogype",
+        "マラゴジッペ"
+      ]
+    },
+    {
+      "name": "Marsellesa",
+      "aliases": [
+        "マルセレサ"
+      ]
+    },
+    {
+      "name": "Mauritiana",
+      "aliases": [
+        "Coffea mauritiana"
+      ]
+    },
+    {
+      "name": "Mibirizi",
+      "aliases": []
+    },
+    {
+      "name": "Milenio",
+      "aliases": [
+        "H10"
+      ]
+    },
+    {
+      "name": "Mokka",
+      "aliases": [
+        "Mocca"
+      ]
+    },
+    {
+      "name": "Monte Claro",
+      "aliases": [
+        "Lechocita",
+        "Ombligon"
+      ]
+    },
+    {
+      "name": "Mundo Maya",
+      "aliases": [
+        "EC16"
+      ]
+    },
+    {
+      "name": "Mundo Novo",
+      "aliases": [
+        "ムンドノーボ"
+      ]
+    },
+    {
+      "name": "Nayarita",
+      "aliases": [
+        "EC19"
+      ]
+    },
+    {
+      "name": "Nemaya",
+      "aliases": []
+    },
+    {
+      "name": "Nganda",
+      "aliases": []
+    },
+    {
+      "name": "Obata",
+      "aliases": [
+        "Obatã",
+        "Obata IAC 1669-20",
+        "Obatã IAC 1669-20"
+      ]
+    },
+    {
+      "name": "Onan Ganjang",
+      "aliases": [
+        "Onan-Ganjang",
+        "Onanganjang",
+        "オナンガンジャン"
+      ]
+    },
+    {
+      "name": "Orange Bourbon",
+      "aliases": [
+        "Bourbon Orange",
+        "オレンジブルボン"
+      ]
+    },
+    {
+      "name": "Oro Azteca",
+      "aliases": []
+    },
+    {
+      "name": "Pacamara",
+      "aliases": [
+        "パカマラ"
+      ]
+    },
+    {
+      "name": "Pacas",
+      "aliases": [
+        "パカス"
+      ]
+    },
+    {
+      "name": "Pache",
+      "aliases": [
+        "Pache Común",
+        "パチェ"
+      ]
+    },
+    {
+      "name": "Parainema",
+      "aliases": [
+        "パライネマ"
+      ]
+    },
+    {
+      "name": "Paraiso",
+      "aliases": [
+        "Paraíso",
+        "Paraiso MG H 419-1",
+        "Paraíso MG H 419-1"
+      ]
+    },
+    {
+      "name": "Perdenia",
+      "aliases": [
+        "Old Robusta"
+      ]
+    },
+    {
+      "name": "Pink Bourbon",
+      "aliases": [
+        "Bourbon Pink",
+        "ピンクブルボン"
+      ]
+    },
+    {
+      "name": "Pop3303/21",
+      "aliases": []
+    },
+    {
+      "name": "RAB C15",
+      "aliases": []
+    },
+    {
+      "name": "Racemosa",
+      "aliases": [
+        "Coffea Racemosa"
+      ]
+    },
+    {
+      "name": "Red Bourbon",
+      "aliases": [
+        "Bourbon Red",
+        "レッドブルボン"
+      ]
+    },
+    {
+      "name": "Robusta",
+      "aliases": [
+        "Canephora",
+        "Coffea Canephora",
+        "ロブスタ"
+      ]
+    },
+    {
+      "name": "Roubi 1",
+      "aliases": []
+    },
+    {
+      "name": "Ruiru 11",
+      "aliases": [
+        "Ruiru-11",
+        "Ruiru11"
+      ]
+    },
+    {
+      "name": "S4808",
+      "aliases": [
+        "S.4808"
+      ]
+    },
+    {
+      "name": "S795",
+      "aliases": [
+        "S 795",
+        "S-795"
+      ]
+    },
+    {
+      "name": "SA 237",
+      "aliases": []
+    },
+    {
+      "name": "San Bernardo",
+      "aliases": []
+    },
+    {
+      "name": "San Pacho",
+      "aliases": []
+    },
+    {
+      "name": "Sarchimor",
+      "aliases": []
+    },
+    {
+      "name": "Sidra",
+      "aliases": [
+        "シドラ"
+      ]
+    },
+    {
+      "name": "Sigararutang",
+      "aliases": [
+        "シガラルフタン"
+      ]
+    },
+    {
+      "name": "SL14",
+      "aliases": [
+        "SL 14",
+        "SL-14"
+      ]
+    },
+    {
+      "name": "SL28",
+      "aliases": [
+        "SL 28",
+        "SL-28"
+      ]
+    },
+    {
+      "name": "SL34",
+      "aliases": [
+        "SL 34",
+        "SL-34"
+      ]
+    },
+    {
+      "name": "Sln.1R",
+      "aliases": [
+        "S.274",
+        "Selection Robusta"
+      ]
+    },
+    {
+      "name": "Sln.2R",
+      "aliases": []
+    },
+    {
+      "name": "Sln.3R",
+      "aliases": []
+    },
+    {
+      "name": "Sln.5B",
+      "aliases": [
+        "S.2931"
+      ]
+    },
+    {
+      "name": "Sln.6",
+      "aliases": [
+        "S.2828"
+      ]
+    },
+    {
+      "name": "Starmaya",
+      "aliases": []
+    },
+    {
+      "name": "Stenophylla",
+      "aliases": [
+        "Coffea Stenophylla"
+      ]
+    },
+    {
+      "name": "Sudan Rume",
+      "aliases": [
+        "スーダン・ルメ"
+      ]
+    },
+    {
+      "name": "T5175",
+      "aliases": []
+    },
+    {
+      "name": "T8667",
+      "aliases": [
+        "T-8667"
+      ]
+    },
+    {
+      "name": "Tabi",
+      "aliases": [
+        "タビ"
+      ]
+    },
+    {
+      "name": "Tekisic",
+      "aliases": [
+        "Improved Bourbon"
+      ]
+    },
+    {
+      "name": "Timor Hybrid",
+      "aliases": [
+        "HDT",
+        "Hibrido de Timor",
+        "Híbrido de Timor",
+        "Tim Tim",
+        "ティモールハイブリッド"
+      ]
+    },
+    {
+      "name": "TR11",
+      "aliases": []
+    },
+    {
+      "name": "TR4",
+      "aliases": []
+    },
+    {
+      "name": "TR9",
+      "aliases": []
+    },
+    {
+      "name": "TRS1",
+      "aliases": []
+    },
+    {
+      "name": "Tupi",
+      "aliases": [
+        "トゥピ"
+      ]
+    },
+    {
+      "name": "Typica",
+      "aliases": [
+        "ティピカ"
+      ]
+    },
+    {
+      "name": "Venecia",
+      "aliases": []
+    },
+    {
+      "name": "Villa Sarchi",
+      "aliases": [
+        "La Luisa",
+        "Villa Sarchí",
+        "Villalobos Bourbon",
+        "ビジャサルチ"
+      ]
+    },
+    {
+      "name": "Wolisho",
+      "aliases": [
+        "Welicho",
+        "ウォリショ"
+      ]
+    },
+    {
+      "name": "Wush Wush",
+      "aliases": [
+        "Wushwush",
+        "ウシュウシュ"
+      ]
+    },
+    {
+      "name": "Xanh lun",
+      "aliases": [
+        "TS5"
+      ]
+    },
+    {
+      "name": "Yellow Bourbon",
+      "aliases": [
+        "Bourbon Yellow",
+        "イエローブルボン"
+      ]
+    }
+  ]
+}

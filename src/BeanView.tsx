@@ -9,6 +9,7 @@ import type { GrindSize } from './grinders/size'
 import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
+import { VarietalOptions } from './beans/VarietalOptions'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
@@ -329,7 +330,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       </div>
       <div className="row"><label htmlFor={fieldId + "-variety"}>Разновидность</label>
         <input id={fieldId + "-variety"} value={typeof bean.variety === 'string' ? bean.variety : ''} maxLength={140}
-          onChange={e => set({ variety: e.target.value || undefined })} /></div>
+          list={fieldId + "-variety-options"} onChange={e => set({ variety: e.target.value || undefined })} />
+        <VarietalOptions id={fieldId + "-variety-options"} />
+      </div>
       <BeanElevationField value={elevationText} onChange={value => { setElevationText(value); setElevationError(false) }}
         onBlur={() => {
           const elevation = parseBeanElevation(elevationText)
