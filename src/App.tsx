@@ -1,5 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
-import { isLinkedGrindTrial, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
+import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -27,6 +27,7 @@ import { FirstBrewCard } from './FirstBrewCard'
 import { checkPreparedV60Open, PreparedV60Card, selectPreparedV60 } from './ui/shell/PreparedV60Card'
 import { readPreparedV60SessionPresence } from './ui/shell/preparedV60SessionPresence'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from './water/tds'
+import { describeWater, waterSnapshot } from './water/profiles'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -203,7 +204,11 @@ export default function App() {
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
     const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
-    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
+    const reuse = plan.method === 'v60' ? (existing: Recipe) =>
+      isRepeatOf(existing.id, log) && stableJson({
+        ...existing, title: recipe.title, id: recipe.id, createdAt: recipe.createdAt, updatedAt: recipe.updatedAt,
+      }) === stableJson(recipe) : undefined
+    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current, reuse)
     if ('error' in result) {
       unlink?.()
       return result.error
@@ -212,8 +217,9 @@ export default function App() {
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
     setRecipeSnapshot({ recipes: result.recipes, raw: result.raw })
-    repeatDestination.current = recipe.id
-    navigate({ name: 'timer', id: recipe.id })
+    if (result.recipeId !== recipe.id) unlink?.()
+    repeatDestination.current = result.recipeId
+    navigate({ name: 'timer', id: result.recipeId })
   }
   const delRecipe = (id: string) => {
     if (!saveRecipeChange(recipes.filter(x => x.id !== id))) return
@@ -526,6 +532,7 @@ export default function App() {
             }}>{r.title}</h1>
             <div className="timer-summary">
               {recipeContext(r)}
+              {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
               {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
                 <div className="small">Помол не указан в плане.</div>}

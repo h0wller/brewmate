@@ -203,6 +203,12 @@ test('quick local decision → manual dose trial → compare → save plan offli
   const [saved] = await recipes()
   expect(saved).toMatchObject({ doseG: 15.8, waterG: initial.waterG, steps: initial.steps })
   expect(saved.id).not.toBe(candidate.id)
+  const savedRecipes = await recipes()
+  await page.goto('/#/journal/' + both[0].id)
+  await button('Сохранить удачный план').click()
+  await expect(button('Старт')).toBeEnabled()
+  expect(page.url()).toContain(saved.id)
+  expect(await recipes()).toEqual(savedRecipes)
   expect(await logs()).toEqual(both)
 })
 

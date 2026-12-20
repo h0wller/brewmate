@@ -19,6 +19,7 @@ import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
+import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
 
 export function RecipeEditor({
   initial,
@@ -55,6 +56,15 @@ export function RecipeEditor({
     }
   )
 
+  const waterSelectId = useId()
+  const [waterChoices] = useState(() => {
+    try { return loadWaterProfiles() }
+    catch { return null }
+  })
+  const plannedWater = waterSnapshot(r.waterPlan)
+  const waterChoice = plannedWater && waterChoices?.find(p =>
+    p.name === plannedWater.name && p.gh === plannedWater.gh &&
+    p.alkalinity === plannedWater.alkalinity && p.tds === plannedWater.tds)
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
   const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
@@ -347,6 +357,27 @@ export function RecipeEditor({
       </section>
       <section className="recipe-panel ">
         <h2>Вода и помол</h2>
+        <div className="recipe-panel-water">
+          <label htmlFor={waterSelectId}>Плановая вода</label>
+          <select id={waterSelectId} className="select recipe-bean-select" value={waterChoice ? 'profile:' + waterChoice.id : plannedWater ? 'saved' : ''}
+            onChange={event => {
+              const value = event.currentTarget.value
+              if (value === 'saved') return
+              const profile = waterChoices?.find(item => 'profile:' + item.id === value)
+              set({ waterPlan: waterSnapshot(profile) })
+            }}>
+            <option value="">Не выбрана</option>
+            {plannedWater && !waterChoice && <option value="saved">Сохранённый состав</option>}
+            {waterChoices?.map(item => <option key={item.id} value={'profile:' + item.id}>{item.name}</option>)}
+          </select>
+        </div>
+        {plannedWater && <p className="small recipe-water-snapshot">{describeWater(plannedWater)}</p>}
+        {waterChoices === null
+          ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
+          : !waterChoices.length && <p className="small">Профили можно добавить в разделе «Лаборатория → Вода».</p>}
+        {plannedWater && <p className="small">{r.method === 'v60'
+          ? 'Состав закреплён в рецепте. Фактическую воду можно выбрать отдельно перед стартом.'
+          : 'Состав закреплён в рецепте. Для этого метода фактическая вода отдельно не записывается.'}</p>}
         <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
         <div className="lotChips">
           {(['low', 'medium', 'high'] as const).map(band => (

@@ -17,7 +17,9 @@
   "git": {
     "deploymentEnabled": {
       "feat/edit-starter-v60": false,
+      "dot/recipe-water-plan": false,
       "feat/bean-knowledge-refresh": false,
+      "dot/first-cup-safe-retry": false,
       "feat/glossary-review": false,
       "feat/glossary-sl28": false,
       "dot/coffeejson-attribution": false,

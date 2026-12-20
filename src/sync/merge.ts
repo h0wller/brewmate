@@ -6,6 +6,7 @@ import { sanitizePhotoProfiles } from '../grind/store'
 import type { DialInProfile } from '../beans/dialInProfile'
 import { sanitizeDialInProfiles } from '../beans/dialInProfile'
 import { isWaterTdsBand } from '../water/tds'
+import { waterSnapshot } from '../water/profiles'
 import { sanitizeBrewLogProvenance } from '../brewlog/provenance'
 import { carryLogGrindSource, logForStorage } from '../brewlog/grindSource'
 
@@ -93,7 +94,11 @@ function sanitizeBrewLogCurve(log: BrewLog): BrewLog {
 export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
-    recipes: cleanList<Recipe>(r.recipes).map(item => migrateGrind(sanitizeWaterTdsBand(item))),
+    recipes: cleanList<Recipe>(r.recipes).map(item => {
+      const { waterPlan, ...recipe } = sanitizeWaterTdsBand(item)
+      const plan = waterSnapshot(waterPlan)
+      return migrateGrind(plan ? { ...recipe, waterPlan: plan } : recipe)
+    }),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
     logs: cleanList<BrewLog>(r.logs).map(item => {

@@ -72,8 +72,8 @@ export function saveRecipeListChange(
 
 export function prependRepeatedRecipe(
   recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
-  pendingUnrelated: ReadonlyMap<string, number>,
-): { recipes: Recipe[]; deleted: Tombstones; raw: string } | { error: string } {
+  pendingUnrelated: ReadonlyMap<string, number>, reuse?: (existing: Recipe) => boolean,
+): { recipes: Recipe[]; deleted: Tombstones; raw: string; recipeId: string } | { error: string } {
   try {
     // Read confirmed markers together with the fresh source and recipe list.
     // Never promote unconfirmed React state or retry a rejected marker here.
@@ -88,7 +88,8 @@ export function prependRepeatedRecipe(
     }
     if (!recipe.id || recipe.id === source.id || Object.hasOwn(deleted, recipe.id) ||
       !Number.isFinite(recipe.createdAt) || !Number.isFinite(recipe.updatedAt)) throw new Error()
-    const stored: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+    const storedRaw = localStorage.getItem(RKEY) ?? '[]'
+    const stored: unknown = JSON.parse(storedRaw)
     if (!Array.isArray(stored)) throw new Error()
     const ids = new Set<string>([recipe.id])
     for (const item of stored as unknown[]) {
@@ -98,10 +99,12 @@ export function prependRepeatedRecipe(
     }
     // Keep existing records as stored. This read/modify/write is not atomic
     // with another tab's write between getItem and setItem.
+    const existing = (stored as Recipe[]).find(item => !Object.hasOwn(deleted, item.id) && reuse?.(item))
+    if (existing) return { recipes: (stored as Recipe[]).map(migrateGrind), deleted, raw: storedRaw, recipeId: existing.id }
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
     const raw = JSON.stringify(next)
-    if (saveRecipes(next)) return { recipes, deleted, raw }
+    if (saveRecipes(next)) return { recipes, deleted, raw, recipeId: recipe.id }
   } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
   return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
 }
