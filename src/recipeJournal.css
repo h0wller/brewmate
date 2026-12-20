@@ -95,3 +95,6 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 
 .step-valve { grid-column: 1 / -1; }
 .step-valve select { min-height: 44px; color: var(--bmux-text); }
+
+.recipe-panel-water { display: grid; gap: 4px; min-width: 0; }
+.recipe-water-snapshot { overflow-wrap: anywhere; }
