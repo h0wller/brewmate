@@ -280,7 +280,7 @@ test('stock calculator fills only the matching bottle without saving at 320px', 
   await expect(calcium).toHaveValue('888')
   await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
   await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
-  await expect(page.getByText(/Добавят концентраты: GH 40 мг\/л/)).toBeVisible()
+  await expect(page.getByText('Добавят концентраты: GH 40,01 мг/л CaCO₃ · щёлочность 0 мг/л CaCO₃.', { exact: true })).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), WATER_KEY)).toBeNull()
   await noOverflow(page)
 })

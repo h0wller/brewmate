@@ -1,7 +1,13 @@
 {
   "rewrites": [
-    { "source": "/r", "destination": "/index.html" },
-    { "source": "/r/", "destination": "/index.html" }
+    {
+      "source": "/r",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/r/",
+      "destination": "/index.html"
+    }
   ],
   "functions": {
     "api/vision.ts": {
@@ -10,7 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
-      "dot/water-evidence-design": false,
+      "feat/edit-starter-v60": false,
       "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
@@ -112,7 +118,8 @@
       "dot/cupping-single-entry": false,
       "dot/recipes-menu-label": false,
       "feat/equipment-catalog-search": false,
-      "fix/lab-water-equipment-rows": false
+      "fix/lab-water-equipment-rows": false,
+      "dot/water-evidence-design": false
     }
   }
 }

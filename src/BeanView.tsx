@@ -251,6 +251,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       : bean.roastLevel === 'light'
         ? 'Для светлой обжарки рецепт предлагает воду горячее и помол мельче, чтобы помочь экстракции.'
         : 'Базовые настройки для выбранного способа. После первой чашки их можно подстроить по вкусу.'
+    const openStarter = (destination: 'timer' | 'edit') => {
+      if (!rec || !ready) return
+      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose)
+      if (destination === 'edit') onMakeRecipe({ ...plan, title: `Мой V60 · ${bean.name}` })
+      else onStarterBrew(plan)
+    }
     const starterCard = rec && ready && (
         <section className="starter-recipe" aria-label="Стартовый рецепт">
           <h2>Стартовый рецепт</h2>
@@ -259,9 +265,14 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           {method === 'v60'
             ? <p><b>Почему этот план?</b> {v60Reason(bean, rec)}</p>
             : <p><b>Почему так:</b> {rationale}</p>}
-          <button type="button" className="btn" disabled={recipeBlocked} onClick={() => onStarterBrew(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
-          ))}>Заварить</button>
+          <div className={method === 'v60' ? 'first-bag-plan-actions' : undefined}>
+            <button type="button" className="btn" disabled={recipeBlocked} onClick={() => openStarter('timer')}>Заварить</button>
+            {method === 'v60' && (
+              <button type="button" className="btn secondary" disabled={recipeBlocked} onClick={() => openStarter('edit')}>
+                Создать свой рецепт
+              </button>
+            )}
+          </div>
           <details>
             <summary>Подробнее о рецепте</summary>
             <p className="small">{PRESET_DISCLAIMER} {PRESET_EVIDENCE[method].boundary}</p>
