@@ -201,7 +201,8 @@ export default function App() {
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
     if (repeatDestination.current) return
-    const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
+    const waterPlan = log.method === 'v60' && waterSnapshot(log.waterTrialTarget) ? waterSnapshot(log.waterSnapshot) : undefined
+    const recipe = stamp({ ...plan, ...(waterPlan ? { waterPlan } : {}), id: uid(), createdAt: Date.now() })
     const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
     const reuse = plan.method === 'v60' ? (existing: Recipe) =>

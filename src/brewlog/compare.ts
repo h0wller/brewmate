@@ -1,4 +1,4 @@
-import { waterSnapshot } from '../water/profiles'
+import { recordedWaterDiffers, waterSnapshot } from '../water/profiles'
 import type { BrewLog } from '../types'
 import { METHODS } from '../beans/engine'
 import type { MethodKey } from '../beans/engine'
@@ -94,6 +94,17 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     first: firstWater?.name ?? 'Не указана',
     second: secondWater?.name ?? 'Не указана',
   } : undefined
+  if (firstWater && secondWater) {
+    if (recordedWaterDiffers(firstWater, secondWater)) {
+      context.push('записи о воде различаются; это не доказывает её влияние на вкус')
+    } else if (JSON.stringify(firstWater) === JSON.stringify(secondWater)) {
+      context.push('совпадение записанных данных не подтверждает одинаковый состав воды')
+    } else {
+      context.push('записанных данных недостаточно, чтобы подтвердить одинаковый состав воды')
+    }
+  } else if (firstWater || secondWater) {
+    context.push('вода указана только для одной чашки')
+  }
   if (firstWater || secondWater) {
     for (const [key, label, unit] of [
       ['gh', 'Жёсткость GH', 'мг/л CaCO₃'],
