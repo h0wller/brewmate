@@ -4,7 +4,7 @@ import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
 import { activeHostedRoom, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
-import { roomResultsCoverage, roomResultsText } from './roomResultsText'
+import { roomLotCardCount, roomResultsCoverage, roomResultsText } from './roomResultsText'
 import { affectiveScore, blankCva, readCva } from './cva'
 import qr from './vendor/qrcode.js'
 
@@ -84,7 +84,8 @@ function RoomResultsParticipation({view}:{view:LobbyView}) {
   const coverage = roomResultsCoverage(view)
   if (view.revealed !== true) return null
   return <>
-    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.</p>}
+    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.
+      {coverage.included < coverage.joined && ' Неотправленные карточки не учитываются.'}</p>}
     {view.progress && <details>
       <summary>Карточки участников</summary>
       <ul>{view.progress.people.map(person => {
@@ -97,14 +98,29 @@ function RoomResultsParticipation({view}:{view:LobbyView}) {
   </>
 }
 
-function RoomResultsDownload({view}:{view:LobbyView}) {
+function RoomResultsShare({view}:{view:LobbyView}) {
+  const [status,setStatus] = useState('')
   const report = roomResultsText(view)
   if (report === null) return null
+
+  async function copy(text:string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus('Итоги скопированы.')
+    } catch {
+      setStatus('Не удалось скопировать. Скачайте итоги как текстовый файл.')
+    }
+  }
+
   return <div>
-    <button type="button" className="btn" onClick={() => downloadText(
-      'brewmate-cupping-results.txt',report,'text/plain;charset=utf-8'
-    )}>Скачать итоги</button>
-    <p className="small">Текстовый файл с итогами по лотам, без отдельных карточек. Откроется и после закрытия комнаты.</p>
+    <div role="group" aria-label="Поделиться итогами" style={{display:'flex',flexWrap:'wrap',gap:8}}>
+      <button type="button" className="btn" onClick={() => void copy(report)}>Скопировать итоги</button>
+      <button type="button" className="btn secondary" onClick={() => downloadText(
+        'brewmate-cupping-results.txt',report,'text/plain;charset=utf-8'
+      )}>Скачать итоги</button>
+    </div>
+    <p className="small">Только итоги по лотам, без отдельных карточек участников.</p>
+    <div className="small" role="status">{status}</div>
   </div>
 }
 
@@ -263,9 +279,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
         <h2>Описание по лотам</h2>
         <RoomResultsParticipation view={view} />
-        <RoomResultsDownload view={view} />
+        <RoomResultsShare view={view} />
         {view.descriptiveResults.map(lot => <section key={lot.name}>
-          <h3>{lot.name} · ответов {lot.count}</h3>
+          <h3>{lot.name} · карточек {roomLotCardCount(view.joined,lot.count)}</h3>
           <DescriptiveDiscussion lot={lot} />
           <ul aria-label="Средняя интенсивность">{lot.intensity.map(value =>
             <li key={value.section}>{value.section}: {value.mean?.toLocaleString('ru-RU',{maximumFractionDigits:1}) ?? 'нет данных'} · ответов {value.count}</li>)}</ul>
@@ -280,9 +296,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       {view.results && showResults && <section aria-label="Итоги сессии">
         <h2>Итоги по лотам</h2>
         <RoomResultsParticipation view={view} />
-        <RoomResultsDownload view={view} />
+        <RoomResultsShare view={view} />
         <AffectiveDiscussion results={view.results} />
-        <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · ответов {result.count} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
+        <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · карточек {roomLotCardCount(view.joined,result.count)} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
       </section>}
     </>}
     {(notice || connectionNotice) && <p role="status">{notice || connectionNotice}</p>}
