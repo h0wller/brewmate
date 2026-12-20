@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
       "dot/mix-to-water-profile": false,
       "feat/edit-starter-v60": false,
