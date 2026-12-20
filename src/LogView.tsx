@@ -4,6 +4,7 @@ import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
+import { V60Series } from './V60Series'
 import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
@@ -40,7 +41,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   doseTrialIntent?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
-  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
@@ -58,6 +59,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     try { if (!await onDelete(log.id)) setDeleteWarning(true) }
     finally { setDeleting(false) }
   }
+  const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const massLabel = loggedMassLabel(log)
@@ -158,9 +160,12 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
 
+      {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
+        <V60Series log={log} history={history} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
       {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+            onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
             onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>

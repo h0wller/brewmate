@@ -66,6 +66,7 @@
       "feat/lab-water-guide": false,
       "feat/v60-cup-water": false,
       "feat/v60-compare-water": false,
+      "feat/v60-series": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,

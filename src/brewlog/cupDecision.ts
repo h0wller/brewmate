@@ -111,11 +111,18 @@ export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
     !sameSetting(sources[0].grind.setting, recipe.grind.setting)
 }
 
-export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[]) {
+// A series follows many links. An index avoids scanning the whole journal for every cup.
+export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[] | ReadonlyMap<string, BrewLog | undefined>) {
   if (!log.recipeId) return
   try {
     const raw = localStorage.getItem(sourceKey(log.recipeId))
     if (!raw) return
+    if (!Array.isArray(history)) {
+      const link: unknown = JSON.parse(raw)
+      const row = Array.isArray(link) && history.get(link[0])
+      return row && row.id !== log.id && (sourceIdentity(row) === raw || sourceIdentity(row, 'repeat') === raw)
+        ? row : undefined
+    }
     const matches = history.filter(row => row.id !== log.id && (
       sourceIdentity(row) === raw || sourceIdentity(row, 'repeat') === raw
     ))

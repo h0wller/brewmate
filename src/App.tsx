@@ -1,4 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
+import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
@@ -199,8 +200,25 @@ export default function App() {
     navigate({ name: 'recipes' }, { replace: true })
     return true
   }
-  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan): string | undefined => {
+  const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog): string | undefined => {
     if (repeatDestination.current) return
+    if (seriesFrom) {
+      // A verdict, water record or link can change in another tab without changing the recipe.
+      try {
+        const markers = readStoredDeleted()
+        const entries = readJournalForBackup().entries
+        const current = entries?.filter(row => row && (!Object.hasOwn(markers, row.id) || markers[row.id] < (row.updatedAt ?? 0)))
+        const from = current?.find(row => row.id === seriesFrom.id && row.createdAt === seriesFrom.createdAt)
+        const series = current && from && selectSeries(from, current)
+        const candidate = series?.candidate ?? series?.choices?.find(choice => choice.log.id === log.id)?.log
+        if (!candidate || candidate.id !== log.id || candidate.createdAt !== log.createdAt ||
+            stableJson(candidate.waterSnapshot) !== stableJson(log.waterSnapshot)) {
+          return 'Серия изменилась. Откройте её заново перед повтором.'
+        }
+      } catch {
+        return 'Не удалось проверить серию. Обновите журнал перед повтором.'
+      }
+    }
     const waterPlan = log.method === 'v60' && waterSnapshot(log.waterTrialTarget) ? waterSnapshot(log.waterSnapshot) : undefined
     const recipe = stamp({ ...plan, ...(waterPlan ? { waterPlan } : {}), id: uid(), createdAt: Date.now() })
     const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
@@ -208,6 +226,7 @@ export default function App() {
     const reuse = plan.method === 'v60' ? (existing: Recipe) =>
       isRepeatOf(existing.id, log) && stableJson({
         ...existing, title: recipe.title, id: recipe.id, createdAt: recipe.createdAt, updatedAt: recipe.updatedAt,
+        favorite: seriesFrom ? undefined : existing.favorite,
       }) === stableJson(recipe) : undefined
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current, reuse)
     if ('error' in result) {
