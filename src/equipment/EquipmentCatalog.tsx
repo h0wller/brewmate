@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
 import { cachedCatalog, GEAR_SOURCE, refreshCatalog } from './deviceCatalog'
 
+import './equipmentCatalog.css'
+
+const categories = [
+  ['scale', 'Весы'],
+  ['grinder', 'Кофемолки'],
+  ['brewer', 'Устройства для заваривания'],
+  ['kettle', 'Чайники'],
+  ['basket', 'Корзины для эспрессо'],
+] as const
+
 function Models() {
   const [catalog, setCatalog] = useState(() => cachedCatalog(() => localStorage))
   const [status, setStatus] = useState('')
@@ -17,13 +27,23 @@ function Models() {
     return () => { active = false; clearTimeout(timeout); controller.abort() }
   }, [])
 
+  const groups = categories.map(([role, title]) => ({
+    title, models: catalog.models.filter(model => model.roles.includes(role)),
+  }))
+  const other = catalog.models.filter(model => model.roles.every(role => !categories.some(([known]) => known === role)))
+  const allGroups = [...groups, { title: 'Другое оборудование', models: other }]
   return <>
-    <h3>Весы</h3>
+    <h3>Реестр CoffeeJSON: {catalog.models.length} моделей</h3>
+    <p>Это справочник, а не список поддерживаемых устройств. Запись здесь не означает, что есть драйвер или что подключение проверено.</p>
+    {allGroups.filter(group => group.models.length > 0).map(({ title, models }) => (
+      <details className="equipment-category" key={title}>
+        <summary>{title} ({models.length})</summary>
+        <ul>{models.map(model => <li key={model.id}>{model.label}</li>)}</ul>
+      </details>
+    ))}
+    <h3>Подключение весов</h3>
     <p><strong>FUTULA / LFSmart</strong>: драйвер есть, но физическая совместимость конкретной модели и браузера не подтверждена.</p>
     <p>На iPhone и iPad откройте BrewMate в Bluefy: в Safari и установленной веб-версии подключение весов недоступно. Без весов таймер работает как обычно.</p>
-    <p>Модели из CoffeeJSON, для которых в BrewMate нет драйвера — подключить их сейчас нельзя:</p>
-    <ul>{catalog.scales.map(model => <li key={model.id}><span>{model.label}</span> — драйвера нет</li>)}</ul>
-    <p>Список моделей выше — реестр CoffeeJSON, а не список поддерживаемых устройств.</p>
     <h3>Рефрактометры</h3>
     <p><strong>DiFluid R2</strong>: экспериментальный драйвер есть. В «Лаборатории» можно смотреть живые показания, а в карточке чашки — прикрепить подтверждённый замер.</p>
     <p>Физически проверено владельцем ранее, не на текущей сборке: один замер DFT-R102/V230 на iPhone через Bluefy (получение, показ, сохранение). Другие модели, прошивки и браузеры, а также перезагрузка, расчёт EY, среднее и восстановление не подтверждены. На iPhone для живых показаний откройте BrewMate в Bluefy; TDS также можно ввести вручную.</p>
