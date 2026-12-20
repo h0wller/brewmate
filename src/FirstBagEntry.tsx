@@ -42,6 +42,7 @@ export function FirstBagEntry({ onConfirm }: {
   const returnFocus = useRef(false)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
+  const [localOnly, setLocalOnly] = useState(false)
   const file = photo?.file
   const [elevationText, setElevationText] = useState('')
   const [heightTouched, setHeightTouched] = useState(false)
@@ -81,6 +82,7 @@ export function FirstBagEntry({ onConfirm }: {
     setShowRawText(false)
     setPhoto(null)
     setPreviewFailed(false)
+    setLocalOnly(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
     setElevationText('')
@@ -100,7 +102,7 @@ export function FirstBagEntry({ onConfirm }: {
     setPhoto({ file: next, url: URL.createObjectURL(next) })
   }
   const recognize = async () => {
-    if (!file || busy) return
+    if (!file || busy || localOnly) return
     const request = ++generation.current
     setBusy('cloud')
     setStatus('')
@@ -135,6 +137,7 @@ export function FirstBagEntry({ onConfirm }: {
     const request = ++generation.current
     const controller = new AbortController()
     localRun.current = controller
+    setLocalOnly(true)
     setBusy('local')
     setStatus('')
     try {
@@ -282,7 +285,7 @@ export function FirstBagEntry({ onConfirm }: {
         onError={() => setPreviewFailed(true)} />}
       {previewFailed && <p className="small" role="status">{m.previewFailed}</p>}
     </figure>}
-    {file && <div className="first-bag-fields">
+    {file && !localOnly && <div className="first-bag-fields">
       <p className="small">{m.uploadNotice}</p>
       <button type="button" className="btn" aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
         {busy === 'cloud' ? m.scanning : status ? m.retry : m.scan}
@@ -299,7 +302,7 @@ export function FirstBagEntry({ onConfirm }: {
       <summary>{m.noUpload}</summary>
       <p className="small">{m.onDeviceNote}</p>
       <button type="button" className="linkBtn" aria-disabled={Boolean(busy)} onClick={() => void recognizeLocally()}>
-        {busy === 'local' ? m.localBusy : m.localScan}
+        {busy === 'local' ? m.localBusy : localOnly ? m.localRetry : m.localScan}
       </button>
     </details>}
     {status && <p role="status" id={titleId + '-status'} className="small">

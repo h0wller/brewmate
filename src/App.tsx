@@ -1,5 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
-import { isLinkedGrindTrial, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
+import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
@@ -203,7 +203,11 @@ export default function App() {
     const recipe = stamp({ ...plan, id: uid(), createdAt: Date.now() })
     const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
-    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current)
+    const reuse = plan.method === 'v60' ? (existing: Recipe) =>
+      isRepeatOf(existing.id, log) && stableJson({
+        ...existing, title: recipe.title, id: recipe.id, createdAt: recipe.createdAt, updatedAt: recipe.updatedAt,
+      }) === stableJson(recipe) : undefined
+    const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current, reuse)
     if ('error' in result) {
       unlink?.()
       return result.error
@@ -212,8 +216,9 @@ export default function App() {
     // re-write either key through an effect or acknowledge unconfirmed intent.
     publishSavedDeleted(result.deleted)
     setRecipeSnapshot({ recipes: result.recipes, raw: result.raw })
-    repeatDestination.current = recipe.id
-    navigate({ name: 'timer', id: recipe.id })
+    if (result.recipeId !== recipe.id) unlink?.()
+    repeatDestination.current = result.recipeId
+    navigate({ name: 'timer', id: result.recipeId })
   }
   const delRecipe = (id: string) => {
     if (!saveRecipeChange(recipes.filter(x => x.id !== id))) return

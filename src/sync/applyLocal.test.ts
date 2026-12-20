@@ -412,12 +412,22 @@ describe('repeat plan persistence and confirmed markers (#132)', () => {
     const before = { ...store }
     const result = prependRepeatedRecipe(recipe, source, { historical: 80 }, pending)
     expect(result).toEqual({
-      recipes: [recipe], deleted: { historical: 90, olderIntent: 60 }, raw: store[recipesKey],
+      recipes: [recipe], deleted: { historical: 90, olderIntent: 60 }, raw: store[recipesKey], recipeId: recipe.id,
     })
     expect(JSON.parse(store[recipesKey])).toEqual([recipe])
     expect(store[logKey]).toBe(before[logKey])
     expect(store[deletedKey]).toBe(before[deletedKey])
     expect([...pending]).toEqual([['olderIntent', 50]])
+  })
+
+  it('reopens an unchanged live repeat without writing another recipe', () => {
+    installRepeat()
+    const previous = { ...recipe, id: 'existing-repeat' }
+    store[recipesKey] = JSON.stringify([previous])
+    const before = { ...store }
+    expect(prependRepeatedRecipe(recipe, source, {}, new Map(), item => item.id === previous.id))
+      .toMatchObject({ recipeId: previous.id, recipes: JSON.parse(before[recipesKey]), raw: before[recipesKey] })
+    expect(store).toEqual(before)
   })
 
   const unconfirmedCases: { local: Record<string, number>; pending: Map<string, number> }[] = [
