@@ -62,6 +62,10 @@ function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
   return JSON.stringify(kind === 'repeat' ? [log.id, log.createdAt, kind] : [log.id, log.createdAt])
 }
 
+export function isRepeatOf(recipeId: string, log: BrewLog) {
+  return localStorage.getItem(sourceKey(recipeId)) === sourceIdentity(log, 'repeat')
+}
+
 export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
   try {
     const key = sourceKey(recipeId)

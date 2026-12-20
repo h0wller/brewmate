@@ -18,6 +18,7 @@
     "deploymentEnabled": {
       "feat/edit-starter-v60": false,
       "feat/bean-knowledge-refresh": false,
+      "dot/first-cup-safe-retry": false,
       "feat/glossary-review": false,
       "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
