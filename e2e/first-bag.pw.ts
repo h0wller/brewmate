@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64')
 const image = { name: 'bag.png', mimeType: 'image/png', buffer: tinyPng }
@@ -239,7 +239,7 @@ test('can read a clear label on device without sending the photo', async ({ cont
   await bag.getByText('Текст с этикетки', { exact: true }).click()
   await expect(bag.getByRole('button', { name: /Coffee name: Rwanda Kivu/i })).toBeVisible()
   await expect(bag.getByRole('textbox', { name: 'Страна или регион', exact: true })).toHaveValue('Rwanda')
-  await expect(bag.getByRole('textbox', { name: 'Разновидность', exact: true })).toHaveValue('Bourbon')
+  await expect(bag.getByRole('combobox', { name: 'Разновидность', exact: true })).toHaveValue('Bourbon')
   expect(assets).toContain('/local-ocr/v7/worker.min.js')
   expect(outbound).toEqual([])
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
@@ -295,7 +295,7 @@ test('unclassified local text waits for manual entry and can fill chosen fields 
   await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
   const name = bag.getByRole('textbox', { name: 'Название зерна', exact: true })
   const country = bag.getByRole('textbox', { name: 'Страна или регион', exact: true })
-  const variety = bag.getByRole('textbox', { name: 'Разновидность', exact: true })
+  const variety = bag.getByRole('combobox', { name: 'Разновидность', exact: true })
   await expect(name).toHaveValue('')
   await bag.getByText('Текст с этикетки', { exact: true }).click()
   const copy = bag.getByRole('button', { name: 'Скопировать весь текст' })
@@ -340,7 +340,39 @@ test('unclassified local text waits for manual entry and can fill chosen fields 
   expect(outbound).toBe(0)
 })
 
+async function varietyField(bag: Locator, initial: string) {
+  const field = bag.getByLabel('Разновидность', { exact: true })
+  await expect(field).toBeEditable()
+  await expect(field).toHaveValue(initial)
+  const options = await field.evaluate((input: HTMLInputElement) => Array.from(input.list?.options ?? [], option => option.value))
+  expect(options).toEqual(expect.arrayContaining(['Bourbon', 'Gesha', 'Geisha', 'SL28']))
+  return field
+}
+
 for (const width of [320, 390]) {
+  test(`manual first bag keeps a custom variety offline at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.goto('/#/')
+    const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+    await expect(bag).toBeVisible()
+    await context.setOffline(true)
+    await bag.getByRole('button', { name: 'Ввести вручную' }).press('Enter')
+    await bag.getByLabel('Название зерна').fill('Колумбия Уила')
+    const variety = await varietyField(bag, '')
+    await bag.getByLabel('Обработка').press('Tab')
+    await expect(variety).toBeFocused()
+    const custom = 'Huila Experimental 42'
+    await page.keyboard.type(custom)
+    await variety.press('Tab')
+    await expect(variety).toHaveValue(custom)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const beans = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))
+    expect(await beans()).toEqual([])
+    await bag.getByRole('button', { name: 'Подтвердить зерно' }).press('Enter')
+    await expect(page.getByRole('heading', { name: 'Колумбия Уила' })).toBeVisible()
+    expect(await beans()).toMatchObject([{ name: 'Колумбия Уила', variety: custom }])
+  })
+
   test(`partial scan after network retry keeps the photo and asks for a name at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
     const sent: string[] = []
@@ -368,7 +400,7 @@ for (const width of [320, 390]) {
     expect(sent[1]).toBe(sent[0])
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('Руанда')
     await expect(bag.getByLabel('Обработка')).toHaveValue('washed')
-    await expect(bag.getByLabel('Разновидность')).toHaveValue('Red Bourbon')
+    const variety = await varietyField(bag, 'Red Bourbon')
     const date = bag.getByLabel('Дата обжарки')
     await expect(date).toBeHidden()
     const save = bag.locator('button[type=submit]')
@@ -378,6 +410,12 @@ for (const width of [320, 390]) {
     await expect(name).toBeFocused()
     await name.fill('Киву')
     await expect(bag.getByText('Допишите название зерна')).toHaveCount(0)
+    await bag.getByLabel('Обработка').press('Tab')
+    await expect(variety).toBeFocused()
+    await variety.fill('Geisha')
+    await variety.press('Tab')
+    await expect(variety).toHaveValue('Geisha')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await bag.getByText('Дополнить данные о зерне').click()
     await date.fill('2026-03-10')
     await expect(date).toBeVisible()
@@ -385,7 +423,7 @@ for (const width of [320, 390]) {
     expect(await beans()).toEqual([])
     await save.click()
     await expect(page.getByRole('heading', { name: 'Киву', exact: true })).toBeVisible()
-    expect(await beans()).toMatchObject([{ name: 'Киву', roastDate: '2026-03-10', origin: 'Руанда', process: 'washed', variety: 'Red Bourbon' }])
+    expect(await beans()).toMatchObject([{ name: 'Киву', roastDate: '2026-03-10', origin: 'Руанда', process: 'washed', variety: 'Geisha' }])
     await expect(page.getByRole('timer')).toHaveCount(0)
   })
 
@@ -405,6 +443,9 @@ for (const width of [320, 390]) {
     await expect(bag.getByLabel('Дата обжарки')).toBeVisible()
     await expect(bag.getByLabel('Заметки с пачки')).toBeVisible()
     await expect(bag.getByLabel('Страна или регион')).toBeHidden()
+    await expect(bag.getByLabel('Разновидность')).toBeHidden()
+    await bag.getByText('Дополнить данные о зерне').click()
+    await varietyField(bag, '')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
     await expect(page.getByRole('timer')).toHaveCount(0)
