@@ -1,0 +1,24 @@
+.ai-settings { display: block; cursor: default; }
+.ai-settings .ai-group { border: 0; margin: 0 0 12px; padding: 0; min-inline-size: 0; }
+.ai-settings legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.ai-settings .ai-choice {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0; cursor: pointer;
+}
+.ai-settings .ai-choice input[type="radio"] {
+  width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--bmux-accent);
+}
+.ai-settings .ai-choice span { overflow-wrap: anywhere; }
+.ai-settings .ai-field { display: block; margin: 10px 0 4px; color: var(--bmux-muted); font-size: 14px; }
+.ai-settings input:not([type="radio"]) {
+  color: var(--bmux-text); background: var(--bmux-panel); min-height: var(--bmux-target); min-width: 0;
+}
+.ai-settings input::placeholder { color: var(--bmux-muted); opacity: 1; }
+.ai-settings input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--bmux-error); }
+.ai-settings .ai-field-error {
+  margin: 4px 0 0; color: var(--bmux-error); font-size: 14px; font-weight: 600;
+  line-height: 1.3; overflow-wrap: anywhere;
+}
+.ai-settings .small { margin: 6px 0 10px; overflow-wrap: anywhere; }
+.ai-settings .ai-status { white-space: pre-line; }
+.ai-settings .ai-status:empty { margin: 0; }
+.ai-settings .btn { overflow-wrap: anywhere; }
