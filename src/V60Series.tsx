@@ -22,7 +22,7 @@ export const V60Series = memo(function V60Series({ log, history, onRepeat }: {
   const series = selectSeries(log, history)
   if (!series) return null
 
-  const { groups, excluded, candidate, field } = series
+  const { groups, excluded, candidate, choices, field } = series
   const count = groups.reduce((sum, group) => sum + group.cups.length, 0)
   const proposed = candidate && groups.find(group => group.cups.some(cup => cup.log.id === candidate.id))
   const plan = candidate && repeatPlanFromLog(candidate)
@@ -36,7 +36,16 @@ export const V60Series = memo(function V60Series({ log, history, onRepeat }: {
           <b>{group.value}</b> · «Повторить» — {group.repeats} из {group.cups.length}
         </div>)}
 
-        {candidate && proposed && plan ? <>
+        {choices ? <>
+          <div>У одного варианта больше отметок «Повторить», у другого выше их доля. Одной удачной чашки мало для вывода. Выберите план для проверки.</div>
+          {choices.map(choice => {
+            const selected = repeatPlanFromLog(choice.log)
+            return selected && <button key={choice.value} type="button" className="btn secondary"
+              onClick={() => setError(onRepeat(choice.log, selected, log))}>
+              Открыть план · {choice.value}
+            </button>
+          })}
+        </> : candidate && proposed && plan ? <>
           <div>Проверить завтра · <b>{proposed.value}</b> по чашке от {cupDate(candidate)}.</div>
           <div className="small">{groups.length === 1
             ? 'Пока есть только один вариант. Для сравнения нужна проба с одним изменением.'
@@ -46,13 +55,13 @@ export const V60Series = memo(function V60Series({ log, history, onRepeat }: {
           <button type="button" className="btn secondary" onClick={() => setError(onRepeat(candidate, plan, log))}>
             Открыть план на завтра
           </button>
-          {error && <div role="alert" className="small">{error}</div>}
         </> : <div>{groups.length < 2
           ? 'Для сравнения нужна проба с одним изменением. Запишите воду и выберите вердикт.'
           : groups.some(group => group.repeats)
             ? 'Несколько вариантов набрали одинаковое число отметок «Повторить». Проверьте один из этих вариантов ещё раз.'
             : 'Пока нет отметок «Повторить». После следующей пробы выберите вердикт.'}</div>}
 
+        {error && <div role="alert" className="small">{error}</div>}
         {count > 0 && <div className="log-view-finding">
           <b>Сравнимые чашки</b>
           <ul className="extraction-history" aria-label="Сравнимые чашки">

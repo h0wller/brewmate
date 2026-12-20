@@ -106,3 +106,17 @@ it('does not count a malformed grind snapshot hidden by the journal projection',
   expect(series.excluded).toEqual([{ log: projected, reason: 'Проверьте запись помола' }])
   expect(series.candidate).toBeUndefined()
 })
+
+it('leaves 2 of 20 versus 1 of 1 to the barista when count and share disagree', () => {
+  const history = [base]
+  for (let day = 2; day <= 20; day++) {
+    const cup = trial(day, {})
+    if (day > 3) saveDecision(cup, 'Повторить', 'Доработать')
+    history.push(cup)
+  }
+  history.push(trial(21, { doseG: 15.8 }))
+  const series = selectSeries(base, history)!
+  expect(series.groups.map(g => [g.repeats, g.cups.length])).toEqual([[2, 20], [1, 1]])
+  expect(series.candidate).toBeUndefined()
+  expect(series.choices?.map(choice => choice.log.id)).toEqual(['cup3', 'cup21'])
+})

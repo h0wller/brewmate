@@ -131,3 +131,55 @@ test('linked V60 series counts comparable choices offline and reopens one idle p
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual(cups)
   } finally { await context.close() }
 })
+
+test('conflicting V60 counts and shares leave both plans to the barista', async ({ page, request }, info) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const width = info.project.use.viewport?.width === 390 ? 390 : 320
+  await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+  const cups = Array.from({ length: 21 }, (_, index) =>
+    cup(index + 1, 'Чашка ' + (index + 1), { doseG: index === 20 ? 15.8 : 15 }))
+  await page.goto('/')
+  await page.evaluate(({ cups, bean }) => {
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify(cups))
+    const source = JSON.stringify([cups[0].id, cups[0].createdAt])
+    for (const [i, row] of cups.entries()) {
+      if (i) localStorage.setItem('brewmate.trial-source.v1.' + row.recipeId, source)
+      localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([row.id, row.createdAt]),
+        [1, 2, 20].includes(i) ? 'Повторить' : 'Доработать')
+    }
+  }, { cups, bean })
+  await page.reload()
+  const entry = '/#/journal/cup-1'
+  await page.goto(entry)
+  const summary = page.locator('summary').filter({ hasText: 'Серия V60' })
+  const panel = summary.locator('..')
+  const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+  await summary.click()
+  await expect(panel).toContainText('15 г · «Повторить» — 2 из 20')
+  await expect(panel).toContainText('15,8 г · «Повторить» — 1 из 1')
+  await expect(panel).toContainText('Выберите план для проверки')
+  await expect(panel.getByText('Открыть план на завтра')).toHaveCount(0)
+  await expect(panel.getByRole('button')).toHaveCount(2)
+  await summary.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  await page.screenshot({ path: info.outputPath('conflict.png'), animations: 'disabled' })
+  expect(await recipes()).toEqual([])
+  for (const [label, selected] of [['15 г', cups[2]], ['15,8 г', cups[20]]] as const) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!page.url().endsWith(entry)) {
+        await page.goto(entry)
+        await summary.click()
+      }
+      await panel.getByRole('button', { name: 'Открыть план · ' + label, exact: true }).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+      await expect(page.getByText(/^Исходная чашка ·/)).toContainText(selected.title)
+      const saved = await recipes()
+      expect(saved).toHaveLength(selected === cups[2] ? 1 : 2)
+      expect(saved[0].doseG).toBe(selected.doseG)
+      expect(page.url()).toContain(saved[0].id)
+    }
+  }
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual(cups)
+})

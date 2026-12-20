@@ -15,6 +15,7 @@ export interface CupSeries {
   groups: Group[]
   excluded: { log: BrewLog; reason: string }[]
   candidate?: BrewLog
+  choices?: { value: string; log: BrewLog }[]
 }
 
 // Follow explicit recipe links (including repeats) and older trial metadata.
@@ -140,7 +141,22 @@ export function selectSeries(log: BrewLog, history: BrewLog[]): CupSeries | unde
   }
   const max = Math.max(0, ...groups.map(g => g.repeats))
   const leaders = groups.filter(g => g.repeats === max)
-  const candidate = max && leaders.length === 1
-    ? leaders[0].cups.filter(c => c.decision === 'Повторить').at(-1)?.log : undefined
-  return { root, field, groups, excluded, candidate }
+  const series: CupSeries = { root, field, groups, excluded }
+  if (!max || leaders.length !== 1) return series
+
+  const leader = leaders[0]
+  // More repeat votes can simply reflect more attempts. A higher share
+  // elsewhere rules out a suggestion, but never wins on its own.
+  const conflict = groups.some(group =>
+    group.repeats * leader.cups.length > leader.repeats * group.cups.length)
+  const latestRepeat = (group: Group) => group.cups.findLast(cup => cup.decision === 'Повторить')?.log
+  if (conflict) {
+    series.choices = groups.flatMap(group => {
+      const log = latestRepeat(group)
+      return log ? [{ value: group.value, log }] : []
+    })
+  } else {
+    series.candidate = latestRepeat(leader)
+  }
+  return series
 }

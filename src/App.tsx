@@ -209,7 +209,8 @@ export default function App() {
         const entries = readJournalForBackup().entries
         const current = entries?.filter(row => row && (!Object.hasOwn(markers, row.id) || markers[row.id] < (row.updatedAt ?? 0)))
         const from = current?.find(row => row.id === seriesFrom.id && row.createdAt === seriesFrom.createdAt)
-        const candidate = current && from && selectSeries(from, current)?.candidate
+        const series = current && from && selectSeries(from, current)
+        const candidate = series?.candidate ?? series?.choices?.find(choice => choice.log.id === log.id)?.log
         if (!candidate || candidate.id !== log.id || candidate.createdAt !== log.createdAt ||
             stableJson(candidate.waterSnapshot) !== stableJson(log.waterSnapshot)) {
           return 'Серия изменилась. Откройте её заново перед повтором.'
