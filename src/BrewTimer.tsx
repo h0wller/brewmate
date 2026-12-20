@@ -1,4 +1,4 @@
-import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, waterSnapshot } from './water/profiles'
+import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
@@ -40,7 +40,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
 
-  const [profiles, setProfiles] = useState(() => recipe.method === 'v60' ? availableWater() : [])
+  const canRecordWater = supportsCupWater(recipe.method)
+  const [profiles, setProfiles] = useState(() => canRecordWater ? availableWater() : [])
   const [waterChoice, setWaterChoice] = useState('')
   const profileNameCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -95,7 +96,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     const curve = getCurve()
-    const water = recipe.method === 'v60' ? getWater() : undefined
+    const water = canRecordWater ? getWater() : undefined
     const waterTrialTarget = recipe.method === 'v60' ? waterSnapshot(recipe.waterTrialTarget) : undefined
     // A paused cup can still be recorded after a profile change. Keep the plan
     // but do not assert that the original grinder was used.
@@ -242,7 +243,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
         {canControl && status === 'done' && (
           <div className="now"><div className="note">Готово ☕️</div></div>
         )}
-        {canControl && status === 'idle' && recipe.method === 'v60' && <>
+        {canControl && status === 'idle' && canRecordWater && <>
           {sourceCup && <p className="small" style={{ overflowWrap: 'anywhere' }}>
             Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
             {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}

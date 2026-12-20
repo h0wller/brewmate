@@ -7,6 +7,10 @@ export type WaterProfile = {
   source?: string
 }
 
+export function supportsCupWater(method: string) {
+  return method === 'v60' || method === 'hario-switch'
+}
+
 export const WATER_KEY = 'brewmate.water-profiles.v1'
 
 export const SIMPLE_WATER_OPTIONS = [

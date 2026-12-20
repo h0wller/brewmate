@@ -19,7 +19,7 @@ import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
-import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
+import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
 
 export function RecipeEditor({
   initial,
@@ -375,7 +375,7 @@ export function RecipeEditor({
         {waterChoices === null
           ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
           : !waterChoices.length && <p className="small">Профили можно добавить в разделе «Лаборатория → Вода».</p>}
-        {plannedWater && <p className="small">{r.method === 'v60'
+        {plannedWater && <p className="small">{supportsCupWater(r.method)
           ? 'Состав закреплён в рецепте. Фактическую воду можно выбрать отдельно перед стартом.'
           : 'Состав закреплён в рецепте. Для этого метода фактическая вода отдельно не записывается.'}</p>}
         <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
