@@ -107,7 +107,8 @@
       "feat/134-equipment-catalog-auto": false,
       "bot/equipment-catalog-*": false,
       "dot/cupping-single-entry": false,
-      "dot/recipes-menu-label": false
+      "dot/recipes-menu-label": false,
+      "feat/equipment-catalog-search": false
     }
   }
 }
