@@ -78,6 +78,17 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             <button type="button" className="chip" key={title} aria-pressed={name === title}
               onClick={() => setName(title)}>{title}</button>)}
         </div>}
+        {draft.mix && <section aria-label="Рецепт смеси">
+          <h3>Рецепт смеси</h3>
+          <p>Это исходная инструкция на момент расчёта, а не текущие значения бутылок. Изменение или удаление бутылки её не переписывает.</p>
+          <p>Конечный объём: {draft.mix.finalMl} мл. Основа: GH {draft.mix.base.gh ?? 'неизвестно'} мг/л CaCO₃ · щёлочность {draft.mix.base.alkalinity ?? 'неизвестно'} мг/л CaCO₃.</p>
+          <ul>
+            {draft.mix.parts.map((part, index) => <li key={index}>
+              {part.name}: {part.axis === 'gh' ? 'GH' : 'щёлочность'} {part.concentration} мг/л CaCO₃ · отмерить {part.ml} мл
+            </li>)}
+          </ul>
+          <p>Дозы концентратов — в мерную посуду, затем вода до конечного объёма. Это расчёт, не измерение.</p>
+        </section>}
         <details open={amounts.some(([key]) => draft[key] !== undefined) || !!draft.source}>
           <summary>Состав</summary>
           <p>Заполни только известные значения. Пустое поле означает «неизвестно».</p>
@@ -118,13 +129,13 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
         </details>
         <ConcentrateBottles onChanged={() => setBottleVersion(version => version + 1)} />
-        <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
+        <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }, mix) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource, mix })} />
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>
-            <span className="meta">{amounts.filter(([key]) => profile[key] !== undefined)
+            <span className="meta">{[amounts.filter(([key]) => profile[key] !== undefined)
               .map(([key, label, unit]) => (key === 'gh' ? 'GH' : label) + ' ' + profile[key] + ' ' + unit)
-              .join(' · ') || 'Без измерений'}</span>
+              .join(' · ') || 'Без измерений', profile.mix ? 'рецепт смеси' : undefined].filter(Boolean).join(' · ')}</span>
           </button>
           <Icon name="arrow" size={18} />
         </div>)}

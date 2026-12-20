@@ -1,3 +1,22 @@
+/** One stock bottle as it was measured into a saved mix, frozen at calculation time. */
+export type MixRecipePart = {
+  name: string
+  axis: 'gh' | 'alkalinity'
+  concentration: number
+  ml: number
+}
+
+/**
+ * The making of a saved mix: the base water, the finished volume and what was
+ * measured from each bottle. It is a snapshot, never recomputed from the
+ * current bottles, and it is stored only with the saved profile.
+ */
+export type MixRecipe = {
+  finalMl: number
+  base: { gh?: number; alkalinity?: number }
+  parts: MixRecipePart[]
+}
+
 export type WaterProfile = {
   id: string
   name: string
@@ -5,6 +24,7 @@ export type WaterProfile = {
   alkalinity?: number
   tds?: number
   source?: string
+  mix?: MixRecipe
 }
 
 export function supportsCupWater(method: string) {
@@ -26,6 +46,39 @@ export function parseAmount(text: string): number | undefined {
   return value
 }
 
+const nonNegative = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+/** A saved mix is either absent (older profile) or complete; partial data is rejected, never zero-filled. */
+function mixRecipe(value: unknown): MixRecipe | undefined {
+  if (value === undefined) return
+  const fail = (): never => { throw new Error('Проверь данные профилей воды. Список не изменён.') }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail()
+  const row = value as Record<string, unknown>
+  const finalMl = nonNegative(row.finalMl) && row.finalMl !== 0 ? row.finalMl : fail()
+  const base = row.base && typeof row.base === 'object' && !Array.isArray(row.base)
+    ? row.base as Record<string, unknown> : fail()
+  const parts = Array.isArray(row.parts) && row.parts.length ? row.parts : fail()
+  if ([base.gh, base.alkalinity].some(x => x !== undefined && !nonNegative(x))) fail()
+  for (const part of parts) {
+    if (!part || typeof part !== 'object' ||
+      typeof (part as MixRecipePart).name !== 'string' || !(part as MixRecipePart).name.trim() ||
+      ((part as MixRecipePart).axis !== 'gh' && (part as MixRecipePart).axis !== 'alkalinity') ||
+      !nonNegative((part as MixRecipePart).concentration) ||
+      !nonNegative((part as MixRecipePart).ml) || (part as MixRecipePart).ml === 0) fail()
+  }
+  const totalMl = parts.reduce((sum, part) => sum + (part as MixRecipePart).ml, 0)
+  if (!Number.isFinite(totalMl) || totalMl > finalMl) fail()
+  return {
+    finalMl,
+    base: {
+      ...(base.gh !== undefined ? { gh: base.gh as number } : {}),
+      ...(base.alkalinity !== undefined ? { alkalinity: base.alkalinity as number } : {}),
+    },
+    parts: parts.map(({ name, axis, concentration, ml }: MixRecipePart) => ({ name, axis, concentration, ml })),
+  }
+}
+
 function validate(rows: unknown): WaterProfile[] {
   const seen = new Set<string>()
   if (!Array.isArray(rows)) throw new Error('Не удалось прочитать список профилей воды.')
@@ -36,6 +89,7 @@ function validate(rows: unknown): WaterProfile[] {
         [row.gh, row.alkalinity, row.tds].some(x => x !== undefined && (!Number.isFinite(x) || x < 0))) {
       throw new Error('Проверь данные профилей воды. Список не изменён.')
     }
+    mixRecipe(row.mix)
     seen.add(row.id)
   }
   return rows
