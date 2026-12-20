@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -5,6 +6,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: 'bean-glossary',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'bean-glossary.json', source: readFileSync('bean-glossary.json') })
+      },
+    },
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null,
