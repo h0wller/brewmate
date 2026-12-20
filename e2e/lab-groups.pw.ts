@@ -257,3 +257,40 @@ test.describe('catalog registry network', () => {
     expect(requests).toBe(2)
   })
 })
+
+test('both Lab tool cards share one collapsible style with a 44px target at 320px', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true })
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.route(/coffeejson\.org/, route => route.abort())
+  await page.goto('/#/lab')
+  const cards = page.locator('.bmux-lab-home details.card.lab-tool-card')
+  await expect(cards).toHaveCount(2)
+  const metrics = await cards.evaluateAll(nodes => nodes.map(node => {
+    const summary = node.querySelector('summary') as HTMLElement
+    const style = getComputedStyle(summary)
+    return {
+      minHeight: style.minHeight,
+      display: style.display,
+      paddingTop: style.paddingTop,
+      paddingBottom: style.paddingBottom,
+      cursor: style.cursor,
+      height: Math.round(summary.getBoundingClientRect().height),
+    }
+  }))
+  expect(metrics[0]).toEqual(metrics[1])
+  for (const metric of metrics) {
+    expect(metric.height).toBeGreaterThanOrEqual(44)
+    expect(metric.minHeight).toBe('44px')
+    expect(metric.display).toBe('flex')
+    expect(metric.paddingTop).toBe('0px')
+    expect(metric.paddingBottom).toBe('0px')
+    expect(metric.cursor).toBe('pointer')
+  }
+  await page.getByText('Каталог оборудования', { exact: true }).click()
+  await expect(page.getByText(/Реестр моделей/)).toBeVisible()
+  await page.getByText('DiFluid R2: живые показания', { exact: true }).click()
+  await expect(page.getByText('Bluetooth недоступен в этом браузере.', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
