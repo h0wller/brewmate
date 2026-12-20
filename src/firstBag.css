@@ -101,3 +101,10 @@
   padding-block: 9px;
   overflow-wrap: anywhere;
 }
+
+.first-bag-plan-actions {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+}
+.first-bag-plan-actions .btn { padding: 8px; }
