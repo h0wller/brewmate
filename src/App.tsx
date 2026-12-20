@@ -27,6 +27,7 @@ import { FirstBrewCard } from './FirstBrewCard'
 import { checkPreparedV60Open, PreparedV60Card, selectPreparedV60 } from './ui/shell/PreparedV60Card'
 import { readPreparedV60SessionPresence } from './ui/shell/preparedV60SessionPresence'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from './water/tds'
+import { describeWater, waterSnapshot } from './water/profiles'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -531,6 +532,7 @@ export default function App() {
             }}>{r.title}</h1>
             <div className="timer-summary">
               {recipeContext(r)}
+              {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
               {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
                 <div className="small">Помол не указан в плане.</div>}

@@ -48,6 +48,8 @@ export interface Recipe {
   beanRoastDate?: string
   /** User-selected coarse TDS category only; not a measured value or GH/KH result. */
   waterTdsBand?: WaterTdsBand
+  /** Planned composition only; never used as the actual water of a logged cup. */
+  waterPlan?: import('./water/profiles').WaterSnapshot
   doseG: number; waterG: number; tempC: number; grind?: Grind;
   steps: BrewStep[]; favorite?: boolean; createdAt: number;
   updatedAt?: number; // время последней правки (для слияния при синхронизации)

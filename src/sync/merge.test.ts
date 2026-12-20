@@ -353,6 +353,19 @@ describe('BrewLog provenance sanitization and compatibility', () => {
 })
 
 describe('sanitizeData', () => {
+  it('keeps recipe water as a clean snapshot without inventing measured values', () => {
+    const data = sanitizeData({ recipes: [
+      { id: 'planned', waterTdsBand: 'low', waterPlan: { id: 'profile', name: 'Фильтр', gh: 0, tds: -7, source: 'Private note' } },
+      { id: 'invalid', waterPlan: { gh: 0 } },
+      { id: 'old', waterTdsBand: 'high' },
+    ] })
+    expect(data.recipes[0]).toMatchObject({ waterTdsBand: 'low', waterPlan: { name: 'Фильтр', gh: 0 } })
+    expect(data.recipes[0].waterPlan).toEqual({ name: 'Фильтр', gh: 0 })
+    expect(data.recipes[1]).not.toHaveProperty('waterPlan')
+    expect(data.recipes[2]).toMatchObject({ waterTdsBand: 'high' })
+    expect(data.recipes[2]).not.toHaveProperty('waterPlan')
+  })
+
   it('мусор на входе даёт пустые данные', () => {
     expect(sanitizeData(null)).toEqual(emptyData())
     expect(sanitizeData('строка')).toEqual(emptyData())
