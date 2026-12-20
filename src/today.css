@@ -173,6 +173,17 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
   .today .new-recipe { grid-area: 1 / 2 / 3; }
 }
 
-.today-weekly { margin-block-start: 16px; overflow-wrap: anywhere; }
-.today-weekly h2, .today-weekly p { margin: 0 0 6px; }
-.today-weekly .linkBtn { display: inline-flex; align-items: center; min-height: 44px; }
+.card.today-weekly {
+  display: grid;
+  align-items: start;
+  gap: 4px;
+  margin-block-start: 16px;
+  cursor: default;
+}
+.today-weekly h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.today-weekly p { margin: 0; }
+.today-weekly .today-weekly-counts { margin-block-start: 6px; }
+.today-weekly .linkBtn {
+  display: inline-flex; align-items: center; justify-self: start;
+  min-height: 44px; max-inline-size: 100%; overflow-wrap: anywhere;
+}
