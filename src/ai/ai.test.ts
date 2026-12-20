@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { AIError, buildPackagePrompt, parseProxyResponse } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AIError, AI_PROVIDERS, buildPackagePrompt, parseProxyResponse, pingAI } from './client'
+import type { AIConfig } from './client'
 import { fitStepsToWater } from './fit'
 import { fitSize } from './image'
 
@@ -38,6 +39,60 @@ describe('parseProxyResponse', () => {
     expect(kindOf(413, {})).toBe('bad')
     expect(messageOf(400, { message: 'нужна картинка' })).toContain('нужна картинка')
     expect(kindOf(500, null)).toBe('busy')
+  })
+})
+
+describe('AI_PROVIDERS и проверка подключения', () => {
+  const cfg: AIConfig = {
+    provider: 'custom', baseUrl: 'https://api.example.test/v1/', apiKey: 'sk-test-secret', model: 'test-model',
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('подписи провайдеров не обещают бесплатный тариф', () => {
+    for (const p of AI_PROVIDERS) expect(p.label.toLowerCase()).not.toMatch(/free|бесплат/)
+  })
+
+  it('pingAI шлёт тестовый текстовый запрос и не возвращает сырой ответ или ключ', async () => {
+    let sentUrl = ''
+    let sentInit: RequestInit | undefined
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      sentUrl = url
+      sentInit = init
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: 'RAW_SERVICE_SENTINEL' } }], echo: 'sk-test-secret',
+      }), { status: 200 })
+    }))
+
+    await expect(pingAI(cfg)).resolves.toBeUndefined()
+    expect(sentUrl).toBe('https://api.example.test/v1/chat/completions')
+    expect(sentInit?.headers).toMatchObject({ Authorization: 'Bearer sk-test-secret' })
+    expect(String(sentInit?.body)).toContain('Ответь одним словом: кофе')
+  })
+
+  it('ошибки 401/403/404/429/500 понятны и не содержат сырой ответ или ключ', async () => {
+    for (const status of [401, 403, 404, 429, 500]) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(
+        `RAW_ERROR_SENTINEL sk-test-secret ${status}`, { status },
+      )))
+      const error = await pingAI(cfg).then(() => new AIError('bad', 'ожидалась ошибка'), e => e as AIError)
+      expect(error).toBeInstanceOf(AIError)
+      expect(error.message).toContain(String(status))
+      expect(error.message).not.toContain('RAW_ERROR_SENTINEL')
+      expect(error.message).not.toContain('sk-test-secret')
+    }
+  })
+
+  it('сетевая ошибка и не-JSON не раскрывают сырой ответ', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network RAW_SENTINEL') }))
+    let error = await pingAI(cfg).then(() => new AIError('bad', 'ожидалась ошибка'), e => e as AIError)
+    expect(error).toBeInstanceOf(AIError)
+    expect(error.message).not.toContain('RAW_SENTINEL')
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('RAW_HTML_SENTINEL', { status: 200 })))
+    error = await pingAI(cfg).then(() => new AIError('bad', 'ожидалась ошибка'), e => e as AIError)
+    expect(error).toBeInstanceOf(AIError)
+    expect(error.message).not.toContain('RAW_HTML_SENTINEL')
   })
 })
 

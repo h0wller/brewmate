@@ -1,7 +1,13 @@
 {
   "rewrites": [
-    { "source": "/r", "destination": "/index.html" },
-    { "source": "/r/", "destination": "/index.html" }
+    {
+      "source": "/r",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/r/",
+      "destination": "/index.html"
+    }
   ],
   "functions": {
     "api/vision.ts": {
@@ -10,7 +16,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "dot/english-first-bag": false,
+      "feat/edit-starter-v60": false,
+      "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
       "dot/equipment-catalog-categories": false,
@@ -110,7 +117,16 @@
       "bot/equipment-catalog-*": false,
       "dot/cupping-single-entry": false,
       "dot/recipes-menu-label": false,
-      "fix/lab-water-equipment-rows": false
+      "feat/equipment-catalog-search": false,
+      "fix/lab-water-equipment-rows": false,
+      "dot/water-evidence-design": false,
+      "feat/local-label-fields": false,
+      "fix/ai-settings-clarity": false,
+      "dot/brewmate-changelog": false,
+      "dot/today-weekly-summary": false,
+      "dot/release-home-scan-ai": false,
+      "dot/today-weekly-mobile-layout": false,
+      "dot/english-first-bag": false
     }
   }
 }

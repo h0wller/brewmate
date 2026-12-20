@@ -255,6 +255,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         ? 'Для светлой обжарки рецепт предлагает воду горячее и помол мельче, чтобы помочь экстракции.'
         : 'Базовые настройки для выбранного способа. После первой чашки их можно подстроить по вкусу.'
     const starterTitle = english && method === 'v60' ? 'Starting recipe' : 'Стартовый рецепт'
+    const openStarter = (destination: 'timer' | 'edit') => {
+      if (!rec || !ready) return
+      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose)
+      if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
+      else onStarterBrew(plan)
+    }
     const starterCard = rec && ready && (
         <section className="starter-recipe" lang={method === 'v60' ? locale : 'ru'} aria-label={starterTitle}>
           <h2>{starterTitle}</h2>
@@ -265,9 +271,14 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           {method === 'v60'
             ? <p><b>{english ? 'Why this recipe?' : 'Почему этот план?'}</b> {v60Reason(bean, rec, locale)}</p>
             : <p><b>Почему так:</b> {rationale}</p>}
-          <button type="button" className="btn" disabled={recipeBlocked} onClick={() => onStarterBrew(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
-          ))}>{english && method === 'v60' ? 'Brew' : 'Заварить'}</button>
+          <div className={method === 'v60' ? 'first-bag-plan-actions' : undefined}>
+            <button type="button" className="btn" disabled={recipeBlocked} onClick={() => openStarter('timer')}>{english && method === 'v60' ? 'Brew' : 'Заварить'}</button>
+            {method === 'v60' && (
+              <button type="button" className="btn secondary" disabled={recipeBlocked} onClick={() => openStarter('edit')}>
+                {english ? 'Create my own recipe' : 'Создать свой рецепт'}
+              </button>
+            )}
+          </div>
           <details>
             <summary>{english && method === 'v60' ? 'About this recipe' : 'Подробнее о рецепте'}</summary>
             <p className="small">{english && method === 'v60'
@@ -443,9 +454,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         <div className="small" style={{ margin: '8px 0 0' }}>
           {aiCfg
             ? `AI — свой ключ: ${aiCfg.provider} · ${aiCfg.model}`
-            : 'AI по фото пачки — бесплатно, несколько раз в день. Без лимита — со своим ключом.'}{' '}
+            : 'AI по фото пачки — через сервер BrewMate, с дневным лимитом запросов.'}{' '}
           <button type="button" className="linkBtn" onClick={onOpenAI}>
-            {aiCfg ? 'изменить' : 'свой ключ'}
+            {aiCfg ? 'изменить' : 'настроить AI'}
           </button>
         </div>
       </div>

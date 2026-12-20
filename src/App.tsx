@@ -48,6 +48,7 @@ import { loadAIConfig } from './ai/client'
 import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
 import { formatRoute, shellSectionOf } from './route'
+import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
@@ -135,6 +136,11 @@ export default function App() {
   const beans = beanQueue.confirmedRecords()
   const beanWritesPending = beanState.pending > 0 || beanState.saving
   const [firstBagBeanId, setFirstBagBeanId] = useState<string | null>(null)
+  const [starterDraft, setStarterDraft] = useState<{ bean: BeanProfile; plan: Recipe }>()
+  useEffect(() => {
+    // Discard the seed on every exit, including browser Back and tab navigation.
+    if (route.name === 'edit' && starterDraft) return () => setStarterDraft(undefined)
+  }, [route, starterDraft])
   const inFirstBag = route.name === 'bean' && route.id === firstBagBeanId
   const section = inFirstBag ? 'today' : shellSectionOf(route)
   const [beanCommandError, setBeanCommandError] = useState('')
@@ -321,7 +327,7 @@ export default function App() {
       })
     } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
   }
-  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe, destination: 'edit' | 'timer' = 'edit') => {
+  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe, destination: 'edit' | 'timer' | 'recipes' = 'edit') => {
     if (beanRecipeWritePending.current) return
     const originHash = window.location.hash
     setBeanCommandError('')
@@ -352,7 +358,8 @@ export default function App() {
       if (window.location.hash !== originHash) return
       if (result === 'saved') {
         if (destination === 'timer') prebrewDestination.current = recipe.id
-        navigate({ name: destination, id: recipe.id })
+        if (destination === 'recipes') navigate({ name: 'recipes' }, { replace: true })
+        else navigate({ name: destination, id: recipe.id })
       }
       if (result === 'removed') {
         navigate({ name: 'beans' })
@@ -414,7 +421,7 @@ export default function App() {
       setBeanCommandError(error instanceof Error ? error.message : String(error))
     }
   }
-  const beanFeedback = (route.name === 'beans' || route.name === 'bean') && (
+  const beanFeedback = (route.name === 'beans' || route.name === 'bean' || (route.name === 'edit' && starterDraft)) && (
     <div>
       {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
       {beanState.error && beanState.pending > 0 && !beanState.saving && (
@@ -488,8 +495,8 @@ export default function App() {
           <button className="back" onClick={() => goBack({ name: 'settings' })}>← Настройки</button>
           <h1>Расширенные настройки AI</h1>
           <div className="small">
-            Обычно это не нужно: «Сфоткать пачку» работает бесплатно без настройки, но несколько раз в день.
-            Свой ключ снимает дневной лимит, и запросы идут напрямую в выбранный сервис.
+            Без своего ключа BrewMate распознаёт пачку через свой сервер, с дневным лимитом запросов.
+            Свой ключ не отменяет лимиты и возможную оплату у провайдера: запросы идут напрямую в выбранный сервис, и фото пачки уходит туда же.
           </div>
           <AISettings
             initial={loadAIConfig()}
@@ -540,20 +547,24 @@ export default function App() {
       }
 
       case 'edit': {
+        const draft = !route.id && !route.preset ? starterDraft : undefined
         const r = route.id ? recipes.find(x => x.id === route.id) : undefined
         if (route.id && !r) return <NotFound to={{ name: 'recipes' }} label="Рецепты" />
         return (
           <RecipeEditor
             key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
-            initial={r}
+            initial={r ?? draft?.plan}
             protectedGrind={!!r && hasHiddenGrindFields(rawRecipes, r.id)}
             preset={route.preset}
             recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
             profile={profile}
-            onSave={upsertRecipe}
+            onSave={recipe => {
+              if (!draft || recipe.beanId !== draft.bean.id) return upsertRecipe(recipe)
+              void makeRecipeFromBean(draft.bean, recipe, 'recipes')
+            }}
             onCancel={() => goBack({ name: 'recipes' })}
-            onDelete={delRecipe}
+            onDelete={r ? delRecipe : undefined}
           />
         )
       }
@@ -589,7 +600,11 @@ export default function App() {
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             recipeBlocked={beanWritesPending}
-            onMakeRecipe={r => void makeRecipeFromBean(b, r)}
+            onMakeRecipe={inFirstBag ? plan => {
+              setBeanCommandError('')
+              setStarterDraft({ bean: b, plan })
+              navigate({ name: 'edit' })
+            } : r => void makeRecipeFromBean(b, r)}
             onRepeatSameLot={(context, selected) => void repeatSameLot(b, context, selected)}
             recipes={recipes}
             deleted={deleted}
@@ -723,9 +738,8 @@ export default function App() {
                 </button>
               ))}
             </section>
-          ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
-            ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Рецепты».</p>
-            : null}
+          ) : null}
+          <WeeklySummary logs={logs} />
         </div>
         )
       }
