@@ -77,3 +77,10 @@
 .beanNotes > label {
   display: block;
 }
+
+.bean-glossary { max-inline-size: 100%; min-inline-size: 0; overflow-wrap: anywhere; }
+.bean-glossary summary { min-block-size: 44px; padding-block: 10px; cursor: pointer; }
+.bean-glossary dl, .bean-glossary dd { margin: 0; }
+.bean-glossary dl > div { margin-block-end: 10px; }
+.bean-glossary dt { font-weight: 600; }
+.bean-glossary dd { color: var(--bmux-muted); }

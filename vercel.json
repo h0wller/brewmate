@@ -127,6 +127,8 @@
       "dot/release-home-scan-ai": false,
       "dot/today-weekly-mobile-layout": false,
       "dot/grind-setup-compact": false,
+      "dot/bean-knowledge-seed": false,
+      "dot/bench-local-ocr": false,
       "dot/english-first-bag": false
     }
   }

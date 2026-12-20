@@ -4,6 +4,7 @@ import { prepareLabelImage } from './ai/image'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { BeanElevationField } from './beans/BeanElevationField'
+import { BeanGlossary } from './beans/BeanGlossary'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
 import { localLabelFields } from './ai/localLabelText'
@@ -343,6 +344,7 @@ export function FirstBagEntry({ onConfirm }: {
         <button type="submit" className="btn" disabled={saving}>{m.confirm}</button>
         <button type="button" className="btn secondary" disabled={saving} onClick={() => reset()}>{m.cancel}</button>
       </div>
+      <BeanGlossary facts={{ ...label, elevationM }} locale={locale} />
     </form>}
   </section>
 }
