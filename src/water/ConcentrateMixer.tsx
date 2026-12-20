@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
 import { parseAmount } from './profiles'
 import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
@@ -114,13 +114,18 @@ function ReadyConcentrates() {
   </details>
 }
 
-export function ConcentrateMixer({ onUseMix }: { onUseMix: (water: WaterAxes) => void }) {
+export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (water: WaterAxes) => void; bottlesVersion?: number }) {
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
     try { return loadBottles() } catch { return null }
   })
   const [selectedBottles, setSelectedBottles] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
+  // A bottle recorded while this mixer is already open must become selectable without reopening it.
+  useEffect(() => {
+    if (!bottlesVersion) return
+    try { setSavedBottles(loadBottles()) } catch { setSavedBottles(null) }
+  }, [bottlesVersion])
   const [mix, setMix] = useState<ReturnType<typeof mixWater>>()
   const [error, setError] = useState('')
 

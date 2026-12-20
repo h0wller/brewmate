@@ -136,6 +136,14 @@ test('known-concentration bottle fills only its axis and empty stays unknown at 
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/#/lab/water')
   await context.setOffline(true)
+  // Open the mixer first: a bottle recorded afterwards must become selectable without reopening it.
+  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  // Guide and ready-concentrate summaries are nested inside the mixer details.
+  await page.getByText('Как приготовить свой концентрат', { exact: true }).click()
+  await expect(page.getByText(/1,469 г/)).toBeVisible()
+  await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
+  await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
   await page.getByText('Мои концентраты', { exact: true }).click()
   await button(page, 'Добавить концентрат').click()
   const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
@@ -150,13 +158,6 @@ test('known-concentration bottle fills only its axis and empty stays unknown at 
   await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
   await expect(record(page, 'Буфер известный')).toContainText('известная концентрация')
 
-  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
-  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
-  // Guide and ready-concentrate summaries are nested inside the mixer details.
-  await page.getByText('Как приготовить свой концентрат', { exact: true }).click()
-  await expect(page.getByText(/1,469 г/)).toBeVisible()
-  await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
-  await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
   await mixer.getByLabel('Буфер: доза концентрата, мл').fill('25')
   await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
   await expect(page.getByRole('alert')).toContainText('Буфер: нужна концентрация')

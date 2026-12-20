@@ -22,6 +22,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [bottleVersion, setBottleVersion] = useState(0)
   const [focusCalculatedHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
 
   function open(profile: WaterProfile | null) {
@@ -116,8 +117,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p>BrewMate не подбирает воду по стране, высоте или сорту зерна: один и тот же лот по-разному раскрывается с обжаркой, помолом и рецептом, а наука пока не даёт универсального профиля. Начни с вашей базовой воды A в V60. Для Б измени только дозу одного буфера, остальное оставь прежним и долей до того же объёма. Запиши время пролива, кислотность, сладость, баланс и выбор «лучше A / Б / без разницы», пробуй вслепую и повтори в другой день с другим порядком. Один выбор — наблюдение; повторяющийся — ваш профиль для этого лота и метода.</p>
           <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
         </details>
-        <ConcentrateBottles />
-        <ConcentrateMixer onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
+        <ConcentrateBottles onChanged={() => setBottleVersion(version => version + 1)} />
+        <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>

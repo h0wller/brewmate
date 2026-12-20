@@ -14,7 +14,7 @@ function amount(form: HTMLFormElement, name: string, label: string) {
   catch { throw new Error(`${label}: введи число от нуля или оставь поле пустым.`) }
 }
 
-export function ConcentrateBottles() {
+export function ConcentrateBottles({ onChanged }: { onChanged?: () => void }) {
   const title = useId()
   const [bottles, setBottles] = useState<ConcentrateBottle[] | null>(() => {
     try { return loadBottles() } catch { return null }
@@ -41,6 +41,7 @@ export function ConcentrateBottles() {
     try {
       saveBottles(bottles, next)
       setBottles(next)
+      onChanged?.()
       open(null)
       setNotice(message)
     } catch (e) {
