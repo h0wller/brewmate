@@ -7,28 +7,26 @@ import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
 import { localLabelFields } from './ai/localLabelText'
+import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import './firstBag.css'
 
-const labelTargets = {
-  name: { title: 'Название зерна', maxLength: 120 },
-  origin: { title: 'Страна или регион', maxLength: 160 },
-  variety: { title: 'Разновидность', maxLength: 140 },
-}
-type LabelTarget = keyof typeof labelTargets
-const labelTargetKeys = Object.keys(labelTargets) as LabelTarget[]
-
-const scanErrors = {
-  limit_user: 'Личный бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
-  limit_global: 'Общий бесплатный лимит распознавания исчерпан. Попробуй завтра или введи зерно вручную.',
-  busy: 'Сервис распознавания не ответил. Попробуй чуть позже или введи зерно вручную.',
-  unavailable: 'Сервис распознавания сейчас недоступен. Фото сохранено на этом экране.',
-  network: 'Нет связи с сервисом. Проверь интернет или введи зерно вручную.',
-  bad: 'Не удалось прочитать этикетку. Можно переснять её или ввести зерно вручную.',
-}
+const labelTargetKeys = ['name', 'origin', 'variety'] as const
+type LabelTarget = typeof labelTargetKeys[number]
 
 export function FirstBagEntry({ onConfirm }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
 }) {
+  const locale = previewLocale(window.location.search)
+  const m = firstBagMessages[locale]
+  const labelTargets = {
+    name: { title: m.name, maxLength: 120 },
+    origin: { title: m.origin, maxLength: 160 },
+    variety: { title: m.variety, maxLength: 140 },
+  }
+  const scanErrors = {
+    limit_user: m.userLimit, limit_global: m.globalLimit, busy: m.busy,
+    unavailable: m.unavailable, network: m.network, bad: m.scanFailed,
+  }
   const titleId = useId()
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
@@ -109,19 +107,19 @@ export function FirstBagEntry({ onConfirm }: {
       const image = await prepareLabelImage(file).catch(() => null)
       if (request !== generation.current) return
       if (!image) {
-        setStatus('Не удалось открыть это фото. Пересними этикетку или выбери JPEG из галереи.')
+        setStatus(m.photoFailed)
         return
       }
       const result = await recognizePackageLabel(loadAIConfig(), image)
       if (request !== generation.current) return
       if (!hasPackageLabel(result)) {
-        setStatus('Этикетка не прочиталась. Пересними её крупнее или введи зерно вручную.')
+        setStatus(m.emptyScan)
         return
       }
       setLocalText('')
       setLabel(result)
       setElevationText(formatBeanElevation(result.elevationM))
-      setStatus('Проверьте данные с этикетки.')
+      setStatus(m.checkScan)
       setPhoto(null)
       setForm(result)
     } catch (error) {
@@ -145,23 +143,23 @@ export function FirstBagEntry({ onConfirm }: {
       const text = await readLabelOnDevice(jpeg, controller.signal)
       if (request !== generation.current) return
       if ((text.match(/\p{L}/gu)?.length ?? 0) < 8) {
-        setStatus('Локально прочитать этикетку не получилось. Пересними её крупнее или введи зерно вручную.')
+        setStatus(m.localFailed)
         return
       }
       const fields = localLabelFields(text)
       setLocalText(text)
       if (!hasPackageLabel(fields)) {
-        setStatus('Не удалось заполнить поля. Можно сверить прочитанное, переснять этикетку или ввести зерно вручную.')
+        setStatus(m.noFields)
         return
       }
       setLabel(fields)
       setElevationText(formatBeanElevation(fields.elevationM))
-      setStatus('Текст прочитан на устройстве. Проверь поля перед сохранением.')
+      setStatus(m.localDone)
       setPhoto(null)
       setForm(fields)
     } catch {
       if (request !== generation.current) return
-      setStatus('Локальное чтение недоступно. Для первой загрузки нужен интернет. Можно переснять или ввести зерно вручную.')
+      setStatus(m.localUnavailable)
     } finally {
       if (request === generation.current) {
         localRun.current = null
@@ -182,53 +180,53 @@ export function FirstBagEntry({ onConfirm }: {
     const trimmed = previous.trimEnd()
     const { title, maxLength } = labelTargets[target]
     if (trimmed === line || (target === 'name' && trimmed.endsWith(' ' + line))) {
-      setLabelFeedback(`Строка уже есть в поле «${title}».`)
+      setLabelFeedback(m.alreadyInserted(title))
       return
     }
     const next = target === 'name' && trimmed ? `${trimmed} ${line}` : line
     if (next.length > maxLength) {
-      setLabelFeedback(`Строка не поместится в поле «${title}».`)
+      setLabelFeedback(m.lineTooLong(title))
       return
     }
     if (target === 'name') nameInput.current?.setCustomValidity('')
     if (scan && target !== 'name' && !scan[target] && extra.current) extra.current.open = true
     update({ [target]: next })
     setLastInsertion({ target, previous })
-    setLabelFeedback(`«${line}» ${target === 'name' || !previous ? 'добавлено' : 'вставлено вместо прежнего значения'} в поле «${title}».`)
+    setLabelFeedback(m.inserted(line, title, target !== 'name' && Boolean(previous)))
   }
   const undoLabelInsertion = () => {
     if (!lastInsertion) return
     update({ [lastInsertion.target]: lastInsertion.previous })
-    setLabelFeedback(`Вставка в поле «${labelTargets[lastInsertion.target].title}» отменена.`)
+    setLabelFeedback(m.insertionUndone(labelTargets[lastInsertion.target].title))
     setLastInsertion(null)
     targetSelect.current?.focus()
   }
   const copyLabelText = async () => {
     try {
       await navigator.clipboard.writeText(localText)
-      setLabelFeedback('Текст с этикетки скопирован.')
+      setLabelFeedback(m.copied)
     } catch {
       setShowRawText(true)
-      setLabelFeedback('Копирование недоступно. Текст ниже можно выделить вручную.')
+      setLabelFeedback(m.copyUnavailable)
     }
   }
   const labelText = localText && <details className="first-bag-label-text">
-    <summary ref={form ? labelSummary : undefined}>Текст с этикетки</summary>
+    <summary ref={form ? labelSummary : undefined}>{m.labelText}</summary>
     {form && <div className="first-bag-fields">
-      <label htmlFor={titleId + '-label-target'}>Куда вставить строку</label>
+      <label htmlFor={titleId + '-label-target'}>{m.target}</label>
       <select id={titleId + '-label-target'} ref={targetSelect} value={target} onChange={e => setTarget(e.target.value as LabelTarget)}>
         {labelTargetKeys.map(key => <option key={key} value={key}>{labelTargets[key].title}</option>)}
       </select>
-      <p className="small">{target === 'name' ? 'Нажимай строки по порядку, чтобы собрать название.' : 'Нажми строку, чтобы заменить значение поля.'}</p>
+      <p className="small">{target === 'name' ? m.buildName : m.replaceField}</p>
       <div className="first-bag-actions">
-        <button type="button" className="btn secondary" onClick={() => void copyLabelText()}>Скопировать весь текст</button>
-        {lastInsertion && <button type="button" className="btn secondary" onClick={undoLabelInsertion}>Отменить вставку</button>}
+        <button type="button" className="btn secondary" onClick={() => void copyLabelText()}>{m.copyText}</button>
+        {lastInsertion && <button type="button" className="btn secondary" onClick={undoLabelInsertion}>{m.undo}</button>}
       </div>
       <p className="small" role="status">{labelFeedback}</p>
       <ul className="first-bag-label-lines" role="list">
         {[...new Set(localText.split(/\r?\n/).map(line => line.trim()).filter(Boolean))].map(line => <li key={line}>
           <button type="button" className="btn secondary"
-            aria-label={`${line}: ${target === 'name' ? 'добавить' : 'вставить'} в поле «${labelTargets[target].title}»`}
+            aria-label={m.insertLine(line, labelTargets[target].title, target === 'name')}
             onClick={() => insertLabelLine(line)}>{line}</button>
         </li>)}
       </ul>
@@ -239,24 +237,24 @@ export function FirstBagEntry({ onConfirm }: {
   const badElevation = Boolean(elevationText.trim() && !elevationM)
 
   const fields = {
-    origin: <label>Страна или регион<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>,
-    process: <label>Обработка<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
-      <option value="">Не указана</option>
-      {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    origin: <label>{m.origin}<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>,
+    process: <label>{m.process}<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
+      <option value="">{m.unspecified}</option>
+      {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{locale === 'en' ? englishProcessLabels[key] : text}</option>)}
     </select></label>,
     variety: <>
-      <label>Разновидность
-        <input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon"
+      <label>{m.variety}
+        <input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder={m.varietyPlaceholder}
           list={titleId + '-variety-options'} onChange={e => editLabelField('variety', e.target.value)} />
       </label>
       <VarietalOptions id={titleId + '-variety-options'} />
     </>,
-    elevationM: <BeanElevationField inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />,
-    roastLevel: <label>Обжарка<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
-      <option value="">Не указана</option><option value="light">Светлая</option><option value="medium">Средняя</option><option value="dark">Тёмная</option>
+    elevationM: <BeanElevationField locale={locale} inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />,
+    roastLevel: <label>{m.roast}<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
+      <option value="">{m.unspecified}</option><option value="light">{m.light}</option><option value="medium">{m.medium}</option><option value="dark">{m.dark}</option>
     </select></label>,
-    roastDate: <label>Дата обжарки<input type="date" value={label.roastDate ?? ''} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>,
-    notes: <label>Заметки с пачки<textarea value={label.notes} maxLength={400} rows={2} onChange={e => update({ notes: e.target.value })} /></label>,
+    roastDate: <label>{m.roastDate}<input type="date" value={label.roastDate ?? ''} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>,
+    notes: <label>{m.notes}<textarea value={label.notes} maxLength={400} rows={2} onChange={e => update({ notes: e.target.value })} /></label>,
   }
   const NameField = scan ? 'textarea' : 'input'
   const visible: ReactNode[] = []
@@ -268,43 +266,43 @@ export function FirstBagEntry({ onConfirm }: {
     }
   }
 
-  return <section className="card first-bag" aria-labelledby={titleId}>
-    <h2 id={titleId}>Новая пачка кофе</h2>
+  return <section className="card first-bag" lang={locale} aria-labelledby={titleId}>
+    <h2 id={titleId}>{m.title}</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
-    {!form && !photo && <p className="small">Сними этикетку крупным планом. Вся пачка в кадре не нужна.</p>}
+    {!form && !photo && <p className="small">{m.photoHint}</p>}
     {photo && <figure className="first-bag-photo">
       <figcaption tabIndex={-1} ref={photoCaption} className="small">
-        Фото выбрано. Если мелкий текст не читается, пересними этикетку ближе.
+        {m.photoSelected}
       </figcaption>
-      {!previewFailed && <img key={photo.url} src={photo.url} alt="Выбранное фото пачки"
+      {!previewFailed && <img key={photo.url} src={photo.url} alt={m.photoAlt}
         onError={() => setPreviewFailed(true)} />}
-      {previewFailed && <p className="small" role="status">Не удалось показать фото. Можно переснять или выбрать другое.</p>}
+      {previewFailed && <p className="small" role="status">{m.previewFailed}</p>}
     </figure>}
     {file && <div className="first-bag-fields">
-      <p className="small">Уменьшенная копия уйдёт AI‑сервису только после нажатия «Распознать».</p>
+      <p className="small">{m.uploadNotice}</p>
       <button type="button" className="btn" aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
-        {busy === 'cloud' ? 'Читаю этикетку…' : status ? 'Повторить распознавание' : 'Распознать этикетку'}
+        {busy === 'cloud' ? m.scanning : status ? m.retry : m.scan}
       </button>
     </div>}
     {!form && <div className="first-bag-actions">
       <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={Boolean(busy)}>
-        {file ? 'Переснять' : 'Сфотографировать пачку'}
+        {file ? m.retake : m.takePhoto}
       </button>
-      <button type="button" className="btn secondary" onClick={manual}>Ввести вручную</button>
-      <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={Boolean(busy)}>Выбрать фото из галереи</button>
+      <button type="button" className="btn secondary" onClick={manual}>{m.manual}</button>
+      <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={Boolean(busy)}>{m.gallery}</button>
     </div>}
     {file && <details>
-      <summary>Прочитать без отправки фото</summary>
-      <p className="small">Первый запуск загружает движок и словари. Фото остаётся на устройстве.</p>
+      <summary>{m.noUpload}</summary>
+      <p className="small">{m.onDeviceNote}</p>
       <button type="button" className="linkBtn" aria-disabled={Boolean(busy)} onClick={() => void recognizeLocally()}>
-        {busy === 'local' ? 'Читаю на устройстве…' : 'Прочитать на устройстве'}
+        {busy === 'local' ? m.localBusy : m.localScan}
       </button>
     </details>}
     {status && <p role="status" id={titleId + '-status'} className="small">
-      {scan && !label.name.trim() ? 'Допишите название зерна' : status}
+      {scan && !label.name.trim() ? m.missingName : status}
     </p>}
     {file && labelText}
     {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
@@ -312,7 +310,7 @@ export function FirstBagEntry({ onConfirm }: {
       setHeightTouched(true)
       if (saving) return
       if (!label.name.trim()) {
-        nameInput.current?.setCustomValidity('Введи название зерна.')
+        nameInput.current?.setCustomValidity(m.requiredName)
         nameInput.current?.reportValidity()
         return
       }
@@ -324,7 +322,7 @@ export function FirstBagEntry({ onConfirm }: {
       setSaving(true)
       if (!await onConfirm({ ...label, elevationM, name: label.name.trim(), origin: label.origin.trim(), notes: label.notes.trim() })) setSaving(false)
     }}>
-      <label>Название зерна
+      <label>{m.name}
         <NameField ref={(node: HTMLInputElement | HTMLTextAreaElement | null) => { nameInput.current = node }} rows={scan ? 1 : undefined}
           aria-describedby={scan ? titleId + '-status' : undefined} value={label.name} required maxLength={labelTargets.name.maxLength}
           onChange={e => { e.currentTarget.setCustomValidity(''); editLabelField('name', e.target.value.replace(/[\r\n]+/g, ' ')) }} />
@@ -332,18 +330,18 @@ export function FirstBagEntry({ onConfirm }: {
       {!scan && fields.origin}
       {labelText}
       {scan ? visible : <fieldset className="first-bag-fields first-bag-bean-facts">
-        <legend>Характеристики зерна · необязательно</legend>
+        <legend>{m.optional}</legend>
         {fields.process}{fields.variety}{fields.elevationM}
       </fieldset>}
       {(!scan || additional.length > 0) && <details ref={extra}>
-        <summary>{scan ? 'Дополнить данные о зерне' : 'Обжарка и заметки'}</summary>
+        <summary>{scan ? m.more : m.roastNotes}</summary>
         <div className="first-bag-fields">
           {scan ? additional : <>{fields.roastLevel}{fields.roastDate}{fields.notes}</>}
         </div>
       </details>}
       <div className="first-bag-actions">
-        <button type="submit" className="btn" disabled={saving}>Подтвердить зерно</button>
-        <button type="button" className="btn secondary" disabled={saving} onClick={() => reset()}>Отмена</button>
+        <button type="submit" className="btn" disabled={saving}>{m.confirm}</button>
+        <button type="button" className="btn secondary" disabled={saving} onClick={() => reset()}>{m.cancel}</button>
       </div>
     </form>}
   </section>

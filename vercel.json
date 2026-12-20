@@ -126,7 +126,8 @@
       "dot/today-weekly-summary": false,
       "dot/release-home-scan-ai": false,
       "dot/today-weekly-mobile-layout": false,
-      "dot/grind-setup-compact": false
+      "dot/grind-setup-compact": false,
+      "dot/english-first-bag": false
     }
   }
 }
