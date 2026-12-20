@@ -1,3 +1,4 @@
+import { boundedJSON } from '../boundedJSON'
 import seed from './coffeejsonSeed.json'
 import { parseEquipmentRegistry, parseEquipmentSeed, type RegistrySnapshot } from './registrySnapshot.mjs'
 
@@ -23,29 +24,13 @@ export function cachedCatalog(getStorage: () => Pick<Storage, 'getItem'>): Snaps
   } catch { return bundled }
 }
 
-async function boundedJSON(response: Response): Promise<unknown> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('No registry data')
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  let bytes = 0, text = ''
-  try {
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) return JSON.parse(text + decoder.decode())
-      bytes += chunk.value.length
-      if (bytes > MAX_BYTES) throw new Error('Registry exceeds limit')
-      text += decoder.decode(chunk.value, { stream: true })
-    }
-  } finally { void reader.cancel().catch(() => undefined) }
-}
-
 export async function refreshCatalog(
   current: Snapshot, getStorage: () => Pick<Storage, 'setItem'>, signal: AbortSignal, time = Date.now(),
 ): Promise<Snapshot> {
   if (current.checkedAt > 0 && time - current.checkedAt < GEAR_CHECK_INTERVAL) return current
   const response = await fetch(GEAR_SOURCE, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
   if (!response.ok) throw new Error('Registry unavailable')
-  const fresh = parseRegistry(await boundedJSON(response), time)
+  const fresh = parseRegistry(await boundedJSON(response, MAX_BYTES), time)
   if (fresh.sourceVersion < current.sourceVersion || signal.aborted) throw new Error('Registry downgrade or cancelled update')
   try { getStorage().setItem(KEY, JSON.stringify(fresh)) } catch { /* Use the validated snapshot for this view. */ }
   return fresh

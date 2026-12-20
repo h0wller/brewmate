@@ -1,0 +1,78 @@
+{
+  "formatVersion": 1,
+  "revision": 1,
+  "entries": [
+    {
+      "id": "process:washed",
+      "title": {
+        "ru": "Мытая обработка",
+        "en": "Washed processing"
+      },
+      "text": {
+        "ru": "Перед сушкой с зерна удаляют кожицу и мякоть ягоды. Термин описывает обработку, а не гарантирует вкус этой партии.",
+        "en": "The fruit skin and pulp are removed before drying. The term describes processing, not a guaranteed flavour for this lot."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "process:natural",
+      "title": {
+        "ru": "Натуральная обработка",
+        "en": "Natural processing"
+      },
+      "text": {
+        "ru": "Кофе сушат в целой ягоде. По названию метода нельзя узнать, насколько фруктовой или ферментной будет эта чашка.",
+        "en": "The coffee dries inside the whole cherry. The process name alone does not determine the fruit or fermentation notes of this cup."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "process:honey",
+      "title": {
+        "ru": "Обработка хани",
+        "en": "Honey processing"
+      },
+      "text": {
+        "ru": "Кожицу снимают, а при сушке оставляют часть липкого слоя вокруг зерна. Название не означает, что в кофе добавили мёд.",
+        "en": "The skin is removed and some sticky fruit layer remains during drying. The name does not mean honey was added."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "variety:bourbon",
+      "title": {
+        "ru": "Bourbon",
+        "en": "Bourbon"
+      },
+      "text": {
+        "ru": "Разновидность арабики. Каталог описывает её агрономические свойства и потенциал качества, а не вкус конкретной пачки.",
+        "en": "An Arabica variety. The catalogue describes agronomic traits and quality potential, not the flavour of this particular bag."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/bourbon"
+    },
+    {
+      "id": "variety:caturra",
+      "title": {
+        "ru": "Caturra",
+        "en": "Caturra"
+      },
+      "text": {
+        "ru": "Компактная разновидность арабики. Размер растения не подсказывает градусы воды или настройку помола.",
+        "en": "A compact Arabica variety. Plant stature does not establish water temperature or grind setting."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/caturra"
+    },
+    {
+      "id": "origin",
+      "title": {
+        "ru": "Происхождение и высота",
+        "en": "Origin and elevation"
+      },
+      "text": {
+        "ru": "Терруар — условия выращивания, не только страна или высота. Влияние высоты может меняться с затенением и обработкой.",
+        "en": "Terroir describes growing conditions, not just country or elevation. The relationship with elevation can vary with shade and processing."
+      },
+      "source": "https://pubmed.ncbi.nlm.nih.gov/29433216/"
+    }
+  ]
+}

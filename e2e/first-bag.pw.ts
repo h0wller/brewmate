@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { chromium, webkit, expect, test, type Locator } from '@playwright/test'
+import glossarySeed from '../bean-glossary.json' with { type: 'json' }
 
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64')
 const image = { name: 'bag.png', mimeType: 'image/png', buffer: tinyPng }
@@ -591,4 +592,86 @@ test('bean glossary explains the entered label offline and roast still changes t
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
   await page.getByLabel('Способ заваривания').selectOption('v60')
   await expect(page.getByRole('region', { name: 'Стартовый рецепт' })).toContainText('90 °C')
+})
+
+test('updated bean glossary survives a cold offline launch without changing V60 at 320px', async ({ browserName, baseURL }, info) => {
+  const browser = browserName === 'webkit' ? webkit : chromium
+  const launch = (offline: boolean) => browser.launchPersistentContext(info.outputPath('glossary-profile'), {
+    baseURL, offline, serviceWorkers: 'allow', isMobile: true, hasTouch: true, viewport: { width: 320, height: 740 },
+  })
+  const next = structuredClone(glossarySeed)
+  next.revision++
+  const bourbon = next.entries.find(row => row.id === 'variety:bourbon')!
+  const original = bourbon.text.ru
+  bourbon.text.ru = 'Обновлённая справка о разновидности Bourbon.'
+  const urls: string[] = []
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  let context = await launch(false)
+  try {
+    let page = context.pages()[0]
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const glossary = () => page.locator('.bean-glossary')
+    const capture = async (stage: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+      await page.screenshot({ path: info.outputPath(stage + '.png') })
+    }
+    await page.goto('/#/')
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    // WebKit can bypass route interception for pages controlled by a service worker.
+    await page.exposeFunction('getGlossaryResponse', async (url: string) => {
+      urls.push(url)
+      await delayed
+      return next
+    })
+    await page.evaluate(() => {
+      const fetch = window.fetch
+      window.fetch = async (input, init) => {
+        if (input !== '/bean-glossary.json') return fetch(input, init)
+        const request = new Request(input, init)
+        if (request.method !== 'GET' || request.body) throw new Error('Unexpected glossary request')
+        return Response.json(await Reflect.get(window, 'getGlossaryResponse')(request.url))
+      }
+    })
+    if (await button('Понятно').isVisible()) await button('Понятно').click()
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Киву')
+    await page.getByLabel('Разновидность', { exact: true }).pressSequentially('Bourbon')
+    await glossary().locator('summary').click()
+    await expect(glossary()).toContainText(original)
+    await glossary().evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await capture('bundled')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('v60')
+    const lot = page.url()
+    const starter = page.getByRole('region', { name: 'Стартовый рецепт' })
+    await expect(starter).toContainText('15 г кофе · 240 г воды · 93 °C')
+    await expect(starter).toContainText('Помол: средне-мелкий')
+    await capture('starter')
+    await button('Все настройки зерна').click()
+    await glossary().locator('summary').click()
+    await expect(glossary()).toContainText(original)
+    release()
+    await expect(glossary()).toContainText(bourbon.text.ru)
+    expect(urls).toEqual([new URL('/bean-glossary.json', baseURL).href])
+    await capture('updated')
+    await context.setOffline(true)
+    await context.close()
+    context = await launch(true)
+    page = await context.newPage()
+    await page.goto(lot)
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    await glossary().locator('summary').click()
+    await expect(glossary()).toContainText(bourbon.text.ru)
+    await capture('offline')
+    await button('V60').click()
+    await button('15 г').click()
+    await expect(page.getByText('Подсказка без фото: V60, 15 г')).toBeVisible()
+    await expect(page.locator('.recBig .recVal')).toHaveText(['средне-мелкий', '93°C', '240 г'])
+    await page.locator('.recBig').scrollIntoViewIfNeeded()
+    await capture('offline-plan')
+  } finally {
+    release()
+    await context.close()
+  }
 })

@@ -17,6 +17,7 @@
   "git": {
     "deploymentEnabled": {
       "feat/edit-starter-v60": false,
+      "feat/bean-knowledge-refresh": false,
       "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
