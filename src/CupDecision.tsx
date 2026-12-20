@@ -14,7 +14,7 @@ import './cupDecision.css'
 
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
 
-export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTrial, doseTrialIntent = false }: {
+export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false }: {
   log: BrewLog
   history: BrewLog[]
   plan: RepeatPlan
@@ -22,6 +22,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   resumeTrial?: ResumeTrial
   onMakeTrial: (recipe: Recipe) => void
   onSave: () => void
+  onDecisionChange?: () => void
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
   const [field, setField] = useState<TrialField | ''>(plan.method === 'v60' ? '' : 'doseG')
@@ -69,6 +70,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       return
     }
     setDecision(next)
+    onDecisionChange?.()
     setError('')
   }
 
