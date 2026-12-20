@@ -7,6 +7,10 @@ export type WaterProfile = {
   source?: string
 }
 
+export function supportsCupWater(method: string) {
+  return method === 'v60' || method === 'hario-switch'
+}
+
 export const WATER_KEY = 'brewmate.water-profiles.v1'
 
 export const SIMPLE_WATER_OPTIONS = [
@@ -75,6 +79,12 @@ export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
     }
   }
   return result
+}
+
+// A changed label or a difference on a jointly recorded axis is evidence of a changed record, not chemistry.
+export function recordedWaterDiffers(a: WaterSnapshot, b: WaterSnapshot): boolean {
+  return a.name !== b.name || (['gh', 'alkalinity', 'tds'] as const).some(key =>
+    a[key] !== undefined && b[key] !== undefined && a[key] !== b[key])
 }
 
 export function describeWater(value: unknown) {

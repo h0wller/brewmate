@@ -166,6 +166,7 @@ for (const width of [320, 390]) {
     await second.selectOption(partial.id)
     const summary = panel.getByText(/^Вода · А/)
     await expect(summary).toHaveText(`Вода · А — ${name} · Б — Родник`)
+    await expect(panel.getByText(/^Важный контекст:/)).toContainText('это не доказывает её влияние на вкус')
     const details = panel.locator('.journal-comparison-details')
     await expect(details.getByText('Щёлочность')).toBeHidden()
     await details.locator('summary').click()
@@ -178,6 +179,7 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await second.selectOption(legacy.id)
     await expect(summary).toHaveText(`Вода · А — ${name} · Б — Не указана`)
+    await expect(panel.getByText(/^Важный контекст:/)).toContainText('вода указана только для одной чашки')
     expect(await logs(page)).toEqual(before)
   })
 }
@@ -216,4 +218,118 @@ test('recipe water stays planned and separate from the water actually used', asy
   const [cup] = await logs(page)
   expect(cup.waterSnapshot).toEqual({ name: 'Другая вода' })
   expect(cup).not.toHaveProperty('waterPlan')
+})
+
+for (const width of [320, 390]) {
+  test(`V60 water trial goes from a recorded cup to an offline repeat at ${width}px`, async ({ page, context, request }, info) => {
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.setViewportSize({ width, height: 740 })
+    const before = { ...legacy, id: 'water-base', title: 'Первая чашка', waterSnapshot: water }
+    const target = { name: 'Другая вода' }
+    await page.goto('/')
+    await page.evaluate(({ before, profiles, key }) => {
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([before]))
+      localStorage.setItem(key, JSON.stringify(profiles))
+    }, { before, profiles, key: WATER_KEY })
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await context.setOffline(true)
+    await page.goto('/#/journal/water-base')
+    await page.reload()
+    if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+
+    await button(page, 'Доработать').click()
+    await button(page, 'Изменить один параметр').click()
+    await page.getByRole('combobox', { name: 'Что изменить', exact: true }).selectOption('waterPlan')
+    await page.getByRole('combobox', { name: 'Плановая вода для пробы' }).selectOption('other')
+    await page.screenshot({ path: info.outputPath('water-trial-1-plan.png') })
+    await button(page, 'Создать пробу с другой водой').click()
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await expect(page.getByText('Плановая вода · Другая вода', { exact: true })).toBeVisible()
+    await expect(chooser(page)).toHaveValue('')
+    await chooser(page).selectOption('profile:other')
+    await page.screenshot({ path: info.outputPath('water-trial-2-actual.png') })
+    await button(page, 'Старт').click()
+    await finish(page)
+    const trialUrl = page.url()
+    const [trial, original] = await logs(page)
+    expect(original).toEqual(before)
+    expect(trial).toMatchObject({
+      doseG: plan.doseG, waterG: plan.waterG, tempC: plan.tempC, steps: plan.steps,
+      waterSnapshot: target, waterTrialTarget: target,
+    })
+
+    await page.evaluate(key => localStorage.removeItem(key), WATER_KEY)
+    await page.reload()
+    await page.getByText('Сравнить с исходной чашкой', { exact: true }).click()
+    await expect(page.getByText(/Записаны разные профили воды/)).toContainText('Одна проба не объясняет разницу во вкусе.')
+    await expect(page.getByRole('row', { name: /Вода Фильтр Другая вода/ })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.screenshot({ path: info.outputPath('water-trial-3-comparison.png') })
+
+    await button(page, 'Повторить').click()
+    await button(page, 'Сохранить удачный план').click()
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    const repeatUrl = page.url()
+    const readRecipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+    const afterSave = await readRecipes()
+    expect(afterSave[0].waterPlan).toEqual(target)
+    expect(afterSave[0]).not.toHaveProperty('waterTrialTarget')
+    await page.goto(trialUrl)
+    await button(page, 'Сохранить удачный план').click()
+    await expect(page).toHaveURL(repeatUrl)
+    expect(await readRecipes()).toEqual(afterSave)
+    await page.close()
+    const reopened = await context.newPage()
+    await reopened.goto('/#/recipes')
+    const name = afterSave[0].title
+    await reopened.getByText(name, { exact: true }).click()
+    await expect(reopened).toHaveURL(repeatUrl)
+    await expect(reopened.getByRole('timer')).toHaveText('0:00')
+    await expect(reopened.getByText('Плановая вода · Другая вода', { exact: true })).toBeVisible()
+    await expect(chooser(reopened)).toHaveValue('')
+    await reopened.screenshot({ path: info.outputPath('water-trial-4-repeat.png') })
+  })
+}
+
+test('Switch logs explicitly selected water without changing the saved plan or valve steps', async ({ page, context, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.setViewportSize({ width: 320, height: 740 })
+  const steps = [
+    { duration: 60, pourTo: 250, valve: 'closed', note: 'Выдержать' },
+    { duration: 60, pourTo: 250, valve: 'open', note: 'Слить' },
+  ]
+  const switchRecipe = { ...recipe, id: 'switch-cup', title: 'Switch', method: 'hario-switch', steps, waterPlan: water }
+  await page.goto('/')
+  await page.evaluate(({ key, switchRecipe, profiles }) => {
+    localStorage.setItem(key, JSON.stringify(profiles))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([switchRecipe]))
+  }, { key: WATER_KEY, switchRecipe, profiles })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.goto('/#/brew/switch-cup')
+  await page.reload()
+  if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+
+  await expect(page.getByText(/^Плановая вода · Фильтр/)).toBeVisible()
+  await expect(chooser(page)).toHaveValue('')
+  await chooser(page).selectOption('profile:other')
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await expect(page.locator('.steps li')).toContainText([/Выдержать.*закрой вручную/, /Слить.*открой вручную/])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.clock.install()
+  await button(page, 'Старт').click()
+  const active = page.locator('.steps [aria-current="step"]')
+  await expect(active).toContainText('Клапан: закрой вручную')
+  await page.clock.fastForward(61_000)
+  await expect(active).toContainText('Клапан: открой вручную')
+  await finish(page)
+
+  await expect(page.getByText('Вода чашки · Другая вода', { exact: true })).toBeVisible()
+  const [cup] = await logs(page)
+  expect(cup).toMatchObject({ method: 'hario-switch', steps, waterSnapshot: { name: 'Другая вода' } })
+  expect(cup).not.toHaveProperty('waterPlan')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([switchRecipe])
+  await page.goto('/#/brew/switch-cup')
+  await expect(chooser(page)).toHaveValue('')
+  await expect(page.getByRole('timer')).toHaveText('0:00')
 })

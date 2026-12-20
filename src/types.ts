@@ -50,6 +50,8 @@ export interface Recipe {
   waterTdsBand?: WaterTdsBand
   /** Planned composition only; never used as the actual water of a logged cup. */
   waterPlan?: import('./water/profiles').WaterSnapshot
+  /** Intended water for this trial, distinct from the explicit cup selection. */
+  waterTrialTarget?: import('./water/profiles').WaterSnapshot
   doseG: number; waterG: number; tempC: number; grind?: Grind;
   steps: BrewStep[]; favorite?: boolean; createdAt: number;
   updatedAt?: number; // время последней правки (для слияния при синхронизации)
@@ -164,6 +166,7 @@ export interface BrewLog {
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
   waterSnapshot?: import('./water/profiles').WaterSnapshot
+  waterTrialTarget?: import('./water/profiles').WaterSnapshot
   startedAt: number
   durationS: number
   finalG?: number         // последняя точка кривой при подтверждённом provenance; legacy: источник неизвестен; не масса напитка
@@ -177,7 +180,7 @@ export interface BrewLog {
 
 /* Что таймер передаёт приложению при «Записать в журнал»; остальное (id, даты) добавляет App */
 export type LogDraft = Pick<BrewLog,
-  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterSnapshot' |
+  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterSnapshot' | 'waterTrialTarget' |
   'durationS' | 'finalG' | 'curve' | 'trial' | 'reference'>
 
 export interface BeanProfile {
