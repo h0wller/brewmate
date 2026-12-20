@@ -30,6 +30,10 @@ for (const width of [320, 390]) {
       await button(page, 'Вода').click()
 
       // Beginner guide, ready concentrates and the V60 experiment start stay on this screen.
+      // The guide and ready-concentrate blocks live inside the mixer details, so open it first.
+      await page.getByText('Вода под зерно: старт эксперимента V60', { exact: true }).click()
+      await expect(page.getByText(/не подбирает воду по стране/)).toBeVisible()
+      await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
       await page.getByText('Как приготовить свой концентрат', { exact: true }).click()
       await expect(page.getByText(/1,469 г/)).toBeVisible()
       await expect(page.getByText(/конечный 1,000 л/)).toBeVisible()
@@ -37,8 +41,6 @@ for (const width of [320, 390]) {
       await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
       await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
       await expect(page.getByText(/не публикует концентрацию в мг\/л CaCO₃ на мл/)).toBeVisible()
-      await page.getByText('Вода под зерно: старт эксперимента V60', { exact: true }).click()
-      await expect(page.getByText(/не подбирает воду по стране/)).toBeVisible()
       await noOverflow(page)
 
       // Record the bottle once: exact salt form, mass and finished volume.
@@ -58,8 +60,9 @@ for (const width of [320, 390]) {
       expect(saved).not.toHaveProperty('concentration')
 
       // Pick the saved bottle in the existing mixer; its concentration is derived, not retyped.
-      await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+      // The mixer details were opened above and stay open while the bottle form was used.
       const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+      await expect(mixer).toBeVisible()
       await mixer.getByLabel('Магний: сохранённая бутылка').selectOption(saved.id as string)
       await expect(mixer.getByLabel('Магний: GH концентрата, мг/л CaCO₃')).toHaveValue(/^1000\.\d+$/)
       await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
@@ -149,6 +152,11 @@ test('known-concentration bottle fills only its axis and empty stays unknown at 
 
   await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
   const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  // Guide and ready-concentrate summaries are nested inside the mixer details.
+  await page.getByText('Как приготовить свой концентрат', { exact: true }).click()
+  await expect(page.getByText(/1,469 г/)).toBeVisible()
+  await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
+  await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
   await mixer.getByLabel('Буфер: доза концентрата, мл').fill('25')
   await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
   await expect(page.getByRole('alert')).toContainText('Буфер: нужна концентрация')
