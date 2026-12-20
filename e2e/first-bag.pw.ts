@@ -535,3 +535,27 @@ for (const width of [320, 390]) {
     await expect(page.getByRole('timer')).toHaveCount(0)
   })
 }
+
+for (const width of [320, 390]) {
+  test(`English first-bag pilot preserves the original label data at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.goto('/?lang=en#/')
+    const bag = page.getByRole('region', { name: 'New bag of coffee' })
+    await expect(bag).toHaveAttribute('lang', 'en')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    await expect(bag.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+    await bag.locator('input[type=file]').last().setInputFiles(image)
+    await expect(bag.getByRole('img', { name: 'Selected photo of the coffee bag' })).toBeVisible()
+    await expect(bag.getByRole('button', { name: 'Scan label', exact: true })).toBeVisible()
+    await context.setOffline(true)
+    await bag.getByRole('button', { name: 'Enter manually' }).click()
+    await bag.getByLabel('Coffee name').fill('Эфиопия Сидамо')
+    await bag.getByLabel('Country or region').fill('Эфиопия')
+    await bag.getByLabel('Processing').selectOption({ label: 'Washed' })
+    await bag.getByLabel('Variety').fill('Gesha')
+    await bag.getByLabel('Elevation, m above sea level').fill('1800')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await bag.getByRole('button', { name: 'Confirm coffee' }).click()
+    await expect(page.getByRole('heading', { name: 'Эфиопия Сидамо', exact: true })).toBeVisible()
+  })
+}

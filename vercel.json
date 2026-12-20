@@ -10,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/english-first-bag": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
       "dot/equipment-catalog-categories": false,
