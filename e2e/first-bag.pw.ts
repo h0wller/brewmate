@@ -557,5 +557,12 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await bag.getByRole('button', { name: 'Confirm coffee' }).click()
     await expect(page.getByRole('heading', { name: 'Эфиопия Сидамо', exact: true })).toBeVisible()
+    await page.getByLabel('Brew method').selectOption('v60')
+    const recipe = page.getByRole('region', { name: 'Starting recipe' })
+    await expect(recipe).toHaveAttribute('lang', 'en')
+    await expect(recipe).toContainText('15 g coffee · 240 g water · 93 °C')
+    await expect(recipe).toContainText('Why this recipe? Starting V60 ratio: 16 g of water per 1 g of coffee.')
+    await expect(recipe.getByRole('button', { name: 'Brew', exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
