@@ -10,7 +10,7 @@ export function RoasterRecipeCard({ selected, onOpen, blocked }: {
     <h2>Рецепт обжарщика</h2>
     <p>{recipe.title}</p>
     <p>{recipe.doseG} г кофе · {recipe.waterG} г воды · {recipe.tempC} °C</p>
-    <p className="small">Ты привязал источник к этой партии. Откроется сохранённый план без пересчёта.</p>
+    <p className="small"><b>Почему этот план?</b> Ты привязал рецепт обжарщика к этой партии.</p>
     <button type="button" className="btn" disabled={blocked} onClick={onOpen}>Заварить по рецепту обжарщика</button>
     <a className="linkBtn" href={source.url} target="_blank" rel="noopener noreferrer">Открыть источник · {new URL(source.url).hostname}</a>
   </section>
