@@ -13,6 +13,7 @@ import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 import { loadWaterProfiles, mergeWaterProfiles, saveWaterProfiles, waterProfilesFrom } from './water/profiles'
+import { bottlesFrom, loadBottles, mergeBottles, saveBottles } from './water/bottles'
 import { withJournalMutation } from './journalMutation'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
@@ -92,19 +93,25 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
         : []
       const water = waterProfilesFrom(raw)
+      const concentrates = bottlesFrom(raw)
       let waterAdded = 0
+      let concentratesAdded = 0
       const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
         && !incoming.photoProfiles.length && !restored && !rawProfiles.length
-      if (onlyWater && !water.length) throw new Error('в файле нет данных BrewMate')
+      if (onlyWater && !water.length && !concentrates.length) throw new Error('в файле нет данных BrewMate')
       const failed = await withJournalMutation(() => {
         const currentWater = water.length ? loadWaterProfiles() : []
         const mergedWater = mergeWaterProfiles(currentWater, water)
         waterAdded = mergedWater.length - currentWater.length
+        const currentBottles = concentrates.length ? loadBottles() : []
+        const mergedBottles = mergeBottles(currentBottles, concentrates)
+        concentratesAdded = mergedBottles.length - currentBottles.length
         // A file containing only water must not trigger writes to the journal,
         // even when an otherwise empty backup still contains deletion markers.
         if (onlyWater && !measurements?.length) {
           if (waterAdded) saveWaterProfiles(currentWater, mergedWater)
+          if (concentratesAdded) saveBottles(currentBottles, mergedBottles)
           return []
         }
         const snapshot = freshBeanSnapshot()
@@ -144,6 +151,12 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             throw new Error('Не удалось восстановить только профили воды. Остальные данные сохранены. Повторите импорт этого файла, чтобы добавить воду.')
           }
         }
+        if (concentratesAdded) {
+          try { saveBottles(currentBottles, mergedBottles) }
+          catch {
+            throw new Error('Не удалось восстановить только концентраты. Остальные данные сохранены. Повторите импорт этого файла, чтобы добавить концентраты.')
+          }
+        }
         return []
       })
       if (failed.length) {
@@ -155,7 +168,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, замеров напитка ${measurements?.length ?? 0}, ` +
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
         `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)` +
-        (water.length ? `. Добавлено профилей воды: ${waterAdded}. Уже сохранённые профили оставлены без изменений.` : ''),
+        (water.length ? `. Добавлено профилей воды: ${waterAdded}. Уже сохранённые профили оставлены без изменений.` : '') +
+        (concentrates.length ? ` Добавлено концентратов: ${concentratesAdded}. Уже сохранённые концентраты оставлены без изменений.` : ''),
       )
     } catch (e) { setBackupMsg('❌ Импорт: ' + (e as Error).message) }
   }

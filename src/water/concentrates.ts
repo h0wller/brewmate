@@ -14,6 +14,13 @@ const salts = {
 } satisfies Record<string, { molarMass: number; ionMass: Partial<Record<Ion, number>>; gh: number; alkalinity: number }>
 export type ConcentrateSalt = keyof typeof salts
 
+/** The single axis a salt can contribute to: Ca/Mg salts only GH, bicarbonate salts only alkalinity. */
+export function saltAxis(salt: ConcentrateSalt): 'gh' | 'alkalinity' {
+  return salts[salt].gh === 1 ? 'gh' : 'alkalinity'
+}
+
+export const concentrateSalts = Object.keys(salts) as ConcentrateSalt[]
+
 const CALCIUM_CARBONATE_MOLAR_MASS = 100.0869 // g/mol; HCO3− gives one equivalent per mole.
 
 function nonNegative(value: number, error: string): number {

@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
 import { parseAmount } from './profiles'
+import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 
 const bottles = [
   { id: 'ca', title: 'Кальций', axis: 'gh' },
@@ -70,11 +71,103 @@ function StockCalculator({ apply }: { apply: (bottle: typeof bottles[number]['id
   </details>
 }
 
-export function ConcentrateMixer({ onUseMix }: { onUseMix: (water: WaterAxes) => void }) {
+function ConcentrateGuide() {
+  return <details>
+    <summary>Как приготовить свой концентрат</summary>
+    <p>Отдельная чистая закрытая бутылка на каждую соль: точная пищевая форма с этикетки, масса, дата.
+      Раствори одну соль в питьевой основе с пренебрежимо малой минерализацией и долей до конечного объёма —
+      не «добавь в литр», а именно до 1,000 л готового раствора. Смесь собирай так же: дозы концентратов — в мерную посуду,
+      затем вода до конечного объёма. Не добавляй 40 мл концентрата в уже готовый литр воды: конечный объём включает концентраты.
+      Не смешивай концентраты между собой и не пей их неразбавленными.
+      Если форма соли неизвестна, соль не пищевая или виден осадок — этот расчёт не используй.</p>
+    <p>Проверенный пример на конечный 1,000 л (номинальная чистота 100%; нужны весы с точностью до 0,001 г):</p>
+    <ul>
+      <li>CaCl₂·2H₂O — 1,469 г: сток GH ≈ 1000 мг/л CaCO₃; 1 мл в конечном 1 л даёт ≈ 1 мг/л GH и добавляет Ca и Cl.</li>
+      <li>MgSO₄·7H₂O — 2,463 г: сток GH ≈ 1000 мг/л CaCO₃; 1 мл в конечном 1 л даёт ≈ 1 мг/л GH и добавляет Mg и SO₄.</li>
+      <li>NaHCO₃ (пищевая сода, не разрыхлитель) — 1,679 г: сток по щёлочности ≈ 1000 мг/л CaCO₃; 1 мл в 1 л даёт ≈ 1 мг/л щёлочности и добавляет Na и HCO₃.</li>
+      <li>KHCO₃ — 2,001 г: сток по щёлочности ≈ 1000 мг/л CaCO₃; добавляет K и HCO₃. Не заменяй соду им грамм в грамм.</li>
+    </ul>
+    <p>Это расчёт по формулам солей, не измерение готового раствора. Источники молярных масс:{' '}
+      <a href="https://pubchem.ncbi.nlm.nih.gov/compound/24844" target="_blank" rel="noreferrer">CaCl₂·2H₂O</a>,{' '}
+      <a href="https://pubchem.ncbi.nlm.nih.gov/compound/24843" target="_blank" rel="noreferrer">MgSO₄·7H₂O</a>,{' '}
+      <a href="https://pubchem.ncbi.nlm.nih.gov/compound/516892" target="_blank" rel="noreferrer">NaHCO₃</a>,{' '}
+      <a href="https://pubchem.ncbi.nlm.nih.gov/compound/516893" target="_blank" rel="noreferrer">KHCO₃</a>.
+      Запиши бутылку в «Мои концентраты» выше — и она появится здесь.</p>
+  </details>
+}
+
+function ReadyConcentrates() {
+  return <details>
+    <summary>Готовые концентраты: Lotus и APAX</summary>
+    <p>BrewMate не рассчитывает GH и щёлочность готовых концентратов и не подставляет их в калькулятор ниже:
+      производители не публикуют концентрацию в мг/л CaCO₃ на мл и объём капли в мл. Дозируй строго по инструкции на этикетке.</p>
+    <p><strong>Lotus.</strong> Официальный производитель — <a href="https://lotuscoffeeproducts.com/products/lotus-water-1" target="_blank" rel="noreferrer">Lotus Coffee Products</a>:
+      четыре отдельные бутылки (MgCl₂, CaCl₂, NaHCO₃, KHCO₃). Дозирование — каплями по их
+      {' '}<a href="https://lotuscoffeeproducts.com/pages/product-instructions" target="_blank" rel="noreferrer">калькулятору рецептов</a>.
+      Пример на 1,000 л деминерализованной воды, прямой наконечник, рецепт Simple and Sweet
+      (оси Mg 30, Ca 60, K 15, Na 25 ppm по производителю): Mg — 7 капель, Ca — 13, K — 7, Na — 11.
+      Круглый наконечник даёт другую каплю — считай строго по типу своего наконечника в их калькуляторе.</p>
+    <p><strong>APAX.</strong> Официальный сайт — <a href="https://apaxlab.com/pages/water-recipe-calculator" target="_blank" rel="noreferrer">apaxlab.com</a>:
+      готовые смеси солей дозируются граммами концентрата на литр деминерализованной воды, рабочий диапазон производителя — 3–4 г/л
+      суммарно с целью 90–120 ppm ([<a href="https://apaxlab.com/blogs/news/apax-lab-recipes" target="_blank" rel="noreferrer">инструкция APAX</a>]);
+      их калькулятор считает 15 капель на грамм. GH и щёлочность APAX принципиально не публикует, поэтому в калькулятор BrewMate такой концентрат не подставить.</p>
+  </details>
+}
+
+export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (water: WaterAxes) => void; bottlesVersion?: number }) {
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
+  const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
+    try { return loadBottles() } catch { return null }
+  })
+  const [selectedBottles, setSelectedBottles] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
+  // A bottle recorded while this mixer is already open must become selectable without reopening it.
+  // If the selected bottle changed or disappeared, its old concentration and mix result are no longer valid.
+  useEffect(() => {
+    if (!bottlesVersion) return
+    let next: ConcentrateBottle[] | null
+    try { next = loadBottles() } catch { next = null }
+    setSavedBottles(next)
+    let invalidated = false
+    for (const bottle of bottles) {
+      const id = selectedBottles[bottle.id]
+      if (!id) continue
+      const saved = next?.find(item => item.id === id)
+      if (!saved || fieldNumber.format(bottleConcentration(saved)) !== concentrations[bottle.id]) {
+        invalidated = true
+        setSelectedBottles(previous => ({ ...previous, [bottle.id]: '' }))
+        setConcentrations(previous => ({ ...previous, [bottle.id]: '' }))
+      }
+    }
+    if (invalidated) setMix(undefined)
+    // Selection and field values are read at the moment the bottle list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bottlesVersion])
   const [mix, setMix] = useState<ReturnType<typeof mixWater>>()
   const [error, setError] = useState('')
+
+  const applyBottle = (bottleId: typeof bottles[number]['id'], value: string) => {
+    setConcentrations(previous => ({ ...previous, [bottleId]: value }))
+    const id = selectedBottles[bottleId]
+    const saved = id ? savedBottles?.find(item => item.id === id) : undefined
+    if (id && (!saved || fieldNumber.format(bottleConcentration(saved)) !== value)) {
+      setSelectedBottles(previous => ({ ...previous, [bottleId]: '' }))
+    }
+    setError('')
+    setMix(undefined)
+  }
+
+  // An explicit pick from the list sets selection and concentration together;
+  // routing it through applyBottle would read the previous selection and clear the new one.
+  const selectSavedBottle = (bottleId: typeof bottles[number]['id'], saved: ConcentrateBottle | undefined) => {
+    setSelectedBottles(previous => ({ ...previous, [bottleId]: saved?.id ?? '' }))
+    setConcentrations(previous => ({
+      ...previous,
+      [bottleId]: saved ? fieldNumber.format(bottleConcentration(saved)) : '',
+    }))
+    setError('')
+    setMix(undefined)
+  }
 
   const calculate = (form: HTMLFormElement) => {
     const data = new FormData(form)
@@ -105,15 +198,18 @@ export function ConcentrateMixer({ onUseMix }: { onUseMix: (water: WaterAxes) =>
     }
   }
 
-  return <details>
+  return <details onToggle={event => {
+    // Re-read on open so a bottle just recorded above is selectable without a reload.
+    if (event.currentTarget.open) {
+      try { setSavedBottles(loadBottles()) } catch { setSavedBottles(null) }
+    }
+  }}>
     <summary id={title}>Рассчитать воду из концентратов</summary>
     <p>Для отдельных бутылок: кальций и магний добавляют жёсткость, гидрокарбонатный буфер — щёлочность. Не подходит для готовых смесей солей.</p>
     <p>Вводи концентрации в пересчёте на CaCO₃, не массу соли и не TDS. Используй питьевую основу и растворы из пищевых солей. Не пей концентраты неразбавленными.</p>
-    <StockCalculator apply={(bottle, value) => {
-      setConcentrations(previous => ({ ...previous, [bottle]: value }))
-      setError('')
-      setMix(undefined)
-    }} />
+    <ConcentrateGuide />
+    <ReadyConcentrates />
+    <StockCalculator apply={applyBottle} />
     <form className="water-mixer" aria-labelledby={title} onChange={() => { setError(''); setMix(undefined) }}
       onSubmit={event => { event.preventDefault(); calculate(event.currentTarget) }}>
       <label>Итоговый объём воды, мл<input name="volume" inputMode="decimal" defaultValue="1000" required /></label>
@@ -125,9 +221,18 @@ export function ConcentrateMixer({ onUseMix }: { onUseMix: (water: WaterAxes) =>
       </fieldset>
       {bottles.map(bottle => <fieldset key={bottle.id}>
         <legend>{bottle.title}</legend>
+        {savedBottles?.some(saved => saved.axis === bottle.axis) && <label>{bottle.title}: сохранённая бутылка
+          <select value={selectedBottles[bottle.id] ?? ''} onChange={event => {
+            selectSavedBottle(bottle.id, savedBottles?.find(item => item.id === event.currentTarget.value))
+          }}>
+            <option value="">Вручную</option>
+            {savedBottles?.filter(saved => saved.axis === bottle.axis)
+              .map(saved => <option key={saved.id} value={saved.id}>{describeBottle(saved)}</option>)}
+          </select>
+        </label>}
         <label>{bottle.title}: {bottle.axis === 'gh' ? 'GH' : 'щёлочность'} концентрата, мг/л CaCO₃
           <input name={`${bottle.id}-stock`} inputMode="decimal" value={concentrations[bottle.id] ?? ''}
-            onChange={event => setConcentrations({ ...concentrations, [bottle.id]: event.currentTarget.value })} />
+            onChange={event => applyBottle(bottle.id, event.currentTarget.value)} />
         </label>
         <label>{bottle.title}: доза концентрата, мл<input name={`${bottle.id}-ml`} inputMode="decimal" /></label>
       </fieldset>)}
