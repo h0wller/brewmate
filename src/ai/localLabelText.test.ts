@@ -39,6 +39,14 @@ describe('other explicit formatting on a printed label', () => {
 })
 
 describe('bilingual processing on a multi-column label', () => {
+  const repeated = 'PROCESO/PROCESS:\nLAVADO/WASHED\nPROCESO/PROCESS:\nLAVADO/WASHED'
+  it('does not let repeated bilingual blocks hide a conflicting process', () => {
+    expect(localLabelFields(repeated + '\nProcess: natural').process).toBeUndefined()
+  })
+  it('counts repeated confirmations of the same process once', () => {
+    expect(localLabelFields(repeated).process).toBe('washed')
+    expect(localLabelFields(repeated + '\nProcess: WASHED\nОбработка: мытая').process).toBe('washed')
+  })
   it('reads an explicit translation pair even with an intervening numeric row', () => {
     expect(localLabelFields('ORIGEN / ORIGIN:\n\nPROCESO/PROCESS:\n\n6600\n\nLAVADO/WASHED\nNSA-0019103-2024'))
       .toEqual({ name: '', origin: '', notes: '', process: 'washed' })
@@ -53,6 +61,7 @@ describe('bilingual processing on a multi-column label', () => {
     for (const text of [
       'LAVADO/WASHED',
       'PROCESO/PROCESS:\nWashed',
+      'PROCESO/PROCESS:\nNATURAL/NATURAL',
       'PROCESO/PROCESS:\nNATURAL/WASHED',
       'PROCESO/PROCESS:\nFarm: Sierra\nLAVADO/WASHED',
       'PROCESO/PROCESS:\nLAVADO/WASHED + HONEY',
