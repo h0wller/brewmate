@@ -40,7 +40,7 @@ for (const width of [320, 390]) {
       await page.screenshot({ fullPage: true, path: info.outputPath(`concentrate-1-guide-${width}.png`) })
       await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
       await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
-      await expect(page.getByText(/не публикует концентрацию в мг\/л CaCO₃ на мл/)).toBeVisible()
+      await expect(page.getByText(/не публикуют концентрацию в мг\/л CaCO₃ на мл/)).toBeVisible()
       await noOverflow(page)
 
       // Record the bottle once: exact salt form, mass and finished volume.
