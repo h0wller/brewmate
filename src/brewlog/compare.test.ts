@@ -185,3 +185,16 @@ it('compares only recorded V60 water values, separately from plan changes', () =
   expect(compareCups(cup, cup).water).toEqual({ first: 'Не указана', second: 'Не указана' })
   expect(compareCups(a, { ...b, method: 'french' }).water).toBeUndefined()
 })
+
+it('qualifies water evidence even when comparing ordinary V60 cups', () => {
+  const a = { ...cup, waterSnapshot: { name: 'Фильтр', gh: 0 } }
+  expect(compareCups(a, cup).context).toContain('вода указана только для одной чашки')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Фильтр', gh: 15 } }).context)
+    .toContain('записи о воде различаются; это не доказывает её влияние на вкус')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Другая вода', gh: 0 } }).context)
+    .toContain('записи о воде различаются; это не доказывает её влияние на вкус')
+  expect(compareCups(a, a).context)
+    .toContain('совпадение записанных данных не подтверждает одинаковый состав воды')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Фильтр' } }).context)
+    .toContain('записанных данных недостаточно, чтобы подтвердить одинаковый состав воды')
+})

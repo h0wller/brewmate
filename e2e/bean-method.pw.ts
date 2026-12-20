@@ -356,7 +356,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
     await expect(profile).toHaveValue(name)
     await page.goto('/#/journal/source')
     await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
-    await expect(parameter.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе','Температуру воды'])
+    await expect(parameter.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе','Температуру воды', 'Профиль воды'])
     await expect(resume).toHaveCount(0)
   }
   await page.goto('/#/')

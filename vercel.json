@@ -16,9 +16,11 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/switch-cup-water": false,
+      "dot/mix-to-water-profile": false,
       "feat/edit-starter-v60": false,
       "dot/recipe-water-plan": false,
-      "dot/switch-cup-water": false,
+      "dot/v60-water-trial": false,
       "feat/bean-knowledge-refresh": false,
       "dot/first-cup-safe-retry": false,
       "feat/glossary-review": false,
