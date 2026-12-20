@@ -122,15 +122,37 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   })
   const [selectedBottles, setSelectedBottles] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   // A bottle recorded while this mixer is already open must become selectable without reopening it.
+  // If the selected bottle changed or disappeared, its old concentration and mix result are no longer valid.
   useEffect(() => {
     if (!bottlesVersion) return
-    try { setSavedBottles(loadBottles()) } catch { setSavedBottles(null) }
+    let next: ConcentrateBottle[] | null
+    try { next = loadBottles() } catch { next = null }
+    setSavedBottles(next)
+    let invalidated = false
+    for (const bottle of bottles) {
+      const id = selectedBottles[bottle.id]
+      if (!id) continue
+      const saved = next?.find(item => item.id === id)
+      if (!saved || fieldNumber.format(bottleConcentration(saved)) !== concentrations[bottle.id]) {
+        invalidated = true
+        setSelectedBottles(previous => ({ ...previous, [bottle.id]: '' }))
+        setConcentrations(previous => ({ ...previous, [bottle.id]: '' }))
+      }
+    }
+    if (invalidated) setMix(undefined)
+    // Selection and field values are read at the moment the bottle list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bottlesVersion])
   const [mix, setMix] = useState<ReturnType<typeof mixWater>>()
   const [error, setError] = useState('')
 
-  const applyBottle = (bottle: typeof bottles[number]['id'], value: string) => {
-    setConcentrations(previous => ({ ...previous, [bottle]: value }))
+  const applyBottle = (bottleId: typeof bottles[number]['id'], value: string) => {
+    setConcentrations(previous => ({ ...previous, [bottleId]: value }))
+    const id = selectedBottles[bottleId]
+    const saved = id ? savedBottles?.find(item => item.id === id) : undefined
+    if (id && (!saved || fieldNumber.format(bottleConcentration(saved)) !== value)) {
+      setSelectedBottles(previous => ({ ...previous, [bottleId]: '' }))
+    }
     setError('')
     setMix(undefined)
   }
@@ -201,7 +223,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         </label>}
         <label>{bottle.title}: {bottle.axis === 'gh' ? 'GH' : 'щёлочность'} концентрата, мг/л CaCO₃
           <input name={`${bottle.id}-stock`} inputMode="decimal" value={concentrations[bottle.id] ?? ''}
-            onChange={event => setConcentrations({ ...concentrations, [bottle.id]: event.currentTarget.value })} />
+            onChange={event => applyBottle(bottle.id, event.currentTarget.value)} />
         </label>
         <label>{bottle.title}: доза концентрата, мл<input name={`${bottle.id}-ml`} inputMode="decimal" /></label>
       </fieldset>)}

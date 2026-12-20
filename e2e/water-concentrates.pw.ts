@@ -179,3 +179,69 @@ test('known-concentration bottle fills only its axis and empty stays unknown at 
   await expect(page.getByText('Расчётный итог: GH 0 мг/л CaCO₃ · щёлочность 25 мг/л CaCO₃.', { exact: true })).toBeVisible()
   await noOverflow(page)
 })
+
+test('editing or deleting the selected bottle invalidates the calculated mix at 320px', async ({ page, context }, info) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/lab/water')
+  await context.setOffline(true)
+  // Mixer stays open while the bottle above it is recorded, edited and deleted.
+  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  await page.getByText('Мои концентраты', { exact: true }).click()
+  await button(page, 'Добавить концентрат').click()
+  const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
+  await bottleForm.getByLabel('Название концентрата').fill('Магний регрессия')
+  await bottleForm.getByLabel('Точная форма соли').selectOption('MgSO4-7H2O')
+  await expect(bottleForm.getByLabel('Точная форма соли')).toHaveValue('MgSO4-7H2O')
+  await bottleForm.getByLabel('Масса соли, г').fill('2,463')
+  await bottleForm.getByLabel('Объём готового концентрата, мл').fill('1000')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Магний регрессия')).toBeVisible()
+  const [saved] = await page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key) ?? '[]'), BOTTLES_KEY) as Array<{ id: string }>
+
+  const bottleSelect = mixer.getByLabel('Магний: сохранённая бутылка')
+  const concentration = mixer.getByLabel('Магний: GH концентрата, мг/л CaCO₃')
+  await bottleSelect.selectOption(saved.id)
+  await expect(bottleSelect).toHaveValue(saved.id)
+  await expect(concentration).toHaveValue(/^1000\./)
+  await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
+  await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+  await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByText(/Добавят концентраты: GH 40,01/)).toBeVisible()
+  await expect(button(page, 'Сохранить как профиль')).toBeVisible()
+
+  // Halve the selected bottle's salt mass without closing the mixer.
+  await record(page, 'Магний регрессия').click()
+  await bottleForm.getByLabel('Масса соли, г').fill('1,2315')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Магний регрессия')).toBeVisible()
+  await expect(bottleSelect).toHaveValue('')
+  await expect(concentration).toHaveValue('')
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+  await expect(page.getByText(/Расчётный итог:/)).toHaveCount(0)
+  await page.screenshot({ fullPage: true, path: info.outputPath('concentrate-5-regression-320.png') })
+
+  // Reselecting uses the new concentration; dose 40 мл of the halved stock adds GH 20.
+  await bottleSelect.selectOption(saved.id)
+  await expect(bottleSelect).toHaveValue(saved.id)
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByText(/Добавят концентраты: GH 20 мг\/л/)).toBeVisible()
+
+  // Manual concentration entry must not keep pretending the value came from the bottle.
+  await concentration.fill('999')
+  await expect(bottleSelect).toHaveValue('')
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+
+  // Deleting the selected bottle also invalidates a calculated result.
+  await bottleSelect.selectOption(saved.id)
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(button(page, 'Сохранить как профиль')).toBeVisible()
+  await record(page, 'Магний регрессия').click()
+  page.once('dialog', dialog => dialog.accept())
+  await bottleForm.getByRole('button', { name: 'Удалить концентрат' }).click()
+  await expect(mixer.getByLabel('Магний: сохранённая бутылка')).toHaveCount(0)
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+  await noOverflow(page)
+})

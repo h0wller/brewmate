@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/water-concentrates-guide": false,
       "dot/cupping-room-share": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
