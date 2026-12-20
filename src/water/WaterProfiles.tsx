@@ -3,6 +3,7 @@ import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
 import { loadWaterProfiles, parseAmount, saveWaterProfiles, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
+import { ConcentrateBottles } from './ConcentrateBottles'
 import './water.css'
 
 const calculatedSource = 'Расчёт из концентратов (не измерение)'
@@ -21,6 +22,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [bottleVersion, setBottleVersion] = useState(0)
   const [focusCalculatedHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
 
   function open(profile: WaterProfile | null) {
@@ -110,7 +112,13 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p><strong>Щёлочность</strong> показывает, сколько кислоты может нейтрализовать вода. Оба показателя указывают в мг/л в пересчёте на CaCO₃.</p>
           <p><strong>TDS</strong> — общее количество растворённых веществ в мг/л. При одинаковом TDS в одной воде может быть больше кальция, в другой — натрия. Поэтому по одному TDS нельзя определить ни жёсткость, ни щёлочность.</p>
         </details>
-        <ConcentrateMixer onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
+        <details>
+          <summary>Вода под зерно: старт эксперимента V60</summary>
+          <p>BrewMate не подбирает воду по стране, высоте или сорту зерна: один и тот же лот по-разному раскрывается с обжаркой, помолом и рецептом, а наука пока не даёт универсального профиля. Начни с вашей базовой воды A в V60. Для Б измени только дозу одного буфера, остальное оставь прежним и долей до того же объёма. Запиши время пролива, кислотность, сладость, баланс и выбор «лучше A / Б / без разницы», пробуй вслепую и повтори в другой день с другим порядком. Один выбор — наблюдение; повторяющийся — ваш профиль для этого лота и метода.</p>
+          <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
+        </details>
+        <ConcentrateBottles onChanged={() => setBottleVersion(version => version + 1)} />
+        <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>
