@@ -96,6 +96,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   const logBrew = () => {
     const curve = getCurve()
     const water = recipe.method === 'v60' ? getWater() : undefined
+    const waterTrialTarget = recipe.method === 'v60' ? waterSnapshot(recipe.waterTrialTarget) : undefined
     // A paused cup can still be recorded after a profile change. Keep the plan
     // but do not assert that the original grinder was used.
     const grind = checkGrinder && !checkGrinder() && recipe.grind?.grinder
@@ -109,6 +110,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
       beanRoastDate: recipe.beanRoastDate,
       waterTdsBand: recipe.waterTdsBand,
       ...(water ? { waterSnapshot: water } : {}),
+      ...(waterTrialTarget ? { waterTrialTarget } : {}),
       title: recipe.title,
       method: recipe.method,
       doseG: recipe.doseG,

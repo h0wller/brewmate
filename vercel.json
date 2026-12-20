@@ -18,6 +18,7 @@
     "deploymentEnabled": {
       "feat/edit-starter-v60": false,
       "dot/recipe-water-plan": false,
+      "dot/v60-water-trial": false,
       "feat/bean-knowledge-refresh": false,
       "dot/first-cup-safe-retry": false,
       "feat/glossary-review": false,

@@ -4,6 +4,7 @@ import { migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { sameWaterRecord } from './brewlog/waterTrial'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
@@ -175,7 +176,9 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
     const actual = repeatPlanFromLog(current)
     // Both plans have a fixed allowlist and canonical grind/step field order.
     // Notes, ratings, measurements and timestamps are not plan fields.
-    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed)
+    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
+      (log.method !== 'v60' || (sameWaterRecord(current.waterSnapshot, log.waterSnapshot) &&
+        sameWaterRecord(current.waterTrialTarget, log.waterTrialTarget)))
   } catch { return false }
 }
 
