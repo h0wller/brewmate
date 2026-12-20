@@ -1,0 +1,144 @@
+import { expect, test, chromium, webkit, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { BOTTLES_KEY } from '../src/water/bottles'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const record = (page: Page, name: string) => page.locator('.library-record-primary').filter({ hasText: name })
+const backup = (page: Page) => page.getByRole('region', { name: 'Резервная копия' })
+const noOverflow = async (page: Page) => expect(await page.evaluate(() =>
+  document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+for (const width of [320, 390]) {
+  test(`saved concentrate bottle goes from recipe to cold offline repeat at ${width}px`, async ({ browserName, baseURL, request }, info) => {
+    test.setTimeout(120_000)
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    const engine = browserName === 'webkit' ? webkit : chromium
+    const launch = (dir: string, offline = false) => engine.launchPersistentContext(info.outputPath(dir), {
+      baseURL, offline, isMobile: true, hasTouch: true, viewport: { width, height: 740 },
+    })
+    const bottles = (page: Page) => page.evaluate(key =>
+      JSON.parse(localStorage.getItem(key) ?? '[]'), BOTTLES_KEY)
+
+    const original = await launch('original')
+    try {
+      const page = await original.newPage()
+      await page.goto('/#/lab')
+      await page.evaluate(async () => { await navigator.serviceWorker.ready })
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+      if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+      await original.setOffline(true)
+      await button(page, 'Вода').click()
+
+      // Beginner guide, ready concentrates and the V60 experiment start stay on this screen.
+      await page.getByText('Как приготовить свой концентрат', { exact: true }).click()
+      await expect(page.getByText(/1,469 г/)).toBeVisible()
+      await expect(page.getByText(/конечный 1,000 л/)).toBeVisible()
+      await page.screenshot({ path: info.outputPath(`concentrate-1-guide-${width}.png`) })
+      await page.getByText('Готовые концентраты: Lotus и APAX', { exact: true }).click()
+      await expect(page.getByText(/Simple and Sweet/)).toBeVisible()
+      await expect(page.getByText(/не публикует концентрацию в мг\/л CaCO₃ на мл/)).toBeVisible()
+      await page.getByText('Вода под зерно: старт эксперимента V60', { exact: true }).click()
+      await expect(page.getByText(/не подбирает воду по стране/)).toBeVisible()
+      await noOverflow(page)
+
+      // Record the bottle once: exact salt form, mass and finished volume.
+      await page.getByText('Мои концентраты', { exact: true }).click()
+      await button(page, 'Добавить концентрат').click()
+      const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
+      await bottleForm.getByLabel('Название концентрата').fill('Магний домашний')
+      await bottleForm.getByLabel('Точная форма соли').selectOption('MgSO4-7H2O')
+      await bottleForm.getByLabel('Масса соли, г').fill('2,463')
+      await bottleForm.getByLabel('Объём готового концентрата, мл').fill('1000')
+      await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+      await expect(record(page, 'Магний домашний')).toContainText('GH 1 000,14 мг/л CaCO₃')
+      await page.screenshot({ path: info.outputPath(`concentrate-2-bottle-${width}.png`) })
+      const [saved] = await bottles(page) as Array<Record<string, unknown>>
+      expect(saved).toMatchObject({ name: 'Магний домашний', axis: 'gh', salt: 'MgSO4-7H2O', massG: 2.463, finalMl: 1000 })
+      expect(saved).not.toHaveProperty('concentration')
+
+      // Pick the saved bottle in the existing mixer; its concentration is derived, not retyped.
+      await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+      const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+      await mixer.getByLabel('Магний: сохранённая бутылка').selectOption(saved.id as string)
+      await expect(mixer.getByLabel('Магний: GH концентрата, мг/л CaCO₃')).toHaveValue(/^1000\.\d+$/)
+      await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
+      await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+      await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+      await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+      await expect(page.getByText('Добавят концентраты: GH 40,01 мг/л CaCO₃ · щёлочность 0 мг/л CaCO₃.', { exact: true })).toBeVisible()
+      await expect(page.getByText('Это расчёт, не измерение. TDS и pH не рассчитаны.', { exact: true })).toBeVisible()
+      await page.screenshot({ path: info.outputPath(`concentrate-3-mix-${width}.png`) })
+      await noOverflow(page)
+    } finally { await original.close() }
+
+    // Cold offline restart of the same profile: the bottle is still there and selectable.
+    const reopened = await launch('original', true)
+    const path = info.outputPath('backup.json')
+    try {
+      const page = await reopened.newPage()
+      await page.goto('/#/lab/water')
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await expect(record(page, 'Магний домашний')).toContainText('MgSO₄·7H₂O')
+      await page.screenshot({ path: info.outputPath(`concentrate-4-offline-${width}.png`) })
+      await button(page, 'Настройки').click()
+      const downloading = page.waitForEvent('download')
+      await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+      await (await downloading).saveAs(path)
+      const json = JSON.parse(await readFile(path, 'utf8'))
+      expect(json.waterConcentrates).toEqual([
+        expect.objectContaining({ name: 'Магний домашний', salt: 'MgSO4-7H2O', massG: 2.463, finalMl: 1000 }),
+      ])
+      expect(json.waterConcentrates[0]).not.toHaveProperty('concentration')
+    } finally { await reopened.close() }
+
+    const clean = await launch('clean')
+    try {
+      const page = await clean.newPage()
+      await page.goto('/#/settings')
+      expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
+      const upload = backup(page).locator('input[type=file]')
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено концентратов: 1')
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено концентратов: 0')
+      await page.goto('/#/lab/water')
+      await expect(record(page, 'Магний домашний')).toBeVisible()
+      expect(await bottles(page)).toHaveLength(1)
+      await noOverflow(page)
+    } finally { await clean.close() }
+  })
+}
+
+test('known-concentration bottle fills only its axis and empty stays unknown at 320px', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/lab/water')
+  await context.setOffline(true)
+  await page.getByText('Мои концентраты', { exact: true }).click()
+  await button(page, 'Добавить концентрат').click()
+  const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
+  await bottleForm.getByLabel('Название концентрата').fill('Буфер известный')
+  await bottleForm.getByLabel('Что добавляет концентрат').selectOption('alkalinity')
+  await expect(bottleForm.getByLabel('Что добавляет концентрат')).toHaveValue('alkalinity')
+  await bottleForm.getByLabel('Как записан концентрат').selectOption('known')
+  await expect(bottleForm.getByLabel('Как записан концентрат')).toHaveValue('known')
+  await expect(bottleForm.getByLabel(/Концентрация по оси/)).toBeVisible()
+  await expect(bottleForm.getByLabel('Точная форма соли')).toHaveCount(0)
+  await bottleForm.getByLabel(/Концентрация по оси/).fill('1000')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Буфер известный')).toContainText('известная концентрация')
+
+  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  await mixer.getByLabel('Буфер: доза концентрата, мл').fill('25')
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByRole('alert')).toContainText('Буфер: нужна концентрация')
+  const [saved] = await page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key) ?? '[]'), BOTTLES_KEY) as Array<{ id: string }>
+  await mixer.getByLabel('Буфер: сохранённая бутылка').selectOption(saved.id)
+  await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+  await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByText('Добавят концентраты: GH 0 мг/л CaCO₃ · щёлочность 25 мг/л CaCO₃.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Расчётный итог: GH 0 мг/л CaCO₃ · щёлочность 25 мг/л CaCO₃.', { exact: true })).toBeVisible()
+  await noOverflow(page)
+})

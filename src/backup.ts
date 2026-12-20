@@ -8,6 +8,7 @@ import type { DialInProfile } from './beans/dialInProfile'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import { loadWaterProfiles } from './water/profiles'
+import { loadBottles } from './water/bottles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 
@@ -200,7 +201,13 @@ export function prepareLocalBackupDownload(
   } catch {
     notices.push('Копия неполная. Не удалось прочитать профили воды.')
   }
-  const content = { ...backup, ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}) }
+  let waterConcentrates: ReturnType<typeof loadBottles> = []
+  try {
+    waterConcentrates = loadBottles()
+  } catch {
+    notices.push('Копия неполная. Не удалось прочитать концентраты.')
+  }
+  const content = { ...backup, ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
   const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
