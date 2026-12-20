@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/cupping-room-share": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
       "dot/mix-to-water-profile": false,
