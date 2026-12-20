@@ -68,6 +68,16 @@ for (const width of [320, 390]) {
       await expect(page.getByText('Добавят концентраты: GH 40,01 мг/л CaCO₃ · щёлочность 0 мг/л CaCO₃.', { exact: true })).toBeVisible()
       await expect(page.getByText('Это расчёт, не измерение. TDS и pH не рассчитаны.', { exact: true })).toBeVisible()
       await page.screenshot({ path: info.outputPath(`concentrate-3-mix-${width}.png`) })
+
+      // #386 path: the calculated mix becomes a water profile only after an explicit save.
+      await button(page, 'Сохранить как профиль').click()
+      await expect(page.getByRole('heading', { name: 'Профиль из расчёта' })).toBeVisible()
+      await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue(/^40\./)
+      await expect(page.getByLabel(/Щёлочность, мг/)).toHaveValue('0')
+      await expect(page.getByLabel(/^TDS/)).toHaveValue('')
+      await page.getByLabel('Название воды').fill('Смесь из бутылки')
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'Смесь из бутылки')).toBeVisible()
       await noOverflow(page)
     } finally { await original.close() }
 
@@ -79,6 +89,7 @@ for (const width of [320, 390]) {
       await page.goto('/#/lab/water')
       expect(await page.evaluate(() => navigator.onLine)).toBe(false)
       await expect(record(page, 'Магний домашний')).toContainText('MgSO₄·7H₂O')
+      await expect(record(page, 'Смесь из бутылки')).toBeVisible()
       await page.screenshot({ path: info.outputPath(`concentrate-4-offline-${width}.png`) })
       await button(page, 'Настройки').click()
       const downloading = page.waitForEvent('download')
@@ -89,6 +100,10 @@ for (const width of [320, 390]) {
         expect.objectContaining({ name: 'Магний домашний', salt: 'MgSO4-7H2O', massG: 2.463, finalMl: 1000 }),
       ])
       expect(json.waterConcentrates[0]).not.toHaveProperty('concentration')
+      expect(json.waterProfiles).toEqual([
+        expect.objectContaining({ name: 'Смесь из бутылки', alkalinity: 0, source: 'Расчёт из концентратов (не измерение)' }),
+      ])
+      expect(json.waterProfiles[0].gh).toBeCloseTo(40.01, 1)
     } finally { await reopened.close() }
 
     const clean = await launch('clean')
@@ -99,10 +114,12 @@ for (const width of [320, 390]) {
       const upload = backup(page).locator('input[type=file]')
       await upload.setInputFiles(path)
       await expect(backup(page).getByRole('status')).toContainText('Добавлено концентратов: 1')
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено профилей воды: 1')
       await upload.setInputFiles(path)
       await expect(backup(page).getByRole('status')).toContainText('Добавлено концентратов: 0')
       await page.goto('/#/lab/water')
       await expect(record(page, 'Магний домашний')).toBeVisible()
+      await expect(record(page, 'Смесь из бутылки')).toBeVisible()
       expect(await bottles(page)).toHaveLength(1)
       await noOverflow(page)
     } finally { await clean.close() }
