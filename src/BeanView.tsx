@@ -433,9 +433,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         <div className="small" style={{ margin: '8px 0 0' }}>
           {aiCfg
             ? `AI — свой ключ: ${aiCfg.provider} · ${aiCfg.model}`
-            : 'AI по фото пачки — бесплатно, несколько раз в день. Без лимита — со своим ключом.'}{' '}
+            : 'AI по фото пачки — через сервер BrewMate, с дневным лимитом запросов.'}{' '}
           <button type="button" className="linkBtn" onClick={onOpenAI}>
-            {aiCfg ? 'изменить' : 'свой ключ'}
+            {aiCfg ? 'изменить' : 'настроить AI'}
           </button>
         </div>
       </div>

@@ -1,73 +1,161 @@
-import { useState } from 'react'
-import { AI_PROVIDERS, clearAIConfig, pingAI, saveAIConfig } from './ai/client'
+import { useId, useState } from 'react'
+import { AI_PROVIDERS, AIError, clearAIConfig, pingAI, saveAIConfig } from './ai/client'
 import type { AIConfig } from './ai/client'
+import './aiSettings.css'
+
+type Mode = 'brewmate' | 'own'
 
 export function AISettings({ initial, onDone, onCancel }: {
   initial: AIConfig | null
-  onDone: (c: AIConfig) => void
+  onDone: () => void
   onCancel: () => void
 }) {
-  const [c, setC] = useState<AIConfig>(
-    initial ?? { provider: 'qwen', baseUrl: AI_PROVIDERS[0].baseUrl, apiKey: '', model: AI_PROVIDERS[0].model }
-  )
+  const id = useId()
+  const [mode, setMode] = useState<Mode>(initial?.apiKey?.trim() ? 'own' : 'brewmate')
+  const [c, setC] = useState<AIConfig>(() => initial ?? {
+    provider: AI_PROVIDERS[0].id,
+    baseUrl: AI_PROVIDERS[0].baseUrl,
+    apiKey: '',
+    model: AI_PROVIDERS[0].model,
+  })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const pick = (id: string) => {
-    const p = AI_PROVIDERS.find(x => x.id === id)!
-    setC({ ...c, provider: id, baseUrl: p.baseUrl || c.baseUrl, model: p.model || c.model })
-    setMsg('')
+  const pickProvider = (provider: string) => {
+    if (provider === c.provider) return
+    const p = AI_PROVIDERS.find(x => x.id === provider)
+    if (!p) return
+    setC({ ...c, provider, baseUrl: p.baseUrl || c.baseUrl, model: p.model || c.model, apiKey: '' })
+    setMsg(c.apiKey ? 'Провайдер изменён — введи API-ключ заново.' : '')
   }
+
+  const changeBaseUrl = (baseUrl: string) => {
+    if (baseUrl === c.baseUrl) return
+    setC({ ...c, baseUrl, apiKey: '' })
+    setMsg(c.apiKey ? 'Адрес изменён — введи API-ключ заново.' : '')
+  }
+
+  const changeField = (patch: Partial<AIConfig>) => {
+    setC({ ...c, ...patch })
+    if (msg) setMsg('')
+  }
+
+  const canSubmit = Boolean(c.apiKey.trim() && c.baseUrl.trim() && c.model.trim())
 
   const test = async () => {
-    setBusy(true); setMsg('')
-    try { const r = await pingAI(c); setMsg('✅ Модель отвечает: ' + r.slice(0, 80)) }
-    catch (e) { setMsg('❌ ' + (e as Error).message) }
-    setBusy(false)
+    if (!canSubmit || busy) return
+    setBusy(true)
+    setMsg('')
+    try {
+      await pingAI({ ...c, apiKey: c.apiKey.trim(), baseUrl: c.baseUrl.trim(), model: c.model.trim() })
+      setMsg('✅ Подключение работает: тестовый текстовый запрос выполнен.')
+    } catch (e) {
+      setMsg('❌ ' + (e instanceof AIError ? e.message : 'Не удалось проверить подключение. Проверь Base URL, модель и ключ.'))
+    } finally {
+      setBusy(false)
+    }
   }
 
+  const save = () => {
+    if (!canSubmit || busy) return
+    const next: AIConfig = { ...c, apiKey: c.apiKey.trim(), baseUrl: c.baseUrl.trim(), model: c.model.trim() }
+    if (!saveAIConfig(next)) {
+      setMsg('Не удалось сохранить настройки AI на устройстве. Проверь доступ к хранилищу.')
+      return
+    }
+    onDone()
+  }
+
+  const removeKey = () => {
+    if (!clearAIConfig()) {
+      setMsg('Не удалось удалить настройки AI с устройства. Проверь доступ к хранилищу и повтори попытку.')
+      return
+    }
+    onDone()
+  }
+
+  const removeButton = initial && (
+    <button type="button" className="btn secondary" disabled={busy} onClick={removeKey}>
+      Убрать свой ключ (вернуться к BrewMate)
+    </button>
+  )
+
   return (
-    <div className="card" style={{ display: 'block', cursor: 'default' }}>
-      <div className="small" style={{ margin: '0 0 8px' }}>Свой AI-провайдер (любой OpenAI-совместимый API). Ключ хранится только на этом устройстве.</div>
-      <div className="lotChips">
-        {AI_PROVIDERS.map(p => (
-          <button key={p.id} className={'chip' + (c.provider === p.id ? ' on' : '')} onClick={() => pick(p.id)}>
-            {p.label}
+    <div className="card ai-settings">
+      <fieldset className="ai-group">
+        <legend>Режим AI</legend>
+        <label className="ai-choice">
+          <input type="radio" name={id + '-mode'} value="brewmate" checked={mode === 'brewmate'}
+            aria-describedby={id + '-brewmate-note'}
+            onChange={() => { setMode('brewmate'); setMsg('') }} />
+          <span>BrewMate, без своего ключа</span>
+        </label>
+        <p id={id + '-brewmate-note'} className="small">
+          Фото пачки отправляется на сервер BrewMate только после нажатия «Распознать». Действует дневной лимит запросов.
+        </p>
+        <label className="ai-choice">
+          <input type="radio" name={id + '-mode'} value="own" checked={mode === 'own'}
+            aria-describedby={id + '-own-note'}
+            onChange={() => { setMode('own'); setMsg('') }} />
+          <span>Свой провайдер</span>
+        </label>
+        <p id={id + '-own-note'} className="small">
+          Запросы идут напрямую в выбранный сервис по его адресу. Фото пачки уйдёт туда же. У провайдера могут быть свои лимиты и оплата — свой ключ их не отменяет.
+        </p>
+      </fieldset>
+
+      {mode === 'brewmate' ? (
+        <div className="ai-panel">
+          <p className="small">
+            Ключ не нужен: BrewMate распознаёт пачку через свой сервер. Локальное чтение этикетки на устройстве («Прочитать на устройстве») ничего не отправляет.
+          </p>
+          {removeButton}
+        </div>
+      ) : (
+        <div className="ai-panel">
+          <fieldset className="ai-group">
+            <legend>Провайдер</legend>
+            {AI_PROVIDERS.map(p => (
+              <label key={p.id} className="ai-choice">
+                <input type="radio" name={id + '-provider'} value={p.id} checked={c.provider === p.id}
+                  onChange={() => pickProvider(p.id)} />
+                <span>{p.label}</span>
+              </label>
+            ))}
+          </fieldset>
+
+          <label className="ai-field" htmlFor={id + '-key'}>API-ключ</label>
+          <input id={id + '-key'} type="password" autoComplete="off" spellCheck={false} value={c.apiKey}
+            onChange={e => changeField({ apiKey: e.target.value })} placeholder="sk-…" />
+          <p className="small">
+            Ключ хранится только на этом устройстве и привязан к текущему адресу. После смены провайдера или Base URL введи его заново.
+          </p>
+
+          <label className="ai-field" htmlFor={id + '-url'}>Base URL</label>
+          <input id={id + '-url'} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={c.baseUrl}
+            onChange={e => changeBaseUrl(e.target.value)} />
+
+          <label className="ai-field" htmlFor={id + '-model'}>Модель</label>
+          <input id={id + '-model'} autoCapitalize="none" spellCheck={false} value={c.model}
+            onChange={e => changeField({ model: e.target.value })} />
+
+          <p className="small">
+            Фото пачки уйдёт напрямую выбранному сервису только после нажатия «Распознать». Локальное чтение этикетки на устройстве («Прочитать на устройстве») ничего не отправляет.
+          </p>
+          <p className="small">
+            «Проверить подключение» отправляет тестовый текстовый запрос к модели — это не проверка распознавания фото.
+          </p>
+
+          <button type="button" className="btn" disabled={!canSubmit || busy} onClick={save}>Сохранить</button>
+          <button type="button" className="btn secondary" disabled={!canSubmit || busy} onClick={() => void test()}>
+            {busy ? 'Проверяю…' : 'Проверить подключение'}
           </button>
-        ))}
-      </div>
-      <div className="row"><label>API-ключ</label>
-        <input type="password" value={c.apiKey} onChange={e => setC({ ...c, apiKey: e.target.value })} placeholder="sk-…" /></div>
-      <div className="row"><label>Base URL</label>
-        <input value={c.baseUrl} onChange={e => setC({ ...c, baseUrl: e.target.value })} /></div>
-      <div className="row"><label>Модель</label>
-        <input value={c.model} onChange={e => setC({ ...c, model: e.target.value })} /></div>
-
-      {msg && <div className="small" role="status" aria-live="polite" style={{ wordBreak: 'break-word' }}>{msg}</div>}
-
-      <button className="btn" disabled={!c.apiKey || !c.baseUrl || !c.model}
-        onClick={() => {
-          if (!saveAIConfig(c)) {
-            setMsg('Не удалось сохранить настройки AI на устройстве. Проверьте доступ к хранилищу.')
-            return
-          }
-          onDone(c)
-        }}>Сохранить</button>
-      <button className="btn secondary" disabled={!c.apiKey || !c.baseUrl || !c.model || busy} onClick={test}>
-        {busy ? 'Проверяю…' : 'Проверить'}
-      </button>
-      {initial && (
-        <button className="btn secondary" onClick={() => {
-          if (!clearAIConfig()) {
-            setMsg('Не удалось подтвердить удаление настроек AI. Проверьте доступ к хранилищу и повторите попытку.')
-            return
-          }
-          onCancel()
-        }}>
-          Убрать свой ключ (вернуться к бесплатному AI)
-        </button>
+          {removeButton}
+        </div>
       )}
-      <button className="btn secondary" onClick={onCancel}>Отмена</button>
+
+      <p className="small ai-status" role="status" aria-live="polite">{msg}</p>
+      <button type="button" className="btn secondary" disabled={busy} onClick={onCancel}>Отмена</button>
     </div>
   )
 }

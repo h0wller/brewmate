@@ -110,7 +110,8 @@
       "dot/cupping-single-entry": false,
       "dot/recipes-menu-label": false,
       "feat/equipment-catalog-search": false,
-      "fix/lab-water-equipment-rows": false
+      "fix/lab-water-equipment-rows": false,
+      "fix/ai-settings-clarity": false
     }
   }
 }
