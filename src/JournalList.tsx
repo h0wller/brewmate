@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
+import { linkedSeries } from './brewlog/series'
 import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
@@ -68,6 +69,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
     onExpandedPair?.(undefined)
     setRepeatError(undefined)
   }
+  const series = useMemo(() => linkedSeries(logs), [logs])
   const sorted = useMemo(() => [...logs].sort((a, b) => b.startedAt - a.startedAt), [logs])
   // Positions in the full journal stay the same as either search changes.
   const cupNumbers = useMemo(() => comparing
@@ -112,6 +114,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   }) : sorted
   const cards = matches.map(log => ({
     log,
+    inSeries: log.method === 'v60' && series.has(log),
     confirmedRating: hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined,
   })).filter(({ confirmedRating }) => ratingFilter === 'all' || (ratingFilter === 'rated') === (confirmedRating !== undefined))
   return (
@@ -280,13 +283,14 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           setRatingFilter('all')
         }}>Показать все чашки</button>
       )}
-      {cards.map(({ log: l, confirmedRating }) => (
+      {cards.map(({ log: l, confirmedRating, inSeries }) => (
         <div className="card library-record" key={l.id}>
           <button type="button" className="library-record-primary grow" onClick={() => onOpen(l.id)}>
             <span className="library-record-title">{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
               <span className="stars" aria-label={`Оценка: ${confirmedRating} из 5`}> {stars(confirmedRating)}</span>
             ) : null}</span>
-            {confirmedRating === undefined && (
+            {inSeries && <span className="meta">Серия V60 · {readDecision(l) ?? 'Нет вердикта'}</span>}
+            {confirmedRating === undefined && (!inSeries || l.rating !== undefined) && (
               <span className="meta">{l.rating === undefined ? 'Оценка не поставлена'
                 : Number.isInteger(l.rating) && l.rating >= 1 && l.rating <= 5
                   ? `Сохранённая оценка: ${l.rating}/5, источник не подтверждён`
