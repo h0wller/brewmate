@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/mix-to-water-profile": false,
       "feat/edit-starter-v60": false,
       "dot/recipe-water-plan": false,
       "dot/v60-water-trial": false,
