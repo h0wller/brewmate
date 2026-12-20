@@ -245,3 +245,84 @@ test('editing or deleting the selected bottle invalidates the calculated mix at 
   await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
   await noOverflow(page)
 })
+
+test('switching between saved bottles of one axis keeps the new selection at 320px', async ({ page, context }, info) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/lab/water')
+  await context.setOffline(true)
+  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  await page.getByText('Мои концентраты', { exact: true }).click()
+
+  await button(page, 'Добавить концентрат').click()
+  const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
+  await bottleForm.getByLabel('Название концентрата').fill('Магний А')
+  await bottleForm.getByLabel('Точная форма соли').selectOption('MgSO4-7H2O')
+  await expect(bottleForm.getByLabel('Точная форма соли')).toHaveValue('MgSO4-7H2O')
+  await bottleForm.getByLabel('Масса соли, г').fill('2,463')
+  await bottleForm.getByLabel('Объём готового концентрата, мл').fill('1000')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Магний А')).toBeVisible()
+
+  await button(page, 'Добавить концентрат').click()
+  await bottleForm.getByLabel('Название концентрата').fill('Магний Б')
+  await bottleForm.getByLabel('Как записан концентрат').selectOption('known')
+  await expect(bottleForm.getByLabel('Как записан концентрат')).toHaveValue('known')
+  await bottleForm.getByLabel(/Концентрация по оси/).fill('500')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Магний Б')).toBeVisible()
+
+  const byName = await page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ id: string; name: string }>, BOTTLES_KEY)
+  const bottleA = byName.find(bottle => bottle.name === 'Магний А')!
+  const bottleB = byName.find(bottle => bottle.name === 'Магний Б')!
+
+  const bottleSelect = mixer.getByLabel('Магний: сохранённая бутылка')
+  const concentration = mixer.getByLabel('Магний: GH концентрата, мг/л CaCO₃')
+  await bottleSelect.selectOption(bottleA.id)
+  await expect(bottleSelect).toHaveValue(bottleA.id)
+  await expect(concentration).toHaveValue(/^1000\./)
+  await bottleSelect.selectOption(bottleB.id)
+  await expect(bottleSelect).toHaveValue(bottleB.id)
+  await expect(concentration).toHaveValue('500')
+  await page.screenshot({ fullPage: true, path: info.outputPath('concentrate-6-switch-320.png') })
+
+  await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
+  await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+  await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByText(/Добавят концентраты: GH 20 мг\/л/)).toBeVisible()
+  await expect(button(page, 'Сохранить как профиль')).toBeVisible()
+
+  // Editing the selected bottle B invalidates the calculated mix.
+  await record(page, 'Магний Б').click()
+  await bottleForm.getByLabel(/Концентрация по оси/).fill('250')
+  await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Магний Б')).toBeVisible()
+  await expect(bottleSelect).toHaveValue('')
+  await expect(concentration).toHaveValue('')
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+  await expect(page.getByText(/Расчётный итог:/)).toHaveCount(0)
+
+  // Reselecting B uses its new concentration; manual entry returns the selection to manual.
+  await bottleSelect.selectOption(bottleB.id)
+  await expect(bottleSelect).toHaveValue(bottleB.id)
+  await expect(concentration).toHaveValue('250')
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(page.getByText(/Добавят концентраты: GH 10 мг\/л/)).toBeVisible()
+  await concentration.fill('999')
+  await expect(bottleSelect).toHaveValue('')
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+
+  // Deleting the selected bottle B also invalidates a calculated result.
+  await bottleSelect.selectOption(bottleB.id)
+  await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+  await expect(button(page, 'Сохранить как профиль')).toBeVisible()
+  await record(page, 'Магний Б').click()
+  page.once('dialog', dialog => dialog.accept())
+  await bottleForm.getByRole('button', { name: 'Удалить концентрат' }).click()
+  await expect(bottleSelect).toHaveValue('')
+  await expect(concentration).toHaveValue('')
+  await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
+  await noOverflow(page)
+})

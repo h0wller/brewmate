@@ -157,6 +157,18 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
     setMix(undefined)
   }
 
+  // An explicit pick from the list sets selection and concentration together;
+  // routing it through applyBottle would read the previous selection and clear the new one.
+  const selectSavedBottle = (bottleId: typeof bottles[number]['id'], saved: ConcentrateBottle | undefined) => {
+    setSelectedBottles(previous => ({ ...previous, [bottleId]: saved?.id ?? '' }))
+    setConcentrations(previous => ({
+      ...previous,
+      [bottleId]: saved ? fieldNumber.format(bottleConcentration(saved)) : '',
+    }))
+    setError('')
+    setMix(undefined)
+  }
+
   const calculate = (form: HTMLFormElement) => {
     const data = new FormData(form)
     const field = (name: string, label: string) => readAmount(data, name, label)
@@ -211,10 +223,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         <legend>{bottle.title}</legend>
         {savedBottles?.some(saved => saved.axis === bottle.axis) && <label>{bottle.title}: сохранённая бутылка
           <select value={selectedBottles[bottle.id] ?? ''} onChange={event => {
-            const id = event.currentTarget.value
-            setSelectedBottles(previous => ({ ...previous, [bottle.id]: id }))
-            const saved = savedBottles?.find(item => item.id === id)
-            applyBottle(bottle.id, saved ? fieldNumber.format(bottleConcentration(saved)) : '')
+            selectSavedBottle(bottle.id, savedBottles?.find(item => item.id === event.currentTarget.value))
           }}>
             <option value="">Вручную</option>
             {savedBottles?.filter(saved => saved.axis === bottle.axis)
