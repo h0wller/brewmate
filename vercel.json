@@ -19,6 +19,7 @@
       "feat/edit-starter-v60": false,
       "feat/bean-knowledge-refresh": false,
       "feat/glossary-review": false,
+      "test/glossary-required": false,
       "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
