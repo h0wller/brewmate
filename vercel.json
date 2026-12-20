@@ -1,7 +1,13 @@
 {
   "rewrites": [
-    { "source": "/r", "destination": "/index.html" },
-    { "source": "/r/", "destination": "/index.html" }
+    {
+      "source": "/r",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/r/",
+      "destination": "/index.html"
+    }
   ],
   "functions": {
     "api/vision.ts": {
@@ -112,7 +118,8 @@
       "dot/cupping-single-entry": false,
       "dot/recipes-menu-label": false,
       "feat/equipment-catalog-search": false,
-      "fix/lab-water-equipment-rows": false
+      "fix/lab-water-equipment-rows": false,
+      "dot/water-evidence-design": false
     }
   }
 }

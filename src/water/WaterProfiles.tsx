@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
 import { loadWaterProfiles, parseAmount, saveWaterProfiles, type WaterProfile } from './profiles'
+import { ConcentrateMixer } from './ConcentrateMixer'
 import './water.css'
 
 const amounts = [
@@ -102,6 +103,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p><strong>Щёлочность</strong> показывает, сколько кислоты может нейтрализовать вода. Оба показателя указывают в мг/л в пересчёте на CaCO₃.</p>
           <p><strong>TDS</strong> — общее количество растворённых веществ в мг/л. При одинаковом TDS в одной воде может быть больше кальция, в другой — натрия. Поэтому по одному TDS нельзя определить ни жёсткость, ни щёлочность.</p>
         </details>
+        <ConcentrateMixer />
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>
