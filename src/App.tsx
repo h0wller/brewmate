@@ -48,6 +48,7 @@ import { loadAIConfig } from './ai/client'
 import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
 import { formatRoute, shellSectionOf } from './route'
+import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
@@ -740,6 +741,7 @@ export default function App() {
           ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
             ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Рецепты».</p>
             : null}
+          <WeeklySummary logs={logs} />
         </div>
         )
       }

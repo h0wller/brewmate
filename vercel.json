@@ -119,7 +119,8 @@
       "dot/recipes-menu-label": false,
       "feat/equipment-catalog-search": false,
       "fix/lab-water-equipment-rows": false,
-      "dot/water-evidence-design": false
+      "dot/water-evidence-design": false,
+      "dot/today-weekly-summary": false
     }
   }
 }
