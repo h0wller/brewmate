@@ -5,6 +5,70 @@ const image = { name: 'bag.png', mimeType: 'image/png', buffer: tinyPng }
 test.use({ serviceWorkers: 'block' })
 
 for (const width of [320, 390]) {
+  test(`offline first V60 explains the starter, linked roaster and journal plans at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const region = (name: string) => page.getByRole('region', { name })
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.goto('/#/')
+    await expect(region('Новая пачка кофе')).toBeVisible()
+    await context.setOffline(true)
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Эфиопия Сидамо')
+    if (width === 390) await page.getByLabel('Разновидность').fill('Gesha')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('v60')
+    const lot = page.url()
+    const starter = region('Стартовый рецепт')
+    const baseReason = 'Почему этот план? Базовый V60 — на 1 г кофе берём 16 г воды.'
+    await expect(starter.getByText('Почему этот план?').locator('..')).toHaveText(baseReason)
+    await expect(starter).toContainText('15 г кофе · 240 г воды · 93 °C')
+    await fits()
+    await starter.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await page.getByLabel('Температура, °C', { exact: true }).fill('91')
+    await page.getByText('Источник: рецепт обжарщика', { exact: true }).click()
+    await page.getByLabel('Ссылка на рецепт обжарщика').fill('https://roaster.example/sidamo')
+    await button('Сохранить').click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+
+    await page.goto(lot)
+    const roaster = region('Рецепт обжарщика для этой партии')
+    await expect(roaster).toContainText('Почему этот план? Ты привязал рецепт обжарщика к этой партии.')
+    await expect(roaster).toContainText('91 °C')
+    await page.getByText('Посмотреть стартовый рецепт').click()
+    await expect(starter).toContainText(baseReason)
+    await fits()
+    await button('Заварить по рецепту обжарщика').click()
+    await expect(button('Старт')).toBeEnabled()
+    await page.clock.install()
+    await page.clock.fastForward(5000)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await button('Старт').click()
+    await page.clock.fastForward(181000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    if (width === 320) {
+      await button('Повторить').click()
+    } else {
+      await button('Оценка: 4 из 5').click()
+      await button('Баланс').click()
+      await expect(button('Баланс')).toHaveAttribute('aria-pressed', 'true')
+    }
+    await page.goto(lot)
+    const journal = region('Рецепт из журнала для этой партии')
+    await expect(journal).toContainText(width === 320
+      ? 'Почему этот план? В журнале ты выбрал «Повторить» для чашки из этой партии.'
+      : 'Почему этот план? В журнале у чашки из этой партии отметка «Баланс» и оценка 4 из 5.')
+    await expect(roaster).toHaveCount(0)
+    await fits()
+    await button('Заварить по плану из журнала').click()
+    await expect(button('Старт')).toBeEnabled()
+    await page.clock.fastForward(5000)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+  })
+
   test(`photo on Today confirms editable label before making a starter plan at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
     let requestBody: Record<string, unknown> | undefined
@@ -40,7 +104,7 @@ for (const width of [320, 390]) {
     await page.getByRole('combobox', { name: 'Способ заваривания', exact: true }).selectOption('v60')
     await expect(page.getByRole('combobox', { name: 'Вода', exact: true })).toHaveCount(0)
     const plan = page.getByRole('region', { name: 'Стартовый рецепт' })
-    await expect(plan.getByText('Почему так:')).toBeVisible()
+    await expect(plan.getByText('Почему этот план?').locator('..')).toHaveText('Почему этот план? Базовый V60 — для светлой обжарки вода горячее.')
     await expect(plan.locator('details')).not.toHaveAttribute('open', '')
     await expect(plan.getByRole('button', { name: 'Заварить', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
@@ -60,6 +124,26 @@ for (const width of [320, 390]) {
     expect(storedPlan.tempC).not.toBe(100)
   })
 }
+
+test('starter V60 explains the actual dark and fresh roast adjustments', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-10T12:00:00Z'))
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  await bag.getByRole('button', { name: 'Ввести вручную' }).click()
+  await bag.getByLabel('Название зерна').fill('Бразилия')
+  await bag.getByText('Обжарка и заметки').click()
+  await bag.getByRole('combobox', { name: 'Обжарка', exact: true }).selectOption('dark')
+  await bag.getByLabel('Дата обжарки').fill('2026-03-09')
+  await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
+  await page.getByLabel('Способ заваривания').selectOption('v60')
+  const plan = page.getByRole('region', { name: 'Стартовый рецепт' })
+  await expect(plan).toContainText('Базовый V60 — для тёмной обжарки вода прохладнее, для свежей обжарки предсмачивание дольше.')
+  await plan.getByRole('button', { name: 'Заварить' }).click()
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  const [recipe] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+  expect(recipe.tempC).toBe(90)
+  expect(recipe.steps[0].duration).toBe(60)
+})
 
 test('photo failure and explicit manual path both keep the first bean editable', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 })

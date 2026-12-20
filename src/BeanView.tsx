@@ -4,7 +4,7 @@ import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
   LEVEL_LABEL, METHODS, WATER_PROFILES, analyzeBeanPhoto, daysSince, recommend, recipeFromBean,
 } from './beans/engine'
-import type { MethodKey, MoccamasterMode, RoastLevel, WaterKey } from './beans/engine'
+import type { MethodKey, MoccamasterMode, Recommendation, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
 import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
@@ -46,6 +46,16 @@ function loadStarterWater() {
     const value: unknown = JSON.parse(localStorage.getItem(WATER_SOURCE_KEY) ?? 'null')
     return WATER_SOURCE_OPTIONS.some(([key]) => key === value) ? value as typeof WATER_SOURCE_OPTIONS[number][0] : 'unknown'
   } catch { return 'unknown' }
+}
+
+function v60Reason(bean: BeanProfile, rec: Recommendation) {
+  const changes = []
+  if (bean.roastLevel === 'light') changes.push('для светлой обжарки вода горячее')
+  if (bean.roastLevel === 'dark') changes.push('для тёмной обжарки вода прохладнее')
+  if (rec.bloom > METHODS.v60.bloom) changes.push('для свежей обжарки предсмачивание дольше')
+  return changes.length
+    ? `Базовый V60 — ${changes.join(', ')}.`
+    : `Базовый V60 — на 1 г кофе берём ${rec.ratio} г воды.`
 }
 
 export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
@@ -246,7 +256,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           <h2>Стартовый рецепт</h2>
           <p className="starter-plan"><b>{dose} г кофе · {Math.round(dose * rec.ratio)} г воды · {rec.temp} °C</b><br />
             Помол: {mySetting ? `${mySetting} · ${SIZE_LABEL[rec.size]}` : SIZE_LABEL[rec.size]}</p>
-          <p><b>Почему так:</b> {rationale}</p>
+          {method === 'v60'
+            ? <p><b>Почему этот план?</b> {v60Reason(bean, rec)}</p>
+            : <p><b>Почему так:</b> {rationale}</p>}
           <button type="button" className="btn" disabled={recipeBlocked} onClick={() => onStarterBrew(recipeFromBean(
             bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
           ))}>Заварить</button>
