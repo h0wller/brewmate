@@ -172,3 +172,16 @@ it('rejects reused profile names and historical labels without a profile identit
   expect(makeTrial(legacy, '25', 'new', 300, 'grind', grinder)).toBeUndefined()
   expect(makeTrial(legacy, 17, 'new', 300, 'doseG', grinder)).toBeDefined()
 })
+
+it('creates and resumes a water trial without changing the rest of the plan', () => {
+  const original = { ...cup, waterSnapshot: { name: 'Фильтр', gh: 0 } }
+  const picked = { name: 'Смесь', gh: 0, id: 'profile', source: 'Приватная заметка' }
+  const snapshot = { name: 'Смесь', gh: 0 }
+  expect(makeTrial(plan, original.waterSnapshot, 'same', 300, 'waterPlan', undefined, original.waterSnapshot)).toBeUndefined()
+  const trial = makeTrial(plan, picked, 'water', 300, 'waterPlan', undefined, original.waterSnapshot)!
+  expect(trial).toEqual({ ...plan, title: 'Проба · Стартовый V60', id: 'water', createdAt: 300, waterPlan: snapshot, waterTrialTarget: snapshot })
+  linkSource(trial.id, original)
+  expect(unfinishedTrials(original, [trial], [original])).toEqual([trial])
+  expect(unfinishedTrials(original, [{ ...trial, waterG: 260 }], [original])).toEqual([])
+  expect(unfinishedTrials(original, [{ ...trial, waterPlan: { name: 'Другая вода' } }], [original])).toEqual([])
+})

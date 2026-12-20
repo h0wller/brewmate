@@ -54,3 +54,11 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Test water profiles, offline restart and backup recovery
         run: npx playwright test --config playwright.water.config.ts
+      - name: Upload the V60 water trial walkthrough
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v60-water-trial-walkthrough
+          path: test-results/**/water-trial-*.png
+          if-no-files-found: ignore
+          retention-days: 7

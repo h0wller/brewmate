@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile } from './grinders/profile'
 import { grinderLabel } from './grinders/grind'
 import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, type Decision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
+import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
+import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import { navigate } from './useRoute'
@@ -27,6 +29,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   const grindAvailable = canAdjustGrind(plan, grinder)
   const temperature = field === 'tempC'
   const [draft, setDraft] = useState('')
+  const [waterProfiles, setWaterProfiles] = useState<ReturnType<typeof loadWaterProfiles> | null>(null)
+  const waterSelectId = useId()
+  const sourceWater = waterSnapshot(log.waterSnapshot)
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -41,15 +46,19 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   const showTrial = mayMakeTrial(decision)
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
-  const value = field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
-  const valid = field !== '' && validChange(plan, field, value, grinder)
+  const waterTrial = source && assessWaterTrial(source, log)
+  const pickedWater = field === 'waterPlan' ? waterSnapshot(waterProfiles?.find(item => item.id === draft)) : undefined
+  const value = field === 'waterPlan' ? pickedWater : field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
+  const valid = field !== '' && validChange(plan, field, value, grinder, sourceWater)
   const [selectedId, setSelectedId] = useState('')
   const duplicate = showTrial && plan.method === 'v60' && field && valid && resumeTrial?.recipes.find(r =>
-    field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft) : r[field] === value)
+    field === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, pickedWater)
+      : field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft) : r[field] === value)
   const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
     if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
     if (recipe.tempC !== plan.tempC) return `${recipe.tempC} °C`
+    if (recipe.waterTrialTarget) return `вода · ${recipe.waterTrialTarget.name}`
     return `помол · ${recipe.grind?.setting}`
   }
 
@@ -73,7 +82,18 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       setError('Кофемолка изменилась. Проба не создана.')
       return
     }
-    const recipe = makeTrial(plan, value, uid(), Date.now(), field, currentGrinder)
+    if (field === 'waterPlan') {
+      let fresh = null
+      try { fresh = loadWaterProfiles() } catch { /* Storage is unavailable. */ }
+      const current = fresh?.find(item => item.id === draft)
+      if (!current || !sameWaterRecord(current, pickedWater)) {
+        setWaterProfiles(fresh)
+        setDraft('')
+        setError('Профиль воды изменился или недоступен. Выбери воду заново.')
+        return
+      }
+    }
+    const recipe = makeTrial(plan, value, uid(), Date.now(), field, currentGrinder, sourceWater)
     if (!recipe) return
     const current = readDecision(log)
     if (!mayMakeTrial(current)) {
@@ -150,19 +170,44 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     {showTrial && plan.method === 'v60' && <>
       <label>Что изменить
         <select className="select" value={field} onChange={event => {
-          setField(event.target.value as TrialField)
+          const next = event.target.value as TrialField
+          setField(next)
           setDraft('')
+          setError('')
+          if (next === 'waterPlan') {
+            try { setWaterProfiles(loadWaterProfiles()) }
+            catch { setWaterProfiles(null) }
+          }
         }}>
           <option value="" disabled>Выберите параметр</option>
           <option value="doseG">Дозу кофе</option>
           <option value="tempC">Температуру воды</option>
+          <option value="waterPlan">Профиль воды</option>
           {grindAvailable && <option value="grind">Помол</option>}
         </select>
       </label>
       {!grindAvailable &&
         <p className="small">Для пробы с помолом нужны сохранённая настройка и тот же именованный профиль кофемолки.</p>}
     </>}
-    {showTrial && field && <>
+    {showTrial && field === 'waterPlan' && <>
+      <p className="small">Вода исходной чашки · {describeWater(sourceWater)}</p>
+      {!sourceWater && <p className="small">Без записи об исходной воде сравнение не подтвердит её изменение.</p>}
+      <label htmlFor={waterSelectId}>Плановая вода для пробы</label>
+      <select id={waterSelectId} className="select" value={draft} aria-describedby="water-trial-help"
+        onChange={event => { setDraft(event.target.value); setError('') }}>
+        <option value="">Не выбрана</option>
+        {waterProfiles?.map(item => <option key={item.id} value={item.id} disabled={sameWaterRecord(sourceWater, item)}>
+          {describeWater(item)}
+        </option>)}
+      </select>
+      <p className="small" id="water-trial-help">Доза, объём, температура, помол и проливы не меняются. Фактическую воду выбери отдельно перед стартом.</p>
+      {!waterProfiles?.length && <p className="small">{waterProfiles
+        ? 'Сначала добавь профиль в разделе «Лаборатория → Вода».'
+        : 'Не удалось прочитать профили воды.'}</p>}
+      {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
+      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с другой водой</button>
+    </>}
+    {showTrial && field && field !== 'waterPlan' && <>
       <label>{field === 'grind' ? 'Новая настройка помола' : temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
         <input inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
           maxLength={field === 'grind' ? 200 : undefined}
@@ -183,6 +228,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>
+      {waterTrial && <p className="small">
+        {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
+      </p>}
       {comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}

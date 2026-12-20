@@ -1,6 +1,8 @@
 import { sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
+import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
+import { sameWaterRecord } from './waterTrial'
 
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
 export type Decision = typeof decisions[number]
@@ -25,7 +27,8 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export type TrialField = 'doseG' | 'tempC' | 'grind'
+export type TrialField = 'doseG' | 'tempC' | 'grind' | 'waterPlan'
+type TrialValue = number | string | WaterSnapshot | undefined
 
 export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
   return plan.method === 'v60' && !!plan.grind?.setting?.trim() &&
@@ -37,7 +40,9 @@ export function sameSetting(left: string, right: string) {
   return key(left) === key(right)
 }
 
-export function validChange(plan: RepeatPlan, field: TrialField, value: number | string, grinder?: Grind['grinder']) {
+export function validChange(plan: RepeatPlan, field: TrialField, value: TrialValue,
+  grinder?: Grind['grinder'], sourceWater?: WaterSnapshot) {
+  if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
     return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
       value.length <= 200 && !sameSetting(plan.grind!.setting!, value)
@@ -46,13 +51,17 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: number |
     (field === 'doseG' || (plan.method === 'v60' && value <= 100))
 }
 
-export function makeTrial(plan: RepeatPlan, value: number | string, id: string, createdAt: number,
-  field: TrialField, grinder?: Grind['grinder']): Recipe | undefined {
-  if (!validChange(plan, field, value, grinder)) return
+export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, createdAt: number,
+  field: TrialField, grinder?: Grind['grinder'], sourceWater?: WaterSnapshot): Recipe | undefined {
+  if (!validChange(plan, field, value, grinder, sourceWater)) return
   const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
   const recipe = { ...plan, id, createdAt, title: 'Проба · ' + name }
   if (field === 'grind' && typeof value === 'string') {
     return { ...recipe, grindTrial: true, grind: { ...plan.grind, setting: value.trim() } }
+  }
+  if (field === 'waterPlan') {
+    const target = waterSnapshot(value)
+    return { ...recipe, waterPlan: target, waterTrialTarget: target }
   }
   return { ...recipe, [field]: value }
 }
@@ -133,6 +142,16 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
     const next = repeatPlanFromLog(recipe)
     if (!next) continue
+    const target = waterSnapshot(recipe.waterTrialTarget)
+    if (target) {
+      if (!validChange(plan, 'waterPlan', target, grinder, source.waterSnapshot) ||
+          !sameWaterRecord(target, recipe.waterPlan) ||
+          JSON.stringify({ ...next, title: plan.title }) !== JSON.stringify(plan)) continue
+      try {
+        if (localStorage.getItem(sourceKey(recipe.id)) === identity) pending.push(recipe)
+      } catch { return [] }
+      continue
+    }
     const field = next.doseG !== plan.doseG ? 'doseG' : next.tempC !== plan.tempC ? 'tempC' : 'grind'
     const value = field === 'grind' ? next.grind?.setting : next[field]
     if (value === undefined || !validChange(plan, field, value, grinder)) continue
