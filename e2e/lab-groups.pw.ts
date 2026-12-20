@@ -395,4 +395,51 @@ test.describe('catalog registry network', () => {
     await expect(page.locator('details.equipment-category[open]')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
+
+  test('equipment catalog search keeps query and focus while a delayed CoffeeJSON list replaces the local snapshot', async ({ context, page }) => {
+    const source = 'https://coffeejson.org/registries/gear.json'
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await context.route(source, async route => {
+      await held
+      await route.fulfill({ json: {
+        version: '2099-12-31',
+        gear: [
+          { id: 'xbloom-studio', label: 'xBloom Studio', roles: ['grinder', 'brewer'] },
+          { id: 'acaia-lunar', label: 'Acaia Lunar', roles: ['scale'] },
+        ],
+      }, headers: { 'Access-Control-Allow-Origin': '*' } })
+    })
+    await page.addInitScript((snapshot: { sourceVersion: string; checkedAt: number; models: { id: string; label: string; roles: string[] }[] }) => {
+      localStorage.setItem('brewmate.equipment-catalog.v2', JSON.stringify(snapshot))
+    }, {
+      sourceVersion: '2099-12-31',
+      checkedAt: Date.now() - 25 * 60 * 60_000,
+      models: [
+        { id: 'xbloom-studio', label: 'xBloom Studio', roles: ['grinder', 'brewer'] },
+        { id: '1zpresso-jx', label: '1Zpresso JX', roles: ['grinder'] },
+        { id: '1zpresso-jmax', label: '1Zpresso J-Max', roles: ['grinder'] },
+      ],
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/#/lab')
+    const summary = page.getByText('Каталог оборудования', { exact: true })
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Реестр CoffeeJSON: 3 моделей' })).toBeVisible()
+    const search = page.getByLabel('Поиск по моделям')
+    await search.focus()
+    await page.keyboard.type('  lunar  ')
+    await expect(page.getByText('Ничего не найдено. Проверьте название модели или очистите поиск.')).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveCount(0)
+
+    release()
+    await expect(page.getByRole('heading', { name: 'Реестр CoffeeJSON: 2 моделей' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 4, name: 'Весы (1)' })).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveText(['Acaia Lunar'])
+    await expect(page.getByText('Найдено моделей: 1', { exact: true })).toBeVisible()
+    await expect(search).toHaveValue('  lunar  ')
+    await expect(search).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
 })
