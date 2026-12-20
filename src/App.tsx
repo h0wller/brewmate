@@ -738,9 +738,7 @@ export default function App() {
                 </button>
               ))}
             </section>
-          ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
-            ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Рецепты».</p>
-            : null}
+          ) : null}
           <WeeklySummary logs={logs} />
         </div>
         )
