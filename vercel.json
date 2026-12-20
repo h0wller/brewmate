@@ -10,6 +10,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/coffeejson-varietal-suggestions": false,
       "dot/workbox-glob-security": false,
       "feat/scan-bean-details": false,
       "feat/first-bag-local-ocr": false,

@@ -164,11 +164,16 @@ async function readHttpSource(source, fetchImpl) {
   }
 }
 
-async function readRegistrySource(source, fetchImpl) {
+export async function readRegistryText(source, fetchImpl) {
   const text = /^https?:\/\//i.test(source)
     ? await readHttpSource(source, fetchImpl)
     : readFileSync(source, 'utf8')
   if (Buffer.byteLength(text) > MAX_REGISTRY_BYTES) throw new Error('ответ источника превышает лимит')
+  return text
+}
+
+async function readRegistrySource(source, fetchImpl) {
+  const text = await readRegistryText(source, fetchImpl)
   try {
     return JSON.parse(text)
   } catch {

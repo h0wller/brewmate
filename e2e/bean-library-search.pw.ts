@@ -154,3 +154,26 @@ test.describe('local roast dates', () => {
     expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toBe(rows)
   })
 })
+
+test('offers local CoffeeJSON varietals without rewriting a custom value or an alias', async ({ context, page }) => {
+  const original = 'Локальная смесь, серия 3'
+  await page.addInitScript(variety => {
+    const key = 'brewmate.beans.v1'
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify([{ id: 'coffeejson', name: 'Тестовый лот', createdAt: 1, variety }]))
+    }
+  }, original)
+  await page.goto('/#/beans/coffeejson')
+  const field = page.getByLabel('Разновидность', { exact: true })
+  await expect(field).toHaveValue(original)
+  const options = () => field.evaluate((input: HTMLInputElement) => [...(input.list?.options ?? [])].map(option => option.value))
+  expect(await options()).toEqual(expect.arrayContaining(['Bourbon', 'Gesha', 'Geisha', 'SL28']))
+  expect((await options()).length).toBe(new Set(await options()).size)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!)[0].variety)).toBe(original)
+  await context.setOffline(true)
+  await field.fill('Geisha')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!)[0].variety)).toBe('Geisha')
+  await field.fill(original)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1')!)[0].variety)).toBe(original)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
