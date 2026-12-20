@@ -400,7 +400,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   await page.getByRole('button', { name: 'Доработать', exact: true }).click()
   await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
   const fields = page.getByRole('combobox', { name: 'Что изменить' })
-  await expect(fields.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе', 'Температуру воды'])
+  await expect(fields.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе', 'Температуру воды', 'Профиль воды'])
   const log = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0])
   expect(log.grind).toEqual(recipes[1].grind)
 })

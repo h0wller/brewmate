@@ -95,9 +95,10 @@ export function sanitizeData(raw: unknown): AppData {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
     recipes: cleanList<Recipe>(r.recipes).map(item => {
-      const { waterPlan, ...recipe } = sanitizeWaterTdsBand(item)
+      const { waterPlan, waterTrialTarget, ...recipe } = sanitizeWaterTdsBand(item)
       const plan = waterSnapshot(waterPlan)
-      return migrateGrind(plan ? { ...recipe, waterPlan: plan } : recipe)
+      const target = recipe.method === 'v60' ? waterSnapshot(waterTrialTarget) : undefined
+      return migrateGrind({ ...recipe, ...(plan ? { waterPlan: plan } : {}), ...(target ? { waterTrialTarget: target } : {}) })
     }),
     sessions: cleanList<CuppingSession>(r.sessions),
     beans: cleanList<BeanProfile>(r.beans),
