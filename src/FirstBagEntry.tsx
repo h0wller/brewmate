@@ -2,6 +2,7 @@ import { type ReactNode, Fragment, useEffect, useId, useRef, useState } from 're
 import { AIError, loadAIConfig, recognizePackageLabel } from './ai/client'
 import { prepareLabelImage } from './ai/image'
 import { BEAN_PROCESSES } from './beans/processLabel'
+import { VarietalOptions } from './beans/VarietalOptions'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
@@ -243,7 +244,13 @@ export function FirstBagEntry({ onConfirm }: {
       <option value="">Не указана</option>
       {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select></label>,
-    variety: <label>Разновидность<input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon" onChange={e => editLabelField('variety', e.target.value)} /></label>,
+    variety: <>
+      <label>Разновидность
+        <input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder="Например, Bourbon"
+          list={titleId + '-variety-options'} onChange={e => editLabelField('variety', e.target.value)} />
+      </label>
+      <VarietalOptions id={titleId + '-variety-options'} />
+    </>,
     elevationM: <BeanElevationField inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />,
     roastLevel: <label>Обжарка<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
       <option value="">Не указана</option><option value="light">Светлая</option><option value="medium">Средняя</option><option value="dark">Тёмная</option>
