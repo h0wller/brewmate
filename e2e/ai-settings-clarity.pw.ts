@@ -216,3 +216,80 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+test.describe('invalid Base URL before Test and Save', () => {
+  test.use({ viewport: { width: 320, height: 780 }, colorScheme: 'light' })
+
+  test('shows a short error next to Base URL without sending or saving', async ({ page }) => {
+    const apiHeaders = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-methods': 'POST,OPTIONS',
+      'content-type': 'application/json',
+    }
+    const posts: string[] = []
+    await page.route('**/chat/completions', async route => {
+      const req = route.request()
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: apiHeaders })
+      posts.push(req.url())
+      return route.fulfill({
+        status: 200, headers: apiHeaders,
+        body: JSON.stringify({ choices: [{ message: { content: 'OK' } }] }),
+      })
+    })
+
+    await page.goto('/#/settings')
+    await page.evaluate(cfg => localStorage.setItem('brewmate.ai.v1', JSON.stringify(cfg)), oldConfig)
+    await page.goto('/#/ai')
+    await expect(page.getByRole('heading', { name: 'Расширенные настройки AI', exact: true })).toBeVisible()
+
+    const stored = () => page.evaluate(() => localStorage.getItem('brewmate.ai.v1'))
+    const keyInput = page.getByLabel('API-ключ', { exact: true })
+    const urlInput = page.getByLabel('Base URL', { exact: true })
+    const testButton = page.getByRole('button', { name: 'Проверить подключение', exact: true })
+    const saveButton = page.getByRole('button', { name: 'Сохранить', exact: true })
+    const urlError = page.locator('.ai-field-error')
+
+    await urlInput.fill('not-a-url')
+    await keyInput.fill('sk-invalid-key')
+    await expect(testButton).toBeEnabled()
+    await expect(saveButton).toBeEnabled()
+    expect(await stored()).toBe(JSON.stringify(oldConfig))
+
+    await testButton.click()
+    await expect(urlError).toBeVisible()
+    await expect(urlError).toHaveText('Укажи корректный Base URL: https://… или http://…')
+    await expect(urlError).toHaveAttribute('role', 'alert')
+    await expect(urlInput).toHaveAttribute('aria-invalid', 'true')
+    const errorId = await urlError.getAttribute('id')
+    expect(errorId).toBeTruthy()
+    await expect(urlInput).toHaveAttribute('aria-describedby', errorId!)
+    const [inputBox, errorBox] = await Promise.all([urlInput.boundingBox(), urlError.boundingBox()])
+    expect((inputBox?.x ?? -1) + (inputBox?.width ?? 0)).toBeLessThanOrEqual(320)
+    expect((errorBox?.x ?? -1) + (errorBox?.width ?? 0)).toBeLessThanOrEqual(320)
+    expect(errorBox!.y).toBeGreaterThanOrEqual(inputBox!.y + inputBox!.height - 1)
+    expect(errorBox!.y - (inputBox!.y + inputBox!.height)).toBeLessThanOrEqual(24)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    expect(posts).toHaveLength(0)
+    expect(await stored()).toBe(JSON.stringify(oldConfig))
+    await expect(page.locator('.ai-status')).toHaveText('')
+
+    await saveButton.click()
+    await expect(urlError).toBeVisible()
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/ai')
+    expect(posts).toHaveLength(0)
+    expect(await stored()).toBe(JSON.stringify(oldConfig))
+
+    // Another malformed scheme is rejected too; Cancel keeps the old profile.
+    await urlInput.fill('ftp://example.test/v1')
+    await keyInput.fill('sk-invalid-key')
+    await expect(urlError).toHaveCount(0)
+    await saveButton.click()
+    await expect(urlError).toBeVisible()
+    expect(posts).toHaveLength(0)
+    expect(await stored()).toBe(JSON.stringify(oldConfig))
+    await page.getByRole('button', { name: 'Отмена', exact: true }).click()
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/settings')
+    expect(await stored()).toBe(JSON.stringify(oldConfig))
+  })
+})

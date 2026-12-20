@@ -13,6 +13,11 @@
   color: var(--bmux-text); background: var(--bmux-panel); min-height: var(--bmux-target); min-width: 0;
 }
 .ai-settings input::placeholder { color: var(--bmux-muted); opacity: 1; }
+.ai-settings input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--bmux-error); }
+.ai-settings .ai-field-error {
+  margin: 4px 0 0; color: var(--bmux-error); font-size: 14px; font-weight: 600;
+  line-height: 1.3; overflow-wrap: anywhere;
+}
 .ai-settings .small { margin: 6px 0 10px; overflow-wrap: anywhere; }
 .ai-settings .ai-status { white-space: pre-line; }
 .ai-settings .ai-status:empty { margin: 0; }

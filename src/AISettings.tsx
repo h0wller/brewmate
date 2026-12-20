@@ -5,6 +5,16 @@ import './aiSettings.css'
 
 type Mode = 'brewmate' | 'own'
 
+function baseUrlError(raw: string): string {
+  const value = raw.trim()
+  if (!value) return 'Укажи Base URL, например https://api.example.com/v1.'
+  try {
+    const url = new URL(value)
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname) return ''
+  } catch { /* некорректный адрес */ }
+  return 'Укажи корректный Base URL: https://… или http://…'
+}
+
 export function AISettings({ initial, onDone, onCancel }: {
   initial: AIConfig | null
   onDone: () => void
@@ -19,6 +29,7 @@ export function AISettings({ initial, onDone, onCancel }: {
     model: AI_PROVIDERS[0].model,
   })
   const [msg, setMsg] = useState('')
+  const [urlError, setUrlError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const pickProvider = (provider: string) => {
@@ -26,13 +37,21 @@ export function AISettings({ initial, onDone, onCancel }: {
     const p = AI_PROVIDERS.find(x => x.id === provider)
     if (!p) return
     setC({ ...c, provider, baseUrl: p.baseUrl || c.baseUrl, model: p.model || c.model, apiKey: '' })
+    setUrlError('')
     setMsg(c.apiKey ? 'Провайдер изменён — введи API-ключ заново.' : '')
   }
 
   const changeBaseUrl = (baseUrl: string) => {
     if (baseUrl === c.baseUrl) return
     setC({ ...c, baseUrl, apiKey: '' })
+    setUrlError('')
     setMsg(c.apiKey ? 'Адрес изменён — введи API-ключ заново.' : '')
+  }
+
+  const checkBaseUrl = () => {
+    const error = baseUrlError(c.baseUrl)
+    setUrlError(error)
+    return !error
   }
 
   const changeField = (patch: Partial<AIConfig>) => {
@@ -44,6 +63,7 @@ export function AISettings({ initial, onDone, onCancel }: {
 
   const test = async () => {
     if (!canSubmit || busy) return
+    if (!checkBaseUrl()) { setMsg(''); return }
     setBusy(true)
     setMsg('')
     try {
@@ -58,6 +78,7 @@ export function AISettings({ initial, onDone, onCancel }: {
 
   const save = () => {
     if (!canSubmit || busy) return
+    if (!checkBaseUrl()) { setMsg(''); return }
     const next: AIConfig = { ...c, apiKey: c.apiKey.trim(), baseUrl: c.baseUrl.trim(), model: c.model.trim() }
     if (!saveAIConfig(next)) {
       setMsg('Не удалось сохранить настройки AI на устройстве. Проверь доступ к хранилищу.')
@@ -87,7 +108,7 @@ export function AISettings({ initial, onDone, onCancel }: {
         <label className="ai-choice">
           <input type="radio" name={id + '-mode'} value="brewmate" checked={mode === 'brewmate'}
             aria-describedby={id + '-brewmate-note'}
-            onChange={() => { setMode('brewmate'); setMsg('') }} />
+            onChange={() => { setMode('brewmate'); setUrlError(''); setMsg('') }} />
           <span>BrewMate, без своего ключа</span>
         </label>
         <p id={id + '-brewmate-note'} className="small">
@@ -96,7 +117,7 @@ export function AISettings({ initial, onDone, onCancel }: {
         <label className="ai-choice">
           <input type="radio" name={id + '-mode'} value="own" checked={mode === 'own'}
             aria-describedby={id + '-own-note'}
-            onChange={() => { setMode('own'); setMsg('') }} />
+            onChange={() => { setMode('own'); setUrlError(''); setMsg('') }} />
           <span>Свой провайдер</span>
         </label>
         <p id={id + '-own-note'} className="small">
@@ -133,7 +154,9 @@ export function AISettings({ initial, onDone, onCancel }: {
 
           <label className="ai-field" htmlFor={id + '-url'}>Base URL</label>
           <input id={id + '-url'} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={c.baseUrl}
+            aria-invalid={urlError ? true : undefined} aria-describedby={urlError ? id + '-url-error' : undefined}
             onChange={e => changeBaseUrl(e.target.value)} />
+          {urlError && <p id={id + '-url-error'} className="ai-field-error" role="alert">{urlError}</p>}
 
           <label className="ai-field" htmlFor={id + '-model'}>Модель</label>
           <input id={id + '-model'} autoCapitalize="none" spellCheck={false} value={c.model}
