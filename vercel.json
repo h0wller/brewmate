@@ -11,6 +11,7 @@
   "git": {
     "deploymentEnabled": {
       "dot/water-evidence-design": false,
+      "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
       "dot/equipment-catalog-categories": false,
