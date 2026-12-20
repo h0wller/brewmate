@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose } from './concentrates'
+import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
 import { parseAmount } from './profiles'
 import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 
@@ -114,7 +114,7 @@ function ReadyConcentrates() {
   </details>
 }
 
-export function ConcentrateMixer() {
+export function ConcentrateMixer({ onUseMix }: { onUseMix: (water: WaterAxes) => void }) {
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
@@ -209,5 +209,7 @@ export function ConcentrateMixer() {
       <p>Расчётный итог: GH {format(mix.final.gh)} · щёлочность {format(mix.final.alkalinity)}.</p>
       <p>Это расчёт, не измерение. TDS и pH не рассчитаны.</p>
     </>}</div>
+    {mix && (mix.final.gh !== undefined || mix.final.alkalinity !== undefined) &&
+      <button type="button" className="btn secondary" onClick={() => onUseMix(mix.final)}>Сохранить как профиль</button>}
   </details>
 }

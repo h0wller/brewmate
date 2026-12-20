@@ -6,6 +6,8 @@ import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
 import './water.css'
 
+const calculatedSource = 'Расчёт из концентратов (не измерение)'
+
 const amounts = [
   ['gh', 'Общая жёсткость GH', 'мг/л в пересчёте на CaCO₃', 'Показывает суммарное содержание ионов кальция и магния.'],
   ['alkalinity', 'Щёлочность', 'мг/л в пересчёте на CaCO₃', 'Способность воды нейтрализовать кислоту.'],
@@ -20,6 +22,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [focusCalculatedHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
 
   function open(profile: WaterProfile | null) {
     setDraft(profile)
@@ -44,7 +47,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
     <button className="back" onClick={onBack}>← Лаборатория</button>
     <h1>Вода</h1>
     {!profiles ? <p role="alert">Не удалось прочитать профили воды. Данные не изменены.</p>
-      : draft ? <form onSubmit={event => {
+      : <>
+      {draft && <form onSubmit={event => {
         event.preventDefault()
         if (!name.trim()) { setError('Укажи название воды.'); return }
         const form = event.currentTarget
@@ -63,6 +67,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         }
         commit(draft.id ? profiles.map(p => p.id === draft.id ? profile : p) : [profile, ...profiles], 'Профиль сохранён')
       }}>
+        {!draft.id && draft.source === calculatedSource &&
+          <h2 tabIndex={-1} ref={focusCalculatedHeading}>Профиль из расчёта</h2>}
         <label>Название воды
           <input required value={name} onChange={event => setName(event.target.value)} />
         </label>
@@ -93,7 +99,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             commit(profiles.filter(p => p.id !== draft.id), 'Профиль удалён')
           }
         }}>Удалить профиль</button>}
-      </form> : <>
+      </form>}
+      <div hidden={!!draft}>
         <p>Профили хранятся на этом устройстве и входят в резервную копию.</p>
         <button className="btn" onClick={() => open({ id: '', name: '' })}>Добавить воду</button>
         <p role="status">{notice}</p>
@@ -110,7 +117,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
         </details>
         <ConcentrateBottles />
-        <ConcentrateMixer />
+        <ConcentrateMixer onUseMix={({ gh, alkalinity }) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource })} />
         {profiles.map(profile => <div className="card library-record" key={profile.id}>
           <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
             <span className="library-record-title">{profile.name}</span>
@@ -120,6 +127,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           </button>
           <Icon name="arrow" size={18} />
         </div>)}
+      </div>
       </>}
   </div>
 }
