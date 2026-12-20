@@ -7,6 +7,7 @@ import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, val
 import { compareCups } from './brewlog/compare'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
+import { navigate } from './useRoute'
 import './cupDecision.css'
 
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
@@ -21,7 +22,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   onSave: () => void
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
-  const [field, setField] = useState<TrialField>('doseG')
+  const [field, setField] = useState<TrialField | ''>(plan.method === 'v60' ? '' : 'doseG')
   const [grinder, setGrinder] = useState(() => loadProfile().grinder)
   const grindAvailable = canAdjustGrind(plan, grinder)
   const temperature = field === 'tempC'
@@ -35,14 +36,15 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   }, [doseTrialIntent])
   const mayResume = (choice: Decision | null | undefined) =>
     choice === 'Доработать' || (plan.method === 'v60' && choice !== 'Не повторять' && choice !== undefined)
-  const mayMakeTrial = (choice: Decision | null | undefined) => choice === 'Доработать' ||
-    (doseTrialIntent && mayResume(choice))
+  const mayMakeTrial = (choice: Decision | null | undefined) => plan.method === 'v60'
+    ? doseTrialIntent && mayResume(choice) : choice === 'Доработать'
+  const showTrial = mayMakeTrial(decision)
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
   const value = field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
-  const valid = validChange(plan, field, value, grinder)
+  const valid = field !== '' && validChange(plan, field, value, grinder)
   const [selectedId, setSelectedId] = useState('')
-  const duplicate = plan.method === 'v60' && valid && resumeTrial?.recipes.find(r =>
+  const duplicate = showTrial && plan.method === 'v60' && field && valid && resumeTrial?.recipes.find(r =>
     field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft) : r[field] === value)
   const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
@@ -62,11 +64,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
   }
 
   function startTrial() {
-    if (duplicate) return
+    if (!field || duplicate) return
     const currentGrinder = loadProfile().grinder
     if (field === 'grind' && !canAdjustGrind(plan, currentGrinder)) {
       setGrinder(currentGrinder)
-      setField('doseG')
+      setField('')
       setDraft('')
       setError('Кофемолка изменилась. Проба не создана.')
       return
@@ -138,19 +140,29 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, resumeTri
       }
       if (!resumeTrial.open(pending.id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
     }}>Продолжить пробу · {trialLabel(pending)}</button>}
-    {mayMakeTrial(decision) && <>
-      {plan.method === 'v60' && <label>Что изменить
+    {plan.method === 'v60' && decision === 'Доработать' && !doseTrialIntent && (
+      <button type="button" className="btn" onClick={() => {
+        setField('')
+        setDraft('')
+        navigate({ name: 'entry', id: log.id, intent: 'dose-trial' })
+      }}>Изменить один параметр</button>
+    )}
+    {showTrial && plan.method === 'v60' && <>
+      <label>Что изменить
         <select className="select" value={field} onChange={event => {
           setField(event.target.value as TrialField)
           setDraft('')
         }}>
+          <option value="" disabled>Выберите параметр</option>
           <option value="doseG">Дозу кофе</option>
           <option value="tempC">Температуру воды</option>
           {grindAvailable && <option value="grind">Помол</option>}
         </select>
-      </label>}
-      {plan.method === 'v60' && !grindAvailable &&
+      </label>
+      {!grindAvailable &&
         <p className="small">Для пробы с помолом нужны сохранённая настройка и тот же именованный профиль кофемолки.</p>}
+    </>}
+    {showTrial && field && <>
       <label>{field === 'grind' ? 'Новая настройка помола' : temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
         <input inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
           maxLength={field === 'grind' ? 200 : undefined}

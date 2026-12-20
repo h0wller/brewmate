@@ -406,7 +406,7 @@ export default function App() {
       }
       const session = inspectActiveBrewSession(window.localStorage, stored.recipe.id)
       if (session.kind !== 'none') {
-        throw new Error('Сначала проверь незавершённое заваривание в разделе «Заварить».')
+        throw new Error('Сначала проверь незавершённое заваривание на экране «Сегодня».')
       }
       prebrewDestination.current = stored.recipe.id
       navigate({ name: 'timer', id: stored.recipe.id })
@@ -711,7 +711,7 @@ export default function App() {
               }
             }}
           />}
-          {prebrewBlocked && <p role="status">Быстрый переход недоступен. Продолжите текущую чашку или выберите рецепт в разделе «Заварить».</p>}
+          {prebrewBlocked && <p role="status">Быстрый переход недоступен. Продолжите текущую чашку или выберите план в разделе «Рецепты».</p>}
           {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Проверьте доступ к хранилищу.</p>}
           {active.length > 0 ? (
             <section aria-labelledby="today-active-brews">
@@ -724,7 +724,7 @@ export default function App() {
               ))}
             </section>
           ) : !recipesAreEmpty && !prepared && !prebrewBlocked && !recipesUnavailable
-            ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Заварить».</p>
+            ? <p className="meta">Нет незавершённых чашек. Чтобы начать новую, откройте «Рецепты».</p>
             : null}
         </div>
         )

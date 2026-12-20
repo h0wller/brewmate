@@ -11,10 +11,15 @@
   "git": {
     "deploymentEnabled": {
       "feat/coffeejson-varietal-suggestions": false,
+      "dot/workbox-glob-security": false,
+      "feat/scan-bean-details": false,
+      "feat/first-bag-local-ocr": false,
+      "fix/first-bag-scan-recovery": false,
       "test/primary-entry-guard": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
       "feat/barista-v60": false,
+      "feat/v60-next-cup": false,
       "fix/234-timer-rollback-checkpoint": false,
       "fix/moccamaster-modes-236": false,
       "fix/journal-cup-choice": false,
@@ -98,7 +103,8 @@
       "dot/journal-comparison-v0-recovery": false,
       "feat/134-equipment-catalog-auto": false,
       "bot/equipment-catalog-*": false,
-      "dot/cupping-single-entry": false
+      "dot/cupping-single-entry": false,
+      "dot/recipes-menu-label": false
     }
   }
 }

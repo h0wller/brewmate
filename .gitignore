@@ -38,3 +38,6 @@ dist-ssr
 # Browser E2E output
 playwright-report/
 test-results/
+
+# Local label OCR, generated from package-lock.json
+/public/local-ocr/

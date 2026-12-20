@@ -25,7 +25,13 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp,ico,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        globIgnores: ['local-ocr/**'],
+        navigateFallbackDenylist: [/^\/api\//, /^\/local-ocr\//],
+        runtimeCaching: [{
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith('/local-ocr/v7/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'brewmate-local-ocr-v7', cacheableResponse: { statuses: [200] } },
+        }],
       },
     }),
   ],
