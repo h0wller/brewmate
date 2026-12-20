@@ -102,7 +102,7 @@ function ReadyConcentrates() {
     <p>BrewMate не рассчитывает GH и щёлочность готовых концентратов и не подставляет их в калькулятор ниже:
       производители не публикуют концентрацию в мг/л CaCO₃ на мл и объём капли в мл. Дозируй строго по инструкции на этикетке.</p>
     <p><strong>Lotus.</strong> Официальный производитель — <a href="https://lotuscoffeeproducts.com/products/lotus-water-1" target="_blank" rel="noreferrer">Lotus Coffee Products</a>:
-      четыре бутылки по 59 мл (MgCl₂, CaCl₂, NaHCO₃, KHCO₃ в дистиллированной воде). Дозирование — каплями по их
+      четыре отдельные бутылки (MgCl₂, CaCl₂, NaHCO₃, KHCO₃). Дозирование — каплями по их
       {' '}<a href="https://lotuscoffeeproducts.com/pages/product-instructions" target="_blank" rel="noreferrer">калькулятору рецептов</a>.
       Пример на 1,000 л деминерализованной воды, прямой наконечник, рецепт Simple and Sweet
       (оси Mg 30, Ca 60, K 15, Na 25 ppm по производителю): Mg — 7 капель, Ca — 13, K — 7, Na — 11.

@@ -31,7 +31,7 @@ export function ConcentrateBottles() {
     setDraft(bottle)
     setName(bottle?.name ?? '')
     setAxis(bottle?.axis ?? 'gh')
-    setFromSalt(bottle ? 'salt' in bottle : true)
+    setFromSalt(!bottle?.id || 'salt' in bottle)
     setError('')
     setNotice('')
   }
@@ -110,6 +110,7 @@ export function ConcentrateBottles() {
         <label>Объём готового концентрата, мл<input name="final-volume" inputMode="decimal" required
           defaultValue={draft.finalMl ?? ''} /></label>
         <p>Конечный объём: сначала раствори соль, затем долей до этого объёма.</p>
+        <p>Расчёт номинальный: не учитывает примеси или минералы основы. Если форма не указана, соль не пищевая или виден осадок — не используй этот расчёт.</p>
       </> : <label>Концентрация по оси {axisLabel[axis]}, мг/л CaCO₃
         <input name="concentration" inputMode="decimal" required
           defaultValue={draft.concentration ?? ''} />

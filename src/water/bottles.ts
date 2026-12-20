@@ -98,7 +98,7 @@ const bottleNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 })
 
 export function describeBottle(bottle: ConcentrateBottle) {
   const axis = bottle.axis === 'gh' ? 'GH' : 'щёлочность'
-  const concentration = `${axis} ${bottleNumber.format(bottleConcentration(bottle))} мг/л CaCO₃`
+  const concentration = `${axis} ${bottleNumber.format(bottleConcentration(bottle))} мг/л CaCO₃${'salt' in bottle ? ' (расчётная)' : ''}`
   const recipe = 'salt' in bottle
     ? `${saltLabels[bottle.salt]} · ${bottleNumber.format(bottle.massG)} г на ${bottleNumber.format(bottle.finalMl)} мл`
     : 'известная концентрация'
