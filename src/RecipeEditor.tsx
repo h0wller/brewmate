@@ -375,7 +375,9 @@ export function RecipeEditor({
         {waterChoices === null
           ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
           : !waterChoices.length && <p className="small">Профили можно добавить в разделе «Лаборатория → Вода».</p>}
-        {plannedWater && <p className="small">Состав закреплён в рецепте. Фактическая вода выбирается отдельно перед стартом.</p>}
+        {plannedWater && <p className="small">{r.method === 'v60'
+          ? 'Состав закреплён в рецепте. Фактическую воду можно выбрать отдельно перед стартом.'
+          : 'Состав закреплён в рецепте. Для этого метода фактическая вода отдельно не записывается.'}</p>}
         <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
         <div className="lotChips">
           {(['low', 'medium', 'high'] as const).map(band => (
