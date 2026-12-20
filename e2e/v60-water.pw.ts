@@ -290,3 +290,46 @@ for (const width of [320, 390]) {
     await reopened.screenshot({ path: info.outputPath('water-trial-4-repeat.png') })
   })
 }
+
+test('Switch logs explicitly selected water without changing the saved plan or valve steps', async ({ page, context, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.setViewportSize({ width: 320, height: 740 })
+  const steps = [
+    { duration: 60, pourTo: 250, valve: 'closed', note: 'Выдержать' },
+    { duration: 60, pourTo: 250, valve: 'open', note: 'Слить' },
+  ]
+  const switchRecipe = { ...recipe, id: 'switch-cup', title: 'Switch', method: 'hario-switch', steps, waterPlan: water }
+  await page.goto('/')
+  await page.evaluate(({ key, switchRecipe, profiles }) => {
+    localStorage.setItem(key, JSON.stringify(profiles))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([switchRecipe]))
+  }, { key: WATER_KEY, switchRecipe, profiles })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.goto('/#/brew/switch-cup')
+  await page.reload()
+  if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+
+  await expect(page.getByText(/^Плановая вода · Фильтр/)).toBeVisible()
+  await expect(chooser(page)).toHaveValue('')
+  await chooser(page).selectOption('profile:other')
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await expect(page.locator('.steps li')).toContainText([/Выдержать.*закрой вручную/, /Слить.*открой вручную/])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.clock.install()
+  await button(page, 'Старт').click()
+  const active = page.locator('.steps [aria-current="step"]')
+  await expect(active).toContainText('Клапан: закрой вручную')
+  await page.clock.fastForward(61_000)
+  await expect(active).toContainText('Клапан: открой вручную')
+  await finish(page)
+
+  await expect(page.getByText('Вода чашки · Другая вода', { exact: true })).toBeVisible()
+  const [cup] = await logs(page)
+  expect(cup).toMatchObject({ method: 'hario-switch', steps, waterSnapshot: { name: 'Другая вода' } })
+  expect(cup).not.toHaveProperty('waterPlan')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([switchRecipe])
+  await page.goto('/#/brew/switch-cup')
+  await expect(chooser(page)).toHaveValue('')
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+})
