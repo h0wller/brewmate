@@ -1,0 +1,48 @@
+name: Cupping rooms
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cupping-rooms.yml'
+      - 'qa/room-cva/**'
+      - 'playwright.room-in-app.config.ts'
+      - 'src/cupping/**'
+      - 'src/App.tsx'
+      - 'src/CuppingList.tsx'
+      - 'src/CuppingSession.tsx'
+      - 'server/cupping*'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  room-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
+      - name: Check in-app cupping on the loopback fixture
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright test --config playwright.room-in-app.config.ts --project="$BROWSER" --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cupping-room-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
