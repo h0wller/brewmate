@@ -283,46 +283,49 @@ test.describe('catalog registry network', () => {
     expect(requests).toBe(2)
   })
 
-  test('equipment catalog search finds models offline by name without support marks and clears back to categories', async ({ context, page }) => {
-    await context.route('https://coffeejson.org/registries/gear.json', route => route.abort())
+  test('equipment catalog search counts a model once across fixed categories and clears with the keyboard', async ({ context, page }) => {
+    const source = 'https://coffeejson.org/registries/gear.json'
+    await context.route(source, route => route.fulfill({ json: {
+      version: '2099-12-31',
+      gear: [
+        { id: 'xbloom-studio', label: 'xBloom Studio', roles: ['grinder', 'brewer'] },
+        { id: 'acaia-lunar', label: 'Acaia Lunar', roles: ['scale'] },
+        { id: '1zpresso-jx', label: '1Zpresso JX', roles: ['grinder'] },
+      ],
+    }, headers: { 'Access-Control-Allow-Origin': '*' } }))
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/#/lab')
     const summary = page.getByText('Каталог оборудования', { exact: true })
     await summary.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByText(/Показан последний доступный список/)).toBeVisible()
-
+    await expect(page.getByRole('heading', { name: 'Реестр CoffeeJSON: 3 моделей' })).toBeVisible()
     const search = page.getByLabel('Поиск по моделям')
     await expect(search).toBeVisible()
     const categories = page.locator('details.equipment-category')
-    await expect(categories).toHaveCount(5)
+    await expect(categories).toHaveCount(3)
     await expect(page.locator('details.equipment-category[open]')).toHaveCount(0)
 
     await summary.focus()
     await page.keyboard.press('Tab')
     await expect(search).toBeFocused()
-    await page.keyboard.type('lunar')
-    await expect(page.getByRole('heading', { level: 4, name: 'Весы (1)' })).toBeVisible()
-    await expect(page.getByText('Acaia Lunar', { exact: true })).toBeVisible()
-    await expect(page.getByText('Найдено моделей: 1')).toBeVisible()
-    const found = page.getByRole('listitem')
-    await expect(found).toHaveCount(1)
-    await expect(found.first()).toHaveText('Acaia Lunar')
+    await page.keyboard.type('xbloom')
+    await expect(page.getByRole('heading', { level: 4, name: 'Кофемолки (1)' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 4, name: 'Устройства для заваривания (1)' })).toBeVisible()
+    await expect(page.getByText('Найдено моделей: 1', { exact: true })).toBeVisible()
+    await expect(page.locator('section.equipment-category')).toHaveCount(2)
+    await expect(page.getByRole('listitem')).toHaveText(['xBloom Studio', 'xBloom Studio'])
     await expect(page.getByText(/Это справочник, а не список поддерживаемых устройств/)).toBeVisible()
     await expect(page.getByText(/FUTULA \/ LFSmart.*драйвер есть, но физическая совместимость конкретной модели и браузера не подтверждена/)).toBeVisible()
-    await expect(page.getByText('DiFluid R2', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 
-    await search.fill('  1zpresso  ')
-    await expect(page.getByRole('heading', { level: 4, name: 'Кофемолки (14)' })).toBeVisible()
-    await expect(page.getByText('1Zpresso Diamond A', { exact: true })).toBeVisible()
-    await expect(page.getByRole('listitem')).toHaveCount(14)
-    await expect(page.getByText('Acaia Lunar', { exact: true })).toHaveCount(0)
+    await search.fill('  acaia lunar  ')
+    await expect(page.getByRole('heading', { level: 4, name: 'Весы (1)' })).toBeVisible()
+    await expect(page.getByText('Найдено моделей: 1', { exact: true })).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveText(['Acaia Lunar'])
 
     await search.fill('no-such-model')
     await expect(page.getByText('Ничего не найдено. Проверьте название модели или очистите поиск.')).toBeVisible()
     await expect(page.getByRole('listitem')).toHaveCount(0)
-    await expect(page.getByText('Найдено моделей:')).toHaveCount(0)
     await expect(page.getByText(/FUTULA \/ LFSmart.*драйвер есть/)).toBeVisible()
 
     await page.keyboard.press('Tab')
@@ -333,17 +336,63 @@ test.describe('catalog registry network', () => {
     await expect(search).toHaveValue('')
     await expect(clear).toHaveCount(0)
     await expect(page.getByText(/Ничего не найдено/)).toHaveCount(0)
-    await expect(categories).toHaveCount(5)
+    await expect(page.getByText(/Найдено моделей/)).toHaveCount(0)
+    await expect(categories).toHaveCount(3)
     await expect(page.locator('details.equipment-category[open]')).toHaveCount(0)
-    await expect(page.getByText('Acaia Lunar', { exact: true })).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 
     await page.setViewportSize({ width: 390, height: 844 })
     await search.focus()
-    await page.keyboard.type('1zpresso')
-    await expect(page.getByText('1Zpresso Diamond A', { exact: true })).toBeVisible()
+    await page.keyboard.type('xbloom')
+    await expect(page.getByRole('heading', { level: 4, name: 'Кофемолки (1)' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 4, name: 'Устройства для заваривания (1)' })).toBeVisible()
+    await expect(page.getByText('Найдено моделей: 1', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await page.getByRole('button', { name: 'Очистить поиск' }).press('Enter')
-    await expect(categories).toHaveCount(5)
-    await expect(page.getByText('1Zpresso Diamond A', { exact: true })).toBeHidden()
+    await expect(categories).toHaveCount(3)
+    await expect(page.locator('details.equipment-category[open]')).toHaveCount(0)
+  })
+
+  test('equipment catalog search works from a fixed local snapshot when CoffeeJSON is unreachable', async ({ context, page }) => {
+    await context.route('https://coffeejson.org/registries/gear.json', route => route.abort())
+    await page.addInitScript((snapshot: { sourceVersion: string; checkedAt: number; models: { id: string; label: string; roles: string[] }[] }) => {
+      localStorage.setItem('brewmate.equipment-catalog.v2', JSON.stringify(snapshot))
+    }, {
+      sourceVersion: '2099-12-31',
+      checkedAt: Date.now() - 25 * 60 * 60_000,
+      models: [
+        { id: 'xbloom-studio', label: 'xBloom Studio', roles: ['brewer', 'grinder'] },
+        { id: 'acaia-lunar', label: 'Acaia Lunar', roles: ['scale'] },
+        { id: '1zpresso-jx', label: '1Zpresso JX', roles: ['grinder'] },
+      ],
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/#/lab')
+    const summary = page.getByText('Каталог оборудования', { exact: true })
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText(/Показан последний доступный список/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Реестр CoffeeJSON: 3 моделей' })).toBeVisible()
+    const search = page.getByLabel('Поиск по моделям')
+    await summary.focus()
+    await page.keyboard.press('Tab')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('  lunar  ')
+    await expect(page.getByRole('heading', { level: 4, name: 'Весы (1)' })).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveText(['Acaia Lunar'])
+    await expect(page.getByText('Найдено моделей: 1', { exact: true })).toBeVisible()
+    await expect(page.getByText(/FUTULA \/ LFSmart.*драйвер есть/)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.keyboard.press('Tab')
+    const clear = page.getByRole('button', { name: 'Очистить поиск' })
+    await expect(clear).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect(page.locator('details.equipment-category')).toHaveCount(3)
+    await expect(page.locator('details.equipment-category[open]')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })

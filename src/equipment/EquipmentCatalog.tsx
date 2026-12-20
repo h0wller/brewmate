@@ -39,7 +39,9 @@ function Models() {
   const matches = allGroups
     .map(group => ({ title: group.title, models: group.models.filter(model => model.label.toLowerCase().includes(term)) }))
     .filter(group => group.models.length > 0)
-  const matchCount = matches.reduce((total, group) => total + group.models.length, 0)
+  const matchedIds = new Set<string>()
+  for (const group of matches) for (const model of group.models) matchedIds.add(model.id)
+  const matchCount = matchedIds.size
   return <>
     <h3>Реестр CoffeeJSON: {catalog.models.length} моделей</h3>
     <p>Это справочник, а не список поддерживаемых устройств. Запись здесь не означает, что есть драйвер или что подключение проверено.</p>
