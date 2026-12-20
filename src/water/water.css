@@ -15,4 +15,5 @@
 .water-mixer { display: grid; gap: 12px; }
 .water-mixer fieldset { display: grid; min-inline-size: 0; gap: 10px; padding: 10px; }
 .water-mixer fieldset p { margin: 0; }
-.water-mixer input { width: 100%; min-width: 0; }
+.water-mixer input, .water-mixer select { width: 100%; min-width: 0; }
+.water-mixer select { display: block; min-height: 48px; margin-top: 6px; }
