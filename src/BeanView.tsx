@@ -9,7 +9,7 @@ import type { GrindSize } from './grinders/size'
 import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
-import coffeejsonVarietals from './beans/coffeejsonVarietals.json'
+import { VarietalOptions } from './beans/VarietalOptions'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
@@ -36,7 +36,6 @@ import { safeWrite } from './storageError'
 import { SIMPLE_WATER_OPTIONS } from './water/profiles'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 
-const VARIETAL_SUGGESTIONS = coffeejsonVarietals.varieties.flatMap(({ name, aliases }) => [name, ...aliases])
 const DOSES = [15, 18, 30, 60]
 const WATER_SOURCE_KEY = 'brewmate.starter-water.v1'
 const WATER_SOURCE_OPTIONS = [
@@ -332,9 +331,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <div className="row"><label htmlFor={fieldId + "-variety"}>Разновидность</label>
         <input id={fieldId + "-variety"} value={typeof bean.variety === 'string' ? bean.variety : ''} maxLength={140}
           list={fieldId + "-variety-options"} onChange={e => set({ variety: e.target.value || undefined })} />
-        <datalist id={fieldId + "-variety-options"}>
-          {VARIETAL_SUGGESTIONS.map(value => <option key={value} value={value} />)}
-        </datalist>
+        <VarietalOptions id={fieldId + "-variety-options"} />
       </div>
       <BeanElevationField value={elevationText} onChange={value => { setElevationText(value); setElevationError(false) }}
         onBlur={() => {
