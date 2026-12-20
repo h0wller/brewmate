@@ -13,6 +13,13 @@
 В реестре нет шкал настроек кофемолок и перевода между ними — спецификация CoffeeJSON
 сознательно такой конверсии не определяет.
 
+## Каталог оборудования и разновидностей
+
+- `src/equipment/coffeejsonSeed.json` — снимок [реестра оборудования CoffeeJSON](https://coffeejson.org/registries/gear.json), версия `2026-12-07`. Наличие модели в реестре не означает поддержку подключения в BrewMate.
+- `src/beans/coffeejsonVarietals.json` — снимок [реестра разновидностей CoffeeJSON](https://github.com/coffeejson-org/coffeejson/blob/39379ad245a05b8759e02b3a4fa2300060a94dd5/registries/varietals.json), источник зафиксирован в самом файле.
+
+Оба реестра опубликованы под [CC0 1.0 Universal](https://github.com/coffeejson-org/coffeejson/blob/main/registries/README.md#license). Условия относятся к данным реестров, а не к товарным знакам производителей или к коду BrewMate.
+
 ## Дополнения к каталогу (не из реестра)
 
 `src/grinders/catalog.extra.ts` — модели и псевдонимы, добавленные вручную. Это названия

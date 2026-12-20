@@ -10,11 +10,12 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/edit-starter-v60": false,
+      "dot/coffeejson-attribution": false,
       "dot/ci-readonly": false,
       "feat/why-starter-v60": false,
       "dot/equipment-catalog-categories": false,
       "feat/first-bag-varieties": false,
-      "feat/edit-starter-v60": false,
       "feat/coffeejson-varietal-suggestions": false,
       "dot/workbox-glob-security": false,
       "feat/scan-bean-details": false,
@@ -109,7 +110,9 @@
       "feat/134-equipment-catalog-auto": false,
       "bot/equipment-catalog-*": false,
       "dot/cupping-single-entry": false,
-      "dot/recipes-menu-label": false
+      "dot/recipes-menu-label": false,
+      "feat/equipment-catalog-search": false,
+      "fix/lab-water-equipment-rows": false
     }
   }
 }
