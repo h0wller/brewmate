@@ -8,6 +8,7 @@ import type { MethodKey, MoccamasterMode, Recommendation, RoastLevel, WaterKey }
 import type { GrindSize } from './grinders/size'
 import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
 import { BeanElevationField } from './beans/BeanElevationField'
+import { BeanGlossary } from './beans/BeanGlossary'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
@@ -374,6 +375,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           if (formatted !== formatBeanElevation(bean.elevationM)) set({ elevationM: elevation })
           setElevationText(formatted)
         }} invalid={elevationError} />
+      <BeanGlossary facts={{ ...bean, elevationM: parseBeanElevation(elevationText) }} />
 
       <div className="row"><label htmlFor={fieldId + "-date"}>Дата обжарки</label>
         <input id={fieldId + "-date"} type="date" value={bean.roastDate ?? ''}
