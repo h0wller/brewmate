@@ -8,7 +8,8 @@ import { APPROX, settingFor as profileSettingFor } from './grinders/profile'
 import { settingAfterSizeChange, type SettingSource } from './grind/setting'
 import { tasteForGrindLog } from './brewlog/taste'
 import { flowSignal } from './grind/flow'
-import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
+import { GRIND_SIZES, isGrindSize, SIZE_LABEL } from './grinders/size'
+import './grindSetup.css'
 import type { GrindSize } from './grinders/size'
 import { COINS, computeSieveCalibrationFactor, detectCoinCircle, particleAreaLimits, segment, summarize } from './grind/analyze'
 import type { Circle, GrindStats, Segmentation } from './grind/analyze'
@@ -26,6 +27,7 @@ import { SIEVE_REFERENCES } from './grind/target'
 import type { SieveBracket } from './grind/target'
 
 const MAX_SIDE = 1600
+const TASTE_LABEL = { sour: 'Кисло', bitter: 'Горько', ok: 'Нормально' } as const
 type Step = 'setup' | 'mark' | 'result'
 type AnalysisMode = 'photo' | 'sieve'
 
@@ -348,120 +350,99 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   const retake = () => { setStep('setup'); setStats(null); setRawStats(null); setCalibrationFactor(null); setSeg(null); setSaved(false); setSieveSaved(false); setCoinCircle(null); setErr(''); setOpinion(null); setAiErr('') }
 
   return (
-    <div>
-      <button className="back" onClick={onBack}>← Назад</button>
+    <div className={step === 'setup' ? 'grind-check' : undefined}>
+      <button type="button" className="back" onClick={onBack}>← Назад</button>
       <h1>Помощь с помолом</h1>
-      {log && <div className="small" style={{ marginTop: 0 }}>Для записи «{log.title}»: настройка взята из неё; подтверждённая вкусовая отметка подставляется только при наличии валидного происхождения. Вкус можно указать заново.</div>}
+      {log && <p className="small grind-check-context">Из журнала: {log.title}</p>}
 
       {step === 'setup' && (
-        <>
-          <div className="chips" role="group" aria-label="Режим анализа">
-            <button type="button" className={'chip' + (mode === 'photo' ? ' on' : '')} aria-pressed={mode === 'photo'} onClick={() => { setMode('photo'); setErr('') }}>📷 Обычная проверка помола</button>
-            <button type="button" className={'chip' + (mode === 'sieve' ? ' on' : '')} aria-pressed={mode === 'sieve'} onClick={() => { setMode('sieve'); setErr('') }}>🔬 Калибровка по ситам (600 / 900 / 1400 мкм)</button>
-          </div>
-          <div className="small">
-            {mode === 'sieve'
-              ? 'Выбери фракцию, которую реально отделил ситами, затем сфотографируй её на белой бумаге рядом с монетой. Не используй смесь фракций.'
-              : 'Приложение измеряет частицы на фото и скажет, крупнее или мельче. Размер считается по снимку; настройка кофемолки нужна, чтобы привязать замер к её шкале.'}
-          </div>
-          {mode === 'photo' && hasSieveCalibration && (
-            <div className="card" role="status" style={{ display: 'block', cursor: 'default' }}>
-              🔬 Оптический анализ откалиброван по твоим ситам (коэфф. ×{activeFactor.toFixed(2)})
-            </div>
-          )}
-
-          <div className="card" onClick={onOpenGrinder}>
-            <div className="grow">
-              <div>🔧 {grinderName ?? 'Выбрать кофемолку'}</div>
-              <div className="small" style={{ margin: '4px 0 0' }}>
-                {grinderName ? `Шкала ${grinderName} используется как базовый ориентир` : 'Выбери кофемолку, чтобы привязать оценку к её шкале'}
-              </div>
-            </div>
-            <span style={{ color: '#4b8ef1', fontSize: 14 }}>изменить →</span>
+        <div className="grind-setup">
+          <div className="grind-setup-modes" role="group" aria-label="Режим анализа">
+            <button type="button" className={'chip' + (mode === 'photo' ? ' on' : '')} aria-pressed={mode === 'photo'} onClick={() => { setMode('photo'); setErr('') }}>По фото</button>
+            <button type="button" className={'chip' + (mode === 'sieve' ? ' on' : '')} aria-pressed={mode === 'sieve'} onClick={() => { setMode('sieve'); setErr('') }}>По ситам</button>
           </div>
 
-          {mode === 'photo' && <div className="small">Для какого помола проверяем?</div>}
-          {mode === 'photo' && <div className="chips">
-            {GRIND_SIZES.map(s => (
-              <button key={s} className={'chip' + (size === s ? ' on' : '')} onClick={() => pickSize(s)}>{SIZE_LABEL[s]}</button>
-            ))}
-          </div>}
-          {mode === 'sieve' && <>
-            <div className="small">Какую просеянную фракцию высыпал на бумагу?</div>
-            <div className="chips">
-              {([
-                ['under-600', '< 600 мкм'],
-                ['600-900', '600–900 мкм'],
-                ['900-1400', '900–1400 мкм'],
-                ['over-1400', '> 1400 мкм'],
-              ] as const).map(([bracket, label]) => (
-                <button key={bracket} type="button" className={'chip' + (sieveBracket === bracket ? ' on' : '')}
-                  aria-pressed={sieveBracket === bracket} onClick={() => { setSieveBracket(bracket); setSieveSaved(false) }}>{label}</button>
-              ))}
-            </div>
-            <div className="small">{SIEVE_REFERENCES[sieveBracket].label}. Эталонный D50: {SIEVE_REFERENCES[sieveBracket].d50Um} мкм.</div>
-          </>}
+          <button type="button" className="grind-setup-grinder" onClick={onOpenGrinder}>
+            <span>{grinderName ?? 'Выбрать кофемолку'}</span>
+            {grinderName && <span className="grind-setup-change">Изменить</span>}
+          </button>
 
-          {photoProfile && (
-            <div className="card" style={{ display: 'block', cursor: 'default' }}>
-              <b>Последний профиль по фото · {SIZE_LABEL[size]}</b>
-              <div className="small" style={{ margin: '4px 0 0' }}>
-                рекомендация {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} · замер при {photoProfile.measuredSetting} · D50 ≈ {photoProfile.d50} мкм · {new Date(photoProfile.updatedAt).toLocaleDateString('ru-RU')}
-              </div>
-              <div className="small" style={{ margin: '4px 0 0' }}>Отдельный ориентир для этой кофемолки. Ручная калибровка и заводские настройки не изменены.</div>
-            </div>
-          )}
-
-          <div className="small">Какая настройка сейчас стоит на кофемолке?</div>
-          <div className="row">
-            <NumField value={setting} onValue={v => { settingSource.current = 'user'; setSetting(v); setSieveSaved(false) }} decimal label="Настройка кофемолки" placeholder="напр. 5.5" />
-            <span className="small" style={{ margin: 0 }}>
-              {grinderScale?.unit ?? 'деление / клики'}{setting !== null && log ? ' (из записи журнала)' : ''}
-            </span>
-          </div>
-          {mode === 'photo' && <div className="small">Как на вкус прошлая заварка? (необязательно)</div>}
-          {mode === 'photo' && <div className="chips">
-            {([['sour', 'Кисло'], ['bitter', 'Горько'], ['ok', 'Нормально']] as const).map(([t, l]) => (
-              <button key={t} className={'chip' + (taste === t ? ' on' : '')} onClick={() => setTaste(taste === t ? undefined : t)}>{l}</button>
-            ))}
-          </div>}
-
-          <div className="card" style={{ marginTop: 16 }}>
-            <b>Как снять для максимальной точности</b>
-            <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>Не насыпай горку: возьми одну щепотку и разровняй пальцем по белой бумаге, чтобы крупинки лежали раздельно.</li>
-              <li>Рядом положи монету и сними строго сверху без резкой тени от телефона.</li>
-            </ol>
+          <div className="grind-setup-fields">
+            {mode === 'photo' ? <label>Целевая крупность
+              <select value={size} onChange={event => {
+                if (isGrindSize(event.target.value)) pickSize(event.target.value)
+              }}>
+                {GRIND_SIZES.map(option => <option key={option} value={option}>{SIZE_LABEL[option]}</option>)}
+              </select>
+            </label> : <label>Фракция после сит
+              <select value={sieveBracket} onChange={event => {
+                setSieveBracket(event.target.value as SieveBracket)
+                setSieveSaved(false)
+              }}>
+                <option value="under-600">&lt; 600 мкм</option>
+                <option value="600-900">600–900 мкм</option>
+                <option value="900-1400">900–1400 мкм</option>
+                <option value="over-1400">&gt; 1400 мкм</option>
+              </select>
+            </label>}
+            <label>Настройка кофемолки
+              <span className="grind-setup-setting">
+                <NumField value={setting} onValue={v => { settingSource.current = 'user'; setSetting(v); setSieveSaved(false) }} decimal label="Настройка кофемолки" placeholder="Например, 5,5" />
+                <span>{grinderScale?.unit ?? 'дел.'}</span>
+              </span>
+            </label>
           </div>
 
+          <p className="small grind-setup-hint">{mode === 'sieve'
+            ? 'Только выбранная фракция на белой бумаге. Положи рядом монету и сними сверху.'
+            : 'Разложи щепотку на белой бумаге. Положи рядом монету и сними сверху.'}</p>
           <input ref={fileRef} type="file" accept="image/*" capture={mode === 'sieve' ? 'environment' : undefined} hidden
             onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
-          <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => fileRef.current?.click()}>
-            {mode === 'sieve' ? '📷 Сфоткать просеянную фракцию' : '📷 Сфоткать помол'}
+          <button type="button" className="btn grind-setup-photo" disabled={busy} onClick={() => fileRef.current?.click()}>
+            {mode === 'sieve' ? 'Сфотографировать фракцию' : 'Сфотографировать помол'}
           </button>
-          {err && <div className="small" style={{ color: '#ff6961' }}>{err}</div>}
-          {mine.length > 0 && (
-            <>
-              <div className="small">
-                Замеров по этой кофемолке: {mine.length}. {curve
-                  ? 'Шкала кофемолки уже выучена — совет будет точным.'
-                  : 'Нужны замеры на двух разных настройках, чтобы выучить шкалу.'}
-              </div>
-              <div className="card" style={{ display: 'block', cursor: 'default' }}>
-                {[...mine].sort((a, b) => b.at - a.at).slice(0, 6).map(c => (
-                  <div key={c.id} className="row" style={{ marginBottom: 4 }}>
-                    <div className="grow">
-                      <div>настройка {c.setting} · ≈ {c.d50} мкм</div>
-                      <div className="meta">{new Date(c.at).toLocaleDateString('ru-RU')} · {SIZE_LABEL[c.size]}</div>
-                    </div>
-                    <button className="x" aria-label={`Удалить замер: настройка ${c.setting}`}
-                      onClick={() => { if (window.confirm('Удалить этот замер?')) onDeleteCheck(c.id) }}>×</button>
-                  </div>
+          {err && <div className="small" role="alert">{err}</div>}
+
+          <details>
+            <summary>{mode === 'photo' ? 'Вкус и подсказки' + (taste ? ' · ' + TASTE_LABEL[taste] : '') : 'Как подготовить фракцию'}</summary>
+            {mode === 'photo' && <>
+              <p className="small">Вкус прошлой чашки — необязательно. Он уточняет совет, но не меняет размер частиц на фото.</p>
+              <div className="chips" role="group" aria-label="Вкус прошлой чашки">
+                {(Object.keys(TASTE_LABEL) as Taste[]).map(t => (
+                  <button type="button" key={t} className={'chip' + (taste === t ? ' on' : '')}
+                    aria-pressed={taste === t} onClick={() => setTaste(taste === t ? undefined : t)}>{TASTE_LABEL[t]}</button>
                 ))}
               </div>
-            </>
-          )}
-        </>
+            </>}
+            <p className="small">Крупинки должны лежать отдельно, без горок и резкой тени. Настройка кофемолки связывает замер с её шкалой; размер частиц оценивается по фото.</p>
+            {mode === 'sieve' && <p className="small">{SIEVE_REFERENCES[sieveBracket].label}. Эталонный D50: {SIEVE_REFERENCES[sieveBracket].d50Um} мкм.</p>}
+            {mode === 'photo' && hasSieveCalibration && <p className="small">
+              Применяется калибровка по ситам (×{activeFactor.toFixed(2)}).
+            </p>}
+          </details>
+
+          {(photoProfile || mine.length > 0) && <details>
+            <summary>Прошлые замеры{mine.length > 0 && ` · ${mine.length}`}</summary>
+            {photoProfile && <p className="small">
+              Последний профиль по фото · {SIZE_LABEL[size]}: рекомендация {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
+              замер при {photoProfile.measuredSetting} · D50 ≈ {photoProfile.d50} мкм · {new Date(photoProfile.updatedAt).toLocaleDateString('ru-RU')}.
+              Ручная калибровка и заводские настройки не изменены.
+            </p>}
+            {mine.length > 0 && <p className="small">{curve
+              ? 'Для совета по настройке используются прошлые замеры на этой кофемолке.'
+              : 'Чтобы уточнить совет по настройке, сделай замеры на двух разных настройках.'}</p>}
+            {[...mine].sort((a, b) => b.at - a.at).slice(0, 6).map(c => (
+              <div key={c.id} className="row">
+                <div className="grow">
+                  <div>Настройка {c.setting} · ≈ {c.d50} мкм</div>
+                  <div className="meta">{new Date(c.at).toLocaleDateString('ru-RU')} · {SIZE_LABEL[c.size]}</div>
+                </div>
+                <button type="button" className="x" aria-label={`Удалить замер: настройка ${c.setting}`}
+                  onClick={() => { if (window.confirm('Удалить этот замер?')) onDeleteCheck(c.id) }}>×</button>
+              </div>
+            ))}
+          </details>}
+        </div>
       )}
 
       <canvas

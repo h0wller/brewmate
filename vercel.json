@@ -125,7 +125,8 @@
       "dot/brewmate-changelog": false,
       "dot/today-weekly-summary": false,
       "dot/release-home-scan-ai": false,
-      "dot/today-weekly-mobile-layout": false
+      "dot/today-weekly-mobile-layout": false,
+      "dot/grind-setup-compact": false
     }
   }
 }
