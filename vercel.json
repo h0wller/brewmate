@@ -154,7 +154,8 @@
       "dot/grind-setup-compact": false,
       "dot/bean-knowledge-seed": false,
       "dot/bench-local-ocr": false,
-      "dot/english-first-bag": false
+      "dot/english-first-bag": false,
+      "feat/404-recipe-grind-clicks": false
     }
   }
 }
