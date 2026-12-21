@@ -38,6 +38,34 @@ describe('other explicit formatting on a printed label', () => {
   })
 })
 
+describe('Cyrillic label chain from on-device OCR', () => {
+  it('uses the only suitable heading when there is no explicit name', () => {
+    expect(localLabelFields('МУКЕКА АА\nСтрана: Кения\nВысота: 1800 м'))
+      .toEqual({ name: 'МУКЕКА АА', origin: 'Кения', elevationM: { min: 1800, max: 1800 }, notes: '' })
+  })
+  it('does not mistake a country or process row for the name heading', () => {
+    expect(localLabelFields('РУАНДА\nОбработка: натуральная').name).toBe('')
+  })
+  it('reads a process by its root in any case instead of dropping it', () => {
+    expect(localLabelFields('Обработка: НАТУРАЛЬНЫЙ ФАНКИ').process).toBe('natural')
+    expect(localLabelFields('Process: natural anaerobic').process).toBe('natural')
+    expect(localLabelFields('Обработка: хани 72 часа').process).toBe('honey')
+  })
+  it('keeps fields when unrelated rows sit between them', () => {
+    expect(localLabelFields('Название: Мукека АА\nСПАСИБО ЗА ПОКУПКУ\nСтрана: Кения\n---\nСорт: SL28\nОбработка: мытая'))
+      .toEqual({ name: 'Мукека АА', origin: 'Кения', variety: 'SL28', process: 'washed', notes: '' })
+  })
+  it('leaves the name empty when two rows could be the heading', () => {
+    expect(localLabelFields('ФЕРМА МУКЕКА\nСПАСИБО ЗА ПОКУПКУ\nСтрана: Кения').name).toBe('')
+  })
+  it('prefers an explicit name over a free heading', () => {
+    expect(localLabelFields('МУКЕКА АА\nНазвание: Мукека AB').name).toBe('Мукека AB')
+  })
+  it('does not let a readable process win over an unreadable one', () => {
+    expect(localLabelFields('Process: washed\nОбработка: супер сухая').process).toBeUndefined()
+  })
+})
+
 describe('bilingual processing on a multi-column label', () => {
   const repeated = 'PROCESO/PROCESS:\nLAVADO/WASHED\nPROCESO/PROCESS:\nLAVADO/WASHED'
   it('does not let repeated bilingual blocks hide a conflicting process', () => {
