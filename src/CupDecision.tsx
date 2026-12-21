@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, proposeTasteTrial, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
+import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, proposeTasteTrial, improveFromTaste, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -65,7 +65,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     catch { /* Session storage can be unavailable; the cup itself is still saved. */ }
   }, [tasteKey, liked, improve, clarify])
   const recordedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
-  const tasteAnswers: TasteAnswers = { liked, improve, clarify }
+  const effectiveImprove = improve ?? improveFromTaste(recordedTaste)
+  const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify }
   const tasteProposal = decision === 'Доработать' && !doseTrialIntent
     ? proposeTasteTrial(plan, tasteAnswers, grinder)
     : undefined
@@ -339,8 +340,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       {recordedTaste && <p className="small">Уже отмечено: {TASTE_LABEL[recordedTaste]}. Повторно не спрашиваю.</p>}
       <div className="lotChips" role="group" aria-label="Что хочется улучшить">
         {improveOptions.map(option => <button key={option.value} type="button"
-          className={'chip' + (improve === option.value ? ' on' : '')}
-          aria-pressed={improve === option.value} onClick={() => pickImprove(option.value)}>{option.label}</button>)}
+          className={'chip' + (effectiveImprove === option.value ? ' on' : '')}
+          aria-pressed={effectiveImprove === option.value} onClick={() => pickImprove(option.value)}>{option.label}</button>)}
       </div>
       {tasteProposal?.kind === 'question' && <fieldset className="taste-question">
         <legend>{tasteProposal.question}</legend>

@@ -220,6 +220,13 @@ export interface TasteAnswers {
   clarify?: TasteClarify
 }
 
+/** A recorded taste seeds a clarification, it is not asked again. */
+export function improveFromTaste(taste: BrewLog['taste']): TasteImprove | undefined {
+  if (taste === 'sour') return 'sour'
+  if (taste === 'bitter') return 'bitter'
+  if (taste === 'weak') return 'too-weak'
+}
+
 export type TasteProposal =
   | {
       kind: 'trial'
@@ -252,7 +259,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     const after = next && largestClosedPour(next)
     return before !== undefined && after !== undefined
       ? `Закрытый залив: ${before} → ${after} г. Проверь вместимость Switch.`
-      : 'Вместимость при закрытом клапане неизвестна. Проверь её перед стартом.'
+      : undefined
   }
   const trial = (field: TrialField, value: number, title: string, why: string): TasteProposal => {
     if (!validChange(plan, field, value, grinder)) return {
@@ -286,6 +293,11 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   if (answers.improve === 'too-strong') {
     if (plan.method === 'hario-switch') {
       const value = Math.round(plan.waterG * 1.05)
+      const next = makeTrial(plan, value, 'preview', 0, 'waterG', grinder)
+      if (!next || largestClosedPour(plan) === undefined || largestClosedPour(next) === undefined) return {
+        kind: 'none', title: 'Не предлагаю увеличивать залив',
+        reason: 'Вместимость при закрытом клапане неизвестна, поэтому готовую пробу с большим заливом не предлагаю. Проверь план Switch или настрой вручную.',
+      }
       return trial('waterG', value, 'Проверить чуть более разбавленную чашку',
         `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; вкус, который понравился, сохраняем' : ''}.`)
     }
@@ -312,24 +324,16 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     options: [{ value: 'harsh', label: 'Жгучая' }, { value: 'dry', label: 'Сухая' }],
   }
   if (answers.improve === 'sour') {
-    if (answers.clarify === 'sharp' && plan.method === 'v60' && plan.tempC > 0 && plan.tempC < 99) {
-      return trial('tempC', Math.min(100, plan.tempC + 2), 'Проверить чуть горячее',
-        'Кислота может быть и сортом, и недоэкстракцией. Это одна гипотеза для сравнения, не диагноз.')
-    }
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',
       reason: answers.clarify === 'soft'
         ? 'Мягкая кислота часто относится к сорту и обработке. Не меняй параметры вслепую; сравни две чашки или настрой вручную.'
-        : 'Для этого метода и плана нельзя безопасно изменить один параметр по кислоте. Выбери другую переменную или настрой вручную.' }
+        : 'Резкая кислота не доказывает недоэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Выбери другую переменную или настрой вручную.' }
   }
   if (answers.improve === 'bitter') {
-    if (answers.clarify === 'harsh' && plan.method === 'v60' && plan.tempC > 2) {
-      return trial('tempC', plan.tempC - 2, 'Проверить чуть прохладнее',
-        'Горечь может быть от обжарки, температуры или экстракции. Это одна гипотеза для сравнения, не диагноз.')
-    }
     return { kind: 'none', title: 'Числовой совет по горечи не даю',
       reason: answers.clarify === 'dry'
         ? 'Сухая вяжущая горечь может быть от обжарки или заваривания. Не меняй несколько параметров сразу; настрой вручную.'
-        : 'Для этого метода и плана нельзя безопасно изменить один параметр по горечи. Выбери другую переменную или настрой вручную.' }
+        : 'Жгучая горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Выбери другую переменную или настрой вручную.' }
   }
   return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }

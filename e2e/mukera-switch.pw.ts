@@ -418,6 +418,7 @@ test.describe('Taste-first next trial', () => {
       const guided = page.locator('.taste-guided')
       await expect(guided).toBeVisible()
       await expect(guided).toContainText('Уже отмечено: Кисло')
+      await expect(guided).toContainText('Кислота резкая, как лимон, или мягкая, как ягоды?')
       await page.screenshot({ path: info.outputPath('mukera-taste-01-switch-questions.png') })
       const improve = guided.getByRole('group', { name: 'Что хочется улучшить' })
       await expect(improve.getByRole('button', { name: 'Кисло', exact: true })).toHaveCount(0)

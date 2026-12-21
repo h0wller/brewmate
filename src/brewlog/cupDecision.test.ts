@@ -287,8 +287,7 @@ it('asks one clarifying question instead of inventing a sour or bitter fix', () 
   expect(JSON.stringify(sour)).not.toMatch(/\d+\s*(°C|г|клик)/)
   expect(proposeTasteTrial(plan, { liked: [], improve: 'sour', clarify: 'soft' })).toMatchObject({ kind: 'none' })
   expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter' })).toMatchObject({ kind: 'question' })
-  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter', clarify: 'harsh' }))
-    .toMatchObject({ kind: 'trial', field: 'tempC', value: 92 })
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter', clarify: 'harsh' })).toMatchObject({ kind: 'none' })
 })
 
 it('never offers a prohibited Switch temperature change', () => {
@@ -297,4 +296,24 @@ it('never offers a prohibited Switch temperature change', () => {
     steps: [{ duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' }],
   })!
   expect(proposeTasteTrial(switchPlan, { liked: [], improve: 'sour', clarify: 'sharp' })).toMatchObject({ kind: 'none' })
+})
+
+it('reports 383 → 402 g for the closed pour when the Switch water trial grows', () => {
+  const large = repeatPlanFromLog({
+    ...cup, id: 'switch-383', method: 'hario-switch', doseG: 15, waterG: 400,
+    steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 400, valve: 'open' }],
+  })!
+  const proposal = proposeTasteTrial(large, { liked: [], improve: 'too-strong' })
+  expect(proposal).toMatchObject({ kind: 'trial', field: 'waterG', value: 420 })
+  if (proposal.kind === 'trial') expect(proposal.capacity).toContain('Закрытый залив: 383 → 402 г')
+})
+
+it('does not offer a larger closed pour when the plan cannot prove its capacity', () => {
+  const unknown = repeatPlanFromLog({
+    ...cup, id: 'switch-unknown', method: 'hario-switch', doseG: 15, waterG: 250,
+    steps: [{ duration: 120, pourTo: 250 }, { duration: 60, pourTo: 250 }],
+  })!
+  expect(proposeTasteTrial(unknown, { liked: [], improve: 'too-strong' })).toMatchObject({
+    kind: 'none', title: 'Не предлагаю увеличивать залив',
+  })
 })
