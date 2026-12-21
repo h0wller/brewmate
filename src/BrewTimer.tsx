@@ -30,7 +30,21 @@ function availableWater() {
   try { return loadWaterProfiles() } catch { return null }
 }
 
-export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
+// Targets are cumulative. Count only water added during one uninterrupted closure.
+function largestClosedPour({ steps, waterG }: Recipe) {
+  let previous = 0, atClosure = 0, largest = 0
+  for (const { valve, pourTo } of steps) {
+    if (!Number.isFinite(pourTo) || pourTo < previous) return undefined
+    if (valve === 'open') atClosure = pourTo
+    else if (valve === 'closed') largest = Math.max(largest, pourTo - atClosure)
+    else return undefined
+    previous = pourTo
+  }
+  return previous === waterG && waterG > 0 ? largest : undefined
+}
+
+export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: {
+  onEditDose?: () => void
   recipe: Recipe
   history?: BrewLog[]
   checkGrinder?: () => boolean
@@ -53,6 +67,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   }, [profiles])
   const sourceCup = canRecordWater && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
+  const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
   const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
@@ -285,6 +300,14 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
             </select>
           </label>
           {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
+          {closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
+            <p className="small">
+              {closedPour === undefined ? 'Объём залива при закрытом клапане неизвестен.' : <>
+                При закрытом клапане — <strong>{closedPour.toLocaleString('ru-RU')} г воды</strong>.
+              </>} Проверьте вместимость воронки с учётом {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} и запаса до края.
+            </p>
+            {onEditDose && <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
+          </div>}
         </>}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from

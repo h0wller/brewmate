@@ -554,6 +554,7 @@ export default function App() {
 
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
+        const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grind = r?.method === 'v60' && formatGrind(r.grind, { withGrinder: true })
         const savedGrinder = r?.grind?.grinder?.id
         const currentGrinder = profile.grinder?.id
@@ -561,7 +562,7 @@ export default function App() {
           <div className="timer-page">
             <div className="timer-links">
               <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
-              <button className="chip" onClick={() => navigate({ name: 'edit', id: r.id })}>✏️ Изменить рецепт</button>
+              <button className="chip" onClick={editRecipe}>✏️ Изменить рецепт</button>
             </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
@@ -585,7 +586,7 @@ export default function App() {
                     <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
               )}
             </div>
-            <BrewTimer key={r.id} recipe={r} onLog={addLog}
+            <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}
