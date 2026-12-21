@@ -28,7 +28,6 @@ import { grindFor, smartSettingFor } from './grinders/profile'
 import { findGrinder } from './grinders/catalog'
 import { NumField } from './NumField'
 import { inRange } from './numFieldFormat'
-import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
 import { readDecision } from './brewlog/cupDecision'
@@ -109,8 +108,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const doseOk = inRange(dose, 1, 500)
   const ready = method !== null && doseOk
   const rec = ready ? recommend(bean, method, water ?? 'balanced', dose, moccamasterMode) : null
-  const photoProfiles = loadPhotoProfiles()
-  const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
+  const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness) : undefined
   const lotContext: SameLotContext | undefined = method && doseOk && dose !== null ? {
     beanId: bean.id, roastDate: bean.roastDate, method, doseG: dose, grinder: profile.grinder,
     waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
@@ -270,7 +268,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     const starterTitle = english && method === 'v60' ? 'Starting recipe' : 'Стартовый рецепт'
     const openStarter = (destination: 'timer' | 'edit') => {
       if (!rec || !ready) return
-      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose)
+      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose)
       if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
       else onStarterBrew(plan)
     }
@@ -586,7 +584,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           </div>
           {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
           <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
+            bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose,
             water ? waterTdsBandFromKey(water) : undefined,
           ))}>
             Создать рецепт

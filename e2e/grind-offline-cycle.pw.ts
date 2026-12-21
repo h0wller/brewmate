@@ -92,7 +92,7 @@ function encodePng(width: number, height: number, rgb: Uint8Array): Buffer {
 
 /* White paper, a grey coin disc where the app looks for the scale coin (10–28% of the short side, upper part),
    and a grid of separate dark particles with no contact between them, so segmentation sees single grounds. */
-function grindPhoto(seed: number, radius: [number, number]): Buffer {
+function grindPhoto(seed: number, radius: [number, number], count = 391): Buffer {
   const W = 900
   const H = 1200
   const rgb = new Uint8Array(W * H * 3).fill(245)
@@ -112,6 +112,7 @@ function grindPhoto(seed: number, radius: [number, number]): Buffer {
   const rand = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32 }
   for (let row = 0; row < 17; row++) {
     for (let col = 0; col < 23; col++) {
+      if (row * 23 + col >= count) break
       const cx = 94 + col * 31 + (rand() * 10 - 5)
       const cy = 566 + row * 31 + (rand() * 10 - 5)
       const r = radius[0] + rand() * (radius[1] - radius[0])
@@ -472,6 +473,26 @@ test('empty history, retake before save and missing setting never write a check'
   await expect(button(page, 'Сохранить замер')).toBeDisabled()
   expect(await readChecks(page)).toHaveLength(0)
   expect(pageErrors).toEqual([])
+})
+
+test('a sparse photo from 48 clicks is saved only as an observation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/grind')
+  await dismissPrompt(page)
+  const photoKey = 'brewmate.photo-grind-profiles.v1'
+  await page.evaluate(() => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+    grinder: { id: 'timemore-c3-esp' }, calibration: { medium: '48' },
+  })))
+  await page.reload()
+  await page.getByRole('textbox', { name: 'Настройка кофемолки', exact: true }).fill('48')
+  await uploadGrindPhoto(page, grindPhoto(15, [6.8, 8.3], 55))
+  await measureToResult(page)
+  await expect(page.getByText('По этому фото не стоит менять настройку', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Пробная настройка по твоим замерам|Поставь ≈/)).toHaveCount(0)
+  await button(page, 'Сохранить замер').click()
+  await expect(button(page, 'Замер сохранён')).toBeDisabled()
+  expect(await readChecks(page)).toMatchObject([{ setting: 48, flags: expect.arrayContaining(['few_particles']) }])
+  expect(await page.evaluate(key => localStorage.getItem(key), photoKey)).toBeNull()
 })
 
 /* ================= 5. Selection, clearing, delete confirm/cancel, keyboard and axe ================= */

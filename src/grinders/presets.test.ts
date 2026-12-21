@@ -120,10 +120,10 @@ describe('smartSettingFor: профиль по фото', () => {
     measuredSetting: 20, d50: 700, updatedAt: 10, checkId: 'check-1',
   }
 
-  it('использует сохранённую настройку по фото, если ручной нет или она ориентировочная', () => {
+  it('не подставляет старый фотоориентир вместо отсутствующей или приблизительной ручной настройки', () => {
     const profile: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: {} }
-    expect(smartSettingFor(profile, 'medium_fine', 2, [photo])).toBe('25 кл.')
-    expect(smartSettingFor({ ...profile, calibration: { medium_fine: '≈ 24 кл.' } }, 'medium_fine', 2, [photo])).toBe('25 кл.')
+    expect(smartSettingFor(profile, 'medium_fine', 2, [photo])).toBeUndefined()
+    expect(smartSettingFor({ ...profile, calibration: { medium_fine: '≈ 24 кл.' } }, 'medium_fine', 2, [photo])).toBeUndefined()
   })
 
   it('не переносит настройку по фото модели на именованный профиль при показе и создании рецепта', () => {

@@ -107,7 +107,7 @@ export function curvePoints(list: GrindCheck[], grinderId?: string): CurvePoint[
   for (const c of list) {
     if ((c.grinderId ?? '') !== (grinderId ?? '') || typeof c.setting !== 'number') continue
     // Even a complete sieve reference stores the assumed table D50, not the observed photo D50.
-    if (c.source === 'sieve') continue
+    if (c.source === 'sieve' || c.flags?.some(flag => flag !== 'clumps')) continue
     const prev = bySetting.get(c.setting)
     if (!prev || prev.at <= c.at) bySetting.set(c.setting, c)
   }
