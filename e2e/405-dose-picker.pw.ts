@@ -12,10 +12,76 @@ const massBottles = [
 ]
 const volumeBottle = { id: 'vol-ca', name: 'Кальций в мл', axis: 'gh', salt: 'CaCl2-2H2O', massG: 1.469, finalMl: 1000 }
 
+const equalStrengthBottles = [
+  { id: 'ca', name: 'Кальций', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
+  { id: 'mg', name: 'Магний', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
+  { id: 'buf', name: 'Буфер', axis: 'alkalinity', basis: 'mass', concentrationMgKg: 1000 },
+]
+
 async function openWater(page: import('@playwright/test').Page) {
   await page.goto('/#/lab/water')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
+}
+
+for (const width of [320, 390]) {
+  test(`one hardness bottle works and two require an explicit choice at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 740 })
+    await page.addInitScript(({ key, bottles }) => localStorage.setItem(key, JSON.stringify(bottles)),
+      { key: BOTTLES_KEY, bottles: equalStrengthBottles })
+    await openWater(page)
+    await page.getByText('Подобрать дозы', { exact: true }).click()
+    await page.getByLabel('Магний: бутылка').selectOption('mg')
+    await page.getByLabel('Буфер: бутылка').selectOption('buf')
+    const share = page.getByLabel('Кальций и магний: вклад в добавленную жёсткость')
+    const calculate = page.getByRole('button', { name: 'Рассчитать дозы', exact: true })
+    const status = page.getByRole('status').filter({ hasText: 'Долить основы' })
+    await calculate.click()
+    await expect(status).toContainText('Магний 60 г')
+    await expect(status).toContainText('Добавленную жёсткость даст магний')
+    await expect(share).toHaveCount(0)
+    await page.getByLabel('Кальций: бутылка').selectOption('ca')
+    await calculate.click()
+    await expect(page.getByRole('alert')).toContainText('Выбери вклад кальция и магния')
+    await expect(status).toHaveCount(0)
+    await expect(share).toBeFocused()
+    await share.selectOption('0.5')
+    await expect(share).toHaveValue('0.5')
+    await calculate.click()
+    await expect(status).toContainText('Кальций 30 г · Магний 30 г · Буфер 25 г')
+    await expect(status).toContainText('Долить основы: 915 г')
+    await expect(status).toContainText('GH 60 · щёлочность 25 мг/кг')
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: info.outputPath(`concentrate-explicit-share-${width}.png`), fullPage: true })
+
+    // A changed pair must not silently reuse the previous choice.
+    await page.getByLabel('Магний: бутылка').selectOption('')
+    await calculate.click()
+    await expect(status).toContainText('Добавленную жёсткость даст кальций')
+    await page.getByLabel('Магний: бутылка').selectOption('mg')
+    await expect(share).toHaveValue('')
+
+    // Even two selected GH bottles don't require a choice for a buffer-only goal.
+    await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('0')
+    await expect(share).toHaveCount(0)
+    await calculate.click()
+    await expect(status).toContainText('Буфер 25 г')
+    await expect(status).toContainText('Долить основы: 975 г')
+
+    await page.getByLabel('Основа', { exact: true }).selectOption('custom')
+    await page.getByLabel('GH основы, мг/кг').fill('50')
+    await page.getByLabel('Щёлочность основы, мг/кг').fill('0')
+    await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('45')
+    await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('100')
+    await expect(share).toHaveCount(0)
+    await calculate.click()
+    await expect(status).toContainText('Долить основы: 900 г')
+    await expect(status).toContainText('GH 45 · щёлочность 100 мг/кг')
+
+    // Equal GH alone does not mean concentrate can be skipped: buffer dilutes the base.
+    await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('50')
+    await expect(share).toBeVisible()
+  })
 }
 
 test('mass dose picker gives the 1 kg instruction and saves an honest mg/kg profile', async ({ page }) => {
@@ -31,6 +97,7 @@ test('mass dose picker gives the 1 kg instruction and saves an honest mg/kg prof
   await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('60')
   await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('25')
   await page.getByLabel('Шаг инструмента, г').fill('0.1')
+  await page.getByLabel('Кальций и магний: вклад в добавленную жёсткость').selectOption('0.3333333333333333')
   await page.getByRole('button', { name: 'Рассчитать дозы', exact: true }).click()
   const status = page.getByRole('status').filter({ hasText: 'Долить основы' })
   await expect(status).toContainText('Магний 8,1 г')
@@ -87,11 +154,7 @@ test('the manual mL calculator never offers bottles recorded in grams', async ({
 test('unknown base and rounding overflow are explained, not faked', async ({ page }) => {
   await page.addInitScript(({ key, bottles }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(bottles))
-  }, { key: BOTTLES_KEY, bottles: [
-    { id: 'ca', name: 'Кальций', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
-    { id: 'mg', name: 'Магний', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
-    { id: 'buf', name: 'Буфер', axis: 'alkalinity', basis: 'mass', concentrationMgKg: 1000 },
-  ] })
+  }, { key: BOTTLES_KEY, bottles: equalStrengthBottles })
   await openWater(page)
   await page.getByText('Подобрать дозы', { exact: true }).click()
   await page.getByLabel('Магний: бутылка').selectOption('mg')
@@ -104,7 +167,7 @@ test('unknown base and rounding overflow are explained, not faked', async ({ pag
   await page.getByLabel('Итоговая масса, г').fill('10')
   await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('500')
   await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('500')
-  await page.getByLabel('Доля кальция в жёсткости').selectOption('0.5')
+  await page.getByLabel('Кальций и магний: вклад в добавленную жёсткость').selectOption('0.5')
   await page.getByLabel('Шаг инструмента, г').fill('1')
   await page.getByRole('button', { name: 'Рассчитать дозы', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('не помещаются')
@@ -130,6 +193,7 @@ for (const width of [320, 390]) {
       for (const [label, value] of [['Магний', 'mg'], ['Кальций', 'ca'], ['Буфер', 'buf']]) {
         await page.getByLabel(label + ': бутылка').selectOption(value)
       }
+      await page.getByLabel('Кальций и магний: вклад в добавленную жёсткость').selectOption('0.3333333333333333')
       await page.getByRole('button', { name: 'Рассчитать дозы', exact: true }).click()
       await expect(page.getByRole('status').filter({ hasText: 'Долить основы' })).toContainText('983,2 г')
       await page.getByRole('button', { name: 'Сохранить как профиль' }).click()
