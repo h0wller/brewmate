@@ -23,8 +23,7 @@ import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
-
-const PLAN_ORIGIN_LABEL = { history: 'Из твоей истории', roaster: 'Рецепт обжарщика', base: 'Базовый план' } as const
+import { PLAN_ORIGIN_LABEL, editedSource } from './planOrigin'
 
 type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 interface AppliedPlan {
@@ -40,10 +39,6 @@ interface AppliedPlan {
 const samePlanFields = (a: PlanFields, b: PlanFields) =>
   a.doseG === b.doseG && a.waterG === b.waterG && a.tempC === b.tempC && a.waterTdsBand === b.waterTdsBand &&
   JSON.stringify(a.steps) === JSON.stringify(b.steps) && JSON.stringify(a.grind) === JSON.stringify(b.grind)
-
-const editedSource = (kind: AppliedPlan['kind']) => kind === 'history'
-  ? 'На основе прошлой чашки, с правками'
-  : kind === 'roaster' ? 'На основе рецепта обжарщика, с правками' : 'На основе базового плана, с правками'
 
 export function RecipeEditor({
   initial,
@@ -174,6 +169,23 @@ export function RecipeEditor({
   }
 
   const grind: Grind = r.grind ?? {}
+  const initialOrigin = initial?.planOrigin
+  const appliedEdited = appliedPlan !== null && !samePlanFields(appliedPlan.plan, r)
+  const initialEdited = initial !== undefined && !samePlanFields(initial, r)
+  const shownKind = appliedPlan?.kind ?? initialOrigin?.kind ?? suggestion.kind
+  const shownLabel = appliedPlan ? 'Применено' : PLAN_ORIGIN_LABEL[shownKind]
+  const shownSource = appliedPlan
+    ? (appliedEdited ? editedSource(appliedPlan.kind) : appliedPlan.source)
+    : initialOrigin
+      ? (initialEdited && initialOrigin.kind !== 'manual' ? editedSource(initialOrigin.kind) : initialOrigin.source)
+      : source
+  const shownReason = appliedPlan
+    ? (appliedEdited ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason)
+    : initialOrigin
+      ? (initialEdited ? 'Параметры изменены после сохранения плана.' : initialOrigin.reason)
+      : suggestion.reason
+  const shownConsidered = appliedPlan?.considered ?? initialOrigin?.considered ?? suggestion.considered
+  const showingUnapplied = !initial && !appliedPlan
   const profileView = recipeGrindView(r.grind, profile)
 
   /* Выбор уровня меняет только крупность. Настройку из профиля применяет явная кнопка «Применить». */
@@ -231,7 +243,7 @@ export function RecipeEditor({
     } : savedPlanEdited && savedOrigin?.version === 1 && savedOrigin.kind !== 'manual' ? {
       ...savedOrigin,
       source: editedSource(savedOrigin.kind),
-      reason: 'Параметры изменены после применения подсказки.',
+      reason: 'Параметры изменены после сохранения плана.',
     } : initial && !beanChanged ? savedOrigin : manualOrigin
     const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind, ...(planOrigin ? { planOrigin } : {}) }
     let source = confirmedRoasterSource(finalized)
@@ -364,17 +376,13 @@ export function RecipeEditor({
         </div>
 
       </section>
-      {!initial && <section className="recipe-panel">
+      {(!initial || initialOrigin) && <section className="recipe-panel">
         <h2>Откуда рецепт</h2>
-        <p><b>{appliedPlan ? 'Применено' : PLAN_ORIGIN_LABEL[suggestion.kind]}</b>{' · '}
-          {appliedPlan
-            ? (appliedPlan && !samePlanFields(appliedPlan.plan, r) ? editedSource(appliedPlan.kind) : appliedPlan.source)
-            : source}</p>
-        <p className="small">{appliedPlan
-          ? (!samePlanFields(appliedPlan.plan, r) ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason)
-          : suggestion.reason}</p>
-        <p className="small">Учтено: {(appliedPlan?.considered ?? suggestion.considered).join(' · ')}</p>
-        {suggestion.lot && <>
+        {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
+        <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
+        <p className="small">{shownReason}</p>
+        {shownConsidered.length > 0 && <p className="small">{showingUnapplied ? 'В подсказке учтено' : 'Учтено'}: {shownConsidered.join(' · ')}</p>}
+        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <>
           <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
           <dl>
             {suggestion.lot.facts.slice(0, 3).map(fact => <div key={fact.key}>
@@ -384,7 +392,12 @@ export function RecipeEditor({
           </dl>
           <p className="small"><a href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
             {' '}· получено {suggestion.lot.source.fetchedAt}</p>
+          <p className="small">Это справка о лоте: дозу, температуру и помол она не задаёт. «{suggestion.lot.brewing}» — назначение обжарщика, не степень обжарки.</p>
         </>}
+        {!suggestion.lot && initialOrigin?.lotSourceUrl && <p className="small">
+          <a href={initialOrigin.lotSourceUrl} target="_blank" rel="noopener noreferrer">Карточка лота, сохранённая с планом</a>
+          {' '}· на числа плана она не влияла.
+        </p>}
       </section>}
       <section className="recipe-panel recipe-steps">
         <h2>Шаги заваривания</h2>

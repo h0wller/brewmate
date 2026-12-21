@@ -1,4 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
+import { planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
@@ -851,7 +852,7 @@ export default function App() {
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
       {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
-      {recipe.planOrigin && <><br />Откуда: {recipe.planOrigin.source} · {recipe.planOrigin.reason}</>}
+      {recipe.planOrigin && <><br />Откуда: {planOriginText(recipe.planOrigin)}</>}
     </div>
   }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id

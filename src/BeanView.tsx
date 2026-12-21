@@ -38,6 +38,7 @@ import { SIMPLE_WATER_OPTIONS } from './water/profiles'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 import { englishProcessLabels, previewLocale, type Locale } from './i18n/firstBagMessages'
 import { englishCoffeeGrams, englishGrindSizes, englishMethods, englishPlanFacts, englishWaterSources, starterReasonText } from './i18n/starterMessages'
+import { baseStarterOrigin } from './planOrigin'
 
 const DOSES = [15, 18, 30, 60]
 const WATER_SOURCE_KEY = 'brewmate.starter-water.v1'
@@ -149,6 +150,15 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     : null
   const days = daysSince(bean.roastDate)
   const lotReference = findLotReference(bean.name)
+  /* A lot page is reference, not a parameter source: list only the inputs that actually changed numbers. */
+  const planOriginFor = (method: MethodKey, dose: number, reason: string): Recipe['planOrigin'] => {
+    const considered = [`Метод · ${METHODS[method].label}`, `Доза · ${dose} г`]
+    if (bean.roastLevel) considered.push(`Обжарка · ${LEVEL_LABEL[bean.roastLevel]}`)
+    const age = daysSince(bean.roastDate)
+    if (age !== null && age < 7 && (method === 'v60' || method === 'drip')) considered.push(`Дата обжарки · ${bean.roastDate}`)
+    if (method === 'moccamaster') considered.push(`Режим · ${moccamasterMode === 'standard' ? 'штатный цикл' : 'ручное предсмачивание'}`)
+    return baseStarterOrigin({ method, reason, considered, lotName: lotReference?.lot })
+  }
   const ownLotFacts: { label: string; value: string }[] = []
   if (bean.origin?.trim()) ownLotFacts.push({ label: 'Регион', value: bean.origin.trim() })
   if (typeof bean.variety === 'string' && bean.variety.trim()) ownLotFacts.push({ label: 'Разновидность', value: bean.variety.trim() })
@@ -266,15 +276,24 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         ? 'Для светлой обжарки рецепт предлагает воду горячее и помол мельче, чтобы помочь экстракции.'
         : 'Базовые настройки для выбранного способа. После первой чашки их можно подстроить по вкусу.'
     const starterTitle = english && method === 'v60' ? 'Starting recipe' : 'Стартовый рецепт'
+    const starterOrigin = rec && ready
+      ? planOriginFor(method, dose, method === 'v60' ? v60Reason(bean, rec, locale) : rationale)
+      : undefined
     const openStarter = (destination: 'timer' | 'edit') => {
-      if (!rec || !ready) return
-      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose)
+      if (!rec || !ready || !starterOrigin) return
+      const plan = {
+        ...recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose),
+        planOrigin: starterOrigin,
+      }
       if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
       else onStarterBrew(plan)
     }
     const starterCard = rec && ready && (
         <section className="starter-recipe" lang={method === 'v60' ? locale : 'ru'} aria-label={starterTitle}>
           <h2>{starterTitle}</h2>
+          {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
+            {starterOrigin.source} · {english ? 'used' : 'учтено'}: {starterOrigin.considered.join(' · ')}.
+          </p>}
           <p className="starter-plan">
             <b>{english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}</b><br />
             {english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}
@@ -334,6 +353,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <button type="button" className="btn secondary" onClick={onOpenFull}>{english ? 'All coffee details' : 'Все настройки зерна'}</button>
     </div>
   }
+
+  const mainOrigin = rec && ready
+    ? planOriginFor(method, dose, method === 'v60'
+      ? v60Reason(bean, rec, 'ru')
+      : 'Базовый план BrewMate для выбранного метода и дозы.')
+    : undefined
 
   return (
     <div className="beanEditor">
@@ -408,7 +433,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         <p className="small"><a href={lotReference.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
           {' '}· получено {lotReference.source.fetchedAt}</p>
         <p className="small">{lotReference.notes.join(' ')}</p>
-        <p className="small">Рецепта Hario Switch на странице лота нет. Пока нет проверенного рецепта обжарщика, будет предложен базовый рецепт BrewMate.</p>
+        <p className="small">{method === 'hario-switch'
+          ? 'Рецепта Hario Switch на странице лота нет. Пока нет проверенного рецепта обжарщика, будет предложен базовый рецепт BrewMate.'
+          : 'Страница лота описывает кофе, а не числа рецепта: дозу, температуру и помол она не задаёт.'}</p>
       </details>}
 
       <div className="row"><label htmlFor={fieldId + "-date"}>Дата обжарки</label>
@@ -528,6 +555,11 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       {rec && ready ? (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <div className="small" style={{ margin: '0 0 6px' }}>Подсказка без фото: {METHODS[method].label}, {dose} г</div>
+          {mainOrigin && <p className="small">
+            <b>Откуда рецепт?</b> {mainOrigin.source}. {mainOrigin.reason}{' '}
+            Учтено: {mainOrigin.considered.join(' · ')}.
+            {lotReference && <> «{lotReference.brewing}» — назначение обжарщика, не степень обжарки.</>}
+          </p>}
           <div className="tip">
             <b>{PRESET_DISCLAIMER}</b>
             <div>{PRESET_EVIDENCE[method].boundary}</div>
@@ -583,10 +615,11 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
             Не уверен в помоле? <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить по фото</button>
           </div>
           {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
-          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose,
-            water ? waterTdsBandFromKey(water) : undefined,
-          ))}>
+          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
+            ...recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose,
+              water ? waterTdsBandFromKey(water) : undefined),
+            ...(mainOrigin ? { planOrigin: mainOrigin } : {}),
+          })}>
             Создать рецепт
           </button>
           {savedDialIn && (
