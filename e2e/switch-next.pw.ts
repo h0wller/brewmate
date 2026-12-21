@@ -35,7 +35,13 @@ async function brew(page:Page) {
   await expect(page.getByText('Вода чашки · не указана',{exact:true})).toBeVisible()
 }
 
-async function firstCup(page:Page,info?:TestInfo) {
+async function openManual(page: Page) {
+  const field = page.getByRole('combobox', { name: 'Что изменить' })
+  if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+  return field
+}
+
+async function firstCup(page: Page, info?: TestInfo) {
   await page.goto('/#/brew/new')
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
   if (await button(page,'Понятно').isVisible()) await button(page,'Понятно').click()
@@ -58,10 +64,18 @@ async function firstCup(page:Page,info?:TestInfo) {
     steps:[{duration:120,pourTo:250,valve:'closed'},{duration:60,pourTo:250,valve:'open'}]})
   expect(first.beanId).toBeUndefined()
   expect(first.waterSnapshot).toBeUndefined()
+  expect(first.durationS).toBeGreaterThan(180)
+  const tasting = page.getByRole('region', { name: 'Как получилась чашка?' })
+  await expect(tasting).toBeVisible()
+  expect(await tasting.evaluate(el => !!(el.compareDocumentPosition(
+    document.querySelector('.cup-decision')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+  await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Экстракция', exact: true })).toBeHidden()
   if (info) await frame(page,info,'01-first',page.getByRole('heading',{name:original.title,exact:true}))
   await button(page,'Доработать').click()
-  const field = page.getByRole('combobox',{name:'Что изменить'})
+  const field = await openManual(page)
   await expect(field).toHaveValue('')
+  await expect(field).toHaveCount(1)
   return {first,original,field}
 }
 
@@ -251,7 +265,8 @@ test('Mukera Soaking and saved grinder reach a Switch trial and repeat offline',
   const [first] = await cups(page)
   expect(first).toMatchObject({method:'hario-switch',beanId:original.beanId,grind:original.grind})
   await button(page,'Доработать').click()
-  await page.getByRole('combobox',{name:'Что изменить'}).selectOption('doseG')
+  const field = await openManual(page)
+  await field.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('13')
   await button(page,'Создать пробу с новой дозой').click()
   await checkTimer(page,13,217,93)

@@ -14,6 +14,7 @@ import { ScaleChip } from './ScaleChip'
 import { finalWeight } from './brewlog/curve'
 import { methodSteps } from './beans/engine'
 import { starter } from './recipeStart'
+import { largestClosedPour } from './brewlog/switchCapacity'
 
 // Step notes are part of the persisted plan. Positive targets alone cannot
 // distinguish a manual prewet from an edited standard machine cycle.
@@ -28,19 +29,6 @@ const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
 
 function availableWater() {
   try { return loadWaterProfiles() } catch { return null }
-}
-
-// Targets are cumulative. Count only water added during one uninterrupted closure.
-function largestClosedPour({ steps, waterG }: Recipe) {
-  let previous = 0, atClosure = 0, largest = 0
-  for (const { valve, pourTo } of steps) {
-    if (!Number.isFinite(pourTo) || pourTo < previous) return undefined
-    if (valve === 'open') atClosure = pourTo
-    else if (valve === 'closed') largest = Math.max(largest, pourTo - atClosure)
-    else return undefined
-    previous = pourTo
-  }
-  return previous === waterG && waterG > 0 ? largest : undefined
 }
 
 export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: {

@@ -12,7 +12,8 @@ import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
-import { APPROX, grindFor, settingFor } from './grinders/profile'
+import { grindFor } from './grinders/profile'
+import { recipeGrindView } from './grinders/recipeSetting'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
 import { GrinderConverter } from './GrinderConverter'
@@ -90,14 +91,18 @@ export function RecipeEditor({
   // The method template supplies a size, not a setting on a particular dial.
   // Never replace a setting from a saved plan or journal with today's grinder.
   const offerSize = !historical && profile.grinder ? plan.grind?.size : undefined
-  const offeredGrind = offerSize ? grindFor(profile, offerSize) : plan.grind
-  const savedDial = offerSize ? settingFor(profile, offerSize) : undefined
-  const approximateDial = savedDial?.startsWith(APPROX) ? savedDial : undefined
+  const offeredGrind = offerSize
+    ? (plan.grind?.setting ? plan.grind : grindFor(profile, offerSize))
+    : plan.grind
+  const offerCalibration = offerSize && !plan.grind?.setting
+    ? recipeGrindView(plan.grind, profile, profile.grinder)
+    : undefined
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to a saved setting.
   const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
+  const [appliedProfileSetting, setAppliedProfileSetting] = useState<string | undefined>(undefined)
   const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
   const [roasterEdited, setRoasterEdited] = useState(false)
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
@@ -180,16 +185,17 @@ export function RecipeEditor({
       ? (initialEdited ? 'Параметры изменены после сохранения плана.' : initialOrigin.reason)
       : suggestion.reason
   const shownConsidered = appliedPlan?.considered ?? initialOrigin?.considered ?? suggestion.considered
+  const profileView = recipeGrindView(r.grind, profile)
 
-  /* выбор уровня: если настройка не вводилась руками (пусто или взята из калибровки
-     прежнего уровня) — подставляем настройку пользователя для нового уровня */
+  /* Выбор уровня меняет только крупность. Настройку из профиля применяет явная кнопка «Применить». */
   const pickSize = (size: GrindSize | undefined) => {
-    if (borrowedGrind) { set({ grind: { ...grind, size } }); return }
-    const prevCal = grind.size ? settingFor(profile, grind.size) : undefined
-    const auto = !grind.setting || grind.setting === prevCal
-    const next: Grind = { ...grind, size }
-    if (auto) next.setting = size ? settingFor(profile, size) : undefined
-    set({ grind: next })
+    set({ grind: { ...grind, size } })
+    setAppliedProfileSetting(undefined)
+  }
+  const applyProfileSetting = () => {
+    if (!profileView.offer) return
+    set({ grind: { ...grind, setting: profileView.offer } })
+    setAppliedProfileSetting(profileView.offer)
   }
 
   const setStep = (i: number, p: Partial<BrewStep>) =>
@@ -310,10 +316,10 @@ export function RecipeEditor({
               <strong>{source}</strong>
               <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
               {offeredGrind && <p>Помол · {formatGrind(offeredGrind, { withGrinder: true })}</p>}
-              {offerSize && (offeredGrind?.setting
-                ? <p className="small">Настройка из твоего профиля кофемолки.</p>
-                : approximateDial
-                  ? <p className="small">Ориентир из профиля: {approximateDial}. Проверь его и введи своё значение в «Настройка».</p>
+              {offerCalibration && (offerCalibration.offer
+                ? <p className="small">Настройка из твоего профиля кофемолки{offerCalibration.grinderLabel ? ` (${offerCalibration.grinderLabel})` : ''}: {offerCalibration.offer}.</p>
+                : offerCalibration.profileApprox
+                  ? <p className="small">Ориентир из профиля: {offerCalibration.profileApprox} — проверь его и введи своё значение в «Настройка».</p>
                   : <p className="small">В профиле нет настройки для этой крупности. Можно указать её ниже.</p>)}
               {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
               {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
@@ -500,9 +506,46 @@ export function RecipeEditor({
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
           <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
-            onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
+            onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
             placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
+        {initial && !protectedGrind && (
+          <div aria-live="polite">
+            {profileView.saved && profileView.grinderMismatch && <p className="small">
+              {profileView.match === 'different'
+                ? 'В профиле другая кофемолка. Число в поле осталось из сохранённого плана и не переносится на новую.'
+                : 'Кофемолка не подтверждена. Число в поле осталось из сохранённого плана; сверьте его.'}
+            </p>}
+            {!profileView.saved && profileView.offer && <>
+              <p className="small">
+                Настройка из твоего профиля кофемолки{profileView.grinderLabel ? ` (${profileView.grinderLabel})` : ''} для «{profileView.sizeLabel}»: {profileView.offer}.
+                Нажми «Применить», чтобы записать её в план.
+              </p>
+              <button type="button" className="chip" onClick={applyProfileSetting}>Применить</button>
+            </>}
+            {!profileView.saved && profileView.savedApprox && <p className="small">
+              В плане указан ориентир: {profileView.savedApprox} — это не точная настройка.
+            </p>}
+            {!profileView.saved && !profileView.offer && !profileView.savedApprox && profileView.profileApprox && <p className="small">
+              Ориентир из профиля: {profileView.profileApprox} — это не сохранённая настройка, введи своё значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && !profileView.offer && !profileView.profileApprox &&
+              profileView.size && profileView.match === 'same' && <p className="small">
+                В профиле нет настройки для этой крупности. Введи её вручную.
+              </p>}
+            {!profileView.saved && profileView.match === 'different' && <p className="small">
+              В профиле другая кофемолка — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && profileView.match === 'unconfirmed' && <p className="small">
+              Кофемолка не подтверждена — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && profileView.match === 'none' && !!grind.grinder && <p className="small">
+              Кофемолка не подтверждена — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.hasGrind && <p className="small">Настройка не указана. Введи значение для своей кофемолки.</p>}
+            {appliedProfileSetting && <p role="status">Настройка из профиля применена: {appliedProfileSetting}. Сохрани рецепт.</p>}
+          </div>
+        )}
 
         <div style={{ marginBottom: 10 }}>
           <button

@@ -2,7 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect, test, webkit } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
+
+async function openManual(page: Page) {
+  const field = page.getByRole('combobox', { name: 'Что изменить' })
+  if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+  return field
+}
 
 test('two actual journal writes and a cold offline V60 repeat', async ({ request }) => {
   test.setTimeout(60_000)
@@ -152,8 +159,8 @@ test('quick local decision → manual dose trial → compare → save plan offli
   await button('Не повторять').click()
   await expect(button('Не повторять')).toHaveAttribute('aria-pressed', 'true')
   await button('Доработать').click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
+  const field = await openManual(page)
+  await field.selectOption('doseG')
   const dose = page.getByLabel('Новая доза кофе, г')
   const trial = button('Создать пробу с новой дозой')
   await dose.fill('15')
@@ -227,8 +234,8 @@ test('trial checks fresh source, markers and recipe write before retaining a lin
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   if (await button('Понятно').isVisible()) await button('Понятно').click()
   await button('Доработать').click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
+  const field = await openManual(page)
+  await field.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('16')
   const create = button('Создать пробу с новой дозой')
   const panel = page.getByRole('region', { name: 'Быстрая оценка' })
@@ -398,8 +405,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   await page.clock.fastForward(91_000)
   await page.getByRole('button', { name: /Записать в журнал/ }).click()
   await page.getByRole('button', { name: 'Доработать', exact: true }).click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
-  const fields = page.getByRole('combobox', { name: 'Что изменить' })
+  const fields = await openManual(page)
   await expect(fields.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе', 'Температуру воды', 'Профиль воды'])
   const log = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0])
   expect(log.grind).toEqual(recipes[1].grind)
@@ -541,12 +547,9 @@ for (const width of [320, 390]) test(`rated V60 → choose one change → idle t
   await expect.poll(async () => (await logs())[0].rating).toBe(4)
   const rated = await logs()
   await button('Доработать').click()
-  const open = button('Изменить один параметр')
-  await expect(open).toHaveCount(1)
-  await open.click()
-  await expect(page.getByRole('heading', { name: 'Новая проба V60: один параметр' })).toBeFocused()
-  await expect(open).toHaveCount(0)
-  const field = page.getByRole('combobox', { name: 'Что изменить' })
+  await expect(page.locator('.taste-guided')).toContainText('Что понравилось?')
+  await expect(page.locator('.taste-guided')).toContainText('Что хочется улучшить?')
+  const field = await openManual(page)
   await expect(field).toHaveValue('')
   await expect(page.getByRole('button', { name: /^Создать пробу/ })).toHaveCount(0)
   expect(await recipes()).toHaveLength(0)
