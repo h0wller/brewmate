@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { BrewLog, Recipe } from './types'
 import type { CvaRecord } from './cupping/cva'
 import { CVA_STORAGE } from './cupping/cva'
-import { decisionKey, sourceKey } from './brewlog/cupDecision'
+import { DECISION_CLEARED_VALUE, decisionKey, saveDecision, sourceKey } from './brewlog/cupDecision'
 import {
-  applyPersonalRestore, collectPersonalBackup, PERSONAL_BACKUP_VERSION, PersonalBackupError,
-  planPersonalRestore, readPersonalBackup, unreadableCva,
+  applyPersonalRestore, collectPersonalBackup, localPersonalState, PERSONAL_BACKUP_VERSION, PersonalBackupError,
+  personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva,
   type PersonalBackupV1, type PersonalRestoreLocal, type PersonalRestoreRecords,
 } from './backupPersonal'
 
@@ -280,5 +280,113 @@ describe('повреждённая локальная CVA', () => {
     expect(unreadableCva(storage('[]'))).toBe(false)
     expect(unreadableCva(storage('not json'))).toBe(true)
     expect(unreadableCva(storage('[{"id":""}]'))).toBe(true)
+  })
+})
+
+
+describe('B1 · явное снятие в том же ключе решения', () => {
+  it('collect несёт снятие отдельным значением и переживает round-trip', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(decisionKey(cup('a', 100)), DECISION_CLEARED_VALUE)
+    const collected = collectPersonalBackup(storage)
+    expect(collected.decisions).toEqual([])
+    expect(collected.clearedDecisions).toEqual([{ logId: 'a', logCreatedAt: 100 }])
+    expect(readPersonalBackup(collected)).toEqual(collected)
+  })
+
+  it('снять → экспорт → чистое устройство → старая копия не возвращает отметку', () => {
+    const c = cup('a', 100)
+    const source = new MemoryStorage()
+    source.setItem(decisionKey(c), DECISION_CLEARED_VALUE)
+    const file = readPersonalBackup(collectPersonalBackup(source))!
+    const clean = new MemoryStorage()
+    const first = planPersonalRestore(file, localPersonalState(collectPersonalBackup(clean)), records({ logs: [c] }))
+    expect(first.cleared.write).toEqual({ [decisionKey(c)]: DECISION_CLEARED_VALUE })
+    applyPersonalRestore(first, clean)
+    expect(clean.getItem(decisionKey(c))).toBe(DECISION_CLEARED_VALUE)
+    const old = backup({ decisions: [{ logId: 'a', logCreatedAt: 100, decision: 'Повторить' }] })
+    const second = planPersonalRestore(old, localPersonalState(collectPersonalBackup(clean)), records({ logs: [c] }))
+    expect(second.decisions.write).toEqual({})
+    expect(second.decisions.kept).toEqual([decisionKey(c)])
+    applyPersonalRestore(second, clean)
+    expect(clean.getItem(decisionKey(c))).toBe(DECISION_CLEARED_VALUE)
+  })
+
+  it('снятие восстанавливается только для живой чашки с точным id+createdAt', () => {
+    const file = backup({ clearedDecisions: [{ logId: 'a', logCreatedAt: 100 }] })
+    expect(planPersonalRestore(file, local(), records({ logs: [cup('a', 100)], deleted: { a: 500 } })).cleared.write).toEqual({})
+    expect(planPersonalRestore(file, local(), records({ logs: [cup('a', 999)] })).cleared.write).toEqual({})
+    expect(planPersonalRestore(file, local(), records({ logs: [] })).cleared.write).toEqual({})
+    expect(planPersonalRestore(file, local(), records({ logs: [cup('a', 100)] })).cleared.write).toEqual({ [decisionKey(cup('a', 100))]: DECISION_CLEARED_VALUE })
+  })
+
+  it('старая копия без маркера переносит действующую отметку в чистый профиль', () => {
+    const plan = planPersonalRestore(backup({ decisions: [{ logId: 'a', logCreatedAt: 100, decision: 'Повторить' }] }), local(), records({ logs: [cup('a', 100)] }))
+    expect(plan.decisions.write).toEqual({ [decisionKey(cup('a', 100))]: 'Повторить' })
+  })
+
+  it('saveDecision снимает одной записью; сбой сохраняет исходную отметку', () => {
+    const storage = new MemoryStorage()
+    vi.stubGlobal('localStorage', storage)
+    try {
+      const c = cup('a', 100)
+      expect(saveDecision(c, null, 'Повторить')).toBe(true)
+      vi.stubGlobal('localStorage', {
+        getItem: (k: string) => storage.getItem(k),
+        setItem: () => { throw new Error('quota') },
+        removeItem: (k: string) => storage.removeItem(k),
+      })
+      expect(saveDecision(c, 'Повторить', null)).toBe(false)
+      expect(storage.getItem(decisionKey(c))).toBe('Повторить')
+    } finally { vi.unstubAllGlobals() }
+  })
+})
+
+describe('B2 · «Добавлено» считается по успешным записям', () => {
+  const personal = () => backup({
+    decisions: [{ logId: 'a', logCreatedAt: 100, decision: 'Повторить' }],
+    trialSources: [{ recipeId: 'r', logId: 'a', logCreatedAt: 100 }],
+    cva: [cva('x')],
+  })
+  const data = () => records({ logs: [cup('a', 100)], recipes: [recipe('r')] })
+
+  it('отказ записи CVA не называется добавлением и именует потерянное', () => {
+    const plan = planPersonalRestore(personal(), local(), data())
+    const storage = new MemoryStorage()
+    const failing = { getItem: (k: string) => storage.getItem(k), setItem: (k: string, v: string) => { if (k === CVA_STORAGE) throw new Error('quota'); storage.setItem(k, v) } }
+    const report = personalRestoreReport(plan, applyPersonalRestore(plan, failing))
+    expect(report).toContain('Добавлено решений: 1')
+    expect(report).toContain('Добавлено связей: 1')
+    expect(report).not.toContain('Добавлено записей CVA: 1')
+    expect(report).toContain('Не перенеслось: CVA')
+    expect(storage.getItem(CVA_STORAGE)).toBeNull()
+  })
+
+  it('отказ записи решения именован отдельно от связей и CVA', () => {
+    const plan = planPersonalRestore(personal(), local(), data())
+    const storage = new MemoryStorage()
+    const decisionK = decisionKey(cup('a', 100))
+    const failing = { getItem: (k: string) => storage.getItem(k), setItem: (k: string, v: string) => { if (k === decisionK) throw new Error('quota'); storage.setItem(k, v) } }
+    const report = personalRestoreReport(plan, applyPersonalRestore(plan, failing))
+    expect(report).not.toContain('Добавлено решений: 1')
+    expect(report).toContain('Добавлено связей: 1')
+    expect(report).toContain('Добавлено записей CVA: 1')
+    expect(report).toContain('Не перенеслось: решения (1)')
+  })
+
+  it('повтор после устранения сбоя дописывает недостающее без дублей', () => {
+    const storage = new MemoryStorage()
+    let failCva = true
+    const guarded = { getItem: (k: string) => storage.getItem(k), setItem: (k: string, v: string) => { if (failCva && k === CVA_STORAGE) throw new Error('quota'); storage.setItem(k, v) } }
+    applyPersonalRestore(planPersonalRestore(personal(), local(), data()), guarded)
+    failCva = false
+    const second = planPersonalRestore(personal(), localPersonalState(collectPersonalBackup(storage)), data())
+    const report = personalRestoreReport(second, applyPersonalRestore(second, guarded))
+    expect(report).toContain('Добавлено записей CVA: 1')
+    expect(report).toContain('Сохранено локальных: 2')
+    expect(report).not.toContain('Не удалось записать')
+    expect(second.decisions.write).toEqual({})
+    expect(second.trialSources.write).toEqual({})
+    expect(JSON.parse(storage.getItem(CVA_STORAGE)!)).toEqual([cva('x')])
   })
 })

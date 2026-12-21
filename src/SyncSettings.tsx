@@ -17,7 +17,7 @@ import { bottlesFrom, loadBottles, mergeBottles, saveBottles } from './water/bot
 import { withJournalMutation } from './journalMutation'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
-import { applyPersonalRestore, collectPersonalBackup, localPersonalState, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
+import { applyPersonalRestore, collectPersonalBackup, localPersonalState, personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, assertBeansIdle, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
@@ -102,7 +102,6 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       let waterAdded = 0
       let concentratesAdded = 0
       let personalReport: string[] = []
-      let personalFailed: string[] = []
       let cvaUnreadable = false
       const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
@@ -156,8 +155,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         }
         if (failures.length) return failures
         if (personalPlan) {
-          personalReport = personalPlan.report
-          personalFailed = applyPersonalRestore(personalPlan).failed
+          personalReport = personalRestoreReport(personalPlan, applyPersonalRestore(personalPlan))
         }
 
         // These keys are already persisted. A separate water write cannot undo them.
@@ -188,7 +186,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         `фото-профилей ${incoming.photoProfiles.length}, профилей настройки ${rawProfiles.length}${restored ? ', кофемолка восстановлена' : ''} (слито с текущими данными)` +
         (water.length ? `. Добавлено профилей воды: ${waterAdded}. Уже сохранённые профили оставлены без изменений.` : '') +
         (concentrates.length ? ` Добавлено концентратов: ${concentratesAdded}. Уже сохранённые концентраты оставлены без изменений.` : '') +
-        (personalReport.length ? `. ${personalReport.join('. ')}${personalFailed.length ? `. Не удалось записать личных ключей: ${personalFailed.length}; остальные данные сохранены.` : ''}` : '') +
+        (personalReport.length ? `. ${personalReport.join('. ')}` : '') +
         (personalUnknown ? ' Личные данные неизвестного формата не импортированы.' : '') +
         (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : ''),
       )

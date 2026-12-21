@@ -2,7 +2,7 @@ import type { BrewLog, Recipe } from './types'
 import type { CvaRecord } from './cupping/cva'
 import { CVA_STORAGE, readCva } from './cupping/cva'
 import type { Decision } from './brewlog/cupDecision'
-import { decisionKey, decisions, sourceKey } from './brewlog/cupDecision'
+import { DECISION_CLEARED_VALUE, decisionKey, decisions, sourceKey } from './brewlog/cupDecision'
 import { stableJson } from './sync/merge'
 
 /* Personal intent (repeat decisions, trial links) and private CVA sessions are
@@ -23,11 +23,18 @@ export interface PersonalTrialSourceV1 {
   repeat?: true
 }
 
+export interface PersonalClearedDecisionV1 {
+  logId: string
+  logCreatedAt: number
+}
+
 export interface PersonalBackupV1 {
   version: 1
   decisions: PersonalDecisionV1[]
   trialSources: PersonalTrialSourceV1[]
   cva: CvaRecord[]
+  /** Явные снятия отметок; отсутствует в старых копиях. */
+  clearedDecisions?: PersonalClearedDecisionV1[]
 }
 
 export class PersonalBackupError extends Error {
@@ -95,6 +102,19 @@ const dedupeDecisions = (list: PersonalDecisionV1[]): PersonalDecisionV1[] => {
   })
 }
 
+const sortCleared = (list: PersonalClearedDecisionV1[]): PersonalClearedDecisionV1[] =>
+  [...list].sort((a, b) => compareText(a.logId, b.logId) || a.logCreatedAt - b.logCreatedAt)
+
+const dedupeCleared = (list: PersonalClearedDecisionV1[]): PersonalClearedDecisionV1[] => {
+  const seen = new Set<string>()
+  return sortCleared(list).filter(entry => {
+    const identity = decisionIdentity(entry)
+    if (seen.has(identity)) return false
+    seen.add(identity)
+    return true
+  })
+}
+
 const dedupeTrialSources = (list: PersonalTrialSourceV1[]): PersonalTrialSourceV1[] => {
   const seen = new Set<string>()
   return sortTrialSources(list).filter(entry => {
@@ -128,6 +148,7 @@ export function collectPersonalBackup(
   storage: Pick<Storage, 'length' | 'key' | 'getItem'> = localStorage,
 ): PersonalBackupV1 {
   const decisionList: PersonalDecisionV1[] = []
+  const clearedList: PersonalClearedDecisionV1[] = []
   const trialSourceList: PersonalTrialSourceV1[] = []
   let cva: CvaRecord[] = []
   for (let index = 0; index < storage.length; index++) {
@@ -137,6 +158,7 @@ export function collectPersonalBackup(
       const identity = parseDecisionKey(key)
       if (!identity) continue
       const value = storage.getItem(key)
+      if (value === DECISION_CLEARED_VALUE) { clearedList.push(identity); continue }
       if (!decisions.includes(value as Decision)) continue
       decisionList.push({ ...identity, decision: value as Decision })
     } else if (key.startsWith(SOURCE_PREFIX)) {
@@ -153,6 +175,7 @@ export function collectPersonalBackup(
     decisions: dedupeDecisions(decisionList),
     trialSources: dedupeTrialSources(trialSourceList),
     cva: sortCva(cva),
+    ...(clearedList.length ? { clearedDecisions: dedupeCleared(clearedList) } : {}),
   }
 }
 
@@ -186,6 +209,28 @@ function readDecisions(raw: unknown, reasons: string[]): PersonalDecisionV1[] {
     }
     byIdentity.set(identity, previous ?? entry.decision)
   }
+  return result
+}
+
+function readClearedDecisions(raw: unknown, reasons: string[]): PersonalClearedDecisionV1[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) {
+    reasons.push('снятые отметки: раздел не массив')
+    return []
+  }
+  const result: PersonalClearedDecisionV1[] = []
+  raw.forEach((value, index) => {
+    const label = `снятые отметки[${index}]`
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      reasons.push(`${label}: запись не объект`)
+      return
+    }
+    const entry = value as Record<string, unknown>
+    const logId = validId(entry.logId) ? entry.logId : undefined
+    if (logId === undefined) reasons.push(`${label}: logId пустой или содержит суррогат`)
+    if (!validCreatedAt(entry.logCreatedAt)) reasons.push(`${label}: logCreatedAt должен быть целым числом больше 0`)
+    if (logId !== undefined && validCreatedAt(entry.logCreatedAt)) result.push({ logId, logCreatedAt: entry.logCreatedAt })
+  })
   return result
 }
 
@@ -253,12 +298,14 @@ export function readPersonalBackup(raw: unknown): PersonalBackupV1 | undefined {
   const decisionList = readDecisions(root.decisions, reasons)
   const trialSourceList = readTrialSources(root.trialSources, reasons)
   const cvaList = readCvaSection(root.cva, reasons)
+  const clearedList = readClearedDecisions(root.clearedDecisions, reasons)
   if (reasons.length) throw new PersonalBackupError(reasons)
   return {
     version: PERSONAL_BACKUP_VERSION,
     decisions: dedupeDecisions(decisionList),
     trialSources: dedupeTrialSources(trialSourceList),
     cva: sortCva(cvaList),
+    ...(clearedList.length ? { clearedDecisions: dedupeCleared(clearedList) } : {}),
   }
 }
 
@@ -282,6 +329,10 @@ export interface PersonalRestorePlan {
   decisions: PersonalRestoreSection
   trialSources: PersonalRestoreSection
   cva: PersonalRestoreSection
+  cleared: PersonalRestoreSection
+  /** Сколько записей CVA планировалось добавить (для отчёта по успешным записям). */
+  cvaAdded: number
+  /** Плановый отчёт (если бы все записи удались). Итоговый для UI — personalRestoreReport. */
   report: string[]
 }
 
@@ -291,6 +342,8 @@ export interface PersonalRestoreLocal {
   /** Recipe ID → raw trial-source value. */
   trialSources: Map<string, string>
   cva: CvaRecord[]
+  /** Идентичности чашек, где отметка снята явно; локальное снятие побеждает старую копию. */
+  cleared?: Set<string>
 }
 
 export interface PersonalRestoreRecords {
@@ -359,10 +412,13 @@ export function planPersonalRestore(
   const decisionsSection = emptySection()
   const trialSourcesSection = emptySection()
   const cvaSection = emptySection()
+  const clearedSection = emptySection()
+  const fileCleared = new Set((personal.clearedDecisions ?? []).map(decisionIdentity))
 
   for (const entry of personal.decisions) {
     const key = decisionKey(cupRef(entry.logId, entry.logCreatedAt))
-    if (local.decisions.has(decisionIdentity(entry))) {
+    const identity = decisionIdentity(entry)
+    if (local.decisions.has(identity) || local.cleared?.has(identity) || fileCleared.has(identity)) {
       decisionsSection.kept.push(key)
       continue
     }
@@ -372,6 +428,21 @@ export function planPersonalRestore(
       continue
     }
     decisionsSection.write[key] = entry.decision
+  }
+
+  for (const entry of personal.clearedDecisions ?? []) {
+    const key = decisionKey(cupRef(entry.logId, entry.logCreatedAt))
+    const identity = decisionIdentity(entry)
+    if (local.decisions.has(identity) || local.cleared?.has(identity)) {
+      clearedSection.kept.push(key)
+      continue
+    }
+    const state = cupState(entry, logsById, records.deleted)
+    if (state !== 'ok') {
+      clearedSection.skipped.push({ key, reason: CUP_REASON[state] })
+      continue
+    }
+    clearedSection.write[key] = DECISION_CLEARED_VALUE
   }
 
   for (const entry of personal.trialSources) {
@@ -430,7 +501,7 @@ export function planPersonalRestore(
     report.push(`Конфликт: ${reason}`)
   }
 
-  return { decisions: decisionsSection, trialSources: trialSourcesSection, cva: cvaSection, report }
+  return { decisions: decisionsSection, trialSources: trialSourcesSection, cva: cvaSection, cleared: clearedSection, cvaAdded: addedCva.length, report }
 }
 
 /** Writes only the planned keys; a failed write is reported, never thrown. */
@@ -440,7 +511,7 @@ export function applyPersonalRestore(
 ): { written: string[]; failed: string[] } {
   const written: string[] = []
   const failed: string[] = []
-  for (const section of [plan.decisions, plan.trialSources, plan.cva]) {
+  for (const section of [plan.decisions, plan.trialSources, plan.cva, plan.cleared]) {
     for (const [key, value] of Object.entries(section.write)) {
       try {
         storage.setItem(key, value)
@@ -452,12 +523,54 @@ export function applyPersonalRestore(
   return { written, failed }
 }
 
+/** Итоговый отчёт по фактически записанным ключам, а не по плану. Атомарность не обещается. */
+export function personalRestoreReport(
+  plan: PersonalRestorePlan,
+  result: { written: string[]; failed: string[] },
+): string[] {
+  const written = new Set(result.written)
+  const added = (section: PersonalRestoreSection) =>
+    Object.keys(section.write).filter(key => written.has(key)).length
+  const decisionsAdded = added(plan.decisions)
+  const linksAdded = added(plan.trialSources)
+  const clearedAdded = added(plan.cleared)
+  const cvaAdded = written.has(CVA_STORAGE) ? plan.cvaAdded : 0
+  const report = ['Личные данные']
+  if (decisionsAdded) report.push(`Добавлено решений: ${decisionsAdded}`)
+  if (linksAdded) report.push(`Добавлено связей: ${linksAdded}`)
+  if (cvaAdded) report.push(`Добавлено записей CVA: ${cvaAdded}`)
+  if (clearedAdded) report.push(`Восстановлено снятий: ${clearedAdded}`)
+  const kept = plan.decisions.kept.length + plan.trialSources.kept.length + plan.cva.kept.length + plan.cleared.kept.length
+  if (kept) report.push(`Сохранено локальных: ${kept}`)
+  for (const reason of unique([...plan.decisions.skipped, ...plan.trialSources.skipped, ...plan.cleared.skipped].map(entry => entry.reason))) {
+    report.push(`Пропущено: ${reason}`)
+  }
+  for (const reason of unique([...plan.trialSources.conflicts, ...plan.cva.conflicts].map(entry => entry.reason))) {
+    report.push(`Конфликт: ${reason}`)
+  }
+  if (result.failed.length) {
+    const failedNames: string[] = []
+    const failedCount = (section: PersonalRestoreSection, label: string) => {
+      const count = Object.keys(section.write).filter(key => !written.has(key)).length
+      if (count) failedNames.push(`${label} (${count})`)
+    }
+    failedCount(plan.decisions, 'решения')
+    failedCount(plan.trialSources, 'связи')
+    failedCount(plan.cleared, 'снятия')
+    if (Object.keys(plan.cva.write).length && !written.has(CVA_STORAGE)) failedNames.push('CVA')
+    report.push(`Не удалось записать личных ключей: ${result.failed.length}; остальные данные сохранены.`)
+    report.push(`Не перенеслось: ${failedNames.join(', ')}`)
+  }
+  return report
+}
+
 /** Current-device state in the shape planPersonalRestore expects. */
 export function localPersonalState(personal: PersonalBackupV1): PersonalRestoreLocal {
   return {
     decisions: new Map(personal.decisions.map(entry => [decisionIdentity(entry), entry.decision])),
     trialSources: new Map(personal.trialSources.map(entry => [entry.recipeId, sourceValue(entry)])),
     cva: personal.cva,
+    cleared: new Set((personal.clearedDecisions ?? []).map(decisionIdentity)),
   }
 }
 

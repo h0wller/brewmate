@@ -2,6 +2,7 @@ import { chromium, expect, test, webkit, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 import { CVA_STORAGE } from '../src/cupping/cva'
+import { DECISION_CLEARED_VALUE, decisionKey } from '../src/brewlog/cupDecision'
 import type { BrewLog, Recipe } from '../src/types'
 
 const LOGS_KEY = 'brewmate.logs.v1'
@@ -292,13 +293,15 @@ test('a failed personal write is reported separately from a validation error', a
   const localPlan = recipe('plan-write')
   await page.addInitScript((key: string) => {
     const write = Storage.prototype.setItem
+    const state = { fail: true }
     Storage.prototype.setItem = function (k: string, v: string) {
-      if (this === localStorage && k === key) throw new DOMException('Storage full', 'QuotaExceededError')
+      if (this === localStorage && state.fail && k === key) throw new DOMException('Storage full', 'QuotaExceededError')
       return write.call(this, k, v)
     }
+    Object.assign(window, { restoreCvaWriter: () => { state.fail = false } })
   }, CVA_STORAGE)
   await seed(page, { [LOGS_KEY]: JSON.stringify([localCup]), [RECIPES_KEY]: JSON.stringify([localPlan]) })
-  await upload(page, {
+  const file = {
     app: 'brewmate', version: 1,
     personal: {
       version: 1,
@@ -306,12 +309,97 @@ test('a failed personal write is reported separately from a validation error', a
       trialSources: [{ recipeId: localPlan.id, logId: localCup.id, logCreatedAt: localCup.createdAt }],
       cva: [cvaProbe('probe-write', 'Проба из файла')],
     },
-  })
+  }
+  await upload(page, file)
   await expect(status(page)).toContainText('✅ Импортировано')
   await expect(status(page)).toContainText('Не удалось записать личных ключей: 1; остальные данные сохранены.')
+  await expect(status(page)).toContainText('Не перенеслось: CVA')
+  await expect(status(page)).toContainText('Добавлено решений: 1')
+  await expect(status(page)).not.toContainText('Добавлено записей CVA')
   expect(await page.evaluate((key: string) => ({
     decisions: Object.keys(localStorage).filter(k => k.startsWith('brewmate.decision.v1.')).length,
     trialSources: Object.keys(localStorage).filter(k => k.startsWith('brewmate.trial-source.v1.')).length,
     cva: localStorage.getItem(key),
   }), CVA_STORAGE)).toEqual({ decisions: 1, trialSources: 1, cva: null })
+  // Устраняем сбой и повторяем: недостающая CVA дописывается, решения и связь сохраняются без дублей.
+  await page.evaluate(() => (window as unknown as { restoreCvaWriter: () => void }).restoreCvaWriter())
+  await upload(page, file)
+  await expect(status(page)).toContainText('Добавлено записей CVA: 1')
+  await expect(status(page)).toContainText('Сохранено локальных: 2')
+  await expect(status(page)).not.toContainText('Не удалось записать')
+  expect(await page.evaluate((key: string) => ({
+    decisions: Object.keys(localStorage).filter(k => k.startsWith('brewmate.decision.v1.')).length,
+    trialSources: Object.keys(localStorage).filter(k => k.startsWith('brewmate.trial-source.v1.')).length,
+    cva: JSON.parse(localStorage.getItem(key) ?? '[]').length,
+  }), CVA_STORAGE)).toEqual({ decisions: 1, trialSources: 1, cva: 1 })
+})
+
+test('a failed clear keeps the original decision and shows no success', async ({ page }) => {
+  const c = cup('clear-fail', 1_000)
+  const key = decisionKey(c)
+  await page.addInitScript((k: string) => {
+    const write = Storage.prototype.setItem
+    const state = { fail: false }
+    Storage.prototype.setItem = function (name: string, value: string) {
+      if (this === localStorage && state.fail && name === k) throw new DOMException('Storage full', 'QuotaExceededError')
+      return write.call(this, name, value)
+    }
+    Object.assign(window, { failDecisionWrites: () => { state.fail = true } })
+  }, key)
+  await seed(page, { [LOGS_KEY]: JSON.stringify([c]), [RECIPES_KEY]: JSON.stringify([recipe(c.recipeId!)]), [key]: 'Повторить' })
+  await page.goto('/#/journal/' + c.id)
+  await dismissPwaNotice(page)
+  const repeat = button(page, 'Повторить')
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() => (window as unknown as { failDecisionWrites: () => void }).failDecisionWrites())
+  await repeat.click()
+  await expect(page.getByRole('alert')).toContainText('Не удалось сохранить выбор')
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe('Повторить')
+})
+
+test('cleared decision survives export to a clean device and an old backup cannot revive it', async ({ browserName, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const engine = browserName === 'webkit' ? webkit : chromium
+  const launch = (dir: string) => engine.launchPersistentContext(info.outputPath(dir), {
+    baseURL, locale: 'ru-RU', isMobile: true, hasTouch: true, viewport: { width: 390, height: 740 },
+  })
+  const c = cup('cleared-cup', 1_000)
+  const key = decisionKey(c)
+  const backupPath = info.outputPath('cleared-backup.json')
+  const source = await launch('source')
+  try {
+    const page = source.pages()[0] ?? await source.newPage()
+    await seed(page, { [LOGS_KEY]: JSON.stringify([c]), [RECIPES_KEY]: JSON.stringify([recipe(c.recipeId!)]), [key]: 'Повторить' })
+    await page.goto('/#/journal/' + c.id)
+    await dismissPwaNotice(page)
+    const repeat = button(page, 'Повторить')
+    await expect(repeat).toHaveAttribute('aria-pressed', 'true')
+    await repeat.click()
+    await expect(repeat).toHaveAttribute('aria-pressed', 'false')
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(DECISION_CLEARED_VALUE)
+    await page.goto('/#/settings')
+    await dismissPwaNotice(page)
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      backupRegion(page).getByRole('button', { name: /Скачать копию$/ }).click(),
+    ])
+    await download.saveAs(backupPath)
+    const json = JSON.parse(await readFile(backupPath, 'utf8'))
+    expect(json.personal.clearedDecisions).toEqual([{ logId: c.id, logCreatedAt: c.createdAt }])
+    expect(json.personal.decisions).toEqual([])
+  } finally { await source.close() }
+  const clean = await launch('clean')
+  try {
+    const page = clean.pages()[0] ?? await clean.newPage()
+    await page.goto('/#/settings')
+    await dismissPwaNotice(page)
+    await backupRegion(page).locator('input[type=file]').setInputFiles(backupPath)
+    await expect(status(page)).toContainText('Восстановлено снятий: 1')
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(DECISION_CLEARED_VALUE)
+    await upload(page, { app: 'brewmate', version: 1, personal: { version: 1, decisions: [{ logId: c.id, logCreatedAt: c.createdAt, decision: 'Повторить' }], trialSources: [], cva: [] } })
+    await expect(status(page)).toContainText('Сохранено локальных')
+    await expect(status(page)).not.toContainText('Добавлено решений')
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(DECISION_CLEARED_VALUE)
+  } finally { await clean.close() }
 })

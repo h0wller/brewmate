@@ -11,19 +11,22 @@ export type Decision = typeof decisions[number]
 // Keep personal intent out of BrewLog, ratings, sensory evidence and sync.
 export const decisionKey = (log: BrewLog) => 'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
 export const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + recipeId
+/* Явное снятие хранится в том же ключе отдельным значением: одна запись, без отдельного маркера. */
+export const DECISION_CLEARED_VALUE = '__brewmate_cleared__'
 
 export function readDecision(log: BrewLog): Decision | null | undefined {
   try {
     const raw = localStorage.getItem(decisionKey(log))
-    return raw === null ? null : decisions.find(option => option === raw)
+    if (raw === null || raw === DECISION_CLEARED_VALUE) return null
+    return decisions.find(option => option === raw)
   } catch { return undefined }
 }
 
 export function saveDecision(log: BrewLog, previous: Decision | null, next: Decision | null) {
   if (readDecision(log) !== previous) return false
   try {
-    if (next === null) localStorage.removeItem(decisionKey(log))
-    else localStorage.setItem(decisionKey(log), next)
+    // Одна запись: снятие пишет sentinel в тот же ключ. Сбой записи сохраняет прежнее значение.
+    localStorage.setItem(decisionKey(log), next === null ? DECISION_CLEARED_VALUE : next)
     return readDecision(log) === next
   } catch { return false }
 }

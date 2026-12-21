@@ -136,7 +136,7 @@ function personalSection(notices: string[]) {
   try {
     if (unreadableCva()) notices.push('Копия неполная. Личная CVA повреждена и не вошла в файл.')
     const personal = collectPersonalBackup()
-    return personal.decisions.length || personal.trialSources.length || personal.cva.length ? { personal } : {}
+    return personal.decisions.length || personal.trialSources.length || personal.cva.length || (personal.clearedDecisions?.length ?? 0) ? { personal } : {}
   } catch {
     notices.push('Копия неполная. Не удалось прочитать личные решения, связи проб и CVA.')
     return {}
