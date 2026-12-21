@@ -535,8 +535,17 @@ test('active brew advances between repeated clock rollbacks and survives an imme
     Number.parseFloat((el as HTMLElement).style.width) * 9 / 100)).toBeCloseTo(8.8, 4)
   await page.clock.runFor(200)
   await expect(timer).toHaveText('0:09')
-  expect(await readDraft()).toMatchObject({ status: 'done', elapsed: 9, samples: [] })
+  expect(await readDraft()).toMatchObject({ status: 'run', elapsed: 9, samples: [] })
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
+
+  // Reaching the final pour does not stop V60 or record a cup automatically.
+  await page.clock.runFor(1000)
+  await expect(timer).toHaveText('0:10')
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  const [cup, ...duplicates] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+  expect(cup).toMatchObject({ durationS: 10, steps: [{ duration: 9, pourTo: 40 }] })
+  expect(duplicates).toHaveLength(0)
 })
 
 test('active brew persists a small clock rollback before reload without pause (#234)', async ({ page }) => {
