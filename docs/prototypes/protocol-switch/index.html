@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrewMate · Протокол (прототип)</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+/* ===== Токены «Протокол» ===== */
+:root{
+  --paper:#F2EFE7; --surface:#E9E5D9; --ink:#17171A; --on-ink:#F2EFE7;
+  --muted:#5E5A50; --rule:#CFCABD; --signal:#E2491F; --signal-text:#B8330F;
+  --sans:'Plex Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'Plex Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --pad:clamp(16px,5.5vw,24px);
+  --r:4px;
+}
+[data-theme="dark"]{
+  --paper:#161513; --surface:#211F1B; --ink:#EFEBE0; --on-ink:#161513;
+  --muted:#A39D8E; --rule:#3A3832; --signal:#FF6B3D; --signal-text:#FF8F66;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--paper)}
+body{font:400 15px/22px var(--sans);color:var(--ink);-webkit-text-size-adjust:100%;hyphens:manual;overflow-wrap:break-word}
+[hidden]{display:none!important}
+.hy,.ttl,.sub,.hint,.ctx span,.warn span,.cap span,details.water p,[data-bean]{hyphens:auto}
+.nw{white-space:nowrap}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration:none}
+h1,h2,p,dl,dd{margin:0}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.m{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-0.01em}
+.muted{color:var(--muted)}
+
+/* ===== Каркас ===== */
+.chrome{display:none}
+.shell{max-width:430px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--paper);position:relative;overflow:hidden}
+.screen{flex:1;min-height:0;display:flex;flex-direction:column}
+.screen[hidden]{display:none}
+.hdr{flex:none;height:56px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 var(--pad)}
+.scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px var(--pad) 24px}
+.dock{flex:none;padding:10px var(--pad) 12px;background:var(--paper);border-top:1px solid var(--ink)}
+.dock .row{display:flex;gap:8px;align-items:center}
+
+/* ===== Кнопки ===== */
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border-radius:var(--r);border:0;padding:0 16px;text-align:center}
+.btn.primary{min-height:52px;background:var(--ink);color:var(--on-ink);font-weight:600;font-size:16px;line-height:20px}
+.btn.secondary{min-height:48px;background:transparent;border:1.5px solid var(--ink);font-weight:600;font-size:15px;line-height:20px}
+.btn.quiet{min-height:44px;background:transparent;border:1px solid var(--rule);font-weight:500;font-size:14px;line-height:18px;padding:6px 10px}
+.btn.text{flex:none;white-space:nowrap;width:auto;min-height:44px;background:transparent;font-weight:500;font-size:15px;text-decoration:underline;text-underline-offset:3px;padding:0 12px}
+.iconbtn{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;background:transparent;border:1px solid var(--ink);border-radius:var(--r)}
+.back{display:flex;align-items:center;gap:6px;min-height:44px;padding-right:8px;font-weight:500;font-size:15px;flex:none;white-space:nowrap}
+.hdr .quiet{width:auto;gap:8px;white-space:nowrap}
+.hdr .grp{display:flex;gap:8px;align-items:center}
+
+/* ===== Сегодня ===== */
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px;letter-spacing:-0.01em}
+.titlerow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;padding:8px 0 16px}
+.titlerow h1{font-weight:600;font-size:40px;line-height:44px;letter-spacing:-0.025em}
+.date{font-size:14px;line-height:20px;color:var(--muted)}
+.block h2{font-weight:600;font-size:20px;line-height:26px;letter-spacing:-0.01em}
+.block .hint{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
+.block .btn.primary{margin-top:14px}
+.alt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.block.ruled{margin-top:24px;padding-top:20px;border-top:1px solid var(--ink)}
+.kicker{font-weight:500;font-size:13px;line-height:18px;color:var(--muted)}
+.lbl{font-weight:500;font-size:13px;line-height:18px;color:var(--muted)}
+.bean{margin-top:12px}
+.bean dd{font-weight:600;font-size:16px;line-height:22px}
+.roast{margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
+.spec{margin-top:14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.spec .v{font-size:20px;line-height:26px;white-space:nowrap}
+.u{font:500 max(12px,.72em)/1 var(--sans);color:var(--muted);margin-left:.18em;letter-spacing:0}
+.spec dt{order:0}
+.spec div{display:flex;flex-direction:column;gap:2px}
+.grind{margin-top:12px;font-size:15px;line-height:22px}
+.block .btn.secondary{margin-top:16px}
+.block .btn.quiet{margin-top:8px}
+
+/* ===== Таймер ===== */
+.ttl{font-weight:600;font-size:26px;line-height:30px;letter-spacing:-0.02em}
+.sub{margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
+.kv{margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:15px;line-height:22px;align-items:baseline}
+.kv dt{font-weight:500;font-size:13px;color:var(--muted)}
+details.water{margin-top:0}
+details.pickcups{margin-top:0}
+details.pickcups>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:0 12px;border:1px solid var(--ink);border-radius:var(--r);cursor:pointer;list-style:none;font-weight:500;font-size:14px;line-height:18px}
+details.pickcups>summary::-webkit-details-marker{display:none}
+details.pickcups>summary .ic{width:18px;height:18px}
+details.pickcups[open]>summary .ic{transform:rotate(180deg)}
+details.pickcups .pair{padding-top:8px;grid-template-columns:1fr}
+details.water summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;list-style:none;font-weight:500;font-size:14px;color:var(--muted)}
+details.water summary::-webkit-details-marker{display:none}
+details.water summary .ic{width:18px;height:18px;transition:none}
+details.water[open] summary .ic{transform:rotate(180deg)}
+details.water p{padding:0 0 8px;font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.warn{display:flex;gap:10px;align-items:flex-start;margin-top:8px;padding:10px 12px;background:var(--surface);border-radius:var(--r);font-size:14px;line-height:20px}
+.warn .ic{width:20px;height:20px;margin-top:0;color:var(--signal-text)}
+.timer{margin-top:16px;padding-top:14px;border-top:1px solid var(--ink)}
+.status{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px}
+.status .name{font-weight:500;font-size:13px;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px;line-height:20px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;border:2px solid var(--ink)}
+[data-st="running"] .dot{background:var(--signal);border-color:var(--signal)}
+.pausemark{display:none;gap:3px}
+.pausemark i{display:block;width:4px;height:12px;background:var(--ink)}
+[data-st="paused"] .dot{display:none}
+[data-st="paused"] .pausemark{display:flex}
+.time{margin-top:6px;text-align:center;font:500 clamp(76px,26vw,104px)/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-0.06em}
+.plan{margin-top:8px;text-align:center;font-size:14px;line-height:20px;color:var(--muted)}
+.bar{position:relative;margin-top:14px;height:8px;background:var(--rule);border-radius:1px}
+.bar .fill{position:absolute;inset:0 auto 0 0;width:0;background:var(--signal)}
+[data-st="paused"] .bar .fill{background:var(--muted)}
+.bar i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.next{margin-top:14px;padding:12px 14px;background:var(--surface);border-radius:var(--r);display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:end}
+.next .lbl{grid-column:1}
+.next .what{grid-column:1;font-weight:600;font-size:18px;line-height:24px}
+.next .what .m{font-weight:500}
+.next .when{grid-column:2;grid-row:1 / span 3;align-self:center;text-align:right;font-size:13px;line-height:16px;color:var(--muted)}
+.next .when .m{display:block;margin-top:2px;font-size:22px;line-height:26px;font-weight:500;color:var(--ink)}
+.next .now{grid-column:1;font-size:13px;line-height:18px;color:var(--muted)}
+.readyonly[hidden]{display:none}
+.field{margin-top:14px}
+.field label{display:block;font-weight:500;font-size:14px;line-height:20px}
+.sel{position:relative;margin-top:4px}
+.sel select{width:100%;height:48px;appearance:none;-webkit-appearance:none;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);padding:0 44px 0 12px;font-size:15px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.sel .ic{position:absolute;right:12px;top:13px;pointer-events:none;width:20px;height:20px}
+.note{margin-top:8px;font-size:13px;line-height:18px;color:var(--muted)}
+.params{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 18px;padding-top:12px;border-top:1px solid var(--rule)}
+.params span{display:flex;align-items:center;gap:6px;font-size:14px;line-height:20px}
+.params .ic{width:18px;height:18px;color:var(--muted)}
+.params .m{font-weight:500;font-size:16px}
+
+/* ===== Сравнение ===== */
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px}
+.pair .field{margin-top:0}
+.sect{margin-top:20px;padding-top:16px;border-top:1px solid var(--ink)}
+.sect h2{font-weight:600;font-size:20px;line-height:26px;letter-spacing:-0.01em}
+.delta{margin-top:8px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;font-size:15px}
+.delta .v{font-size:20px;line-height:26px;font-weight:500;white-space:nowrap}
+.delta .arr{font:400 16px/1 var(--sans);color:var(--muted);margin:0 .3em}
+.ctx{margin-top:10px;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--surface);border-radius:var(--r);font-size:14px;line-height:20px}
+.ctx .ic{width:20px;height:20px}
+.cups{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px}
+.cup{padding:12px 12px 4px;border:1px solid var(--rule);border-radius:var(--r);display:flex;flex-direction:column}
+.cup.pick{border:1.5px solid var(--ink);background:var(--surface)}
+.cup .who{font-weight:500;font-size:13px;line-height:18px;color:var(--muted)}
+.cup .nm{margin-top:2px;font-weight:500;font-size:14px;line-height:20px}
+.cup .taste{margin-top:8px;font-weight:600;font-size:24px;line-height:28px;letter-spacing:-0.015em}
+.cup .dec{margin-top:8px;display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:20px}
+.cup .dec b{font-weight:600}
+.sq{width:12px;height:12px;flex:none;margin-top:4px;border:2px solid var(--ink)}
+.cup.pick .sq{background:var(--signal);border-color:var(--signal)}
+.cup .open{margin-top:4px;display:flex;align-items:center;min-height:44px;font-weight:500;font-size:14px;line-height:18px;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0;text-align:left}
+.water{margin-top:14px;font-size:14px;line-height:20px;color:var(--muted)}
+.water b{font-weight:600;color:var(--ink)}
+.dock .cap{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px;font-size:13px;line-height:18px;color:var(--muted)}
+.dock .cap .ic{width:18px;height:18px;margin-top:0}
+.scroll .btn.secondary{margin-top:16px}
+
+/* ===== Навигация ===== */
+nav.tabs{flex:none;display:grid;grid-template-columns:repeat(4,1fr);height:64px;border-top:1px solid var(--ink);background:var(--paper);padding-bottom:env(safe-area-inset-bottom)}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border:0;padding:0;font-weight:500;font-size:12px;line-height:14px;color:var(--muted);min-height:44px}
+.tab[aria-current="page"]{color:var(--ink);font-weight:600;box-shadow:inset 0 3px 0 var(--ink)}
+.tab .ic{width:22px;height:22px}
+
+#toast{position:absolute;left:var(--pad);right:var(--pad);bottom:84px;padding:10px 14px;background:var(--ink);color:var(--on-ink);border-radius:var(--r);font-size:14px;line-height:20px;opacity:0;pointer-events:none}
+#toast.on{opacity:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (max-width:359px){.etxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.hdr .btn.quiet{width:44px;padding:0}}
+@media (max-height:640px){[data-st="running"] .meta,[data-st="paused"] .meta{display:none}.time{font-size:min(26vw,76px)}.timer{margin-top:10px;padding-top:10px}.next{margin-top:10px}}
+.cup .dec b{display:block}
+/* ===== Новый рецепт: выбор зерна и метода ===== */
+.kicker.step{margin-top:4px}
+.pgtitle{margin-top:2px;font-weight:600;font-size:28px;line-height:32px;letter-spacing:-0.02em}
+.opts{margin:16px 0 0;padding:0;border:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+.opt{position:relative;display:flex;gap:12px;align-items:flex-start;padding:12px 14px;min-height:64px;border:1px solid var(--rule);border-radius:var(--r);cursor:pointer}
+.opt input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.opt .mark{flex:none;width:22px;height:22px;margin-top:1px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center}
+.opt .mark::after{content:'';width:10px;height:10px;border-radius:50%;background:var(--ink);transform:scale(0)}
+.opt:has(input:checked){border:2px solid var(--ink);background:var(--surface);padding:11px 13px}
+.opt:has(input:checked) .mark::after{transform:scale(1)}
+.opt:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:2px}
+.opt .t{display:block;font-weight:600;font-size:16px;line-height:22px}
+.opt .s{display:block;margin-top:2px;font-size:13px;line-height:18px;color:var(--muted)}
+.btn[disabled]{opacity:.4;cursor:default}
+
+/* ===== Заваривание ===== */
+details.head{margin:0}
+details.head>summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
+details.head>summary::-webkit-details-marker{display:none}
+details.head .ttl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:24px;line-height:30px;letter-spacing:-0.02em}
+details.head>summary .ic{width:20px;height:20px;color:var(--muted)}
+details.head[open]>summary .ic{transform:rotate(180deg)}
+details.head .full{padding:0 0 8px}
+details.head .fn{font-size:15px;line-height:22px;font-weight:500}
+.tag{display:inline-flex;align-items:center;flex:none;height:22px;padding:0 7px;border:1.5px solid var(--ink);border-radius:2px;font-weight:600;font-size:12px;line-height:1;letter-spacing:.03em;text-transform:uppercase}
+.exline .tag{margin-right:8px;height:20px;vertical-align:1px}
+.status{min-height:32px}
+.valve{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:3px 10px 3px 8px;border:1px solid var(--ink);border-radius:var(--r);font-weight:600;font-size:14px;line-height:18px;min-width:0}
+.valve .vi{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.valve[data-v="due"]{border-width:2px;background:var(--surface);padding:2px 9px 2px 7px}
+.plan{font-size:14px;line-height:20px}
+.plan .m{font-size:14px}
+.next[data-alert="1"]{border:2px solid var(--ink)}
+.next[data-alert="1"] .lbl{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink)}
+.next[data-alert="1"] .lbl::before{content:'';width:12px;height:12px;flex:none;background:var(--signal)}
+.next .what .u{font-size:max(12px,.72em)}
+.explain{margin:0 0 8px}
+.exbtn{display:flex;align-items:flex-start;gap:8px;width:100%;min-height:44px;padding:4px 0;background:none;border:0;text-align:left;font-size:13px;line-height:18px}
+.exbtn .exline{flex:1;min-width:0;padding-top:2px}
+.exbtn .ic{width:18px;height:18px;flex:none;margin-top:1px;color:var(--muted)}
+.explain.x .exbtn .chev{transform:rotate(180deg)}
+.exbody{margin:0;display:none;grid-template-columns:auto 1fr;gap:2px 10px;padding:0 0 4px;font-size:13px;line-height:18px}
+.exbody dt{font-weight:500;color:var(--muted)}
+.exbody dd{margin:0}
+.explain.x .exbody,.explain[data-mode="open"] .exbody{display:grid}
+.explain[data-mode="open"] .exbtn{display:none}
+.explain[data-mode="open"] .exbody{padding-top:2px}
+.dock .row .aux{flex:none;width:auto;min-width:88px}
+.protobox{margin-top:20px;padding:10px 12px;border:1px dashed var(--muted);border-radius:var(--r);font-size:13px;line-height:18px;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.seg button{min-height:44px;padding:0 12px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:var(--r);font-weight:500;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--on-ink)}
+.protobox .pl{display:block;margin-top:8px;font-weight:500}
+.protobox .pl:first-child{margin-top:0}
+@media (max-height:640px){
+  .explain{margin-bottom:4px}
+  .time{font-size:min(24vw,72px);margin-top:4px}
+  .timer{margin-top:8px;padding-top:8px}
+  .plan{margin-top:2px}
+  .bar{margin-top:8px}
+  .next{margin-top:8px;padding:8px 12px}
+  .next .what{font-size:17px;line-height:22px}
+  details.head .ttl{font-size:22px}
+  .scroll{padding-bottom:12px}
+}
+@media (min-width:520px){.chrome{flex-wrap:wrap}.chrome .seg{margin:0}.chrome .cl{align-self:center;font-size:12px;opacity:.7}}
+
+/* Панель прототипа (только на широких экранах) */
+@media (min-width:520px){
+  body{background:#d8d4c9}
+  [data-theme="dark"] body{background:#0b0b0a}
+  .chrome{display:flex;gap:8px;justify-content:center;padding:10px;font:500 13px var(--sans)}
+  .chrome button{min-height:36px;padding:0 14px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:var(--r)}
+  .chrome button[aria-pressed="true"]{background:var(--ink);color:var(--on-ink)}
+  .shell{height:min(900px,calc(100dvh - 60px));border:1px solid var(--ink)}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/></symbol>
+<symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></symbol>
+<symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2"/><path d="M9 3v3M12 3v3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-ai" viewBox="0 0 24 24"><path d="M4 5h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M19 3v4M17 5h4"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3.500v16H7zM13.500 4H17v16h-3.500z" fill="currentColor"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></symbol>
+<symbol id="i-bean" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6" ry="9" transform="rotate(35 12 12)"/><path d="M8 17c4-1 6-6 8-10"/></symbol>
+<symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/></symbol>
+<symbol id="i-temp" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol>
+<symbol id="i-vclosed" viewBox="0 0 24 24"><path d="M2 12h6M16 12h6"/><rect x="8" y="6" width="8" height="12" rx="1" fill="currentColor"/></symbol>
+<symbol id="i-vopen" viewBox="0 0 24 24"><path d="M2 12h6M16 12h6"/><rect x="8" y="6" width="8" height="12" rx="1"/><path d="M8 12h8"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol>
+</defs>
+</svg>
+
+<div class="chrome" role="group" aria-label="Параметры прототипа">
+  <button type="button" data-theme-btn="light" aria-pressed="true">Светлая</button>
+  <button type="button" data-theme-btn="dark" aria-pressed="false">Тёмная</button>
+  <span class="cl">План:</span><div class="seg"><button type="button" data-set="plan:base" aria-pressed="true">Базовый</button><button type="button" data-set="plan:confirmed" aria-pressed="false">Демо обжарщика</button></div>
+  <span class="cl">Объяснение:</span><div class="seg"><button type="button" data-set="expl:line" aria-pressed="true">Строка</button><button type="button" data-set="expl:open" aria-pressed="false">Раскрыто</button></div>
+</div>
+
+<div class="shell" id="shell">
+
+<!-- ============ СЕГОДНЯ ============ -->
+<section class="screen" id="s-today" aria-labelledby="h-today">
+  <header class="hdr">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 19C11 15 15 11 19 7" stroke="#E2491F" stroke-width="2.200" stroke-linecap="round" fill="none"/></svg>
+      <span>BrewMate</span>
+    </div>
+    <div class="grp">
+      <button class="iconbtn" type="button" aria-label="Помощник" data-toast="В прототипе помощник не подключён"><svg class="ic"><use href="#i-ai"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="Настройки" data-toast="В прототипе настройки не подключены"><svg class="ic"><use href="#i-gear"/></svg></button>
+    </div>
+  </header>
+  <main class="scroll">
+    <div class="titlerow"><h1 id="h-today">Сегодня</h1><p class="date">Понедельник, 21 декабря</p></div>
+
+    <section class="block" aria-labelledby="h-new">
+      <h2 id="h-new">Новая пачка кофе</h2>
+      <p class="hint">Сними этикетку крупным планом. Вся пачка в кадре не нужна.</p>
+      <button class="btn primary" type="button" data-toast="В прототипе камера не подключена"><svg class="ic"><use href="#i-cam"/></svg>Сфотографировать пачку</button>
+      <div class="alt">
+        <button class="btn quiet" type="button" data-toast="В прототипе ручной ввод не подключён">Ввести вручную</button>
+        <button class="btn quiet" type="button" data-toast="В прототипе галерея не подключена">Выбрать фото из галереи</button>
+      </div>
+    </section>
+
+    <section class="block ruled" aria-labelledby="h-rec">
+      <p class="kicker">Сохранённый V60</p>
+      <h2 id="h-rec">Рецепт: V60 · <span data-bean>Руанда Киву</span></h2>
+      <dl class="bean"><dt class="lbl">Зерно по рецепту</dt><dd data-bean>Руанда Киву</dd></dl>
+      <p class="roast">Обжарка в рецепте: 2026-12-13</p>
+      <dl class="spec">
+        <div><dt class="lbl">Кофе</dt><dd class="v"><span class="m">15</span><span class="u">г</span></dd></div>
+        <div><dt class="lbl">Вода</dt><dd class="v"><span class="m">240</span><span class="u">г</span></dd></div>
+        <div><dt class="lbl">Темп.</dt><dd class="v"><span class="m">93</span><span class="u">°C</span></dd></div>
+        <div><dt class="lbl">План</dt><dd class="v"><span class="m">2:45</span></dd></div>
+      </dl>
+      <p class="grind">Помол: 24 клика · <span class="nw">средне-мелкий</span></p>
+      <button class="btn secondary" type="button" data-open-v60>Открыть V60</button>
+      <button class="btn quiet" type="button" data-toast="В прототипе выбор рецепта не подключён">Выбрать другой рецепт</button>
+    </section>
+  </main>
+</section>
+
+<!-- ============ НОВЫЙ РЕЦЕПТ · ЗЕРНО ============ -->
+<section class="screen" id="s-bean" aria-labelledby="h-bean" hidden>
+  <header class="hdr">
+    <a class="back" href="#/today"><svg class="ic"><use href="#i-back"/></svg>Сегодня</a>
+    <div class="grp">
+      <button class="iconbtn" type="button" aria-label="Помощник" data-toast="В прототипе помощник не подключён"><svg class="ic"><use href="#i-ai"/></svg></button>
+    </div>
+  </header>
+  <main class="scroll">
+    <p class="kicker step">Новый рецепт · шаг 1 из 3</p>
+    <h1 class="pgtitle" id="h-bean">Выберите зерно</h1>
+    <fieldset class="opts">
+      <legend class="sr">Сохранённые пачки</legend>
+      <label class="opt"><input type="radio" name="bean" value="mukera"><span class="mark" aria-hidden="true"></span><span><span class="t" data-name="mukera">Эфиопия Мукера</span><span class="s">Tasty Coffee · натуральная · дата обжарки не указана</span></span></label>
+      <label class="opt"><input type="radio" name="bean" value="geisha"><span class="mark" aria-hidden="true"></span><span><span class="t">Колумбия Гейша Монтеверде</span><span class="s">Tasty Coffee · натуральная · обжарка 2026-10-27</span></span></label>
+      <label class="opt"><input type="radio" name="bean" value="kivu"><span class="mark" aria-hidden="true"></span><span><span class="t">Руанда Киву</span><span class="s">Обжарка 2026-12-13</span></span></label>
+    </fieldset>
+  </main>
+  <div class="dock">
+    <p class="cap" id="beanHint"><svg class="ic"><use href="#i-info"/></svg><span>Выберите пачку, чтобы продолжить.</span></p>
+    <button class="btn primary" type="button" id="beanNext" disabled>Дальше</button>
+  </div>
+</section>
+
+<!-- ============ НОВЫЙ РЕЦЕПТ · МЕТОД ============ -->
+<section class="screen" id="s-method" aria-labelledby="h-method" hidden>
+  <header class="hdr">
+    <a class="back" href="#/bean"><svg class="ic"><use href="#i-back"/></svg>Зерно</a>
+    <div class="grp">
+      <button class="iconbtn" type="button" aria-label="Помощник" data-toast="В прототипе помощник не подключён"><svg class="ic"><use href="#i-ai"/></svg></button>
+    </div>
+  </header>
+  <main class="scroll">
+    <p class="kicker step">Новый рецепт · шаг 2 из 3</p>
+    <h1 class="pgtitle" id="h-method">Выберите метод</h1>
+    <p class="hint" style="margin-top:4px;color:var(--muted)">Зерно: <span id="mBean" style="color:var(--ink);font-weight:500">Эфиопия Мукера</span></p>
+    <fieldset class="opts">
+      <legend class="sr">Метод заваривания</legend>
+      <label class="opt"><input type="radio" name="method" value="switch"><span class="mark" aria-hidden="true"></span><span><span class="t">Hario Switch</span><span class="s">Настой с закрытым клапаном, затем слив</span></span></label>
+      <label class="opt"><input type="radio" name="method" value="v60"><span class="mark" aria-hidden="true"></span><span><span class="t">V60</span><span class="s">Проливы по этапам</span></span></label>
+    </fieldset>
+  </main>
+  <div class="dock">
+    <p class="cap" id="methodHint"><svg class="ic"><use href="#i-info"/></svg><span>Выберите метод, чтобы продолжить.</span></p>
+    <button class="btn primary" type="button" id="methodNext" disabled>Показать план</button>
+  </div>
+</section>
+
+<!-- ============ ЗАВАРИВАНИЕ ============ -->
+<section class="screen" id="s-brew" aria-labelledby="brewTtl" hidden data-st="ready">
+  <header class="hdr">
+    <a class="back" id="brewBack" href="#/method"><svg class="ic"><use href="#i-back"/></svg><span id="brewBackTx">Метод</span></a>
+    <div class="grp">
+      <button class="btn quiet" type="button" data-toast="В прототипе редактор рецепта не подключён"><svg class="ic" style="width:18px;height:18px"><use href="#i-pen"/></svg><span class="etxt">Изменить рецепт</span></button>
+      <button class="iconbtn" type="button" aria-label="Помощник" data-toast="В прототипе помощник не подключён"><svg class="ic"><use href="#i-ai"/></svg></button>
+    </div>
+  </header>
+  <main class="scroll" id="brewScroll">
+    <details class="head" id="head">
+      <summary><span class="ttl" id="brewTtl">Switch · Эфиопия Мукера</span><span class="tag" id="demoTag" hidden>Демо</span><svg class="ic"><use href="#i-chev"/></svg></summary>
+      <div class="full">
+        <p class="fn" id="fullName"></p>
+        <dl class="kv"><dt>Помол</dt><dd id="kvGrind"></dd><dt>Вода</dt><dd id="kvWater"></dd></dl>
+      </div>
+    </details>
+
+    <section class="timer" aria-label="Таймер">
+      <div class="status">
+        <span class="name" id="planName">План заваривания</span>
+        <span class="valve" id="valve" aria-live="polite" hidden><svg class="vi" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-vclosed" id="vIc"/></svg><span id="vTx">Клапан закрыт по плану</span></span>
+        <span class="chip"><span class="dot" aria-hidden="true"></span><span class="pausemark" aria-hidden="true"><i></i><i></i></span><span id="stText">Готов</span></span>
+      </div>
+      <div class="time" id="time" role="timer" aria-label="Время заваривания">0:00</div>
+      <p class="plan">План <span class="m" id="planTot">3:15</span> · <span id="planDose"></span></p>
+      <div class="bar" id="bar" aria-hidden="true"><div class="fill" id="fill"></div></div>
+      <div class="next" id="next">
+        <span class="lbl" id="nxLbl">Первый шаг</span>
+        <span class="what" id="nxWhat">Налейте до 240 г</span>
+        <span class="now" id="nxNow"></span>
+        <span class="when"><span id="nxWhenLbl">старт</span><span class="m" id="nxWhen">0:00</span></span>
+      </div>
+    </section>
+
+    <p class="warn readyonly" id="warn"><svg class="ic"><use href="#i-warn"/></svg><span>Кофемолка не подтверждена. Сверьте настройку перед стартом.</span></p>
+    <div class="readyonly" id="readyBox">
+      <div class="field">
+        <label for="water">Вода для этой чашки (необязательно)</label>
+        <div class="sel"><select id="water"><option>Не указывать</option></select><svg class="ic"><use href="#i-chev"/></svg></div>
+      </div>
+      <p class="note">Bluetooth-весы недоступны в этом браузере. Таймер можно использовать без них.</p>
+    </div>
+    <div class="protobox readyonly" id="protoBox">
+      <span class="pl">Только в прототипе · состояние плана</span>
+      <div class="seg"><button type="button" data-set="plan:base" aria-pressed="true">Базовый план</button><button type="button" data-set="plan:confirmed" aria-pressed="false">Демо: рецепт обжарщика</button></div>
+      <span class="pl">Объяснение над кнопкой</span>
+      <div class="seg"><button type="button" data-set="expl:line" aria-pressed="true">Строка</button><button type="button" data-set="expl:open" aria-pressed="false">Раскрыто</button></div>
+    </div>
+  </main>
+  <div class="dock">
+    <div class="explain readyonly" id="explain" data-mode="line">
+      <button class="exbtn" type="button" id="exBtn" aria-expanded="false" aria-controls="exBody"><svg class="ic"><use href="#i-info"/></svg><span class="exline"><span class="tag" id="exTag" hidden>Демо</span> <span id="exLine"></span></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+      <dl class="exbody" id="exBody">
+        <dt>Откуда</dt><dd id="exFrom"></dd>
+        <dt>Учтено</dt><dd id="exSeen"></dd>
+        <dt>Изменено</dt><dd id="exChg"></dd>
+      </dl>
+    </div>
+    <div class="row">
+      <button class="btn primary" type="button" id="main"><svg class="ic"><use href="#i-play" id="mainIc"/></svg><span id="mainTx">Старт</span></button>
+      <button class="btn quiet aux" type="button" id="aux" hidden>Пауза</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ СРАВНЕНИЕ ЧАШЕК ============ -->
+<section class="screen" id="s-compare" aria-labelledby="h-diff" hidden>
+  <header class="hdr">
+    <div class="brand"><span>Журнал</span></div>
+    <div class="grp">
+      <button class="iconbtn" type="button" aria-label="Помощник" data-toast="В прототипе помощник не подключён"><svg class="ic"><use href="#i-ai"/></svg></button>
+    </div>
+  </header>
+  <main class="scroll">
+    <details class="pickcups" id="pick"><summary><span id="pickTxt">Проба А ↔ Проба Б</span><svg class="ic"><use href="#i-chev"/></svg></summary>
+<div class="pair">
+      <div class="field"><label for="c1" class="lbl">Первая чашка</label>
+        <div class="sel"><select id="c1"><option>Проба А · 15 г · №1 · Руанда Киву</option></select><svg class="ic"><use href="#i-chev"/></svg></div></div>
+      <div class="field"><label for="c2" class="lbl">Вторая чашка</label>
+        <div class="sel"><select id="c2"><option>Проба Б · 15,8 г · №2 · Руанда Киву</option></select><svg class="ic"><use href="#i-chev"/></svg></div></div>
+    </div>
+    </details>
+
+    <section class="sect" aria-labelledby="h-diff">
+      <h2 id="h-diff">Что изменилось в плане</h2>
+      <p class="delta"><span>Доза по плану:</span><span class="v"><span class="m">15</span><span class="u">г</span><span class="arr">→</span><span class="m">15.8</span><span class="u">г</span></span></p>
+      <p class="ctx"><svg class="ic"><use href="#i-info"/></svg><span>Важный контекст: нет подтверждения, что профиль кофемолки один и тот же; совпадение записанных данных не подтверждает одинаковый состав воды.</span></p>
+
+      <div class="cups">
+        <article class="cup" aria-label="Чашка А">
+          <p class="who">Чашка А</p>
+          <p class="nm">Проба А · 15 г</p>
+          <p class="taste">Водянисто</p>
+          <p class="dec"><span class="sq" aria-hidden="true"></span><span>Решение:<b>Доработать</b></span></p>
+          <button class="open" type="button" data-toast="В прототипе запись чашки не подключена">Открыть первую чашку</button>
+        </article>
+        <article class="cup pick" aria-label="Чашка Б">
+          <p class="who">Чашка Б</p>
+          <p class="nm">Проба Б · 15,8 г</p>
+          <p class="taste">Баланс</p>
+          <p class="dec"><span class="sq" aria-hidden="true"></span><span>Решение:<b>Повторить</b></span></p>
+          <button class="open" type="button" data-toast="В прототипе запись чашки не подключена">Открыть вторую чашку</button>
+        </article>
+      </div>
+      <p class="water"><b>Вода</b> · А — Фильтр · Б — Фильтр</p>
+      <button class="btn secondary" type="button" data-toast="В прототипе правка параметра не подключена">Изменить один параметр · первая чашка</button>
+    </section>
+  </main>
+  <div class="dock">
+    <p class="cap"><svg class="ic"><use href="#i-info"/></svg><span>Одной пробы мало, чтобы подтвердить, что повлияло на вкус.</span></p>
+    <button class="btn primary" type="button" data-toast="В прототипе повтор плана не подключён">Повторить план Б</button>
+  </div>
+</section>
+
+<nav class="tabs" aria-label="Основная навигация">
+  <button class="tab" type="button" data-tab="today"><svg class="ic"><use href="#i-home"/></svg><span>Сегодня</span></button>
+  <button class="tab" type="button" data-tab="compare"><svg class="ic"><use href="#i-log"/></svg><span>Журнал</span></button>
+  <button class="tab" type="button" data-toast="В прототипе лаборатория не подключена"><svg class="ic"><use href="#i-lab"/></svg><span>Лаборатория</span></button>
+  <button class="tab" type="button" data-tab="recipes"><svg class="ic"><use href="#i-cup"/></svg><span>Рецепты</span></button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var root = document.documentElement;
+  var $ = function(id){ return document.getElementById(id); };
+  var LONG = 'Эфиопия Гуджи Шакисо Соакинг · натуральная обработка · анаэроб 72 часа';
+
+  /* ---------- Данные (образцы для прототипа) ----------
+     shortcut: числа и шаги ниже — пример структуры плана, не проверенные данные.
+     В приложении брать из recipe.steps; here steps[] описывает и проливы, и клапан. */
+  var BEANS = {
+    mukera: { name:'Эфиопия Мукера', full:'Tasty Coffee · Эфиопия Мукера Соакинг · натуральная', seen:'Tasty Coffee · Эфиопия Мукера · натуральная', roast:null },
+    geisha: { name:'Колумбия Гейша Монтеверде', full:'Tasty Coffee · Колумбия Гейша Монтеверде · натуральная', seen:'Tasty Coffee · Колумбия Гейша Монтеверде · натуральная', roast:'2026-10-27' },
+    kivu:   { name:'Руанда Киву', full:'Руанда Киву', seen:'Руанда Киву', roast:'2026-12-13' }
+  };
+  if (q.get('long')) {
+    BEANS.mukera.name = LONG; BEANS.mukera.full = 'Tasty Coffee · ' + LONG; BEANS.mukera.seen = 'Tasty Coffee · ' + LONG;
+    document.querySelectorAll('[data-bean]').forEach(function(e){ e.textContent = LONG; });
+    document.querySelectorAll('select option').forEach(function(o){ o.textContent = o.textContent.replace('Руанда Киву', LONG); });
+    document.querySelector('[data-name="mukera"]').textContent = LONG;
+  }
+  var PLANS = {
+    'switch:base':      { src:'base',    coffee:15, water:240, temp:93, total:195, steps:[{at:0,kind:'pour',to:240},{at:120,kind:'valve'}] },
+    'switch:confirmed': { src:'roaster', coffee:14, water:228, temp:92, total:210, steps:[{at:0,kind:'pour',to:50},{at:40,kind:'pour',to:228},{at:120,kind:'valve'}] },
+    'v60:base':         { src:'saved',   coffee:15, water:240, temp:93, total:165, steps:[{at:0,kind:'pour',to:45},{at:45,kind:'pour',to:150},{at:90,kind:'pour',to:240}] }
+  };
+  var S = { bean:q.get('bean')||'mukera', method:q.get('method')||'switch', plan:q.get('plan')||'base', expl:q.get('expl')||'line', from:'method' };
+  var chosenBean = false, chosenMethod = false;
+  function plan(){ return PLANS[S.method==='switch' ? 'switch:'+S.plan : 'v60:base']; }
+
+  /* ---------- Тема ---------- */
+  function setTheme(t){
+    root.setAttribute('data-theme', t);
+    document.querySelectorAll('[data-theme-btn]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.themeBtn===t)); });
+  }
+  setTheme(q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  document.querySelectorAll('[data-theme-btn]').forEach(function(b){ b.addEventListener('click', function(){ setTheme(b.dataset.themeBtn); }); });
+
+  /* ---------- Тост для заглушек ---------- */
+  var toast = $('toast'), tt;
+  function say(msg){ toast.textContent = msg; toast.classList.add('on'); clearTimeout(tt); tt = setTimeout(function(){ toast.classList.remove('on'); }, 2200); }
+
+  /* ---------- Маршруты ---------- */
+  var names = ['today','bean','method','brew','compare'];
+  var TABOF = { today:'today', compare:'compare', bean:'recipes', method:'recipes', brew:'recipes' };
+  function go(n){ if (location.hash !== '#/'+n) location.hash = '#/'+n; else show(n); }
+  function show(n){
+    if (names.indexOf(n) < 0) n = 'today';
+    if (n === 'brew') enterBrew();
+    if (n === 'method') $('mBean').textContent = BEANS[S.bean].name;
+    names.forEach(function(k){ $('s-'+k).hidden = (k !== n); });
+    document.querySelectorAll('[data-tab]').forEach(function(b){
+      if (b.dataset.tab === TABOF[n]) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+    });
+    var sc = document.querySelector('#s-'+n+' .scroll'); if (sc) sc.scrollTop = 0;
+  }
+  window.addEventListener('hashchange', function(){ show(location.hash.replace('#/','')); });
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]'); if (t) say(t.dataset.toast);
+    var v = e.target.closest('[data-open-v60]'); if (v){ S.bean='kivu'; S.method='v60'; S.from='today'; go('brew'); return; }
+    var b = e.target.closest('[data-tab]'); if (b){ var d=b.dataset.tab; if (d==='recipes'){ S.from='method'; go('bean'); } else go(d); }
+    var s = e.target.closest('[data-set]'); if (s){ var kv=s.dataset.set.split(':'); S[kv[0]]=kv[1]; syncSet(); if (!$('s-brew').hidden) { renderStatic(); render(); } }
+  });
+  function syncSet(){
+    document.querySelectorAll('[data-set]').forEach(function(b){ var kv=b.dataset.set.split(':'); b.setAttribute('aria-pressed', String(S[kv[0]]===kv[1])); });
+  }
+  syncSet();
+
+  /* ---------- Выбор зерна и метода ---------- */
+  document.querySelectorAll('input[name="bean"]').forEach(function(r){ r.addEventListener('change', function(){
+    S.bean = r.value; chosenBean = true; $('beanNext').disabled = false; $('beanHint').hidden = true; }); });
+  document.querySelectorAll('input[name="method"]').forEach(function(r){ r.addEventListener('change', function(){
+    S.method = r.value; chosenMethod = true; $('methodNext').disabled = false; $('methodHint').hidden = true; }); });
+  $('beanNext').addEventListener('click', function(){ if (chosenBean) go('method'); });
+  $('methodNext').addEventListener('click', function(){ if (chosenMethod){ S.from='method'; go('brew'); } });
+
+  /* ---------- Заваривание ---------- */
+  var scr = $('s-brew');
+  var state = 'ready', elapsed = 0, t0 = 0, iv = null, confirmedAt = null;
+  function fmt(s){ s = Math.max(0, Math.floor(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+  function g(n){ return '<span class="m">'+n+'</span><span class="u">г</span>'; }
+  function pourTxt(s){ return 'Налейте до '+g(s.to); }
+  function valveStep(P){ return P.steps.filter(function(s){ return s.kind==='valve'; })[0]; }
+
+  function explainOf(P, b){
+    var seen = b.seen + (b.roast ? ' · обжарка '+b.roast : ' · дата обжарки не указана');
+    if (P.src === 'base')    return { line:'Базовый Switch · рецепт обжарщика не подтверждён', from:'базовый Switch · рецепт обжарщика не подтверждён', seen:seen, chg:'Базовый Switch, параметры не менялись.', demo:false };
+    if (P.src === 'roaster') return { line:'Рецепт обжарщика · доза и вода изменены', from:'рецепт обжарщика для этой пачки и Switch · только демо', seen:seen, chg:'Доза 15 → 14 г, вода 240 → 228 г: так в рецепте обжарщика.', demo:true };
+    return { line:'Ваш сохранённый V60 · параметры не менялись', from:'ваш сохранённый рецепт V60', seen:seen, chg:'Параметры не менялись.', demo:false };
+  }
+
+  function enterBrew(){
+    state = 'ready'; elapsed = 0; confirmedAt = null; clearInterval(iv);
+    if (S.method !== 'switch') S.plan = 'base';
+    $('brewBack').setAttribute('href', S.from==='today' ? '#/today' : '#/method');
+    $('brewBackTx').textContent = S.from==='today' ? 'Сегодня' : 'Метод';
+    $('head').open = false;
+    renderStatic(); render();
+  }
+  function renderStatic(){
+    var P = plan(), b = BEANS[S.bean], x = explainOf(P, b), sw = S.method==='switch';
+    $('brewTtl').textContent = (sw ? 'Switch' : 'V60') + ' · ' + b.name;
+    $('demoTag').hidden = !x.demo;
+    $('fullName').textContent = b.full;
+    $('kvGrind').textContent = S.method==='v60' && S.bean==='kivu' ? 'Comandante C40 · 24 клика · средне-мелкий' : 'не задан в плане';
+    $('kvWater').textContent = S.method==='v60' && S.bean==='kivu' ? 'Фильтр · GH 60 мг/л CaCO₃ · Щёлочность 35 мг/л CaCO₃ · TDS 94 мг/л' : 'не задана в плане';
+    $('planTot').textContent = fmt(P.total);
+    $('planDose').innerHTML = '<span class="m">'+P.coffee+'</span><span class="u">г</span> / <span class="m">'+P.water+'</span><span class="u">г</span> · <span class="m">'+P.temp+'</span><span class="u">°C</span>';
+    $('exLine').textContent = x.line; $('exTag').hidden = !x.demo;
+    $('exFrom').textContent = x.from; $('exSeen').textContent = x.seen; $('exChg').textContent = x.chg;
+    $('explain').setAttribute('data-mode', S.expl);
+    if (S.expl === 'open') { $('explain').classList.remove('x'); $('exBtn').setAttribute('aria-expanded','true'); }
+    $('protoBox').dataset.sw = sw ? '1' : '0';
+    var bar = $('bar'); bar.innerHTML = '<div class="fill" id="fill"></div>';
+    P.steps.forEach(function(s){ if (s.at > 0){ var i = document.createElement('i'); i.style.left = (s.at/P.total*100)+'%'; bar.appendChild(i); } });
+  }
+  $('exBtn').addEventListener('click', function(){
+    var o = $('explain').classList.toggle('x'); $('exBtn').setAttribute('aria-expanded', String(o));
+  });
+
+  function render(){
+    var P = plan(), vs = valveStep(P), i;
+    scr.setAttribute('data-st', state);
+    $('time').textContent = fmt(elapsed);
+    $('fill').style.width = Math.min(100, elapsed/P.total*100)+'%';
+    var ready = state === 'ready';
+    ['warn','readyBox','explain'].forEach(function(id){ $(id).hidden = !ready; });
+    $('protoBox').hidden = !(ready && S.method==='switch');
+
+    var due    = !!vs && !ready && elapsed >= vs.at && confirmedAt === null;
+    var opened = !!vs && confirmedAt !== null;
+
+    /* Клапан: приложение лишь подсказывает; физическое состояние знает только человек */
+    var valve = $('valve');
+    valve.hidden = !vs; $('planName').hidden = !!vs;
+    if (vs){
+      var vst = opened ? 'open' : (due ? 'due' : 'closed');
+      valve.dataset.v = vst;
+      $('vIc').setAttribute('href', vst==='closed' ? '#i-vclosed' : '#i-vopen');
+      $('vTx').textContent = vst==='closed' ? 'Клапан закрыт по плану' : (vst==='due' ? 'Пора открыть клапан' : 'Клапан открыт');
+    }
+
+    /* Карточка шага: что сейчас и что дальше */
+    var nx = $('next'); nx.dataset.alert = due ? '1' : '0';
+    var cur = null; P.steps.forEach(function(s){ if (s.kind==='pour' && s.at<=elapsed) cur = s; });
+    if (ready){
+      var s2 = P.steps[1];
+      $('nxLbl').textContent = 'Первый шаг'; $('nxWhat').innerHTML = pourTxt(P.steps[0]);
+      $('nxNow').innerHTML = s2 ? 'Дальше · ' + (s2.kind==='valve' ? 'откройте клапан' : 'налить до '+s2.to+' г') + ' в '+fmt(s2.at) : '';
+      $('nxWhenLbl').textContent = 'старт'; $('nxWhen').textContent = '0:00';
+    } else if (due){
+      $('nxLbl').textContent = 'Сейчас'; $('nxWhat').textContent = 'Откройте клапан';
+      $('nxNow').textContent = 'По плану с '+fmt(vs.at);
+      $('nxWhenLbl').textContent = 'после плана'; $('nxWhen').textContent = '+'+fmt(elapsed - vs.at);
+    } else if (elapsed >= P.total){
+      $('nxLbl').textContent = 'По плану'; $('nxWhat').textContent = 'Время плана вышло';
+      $('nxNow').textContent = ''; $('nxWhenLbl').textContent = 'сверх плана'; $('nxWhen').textContent = '+'+fmt(elapsed - P.total);
+    } else {
+      var evs = [];
+      P.steps.forEach(function(s){ if (s.at > elapsed) evs.push(s); });
+      evs.push({ at:P.total, kind:'end' });
+      var n = evs[0];
+      $('nxLbl').textContent = 'Следующий шаг';
+      $('nxWhat').innerHTML = n.kind==='pour' ? pourTxt(n) : (n.kind==='valve' ? 'Откройте клапан' : 'Конец плана');
+      $('nxNow').innerHTML = opened ? 'Вы отметили клапан открытым в '+fmt(confirmedAt) : (cur ? 'Сейчас по плану · налить до '+cur.to+' г' : '');
+      $('nxWhenLbl').textContent = 'через'; $('nxWhen').textContent = fmt(Math.ceil(n.at - elapsed));
+    }
+
+    /* Состояние и единственное главное действие */
+    $('stText').textContent = ready ? 'Готов' : (state==='running' ? 'Идёт' : 'Пауза');
+    var mt, mi, aux = null;
+    if (ready){ mt='Старт'; mi='#i-play'; }
+    else if (state==='paused'){ mt='Продолжить'; mi='#i-play'; aux='Сбросить'; }
+    else if (due){ mt='Клапан открыт'; mi='#i-check'; aux='Пауза'; }
+    else { mt='Пауза'; mi='#i-pause'; }
+    $('mainTx').textContent = mt; $('mainIc').setAttribute('href', mi);
+    $('aux').hidden = !aux; if (aux) $('aux').textContent = aux;
+  }
+
+  function tick(){ elapsed = (Date.now()-t0)/1000; render(); }
+  function start(){ state='running'; t0=Date.now()-elapsed*1000; clearInterval(iv); iv=setInterval(tick,200); render(); }
+  function pause(){ elapsed=(Date.now()-t0)/1000; state='paused'; clearInterval(iv); render(); }
+  $('main').addEventListener('click', function(){
+    var P = plan(), vs = valveStep(P);
+    if (state==='ready' || state==='paused') return start();
+    if (vs && elapsed>=vs.at && confirmedAt===null){ confirmedAt = elapsed; return render(); }
+    pause();
+  });
+  $('aux').addEventListener('click', function(){
+    if (state==='paused'){ state='ready'; elapsed=0; confirmedAt=null; clearInterval(iv); render(); }
+    else pause();
+  });
+
+  var pk = $('pick'); if (pk) pk.open = innerHeight >= 700;
+  show(location.hash.replace('#/','') || 'today');
+  window.proto = { go:go, S:S };
+})();
+</script>
+</body>
+</html>

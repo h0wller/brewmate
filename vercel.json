@@ -159,7 +159,8 @@
       "feat/404-recipe-grind-clicks": false,
       "feat/backup-personal-cva": false,
       "dot/equipment-catalog-cron": false,
-      "dot/changelog-water-sl28": false
+      "dot/changelog-water-sl28": false,
+      "dot/protocol-qwen-handoff": false
     }
   }
 }
