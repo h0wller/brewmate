@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/414-recipe-plan-origin": false,
       "dot/grind-trust-boundary": false,
       "dot/405-dose-picker": false,
       "dot/switch-actual-duration": false,
