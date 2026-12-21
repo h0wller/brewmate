@@ -252,15 +252,6 @@ const round1 = (value: number) => Math.round(value * 10) / 10
 export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   grinder?: Grind['grinder']): TasteProposal {
   const facts = `Кофе ${plan.doseG} г · вода ${plan.waterG} г`
-  const capacity = (field: TrialField, value: number) => {
-    if (plan.method !== 'hario-switch' || field !== 'waterG' || value <= plan.waterG) return undefined
-    const next = makeTrial(plan, value, 'preview', 0, field, grinder)
-    const before = largestClosedPour(plan)
-    const after = next && largestClosedPour(next)
-    return before !== undefined && after !== undefined
-      ? `Закрытый залив: ${before} → ${after} г. Проверь вместимость Switch.`
-      : undefined
-  }
   const trial = (field: TrialField, value: number, title: string, why: string): TasteProposal => {
     if (!validChange(plan, field, value, grinder)) return {
       kind: 'none', title: 'Не могу предложить числовой шаг',
@@ -268,7 +259,18 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     }
     const next = makeTrial(plan, value, 'preview', 0, field, grinder)
     if (!next) return { kind: 'none', title: 'Не могу предложить числовой шаг', reason: 'Проверка выполнимости не прошла.' }
-    const note = capacity(field, value)
+    let note: string | undefined
+    if (plan.method === 'hario-switch' && field === 'waterG') {
+      const before = largestClosedPour(plan)
+      const after = largestClosedPour(next)
+      const bothKnown = before !== undefined && after !== undefined
+      if (next.waterG > plan.waterG && (!bothKnown || after > before)) return {
+        kind: 'none', title: 'Не предлагаю увеличивать залив',
+        reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
+          'Вместимость воронки не подтверждена. Можно добавить немного воды в уже готовую чашку и сравнить вкус, не меняя заваривание.',
+      }
+      if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
+    }
     return {
       kind: 'trial', field, value, title,
       was: facts,
@@ -293,17 +295,12 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   if (answers.improve === 'too-strong') {
     if (plan.method === 'hario-switch') {
       const value = Math.round(plan.waterG * 1.05)
-      const next = makeTrial(plan, value, 'preview', 0, 'waterG', grinder)
-      if (!next || largestClosedPour(plan) === undefined || largestClosedPour(next) === undefined) return {
-        kind: 'none', title: 'Не предлагаю увеличивать залив',
-        reason: 'Вместимость при закрытом клапане неизвестна, поэтому готовую пробу с большим заливом не предлагаю. Проверь план Switch или настрой вручную.',
-      }
       return trial('waterG', value, 'Проверить чуть более разбавленную чашку',
-        `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; вкус, который понравился, сохраняем' : ''}.`)
+        `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
     }
     const value = round1(plan.doseG * 0.95)
     return trial('doseG', value, 'Проверить чуть более разбавленную чашку',
-      `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Уменьшим дозу при той же воде${likedFlavor ? '; вкус, который понравился, сохраняем' : ''}.`)
+      `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Уменьшим дозу при той же воде${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
   }
   if (answers.improve === 'too-weak') {
     if (plan.method === 'hario-switch') {

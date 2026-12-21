@@ -273,12 +273,9 @@ it('turns a clear strength request into one feasible trial without touching othe
     ...cup, id: 'switch', method: 'hario-switch', doseG: 15, waterG: 250,
     steps: [{ duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' }],
   })!
-  const stronger = proposeTasteTrial(switchPlan, { liked: [], improve: 'too-strong' })
-  expect(stronger).toMatchObject({ kind: 'trial', field: 'waterG', value: 263 })
-  if (stronger.kind === 'trial') {
-    expect(stronger.unchanged).toContain('доза 15 г')
-    expect(stronger.capacity).toContain('Закрытый залив: 250 → 263 г')
-  }
+  const stronger = proposeTasteTrial(switchPlan, { liked: [], improve: 'too-weak' })
+  expect(stronger).toMatchObject({ kind: 'trial', field: 'waterG', value: 238 })
+  if (stronger.kind === 'trial') expect(stronger.unchanged).toContain('доза 15 г')
 })
 
 it('asks one clarifying question instead of inventing a sour or bitter fix', () => {
@@ -298,14 +295,23 @@ it('never offers a prohibited Switch temperature change', () => {
   expect(proposeTasteTrial(switchPlan, { liked: [], improve: 'sour', clarify: 'sharp' })).toMatchObject({ kind: 'none' })
 })
 
-it('reports 383 → 402 g for the closed pour when the Switch water trial grows', () => {
-  const large = repeatPlanFromLog({
-    ...cup, id: 'switch-383', method: 'hario-switch', doseG: 15, waterG: 400,
-    steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 400, valve: 'open' }],
+it('blocks 383 → 402 g when the actual maximum closed pour is unknown', () => {
+  const fullImmersion = repeatPlanFromLog({
+    ...cup, id: 'switch-383', method: 'hario-switch', doseG: 23, waterG: 383,
+    steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 383, valve: 'open' }],
   })!
-  const proposal = proposeTasteTrial(large, { liked: [], improve: 'too-strong' })
-  expect(proposal).toMatchObject({ kind: 'trial', field: 'waterG', value: 420 })
-  if (proposal.kind === 'trial') expect(proposal.capacity).toContain('Закрытый залив: 383 → 402 г')
+  const proposal = proposeTasteTrial(fullImmersion, { liked: [], improve: 'too-strong' })
+  expect(proposal).toMatchObject({ kind: 'none', title: 'Не предлагаю увеличивать залив' })
+  if (proposal.kind === 'none') expect(proposal.reason).toContain('383 → 402 г')
+})
+
+it('allows a larger total when the plan shows no increase in the largest closed pour', () => {
+  const open = repeatPlanFromLog({
+    ...cup, id: 'switch-open', method: 'hario-switch', doseG: 15, waterG: 250,
+    steps: [{ duration: 60, pourTo: 250, valve: 'open' }],
+  })!
+  expect(proposeTasteTrial(open, { liked: [], improve: 'too-strong' }))
+    .toMatchObject({ kind: 'trial', field: 'waterG', value: 263 })
 })
 
 it('does not offer a larger closed pour when the plan cannot prove its capacity', () => {
