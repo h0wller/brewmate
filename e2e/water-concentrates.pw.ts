@@ -1,6 +1,7 @@
 import { expect, test, chromium, webkit, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { BOTTLES_KEY } from '../src/water/bottles'
+import { WATER_KEY } from '../src/water/profiles'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const record = (page: Page, name: string) => page.locator('.library-record-primary').filter({ hasText: name })
@@ -135,6 +136,144 @@ for (const width of [320, 390]) {
       await expect(record(page, 'Магний домашний')).toBeVisible()
       await expect(record(page, 'Смесь из бутылки')).toBeVisible()
       expect(await bottles(page)).toHaveLength(1)
+      await noOverflow(page)
+    } finally { await clean.close() }
+  })
+}
+
+for (const width of [320, 390]) {
+  test(`saved mix keeps its recipe snapshot through bottle edits, offline restart and backup at ${width}px`, async ({ browserName, baseURL, request }, info) => {
+    test.setTimeout(180_000)
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    const engine = browserName === 'webkit' ? webkit : chromium
+    const launch = (dir: string, offline = false) => engine.launchPersistentContext(info.outputPath(dir), {
+      baseURL, offline, isMobile: true, hasTouch: true, viewport: { width, height: 740 },
+    })
+    const read = (page: Page, key: string) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '[]'), key)
+    const profiles = (page: Page) => read(page, WATER_KEY)
+
+    const original = await launch('original')
+    let savedMix: Array<Record<string, unknown>> = []
+    const mixOf = (rows: Array<Record<string, unknown>>) => rows.find(row => row.name === 'Смесь с рецептом')?.mix
+    try {
+      const page = await original.newPage()
+      await page.goto('/#/lab')
+      await page.evaluate(async () => { await navigator.serviceWorker.ready })
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+      if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+      await original.setOffline(true)
+      await button(page, 'Вода').click()
+
+      // A plain profile without a mix keeps working next to the saved recipe.
+      await button(page, 'Добавить воду').click()
+      await page.getByLabel('Название воды').fill('Старая вода')
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'Старая вода')).toBeVisible()
+
+      await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+      const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+      await page.getByText('Мои концентраты', { exact: true }).click()
+      const bottleForm = page.getByRole('form', { name: 'Мои концентраты' })
+      await button(page, 'Добавить концентрат').click()
+      await bottleForm.getByLabel('Название концентрата').fill('Магний снимок')
+      await bottleForm.getByLabel('Точная форма соли').selectOption('MgSO4-7H2O')
+      await bottleForm.getByLabel('Масса соли, г').fill('2,463')
+      await bottleForm.getByLabel('Объём готового концентрата, мл').fill('1000')
+      await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+      await expect(record(page, 'Магний снимок')).toBeVisible()
+      await button(page, 'Добавить концентрат').click()
+      await bottleForm.getByLabel('Название концентрата').fill('Буфер снимок')
+      await bottleForm.getByLabel('Что добавляет концентрат').selectOption('alkalinity')
+      await bottleForm.getByLabel('Как записан концентрат').selectOption('known')
+      await bottleForm.getByLabel(/Концентрация по оси/).fill('500')
+      await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+      await expect(record(page, 'Буфер снимок')).toBeVisible()
+
+      const savedBottles = await read(page, BOTTLES_KEY) as Array<{ id: string; name: string }>
+      const magnesium = savedBottles.find(bottle => bottle.name === 'Магний снимок')!
+      const buffer = savedBottles.find(bottle => bottle.name === 'Буфер снимок')!
+      await mixer.getByLabel('Магний: сохранённая бутылка').selectOption(magnesium.id)
+      await expect(mixer.getByLabel('Магний: сохранённая бутылка')).toHaveValue(magnesium.id)
+      await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
+      await mixer.getByLabel('Буфер: сохранённая бутылка').selectOption(buffer.id)
+      await expect(mixer.getByLabel('Буфер: сохранённая бутылка')).toHaveValue(buffer.id)
+      await mixer.getByLabel('Буфер: доза концентрата, мл').fill('25')
+      await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+      await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+      await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
+      await expect(page.getByText('Расчётный итог: GH 40,01 мг/л CaCO₃ · щёлочность 12,5 мг/л CaCO₃.', { exact: true })).toBeVisible()
+
+      await button(page, 'Сохранить как профиль').click()
+      await expect(page.getByRole('heading', { name: 'Профиль из расчёта' })).toBeVisible()
+      await expect(page.getByLabel(/^TDS/)).toHaveValue('')
+      const recipe = page.getByRole('region', { name: 'Рецепт смеси' })
+      await expect(recipe).toContainText('исходная инструкция на момент расчёта, а не текущие значения бутылок')
+      await expect(recipe).toContainText('Конечный объём: 1000 мл')
+      await expect(recipe).toContainText('Основа: GH 0 мг/л CaCO₃ · щёлочность 0 мг/л CaCO₃')
+      await expect(recipe).toContainText(/Магний снимок: GH 1000\.\d+ мг\/л CaCO₃ · отмерить 40 мл/)
+      await expect(recipe).toContainText('Буфер снимок: щёлочность 500 мг/л CaCO₃ · отмерить 25 мл')
+      await page.getByLabel('Название воды').fill('Смесь с рецептом')
+      await button(page, 'Сохранить').click()
+      await expect(record(page, 'Смесь с рецептом')).toContainText('рецепт смеси')
+      savedMix = await profiles(page)
+
+      // Editing one bottle and deleting the other must not rewrite the saved recipe.
+      await record(page, 'Магний снимок').click()
+      await bottleForm.getByLabel('Масса соли, г').fill('1,2315')
+      await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
+      await expect(record(page, 'Магний снимок')).toContainText(/GH 500/)
+      await record(page, 'Буфер снимок').click()
+      page.once('dialog', dialog => dialog.accept())
+      await bottleForm.getByRole('button', { name: 'Удалить концентрат' }).click()
+      await expect(record(page, 'Буфер снимок')).toHaveCount(0)
+      expect(await profiles(page)).toEqual(savedMix)
+    } finally { await original.close() }
+
+    // Cold offline restart: the recipe opens from its snapshot, not from the current bottles.
+    const reopened = await launch('original', true)
+    const path = info.outputPath('mix-backup.json')
+    try {
+      const page = await reopened.newPage()
+      await page.goto('/#/lab/water')
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await dismissPrompt(page)
+      await record(page, 'Смесь с рецептом').click()
+      const recipe = page.getByRole('region', { name: 'Рецепт смеси' })
+      await expect(recipe).toContainText('Конечный объём: 1000 мл')
+      await expect(recipe).toContainText(/Магний снимок: GH 1000\.\d+ мг\/л CaCO₃ · отмерить 40 мл/)
+      await expect(recipe).toContainText('Буфер снимок: щёлочность 500 мг/л CaCO₃ · отмерить 25 мл')
+      await button(page, 'Отмена').click()
+      await record(page, 'Старая вода').click()
+      await expect(page.getByRole('region', { name: 'Рецепт смеси' })).toHaveCount(0)
+      await button(page, 'Отмена').click()
+      await page.screenshot({ fullPage: true, path: info.outputPath(`concentrate-7-recipe-offline-${width}.png`) })
+      await page.goto('/#/settings')
+      await dismissPrompt(page)
+      const downloading = page.waitForEvent('download')
+      await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+      await (await downloading).saveAs(path)
+      const json = JSON.parse(await readFile(path, 'utf8'))
+      expect(json.waterProfiles).toHaveLength(2)
+      expect(json.waterProfiles).toEqual(expect.arrayContaining(savedMix))
+    } finally { await reopened.close() }
+
+    const clean = await launch('clean')
+    try {
+      const page = await clean.newPage()
+      await page.goto('/#/settings')
+      await dismissPrompt(page)
+      const upload = backup(page).locator('input[type=file]')
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено профилей воды: 2')
+      // A second import of the same file adds nothing.
+      await upload.setInputFiles(path)
+      await expect(backup(page).getByRole('status')).toContainText('Добавлено профилей воды: 0')
+      expect(mixOf(await profiles(page))).toEqual(mixOf(savedMix))
+      await page.goto('/#/lab/water')
+      await dismissPrompt(page)
+      await record(page, 'Смесь с рецептом').click()
+      await expect(page.getByRole('region', { name: 'Рецепт смеси' })).toContainText('отмерить 40 мл')
+      await page.screenshot({ fullPage: true, path: info.outputPath(`concentrate-8-recipe-restored-${width}.png`) })
       await noOverflow(page)
     } finally { await clean.close() }
   })
@@ -326,3 +465,4 @@ test('switching between saved bottles of one axis keeps the new selection at 320
   await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
   await noOverflow(page)
 })
+

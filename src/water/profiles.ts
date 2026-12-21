@@ -1,3 +1,22 @@
+/** One stock bottle as it was measured into a saved mix, frozen at calculation time. */
+export type MixRecipePart = {
+  name: string
+  axis: 'gh' | 'alkalinity'
+  concentration: number
+  ml: number
+}
+
+/**
+ * The making of a saved mix: the base water, the finished volume and what was
+ * measured from each bottle. It is a snapshot, never recomputed from the
+ * current bottles, and it is stored only with the saved profile.
+ */
+export type MixRecipe = {
+  finalMl: number
+  base: { gh?: number; alkalinity?: number }
+  parts: MixRecipePart[]
+}
+
 export type WaterProfile = {
   id: string
   name: string
@@ -5,6 +24,7 @@ export type WaterProfile = {
   alkalinity?: number
   tds?: number
   source?: string
+  mix?: MixRecipe
 }
 
 export function supportsCupWater(method: string) {
@@ -26,23 +46,98 @@ export function parseAmount(text: string): number | undefined {
   return value
 }
 
+const nonNegative = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+/** A saved mix is either absent (older profile) or complete; partial data is rejected, never zero-filled. */
+function mixRecipe(value: unknown): MixRecipe | undefined {
+  if (value === undefined) return
+  const fail = (): never => { throw new Error('Проверь данные профилей воды. Список не изменён.') }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail()
+  const row = value as Record<string, unknown>
+  const finalMl = nonNegative(row.finalMl) && row.finalMl !== 0 ? row.finalMl : fail()
+  const base = row.base && typeof row.base === 'object' && !Array.isArray(row.base)
+    ? row.base as Record<string, unknown> : fail()
+  const parts = Array.isArray(row.parts) && row.parts.length ? row.parts : fail()
+  if ([base.gh, base.alkalinity].some(x => x !== undefined && !nonNegative(x))) fail()
+  for (const part of parts) {
+    if (!part || typeof part !== 'object' ||
+      typeof (part as MixRecipePart).name !== 'string' || !(part as MixRecipePart).name.trim() ||
+      ((part as MixRecipePart).axis !== 'gh' && (part as MixRecipePart).axis !== 'alkalinity') ||
+      !nonNegative((part as MixRecipePart).concentration) ||
+      !nonNegative((part as MixRecipePart).ml) || (part as MixRecipePart).ml === 0) fail()
+  }
+  const totalMl = parts.reduce((sum, part) => sum + (part as MixRecipePart).ml, 0)
+  if (!Number.isFinite(totalMl) || totalMl > finalMl) fail()
+  return {
+    finalMl,
+    base: {
+      ...(base.gh !== undefined ? { gh: base.gh as number } : {}),
+      ...(base.alkalinity !== undefined ? { alkalinity: base.alkalinity as number } : {}),
+    },
+    parts: parts.map(({ name, axis, concentration, ml }: MixRecipePart) => ({ name, axis, concentration, ml })),
+  }
+}
+
+function profileFields(row: unknown): WaterProfile {
+  const profile = row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : undefined
+  if (!profile || typeof profile.id !== 'string' || !profile.id.trim() ||
+      typeof profile.name !== 'string' || !profile.name.trim() ||
+      (profile.source !== undefined && typeof profile.source !== 'string') ||
+      [profile.gh, profile.alkalinity, profile.tds].some(x => x !== undefined && (!Number.isFinite(x) || (x as number) < 0))) {
+    throw new Error('Проверь данные профилей воды. Список не изменён.')
+  }
+  return profile as WaterProfile
+}
+
 function validate(rows: unknown): WaterProfile[] {
   const seen = new Set<string>()
   if (!Array.isArray(rows)) throw new Error('Не удалось прочитать список профилей воды.')
   for (const row of rows) {
-    if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id.trim() || seen.has(row.id) ||
-        typeof row.name !== 'string' || !row.name.trim() ||
-        (row.source !== undefined && typeof row.source !== 'string') ||
-        [row.gh, row.alkalinity, row.tds].some(x => x !== undefined && (!Number.isFinite(x) || x < 0))) {
-      throw new Error('Проверь данные профилей воды. Список не изменён.')
-    }
+    profileFields(row)
+    if (seen.has(row.id)) throw new Error('Проверь данные профилей воды. Список не изменён.')
+    mixRecipe(row.mix)
     seen.add(row.id)
   }
   return rows
 }
 
+/**
+ * An external file is all-or-nothing: one damaged recipe rejects the whole water list
+ * before anything is written locally.
+ */
 export function waterProfilesFrom(raw: unknown) {
   return raw && typeof raw === 'object' && 'waterProfiles' in raw ? validate(raw.waterProfiles) : []
+}
+
+/**
+ * Local read: a damaged optional mix is dropped and reported, never shown as a working
+ * recipe, while the profile itself stays usable and exportable. Never writes storage.
+ */
+export function readLocalWaterProfiles(storage: Pick<Storage, 'getItem'> = localStorage): {
+  profiles: WaterProfile[]
+  mixUnavailable: string[]
+} {
+  const raw = storage.getItem(WATER_KEY)
+  if (raw === null) return { profiles: [], mixUnavailable: [] }
+  const rows: unknown = JSON.parse(raw)
+  if (!Array.isArray(rows)) throw new Error('Не удалось прочитать список профилей воды.')
+  const mixUnavailable: string[] = []
+  const seen = new Set<string>()
+  const profiles = rows.map(row => {
+    const profile = profileFields(row)
+    if (seen.has(profile.id)) throw new Error('Проверь данные профилей воды. Список не изменён.')
+    seen.add(profile.id)
+    if (profile.mix === undefined) return profile
+    try {
+      return { ...profile, mix: mixRecipe(profile.mix) }
+    } catch {
+      const { mix: _damaged, ...rest } = profile
+      mixUnavailable.push(profile.id)
+      return rest
+    }
+  })
+  return { profiles, mixUnavailable }
 }
 
 export function mergeWaterProfiles(current: WaterProfile[], incoming: WaterProfile[]) {
@@ -51,8 +146,7 @@ export function mergeWaterProfiles(current: WaterProfile[], incoming: WaterProfi
 }
 
 export function loadWaterProfiles(storage: Pick<Storage, 'getItem'> = localStorage) {
-  const raw = storage.getItem(WATER_KEY)
-  return raw === null ? [] : validate(JSON.parse(raw))
+  return readLocalWaterProfiles(storage).profiles
 }
 
 export function saveWaterProfiles(previous: WaterProfile[], next: WaterProfile[],

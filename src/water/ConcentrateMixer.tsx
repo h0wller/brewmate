@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
-import { parseAmount } from './profiles'
+import { parseAmount, type MixRecipe } from './profiles'
 import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 
 const bottles = [
@@ -114,7 +114,7 @@ function ReadyConcentrates() {
   </details>
 }
 
-export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (water: WaterAxes) => void; bottlesVersion?: number }) {
+export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (water: WaterAxes, recipe: MixRecipe) => void; bottlesVersion?: number }) {
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
@@ -139,12 +139,16 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         setConcentrations(previous => ({ ...previous, [bottle.id]: '' }))
       }
     }
-    if (invalidated) setMix(undefined)
+    if (invalidated) clearMix()
     // Selection and field values are read at the moment the bottle list changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bottlesVersion])
   const [mix, setMix] = useState<ReturnType<typeof mixWater>>()
+  const [mixRecipe, setMixRecipe] = useState<MixRecipe>()
   const [error, setError] = useState('')
+
+  // Any edit invalidates the result and its recipe together.
+  const clearMix = () => { setMix(undefined); setMixRecipe(undefined) }
 
   const applyBottle = (bottleId: typeof bottles[number]['id'], value: string) => {
     setConcentrations(previous => ({ ...previous, [bottleId]: value }))
@@ -154,7 +158,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
       setSelectedBottles(previous => ({ ...previous, [bottleId]: '' }))
     }
     setError('')
-    setMix(undefined)
+    clearMix()
   }
 
   // An explicit pick from the list sets selection and concentration together;
@@ -166,33 +170,47 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
       [bottleId]: saved ? fieldNumber.format(bottleConcentration(saved)) : '',
     }))
     setError('')
-    setMix(undefined)
+    clearMix()
   }
 
   const calculate = (form: HTMLFormElement) => {
     const data = new FormData(form)
     const field = (name: string, label: string) => readAmount(data, name, label)
-    setMix(undefined)
+    clearMix()
     setError('')
     try {
       const finalMl = field('volume', 'Итоговый объём')
       if (!finalMl) throw new Error('Введи итоговый объём больше нуля.')
       const doses: StockDose[] = []
+      const parts: MixRecipe['parts'] = []
       for (const bottle of bottles) {
         const ml = field(`${bottle.id}-ml`, `${bottle.title}: доза`) ?? 0
         if (!ml) continue
         const concentration = field(`${bottle.id}-stock`, `${bottle.title}: концентрация`)
         if (concentration === undefined) throw new Error(`${bottle.title}: нужна концентрация с этикетки или из расчёта.`)
         doses.push({ ml, stock: { gh: 0, alkalinity: 0, [bottle.axis]: concentration } })
+        const selectedId = selectedBottles[bottle.id]
+        const name = (selectedId ? savedBottles?.find(item => item.id === selectedId)?.name : undefined) ?? bottle.title
+        parts.push({ name, axis: bottle.axis, concentration, ml })
       }
       if (!doses.length) throw new Error('Введи дозу хотя бы одного концентрата.')
       if (doses.reduce((sum, dose) => sum + dose.ml, 0) > finalMl) {
         throw new Error('Суммарная доза концентратов больше итогового объёма.')
       }
-      setMix(mixWater(finalMl, {
+      const base = {
         gh: field('base-gh', 'GH основы'),
         alkalinity: field('base-alkalinity', 'Щёлочность основы'),
-      }, doses))
+      }
+      setMix(mixWater(finalMl, base, doses))
+      // Frozen with the result: later bottle edits never rewrite this recipe.
+      setMixRecipe({
+        finalMl,
+        base: {
+          ...(base.gh !== undefined ? { gh: base.gh } : {}),
+          ...(base.alkalinity !== undefined ? { alkalinity: base.alkalinity } : {}),
+        },
+        parts,
+      })
     } catch (e) {
       setError(e instanceof Error && !(e instanceof RangeError) ? e.message : 'Не удалось рассчитать смесь. Проверь объёмы и концентрации.')
     }
@@ -210,7 +228,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
     <ConcentrateGuide />
     <ReadyConcentrates />
     <StockCalculator apply={applyBottle} />
-    <form className="water-mixer" aria-labelledby={title} onChange={() => { setError(''); setMix(undefined) }}
+    <form className="water-mixer" aria-labelledby={title} onChange={() => { setError(''); clearMix() }}
       onSubmit={event => { event.preventDefault(); calculate(event.currentTarget) }}>
       <label>Итоговый объём воды, мл<input name="volume" inputMode="decimal" defaultValue="1000" required /></label>
       <fieldset>
@@ -245,7 +263,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
       <p>Расчётный итог: GH {format(mix.final.gh)} · щёлочность {format(mix.final.alkalinity)}.</p>
       <p>Это расчёт, не измерение. TDS и pH не рассчитаны.</p>
     </>}</div>
-    {mix && (mix.final.gh !== undefined || mix.final.alkalinity !== undefined) &&
-      <button type="button" className="btn secondary" onClick={() => onUseMix(mix.final)}>Сохранить как профиль</button>}
+    {mix && mixRecipe && (mix.final.gh !== undefined || mix.final.alkalinity !== undefined) &&
+      <button type="button" className="btn secondary" onClick={() => onUseMix(mix.final, mixRecipe)}>Сохранить как профиль</button>}
   </details>
 }
