@@ -110,4 +110,34 @@ describe('recipe grind source priority', () => {
     expect(view.grinderMismatch).toBe(true)
     expect(view.missing).toBe(false)
   })
+
+  it('does not confirm a legacy saved setting for a new profile of the same model', () => {
+    const newProfile = {
+      id: 'comandante-c40', label: 'Новая C40', profileId: '44444444-4444-4444-8444-444444444444',
+    }
+    const view = recipeGrindView(
+      { grinder: { id: 'comandante-c40', label: 'Comandante C40' }, size: 'medium', setting: '24 клика' },
+      profile({ medium: '18 кликов' }, newProfile),
+    )
+    expect(view.saved).toBe('24 клика')
+    expect(view.match).toBe('unconfirmed')
+    expect(view.grinderMismatch).toBe(true)
+    expect(view.offer).toBeUndefined()
+  })
+
+  it('keeps a converter-saved approximate value as a reference for a new grinder', () => {
+    const newGrinder = {
+      id: 'timemore-c3', label: 'Новая C3', profileId: '55555555-5555-4555-8555-555555555555',
+    }
+    const view = recipeGrindView(
+      { grinder: { id: 'timemore-c3' }, size: 'medium', setting: '≈ 22 клика' },
+      profile({ medium: '18 кликов' }, newGrinder),
+    )
+    expect(view.saved).toBeUndefined()
+    expect(view.savedApprox).toBe('≈ 22 клика')
+    expect(view.missing).toBe(true)
+    expect(view.match).toBe('unconfirmed')
+    expect(view.grinderMismatch).toBe(true)
+    expect(view.offer).toBeUndefined()
+  })
 })

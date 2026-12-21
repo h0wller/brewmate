@@ -280,6 +280,62 @@ for (const width of [320, 390]) {
     }
     await current.close()
   })
+
+  test(`legacy recipe without profileId is not confirmed for a new grinder profile at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize(viewport)
+    const legacy = recipe('legacy-switch', 'Старый Switch', 'hario-switch', {
+      grinder: GRINDER, size: 'medium', setting: '24 клика',
+    })
+    const newGrinder = {
+      id: GRINDER.id, label: 'Новая C40', profileId: '22222222-2222-4222-8222-222222222222',
+    }
+    await seed(context, { profile: profile(newGrinder, { medium: '18 кликов' }), recipes: [legacy] })
+    const current = await coldOffline(context, page, '/#/recipes')
+    await openTimer(current, legacy.id)
+    await expect(current.locator('.timer-summary')).toContainText('Помол · Comandante C40 · 24 клика · средний')
+    await expect(current.locator('.timer-summary')).toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
+    await expect(button(current, 'Указать настройку')).toHaveCount(0)
+    await current.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
+    await expect(current.getByText(/Кофемолка не подтверждена\. Число в поле осталось из сохранённого плана/)).toBeVisible()
+    await expect(current.getByText(/Настройка из твоего профиля кофемолки/)).toHaveCount(0)
+    await expect(button(current, 'Применить')).toHaveCount(0)
+    await button(current, 'Сохранить').click()
+    const [stored] = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(stored.grind).toEqual(legacy.grind)
+    await expectNoHorizontalOverflow(current, width)
+    await current.close()
+  })
+
+  test(`converter-saved approximate setting is never confirmed for a new grinder at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize(viewport)
+    const converted = recipe('converted-switch', 'Switch после конвертера', 'hario-switch', {
+      grinder: { id: 'timemore-c3' }, size: 'medium', setting: '≈ 22 клика',
+    })
+    const newGrinder = {
+      id: 'timemore-c3', label: 'Новая C3', profileId: '33333333-3333-4333-8333-333333333333',
+    }
+    await seed(context, { profile: profile(newGrinder, { medium: '18 кликов' }), recipes: [converted] })
+    const current = await coldOffline(context, page, '/#/recipes')
+    await openTimer(current, converted.id)
+    await expect(current.locator('.timer-summary')).toContainText('≈ 22 клика')
+    await expect(current.locator('.timer-summary')).toContainText('В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.')
+    await expect(current.locator('.timer-summary')).not.toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
+    await button(current, 'Указать настройку').click()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('≈ 22 клика')
+    await expect(current.getByText(/В плане указан ориентир: ≈ 22 клика — это не точная настройка/)).toBeVisible()
+    await expect(current.getByText(/Настройка из твоего профиля кофемолки/)).toHaveCount(0)
+    await expect(button(current, 'Применить')).toHaveCount(0)
+    await button(current, 'Сохранить').click()
+    const [stored] = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(stored.grind).toEqual(converted.grind)
+    await expectNoHorizontalOverflow(current, width)
+    await current.close()
+  })
 }
 
 async function openColdPage(context: BrowserContext, previous: Page, id: string) {
