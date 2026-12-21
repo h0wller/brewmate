@@ -17,6 +17,9 @@
   "git": {
     "deploymentEnabled": {
       "dot/changelog-water-sl28": false,
+      "dot/grind-trust-boundary": false,
+      "dot/405-dose-picker": false,
+      "dot/switch-actual-duration": false,
       "dot/switch-release-candidate": false,
       "dot/recipe-grinder-setting": false,
       "dot/first-cup-short-entry": false,

@@ -221,7 +221,7 @@ export default function App() {
       }
     }
     const actual = log.method === 'v60' ? waterSnapshot(log.waterSnapshot) : undefined
-    const waterPlan = waterSnapshot(log.waterTrialTarget) || (!plan.waterPlan && actual?.mix) ? actual : undefined
+    const waterPlan = waterSnapshot(log.waterTrialTarget) || (!plan.waterPlan && (actual?.mix || actual?.massMix)) ? actual : undefined
     const recipe = stamp({ ...plan, ...(waterPlan ? { waterPlan } : {}), id: uid(), createdAt: Date.now() })
     const linked = plan.method === 'v60' || plan.method === 'hario-switch'
     const unlink = linked ? linkSource(recipe.id, log, 'repeat') : undefined

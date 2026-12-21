@@ -186,6 +186,7 @@ export function restoreActiveBrewSession(
   recipeId: string,
   totalSeconds: number,
   now = Date.now(),
+  manualFinish = false,
 ): RestoredActiveBrewSession | null {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0 || !Number.isFinite(now)) return null
   const saved = readSession(storage, recipeId)
@@ -194,8 +195,8 @@ export function restoreActiveBrewSession(
   const projectedElapsed = saved.status === 'run'
     ? saved.elapsed + Math.max(0, now - saved.savedAt) / 1000
     : saved.elapsed
-  const elapsed = Math.min(totalSeconds, projectedElapsed)
-  const status = saved.status === 'done' || elapsed >= totalSeconds ? 'done' : 'pause'
+  const elapsed = manualFinish ? projectedElapsed : Math.min(totalSeconds, projectedElapsed)
+  const status = saved.status === 'done' || (!manualFinish && elapsed >= totalSeconds) ? 'done' : 'pause'
 
   return {
     status,

@@ -125,6 +125,19 @@ describe('active brew session persistence', () => {
     })
   })
 
+  it('restores a manual-finish brew beyond its plan without truncating the recorded time', () => {
+    const storage = memoryStorage()
+    const samples = [...curve, { t: 240, g: 241 }]
+    saveActiveBrewSession(storage, { recipeId, status: 'run', elapsed: 240, savedAt: 10_000, samples })
+    expect(restoreActiveBrewSession(storage, recipeId, 205, 20_000, true)).toEqual({
+      status: 'pause', elapsed: 250, samples, restored: true,
+    })
+    saveActiveBrewSession(storage, { recipeId, status: 'done', elapsed: 260, savedAt: 20_000, samples })
+    expect(restoreActiveBrewSession(storage, recipeId, 205, 40_000, true)).toEqual({
+      status: 'done', elapsed: 260, samples, restored: true,
+    })
+  })
+
   it('does not project a negative duration when the device clock moved backwards', () => {
     const storage = memoryStorage()
     saveActiveBrewSession(storage, {

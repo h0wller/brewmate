@@ -1,12 +1,13 @@
-import { concentrateSalts, saltAxis, stockFromSalt, type ConcentrateSalt, type WaterAxes } from './concentrates'
+import { concentrateSalts, saltAxis, stockFromSalt, stockFromSaltByMass, type ConcentrateSalt, type WaterAxes } from './concentrates'
 
 export type ConcentrateAxis = 'gh' | 'alkalinity'
 
 /**
- * One prepared stock bottle, recorded once. A bottle is either made from a
- * known salt form (mass + finished volume) or has a known concentration for
- * its axis in mg/L as CaCO3. The concentration of a salt bottle is always
- * derived, never stored, so there is no second source of truth.
+ * One prepared stock bottle, recorded once. A bottle is either made from a known
+ * salt form or has a known concentration for its axis. It is recorded by volume
+ * (mg/L as CaCO3, doses in mL) or by mass (mg/kg as CaCO3, doses in g). The two
+ * bases are never converted into each other without a measured density. The
+ * concentration of a salt bottle is always derived, never stored.
  */
 export type ConcentrateBottle =
   | {
@@ -19,11 +20,25 @@ export type ConcentrateBottle =
       concentration: number
       source?: string; preparedOn?: string
     }
+  | {
+      id: string; name: string; axis: ConcentrateAxis; basis: 'mass'
+      salt: ConcentrateSalt; massG: number; finalG: number; purity?: number
+      source?: string; preparedOn?: string
+    }
+  | {
+      id: string; name: string; axis: ConcentrateAxis; basis: 'mass'
+      concentrationMgKg: number
+      source?: string; preparedOn?: string
+    }
 
 export const BOTTLES_KEY = 'brewmate.water-concentrates.v1'
 
 const positive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
+
+export function bottleUnit(bottle: ConcentrateBottle): 'volume' | 'mass' {
+  return 'basis' in bottle && bottle.basis === 'mass' ? 'mass' : 'volume'
+}
 
 function validate(rows: unknown): ConcentrateBottle[] {
   const seen = new Set<string>()
@@ -38,16 +53,23 @@ function validate(rows: unknown): ConcentrateBottle[] {
       (bottle.source !== undefined && typeof bottle.source !== 'string') ||
       (bottle.preparedOn !== undefined && typeof bottle.preparedOn !== 'string')) fail()
     seen.add(bottle.id as string)
+    const mass = bottle.basis === 'mass'
+    if (bottle.basis !== undefined && !mass) fail()
     const fromSalt = bottle.salt !== undefined
-    const known = bottle.concentration !== undefined
+    const known = mass ? bottle.concentrationMgKg !== undefined : bottle.concentration !== undefined
     if (fromSalt === known) fail()
+    // The other basis's fields must be absent: no hidden g<->mL or mg/kg<->mg/L mixing.
+    if (mass) {
+      if (bottle.finalMl !== undefined || bottle.concentration !== undefined) fail()
+    } else if (bottle.finalG !== undefined || bottle.concentrationMgKg !== undefined) fail()
     if (fromSalt) {
+      const final = mass ? bottle.finalG : bottle.finalMl
       if (!concentrateSalts.includes(bottle.salt as ConcentrateSalt) ||
         saltAxis(bottle.salt as ConcentrateSalt) !== bottle.axis ||
-        !positive(bottle.massG) || !positive(bottle.finalMl) ||
+        !positive(bottle.massG) || !positive(final) ||
         (bottle.purity !== undefined &&
           !(typeof bottle.purity === 'number' && bottle.purity > 0 && bottle.purity <= 1))) fail()
-    } else if (!positive(bottle.concentration)) fail()
+    } else if (!positive(mass ? bottle.concentrationMgKg : bottle.concentration)) fail()
   }
   return rows as ConcentrateBottle[]
 }
@@ -74,13 +96,16 @@ export function saveBottles(previous: ConcentrateBottle[], next: ConcentrateBott
   storage.setItem(BOTTLES_KEY, JSON.stringify(validate(next)))
 }
 
-/** Stock for the existing mixer. A known-concentration bottle leaves the other axis unknown, never zero. */
+/** Stock in the bottle's own unit (mg/L for volume, mg/kg for mass). The other axis stays unknown, never zero. */
 export function bottleStock(bottle: ConcentrateBottle): WaterAxes {
   if ('salt' in bottle) {
-    const stock = stockFromSalt(bottle.salt, bottle.massG, bottle.finalMl, bottle.purity ?? 1)
+    const stock = 'basis' in bottle
+      ? stockFromSaltByMass(bottle.salt, bottle.massG, bottle.finalG, bottle.purity ?? 1)
+      : stockFromSalt(bottle.salt, bottle.massG, bottle.finalMl, bottle.purity ?? 1)
     return { gh: stock.gh, alkalinity: stock.alkalinity }
   }
-  return bottle.axis === 'gh' ? { gh: bottle.concentration } : { alkalinity: bottle.concentration }
+  const value = 'concentrationMgKg' in bottle ? bottle.concentrationMgKg : bottle.concentration
+  return bottle.axis === 'gh' ? { gh: value } : { alkalinity: value }
 }
 
 export function bottleConcentration(bottle: ConcentrateBottle): number {
@@ -98,9 +123,10 @@ const bottleNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 })
 
 export function describeBottle(bottle: ConcentrateBottle) {
   const axis = bottle.axis === 'gh' ? 'GH' : 'щёлочность'
-  const concentration = `${axis} ${bottleNumber.format(bottleConcentration(bottle))} мг/л CaCO₃${'salt' in bottle ? ' (расчётная)' : ''}`
+  const unit = bottleUnit(bottle) === 'mass' ? 'мг/кг' : 'мг/л'
+  const concentration = `${axis} ${bottleNumber.format(bottleConcentration(bottle))} ${unit} CaCO₃${'salt' in bottle ? ' (расчётная)' : ''}`
   const recipe = 'salt' in bottle
-    ? `${saltLabels[bottle.salt]} · ${bottleNumber.format(bottle.massG)} г на ${bottleNumber.format(bottle.finalMl)} мл`
+    ? `${saltLabels[bottle.salt]} · ${bottleNumber.format(bottle.massG)} г на ${'basis' in bottle ? `${bottleNumber.format(bottle.finalG)} г раствора` : `${bottleNumber.format(bottle.finalMl)} мл`}`
     : 'известная концентрация'
   return [bottle.name, concentration, recipe, bottle.preparedOn].filter(Boolean).join(' · ')
 }

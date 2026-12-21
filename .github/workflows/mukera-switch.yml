@@ -4,6 +4,9 @@ on:
   pull_request:
     paths: &mukera_paths
       - 'src/beans/**'
+      - 'src/BrewTimer.tsx'
+      - 'src/useBrewTimer.ts'
+      - 'src/brewlog/activeSession.ts'
       - 'src/recipeStart.ts'
       - 'src/RecipeEditor.tsx'
       - 'src/BeanView.tsx'
