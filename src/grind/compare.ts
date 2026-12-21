@@ -106,8 +106,18 @@ export function compareChecks(a: GrindCheck, b: GrindCheck): GrindComparison {
   let incomparableReason: string | undefined
   let d50Change: GrindComparison['d50Change']
   if (va.method === 'photo' && vb.method === 'photo') {
-    comparable = true
-    d50Change = { from: a.d50, to: b.d50, delta: b.d50 - a.d50, basis: 'photo' }
+    /* Оценка D50 уже умножена на поправку: при разных или неизвестных поправках
+       дельта смешала бы помол и калибровку, поэтому показываем оценки отдельно. */
+    const ca = a.calibrationFactor, cb = b.calibrationFactor
+    if (finite(ca) && finite(cb) && Math.abs(ca - cb) <= 0.005) {
+      comparable = true
+      d50Change = { from: a.d50, to: b.d50, delta: b.d50 - a.d50, basis: 'photo' }
+    } else {
+      const fa = finite(ca) ? `×${ca.toFixed(2)}` : 'не записана'
+      const fb = finite(cb) ? `×${cb.toFixed(2)}` : 'не записана'
+      incomparableReason = `${finite(ca) && finite(cb) ? 'Поправки калибровки различаются' : 'Поправка калибровки не записана хотя бы у одного замера'} (A ${fa}, B ${fb}): дельта D50 не сравнивается.`
+      notes.push(`Оценки D50 по отдельности: A ≈ ${Math.round(a.d50)} мкм (${fa}), B ≈ ${Math.round(b.d50)} мкм (${fb}).`)
+    }
   } else if (va.method === 'sieve' && vb.method === 'sieve') {
     if (bracketA && bracketB && bracketA === bracketB && positive(rawA) && positive(rawB)) {
       comparable = true
@@ -126,12 +136,6 @@ export function compareChecks(a: GrindCheck, b: GrindCheck): GrindComparison {
   }
 
   if (a.size !== b.size) notes.push('Замеры целились в разные уровни крупности: это не повтор одного эксперимента.')
-
-  /* Оценки D50 уже с поправкой, поэтому разные поправки делают дельту неоднородной. */
-  if (d50Change?.basis === 'photo' && finite(a.calibrationFactor) && finite(b.calibrationFactor)
-    && Math.abs(a.calibrationFactor - b.calibrationFactor) > 0.005) {
-    notes.push(`Поправки калибровки различаются (×${a.calibrationFactor.toFixed(2)} и ×${b.calibrationFactor.toFixed(2)}): часть разницы D50 может быть из-за калибровки, а не помола.`)
-  }
 
   return {
     a: va, b: vb, comparable,

@@ -296,7 +296,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }
 
   const save = () => {
-    if (!stats || !advice || setting === null) return
+    if (!stats || !advice || setting === null || calibrationFactor === null) return
     const now = Date.now()
     const checkId = uid()
     if (grinderId) {
@@ -312,7 +312,8 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     onAddCheck({
       id: checkId, at: now, createdAt: now, updatedAt: now, source: 'photo', grinderId, setting, size, taste, logId: log?.id,
       d10: Math.round(stats.d10), d50: Math.round(stats.d50), d90: Math.round(stats.d90), n: stats.n,
-      calibrationFactor: activeFactor, flags: stats.flags,
+      /* Поправка этого снимка, а не текущая на момент сохранения: activeFactor мог измениться. */
+      calibrationFactor, flags: stats.flags,
     })
     setSaved(true)
   }

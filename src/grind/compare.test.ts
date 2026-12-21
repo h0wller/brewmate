@@ -150,10 +150,30 @@ describe('сравнение замеров', () => {
     expect(new Set(cmp.missing).size).toBe(cmp.missing.length)
   })
 
-  it('фото+фото с разной калибровкой — предупреждение, что часть разницы может быть из-за поправки', () => {
-    const cmp = compareChecks(check({ calibrationFactor: 1 }), check({ d50: 650, calibrationFactor: 0.9 }))
+  it('фото+фото с одинаковой известной поправкой — дельта D50 остаётся', () => {
+    const cmp = compareChecks(check({ calibrationFactor: 1 }), check({ d50: 650, calibrationFactor: 1 }))
+    expect(cmp.comparable).toBe(true)
     expect(cmp.d50Change).toEqual({ from: 600, to: 650, delta: 50, basis: 'photo' })
-    expect(cmp.notes).toContain('Поправки калибровки различаются (×1.00 и ×0.90): часть разницы D50 может быть из-за калибровки, а не помола.')
+  })
+
+  it('фото+фото с разной поправкой — обе оценки видны, дельты D50 нет', () => {
+    const cmp = compareChecks(check({ d50: 800, calibrationFactor: 1 }), check({ d50: 720, calibrationFactor: 0.9 }))
+    expect(cmp.comparable).toBe(false)
+    expect(cmp.d50Change).toBeUndefined()
+    expect(cmp.incomparableReason).toContain('Поправки калибровки различаются')
+    expect(cmp.notes.join(' ')).toContain('A ≈ 800 мкм (×1.00), B ≈ 720 мкм (×0.90)')
+    const text = JSON.stringify(cmp)
+    expect(text).not.toContain('Δ')
+    expect(text).not.toMatch(/[-−]80/)
+  })
+
+  it('фото+фото без записанной поправки хотя бы у одного — обе оценки видны, дельты D50 нет', () => {
+    const cmp = compareChecks(check({ d50: 800, calibrationFactor: undefined }), check({ d50: 720, calibrationFactor: 0.9 }))
+    expect(cmp.comparable).toBe(false)
+    expect(cmp.d50Change).toBeUndefined()
+    expect(cmp.incomparableReason).toContain('Поправка калибровки не записана хотя бы у одного замера (A не записана, B ×0.90)')
+    expect(cmp.notes.join(' ')).toContain('A ≈ 800 мкм (не записана), B ≈ 720 мкм (×0.90)')
+    expect(JSON.stringify(cmp)).not.toMatch(/[-−]80/)
   })
 
   it('без запрещённых формулировок про «идеальный» и «точный» помол', () => {
