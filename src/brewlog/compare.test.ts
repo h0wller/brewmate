@@ -198,3 +198,20 @@ it('qualifies water evidence even when comparing ordinary V60 cups', () => {
   expect(compareCups(a, { ...a, waterSnapshot: { name: 'Фильтр' } }).context)
     .toContain('записанных данных недостаточно, чтобы подтвердить одинаковый состав воды')
 })
+
+it('distinguishes a scaled Switch from another edit without assuming the water or coffee matched', () => {
+  const source: BrewLog = { ...cup, method: 'hario-switch', tempC: 92, beanId: undefined, beanName: undefined,
+    grind: { size: 'medium' }, steps: [
+      { duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' },
+    ] }
+  const scaled = { ...source, doseG: 23, waterG: 383, steps: source.steps.map(step => ({ ...step, pourTo: 383 })) }
+  const dial = compareCups(source, { ...source, grind: { ...source.grind, setting: '3.2' } })
+  expect(dial.switchSummary).toContain('не указана → 3.2')
+  const result = compareCups(source, scaled)
+  expect(result.switchSummary).toContain('Масштаб порции')
+  expect(result.context.join(' ')).toContain('Фактическая вода не указана')
+  expect(result.water).toEqual({ first: 'Не указана', second: 'Не указана' })
+  expect(compareCups(source, { ...scaled, tempC: 93 }).switchSummary).toContain('нельзя свести')
+  expect(compareCups(source, { ...scaled, waterSnapshot: { name: 'Фильтр', gh: 0 } }).context)
+    .toContain('вода указана только для одной чашки')
+})

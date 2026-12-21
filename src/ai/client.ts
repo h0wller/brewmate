@@ -46,24 +46,31 @@ export function fileToBase64(f: File): Promise<string> {
 
 /* Прямой вызов vision-модели в OpenAI-формате — режим «свой ключ» (⚙️ → Расширенные настройки AI) */
 export async function askVision(cfg: AIConfig, image: string, prompt: string): Promise<any> {
-  const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: cfg.model,
-      temperature: 0.3,
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          { type: 'image_url', image_url: { url: image } },
-        ],
-      }],
-    }),
-  })
+  let res: Response
+  try {
+    res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      body: JSON.stringify({
+        model: cfg.model,
+        temperature: 0.3,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: image } },
+          ],
+        }],
+      }),
+    })
+  } catch (error) {
+    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
+    throw error
+  }
   if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 200)}`)
   const data = await res.json()
   const text: string = data.choices?.[0]?.message?.content ?? ''
@@ -74,7 +81,7 @@ export async function askVision(cfg: AIConfig, image: string, prompt: string): P
 
 /* ---------- бесплатный AI через сервер BrewMate (/api/vision) ---------- */
 
-export type AIErrorKind = 'limit_user' | 'limit_global' | 'busy' | 'unavailable' | 'network' | 'bad'
+export type AIErrorKind = 'limit_user' | 'limit_global' | 'busy' | 'unavailable' | 'network' | 'timeout' | 'bad'
 
 export class AIError extends Error {
   kind: AIErrorKind
@@ -86,6 +93,13 @@ export class AIError extends Error {
 
 const OWN_KEY_HINT = 'Или добавь свой ключ: ⚙️ → Расширенные настройки AI.'
 const fail = (e: AIError): never => { throw e }
+
+/* Сетевые вызовы распознавания не должны висеть бесконечно. */
+const VISION_TIMEOUT_MS = 30_000
+const timedOut = (error: unknown) => {
+  const name = (error as { name?: unknown } | null)?.name
+  return name === 'TimeoutError' || name === 'AbortError'
+}
 
 /* Ответ сервера → результат или понятная пользователю ошибка (чистая функция, проверяется тестами) */
 export function parseProxyResponse(status: number, body: unknown): unknown {
@@ -142,9 +156,11 @@ async function askVisionProxy(payload: object): Promise<unknown> {
     res = await fetch('/api/vision', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
       body: JSON.stringify(payload),
     })
-  } catch {
+  } catch (error) {
+    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
     throw new AIError('network', 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.')
   }
   let body: unknown = null

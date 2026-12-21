@@ -1,0 +1,401 @@
+import { expect, test, type Page } from '@playwright/test'
+import { makeRoasterSource } from '../src/beans/roasterPlan'
+import type { BeanProfile, BrewLog, BrewStep, Recipe } from '../src/types'
+
+/* Mukera Switch acceptance: manual lot → new recipe → saved plan → Switch timer → offline repeat.
+   All data is synthetic and local; nothing is sent to a model or the cloud. */
+
+const MUKERA = { id: 'mukera', name: 'Эфиопия Мукера Соакинг', roastDate: '2026-12-01', createdAt: 10 } satisfies BeanProfile
+const OTHER = { id: 'other', name: 'Руанда Киву', roastDate: '2026-12-02', createdAt: 11 } satisfies BeanProfile
+const MUKERA_URL = 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-soaking'
+
+const SWITCH_STEPS: BrewStep[] = [
+  { duration: 120, pourTo: 200, valve: 'closed', note: 'Закрой клапан. Залей всю воду и дай кофе настояться.' },
+  { duration: 60, pourTo: 200, valve: 'open', note: 'Открой клапан. Дождись, пока кофе стечёт. Время слива ориентировочное.' },
+]
+
+const MUKERA_CUP: BrewLog = {
+  id: 'switch-cup', title: 'Утренний Switch', method: 'hario-switch',
+  beanId: MUKERA.id, beanName: MUKERA.name, beanRoastDate: MUKERA.roastDate,
+  doseG: 13, waterG: 210, tempC: 92,
+  steps: [
+    { duration: 100, pourTo: 210, valve: 'closed', note: 'Настаивай, клапан закрыт.' },
+    { duration: 50, pourTo: 210, valve: 'open', note: 'Открой клапан и слей.' },
+  ],
+  startedAt: 100, durationS: 150, createdAt: 1000,
+}
+
+const decisionKey = (log: Pick<BrewLog, 'id' | 'createdAt'>) =>
+  'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
+
+interface Seed { beans?: unknown[]; logs?: unknown[]; recipes?: unknown[]; decisions?: Record<string, string> }
+
+async function seed(page: Page, data: Seed) {
+  await page.addInitScript((data: Seed) => {
+    const put = (key: string, value: unknown) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(value))
+    }
+    if (data.beans) put('brewmate.beans.v1', data.beans)
+    if (data.logs) put('brewmate.logs.v1', data.logs)
+    if (data.recipes) put('brewmate.recipes.v1', data.recipes)
+    for (const [key, value] of Object.entries(data.decisions ?? {})) {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, value)
+    }
+  }, data)
+}
+
+async function dismissNotice(page: Page) {
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+}
+
+async function openNewRecipe(page: Page, width: number) {
+  await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+  await page.goto('/#/brew/new')
+  await dismissNotice(page)
+  await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
+}
+
+const beanSelect = (page: Page) => page.getByLabel('Зерно', { exact: true })
+const methodSelect = (page: Page) => page.getByRole('combobox', { name: 'Метод', exact: true })
+const originPanel = (page: Page) => page.locator('section.recipe-panel')
+  .filter({ has: page.getByRole('heading', { name: 'Откуда рецепт', exact: true }) })
+
+async function expectNoOverflow(page: Page) {
+  const sizes = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }))
+  expect(sizes.scrollWidth, `horizontal overflow: ${sizes.scrollWidth} > ${sizes.innerWidth}`)
+    .toBeLessThanOrEqual(sizes.innerWidth)
+}
+
+test.describe('Mukera Switch new recipe', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  for (const width of [320, 390]) {
+    test(`manual Mukera lot names the Switch base plan at ${width}px`, async ({ page }, info) => {
+      await seed(page, { beans: [MUKERA] })
+      await openNewRecipe(page, width)
+      // Keyboard only for the bean and the method select.
+      await beanSelect(page).focus()
+      await page.keyboard.press('ArrowDown')
+      await expect(beanSelect(page)).toHaveValue(MUKERA.id)
+      await page.screenshot({ path: info.outputPath('mukera-new-recipe-1.png') })
+
+      await methodSelect(page).focus()
+      await page.keyboard.press('ArrowDown')
+      await expect(methodSelect(page)).toHaveValue('hario-switch')
+      const origin = originPanel(page)
+      await origin.scrollIntoViewIfNeeded()
+      await expect(origin).toBeVisible()
+      await expect(origin).toContainText('Базовый план · Базовый рецепт Hario Switch')
+      await page.screenshot({ path: info.outputPath('mukera-new-recipe-2.png') })
+
+      const reason = await origin.locator('p.small').first().innerText()
+      expect(reason).toContain('Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.')
+      expect(reason).toContain('2 мин настаивания')
+      expect(reason).not.toMatch(/95\s*°C|\+\s*1\s*г|идеальн/i)
+      await expect(origin).toContainText('Учтено: Метод · Hario Switch')
+      await expect(origin).toContainText('Tasty Coffee · Эфиопия Мукера Соакинг · для фильтра')
+      await expect(origin).toContainText('Гедео')
+      await expect(origin.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('12')
+      await expect(page.getByLabel('Вода, г', { exact: true })).toHaveValue('200')
+      await expect(page.getByLabel('Температура, °C', { exact: true })).toHaveValue('93')
+      await expect(page.getByLabel('Шаг 1: секунды')).toHaveValue('120')
+      await expect(page.getByLabel('Шаг 2: секунды')).toHaveValue('60')
+      await expect(page.getByLabel('Шаг 1: клапан')).toHaveValue('closed')
+      await expect(page.getByLabel('Шаг 2: клапан')).toHaveValue('open')
+      await page.screenshot({ path: info.outputPath('mukera-new-recipe-3.png') })
+      await page.locator('section.recipe-steps').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath('mukera-new-recipe-4.png') })
+      await expectNoOverflow(page)
+
+      // The lot card repeats the roaster facts and the source link.
+      await page.goto('/#/beans/' + MUKERA.id)
+      const lot = page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
+      await expect(lot).toHaveCount(1)
+      await lot.locator('summary').click()
+      await expect(lot).toContainText('Регион')
+      await expect(lot).toContainText('Гедео')
+      await expect(lot).toContainText('Обработка')
+      await expect(lot.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
+      await expectNoOverflow(page)
+    })
+
+    test(`another lot inherits neither the Mukera lot nor its plan at ${width}px`, async ({ page }) => {
+      await seed(page, { beans: [MUKERA, OTHER], logs: [MUKERA_CUP], decisions: { [decisionKey(MUKERA_CUP)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(OTHER.id)
+      await methodSelect(page).selectOption('hario-switch')
+      const origin = originPanel(page)
+      await expect(origin).toContainText('Базовый план · Базовый рецепт Hario Switch')
+      await expect(origin).toContainText('Для этой партии и метода нет подтверждённого рецепта обжарщика.')
+      await expect(origin).not.toContainText('Из твоей истории')
+      await expect(origin).not.toContainText('Мукера')
+      await expect(origin.getByRole('link', { name: 'Открыть карточку лота' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('12')
+      await expect(page.getByLabel('Вода, г', { exact: true })).toHaveValue('200')
+      await expect(page.getByLabel('Температура, °C', { exact: true })).toHaveValue('93')
+      await page.goto('/#/beans/' + OTHER.id)
+      await expect(page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })).toHaveCount(0)
+      await expectNoOverflow(page)
+    })
+
+    test(`exact Mukera lots stay distinct and a bare name is not linked at ${width}px`, async ({ page }) => {
+      const SOAKING = { ...MUKERA, id: 'soaking' }
+      const ANAEROBIC = { ...MUKERA, id: 'anaerobic', name: 'Эфиопия Мукера Анаэробный' }
+      const BARE = { ...MUKERA, id: 'bare', name: 'Мукера' }
+      await seed(page, { beans: [SOAKING, ANAEROBIC, BARE] })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      const openLot = async (id: string) => {
+        await page.goto('/#/beans/' + id)
+        return page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
+      }
+      const soaking = await openLot(SOAKING.id)
+      await expect(soaking).toHaveCount(1)
+      await soaking.locator('summary').click()
+      await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
+      await expect(soaking).toContainText('Гедео')
+      const anaerobic = await openLot(ANAEROBIC.id)
+      await expect(anaerobic).toHaveCount(1)
+      await anaerobic.locator('summary').click()
+      await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' }))
+        .toHaveAttribute('href', 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic')
+      await expect(anaerobic).toContainText('Гедеб')
+      await expect(await openLot(BARE.id)).toHaveCount(0)
+
+      // A bare "Мукера" also gets no lot facts in the new-recipe origin block.
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(BARE.id)
+      await methodSelect(page).selectOption('hario-switch')
+      const origin = originPanel(page)
+      await expect(origin).toContainText('Базовый рецепт Hario Switch')
+      await expect(origin).not.toContainText('Tasty Coffee')
+      await expect(origin.getByRole('link', { name: 'Открыть карточку лота' })).toHaveCount(0)
+      await expectNoOverflow(page)
+    })
+
+    test(`a successful Switch cup becomes the source of the plan at ${width}px`, async ({ page }) => {
+      await seed(page, { beans: [MUKERA], logs: [MUKERA_CUP], decisions: { [decisionKey(MUKERA_CUP)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      const origin = originPanel(page)
+      await expect(origin).toContainText('Из твоей истории · Чашка · Утренний Switch · Повторить')
+      await expect(origin).toContainText('В прошлой чашке ты отметил «Повторить».')
+      await expect(origin).not.toContainText('Базовый рецепт Hario Switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('13')
+      await expect(page.getByLabel('Вода, г', { exact: true })).toHaveValue('210')
+      await expect(page.getByLabel('Температура, °C', { exact: true })).toHaveValue('92')
+      await expectNoOverflow(page)
+    })
+
+    test(`a confirmed V60 roaster plan does not leak into Switch at ${width}px`, async ({ page }) => {
+      const v60: Recipe = {
+        id: 'v60-roaster', title: 'V60 Tasty Coffee', method: 'v60',
+        beanId: MUKERA.id, beanRoastDate: MUKERA.roastDate,
+        doseG: 15, waterG: 250, tempC: 92,
+        steps: [{ duration: 45, pourTo: 50 }, { duration: 75, pourTo: 250 }],
+        createdAt: 1,
+      }
+      const source = makeRoasterSource(v60, 'https://roaster.example/v60')
+      expect(source).toBeDefined()
+      // Switch cannot carry a confirmed roaster source: the same claim must not be trusted.
+      const switchClaim: Recipe = {
+        id: 'switch-roaster', title: 'Switch от обжарщика', method: 'hario-switch',
+        beanId: MUKERA.id, beanRoastDate: MUKERA.roastDate,
+        doseG: 12, waterG: 200, tempC: 93, steps: SWITCH_STEPS, createdAt: 2,
+        roasterSource: { version: 1, url: 'https://roaster.example/switch', planSnapshot: 'not-a-plan' },
+      }
+      await seed(page, { beans: [MUKERA], recipes: [{ ...v60, roasterSource: source }, switchClaim] })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('v60')
+      const origin = originPanel(page)
+      await expect(origin).toContainText('Рецепт обжарщика')
+      await expect(origin).toContainText('https://roaster.example/v60')
+
+      await methodSelect(page).selectOption('hario-switch')
+      await expect(origin).toContainText('Базовый план · Базовый рецепт Hario Switch')
+      await expect(origin.locator('p').first()).not.toContainText('Рецепт обжарщика')
+      await expect(origin).not.toContainText('roaster.example')
+      await expectNoOverflow(page)
+    })
+
+    test(`the Switch timer keeps valve hints and the finished plan at ${width}px`, async ({ page }, info) => {
+      const saved: Recipe = {
+        id: 'switch-saved', title: 'Мукера Switch', method: 'hario-switch',
+        beanId: MUKERA.id, beanRoastDate: MUKERA.roastDate,
+        doseG: 12, waterG: 200, tempC: 93, steps: SWITCH_STEPS, createdAt: 1,
+        planOrigin: {
+          version: 1, kind: 'base', source: 'Базовый рецепт Hario Switch',
+          reason: 'Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.',
+          considered: ['Метод · Hario Switch'],
+        },
+      }
+      await seed(page, { beans: [MUKERA], recipes: [saved] })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      await page.goto('/#/brew/switch-saved')
+      await dismissNotice(page)
+      const start = page.getByRole('button', { name: 'Старт', exact: true })
+      await expect(start).toBeEnabled()
+      const planList = page.locator('.pour-plan')
+      await expect(planList).toContainText('Клапан: закрой вручную')
+      await expect(planList).toContainText('Клапан: открой вручную')
+
+      await page.clock.install()
+      await start.click()
+      await expect(page.locator('.now')).toContainText('Клапан: закрой вручную')
+      await page.clock.fastForward(121_000)
+      await expect(page.locator('.now')).toContainText('Клапан: открой вручную')
+      await page.clock.fastForward(59_000)
+      const timer = page.getByRole('timer')
+      await expect(timer).toHaveText('3:00')
+      await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
+      // A finished plan stays finished instead of resetting to the idle 0:00.
+      await page.clock.fastForward(120_000)
+      await expect(timer).toHaveText('3:00')
+      await expect(page.locator('.pour-plan li').last()).toContainText('Клапан: открой вручную')
+      await page.screenshot({ path: info.outputPath('mukera-switch-timer.png') })
+      await expectNoOverflow(page)
+    })
+
+    test(`a shown cup is not the saved source unless applied at ${width}px`, async ({ page }) => {
+      const v60Cup = {
+        ...MUKERA_CUP, id: 'cup-91', title: 'Утренний V60', method: 'v60', tempC: 91, createdAt: 1001,
+        doseG: 15, waterG: 250, steps: [{ duration: 45, pourTo: 50 }, { duration: 75, pourTo: 250 }],
+      }
+      await seed(page, { beans: [MUKERA], logs: [v60Cup], decisions: { [decisionKey(v60Cup)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await expect(originPanel(page)).toContainText('Из твоей истории')
+      // The suggestion is shown but not taken: the saved plan keeps the user's own temperature.
+      await page.getByLabel('Температура, °C', { exact: true }).fill('93')
+      await page.getByLabel('Название', { exact: true }).fill('Свой V60')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'manual', source: 'Свой план' })
+      expect(JSON.stringify(saved.planOrigin)).not.toMatch(/истори/i)
+      await expect(page.locator('.recipe-card').filter({ hasText: 'Свой V60' })).not.toContainText('Из твоей истории')
+    })
+
+    test(`an applied cup edited afterwards is marked as edited at ${width}px`, async ({ page }) => {
+      const cup91 = { ...MUKERA_CUP, id: 'cup-91', tempC: 91, createdAt: 1001 }
+      await seed(page, { beans: [MUKERA], logs: [cup91], decisions: { [decisionKey(cup91)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(page.getByLabel('Температура, °C', { exact: true })).toHaveValue('91')
+      await page.getByLabel('Температура, °C', { exact: true }).fill('92')
+      await page.getByLabel('Название', { exact: true }).fill('Мукера 92')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'history', source: 'На основе прошлой чашки, с правками' })
+      expect(saved.planOrigin.reason).toContain('изменены после применения')
+    })
+
+    test(`reopening a saved Switch plan marks only brewing edits at ${width}px`, async ({ page }) => {
+      await seed(page, { beans: [MUKERA] })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await page.getByLabel('Название', { exact: true }).fill('Switch на завтра')
+      const save = page.getByRole('button', { name: 'Сохранить', exact: true })
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const before = await saved()
+      expect(before.planOrigin.source).toBe('Базовый рецепт Hario Switch')
+
+      const edit = () => page.goto('/#/brew/' + before.id + '/edit')
+      await edit()
+      await page.getByLabel('Название', { exact: true }).fill('Утренний Switch')
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      expect((await saved()).planOrigin).toEqual(before.planOrigin)
+
+      await edit()
+      await page.getByLabel('Температура, °C', { exact: true }).fill('91')
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      expect(await saved()).toMatchObject({
+        id: before.id, tempC: 91,
+        planOrigin: { kind: 'base', source: 'На основе базового плана, с правками', lotSourceUrl: MUKERA_URL },
+      })
+      await expect(page.locator('.recipe-card').filter({ hasText: 'Утренний Switch' }))
+        .toContainText('Откуда: На основе базового плана, с правками')
+    })
+
+    test(`changing the bag after applying drops the old lot origin at ${width}px`, async ({ page }) => {
+      const cup91 = { ...MUKERA_CUP, id: 'cup-91', tempC: 91, createdAt: 1001 }
+      await seed(page, { beans: [MUKERA, OTHER], logs: [cup91], decisions: { [decisionKey(cup91)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(originPanel(page)).toContainText('Применено · Чашка · Утренний Switch · Повторить')
+      await beanSelect(page).selectOption(OTHER.id)
+      await page.getByLabel('Название', { exact: true }).fill('Другая пачка')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'manual', source: 'Свой план' })
+      expect(saved.planOrigin.lotSourceUrl).toBeUndefined()
+      expect(JSON.stringify(saved.planOrigin)).not.toMatch(/Мукера|истори/i)
+    })
+  }
+})
+
+test.describe('Mukera Switch offline repeat', () => {
+  for (const width of [320, 390]) {
+    test(`a saved Switch plan and its origin survive an offline reload at ${width}px`, async ({ page, context, request }, info) => {
+      test.setTimeout(90_000)
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      await seed(page, { beans: [MUKERA] })
+      expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+      await page.goto('/#/brew/new')
+      await dismissNotice(page)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await page.getByLabel('Название', { exact: true }).fill('Мукера Switch')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+
+      const title = 'Мукера Switch'
+      const card = page.locator('.recipe-card').filter({ hasText: title })
+      await expect(card).toContainText('Откуда: Базовый рецепт Hario Switch')
+      await expect(card).toContainText('Эфиопия Мукера Соакинг')
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toMatchObject([
+        { method: 'hario-switch', planOrigin: { kind: 'base', source: 'Базовый рецепт Hario Switch', lotSourceUrl: MUKERA_URL } },
+      ])
+
+      // Warm the service worker, then reload with the network cut.
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+      await context.setOffline(true)
+      await page.reload()
+      await dismissNotice(page)
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await expect(card).toContainText('Откуда: Базовый рецепт Hario Switch · Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.')
+      await page.screenshot({ path: info.outputPath('mukera-offline-repeat.png') })
+
+      await card.getByText(title, { exact: true }).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(page.locator('.timer-facts span')).toHaveText(['12 г кофе', '200 г воды', '93 °C'])
+      await expect(page.locator('.pour-plan')).toContainText('Клапан: закрой вручную')
+      await expect(page.locator('.pour-plan')).toContainText('Клапан: открой вручную')
+      await page.screenshot({ path: info.outputPath('mukera-offline-timer.png') })
+      await expectNoOverflow(page)
+    })
+  }
+})

@@ -399,7 +399,7 @@ test('Switch logs explicitly selected water without changing the saved plan or v
   await expect(page.getByText('Вода чашки · Другая вода', { exact: true })).toBeVisible()
   const [cup] = await logs(page)
   expect(cup).toMatchObject({ method: 'hario-switch', steps, waterSnapshot: { name: 'Другая вода' } })
-  expect(cup).not.toHaveProperty('waterPlan')
+  expect(cup.waterPlan).toEqual(water)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([switchRecipe])
   await page.goto('/#/brew/switch-cup')
   await expect(chooser(page)).toHaveValue('')
