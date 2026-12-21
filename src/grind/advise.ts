@@ -18,6 +18,7 @@ export interface Advice {
   aimUm: number               // куда целимся
   suggested?: number          // новая настройка (число на шкале)
   basis: 'curve' | 'preset' | 'none'
+  needsRetake: boolean        // quality or scale disagreement; not enough to suggest a setting
   reliable: boolean           // можно ли верить числу в suggested
   notes: string[]
 }
@@ -77,10 +78,12 @@ export function adviseGrind(inp: AdviseInput): Advice {
      или по кривой служит лишь для сверки: сильное расхождение — повод проверить настройку и снимок, а не поправка к замеру. */
   const d50 = stats.d50
   const expectedD50 = expectedUmForSetting(inp.grinderId, inp.currentSetting, inp.redClix, inp.curve)
-  if (expectedD50 !== undefined && (d50 < expectedD50 * 0.6 || d50 > expectedD50 * 1.7)) {
+  const scaleMismatch = expectedD50 !== undefined && (d50 < expectedD50 * 0.6 || d50 > expectedD50 * 1.7)
+  const needsRetake = scaleMismatch || stats.flags.some(flag => flag !== 'clumps')
+  if (scaleMismatch) {
     notes.push(inp.curve
       ? 'Замер заметно отличается от твоей кривой для этой настройки: проверь, какая настройка стоит на самом деле, и качество снимка.'
-      : `Замер заметно отличается от ориентира по шкале модели (≈ ${Math.round(expectedD50)} мкм при этой настройке; шкала не подтверждена): проверь, какая настройка стоит на самом деле. Верить стоит замеру.`)
+      : `Замер заметно отличается от ориентира по шкале модели (≈ ${Math.round(expectedD50)} мкм при этой настройке; шкала не подтверждена): проверь фактическую настройку и пересними образец.`)
   }
 
   let verdict: Verdict = 'ok'
@@ -100,7 +103,7 @@ export function adviseGrind(inp: AdviseInput): Advice {
   let suggested: number | undefined
   let basis: Advice['basis'] = 'none'
   let reliable = false
-  if (verdict !== 'ok') {
+  if (verdict !== 'ok' && !needsRetake) {
     if (inp.curve) {
       const s = settingFor(inp.curve, aimUm)
       suggested = round(s.setting, inp.decimals ?? 0); basis = 'curve'; reliable = s.reliable
@@ -121,10 +124,10 @@ export function adviseGrind(inp: AdviseInput): Advice {
         }
       }
     }
-    if (basis === 'none') notes.push('Сдвинь на 1–2 шага и сфоткай ещё раз: после двух-трёх замеров приложение выучит твою кофемолку и назовёт точную настройку.')
+    if (basis === 'none') notes.push('Без проверенной шкалы фото не переводится в конкретные клики.')
     if (basis === 'preset') notes.push('Число ориентировочное (рассчитано от текущей настройки твоей кофемолки): после смены сфоткай ещё раз.')
   }
-  return { verdict, offPct, expectedD50, target: [lo, hi], aimUm, suggested, basis, reliable, notes }
+  return { verdict, offPct, expectedD50, target: [lo, hi], aimUm, suggested, basis, needsRetake, reliable, notes }
 }
 
 export const VERDICT_TEXT: Record<Verdict, string> = {

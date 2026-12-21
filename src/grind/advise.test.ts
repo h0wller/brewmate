@@ -8,6 +8,16 @@ const stats = (d50: number, p: Partial<GrindStats> = {}): GrindStats => ({
   n: 400, d10: d50 * 0.7, d50, d90: d50 * 1.4, d50n: d50, span: 0.7, limitUm: 150, coverage: 0.1, flags: [], ...p,
 })
 
+it('does not turn a sparse photo and a large mismatch into a new click setting', () => {
+  const advice = adviseGrind({
+    stats: stats(1247, { n: 55, flags: ['few_particles', 'clumps'] }),
+    size: 'medium', grinderId: 'timemore-c3-esp', currentSetting: 48,
+  })
+  expect(advice.needsRetake).toBe(true)
+  expect(advice.suggested).toBeUndefined()
+  expect(advice.notes.join(' ')).not.toContain('Верить стоит замеру')
+})
+
 describe('цели по уровням', () => {
   it('диапазоны растут вместе с крупностью, середина лежит внутри', () => {
     let prev = 0
@@ -101,7 +111,7 @@ describe('без кривой', () => {
     const a = adviseGrind({ stats: stats(400), size: 'medium_fine' })
     expect(a.basis).toBe('none')
     expect(a.suggested).toBeUndefined()
-    expect(a.notes.some(n => n.includes('1–2 шага'))).toBe(true)
+    expect(a.notes.some(n => n.includes('не переводится'))).toBe(true)
   })
   it('предупреждения о качестве снимка попадают в заметки', () => {
     const a = adviseGrind({ stats: stats(620, { flags: ['clumps'] }), size: 'medium_fine' })
@@ -155,11 +165,10 @@ describe('замер важнее таблицы пресетов', () => {
     expect(a.notes.some(n => n.includes('Замер заметно отличается'))).toBe(true)
     expect(withGrinder(620).notes.some(n => n.includes('Замер заметно отличается'))).toBe(false)
   })
-  it('шаг по таблице считается от замера и ограничен ±0,85 уровня', () => {
+  it('a large difference from the model blocks the click recommendation', () => {
     const a = withGrinder(1100)
-    expect(a.basis).toBe('preset')
-    expect(a.suggested!).toBeLessThan(20)
-    expect(a.suggested!).toBeGreaterThan(5)
+    expect(a.needsRetake).toBe(true)
+    expect(a.suggested).toBeUndefined()
   })
   it('с кривой замер тоже не подменяется её предсказанием', () => {
     const c = fitCurve([{ setting: 20, d50: 500 }, { setting: 30, d50: 750 }, { setting: 40, d50: 1120 }])!
