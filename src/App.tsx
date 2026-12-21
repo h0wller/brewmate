@@ -50,6 +50,7 @@ import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind, sameGrinderProfile } from './grinders/grind'
 import { loadProfile, saveProfile } from './grinders/profile'
+import { recipeGrindView } from './grinders/recipeSetting'
 import { formatRoute, shellSectionOf } from './route'
 import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
@@ -555,9 +556,15 @@ export default function App() {
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
-        const grind = (r?.method === 'v60' || r?.method === 'hario-switch') && formatGrind(r.grind, { withGrinder: true })
-        const savedGrinder = r?.grind?.grinder?.id
-        const currentGrinder = profile.grinder?.id
+        const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
+        const grind = r && grindView ? formatGrind(r.grind, { withGrinder: true }) : ''
+        const grindCaveat = r && grindView && (grindView.saved || grindView.savedApprox || r.grind?.grinder)
+          ? grindView.match === 'different'
+            ? 'В профиле другая кофемолка. Не переносите настройку напрямую.'
+            : grindView.match !== 'same'
+              ? 'Кофемолка не подтверждена. Сверьте настройку перед стартом.'
+              : undefined
+          : undefined
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
@@ -576,15 +583,16 @@ export default function App() {
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
-              {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
-                <div className="small">Помол не указан в плане.</div>}
-              {r.method === 'v60' && r.grind?.setting && (
-                !savedGrinder || savedGrinder === 'custom' || currentGrinder === 'custom' ||
-                !currentGrinder || (savedGrinder === currentGrinder && !sameGrinderProfile(r.grind.grinder, profile.grinder))
-                  ? <div className="small">Кофемолка не подтверждена. Сверьте настройку перед стартом.</div>
-                  : currentGrinder && currentGrinder !== savedGrinder &&
-                    <div className="small">В профиле другая кофемолка. Не переносите настройку напрямую.</div>
-              )}
+              {grindView && !grindView.hasGrind &&
+                <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
+              {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
+                <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
+              {grindView?.saved && <div className="small">Настройка сохранена в плане.</div>}
+              {grindView?.savedApprox && !grindView.saved &&
+                <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
+              {grindCaveat && <div className="small">{grindCaveat}</div>}
+              {grindView && !grindView.saved &&
+                <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
               checkGrinder={isLinkedGrindTrial(r, logs)

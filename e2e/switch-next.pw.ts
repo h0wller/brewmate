@@ -58,10 +58,18 @@ async function firstCup(page:Page,info?:TestInfo) {
     steps:[{duration:120,pourTo:250,valve:'closed'},{duration:60,pourTo:250,valve:'open'}]})
   expect(first.beanId).toBeUndefined()
   expect(first.waterSnapshot).toBeUndefined()
+  expect(first.durationS).toBeGreaterThan(180)
+  const tasting = page.getByRole('region', { name: 'Как получилась чашка?' })
+  await expect(tasting).toBeVisible()
+  expect(await tasting.evaluate(el => !!(el.compareDocumentPosition(
+    document.querySelector('.cup-decision')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+  await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Экстракция', exact: true })).toBeHidden()
   if (info) await frame(page,info,'01-first',page.getByRole('heading',{name:original.title,exact:true}))
   await button(page,'Доработать').click()
   const field = page.getByRole('combobox',{name:'Что изменить'})
   await expect(field).toHaveValue('')
+  await expect(field).toHaveCount(1)
   return {first,original,field}
 }
 

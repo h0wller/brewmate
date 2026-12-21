@@ -45,6 +45,7 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   await expect(page.getByLabel('Зерно', { exact: true })).not.toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
+  await page.getByText('Измерения TDS и EY', { exact: true }).click()
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   const dose = panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
   const mass = panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true })
