@@ -276,11 +276,14 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         ? 'Для светлой обжарки рецепт предлагает воду горячее и помол мельче, чтобы помочь экстракции.'
         : 'Базовые настройки для выбранного способа. После первой чашки их можно подстроить по вкусу.'
     const starterTitle = english && method === 'v60' ? 'Starting recipe' : 'Стартовый рецепт'
+    const starterOrigin = rec && ready
+      ? planOriginFor(method, dose, method === 'v60' ? v60Reason(bean, rec, locale) : rationale)
+      : undefined
     const openStarter = (destination: 'timer' | 'edit') => {
-      if (!rec || !ready) return
+      if (!rec || !ready || !starterOrigin) return
       const plan = {
         ...recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose),
-        planOrigin: planOriginFor(method, dose, method === 'v60' ? v60Reason(bean, rec, locale) : rationale),
+        planOrigin: starterOrigin,
       }
       if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
       else onStarterBrew(plan)
@@ -288,6 +291,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     const starterCard = rec && ready && (
         <section className="starter-recipe" lang={method === 'v60' ? locale : 'ru'} aria-label={starterTitle}>
           <h2>{starterTitle}</h2>
+          {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
+            {starterOrigin.source} · {english ? 'used' : 'учтено'}: {starterOrigin.considered.join(' · ')}.
+          </p>}
           <p className="starter-plan">
             <b>{english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}</b><br />
             {english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}
@@ -347,6 +353,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <button type="button" className="btn secondary" onClick={onOpenFull}>{english ? 'All coffee details' : 'Все настройки зерна'}</button>
     </div>
   }
+
+  const mainOrigin = rec && ready
+    ? planOriginFor(method, dose, method === 'v60'
+      ? v60Reason(bean, rec, 'ru')
+      : 'Базовый план BrewMate для выбранного метода и дозы.')
+    : undefined
 
   return (
     <div className="beanEditor">
@@ -543,6 +555,11 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       {rec && ready ? (
         <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
           <div className="small" style={{ margin: '0 0 6px' }}>Подсказка без фото: {METHODS[method].label}, {dose} г</div>
+          {mainOrigin && <p className="small">
+            <b>Откуда рецепт?</b> {mainOrigin.source}. {mainOrigin.reason}{' '}
+            Учтено: {mainOrigin.considered.join(' · ')}.
+            {lotReference && <> «{lotReference.brewing}» — назначение обжарщика, не степень обжарки.</>}
+          </p>}
           <div className="tip">
             <b>{PRESET_DISCLAIMER}</b>
             <div>{PRESET_EVIDENCE[method].boundary}</div>
@@ -601,8 +618,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
             ...recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose,
               water ? waterTdsBandFromKey(water) : undefined),
-            planOrigin: planOriginFor(method, dose,
-              method === 'v60' ? v60Reason(bean, rec, 'ru') : 'Базовый план BrewMate для выбранного метода и дозы.'),
+            ...(mainOrigin ? { planOrigin: mainOrigin } : {}),
           })}>
             Создать рецепт
           </button>

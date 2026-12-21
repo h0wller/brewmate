@@ -12,6 +12,9 @@ export function RoasterRecipeCard({ selected, onOpen, blocked, locale = 'ru' }: 
   const english = locale === 'en'
   return <section className="card starter-recipe" lang={locale} aria-label={english ? 'Roaster recipe for this lot' : 'Рецепт обжарщика для этой партии'}>
     <h2>{english ? 'Roaster recipe' : 'Рецепт обжарщика'}</h2>
+    <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
+      {english ? 'A roaster recipe confirmed for this lot.' : 'Подтверждённый рецепт обжарщика для этой партии.'}
+    </p>
     <p>{recipe.title}</p>
     <p>{english ? englishPlanFacts(recipe.doseG, recipe.waterG, recipe.tempC) : `${recipe.doseG} г кофе · ${recipe.waterG} г воды · ${recipe.tempC} °C`}</p>
     <p className="small"><b>{english ? 'Why this recipe?' : 'Почему этот план?'}</b>{' '}{english ? 'You linked a roaster recipe to this lot.' : 'Ты привязал рецепт обжарщика к этой партии.'}</p>
