@@ -511,3 +511,50 @@ test('opening the journal for reading never rewrites an existing local journal',
   await expect(page.getByRole('button', { name: /Проба из другой вкладки/ })).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(latest)
 })
+
+test('journal distinguishes timer duration from the saved plan at 320px', async ({ page }) => {
+  const plan = { recipeId: 'live-plan', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+    steps: [{ duration: 180, pourTo: 250 }] }
+  const timedCup = (id: string, title: string, durationS: number, createdAt: number, steps = plan.steps): BrewLog => {
+    const cup: BrewLog = { ...plan, id, title, durationS, createdAt, startedAt: createdAt, steps }
+    return { ...cup, provenance: createBrewLogProvenance(cup, createdAt) }
+  }
+  const first = timedCup('time-first', 'Ровный V60', 180, 1)
+  const second = timedCup('time-second', 'Длинный V60', 300, 2)
+  const legacy = timedCup('time-legacy', 'V60 без плана', 240, 3, [])
+  const journal = JSON.stringify([first, second, legacy])
+  await page.addInitScript(({ journal, plan }) => {
+    localStorage.setItem('brewmate.logs.v1', journal)
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+      ...plan, id: plan.recipeId, title: 'План после правки', createdAt: 4, steps: [{ duration: 420, pourTo: 250 }],
+    }]))
+  }, { journal, plan })
+  await page.goto('/#/journal')
+  const firstCard = page.getByRole('button', { name: /Ровный V60/ })
+  const secondCard = page.getByRole('button', { name: /Длинный V60/ })
+  await expect(firstCard).toContainText('По таймеру: 3:00')
+  await expect(secondCard).toContainText('По таймеру: 5:00')
+  await secondCard.click()
+  await expect(page).toHaveURL(/#\/journal\/time-second$/)
+  const field = (label: string) => page.getByText(label, { exact: true }).locator('..').locator('dd')
+  await expect(field('Время по таймеру')).toHaveText('5:00')
+  await expect(field('Время по плану')).toHaveText('3:00')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+  await page.getByRole('button', { name: /V60 без плана/ }).click()
+  await expect(field('Время по таймеру')).toHaveText('4:00')
+  await expect(field('Время по плану')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  const comparison = page.getByRole('region', { name: 'Сравнение чашек' })
+  await comparison.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
+  await comparison.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
+  await expect(comparison.getByText(/Одной пробы мало/)).toBeVisible()
+  await expect(comparison.getByRole('region', { name: 'Что изменилось в плане' })).toHaveCount(0)
+  await comparison.locator('details.journal-comparison-details > summary').click()
+  await expect(comparison.getByRole('row', { name: /Длительность по таймеру/ }).getByRole('cell')).toHaveText(['180 с', '300 с'])
+  await expect(comparison.getByRole('row', { name: /Шаги по плану/ }).getByRole('cell')).toHaveText(['1: 180 с / 250 г', '1: 180 с / 250 г'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})

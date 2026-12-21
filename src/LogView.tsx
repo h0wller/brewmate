@@ -65,6 +65,9 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const massLabel = loggedMassLabel(log)
   const readableSteps = hasReadableSteps(log.steps)
+  const planSeconds = readableSteps && log.steps.every(step => step.duration > 0)
+    ? log.steps.reduce((sum, step) => sum + step.duration, 0) : 0
+  const hasPlanTime = Number.isFinite(planSeconds) && planSeconds > 0
   const stepDescription = (index: number) => {
     const { note, valve } = log.steps[index]
     const action = note || `Шаг ${index + 1}`
@@ -152,10 +155,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
         : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
 
-      <dl className="log-view-plan" aria-label="План и время">
+      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
         <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
         <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
-        <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
+        {hasPlanTime && <div><dt>Время по плану</dt><dd>{fmt(planSeconds)}</dd></div>}
+        <div><dt>Время по таймеру</dt><dd>{Number.isFinite(log.durationS) && log.durationS >= 0 ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
 
       <section className="log-view-section" aria-labelledby="log-tasting">

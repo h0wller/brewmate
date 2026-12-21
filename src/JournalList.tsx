@@ -302,7 +302,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                 l.beanName,
                 supportsCupWater(l.method) && waterSnapshot(l.waterSnapshot)?.name,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
-                fmt(l.durationS),
+                Number.isFinite(l.durationS) && l.durationS >= 0 ? `По таймеру: ${fmt(l.durationS)}` : undefined,
               ].filter(Boolean).join(' · ')}
             </span>
           </button>

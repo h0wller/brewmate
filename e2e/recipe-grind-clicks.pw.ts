@@ -443,3 +443,55 @@ async function openColdPage(context: BrowserContext, previous: Page, id: string)
   await expect(fresh.getByRole('timer')).toHaveText('0:00')
   return fresh
 }
+
+test('repeat with another grinder profile records actual V60 time after reload', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const active = { ...HOME, label: 'Дача', profileId: '22222222-2222-4222-8222-222222222222' }
+  const steps = [{ duration: 180, pourTo: 250 }]
+  const cup: BrewLog = {
+    ...plan('v60'), id: 'source-cup', title: 'Удачная чашка', startedAt: 1, createdAt: 10,
+    durationS: 180, steps, grind: { grinder: HOME, size: 'medium', setting: '24 клика' },
+  }
+  await seed(context, { profile: profile(active, { medium: '18 кликов' }), logs: [cup] })
+  await page.clock.install()
+  await page.goto('/#/journal/source-cup')
+  await dismiss(page)
+  await button(page, 'Повторить').click()
+  await button(page, 'Сохранить удачный план').click()
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+
+  const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+  const [saved] = await recipes()
+  expect(saved.grind).toEqual(cup.grind)
+  expect(saved.steps).toEqual(steps)
+  const summary = page.locator('.timer-summary')
+  await expect(summary).toContainText('Настройка из исходного плана')
+  await expect(summary).toContainText('24 клика')
+  await expect(summary).not.toContainText('18 кликов')
+  await button(page, 'Указать настройку').click()
+  await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
+  await button(page, '← Назад').click()
+  await expect(page).toHaveURL(url => url.hash === '#/brew/' + saved.id)
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+
+  await button(page, 'Старт').click()
+  await page.clock.fastForward(240_000)
+  await expect(page.getByText('План закончился. Таймер продолжает идти.')).toBeVisible()
+  await page.reload()
+  await dismiss(page)
+  await expect(page.getByRole('timer')).toHaveText('4:00')
+  await button(page, 'Продолжить').click()
+  await page.clock.fastForward(60_000)
+  await button(page, '📓 Записать в журнал').click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+
+  const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+  expect(logs).toHaveLength(2)
+  expect(logs.find(log => log.id === cup.id)).toEqual(cup)
+  const recorded = logs.find(log => log.id !== cup.id)!
+  expect(recorded.durationS).toBeGreaterThanOrEqual(300)
+  expect(recorded.durationS).toBeLessThan(303)
+  expect(recorded.steps).toEqual(steps)
+  expect(recorded.grind).toEqual(cup.grind)
+  expect(await recipes()).toEqual([saved])
+})
