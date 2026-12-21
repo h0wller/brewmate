@@ -46,6 +46,7 @@ for (const mode of ['automatic', 'manual']) {
     expect(update.ok()).toBe(true)
     if (mode === 'manual') {
       await page.evaluate(() => { location.hash = '#/settings' })
+      await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
       await page.getByRole('button', { name: 'Проверить обновления' }).click()
     } else await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }).catch(e => {
       if (!String(e).includes('Execution context was destroyed')) throw e
@@ -128,7 +129,10 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   const recipes = page.getByRole('region', { name: 'Только рецепты (CoffeeJSON)', exact: true })
   const cloud = page.getByRole('region', { name: 'Ручная синхронизация', exact: true })
   await expect(backup.getByRole('button', { name: /Скачать копию/ })).toBeVisible()
-  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeVisible()
+  await expect(backup.getByRole('button', { name: 'Скачать копию' })).toHaveAccessibleDescription('Где есть записи')
+  await expect(backup.getByRole('button', { name: 'Загрузить из файла' })).toHaveAccessibleDescription('Куда перенести')
+  await expect(cloud).toContainText('Записи не переходят на другой телефон сами.')
+  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeHidden()
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeHidden()
   await expect(cloud.getByRole('link')).toHaveCount(0)
   await expect(cloud.getByRole('button', { name: 'Обновить журнал' })).toBeHidden()
@@ -146,9 +150,30 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   await chooser.setFiles({ name: 'not-a-backup.json', mimeType: 'application/json', buffer: Buffer.from('{') })
   await expect(backup.getByRole('status')).toContainText('Импорт:')
   await expect(cloud.getByRole('status')).toBeEmpty()
+  await page.getByText('Только рецепты (CoffeeJSON)', { exact: true }).press('Enter')
+  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeVisible()
   await expect(recipes.getByRole('status')).toBeEmpty()
   await cloud.getByText('Настроить свой сервер', { exact: true }).press('Enter')
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeVisible()
+})
+
+test('settings choices fit above the bottom navigation on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  for (const action of [
+    page.getByRole('button', { name: 'Скачать копию', exact: true }),
+    page.getByRole('button', { name: 'Загрузить из файла', exact: true }),
+    page.getByText('Настроить свой сервер', { exact: true }),
+  ]) {
+    await expect(action).toBeInViewport({ ratio: 1 })
+    expect(await action.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return r.height >= 44 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 5))
+    })).toBe(true)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
 test('mobile cloud setup saves without network and shows a failed exchange separately', async ({ page }) => {
@@ -243,6 +268,7 @@ test('manual update explains up-to-date and offline outcomes', async ({ context,
   await page.goto('/#/settings')
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
+  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   const check = card.getByRole('button', { name: 'Проверить обновления' })
   await check.press('Enter')
@@ -269,6 +295,7 @@ test('manual update times out, prevents overlapping clicks and can retry', async
     } })
   })
   await page.clock.install()
+  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   const check = card.getByRole('button', { name: 'Проверить обновления' })
   await check.press('Enter')
@@ -290,6 +317,7 @@ test('manual update confirms the new version after the guarded reload', async ({
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
   expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
+  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   await card.getByRole('button', { name: 'Проверить обновления' }).click()
   await expect(card.getByRole('status')).toHaveText('BrewMate обновлён.', { timeout: 20_000 })
@@ -323,8 +351,10 @@ for (const manual of [false, true]) {
     })
     if (manual) await page.goto('/#/settings')
     expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
-    if (manual) await page.getByRole('button', {name:'Проверить обновления', exact:true}).click()
-    else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(e => {
+    if (manual) {
+      await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
+      await page.getByRole('button', {name:'Проверить обновления', exact:true}).click()
+    } else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(e => {
       if (!String(e).includes('Execution context was destroyed')) throw e
     })
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-controller-changed')).catch(() => null), {timeout: 15000}).toBe('yes')

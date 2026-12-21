@@ -267,14 +267,23 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       <button className="back" onClick={onClose}>← Назад</button>
       <h1>Настройки</h1>
 
-      <section className="settings-section" aria-labelledby={id + '-backup'}>
+      <section className="settings-section settings-transfer" aria-labelledby={id + '-backup'}>
+        <p className="settings-kicker">Сохранить или перенести один раз</p>
         <h2 id={id + '-backup'}>Резервная копия</h2>
-        <p>Сохранить данные или перенести их один раз. Файл не обновляется сам, аккаунт не нужен.</p>
+        <p>Журнал, рецепты и вода в одном файле. Без аккаунта и сервера.</p>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
-        <button className="btn secondary" onClick={() => exportJson()}>⬇️ Скачать копию</button>
+        <div className="settings-file-actions">
+          <div>
+            <small id={id + '-download-help'}>Где есть записи</small>
+            <button className="btn" aria-describedby={id + '-download-help'} onClick={() => exportJson()}>Скачать копию</button>
+          </div>
+          <div>
+            <small id={id + '-upload-help'}>Куда перенести</small>
+            <button className="btn secondary" aria-describedby={id + '-upload-help'} onClick={() => fileRef.current?.click()}>Загрузить из файла</button>
+          </div>
+        </div>
         {showMemoryCopy && <button className="btn secondary" onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
-        <button className="btn secondary" onClick={() => fileRef.current?.click()}>⬆️ Загрузить из файла</button>
 
         <p className="settings-feedback small" role="status">{backupMsg}</p>
         <details>
@@ -287,20 +296,18 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         </details>
       </section>
 
-      <section className="settings-section" aria-labelledby={id + '-cloud'}>
+      <section className="settings-section settings-exchange" aria-labelledby={id + '-cloud'}>
+        <p className="settings-kicker">Один журнал на двух устройствах</p>
         <h2 id={id + '-cloud'}>Ручная синхронизация</h2>
-        <p>Обмен записями между устройствами через свой сервер Supabase. Автоматического обмена нет.</p>
-        <p>{!saved ? 'Сервер не настроен.' : hasSyncDate
+        <p>Нужен свой сервер. Записи не переходят на другой телефон сами.</p>
+        {saved && <p>{hasSyncDate
           ? `Последний успешный обмен: ${lastSync.toLocaleString('ru-RU')}.`
-          : 'Настройки сохранены. Последний успешный обмен не записан.'}</p>
+          : 'Настройки сохранены. Последний успешный обмен не записан.'}</p>}
+        {saved && <p className="small">Чтобы получить свежие записи, нажмите «Обновить журнал» и на втором устройстве.</p>}
         {saved && <button className="btn" disabled={!ready || busy || changed} onClick={doSync}>
           {busy ? 'Обновляю журнал…' : 'Обновить журнал'}
         </button>}
         {saved && changed && <p>Сохраните изменения, прежде чем обновлять журнал.</p>}
-        <details>
-          <summary>Что синхронизируется</summary>
-          <p>Журнал завариваний, рецепты, зерно и сессии каппинга. Отдельные профили воды, концентраты, личные оценки CVA и отметки «Повторить / Доработать» переносите через копию.</p>
-        </details>
         <details>
           <summary>{saved ? 'Настройки своего сервера' : 'Настроить свой сервер'}</summary>
           <p>Нужен уже настроенный проект Supabase. Откройте его и нажмите Connect, чтобы скопировать адрес и публичный ключ.</p>
@@ -332,28 +339,35 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           </button>
         </details>
         <p className="settings-feedback small" role="status">{syncMsg}</p>
+        <details>
+          <summary>Что синхронизируется</summary>
+          <p>Журнал завариваний, рецепты, зерно и сессии каппинга. Отдельные профили воды, концентраты, личные оценки CVA и отметки «Повторить / Доработать» переносите через копию.</p>
+        </details>
       </section>
 
-      <section className="settings-section" aria-labelledby={id + '-recipes'}>
-        <h2 id={id + '-recipes'}>Только рецепты (CoffeeJSON)</h2>
-        <p>CoffeeJSON переносит только рецепты. Зерно, журнал и каппинги в этот файл не входят.</p>
-        <input ref={cjRef} type="file" accept="application/json,.json" hidden
-          onChange={e => { const f = e.target.files?.[0]; if (f) importCoffeeJSON(f); e.currentTarget.value = '' }} />
-        <button className="btn secondary" onClick={exportCoffeeJSON}>⬇️ Рецепты в CoffeeJSON</button>
-        <button className="btn secondary" onClick={() => cjRef.current?.click()}>⬆️ Рецепты из CoffeeJSON</button>
-        <p className="settings-feedback small" role="status">{recipeMsg}</p>
-      </section>
-
-      <section className="settings-section" aria-labelledby={id + '-tools'}>
-        <h2 id={id + '-tools'}>Инструменты и подсказки</h2>
-        <button className="btn secondary" style={{ marginTop: 0 }} onClick={onOpenGrinder}>🔧 Моя кофемолка</button>
-        <button className="btn secondary" onClick={onOpenAI}>🤖 Распознавание этикеток и AI</button>
-        <SkillLevelPicker />
-      </section>
-
-      <section className="settings-section" aria-labelledby={id + '-app'}>
-        <h2 id={id + '-app'}>О приложении</h2>
-        <CheckForUpdate />
+      <section className="settings-section settings-other" aria-labelledby={id + '-other'}>
+        <h2 id={id + '-other'}>Остальные настройки</h2>
+        <button className="settings-row" onClick={onOpenGrinder}>Моя кофемолка <span aria-hidden="true">›</span></button>
+        <button className="settings-row" onClick={onOpenAI}>Распознавание этикеток и AI <span aria-hidden="true">›</span></button>
+        <details>
+          <summary>Подробность подсказок</summary>
+          <SkillLevelPicker />
+        </details>
+        <details>
+          <summary>Только рецепты (CoffeeJSON)</summary>
+          <div role="region" aria-label="Только рецепты (CoffeeJSON)">
+            <p>Файл для обмена рецептами с другими приложениями. Журнала в нём нет.</p>
+            <input ref={cjRef} type="file" accept="application/json,.json" hidden
+              onChange={e => { const f = e.target.files?.[0]; if (f) importCoffeeJSON(f); e.currentTarget.value = '' }} />
+            <button className="btn secondary" onClick={exportCoffeeJSON}>Рецепты в CoffeeJSON</button>
+            <button className="btn secondary" onClick={() => cjRef.current?.click()}>Рецепты из CoffeeJSON</button>
+            <p className="settings-feedback small" role="status">{recipeMsg}</p>
+          </div>
+        </details>
+        <details>
+          <summary>О приложении и обновления</summary>
+          <CheckForUpdate />
+        </details>
       </section>
     </div>
   )

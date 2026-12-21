@@ -1,20 +1,48 @@
-.settings-page { display: grid; gap: 12px; }
+.settings-page { display: grid; gap: 8px; }
 .settings-page > .back { justify-self: start; }
 .settings-page > h1 { margin-block: 0 4px; }
 .settings-section {
-  border: 1px solid var(--bmux-border);
-  border-radius: 16px;
-  padding: clamp(14px, 3vw, 22px);
-  background: var(--bmux-surface);
   min-width: 0;
+  padding: 12px 0;
+  border-block-start: 1px solid var(--bmux-border);
 }
-.settings-section h2 { margin: 0 0 8px; font-size: 19px; }
-.settings-section p { color: var(--bmux-muted); margin: 8px 0; }
-.settings-section .row { flex-wrap: wrap; }
-.settings-section .row input { min-width: 0; flex: 1 1 190px; }
+.settings-transfer {
+  padding: 12px 12px 8px;
+  border: 1px solid var(--bmux-border);
+  border-radius: 12px;
+  background: var(--bmux-surface);
+}
+.settings-section h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.25; }
+.settings-section p { color: var(--bmux-muted); margin: 4px 0 8px; line-height: 1.35; }
+.settings-section .settings-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 650; }
+.settings-file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 8px; }
+.settings-file-actions > div { display: grid; grid-template-rows: auto 1fr; gap: 4px; }
+.settings-file-actions small { color: var(--bmux-muted); }
+.settings-file-actions .btn { height: 100%; margin: 0; min-height: 44px; padding: 8px; font-size: 14px; line-height: 1.2; }
 .settings-section summary { cursor: pointer; min-height: 44px; align-content: center; }
+.settings-exchange { padding-block-start: 8px; }
+.settings-exchange > details:first-of-type > summary { font-weight: 650; }
 .settings-feedback { white-space: pre-line; overflow-wrap: anywhere; }
 .settings-feedback:empty { margin: 0; }
+.settings-other > :is(details, .settings-row) { border-block-end: 1px solid var(--bmux-border); }
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.settings-row span { color: var(--bmux-muted); }
+.settings-page ~ .companion-fab[aria-expanded="false"] { display: none; }
 
 .settings-sync-fields { display: grid; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .settings-sync-fields input { min-width: 0; width: 100%; min-height: var(--bmux-target); color: var(--bmux-text); }
