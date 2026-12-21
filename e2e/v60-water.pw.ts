@@ -97,7 +97,7 @@ test('V60 water survives profile edit, deletion, cold offline restart and transf
     page = await ctx.newPage()
     await page.goto('/#/settings')
     await backup(page).locator('input[type=file]').setInputFiles(file)
-    await expect(backup(page).getByRole('status')).toContainText('Импортировано')
+    await expect(backup(page).getByRole('status')).toContainText('Импорт завершён')
     expect((await logs(page)).find(row => row.id === cup.id)).toEqual(cup)
     await page.goto('/#/journal/' + cup.id)
     await checkRepeat(page)
