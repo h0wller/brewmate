@@ -208,7 +208,7 @@ test('compatible backup imports and exports valid opaque evidence unchanged', as
 })
 
 const entry = '/#/journal/' + log.id
-const notes = (page: Page) => page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+const notes = (page: Page) => page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true })
 const rating = (page: Page) => page.getByRole('button', { name: 'Оценка: 4 из 5' })
 const healthyLog = { ...log, notes: 'saved note', curve: [{ t: 0, g: 0 }] }
 

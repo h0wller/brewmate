@@ -191,7 +191,7 @@ test('opening or editing a cup preserves the usable and damaged parts of saved g
   expect(await readStoredLog()).toEqual(entry)
   await expect(repeat(page)).toHaveCount(0)
 
-  await page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…').fill('Новая заметка')
+  await page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true }).fill('Новая заметка')
   expect(await readStoredLog()).toMatchObject({ grind, notes: 'Новая заметка' })
   await page.reload()
   await expectSavedDoseAndGrind(page)
