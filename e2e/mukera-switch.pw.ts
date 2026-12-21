@@ -403,3 +403,128 @@ test.describe('Mukera Switch offline repeat', () => {
     })
   }
 })
+
+test.describe('Taste-first next trial', () => {
+  for (const width of [320, 390]) {
+    test(`guided Switch taste asks once and opens one idle trial at ${width}px`, async ({ page }, info) => {
+      await seed(page, { beans: [MUKERA], logs: [MUKERA_CUP] })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      await page.goto('/#/journal/' + MUKERA_CUP.id)
+      await dismissNotice(page)
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.getByRole('group', { name: 'Вкус' }).getByRole('button', { name: 'Кисло', exact: true }).click()
+      await expect(page.getByRole('group', { name: 'Вкус' }).getByRole('button', { name: 'Кисло', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await button('Доработать').click()
+      const guided = page.locator('.taste-guided')
+      await expect(guided).toBeVisible()
+      await expect(guided).toContainText('Уже отмечено: Кисло')
+      await expect(guided).toContainText('Кислота резкая, как лимон, или мягкая, как ягоды?')
+      await page.screenshot({ path: info.outputPath('mukera-taste-01-switch-questions.png') })
+      const improve = guided.getByRole('group', { name: 'Что хочется улучшить' })
+      await expect(improve.getByRole('button', { name: 'Кисло', exact: true })).toHaveCount(0)
+      await improve.getByRole('button', { name: 'Слишком водянисто', exact: true }).click()
+      const proposal = guided.locator('.taste-trial')
+      for (const text of ['Было', 'Попробовать', 'Не изменится:', 'Что сравнить:', 'Закрытый залив:']) {
+        await expect(proposal).toContainText(text)
+      }
+      await expect(guided.getByText(/кофемолк/i)).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath('mukera-taste-02-switch-proposal.png') })
+      const before = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+      await proposal.getByRole('button', { name: 'Попробовать этот вариант' }).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(button('Старт')).toBeEnabled()
+      await page.screenshot({ path: info.outputPath('mukera-taste-03-switch-timer.png') })
+      const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+      expect(recipes).toHaveLength(1)
+      expect(recipes[0]).toMatchObject({ method: 'hario-switch', doseG: MUKERA_CUP.doseG, waterG: 200 })
+      expect(recipes[0].trial).toBeUndefined()
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual(before)
+
+      await page.goto('/#/journal/' + MUKERA_CUP.id)
+      await expect(page.locator('.taste-guided')).toContainText('Такая проба уже есть')
+      await expect(page.locator('.taste-guided').getByRole('button', { name: 'Попробовать этот вариант' })).toHaveCount(0)
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toHaveLength(1)
+    })
+
+    test(`Switch won't create a 402 g closed pour with unknown capacity at ${width}px`, async ({ page }, info) => {
+      const cup = { ...MUKERA_CUP, id: 'switch-383-closed', doseG: 23, waterG: 383,
+        steps: [
+          { duration: 120, pourTo: 383, valve: 'closed' as const },
+          { duration: 60, pourTo: 383, valve: 'open' as const },
+        ],
+      }
+      await seed(page, { beans: [MUKERA], logs: [cup], recipes: [] })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      await page.goto('/#/journal/' + cup.id)
+      await dismissNotice(page)
+      await page.getByRole('button', { name: 'Доработать', exact: true }).click()
+      const guided = page.locator('.taste-guided')
+      await guided.getByRole('button', { name: 'Слишком крепко', exact: true }).click()
+      await expect(guided).toContainText('383 → 402 г')
+      await expect(guided).toContainText('Вместимость воронки не подтверждена')
+      await expect(guided.getByRole('button', { name: 'Попробовать этот вариант' })).toHaveCount(0)
+      await expect(page.getByRole('timer')).toHaveCount(0)
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([])
+      await guided.getByText('Не предлагаю увеличивать залив.', { exact: true }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath('mukera-taste-switch-capacity-blocked.png') })
+    })
+
+    test(`V60 keeps context after settings and offers a new base cup at ${width}px`, async ({ page }, info) => {
+      const cup = {
+        id: 'v60-cup', title: 'Утренний V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+        beanId: MUKERA.id, beanName: MUKERA.name, beanRoastDate: MUKERA.roastDate,
+        grind: {
+          grinder: { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' },
+          setting: '24 клика', size: 'medium_fine',
+        },
+        steps: [{ duration: 45, pourTo: 45 }, { duration: 75, pourTo: 250 }],
+        startedAt: 100, durationS: 120, createdAt: 1000,
+      }
+      await seed(page, { beans: [MUKERA], logs: [cup] })
+      await page.addInitScript(() => {
+        if (localStorage.getItem('brewmate.grinder.v1')) return
+        localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+          grinder: { id: 'comandante-c40', label: 'Профиль B', profileId: 'fedcba98-4321-4321-8123-456789abcdef' },
+          calibration: {},
+        }))
+      })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      await page.goto('/#/journal/' + cup.id)
+      await dismissNotice(page)
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('Доработать').click()
+      const guided = page.locator('.taste-guided')
+      await expect(guided).toContainText('Сначала выбери, что улучшить')
+      await guided.getByRole('button', { name: 'Кисло', exact: true }).click()
+      await expect(guided).toContainText('Кислота резкая, как лимон, или мягкая, как ягоды?')
+      await expect(guided.locator('.taste-question')).not.toContainText(/\d+\s*(°C|г|клик)/)
+      await guided.getByRole('button', { name: 'Мягкая', exact: true }).click()
+      await expect(guided).toContainText('Числовой совет по кислоте не даю')
+      await page.screenshot({ path: info.outputPath('mukera-taste-01-v60-questions.png') })
+      await page.getByText('Настроить вручную', { exact: true }).click()
+      const grinderNote = page.locator('.taste-grinder')
+      await expect(grinderNote).toContainText('Исходная кофемолка: Профиль A')
+      await expect(grinderNote).toContainText('Сейчас активна Профиль B')
+      await expect(grinderNote).toContainText('Точный ID профиля нельзя переактивировать')
+      await page.screenshot({ path: info.outputPath('mukera-taste-02-v60-grinder.png') })
+      await grinderNote.getByRole('button', { name: 'Открыть настройки кофемолки' }).click()
+      await expect(page.getByRole('heading', { name: 'Моя кофемолка 🔧' })).toBeVisible()
+      await page.goBack()
+      await expect(page.getByRole('button', { name: 'Доработать', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.taste-guided')).toContainText('Числовой совет по кислоте не даю')
+      await page.screenshot({ path: info.outputPath('mukera-taste-03-v60-return.png') })
+      await page.getByText('Настроить вручную', { exact: true }).click()
+      const logsBefore = await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))
+      await page.locator('.taste-grinder').getByRole('button', { name: 'Новая базовая чашка с текущей кофемолкой' }).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(button('Старт')).toBeEnabled()
+      await page.screenshot({ path: info.outputPath('mukera-taste-04-v60-new-base.png') })
+      const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+      expect(recipes).toHaveLength(1)
+      expect(recipes[0].trial).toBeUndefined()
+      expect(recipes[0].grind.grinder).toMatchObject({ id: 'comandante-c40', label: 'Профиль B' })
+      expect(recipes[0].grind.setting).toBeUndefined()
+      expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(logsBefore)
+    })
+  }
+})

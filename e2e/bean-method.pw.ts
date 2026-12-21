@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../src/brewlog/provenance'
+
+async function openManual(page: Page) {
+  const field = page.getByRole('combobox', { name: 'Что изменить' })
+  if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+  return field
+}
 
 for (const width of [320, 390]) test('offline recipe, saved cup and next plan at ' + width, async ({ page, context }, info) => {
   test.setTimeout(60000)
@@ -57,6 +64,7 @@ for (const width of [320, 390]) test('offline recipe, saved cup and next plan at
   const [cup] = await read('logs')
   expect(cup).toMatchObject({ beanId: 'lot', beanName: 'Эфиопия', beanRoastDate: '2026-05-01', method: 'french' })
   await button('Доработать').click()
+  await openManual(page)
   await page.getByLabel('Новая доза кофе, г').fill('16')
   await button('Создать пробу с новой дозой').click()
   await expect(button('Старт')).toBeEnabled()
@@ -96,7 +104,7 @@ test('a stale tab cannot resume a trial cancelled on the source cup', async ({ p
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
   await page.getByRole('button', { name: 'Доработать', exact: true }).click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+  await openManual(page)
   await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('16')
   await page.getByRole('button', { name: 'Создать пробу с новой дозой' }).click()
@@ -249,7 +257,7 @@ test('bean card opens the repeatable V60 cup for this roast offline', async ({ p
 
   // The profile can change in another tab after the form was opened.
   await button('Доработать').click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+  await openManual(page)
   const parameter = page.getByRole('combobox', { name: 'Что изменить' })
   await parameter.selectOption('grind')
   const setting = page.getByLabel('Новая настройка помола')
@@ -334,7 +342,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await page.reload()
   await page.goto('/#/journal/source')
   await button('Доработать').click()
-  await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+  await openManual(page)
   await parameter.selectOption('grind')
   await page.getByLabel('Новая настройка помола').fill('25 кликов')
   await button('Создать пробу с новым помолом').click()
@@ -355,7 +363,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
     await page.reload()
     await expect(profile).toHaveValue(name)
     await page.goto('/#/journal/source')
-    await page.getByRole('button', { name: 'Изменить один параметр', exact: true }).click()
+    await openManual(page)
     await expect(parameter.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе','Температуру воды', 'Профиль воды'])
     await expect(resume).toHaveCount(0)
   }

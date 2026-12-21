@@ -310,7 +310,7 @@ for (const width of [320, 390]) {
     if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
 
     await button(page, 'Доработать').click()
-    await button(page, 'Изменить один параметр').click()
+    await page.getByText('Настроить вручную', { exact: true }).click()
     await page.getByRole('combobox', { name: 'Что изменить', exact: true }).selectOption('waterPlan')
     await page.getByRole('combobox', { name: 'Плановая вода для пробы' }).selectOption('other')
     await page.screenshot({ path: info.outputPath('water-trial-1-plan.png') })
