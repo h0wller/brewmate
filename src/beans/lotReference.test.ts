@@ -13,17 +13,27 @@ describe('lot reference', () => {
     for (const name of [
       'Эфиопия Мукера Анаэробный',
       '  ЭФИОПИЯ   МУКЕРА   АНАЭРОБНЫЙ ',
-      'Мукера',
-      'эфиопия мукера',
     ]) expect(findLotReference(name)?.id).toBe(id)
     expect(normalizeLotName('  Ёлка   Мукера ')).toBe('елка мукера')
+  })
+
+  it('does not attach the anaerobic batch to a generic or Soaking label', () => {
+    expect(findLotReference('Мукера')).toBeUndefined()
+    expect(findLotReference('эфиопия мукера')).toBeUndefined()
+    const soaking = findLotReference('Tasty Coffee Эфиопия Мукера Соакинг')
+    expect(soaking?.source.url).toBe('https://shop.tastycoffee.ru/coffee/ethiopia-mukera-soaking')
+    expect(soaking?.facts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'region', value: 'Гедео' }),
+      expect.objectContaining({ key: 'harvest', value: '2026' }),
+    ]))
+    expect(soaking?.facts.some(fact => fact.value === 'Гедеб')).toBe(false)
   })
 
   it('does not guess for another lot, an empty name or several matches', () => {
     expect(findLotReference('Эфиопия Иргачефф')).toBeUndefined()
     expect(findLotReference('   ')).toBeUndefined()
     const reference = mukera()
-    expect(findLotReference('Мукера', [reference, { ...reference, id: 'second' }])).toBeUndefined()
+    expect(findLotReference(reference.lot, [reference, { ...reference, id: 'second' }])).toBeUndefined()
   })
 
   it('keeps roaster facts with their origin and one official source', () => {

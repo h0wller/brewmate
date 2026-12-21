@@ -43,7 +43,7 @@ describe('recipe origin', () => {
     expect(suggestion.reason).toContain('нет подтверждённого рецепта')
     expect(suggestion.reason).toContain('2 мин настаивания')
     expect(suggestion.reason).not.toMatch(/95\s*°C|\+1\s*г|идеальн/i)
-    expect(suggestion.considered).toContain('Лот · Эфиопия Мукера Анаэробный')
+    expect(suggestion.considered).toEqual(['Метод · Hario Switch'])
     expect(suggestion.considered.join(' ')).not.toMatch(/вод|помол/i)
     expect(suggestion.lot).toBe(lot)
   })
