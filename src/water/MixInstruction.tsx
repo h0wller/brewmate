@@ -1,4 +1,5 @@
 import { waterSnapshot, type MixRecipe, type WaterSnapshot } from './profiles'
+import type { MassMixRecipe } from './massMix'
 
 export function MixSteps({ mix }: { mix: MixRecipe }) {
   return <>
@@ -12,11 +13,26 @@ export function MixSteps({ mix }: { mix: MixRecipe }) {
   </>
 }
 
+export function MassMixSteps({ mix }: { mix: MassMixRecipe }) {
+  const number = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 })
+  return <>
+    <p>Конечная масса: <strong>{mix.finalG} г</strong>. Основа: GH {mix.base.gh ?? 'неизвестно'} мг/кг CaCO₃ · щёлочность {mix.base.alkalinity ?? 'неизвестно'} мг/кг CaCO₃.</p>
+    <ul style={{ paddingInlineStart: 20 }}>
+      {mix.parts.map((part, index) => <li key={index}>
+        {part.name}: {part.axis === 'gh' ? 'GH' : 'щёлочность'} {number.format(part.concentrationMgKg)} мг/кг CaCO₃ · отвесить <strong>{number.format(part.g)} г</strong>
+      </li>)}
+    </ul>
+    <p>Отвесь концентраты по массе, затем долей воду до конечной массы. Граммы не приравнены к миллилитрам. Состав указан по расчёту.</p>
+  </>
+}
+
 export function MixInstruction({ water, label }: { water?: WaterSnapshot; label: string }) {
-  const mix = waterSnapshot(water)?.mix
-  if (!mix) return null
+  const snapshot = waterSnapshot(water)
+  const mix = snapshot?.mix
+  const mass = snapshot?.massMix
+  if (!mix && !mass) return null
   return <details style={{ overflowWrap: 'anywhere' }}>
     <summary style={{ paddingBlock: 12, cursor: 'pointer' }}>{label}</summary>
-    <MixSteps mix={mix} />
+    {mass ? <MassMixSteps mix={mass} /> : <MixSteps mix={mix!} />}
   </details>
 }

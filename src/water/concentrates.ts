@@ -52,6 +52,13 @@ export function stockFromSalt(salt: ConcentrateSalt, massG: number, finalMl: num
   }
 }
 
+/** Mass-basis stock: grams of salt per grams of finished solution; result in mg/kg as CaCO3.
+ * Numerically identical to stockFromSalt, but the unit is kg, not L. Never read mg/kg as mg/L without a measured density.
+ */
+export function stockFromSaltByMass(salt: ConcentrateSalt, massG: number, finalG: number, purity = 1) {
+  return stockFromSalt(salt, massG, finalG, purity)
+}
+
 function diluted(value: number | undefined, fraction: number): number | undefined {
   if (value !== undefined) nonNegative(value, 'concentration')
   return fraction === 0 ? 0 : value === undefined ? undefined : value * fraction

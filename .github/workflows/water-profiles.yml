@@ -14,6 +14,7 @@ on:
       - 'src/route.ts'
       - 'src/ui/shell/LiveNavigation.tsx'
       - 'e2e/water-profiles.pw.ts'
+      - 'e2e/405-dose-picker.pw.ts'
       - 'e2e/v60-water.pw.ts'
       - 'e2e/water-concentrates.pw.ts'
       - 'src/BrewTimer.tsx'

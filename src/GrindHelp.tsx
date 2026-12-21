@@ -16,7 +16,7 @@ import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
 import { fitCurve } from './grind/curve'
-import { activeCalibrationFactor, curvePoints, photoProfileFor, savePhotoProfile } from './grind/store'
+import { activeCalibrationFactor, curvePoints, photoProfileFor } from './grind/store'
 import type { GrindCheck, PhotoGrindProfile } from './grind/store'
 import { uid } from './storage'
 import { AIError, loadAIConfig } from './ai/client'
@@ -299,16 +299,6 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (!stats || !advice || setting === null || calibrationFactor === null) return
     const now = Date.now()
     const checkId = uid()
-    if (grinderId) {
-      const nextProfile = { grinderId, size, setting: advice.suggested ?? setting, measuredSetting: setting, d50: Math.round(stats.d50), updatedAt: now, checkId }
-      /* профиль пишем до замера: иначе неудачная запись оставляет замер в журнале,
-         а повторное нажатие добавляет дубль с новым id */
-      if (!savePhotoProfile(nextProfile)) {
-        setErr('Не удалось сохранить профиль помола. Замер не сохранён — попробуйте ещё раз.')
-        return
-      }
-      setPhotoProfile(nextProfile)
-    }
     onAddCheck({
       id: checkId, at: now, createdAt: now, updatedAt: now, source: 'photo', grinderId, setting, size, taste, logId: log?.id,
       d10: Math.round(stats.d10), d50: Math.round(stats.d50), d90: Math.round(stats.d90), n: stats.n,
@@ -423,9 +413,9 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               Применяется калибровка по ситам (×{activeFactor.toFixed(2)}).
             </p>}
             {mode === 'photo' && photoProfile && <p className="small">
-              Последний профиль по фото · {SIZE_LABEL[size]}: рекомендация {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
+              Прошлый ориентир по фото · {SIZE_LABEL[size]}: {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
               замер при {photoProfile.measuredSetting} · D50 ≈ {photoProfile.d50} мкм · {new Date(photoProfile.updatedAt).toLocaleDateString('ru-RU')}.
-              Ручная калибровка и заводские настройки не изменены.
+              Не подставляется в рецепт.
             </p>}
           </details>
         </div>
@@ -522,11 +512,11 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             <>
           <div className="card" style={{ marginTop: 12, display: 'block', cursor: 'default' }}>
             <div style={{ fontSize: 18, fontWeight: 600 }}>
-              {VERDICT_TEXT[advice.verdict]}{advice.offPct > 0 ? ` (на ~${advice.offPct}%)` : ''}
+              {advice.needsRetake ? 'По этому фото не стоит менять настройку' : advice.reliable ? VERDICT_TEXT[advice.verdict] : 'Размер частиц по фото'}
             </div>
-            {advice.suggested !== undefined && (
+            {!advice.needsRetake && advice.reliable && advice.suggested !== undefined && (
               <div style={{ marginTop: 6, fontSize: 16 }}>
-                Поставь ≈ <b>{advice.suggested} {grinderScale?.unit ?? ''}</b>
+                Пробная настройка по твоим замерам: ≈ <b>{advice.suggested} {grinderScale?.unit ?? ''}</b>
                 {setting !== null && <span className="small"> (сейчас {setting})</span>}
               </div>
             )}
@@ -539,7 +529,11 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               {seg && seg.clumps.length > 0 ? ` (слипшихся комков отброшено: ${seg.clumps.length})` : ''}.
             </div>
           </div>
-          {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
+          {advice.needsRetake && <p className="small">Рассыпь щепотку без комков на белой бумаге и сними сверху, с монетой в той же плоскости.</p>}
+          <details className="grind-details">
+            <summary>Что повлияло на оценку</summary>
+            {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
+          </details>
           <button className="btn" style={{ marginTop: 8 }} disabled={setting === null || saved} onClick={save}>
             {saved ? 'Замер сохранён' : 'Сохранить замер'}
           </button>
