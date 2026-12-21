@@ -128,7 +128,7 @@ test('protected journal: import the separate memory download in a fresh profile 
   try {
     const target = await clean.newPage()
     await target.goto('/#/settings')
-    await expect(target.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await expect(target.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     const before = await storageSnapshot(target)
     const importFile = async (path: string) => {
       const [chooser] = await Promise.all([
@@ -180,7 +180,7 @@ test('protected local journal rejects valid import and sync before writes or net
 
 test('healthy local state rejects incompatible backup before importing unrelated recipes', async ({ page }) => {
   await page.goto('/#/settings')
-  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
   const before = await storageSnapshot(page)
   await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [log] })
   await expect(page.getByText(/^❌ Импорт: Повреждённая точка кривой/)).toBeVisible()
@@ -190,7 +190,7 @@ test('healthy local state rejects incompatible backup before importing unrelated
 test('compatible backup imports and exports valid opaque evidence unchanged', async ({ page }, testInfo) => {
   const validLog = { ...log, curve: [{ t: 0, g: 0 }, { t: 120, g: 240, evidence: opaque }] }
   await page.goto('/#/settings')
-  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
   await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [validLog] })
   await expect(page.getByText(/В файле: рецептов 1/)).toBeVisible()
   const stored = JSON.parse((await readJournal(page)) ?? '[]')
@@ -525,7 +525,7 @@ for (const scenario of beanImportCases) {
       localStorage.setItem(key, JSON.stringify([row]))
     }, { key: beansKey, row: localBean })
     await page.goto('/#/settings')
-    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     const before = await storageSnapshot(page)
     expect(JSON.parse(before[beansKey]!)).toEqual([localBean])
     await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], beans: scenario.beans, deleted: scenario.deleted })
@@ -543,7 +543,7 @@ for (const scenario of beanImportCases) {
     }
     const reopened = await context.newPage()
     await reopened.goto('/#/settings')
-    await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await expect(reopened.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     expect(await storageSnapshot(reopened)).toEqual(after)
     await reopened.close()
   })

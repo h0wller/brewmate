@@ -100,8 +100,9 @@ for (const width of [320, 390]) {
       }
       await brew()
       await button(page, 'Доработать').click()
-      await button(page, 'Изменить один параметр').click()
-      await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
+      const field = page.getByRole('combobox', { name: 'Что изменить' })
+      if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+      await field.selectOption('doseG')
       await page.getByLabel('Новая доза кофе, г').fill('15,8')
       await button(page, 'Создать пробу с новой дозой').click()
       await brew()
