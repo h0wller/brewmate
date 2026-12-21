@@ -163,7 +163,9 @@
       "dot/equipment-catalog-cron": false,
       "dot/changelog-water-sl28": false,
       "dot/settings-data-devices": false,
-      "dot/first-bag-photo-reference": false
+      "dot/first-bag-photo-reference": false,
+      "dot/water-hardness-choice": false,
+      "dot/recipe-card-planned-water": false
     }
   }
 }
