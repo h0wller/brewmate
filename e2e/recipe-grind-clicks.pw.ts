@@ -2,6 +2,10 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import type { BrewLog, Grind, GrinderProfile, Recipe } from '../src/types'
 
 const GRINDER = { id: 'comandante-c40', label: 'Comandante C40' }
+const LEGACY_HOME = { id: 'comandante-c40', label: 'Дом' }
+const HOME = {
+  id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef',
+}
 const OTHER = { id: 'timemore-c3', label: 'Timemore C3' }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -76,7 +80,7 @@ for (const width of [320, 390]) {
 
   test(`new Switch without bean takes the exact personal setting at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize(viewport)
-    await seed(context, { profile: profile(GRINDER, { medium: '24 клика' }) })
+    await seed(context, { profile: profile(HOME, { medium: '24 клика' }) })
     await page.goto('/#/brew/new')
     await dismiss(page)
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -105,7 +109,7 @@ for (const width of [320, 390]) {
 
   test(`new Switch without grinder scale offers quick manual input at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize(viewport)
-    await seed(context, { profile: profile(GRINDER) })
+    await seed(context, { profile: profile(HOME) })
     await page.goto('/#/brew/new')
     await dismiss(page)
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -132,12 +136,12 @@ for (const width of [320, 390]) {
 
   test(`saved V60 and Switch clicks survive a cold offline launch at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize(viewport)
-    const grind: Grind = { grinder: GRINDER, size: 'medium', setting: '24 клика' }
+    const grind: Grind = { grinder: HOME, size: 'medium', setting: '24 клика' }
     const recipes = [
       recipe('v60-saved', 'V60 с кликами', 'v60', grind),
       recipe('switch-saved', 'Switch с кликами', 'hario-switch', grind),
     ]
-    await seed(context, { profile: profile(GRINDER), recipes })
+    await seed(context, { profile: profile(HOME), recipes })
     let current = await coldOffline(context, page, '/#/recipes')
     for (const saved of recipes) {
       await openTimer(current, saved.id)
@@ -154,13 +158,13 @@ for (const width of [320, 390]) {
   test(`old Save with category only applies a matching profile setting offline, never rewriting history at ${width}px`, async ({ context, page }) => {
     await page.setViewportSize(viewport)
     const method = 'hario-switch'
-    const saved = recipe('switch-category', 'Switch без кликов', method, { grinder: GRINDER, size: 'medium' })
+    const saved = recipe('switch-category', 'Switch без кликов', method, { grinder: HOME, size: 'medium' })
     const oldCup: BrewLog = {
       id: 'old-cup', recipeId: saved.id, title: 'Старая чашка', method,
-      doseG: 12, waterG: 200, tempC: 93, grind: { grinder: GRINDER, size: 'medium' },
+      doseG: 12, waterG: 200, tempC: 93, grind: { grinder: HOME, size: 'medium' },
       steps: plan(method).steps, createdAt: 10, startedAt: 1, durationS: 180,
     }
-    await seed(context, { profile: profile(GRINDER, { medium: '24 клика' }), recipes: [saved], logs: [oldCup] })
+    await seed(context, { profile: profile(HOME, { medium: '24 клика' }), recipes: [saved], logs: [oldCup] })
     let current = await coldOffline(context, page, '/#/recipes')
     await expect(current.locator('.timer-page')).toHaveCount(0)
     await openTimer(current, saved.id)
@@ -199,9 +203,9 @@ for (const width of [320, 390]) {
 
   test(`changing grinder or personal scale never substitutes an old plan at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize(viewport)
-    const exact = recipe('foreign-exact', 'Чужая кофемолка', 'hario-switch', { grinder: GRINDER, size: 'medium', setting: '24 клика' })
-    const categoryV60 = recipe('category-v60', 'V60 только крупность', 'v60', { grinder: GRINDER, size: 'medium' })
-    const categorySwitch = recipe('category-switch', 'Switch только крупность', 'hario-switch', { grinder: GRINDER, size: 'medium' })
+    const exact = recipe('foreign-exact', 'Чужая кофемолка', 'hario-switch', { grinder: HOME, size: 'medium', setting: '24 клика' })
+    const categoryV60 = recipe('category-v60', 'V60 только крупность', 'v60', { grinder: HOME, size: 'medium' })
+    const categorySwitch = recipe('category-switch', 'Switch только крупность', 'hario-switch', { grinder: HOME, size: 'medium' })
     await seed(context, {
       profile: profile(OTHER, { medium: '18 кликов' }),
       recipes: [exact, categoryV60, categorySwitch],
@@ -235,10 +239,10 @@ for (const width of [320, 390]) {
     }
 
     // Same grinder, approximate calibration: marked as a reference, never auto-applied.
-    await current.evaluate(() => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
-      grinder: { id: 'comandante-c40', label: 'Comandante C40' },
+    await current.evaluate(grinder => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+      grinder,
       calibration: { medium: '≈ 26 кл.' },
-    })))
+    })), HOME)
     await current.reload()
     await dismiss(current)
     for (const item of [categoryV60, categorySwitch]) {
@@ -260,10 +264,10 @@ for (const width of [320, 390]) {
     }
 
     // A profile change alone never rewrites an existing plan; the user must press «Применить».
-    await current.evaluate(() => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
-      grinder: { id: 'comandante-c40', label: 'Comandante C40' },
+    await current.evaluate(grinder => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+      grinder,
       calibration: { medium: '24 клика' },
-    })))
+    })), HOME)
     await current.reload()
     await dismiss(current)
     for (const item of [categoryV60, categorySwitch]) {
@@ -278,6 +282,65 @@ for (const width of [320, 390]) {
       stored = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
       expect(stored.find(r => r.id === item.id)?.grind).toEqual(item.grind)
     }
+    await current.close()
+  })
+
+  test(`legacy same-name profiles without IDs never confirm or offer the active scale at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize(viewport)
+    const empty = recipe('legacy-empty', 'Старый без кликов', 'hario-switch', {
+      grinder: LEGACY_HOME, size: 'medium',
+    })
+    const manual = recipe('legacy-48', 'Старый 48', 'hario-switch', {
+      grinder: LEGACY_HOME, size: 'medium', setting: '48',
+    })
+    const approximate = recipe('legacy-approx', 'Старый ≈46', 'hario-switch', {
+      grinder: LEGACY_HOME, size: 'medium', setting: '≈ 46',
+    })
+    await seed(context, {
+      profile: profile(LEGACY_HOME, { medium: '51' }),
+      recipes: [empty, manual, approximate],
+    })
+    const current = await coldOffline(context, page, '/#/recipes')
+
+    await openTimer(current, empty.id)
+    await expect(current.locator('.timer-summary')).toContainText('Клики в этом плане не записаны.')
+    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-summary')).not.toContainText('51')
+    await button(current, 'Указать настройку').click()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('')
+    await expect(current.getByText(/Кофемолка не подтверждена — настройка из профиля не подставляется/)).toBeVisible()
+    await expect(current.getByText(/Настройка из твоего профиля кофемолки/)).toHaveCount(0)
+    await expect(button(current, 'Применить')).toHaveCount(0)
+    await button(current, 'Сохранить').click()
+    let stored = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(stored.find(r => r.id === empty.id)?.grind).toEqual(empty.grind)
+
+    await openTimer(current, manual.id)
+    await expect(current.locator('.timer-summary')).toContainText('Помол · Comandante C40 · 48 · средний')
+    await expect(current.locator('.timer-summary')).toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-summary')).not.toContainText('51')
+    await current.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('48')
+    await expect(current.getByText(/Кофемолка не подтверждена\. Число в поле осталось из сохранённого плана/)).toBeVisible()
+    await expect(button(current, 'Применить')).toHaveCount(0)
+    await button(current, 'Сохранить').click()
+    stored = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(stored.find(r => r.id === manual.id)?.grind).toEqual(manual.grind)
+
+    await openTimer(current, approximate.id)
+    await expect(current.locator('.timer-summary')).toContainText('≈ 46')
+    await expect(current.locator('.timer-summary')).toContainText('В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.')
+    await expect(current.locator('.timer-summary')).not.toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).not.toContainText('51')
+    await button(current, 'Указать настройку').click()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('≈ 46')
+    await expect(current.getByText(/В плане указан ориентир: ≈ 46 — это не точная настройка/)).toBeVisible()
+    await expect(button(current, 'Применить')).toHaveCount(0)
+    await button(current, 'Сохранить').click()
+    stored = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(stored.find(r => r.id === approximate.id)?.grind).toEqual(approximate.grind)
+    await expectNoHorizontalOverflow(current, width)
     await current.close()
   })
 

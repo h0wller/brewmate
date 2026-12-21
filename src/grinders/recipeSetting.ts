@@ -7,17 +7,13 @@ import { APPROX } from './profile'
 
 export type GrinderMatch = 'same' | 'different' | 'unconfirmed' | 'none'
 
-/* A saved plan may predate profile IDs. Match by model only while neither side
-   carries a profile ID; renamed/other profiles stay unconfirmed. */
+/* A saved plan without a matching profile anchor cannot be confirmed as the
+   same physical grinder, even when model and name match. */
 export function matchRecipeGrinder(saved: Grind['grinder'], current: Grind['grinder']): GrinderMatch {
   if (!saved || !current) return 'none'
   if (saved.id !== current.id) return 'different'
   if (saved.id === 'custom' || current.id === 'custom') return 'unconfirmed'
-  if (sameGrinderProfile(saved, current)) return 'same'
-  if (saved.profileId || current.profileId) return 'unconfirmed'
-  const model = findGrinder(saved.id)
-  const name = (g: NonNullable<Grind['grinder']>) => (g.label?.trim() || model?.label || g.id).toLowerCase()
-  return name(saved) === name(current) ? 'same' : 'unconfirmed'
+  return sameGrinderProfile(saved, current) ? 'same' : 'unconfirmed'
 }
 
 export interface RecipeGrindView {

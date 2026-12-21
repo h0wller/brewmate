@@ -4,24 +4,31 @@ import type { Grind, GrinderProfile } from '../types'
 
 const profile = (calibration: GrinderProfile['calibration'], grinder: Grind['grinder'] = { id: 'comandante-c40', label: 'Comandante C40' }): GrinderProfile =>
   ({ grinder, calibration })
+const HOME = {
+  id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef',
+}
+const LEGACY_HOME = { id: 'comandante-c40', label: 'Дом' }
 
 describe('recipe grind source priority', () => {
   it('keeps the saved user setting first and does not replace it with profile calibration', () => {
     const view = recipeGrindView(
-      { grinder: { id: 'comandante-c40', label: 'Comandante C40' }, size: 'medium', setting: '24 клика' },
-      profile({ medium: '26 клика' }),
+      { grinder: HOME, size: 'medium', setting: '48' },
+      profile({ medium: '51' }, HOME),
     )
-    expect(view.saved).toBe('24 клика')
+    expect(view.saved).toBe('48')
+    expect(view.savedApprox).toBeUndefined()
     expect(view.missing).toBe(false)
     expect(view.offer).toBeUndefined()
+    expect(view.match).toBe('same')
     expect(view.grinderMismatch).toBe(false)
   })
 
   it('offers exact personal calibration only for the same grinder profile and category', () => {
     const view = recipeGrindView(
-      { grinder: { id: 'comandante-c40', label: 'Comandante C40' }, size: 'medium' },
-      profile({ medium: '24 клика' }),
+      { grinder: HOME, size: 'medium' },
+      profile({ medium: '24 клика' }, HOME),
     )
+    expect(view.match).toBe('same')
     expect(view.missing).toBe(true)
     expect(view.offer).toBe('24 клика')
     expect(view.sizeLabel).toBe('средний')
@@ -46,26 +53,34 @@ describe('recipe grind source priority', () => {
     expect(renamed.grinderMismatch).toBe(true)
   })
 
-  it('marks approximate calibration and approximate saved values as references, not settings', () => {
+  it('marks approximate calibration as a reference, not a setting', () => {
     const calibrated = recipeGrindView(
-      { grinder: { id: 'comandante-c40', label: 'Comandante C40' }, size: 'medium' },
-      profile({ medium: '≈ 26 кл.' }),
+      { grinder: HOME, size: 'medium' },
+      profile({ medium: '≈ 26 кл.' }, HOME),
     )
     expect(calibrated.missing).toBe(true)
     expect(calibrated.offer).toBeUndefined()
     expect(calibrated.profileApprox).toBe('≈ 26 кл.')
-
-    const stored = recipeGrindView(
-      { grinder: { id: 'comandante-c40', label: 'Comandante C40' }, size: 'medium', setting: '≈ 26 кл.' },
-      profile({ medium: '24 клика' }),
-    )
-    expect(stored.saved).toBeUndefined()
-    expect(stored.savedApprox).toBe('≈ 26 кл.')
-    expect(stored.offer).toBe('24 клика')
   })
 
-  it('matches legacy profiles without IDs by model and rejects custom or missing profiles', () => {
-    expect(matchRecipeGrinder({ id: 'comandante-c40', label: 'Comandante C40' }, { id: 'comandante-c40', label: 'Comandante C40' })).toBe('same')
+  it('keeps a saved approximate value as a reference, not a setting', () => {
+    const view = recipeGrindView(
+      { grinder: LEGACY_HOME, size: 'medium', setting: '≈ 46' },
+      profile({ medium: '51' }, LEGACY_HOME),
+    )
+    expect(view.saved).toBeUndefined()
+    expect(view.savedApprox).toBe('≈ 46')
+    expect(view.offer).toBeUndefined()
+    expect(view.match).toBe('unconfirmed')
+    expect(view.missing).toBe(true)
+  })
+
+  it('does not confirm legacy profiles without IDs even when model and name match', () => {
+    expect(matchRecipeGrinder(
+      { id: 'comandante-c40', label: 'Comandante C40' },
+      { id: 'comandante-c40', label: 'Comandante C40' },
+    )).toBe('unconfirmed')
+    expect(matchRecipeGrinder(LEGACY_HOME, LEGACY_HOME)).toBe('unconfirmed')
     expect(matchRecipeGrinder({ id: 'custom', label: 'Моя' }, { id: 'custom', label: 'Моя' })).toBe('unconfirmed')
     expect(matchRecipeGrinder(undefined, { id: 'comandante-c40' })).toBe('none')
     const view = recipeGrindView({ setting: '15 кликов', size: 'medium' }, profile({ medium: '24 клика' }))
@@ -74,19 +89,16 @@ describe('recipe grind source priority', () => {
   })
 
   it('offers calibration for an explicitly matching profile and category only', () => {
-    const sameProfile = {
-      id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef',
-    }
     const exact = recipeGrindView(
-      { grinder: sameProfile, size: 'medium' },
-      profile({ medium: '24 клика', coarse: '36 кликов' }, sameProfile),
+      { grinder: HOME, size: 'medium' },
+      profile({ medium: '24 клика', coarse: '36 кликов' }, HOME),
     )
     expect(exact.match).toBe('same')
     expect(exact.offer).toBe('24 клика')
 
     const wrongSize = recipeGrindView(
-      { grinder: sameProfile, size: 'medium' },
-      profile({ coarse: '36 кликов' }, sameProfile),
+      { grinder: HOME, size: 'medium' },
+      profile({ coarse: '36 кликов' }, HOME),
     )
     expect(wrongSize.offer).toBeUndefined()
     expect(wrongSize.profileApprox).toBeUndefined()
@@ -109,6 +121,51 @@ describe('recipe grind source priority', () => {
     expect(view.offer).toBeUndefined()
     expect(view.grinderMismatch).toBe(true)
     expect(view.missing).toBe(false)
+  })
+
+  it('does not confirm an old recipe without profileId against the active profile of the same model and name', () => {
+    const active = profile({ medium: '51' }, LEGACY_HOME)
+    const view = recipeGrindView(
+      { grinder: LEGACY_HOME, size: 'medium' },
+      active,
+    )
+    expect(view.match).toBe('unconfirmed')
+    expect(view.offer).toBeUndefined()
+    expect(view.grinderMismatch).toBe(true)
+  })
+
+  it('keeps a manually saved legacy 48 from the plan without offering active calibration', () => {
+    const view = recipeGrindView(
+      { grinder: LEGACY_HOME, size: 'medium', setting: '48' },
+      profile({ medium: '51' }, LEGACY_HOME),
+    )
+    expect(view.saved).toBe('48')
+    expect(view.offer).toBeUndefined()
+    expect(view.match).toBe('unconfirmed')
+    expect(view.grinderMismatch).toBe(true)
+    expect(view.missing).toBe(false)
+  })
+
+  it('keeps an explicitly selected profile in a new recipe working', () => {
+    const view = recipeGrindView(
+      { size: 'medium' },
+      profile({ medium: '51' }, LEGACY_HOME),
+      LEGACY_HOME,
+    )
+    expect(view.match).toBe('same')
+    expect(view.offer).toBe('51')
+    expect(view.grinderMismatch).toBe(false)
+  })
+
+  it('keeps same profileId with a mismatched label unconfirmed', () => {
+    const renamed = { ...HOME, label: 'Офис' }
+    const view = recipeGrindView(
+      { grinder: HOME, size: 'medium' },
+      profile({ medium: '51' }, renamed),
+    )
+    expect(view.match).toBe('unconfirmed')
+    expect(view.offer).toBeUndefined()
+    expect(view.grinderMismatch).toBe(true)
   })
 
   it('does not confirm a legacy saved setting for a new profile of the same model', () => {
