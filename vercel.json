@@ -158,6 +158,7 @@
       "dot/english-first-bag": false,
       "dot/305-final-ballot": false,
       "feat/404-recipe-grind-clicks": false,
+      "dot/repeat-grind-source": false,
       "feat/backup-personal-cva": false,
       "dot/equipment-catalog-cron": false,
       "dot/changelog-water-sl28": false
