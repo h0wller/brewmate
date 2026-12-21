@@ -155,6 +155,7 @@
       "dot/bean-knowledge-seed": false,
       "dot/bench-local-ocr": false,
       "dot/english-first-bag": false,
+      "dot/305-final-ballot": false,
       "feat/404-recipe-grind-clicks": false
     }
   }
