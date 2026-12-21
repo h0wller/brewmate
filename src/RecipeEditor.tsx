@@ -214,13 +214,19 @@ export function RecipeEditor({
       version: 1, kind: 'manual', source: 'Свой план',
       reason: 'Подсказка не применялась: параметры введены вручную.', considered: [],
     }
+    const savedOrigin = initial && !beanChanged ? initial.planOrigin : undefined
+    const savedPlanEdited = initial && !samePlanFields(initial, { ...r, steps, grind: finalGrind })
     const planOrigin: Recipe['planOrigin'] = appliedPlan ? {
       version: 1, kind: appliedPlan.kind,
       source: edited ? editedSource(appliedPlan.kind) : appliedPlan.source,
       reason: edited ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason,
       considered: appliedPlan.considered,
       ...(appliedPlan.lotSourceUrl ? { lotSourceUrl: appliedPlan.lotSourceUrl } : {}),
-    } : initial && !beanChanged ? initial.planOrigin : manualOrigin
+    } : savedPlanEdited && savedOrigin?.version === 1 && savedOrigin.kind !== 'manual' ? {
+      ...savedOrigin,
+      source: editedSource(savedOrigin.kind),
+      reason: 'Параметры изменены после применения подсказки.',
+    } : initial && !beanChanged ? savedOrigin : manualOrigin
     const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind, ...(planOrigin ? { planOrigin } : {}) }
     let source = confirmedRoasterSource(finalized)
     if (roasterEdited) {

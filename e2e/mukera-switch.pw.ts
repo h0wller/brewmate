@@ -302,6 +302,39 @@ test.describe('Mukera Switch new recipe', () => {
       expect(saved.planOrigin.reason).toContain('изменены после применения')
     })
 
+    test(`reopening a saved Switch plan marks only brewing edits at ${width}px`, async ({ page }) => {
+      await seed(page, { beans: [MUKERA] })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await page.getByLabel('Название', { exact: true }).fill('Switch на завтра')
+      const save = page.getByRole('button', { name: 'Сохранить', exact: true })
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const before = await saved()
+      expect(before.planOrigin.source).toBe('Базовый рецепт Hario Switch')
+
+      const edit = () => page.goto('/#/brew/' + before.id + '/edit')
+      await edit()
+      await page.getByLabel('Название', { exact: true }).fill('Утренний Switch')
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      expect((await saved()).planOrigin).toEqual(before.planOrigin)
+
+      await edit()
+      await page.getByLabel('Температура, °C', { exact: true }).fill('91')
+      await save.click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      expect(await saved()).toMatchObject({
+        id: before.id, tempC: 91,
+        planOrigin: { kind: 'base', source: 'На основе базового плана, с правками', lotSourceUrl: MUKERA_URL },
+      })
+      await expect(page.locator('.recipe-card').filter({ hasText: 'Утренний Switch' }))
+        .toContainText('Откуда: На основе базового плана, с правками')
+    })
+
     test(`changing the bag after applying drops the old lot origin at ${width}px`, async ({ page }) => {
       const cup91 = { ...MUKERA_CUP, id: 'cup-91', tempC: 91, createdAt: 1001 }
       await seed(page, { beans: [MUKERA, OTHER], logs: [cup91], decisions: { [decisionKey(cup91)]: 'Повторить' } })
