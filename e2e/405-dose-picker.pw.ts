@@ -37,7 +37,7 @@ test('mass dose picker gives the 1 kg instruction and saves an honest mg/kg prof
   await expect(status).toContainText('Кальций 4 г')
   await expect(status).toContainText('Буфер 4,7 г')
   await expect(status).toContainText('Долить основы: 983,2 г')
-  await expect(status).toContainText('до итоговых 1000 г')
+  await expect(status).toContainText(/до итоговых 1\s?000 г/)
   await expect(status).toContainText('Это расчёт, не измерение')
   await page.getByRole('button', { name: 'Сохранить как профиль' }).click()
   await expect(page.getByRole('heading', { name: 'Профиль из расчёта' })).toBeVisible()
