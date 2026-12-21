@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatRoute, parseRoute } from '../route'
-import { loadWaterProfiles, parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles, WATER_KEY } from './profiles'
+import { loadWaterProfiles, parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles, waterSnapshot, WATER_KEY } from './profiles'
 
 const a = { id: 'a', name: 'Из фильтра' }
 const b = { id: 'b', name: 'Своя смесь', gh: 0, tds: 15.5 }
@@ -94,5 +94,36 @@ describe('рецепт смеси в профиле воды', () => {
     ['не массив доз', { ...mix, parts: {} }],
   ])('отклоняет повреждённую инструкцию: %s', (_label, broken) => {
     expect(() => waterProfilesFrom({ waterProfiles: [{ ...withMix, mix: broken }] })).toThrow()
+  })
+})
+
+describe('снимок инструкции в рецепте и чашке', () => {
+  const part = { name: 'Буфер', axis: 'alkalinity', concentration: 9.87654312, ml: 125 }
+  const mix = { finalMl: 1000, base: { gh: 0, alkalinity: 0 }, parts: [part] }
+  const composition = { name: 'Тестовая смесь', gh: 0, alkalinity: 1.23456789 }
+
+  it('копирует только исходные поля смеси и не зависит от дальнейших правок', () => {
+    const profile = { ...composition, tds: 0, id: 'private', source: 'private',
+      mix: { ...mix, base: { ...mix.base }, parts: [{ ...part, bottleId: 'private' }] } }
+    const snapshot = waterSnapshot(profile)
+    profile.mix.base.gh = 7
+    profile.mix.parts[0].ml = 1
+    expect(snapshot).toStrictEqual({ ...composition, tds: 0, mix })
+    expect(waterSnapshot(JSON.parse(JSON.stringify(snapshot)))).toStrictEqual(snapshot)
+    expect(waterSnapshot(composition)).toStrictEqual(composition)
+  })
+
+  it('не подменяет неизвестный GH нулём', () => {
+    const partial = { name: 'Буфер', alkalinity: composition.alkalinity, mix: { ...mix, base: { alkalinity: 0 } } }
+    expect(waterSnapshot(partial)).toStrictEqual(partial)
+    expect(waterSnapshot({ ...partial, gh: 0 })).not.toHaveProperty('mix')
+  })
+
+  it.each([
+    { ...mix, finalMl: 0 }, { ...mix, parts: [null] },
+    { ...mix, parts: [{ ...part, concentration: 11 }] },
+    { ...mix, parts: [{ ...part, ml: 1001 }] },
+  ])('не теряет состав из-за неполной либо противоречивой инструкции %j', damaged => {
+    expect(waterSnapshot({ ...composition, mix: damaged })).toStrictEqual(composition)
   })
 })

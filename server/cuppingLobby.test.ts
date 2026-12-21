@@ -254,6 +254,7 @@ it('keeps SCA-103 ballot and reveal separate from SCA-104 with explicit reviewed
   expect((await api.room(id,a,'submit',[{quality:[5]}, {quality:[5]}])).status).toBe(422)
   expect((await api.room(id,a,'submit',[card(0,['Ягоды','Цветочный'],true),card(1,[],false)])).status).toBe(200)
   expect((await api.room(id,a,'submit',[card(0,['Цветочный','Ягоды'],true),card(1,[],false)])).status).toBe(200)
+  expect(await api.room(id,hostKey,'reveal',{partialConfirmed:true})).toMatchObject({status:409})
   await api.room(id,hostKey,'submit',[card(8,[],true),card(4,[],true)])
   expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('descriptiveResults')
   const revealed = await api.room(id,hostKey,'reveal')
@@ -288,4 +289,24 @@ it('starts only the confirmed present roster and uses that roster for reveal aft
   const card = {quality:Array(8).fill(7),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
   for (const key of [a,b]) expect(await restarted.room(id,key,'submit',[card,card])).toMatchObject({status:200})
   expect(await restarted.room(id,hostKey,'reveal')).toMatchObject({status:200,body:{revealed:true,results:[{count:2},{count:2}]}})
+})
+
+it('allows a single SCA-104 ballot only on confirmed host reveal, with no synthetic spread', async () => {
+  const { api } = fixture()
+  await api.create(setup,true)
+  await Promise.all([api.room(id,a,'join'),api.room(id,b,'join')])
+  await api.room(id,hostKey,'start')
+  expect(await api.room(id,hostKey,'reveal',{partialConfirmed:true})).toMatchObject({status:409})
+  const card = {quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  expect(await api.room(id,a,'submit',[card,card])).toMatchObject({status:200})
+  expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('results')
+  expect((await api.room(id,b,'read')).body).not.toHaveProperty('results')
+  expect(await api.room(id,b,'reveal',{partialConfirmed:true})).toMatchObject({status:403})
+  expect(await api.room(id,hostKey,'reveal')).toMatchObject({status:409})
+  expect(await api.room(id,hostKey,'reveal',{partialConfirmed:true})).toMatchObject({
+    status:200,body:{revealed:true,results:[{name:'Кения',count:1,spread:null},{name:'Руанда',count:1,spread:null}]},
+  })
+  expect((await api.room(id,a,'read')).body).not.toHaveProperty('participantResults')
+  expect((await api.room(id,b,'read')).body).not.toHaveProperty('results')
+  expect(await api.room(id,b,'submit',[card,card])).toMatchObject({status:409})
 })

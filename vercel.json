@@ -17,8 +17,10 @@
   "git": {
     "deploymentEnabled": {
       "dot/changelog-water-sl28": false,
+      "dot/sca104-resume-partial": false,
       "feat/water-concentrates-guide": false,
       "feat/water-profile-mix-recipe": false,
+      "feat/grind-lab-offline-cycle": false,
       "dot/cupping-room-share": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
@@ -71,6 +73,7 @@
       "feat/v60-cup-water": false,
       "feat/v60-compare-water": false,
       "feat/v60-series": false,
+      "feat/v60-mixture": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
@@ -133,6 +136,7 @@
       "feat/equipment-catalog-search": false,
       "fix/lab-water-equipment-rows": false,
       "dot/water-evidence-design": false,
+      "dot/water-bottle-dose-help": false,
       "feat/local-label-fields": false,
       "fix/ai-settings-clarity": false,
       "dot/brewmate-changelog": false,
