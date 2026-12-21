@@ -100,8 +100,9 @@ for (const width of [320, 390]) {
       }
       await brew()
       await button(page, 'Доработать').click()
-      await button(page, 'Изменить один параметр').click()
-      await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('doseG')
+      const field = page.getByRole('combobox', { name: 'Что изменить' })
+      if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+      await field.selectOption('doseG')
       await page.getByLabel('Новая доза кофе, г').fill('15,8')
       await button(page, 'Создать пробу с новой дозой').click()
       await brew()
@@ -209,7 +210,7 @@ for (const width of [320, 390]) {
 test('an older backup without a personal section still imports', async ({ page }) => {
   await page.goto('/#/settings')
   await upload(page, { app: 'brewmate', version: 1, beans: [{ id: 'legacy-bean', name: 'Кения', createdAt: 123 }] })
-  await expect(status(page)).toContainText('✅ Импортировано')
+  await expect(status(page)).toContainText('✅ Импорт завершён')
   await expect(status(page)).not.toContainText('Личные данные')
   expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toContain('Кения')
 })
@@ -282,7 +283,7 @@ test('an unknown personal version is ignored while the rest of the file imports'
     beans: [{ id: 'bean-v2', name: 'Перу', createdAt: 456 }],
     personal: { version: 2, decisions: [{ logId: 'cup', logCreatedAt: 1, decision: 'Повторить' }], trialSources: [], cva: [] },
   })
-  await expect(status(page)).toContainText('✅ Импортировано')
+  await expect(status(page)).toContainText('✅ Импорт завершён')
   await expect(status(page)).toContainText('Личные данные неизвестного формата не импортированы.')
   expect(await personalCounts(page)).toEqual({ decisions: 0, trialSources: 0, cva: 0 })
   expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toContain('Перу')
@@ -311,7 +312,7 @@ test('a failed personal write is reported separately from a validation error', a
     },
   }
   await upload(page, file)
-  await expect(status(page)).toContainText('✅ Импортировано')
+  await expect(status(page)).toContainText('✅ Импорт завершён')
   await expect(status(page)).toContainText('Не удалось записать личных ключей: 1; остальные данные сохранены.')
   await expect(status(page)).toContainText('Не перенеслось: CVA')
   await expect(status(page)).toContainText('Добавлено решений: 1')

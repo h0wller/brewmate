@@ -7,8 +7,8 @@ export function SkillLevelPicker() {
   return (
     <div className="card" style={{ marginBottom: 12 }}>
       <div className="grow">
-        <div style={{ fontWeight: 600, marginBottom: 6 }}>Уровень знаний</div>
-        <div className="small" style={{ marginBottom: 8 }}>Влияет на подсказки и плотность интерфейса.</div>
+        <div style={{ fontWeight: 600, marginBottom: 6 }}>Подробность подсказок</div>
+        <div className="small" style={{ marginBottom: 8 }}>Меняет подробность подсказок помощника.</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {(Object.keys(LEVEL_LABEL) as SkillLevel[]).map(l => (
             <button key={l} className={'chip' + (level === l ? ' on' : '')}
