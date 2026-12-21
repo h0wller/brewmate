@@ -156,7 +156,8 @@
       "dot/bench-local-ocr": false,
       "dot/english-first-bag": false,
       "dot/305-final-ballot": false,
-      "feat/404-recipe-grind-clicks": false
+      "feat/404-recipe-grind-clicks": false,
+      "feat/backup-personal-cva": false
     }
   }
 }

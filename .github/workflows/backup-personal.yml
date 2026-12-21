@@ -1,0 +1,49 @@
+name: Backup personal CVA
+
+on:
+  pull_request:
+    paths: &backup_personal_paths
+      - 'src/backup.ts'
+      - 'src/backupPersonal.ts'
+      - 'src/SyncSettings.tsx'
+      - 'src/sync/**'
+      - 'e2e/backup-personal-cva.pw.ts'
+      - 'playwright.backup-personal.config.ts'
+      - 'scripts/e2e/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/backup-personal.yml'
+  push:
+    branches: [main]
+    paths: *backup_personal_paths
+
+permissions:
+  contents: read
+
+jobs:
+  backup-personal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test the personal backup round trip
+        run: npx playwright test --config playwright.backup-personal.config.ts
+      - name: Upload the Playwright report, traces and screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-personal-cva-report
+          path: |
+            playwright-report/**
+            test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
