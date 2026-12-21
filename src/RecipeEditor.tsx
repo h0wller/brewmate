@@ -19,6 +19,7 @@ import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
+import { sameWaterRecord } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
 
 export function RecipeEditor({
@@ -62,9 +63,7 @@ export function RecipeEditor({
     catch { return null }
   })
   const plannedWater = waterSnapshot(r.waterPlan)
-  const waterChoice = plannedWater && waterChoices?.find(p =>
-    p.name === plannedWater.name && p.gh === plannedWater.gh &&
-    p.alkalinity === plannedWater.alkalinity && p.tds === plannedWater.tds)
+  const waterChoice = plannedWater && waterChoices?.find(p => sameWaterRecord(p, plannedWater))
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
   const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },

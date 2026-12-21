@@ -56,6 +56,29 @@ describe('резервная копия', () => {
     expect(restored.logs[0].waterTdsBand).toBe('high')
   })
 
+  it('keeps exact V60 mix snapshots apart on restore and never invents missing doses', () => {
+    const plan = { title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1 }
+    const composition = { name: 'Фильтр', gh: 40, alkalinity: 0 }
+    const stock = { name: 'Mg', axis: 'gh' as const, concentration: 1000, ml: 40 }
+    const mix = { finalMl: 1000, base: { gh: 0, alkalinity: 0 }, parts: [stock] }
+    const waterPlan = { ...composition, mix }
+    const waterSnapshot = { ...composition, mix: { ...mix, parts: [{ ...stock, concentration: 2000, ml: 20 }] } }
+    const data = {
+      ...emptyData(),
+      recipes: [{ ...plan, id: 'exact', waterPlan }, { ...plan, id: 'old', waterPlan: composition }],
+      logs: [{ ...plan, id: 'cup', startedAt: 1, durationS: 180, waterPlan, waterSnapshot }],
+    }
+    const backup = makeBackup(data, mine)
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(backup)))
+    expect(restored.recipes.map(recipe => recipe.waterPlan)).toEqual([waterPlan, composition])
+    expect(restored.logs[0]).toMatchObject({ waterPlan, waterSnapshot })
+    const broken = JSON.parse(JSON.stringify(backup))
+    delete broken.recipes[0].waterPlan.mix.parts[0].ml
+    const recovered = sanitizeData(parseBackupJson(JSON.stringify(broken)))
+    expect(recovered.recipes[0].waterPlan).toEqual(composition)
+    expect(recovered.logs[0].waterSnapshot).toEqual(waterSnapshot)
+  })
+
   it('rejects malformed backup JSON for the import error handler', () => {
     expect(() => parseBackupJson('{broken json')).toThrow()
   })

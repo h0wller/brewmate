@@ -153,7 +153,7 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
     if (target) {
       if (!validChange(plan, 'waterPlan', target, grinder, source.waterSnapshot) ||
           !sameWaterRecord(target, recipe.waterPlan) ||
-          JSON.stringify({ ...next, title: plan.title }) !== JSON.stringify(plan)) continue
+          JSON.stringify({ ...next, title: plan.title, waterPlan: plan.waterPlan }) !== JSON.stringify(plan)) continue
       try {
         if (localStorage.getItem(sourceKey(recipe.id)) === identity) pending.push(recipe)
       } catch { return [] }

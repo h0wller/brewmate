@@ -28,6 +28,7 @@ import { FirstBrewCard } from './FirstBrewCard'
 import { checkPreparedV60Open, PreparedV60Card, selectPreparedV60 } from './ui/shell/PreparedV60Card'
 import { readPreparedV60SessionPresence } from './ui/shell/preparedV60SessionPresence'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from './water/tds'
+import { MixInstruction } from './water/MixInstruction'
 import { describeWater, waterSnapshot } from './water/profiles'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
@@ -219,7 +220,8 @@ export default function App() {
         return 'Не удалось проверить серию. Обновите журнал перед повтором.'
       }
     }
-    const waterPlan = log.method === 'v60' && waterSnapshot(log.waterTrialTarget) ? waterSnapshot(log.waterSnapshot) : undefined
+    const actual = log.method === 'v60' ? waterSnapshot(log.waterSnapshot) : undefined
+    const waterPlan = waterSnapshot(log.waterTrialTarget) || (!plan.waterPlan && actual?.mix) ? actual : undefined
     const recipe = stamp({ ...plan, ...(waterPlan ? { waterPlan } : {}), id: uid(), createdAt: Date.now() })
     const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
@@ -553,6 +555,7 @@ export default function App() {
             <div className="timer-summary">
               {recipeContext(r)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
+              {r.method === 'v60' && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
               {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
                 <div className="small">Помол не указан в плане.</div>}
