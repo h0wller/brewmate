@@ -1,4 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
+import { planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
@@ -568,6 +569,8 @@ export default function App() {
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
         const grind = r && grindView ? formatGrind(r.grind, { withGrinder: true }) : ''
+        const savedGrindUnconfirmed = !!grindView?.saved && grindView.match !== 'same'
+        const canSetGrind = r && grindView && (!grindView.saved || savedGrindUnconfirmed) && !hasHiddenGrindFields(rawRecipes, r.id)
         const grindCaveat = r && grindView && (grindView.saved || grindView.savedApprox || r.grind?.grinder)
           ? grindView.match === 'different'
             ? 'В профиле другая кофемолка. Не переносите настройку напрямую.'
@@ -592,16 +595,18 @@ export default function App() {
               {recipeContext(r)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
-              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
+              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
+                Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
+              </div>}
               {grindView && !grindView.hasGrind &&
                 <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
                 <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
-              {grindView?.saved && <div className="small">Настройка сохранена в плане.</div>}
+              {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}
               {grindView?.savedApprox && !grindView.saved &&
                 <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
               {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {grindView && !grindView.saved &&
+              {canSetGrind &&
                 <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
@@ -835,22 +840,26 @@ export default function App() {
           {!recipesUnavailable && !recipesAreEmpty && (
             <p className="library-count">Рецептов: {recipes.length}</p>
           )}
-          {recipes.map(r => (
-            <div className="card library-record recipe-card" key={r.id}>
-              <a className="grow library-record-primary" href={formatRoute({ name: 'timer', id: r.id })}>
-                <div className="library-record-title">{r.title}</div>
-                {recipeContext(r)}
-                <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
-              </a>
-              <button type="button" className={'heart library-record-action' + (r.favorite ? ' on' : '')}
-                aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
-                onClick={() => {
-                  saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
-                }}>
-                {r.favorite ? '♥' : '♡'}
-              </button>
-            </div>
-          ))}
+          {recipes.map(r => {
+            const plannedWater = waterSnapshot(r.waterPlan)
+            return (
+              <div className="card library-record recipe-card" key={r.id}>
+                <a className="grow library-record-primary" href={formatRoute({ name: 'timer', id: r.id })}>
+                  <div className="library-record-title">{r.title}</div>
+                  {recipeContext(r)}
+                  <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
+                  {plannedWater && <div className="meta">Вода по плану: {plannedWater.name}</div>}
+                </a>
+                <button type="button" className={'heart library-record-action' + (r.favorite ? ' on' : '')}
+                  aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
+                  onClick={() => {
+                    saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
+                  }}>
+                  {r.favorite ? '♥' : '♡'}
+                </button>
+              </div>
+            )
+          })}
         </div>
       )
     }
@@ -862,7 +871,7 @@ export default function App() {
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
       {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
-      {recipe.planOrigin && <><br />Откуда: {recipe.planOrigin.source} · {recipe.planOrigin.reason}</>}
+      {recipe.planOrigin && <><br />Откуда: {planOriginText(recipe.planOrigin)}</>}
     </div>
   }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id

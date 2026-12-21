@@ -59,6 +59,16 @@ describe('planConcentrateDoses · buffer only, zero hardness target', () => {
       expect(r.ok).toBe(true)
     }
   })
+  it('uses only buffer if dilution of a known nonzero GH reaches both targets', () => {
+    const r = planConcentrateDoses(input({
+      base: { gh: 50, alkalinity: 0 }, target: { gh: 45, alkalinity: 100 },
+      stocks: { ca: 0, mg: 0, buffer: 1000 },
+    }))
+    expect(r).toMatchObject({
+      ok: true, doses: { ca: 0, mg: 0, buffer: 100 }, baseTopUp: 900,
+      actual: { gh: 45, alkalinity: 100 },
+    })
+  })
   it('still asks for a buffer when alkalinity is wanted and none is selected', () => {
     expect(planConcentrateDoses(input({ target: { gh: 0, alkalinity: 25 }, stocks: { ca: 0, mg: 0, buffer: 0 } })))
       .toEqual({ ok: false, reason: 'missing-bottle' })
