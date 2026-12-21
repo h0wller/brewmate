@@ -145,6 +145,40 @@ test.describe('Mukera Switch new recipe', () => {
       await expectNoOverflow(page)
     })
 
+    test(`exact Mukera lots stay distinct and a bare name is not linked at ${width}px`, async ({ page }) => {
+      const SOAKING = { ...MUKERA, id: 'soaking' }
+      const ANAEROBIC = { ...MUKERA, id: 'anaerobic', name: 'Эфиопия Мукера Анаэробный' }
+      const BARE = { ...MUKERA, id: 'bare', name: 'Мукера' }
+      await seed(page, { beans: [SOAKING, ANAEROBIC, BARE] })
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      const openLot = async (id: string) => {
+        await page.goto('/#/beans/' + id)
+        return page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
+      }
+      const soaking = await openLot(SOAKING.id)
+      await expect(soaking).toHaveCount(1)
+      await soaking.locator('summary').click()
+      await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
+      await expect(soaking).toContainText('Гедео')
+      const anaerobic = await openLot(ANAEROBIC.id)
+      await expect(anaerobic).toHaveCount(1)
+      await anaerobic.locator('summary').click()
+      await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' }))
+        .toHaveAttribute('href', 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic')
+      await expect(anaerobic).toContainText('Гедеб')
+      await expect(await openLot(BARE.id)).toHaveCount(0)
+
+      // A bare "Мукера" also gets no lot facts in the new-recipe origin block.
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(BARE.id)
+      await methodSelect(page).selectOption('hario-switch')
+      const origin = originPanel(page)
+      await expect(origin).toContainText('Базовый рецепт Hario Switch')
+      await expect(origin).not.toContainText('Tasty Coffee')
+      await expect(origin.getByRole('link', { name: 'Открыть карточку лота' })).toHaveCount(0)
+      await expectNoOverflow(page)
+    })
+
     test(`a successful Switch cup becomes the source of the plan at ${width}px`, async ({ page }) => {
       await seed(page, { beans: [MUKERA], logs: [MUKERA_CUP], decisions: { [decisionKey(MUKERA_CUP)]: 'Повторить' } })
       await openNewRecipe(page, width)
