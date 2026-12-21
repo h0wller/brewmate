@@ -127,6 +127,12 @@ export function compareChecks(a: GrindCheck, b: GrindCheck): GrindComparison {
 
   if (a.size !== b.size) notes.push('Замеры целились в разные уровни крупности: это не повтор одного эксперимента.')
 
+  /* Оценки D50 уже с поправкой, поэтому разные поправки делают дельту неоднородной. */
+  if (d50Change?.basis === 'photo' && finite(a.calibrationFactor) && finite(b.calibrationFactor)
+    && Math.abs(a.calibrationFactor - b.calibrationFactor) > 0.005) {
+    notes.push(`Поправки калибровки различаются (×${a.calibrationFactor.toFixed(2)} и ×${b.calibrationFactor.toFixed(2)}): часть разницы D50 может быть из-за калибровки, а не помола.`)
+  }
+
   return {
     a: va, b: vb, comparable,
     ...(incomparableReason ? { incomparableReason } : {}),

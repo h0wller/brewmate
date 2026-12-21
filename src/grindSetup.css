@@ -59,7 +59,7 @@
 .grind-history-row .x { grid-column: 2; grid-row: 1; align-self: start; min-inline-size: 44px; min-block-size: 44px; }
 .grind-history-pick { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin: 0; min-block-size: 44px; white-space: normal; }
 .grind-history-pick:disabled { opacity: .5; cursor: default; }
-.grind-history-pick:focus-visible, .grind-history-row .x:focus-visible, .grind-details summary:focus-visible {
+.grind-history-pick:focus-visible, .grind-history-row .x:focus-visible, .grind-details summary:focus-visible, .grind-history h2:focus-visible {
   outline: 2px solid var(--bmux-accent);
   outline-offset: 2px;
 }

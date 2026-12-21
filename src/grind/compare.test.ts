@@ -150,6 +150,12 @@ describe('сравнение замеров', () => {
     expect(new Set(cmp.missing).size).toBe(cmp.missing.length)
   })
 
+  it('фото+фото с разной калибровкой — предупреждение, что часть разницы может быть из-за поправки', () => {
+    const cmp = compareChecks(check({ calibrationFactor: 1 }), check({ d50: 650, calibrationFactor: 0.9 }))
+    expect(cmp.d50Change).toEqual({ from: 600, to: 650, delta: 50, basis: 'photo' })
+    expect(cmp.notes).toContain('Поправки калибровки различаются (×1.00 и ×0.90): часть разницы D50 может быть из-за калибровки, а не помола.')
+  })
+
   it('без запрещённых формулировок про «идеальный» и «точный» помол', () => {
     const cmp = compareChecks(check({}), check({ setting: 24, d50: 750 }))
     const text = JSON.stringify(cmp)

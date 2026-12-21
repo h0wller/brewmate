@@ -8,7 +8,8 @@ on:
       - 'src/grindSetup.css'
       - 'src/grinders/**'
       - 'src/backup*.ts'
-      - 'src/sync/merge.ts'
+      - 'src/storage.ts'
+      - 'src/sync/**'
       - 'e2e/grind-offline-cycle.pw.ts'
       - 'e2e/grind-setup-mobile.pw.ts'
       - 'playwright.grind.config.ts'
@@ -49,7 +50,7 @@ jobs:
           name: grind-offline-cycle-walkthrough
           path: |
             test-results/**/grind-*.png
-            test-results/**/axe-*.json
+            test-results/**/axe-*
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the Playwright report and traces

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { GrindCheck } from './store'
 import { checkView, compareChecks } from './compare'
 import type { GrindCheckView, GrindComparison } from './compare'
@@ -57,6 +57,9 @@ export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
   hasCurve: boolean
 }) {
   const [picked, setPicked] = useState<string[]>([])
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  /* После удаления/очистки нажатая кнопка исчезает: возвращаем фокус на заголовок секции, а не на body. */
+  const focusHeading = () => headingRef.current?.focus()
   const rows = useMemo(() => [...checks].sort((a, b) => b.at - a.at).slice(0, 200), [checks])
   const ids = new Set(rows.map(c => c.id))
   const chosen = picked.filter(id => ids.has(id))
@@ -74,11 +77,12 @@ export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
     if (!window.confirm('Удалить этот замер?')) return
     setPicked(p => p.filter(x => x !== id))
     onDeleteCheck(id)
+    focusHeading()
   }
 
   return (
     <section className="grind-history" aria-label="История замеров">
-      <h2>История замеров</h2>
+      <h2 ref={headingRef} tabIndex={-1}>История замеров</h2>
       <p className="small">{hasCurve
         ? 'Для совета по настройке используются прошлые замеры на этой кофемолке.'
         : 'Чтобы уточнить совет по настройке, сделай замеры на двух разных настройках.'}</p>
@@ -144,7 +148,7 @@ export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
               {comparison.b.warnings.map((w, i) => <li key={`b${i}`}>B: {w}</li>)}
             </ul>}
 
-          <button type="button" className="btn secondary" onClick={() => setPicked([])}>Очистить сравнение</button>
+          <button type="button" className="btn secondary" onClick={() => { setPicked([]); focusHeading() }}>Очистить сравнение</button>
         </section>
       )}
     </section>

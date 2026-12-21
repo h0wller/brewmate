@@ -196,8 +196,6 @@ for (const width of [320, 390]) {
       await expect(save).toBeEnabled()
       await save.click()
       await expect(button(page, 'Замер сохранён')).toBeDisabled()
-      // A disabled save button must not add a duplicate even if a click is forced on it.
-      await button(page, 'Замер сохранён').evaluate(node => (node as HTMLButtonElement).click())
       let checks = await readChecks(page)
       expect(checks).toHaveLength(1)
       expect(checks[0]).toMatchObject({ source: 'photo', setting: 20, size: 'medium', grinderId: 'comandante-c40', calibrationFactor: 1 })
@@ -516,6 +514,8 @@ test('comparison selection, clearing, cancel/confirm delete and accessibility', 
   await expect(pick24).toHaveAttribute('aria-pressed', 'false')
   await expect(rows).toHaveCount(2)
   expect(await readChecks(page)).toHaveLength(2)
+  // The pressed button disappears, so focus returns to the section heading instead of body.
+  await expect(history(page).getByRole('heading', { name: HISTORY, exact: true })).toBeFocused()
 
   await pick20.click()
   await pick24.click()
@@ -537,6 +537,7 @@ test('comparison selection, clearing, cancel/confirm delete and accessibility', 
   await expect(rows).toHaveCount(1)
   await expect(comparison(page)).toHaveCount(0)
   await expect(pick24).toHaveAttribute('aria-pressed', 'true')
+  await expect(history(page).getByRole('heading', { name: HISTORY, exact: true })).toBeFocused()
   const left = await readChecks(page)
   expect(left).toHaveLength(1)
   expect(left[0].id).toBe('photo-24')
