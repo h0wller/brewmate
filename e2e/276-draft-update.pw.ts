@@ -159,8 +159,8 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
 test('settings choices fit above the bottom navigation on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
-  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
-  if (await consent.isVisible()) await consent.click()
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true)
+  await expect(page.getByText('BrewMate готов работать офлайн', { exact: true })).toBeHidden()
   for (const action of [
     page.getByRole('button', { name: 'Скачать копию', exact: true }),
     page.getByRole('button', { name: 'Загрузить из файла', exact: true }),

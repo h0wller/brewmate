@@ -879,7 +879,7 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
-      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} />
+      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>
   )
 }
