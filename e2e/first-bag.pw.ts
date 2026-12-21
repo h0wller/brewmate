@@ -380,7 +380,7 @@ test('unclassified local text waits for manual entry and can fill chosen fields 
   await chooser.setFiles({ name: 'unlabelled.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
   await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось заполнить поля', { timeout: 60_000 })
+  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать: Название зерна', { timeout: 60_000 })
   await expect(bag.getByText('Повторить распознавание', { exact: true })).toHaveCount(0)
   await bag.getByRole('button', { name: 'Повторить на устройстве', exact: true }).press('Enter')
   await expect(bag.getByRole('status')).toContainText('Не удалось прочитать: Название зерна', { timeout: 30_000 })
