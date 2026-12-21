@@ -261,7 +261,7 @@ test('opening a saved profile trial offline focuses its visible heading without 
             ? `Исходная чашка: ${baseline.title}.`
             : 'Исходная чашка: запись недоступна.', { exact: false })).toBeVisible()
 
-          const notes = page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+          const notes = page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true })
           await notes.fill('Заметка')
           await expect(notes).toBeFocused()
           await page.keyboard.type(' о пробе')
