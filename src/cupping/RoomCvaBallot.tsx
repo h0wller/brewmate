@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { CVA_DESCRIPTOR_GROUPS } from './cvaDescriptors'
 import { CvaAssessmentFields } from './CvaAssessmentFields'
 import { affectiveScore, validScale, type CvaRecord } from './cva'
@@ -16,16 +16,17 @@ function completedRoomCvaLots(method: Method, lots: readonly CvaRecord[]) {
  * Controlled editor for the participant's private drafts. The room must supply
  * stable lot IDs and own persistence, delivery, and the server's acknowledgement.
  */
-export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields, descriptiveIndices, descriptiveFinal, onChange }: {
+export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields, descriptiveIndices, descriptiveFinal, selectedId, onSelect, onChange }: {
   method: Method
   lots: readonly RoomCvaDraft[]
   disabled?: boolean
   affectiveFields?: { indices: readonly number[]; showReview: boolean }
   descriptiveIndices?: readonly number[]
   descriptiveFinal?: boolean
+  selectedId?: string
+  onSelect: (lotId: string) => void
   onChange: (lotId: string, patch: Partial<RoomCvaDraft>) => void
 }) {
-  const [selectedId, select] = useState(lots[0]?.id)
   const panel = useId()
   const selected = lots.find(lot => lot.id === selectedId) ?? lots[0]
   if (!selected) return null
@@ -48,7 +49,7 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
       {lots.map((lot, index) => <button key={lot.id} type="button"
         className={'chip' + (lot.id === selected.id ? ' on' : '')}
         aria-controls={panel} aria-pressed={lot.id === selected.id}
-        onClick={() => select(lot.id)}>
+        onClick={() => onSelect(lot.id)}>
         {index + 1}. {lot.name}
         {completed([lot]) === 1 ? ' · заполнен' : ''}
       </button>)}
