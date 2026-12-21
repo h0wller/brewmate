@@ -1,9 +1,10 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
+import { waterSnapshot } from '../water/profiles'
 import { isWaterTdsBand } from '../water/tds'
 import { readSnapshotGrind } from '../grinders/grind'
 
 export type RepeatPlan = Pick<Recipe,
-  'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand'>
+  'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterPlan'>
 
 export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
   if (!Array.isArray(steps)) return false
@@ -45,6 +46,7 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
     : title
   return {
     title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
+    waterPlan: method === 'v60' ? waterSnapshot(log.waterPlan) : undefined,
     grind: snapshotGrind,
     steps: steps.map(({ duration, pourTo, note, valve }) => ({ duration, pourTo, note, ...(valve ? { valve } : {}) })),
   }

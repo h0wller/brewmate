@@ -4,6 +4,7 @@ import { Icon } from '../ui/shell/Icon'
 import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
+import { MixSteps } from './MixInstruction'
 import './water.css'
 
 const calculatedSource = 'Расчёт из концентратов (не измерение)'
@@ -89,13 +90,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         {draft.mix && <section aria-label="Рецепт смеси">
           <h3>Рецепт смеси</h3>
           <p>Это исходная инструкция на момент расчёта, а не текущие значения бутылок. Изменение или удаление бутылки её не переписывает.</p>
-          <p>Конечный объём: {draft.mix.finalMl} мл. Основа: GH {draft.mix.base.gh ?? 'неизвестно'} мг/л CaCO₃ · щёлочность {draft.mix.base.alkalinity ?? 'неизвестно'} мг/л CaCO₃.</p>
-          <ul>
-            {draft.mix.parts.map((part, index) => <li key={index}>
-              {part.name}: {part.axis === 'gh' ? 'GH' : 'щёлочность'} {part.concentration} мг/л CaCO₃ · отмерить {part.ml} мл
-            </li>)}
-          </ul>
-          <p>Дозы концентратов — в мерную посуду, затем вода до конечного объёма. Это расчёт, не измерение.</p>
+          <MixSteps mix={draft.mix} />
         </section>}
         <details open={amounts.some(([key]) => draft[key] !== undefined) || !!draft.source}>
           <summary>Состав</summary>
