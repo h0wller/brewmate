@@ -160,6 +160,7 @@
       "dot/305-final-ballot": false,
       "feat/404-recipe-grind-clicks": false,
       "feat/backup-personal-cva": false,
+      "dot/journal-duration-labels": false,
       "dot/equipment-catalog-cron": false,
       "dot/changelog-water-sl28": false
     }
