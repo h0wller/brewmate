@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { bottleConcentration, bottleUnit, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 import { parseAmount, type MixRecipe } from './profiles'
 import type { MassMixRecipe } from './massMix'
-import { planConcentrateDoses, dosePlanReasonText, type DosePlan } from './planDoses'
+import { baseFractionWithoutHardness, planConcentrateDoses, dosePlanReasonText, type DosePlan } from './planDoses'
 
 type Slot = 'ca' | 'mg' | 'buffer'
 const slotTitle: Record<Slot, string> = { ca: 'Кальций', mg: 'Магний', buffer: 'Буфер' }
+const missingShare = 'Выбери вклад кальция и магния в добавленную жёсткость.'
 const doseKey: Record<Slot, 'ca' | 'mg' | 'buffer'> = { ca: 'ca', mg: 'mg', buffer: 'buffer' }
 
 function slotBottles(bottles: ConcentrateBottle[], slot: Slot) {
@@ -22,7 +23,9 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
   const [finalText, setFinalText] = useState('1000')
   const [ghText, setGhText] = useState('60')
   const [alkText, setAlkText] = useState('25')
-  const [share, setShare] = useState('0.3333333333333333')
+  const [share, setShare] = useState('')
+  const shareHintId = useId()
+  const shareInput = useRef<HTMLSelectElement>(null)
   const [baseKind, setBaseKind] = useState<'distillate' | 'custom' | 'unknown'>('distillate')
   const [baseGh, setBaseGh] = useState('')
   const [baseAlk, setBaseAlk] = useState('')
@@ -40,22 +43,44 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
   const amountUnit = unit === 'mass' ? 'г' : 'мл'
   const concUnit = unit === 'mass' ? 'мг/кг' : 'мг/л'
 
+  const stocks = {
+    ca: sel.ca ? bottleConcentration(sel.ca) : 0,
+    mg: sel.mg ? bottleConcentration(sel.mg) : 0,
+    buffer: sel.buffer ? bottleConcentration(sel.buffer) : 0,
+  }
+
+  function readComposition() {
+    const base = baseKind === 'distillate' ? { gh: 0, alkalinity: 0 }
+      : baseKind === 'unknown' ? {}
+      : { gh: parseAmount(baseGh), alkalinity: parseAmount(baseAlk) }
+    return { base, gh: parseAmount(ghText), alk: parseAmount(alkText) }
+  }
+
+  let chooseShare = false
+  if (sel.ca && sel.mg && !mixed) {
+    try {
+      const { base, gh, alk } = readComposition()
+      chooseShare = gh !== undefined && gh > 0 && alk !== undefined &&
+        base.gh !== undefined && base.alkalinity !== undefined &&
+        baseFractionWithoutHardness(base, { gh, alkalinity: alk }, stocks.buffer) === undefined
+    } catch { /* Invalid numbers are explained on submit. */ }
+  }
+
   function calculate() {
     setError(''); setResult(null)
     if (!bottles) { setError('Не удалось прочитать концентраты.'); return }
     if (mixed) { setError('Нельзя смешивать бутылки по массе и по объёму без измеренной плотности. Выбери бутылки одного типа.'); return }
     try {
-      const final = parseAmount(finalText); const gh = parseAmount(ghText); const alk = parseAmount(alkText); const step = parseAmount(stepText)
+      const final = parseAmount(finalText); const step = parseAmount(stepText)
+      const { base, gh, alk } = readComposition()
       if (!final || !step || gh === undefined || alk === undefined) { setError('Итог и шаг должны быть больше нуля, цель — числом от нуля.'); return }
-      const base = baseKind === 'distillate' ? { gh: 0, alkalinity: 0 }
-        : baseKind === 'unknown' ? {}
-        : { gh: parseAmount(baseGh), alkalinity: parseAmount(baseAlk) }
-      const stocks = {
-        ca: sel.ca ? bottleConcentration(sel.ca) : 0,
-        mg: sel.mg ? bottleConcentration(sel.mg) : 0,
-        buffer: sel.buffer ? bottleConcentration(sel.buffer) : 0,
+      if (chooseShare && !share) {
+        setError(missingShare)
+        shareInput.current?.focus()
+        return
       }
-      const plan = planConcentrateDoses({ unit, final, base, target: { gh, alkalinity: alk }, hardnessShareCa: Number(share), stocks, step })
+      const hardnessShareCa = chooseShare ? Number(share) : sel.ca ? 1 : 0
+      const plan = planConcentrateDoses({ unit, final, base, target: { gh, alkalinity: alk }, hardnessShareCa, stocks, step })
       if (!plan.ok) { setError(dosePlanReasonText(plan.reason, unit)); return }
       setResult({ plan, unit, final, base, sel })
     } catch (e) { setError(e instanceof Error ? e.message : 'Проверь числа.') }
@@ -86,7 +111,10 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
     <p>Выбери свои бутылки и цель — BrewMate посчитает, сколько отвесить или отмерить из каждой и сколько долить основы. Это стартовая цель, а не «идеальная вода для зерна». Расчёт, не измерение.</p>
     {!bottles ? <p role="alert">Не удалось прочитать концентраты. Данные не изменены.</p> : <form className="water-mixer" onChange={() => { setError(''); setResult(null) }} onSubmit={event => { event.preventDefault(); calculate() }}>
       {(['ca', 'mg', 'buffer'] as Slot[]).map(slot => <label key={slot}>{slotTitle[slot]}: бутылка
-        <select value={picked[slot]} onChange={e => setPicked({ ...picked, [slot]: e.currentTarget.value })}>
+        <select value={picked[slot]} onChange={e => {
+          if (slot !== 'buffer') setShare('')
+          setPicked({ ...picked, [slot]: e.currentTarget.value })
+        }}>
           <option value="">Не использовать</option>
           {slotBottles(bottles, slot).map(b => <option key={b.id} value={b.id}>{describeBottle(b)}</option>)}
         </select>
@@ -95,15 +123,6 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
       <label>Итоговая {unit === 'mass' ? 'масса, г' : 'объём, мл'}<input inputMode="decimal" value={finalText} onChange={e => setFinalText(e.currentTarget.value)} /></label>
       <label>Цель GH, {concUnit} CaCO₃<input inputMode="decimal" value={ghText} onChange={e => setGhText(e.currentTarget.value)} /></label>
       <label>Цель щёлочность, {concUnit} CaCO₃<input inputMode="decimal" value={alkText} onChange={e => setAlkText(e.currentTarget.value)} /></label>
-      <label>Доля кальция в жёсткости
-        <select value={share} onChange={e => setShare(e.currentTarget.value)}>
-          <option value="0.3333333333333333">Mg больше (Ca 1/3)</option>
-          <option value="0.5">Поровну</option>
-          <option value="0.6666666666666666">Ca больше (Ca 2/3)</option>
-          <option value="1">Весь кальций</option>
-          <option value="0">Весь магний</option>
-        </select>
-      </label>
       <label>Основа
         <select value={baseKind} onChange={e => setBaseKind(e.currentTarget.value as typeof baseKind)}>
           <option value="distillate">Дистиллят (GH 0 / щёлочность 0)</option>
@@ -115,13 +134,31 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
         <label>GH основы, {concUnit}<input inputMode="decimal" value={baseGh} onChange={e => setBaseGh(e.currentTarget.value)} /></label>
         <label>Щёлочность основы, {concUnit}<input inputMode="decimal" value={baseAlk} onChange={e => setBaseAlk(e.currentTarget.value)} /></label>
       </>}
+      {chooseShare && <div>
+        <label>Кальций и магний: вклад в добавленную жёсткость
+          <select ref={shareInput} name="hardness-share" value={share} aria-describedby={shareHintId}
+            aria-invalid={error === missingShare} onChange={e => setShare(e.currentTarget.value)}>
+            <option value="">Выбери пропорцию</option>
+            <option value="0.5">Поровну</option>
+            <option value="0.3333333333333333">Больше магния (⅔)</option>
+            <option value="0.6666666666666666">Больше кальция (⅔)</option>
+            <option value="0">Только магний</option>
+            <option value="1">Только кальций</option>
+          </select>
+        </label>
+        <p id={shareHintId}>Это вклад бутылок в жёсткость, не доля по массе и не совет для зерна.</p>
+      </div>}
       <label>Шаг инструмента, {amountUnit}<input inputMode="decimal" value={stepText} onChange={e => setStepText(e.currentTarget.value)} /></label>
       <button type="submit" className="btn">Рассчитать дозы</button>
       {error && <p role="alert">{error}</p>}
       {result && <div>
         <div role="status">
-        <p>Отвесь/отмерь: {(['ca', 'mg', 'buffer'] as Slot[]).filter(s => result.sel[s]).map(s =>
-          `${slotTitle[s]} ${num.format(result.plan.doses[doseKey[s]])} ${amountUnit}`).join(' · ')}.</p>
+        {result.sel.ca && !result.sel.mg && result.plan.doses.ca > 0 && <p>Добавленную жёсткость даст кальций.</p>}
+        {result.sel.mg && !result.sel.ca && result.plan.doses.mg > 0 && <p>Добавленную жёсткость даст магний.</p>}
+        <p>{Object.values(result.plan.doses).some(dose => dose > 0)
+          ? 'Отвесь/отмерь: ' + (['ca', 'mg', 'buffer'] as Slot[]).filter(s => result.plan.doses[doseKey[s]] > 0).map(s =>
+            `${slotTitle[s]} ${num.format(result.plan.doses[doseKey[s]])} ${amountUnit}`).join(' · ') + '.'
+          : 'Концентраты не нужны.'}</p>
         <p>Долить основы: {num.format(result.plan.baseTopUp)} {amountUnit} — до итоговых {num.format(result.final)} {amountUnit}, не к уже готовому итогу.</p>
         <p>После округления: GH {num.format(result.plan.actual.gh)} · щёлочность {num.format(result.plan.actual.alkalinity)} {concUnit} CaCO₃.</p>
         <p>Это расчёт, не измерение. TDS и pH не рассчитаны.</p>
