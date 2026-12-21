@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatRoute, parseRoute } from '../route'
-import { parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles } from './profiles'
+import { loadWaterProfiles, parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles, WATER_KEY } from './profiles'
 
 const a = { id: 'a', name: 'Из фильтра' }
 const b = { id: 'b', name: 'Своя смесь', gh: 0, tds: 15.5 }
@@ -66,6 +66,18 @@ describe('рецепт смеси в профиле воды', () => {
   it('не переписывает сохранённую инструкцию при слиянии с копией того же id', () => {
     const stale = { ...withMix, mix: { ...mix, parts: [{ name: 'Старая', axis: 'gh' as const, concentration: 1, ml: 1 }] } }
     expect(mergeWaterProfiles([withMix], [stale])).toEqual([withMix])
+  })
+
+  it('keeps both stored profiles readable when one mix is damaged', () => {
+    const good = { ...a, gh: 40, mix }
+    const broken = { ...b, mix: { finalMl: 0, parts: [] } }
+    const raw = JSON.stringify([good, broken])
+    const storage = { getItem: (key: string) => key === WATER_KEY ? raw : null }
+    // A damaged optional recipe must not hide the other profile or block the backup.
+    expect(loadWaterProfiles(storage)).toEqual([good, b])
+    expect(storage.getItem(WATER_KEY)).toBe(raw)
+    // External import stays strict.
+    expect(() => waterProfilesFrom({ waterProfiles: [broken] })).toThrow()
   })
 
   it.each([

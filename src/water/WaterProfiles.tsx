@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
-import { loadWaterProfiles, parseAmount, saveWaterProfiles, type WaterProfile } from './profiles'
+import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
 import './water.css'
@@ -15,9 +15,11 @@ const amounts = [
 ] as const
 
 export function WaterProfiles({ onBack }: { onBack: () => void }) {
-  const [profiles, setProfiles] = useState(() => {
-    try { return loadWaterProfiles() } catch { return null }
+  const [stored, setStored] = useState(() => {
+    try { return readLocalWaterProfiles() } catch { return null }
   })
+  const profiles = stored?.profiles ?? null
+  const mixUnavailable = stored?.mixUnavailable ?? []
   const [draft, setDraft] = useState<WaterProfile | null>(null)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -36,7 +38,11 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
     if (!profiles) return
     try {
       saveWaterProfiles(profiles, next)
-      setProfiles(next)
+      setStored(previous => previous && {
+        profiles: next,
+        mixUnavailable: previous.mixUnavailable.filter(id =>
+          next.some(profile => profile.id === id && profile.mix === undefined)),
+      })
       open(null)
       setNotice(message)
     } catch (e) {
@@ -78,6 +84,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             <button type="button" className="chip" key={title} aria-pressed={name === title}
               onClick={() => setName(title)}>{title}</button>)}
         </div>}
+        {draft.id && !draft.mix && mixUnavailable.includes(draft.id) &&
+          <p role="status">Инструкция смеси недоступна: сохранённые данные повреждены. Показатели воды профиля сохранены.</p>}
         {draft.mix && <section aria-label="Рецепт смеси">
           <h3>Рецепт смеси</h3>
           <p>Это исходная инструкция на момент расчёта, а не текущие значения бутылок. Изменение или удаление бутылки её не переписывает.</p>
@@ -135,7 +143,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             <span className="library-record-title">{profile.name}</span>
             <span className="meta">{[amounts.filter(([key]) => profile[key] !== undefined)
               .map(([key, label, unit]) => (key === 'gh' ? 'GH' : label) + ' ' + profile[key] + ' ' + unit)
-              .join(' · ') || 'Без измерений', profile.mix ? 'рецепт смеси' : undefined].filter(Boolean).join(' · ')}</span>
+              .join(' · ') || 'Без измерений', mixUnavailable.includes(profile.id) ? 'рецепт смеси недоступен'
+              : profile.mix ? 'рецепт смеси' : undefined].filter(Boolean).join(' · ')}</span>
           </button>
           <Icon name="arrow" size={18} />
         </div>)}

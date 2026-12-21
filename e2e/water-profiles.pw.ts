@@ -358,3 +358,53 @@ test('calculated mix becomes one offline water profile only after saving', async
     expect(await restored.evaluate(key => JSON.parse(localStorage.getItem(key)!), WATER_KEY)).toEqual([expected])
   } finally { await clean.close() }
 })
+
+test('a damaged local mix stays readable, exports without it and restores by backup', async ({ page, context, browser, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const good = {
+    id: 'mix-good', name: 'Хорошая', gh: 40, alkalinity: 12.5,
+    mix: { finalMl: 1000, base: { gh: 0 }, parts: [{ name: 'Магний', axis: 'gh', concentration: 1000, ml: 40 }] },
+  }
+  const broken = { id: 'mix-broken', name: 'Битая', gh: 10, mix: { finalMl: 0, parts: [] } }
+  const raw = JSON.stringify([good, broken])
+  await context.addInitScript(({ key, raw }) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, raw)
+  }, { key: WATER_KEY, raw })
+  await page.goto('/#/lab/water')
+  // Both profiles are readable; only the damaged recipe is reported unavailable.
+  await expect(record(page, 'Хорошая')).toContainText('рецепт смеси')
+  await expect(record(page, 'Битая')).toContainText('рецепт смеси недоступен')
+  await record(page, 'Битая').click()
+  await expect(page.getByText(/Инструкция смеси недоступна/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Рецепт смеси' })).toHaveCount(0)
+  await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue('10')
+  await button(page, 'Отмена').click()
+  // Reading never rewrites the stored bytes.
+  expect(await page.evaluate(key => localStorage.getItem(key), WATER_KEY)).toBe(raw)
+  await noOverflow(page)
+  await page.screenshot({ fullPage: true, path: test.info().outputPath('damaged-mix-list-320.png') })
+
+  await page.goto('/#/settings')
+  const downloading = page.waitForEvent('download')
+  await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
+  const downloaded = await readFile(await (await downloading).path())
+  // The profile and its water values are exported; the damaged recipe is not.
+  expect(JSON.parse(downloaded.toString()).waterProfiles).toEqual([good, { id: 'mix-broken', name: 'Битая', gh: 10 }])
+
+  const clean = await browser.newContext({ baseURL })
+  try {
+    const restored = await clean.newPage()
+    await restored.goto('/#/settings')
+    await backup(restored).locator('input[type=file]').setInputFiles({
+      name: 'water.json', mimeType: 'application/json', buffer: downloaded,
+    })
+    await expect(backup(restored).getByRole('status')).toContainText('Добавлено профилей воды: 2')
+    await restored.goto('/#/lab/water')
+    await record(restored, 'Хорошая').click()
+    await expect(restored.getByRole('region', { name: 'Рецепт смеси' })).toContainText('отмерить 40 мл')
+    await button(restored, 'Отмена').click()
+    await record(restored, 'Битая').click()
+    await expect(restored.getByLabel(/Общая жёсткость/)).toHaveValue('10')
+    await expect(restored.getByRole('region', { name: 'Рецепт смеси' })).toHaveCount(0)
+  } finally { await clean.close() }
+})
