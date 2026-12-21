@@ -4,6 +4,7 @@ import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
 import { sameWaterRecord } from './waterTrial'
+import { largestClosedPour } from './switchCapacity'
 
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
 export type Decision = typeof decisions[number]
@@ -206,4 +207,126 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
     if (source.method !== 'v60') break
   }
   return pending
+}
+
+export type TasteImprove = 'too-strong' | 'too-weak' | 'sour' | 'bitter'
+export type TasteClarify = 'sharp' | 'soft' | 'harsh' | 'dry'
+export interface TasteAnswers {
+  liked: string[]
+  improve?: TasteImprove
+  clarify?: TasteClarify
+}
+
+export type TasteProposal =
+  | {
+      kind: 'trial'
+      field: TrialField
+      value: number
+      title: string
+      was: string
+      next: string
+      unchanged: string[]
+      compare: string
+      why: string
+      capacity?: string
+    }
+  | { kind: 'question'; question: string; options: { value: TasteClarify; label: string }[] }
+  | { kind: 'none'; title: string; reason: string }
+
+const round1 = (value: number) => Math.round(value * 10) / 10
+
+/**
+ * One next cup from a short taste request. It only uses fields the existing
+ * trial rules accept and never turns a single taste word into a diagnosis.
+ */
+export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
+  grinder?: Grind['grinder']): TasteProposal {
+  const facts = `Кофе ${plan.doseG} г · вода ${plan.waterG} г`
+  const capacity = (field: TrialField, value: number) => {
+    if (plan.method !== 'hario-switch' || field !== 'waterG' || value <= plan.waterG) return undefined
+    const next = makeTrial(plan, value, 'preview', 0, field, grinder)
+    const before = largestClosedPour(plan)
+    const after = next && largestClosedPour(next)
+    return before !== undefined && after !== undefined
+      ? `Закрытый залив: ${before} → ${after} г. Проверь вместимость Switch.`
+      : 'Вместимость при закрытом клапане неизвестна. Проверь её перед стартом.'
+  }
+  const trial = (field: TrialField, value: number, title: string, why: string): TasteProposal => {
+    if (!validChange(plan, field, value, grinder)) return {
+      kind: 'none', title: 'Не могу предложить числовой шаг',
+      reason: 'План или текущие настройки не позволяют изменить это безопасно. Выбери другую переменную или настрой вручную.',
+    }
+    const next = makeTrial(plan, value, 'preview', 0, field, grinder)
+    if (!next) return { kind: 'none', title: 'Не могу предложить числовой шаг', reason: 'Проверка выполнимости не прошла.' }
+    const note = capacity(field, value)
+    return {
+      kind: 'trial', field, value, title,
+      was: facts,
+      next: `Кофе ${next.doseG} г · вода ${next.waterG} г${next.tempC !== plan.tempC ? ` · ${plan.tempC} → ${next.tempC} °C` : ''}`,
+      unchanged: field === 'tempC'
+        ? [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, 'помол', 'шаги пролива']
+        : field === 'waterG'
+          ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
+          : [`вода ${plan.waterG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'шаги пролива'],
+      compare: field === 'waterG'
+        ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
+        : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
+      why, ...(note ? { capacity: note } : {}),
+    }
+  }
+
+  if (!answers.improve) return {
+    kind: 'none', title: 'Сначала выбери, что улучшить',
+    reason: 'Ответ необязателен для сохранения чашки, но без него я не придумываю цифры.',
+  }
+  const likedFlavor = answers.liked.includes('flavor')
+  if (answers.improve === 'too-strong') {
+    if (plan.method === 'hario-switch') {
+      const value = Math.round(plan.waterG * 1.05)
+      return trial('waterG', value, 'Проверить чуть более разбавленную чашку',
+        `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; вкус, который понравился, сохраняем' : ''}.`)
+    }
+    const value = round1(plan.doseG * 0.95)
+    return trial('doseG', value, 'Проверить чуть более разбавленную чашку',
+      `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Уменьшим дозу при той же воде${likedFlavor ? '; вкус, который понравился, сохраняем' : ''}.`)
+  }
+  if (answers.improve === 'too-weak') {
+    if (plan.method === 'hario-switch') {
+      const value = Math.round(plan.waterG * 0.95)
+      return trial('waterG', value, 'Проверить чуть более крепкую чашку',
+        'Меньше воды при той же дозе повысит концентрацию. Это проверка крепости, а не диагноз экстракции.')
+    }
+    const value = round1(plan.doseG * 1.05)
+    return trial('doseG', value, 'Проверить чуть более крепкую чашку',
+      'Больше кофе при той же воде повысит концентрацию. Это проверка крепости, а не диагноз экстракции.')
+  }
+  if (answers.improve === 'sour' && !answers.clarify) return {
+    kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
+    options: [{ value: 'sharp', label: 'Резкая' }, { value: 'soft', label: 'Мягкая' }],
+  }
+  if (answers.improve === 'bitter' && !answers.clarify) return {
+    kind: 'question', question: 'Горечь жгучая, как у переваренного кофе, или сухая, вяжущая?',
+    options: [{ value: 'harsh', label: 'Жгучая' }, { value: 'dry', label: 'Сухая' }],
+  }
+  if (answers.improve === 'sour') {
+    if (answers.clarify === 'sharp' && plan.method === 'v60' && plan.tempC > 0 && plan.tempC < 99) {
+      return trial('tempC', Math.min(100, plan.tempC + 2), 'Проверить чуть горячее',
+        'Кислота может быть и сортом, и недоэкстракцией. Это одна гипотеза для сравнения, не диагноз.')
+    }
+    return { kind: 'none', title: 'Числовой совет по кислоте не даю',
+      reason: answers.clarify === 'soft'
+        ? 'Мягкая кислота часто относится к сорту и обработке. Не меняй параметры вслепую; сравни две чашки или настрой вручную.'
+        : 'Для этого метода и плана нельзя безопасно изменить один параметр по кислоте. Выбери другую переменную или настрой вручную.' }
+  }
+  if (answers.improve === 'bitter') {
+    if (answers.clarify === 'harsh' && plan.method === 'v60' && plan.tempC > 2) {
+      return trial('tempC', plan.tempC - 2, 'Проверить чуть прохладнее',
+        'Горечь может быть от обжарки, температуры или экстракции. Это одна гипотеза для сравнения, не диагноз.')
+    }
+    return { kind: 'none', title: 'Числовой совет по горечи не даю',
+      reason: answers.clarify === 'dry'
+        ? 'Сухая вяжущая горечь может быть от обжарки или заваривания. Не меняй несколько параметров сразу; настрой вручную.'
+        : 'Для этого метода и плана нельзя безопасно изменить один параметр по горечи. Выбери другую переменную или настрой вручную.' }
+  }
+  return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }

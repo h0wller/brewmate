@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials } from './cupDecision'
+import { isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -243,4 +243,44 @@ it('records a typed Switch setting without inventing a grinder or bypassing a sa
   const guarded = makeTrial(profiled, '4', 'guarded', 2, 'grind', grinder)!
   expect(isLinkedGrindTrial(guarded, [])).toBe(true)
   expect(switchTrialField(profiled, repeatPlanFromLog(guarded)!)).toBe('grind')
+})
+
+it('turns a clear strength request into one feasible trial without touching other fields', () => {
+  const v60 = proposeTasteTrial(plan, { liked: ['flavor'], improve: 'too-strong' })
+  expect(v60).toMatchObject({ kind: 'trial', field: 'doseG', value: 14.3 })
+  if (v60.kind === 'trial') {
+    expect(v60.next).toContain('14.3')
+    expect(v60.unchanged).toContain('вода 250 г')
+    expect(v60.unchanged).toContain('помол')
+    expect(v60.capacity).toBeUndefined()
+  }
+
+  const switchPlan = repeatPlanFromLog({
+    ...cup, id: 'switch', method: 'hario-switch', doseG: 15, waterG: 250,
+    steps: [{ duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' }],
+  })!
+  const stronger = proposeTasteTrial(switchPlan, { liked: [], improve: 'too-strong' })
+  expect(stronger).toMatchObject({ kind: 'trial', field: 'waterG', value: 263 })
+  if (stronger.kind === 'trial') {
+    expect(stronger.unchanged).toContain('доза 15 г')
+    expect(stronger.capacity).toContain('Закрытый залив: 250 → 263 г')
+  }
+})
+
+it('asks one clarifying question instead of inventing a sour or bitter fix', () => {
+  const sour = proposeTasteTrial(plan, { liked: [], improve: 'sour' })
+  expect(sour).toMatchObject({ kind: 'question' })
+  expect(JSON.stringify(sour)).not.toMatch(/\d+\s*(°C|г|клик)/)
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'sour', clarify: 'soft' })).toMatchObject({ kind: 'none' })
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter' })).toMatchObject({ kind: 'question' })
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter', clarify: 'harsh' }))
+    .toMatchObject({ kind: 'trial', field: 'tempC', value: 92 })
+})
+
+it('never offers a prohibited Switch temperature change', () => {
+  const switchPlan = repeatPlanFromLog({
+    ...cup, id: 'switch', method: 'hario-switch', doseG: 15, waterG: 250,
+    steps: [{ duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' }],
+  })!
+  expect(proposeTasteTrial(switchPlan, { liked: [], improve: 'sour', clarify: 'sharp' })).toMatchObject({ kind: 'none' })
 })
