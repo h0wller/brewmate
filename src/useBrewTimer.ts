@@ -37,6 +37,8 @@ export function beep(times = 1) {
 
 export function useBrewTimer(recipe: Recipe) {
   const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
+  // Switch drain is manual: the end of the last timed step is not a measurement.
+  const manualFinish = recipe.method === 'hario-switch'
   const [storage] = useState<Storage | null>(() => {
     try { return typeof window === 'undefined' ? null : window.localStorage }
     catch { return null }
@@ -81,12 +83,12 @@ export function useBrewTimer(recipe: Recipe) {
       base.current = lastObservedElapsed.current
       startAt.current = now
     }
-    const next = Math.min(total, Math.max(lastObservedElapsed.current,
-      base.current + Math.max(0, now - startAt.current) / 1000))
+    const observed = Math.max(lastObservedElapsed.current, base.current + Math.max(0, now - startAt.current) / 1000)
+    const next = manualFinish ? observed : Math.min(total, observed)
     lastObservedWall.current = now
     lastObservedElapsed.current = next
     return next
-  }, [total])
+  }, [manualFinish, total])
 
   const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number) => {
     const savedAt = Date.now()
@@ -117,7 +119,7 @@ export function useBrewTimer(recipe: Recipe) {
   /* A recipe draft is read only after this tab owns the recipe's cross-tab lock. */
   useEffect(() => {
     const restore = () => {
-      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total) : null
+      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total, Date.now(), manualFinish) : null
       if (!session) return
       water.current = session.waterSnapshot
       samples.current = session.samples
@@ -145,7 +147,7 @@ export function useBrewTimer(recipe: Recipe) {
       },
       () => setLockState('error'),
     )
-  }, [persistSession, recipe.id, storage, total])
+  }, [manualFinish, persistSession, recipe.id, storage, total])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
@@ -161,27 +163,29 @@ export function useBrewTimer(recipe: Recipe) {
     const id = setInterval(() => {
       const now = Date.now()
       const clockRolledBack = now < lastObservedWall.current
+      const wasBeforePlanEnd = lastObservedElapsed.current < total
       const e = elapsedAt(now)
       const reading = liveRef.current
       if (reading !== null) {
-        recordSample(samples.current, Math.min(e, total), reading)
-        setFlow(flowRateAt(samples.current, Math.min(e, total)))
+        recordSample(samples.current, e, reading)
+        setFlow(flowRateAt(samples.current, e))
       } else {
         setFlow(null)
       }
-      if (e >= total) {
+      if (!manualFinish && e >= total) {
         setElapsed(total)
         base.current = total
         persistSession('done', total)
         transitionStatus('done')
         beep(3)
       } else {
+        if (manualFinish && wasBeforePlanEnd && e >= total) beep(3)
         setElapsed(e)
         if (clockRolledBack || now < lastPersistAt.current || now - lastPersistAt.current >= 1000) persistSession('run', e)
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, elapsedAt, persistSession, transitionStatus])
+  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus])
 
   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
@@ -274,6 +278,15 @@ export function useBrewTimer(recipe: Recipe) {
     transitionStatus('run')
   }
 
+  const finish = () => {
+    if (!canControl || !manualFinish || status !== 'run') return
+    const actualElapsed = elapsedAt(Date.now())
+    base.current = actualElapsed
+    setElapsed(actualElapsed)
+    persistSession('done', actualElapsed)
+    transitionStatus('done')
+  }
+
   const reset = () => {
     if (!canControl || !clearSession()) return false
     base.current = 0
@@ -292,6 +305,6 @@ export function useBrewTimer(recipe: Recipe) {
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),
-    start, pause, resume, reset,
+    start, pause, resume, finish, reset,
   }
 }
