@@ -185,6 +185,7 @@ export function RecipeEditor({
       ? (initialEdited ? 'Параметры изменены после сохранения плана.' : initialOrigin.reason)
       : suggestion.reason
   const shownConsidered = appliedPlan?.considered ?? initialOrigin?.considered ?? suggestion.considered
+  const showingUnapplied = !initial && !appliedPlan
   const profileView = recipeGrindView(r.grind, profile)
 
   /* Выбор уровня меняет только крупность. Настройку из профиля применяет явная кнопка «Применить». */
@@ -377,9 +378,10 @@ export function RecipeEditor({
       </section>
       {(!initial || initialOrigin) && <section className="recipe-panel">
         <h2>Откуда рецепт</h2>
+        {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
         <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
         <p className="small">{shownReason}</p>
-        {shownConsidered.length > 0 && <p className="small">Учтено: {shownConsidered.join(' · ')}</p>}
+        {shownConsidered.length > 0 && <p className="small">{showingUnapplied ? 'В подсказке учтено' : 'Учтено'}: {shownConsidered.join(' · ')}</p>}
         {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <>
           <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
           <dl>
