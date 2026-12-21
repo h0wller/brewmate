@@ -14,11 +14,13 @@
 }
 .settings-section h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.25; }
 .settings-section p { color: var(--bmux-muted); margin: 4px 0 8px; line-height: 1.35; }
+.settings-transfer > p:not(.settings-kicker, .settings-feedback),
+.settings-exchange > p:not(.settings-kicker, .settings-feedback) { font-size: 15px; }
 .settings-section .settings-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 650; }
 .settings-file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 8px; }
 .settings-file-actions > div { display: grid; grid-template-rows: auto 1fr; gap: 4px; }
 .settings-file-actions small { color: var(--bmux-muted); }
-.settings-file-actions .btn { height: 100%; margin: 0; min-height: 44px; padding: 8px; font-size: 14px; line-height: 1.2; }
+.settings-file-actions .btn { margin: 0; min-height: 44px; padding: 8px; font-size: 14px; line-height: 1.2; }
 .settings-section summary { cursor: pointer; min-height: 44px; align-content: center; }
 .settings-exchange { padding-block-start: 8px; }
 .settings-exchange > details:first-of-type > summary { font-weight: 650; }
@@ -43,7 +45,7 @@
 }
 .settings-row span { color: var(--bmux-muted); }
 .settings-other > .pwa-update-check { margin: 0; padding: 12px 0 0; border: 0; background: transparent; }
-.settings-page ~ .companion-fab[aria-expanded="false"] { display: none; }
+.settings-page + .companion-inline { margin-block-start: 4px; border-block-start: 1px solid var(--bmux-border); }
 
 .settings-sync-fields { display: grid; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .settings-sync-fields input { min-width: 0; width: 100%; min-height: var(--bmux-target); color: var(--bmux-text); }

@@ -270,7 +270,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       <section className="settings-section settings-transfer" aria-labelledby={id + '-backup'}>
         <p className="settings-kicker">Сохранить или перенести один раз</p>
         <h2 id={id + '-backup'}>Резервная копия</h2>
-        <p>Журнал, рецепты и вода в одном файле. Без аккаунта и сервера.</p>
+        <p>Журнал, рецепты и вода в файле. Без сервера.</p>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
         <div className="settings-file-actions">
@@ -299,7 +299,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       <section className="settings-section settings-exchange" aria-labelledby={id + '-cloud'}>
         <p className="settings-kicker">Один журнал на двух устройствах</p>
         <h2 id={id + '-cloud'}>Ручная синхронизация</h2>
-        <p>Нужен свой сервер. Записи не переходят на другой телефон сами.</p>
+        <p>Только вручную, через свой сервер.</p>
         {saved && <p>{hasSyncDate
           ? `Последний успешный обмен: ${lastSync.toLocaleString('ru-RU')}.`
           : 'Настройки сохранены. Последний успешный обмен не записан.'}</p>}

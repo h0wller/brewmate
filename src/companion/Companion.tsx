@@ -17,13 +17,14 @@ import { explainTerm } from './scenarios/termExplain'
 import { waterAdvice } from './scenarios/waterSettings'
 import { grinderCalibrationAdvice } from './scenarios/grinderCalibration'
 
-export function Companion({ context = '', bean, log, profile, recipe, recipeSelection }: {
+export function Companion({ context = '', bean, log, profile, recipe, recipeSelection, inlineLauncher = false }: {
   context?: string
   bean?: BeanProfile
   log?: BrewLog
   profile?: GrinderProfile
   recipe?: Recipe
   recipeSelection?: BeanRecipeSelection
+  inlineLauncher?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -99,7 +100,10 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 
   return (
     <>
-      <button className="companion-fab" aria-label="Открыть компаньона" onClick={() => setOpen(o => !o)} aria-expanded={open}><Icon name="chat" size={24} /></button>
+      <button className={inlineLauncher ? 'settings-row companion-inline' : 'companion-fab'}
+        aria-label="Открыть компаньона" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        {inlineLauncher ? <>Открыть компаньона <span aria-hidden="true">›</span></> : <Icon name="chat" size={24} />}
+      </button>
       {open && (
         <div className="companion-panel">
           <div className="companion-head">

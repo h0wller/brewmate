@@ -130,7 +130,7 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   await expect(backup.getByRole('button', { name: /Скачать копию/ })).toBeVisible()
   await expect(backup.getByRole('button', { name: 'Скачать копию' })).toHaveAccessibleDescription('Где есть записи')
   await expect(backup.getByRole('button', { name: 'Загрузить из файла' })).toHaveAccessibleDescription('Куда перенести')
-  await expect(cloud).toContainText('Записи не переходят на другой телефон сами.')
+  await expect(cloud).toContainText('Только вручную, через свой сервер.')
   await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeHidden()
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeHidden()
   await expect(cloud.getByRole('link')).toHaveCount(0)
@@ -167,10 +167,13 @@ test('settings choices fit above the bottom navigation on a small phone', async 
     page.getByText('Настроить свой сервер', { exact: true }),
   ]) {
     await expect(action).toBeInViewport({ ratio: 1 })
-    expect(await action.evaluate(el => {
+    const hit = await action.evaluate(el => {
       const r = el.getBoundingClientRect()
-      return r.height >= 44 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 5))
-    })).toBe(true)
+      const target = document.elementFromPoint(r.x + r.width / 2, r.bottom - 5)
+      return { label: el.textContent, height: r.height, reachable: el.contains(target), coveredBy: target?.className }
+    })
+    expect(hit.height, hit.label ?? '').toBeGreaterThanOrEqual(44)
+    expect(hit.reachable, JSON.stringify(hit)).toBe(true)
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })

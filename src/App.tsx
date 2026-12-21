@@ -873,7 +873,7 @@ export default function App() {
         />
         {beanFeedback}
         {content()}
-        <Companion context={companionContext}
+        <Companion context={companionContext} inlineLauncher={route.name === 'settings'}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}
           bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
