@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial } from './cupDecision'
+import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -24,13 +24,27 @@ it('keeps decisions local and refuses stale and unknown choices', () => {
   expect(saveDecision(cup, null, 'Повторить')).toBe(false)
   expect(readDecision({ ...cup, createdAt: 456 })).toBeNull()
   expect(saveDecision(cup, 'Доработать', null)).toBe(true)
-  expect(data.size).toBe(0)
+  expect(readDecision(cup)).toBeNull()
+  expect(data.get(decisionKey(cup))).toBe(DECISION_CLEARED_VALUE)
   saveDecision(cup, null, 'Не повторять')
   const [key] = data.keys()
   data.set(key, 'future')
   expect(readDecision(cup)).toBeUndefined()
   expect(saveDecision(cup, null, 'Повторить')).toBe(false)
   expect(data.get(key)).toBe('future')
+})
+
+it('clearing is a single write: a failed write keeps the original decision', () => {
+  expect(saveDecision(cup, null, 'Повторить')).toBe(true)
+  const key = decisionKey(cup)
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: () => { throw new Error('quota') },
+    removeItem: (k: string) => data.delete(k),
+  })
+  expect(saveDecision(cup, 'Повторить', null)).toBe(false)
+  expect(data.get(key)).toBe('Повторить')
+  expect(readDecision(cup)).toBe('Повторить')
 })
 
 it('rejects blocked and silently ignored writes', () => {
