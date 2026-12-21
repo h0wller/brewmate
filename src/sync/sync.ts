@@ -4,7 +4,7 @@ import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
 
-export interface SyncConfig { url: string; anonKey: string; code: string }
+export interface SyncConfig { url: string; anonKey: string; code: string; lastSyncAt?: string }
 export type SyncData = AppData
 
 const KEY = 'brewmate.sync.v1'

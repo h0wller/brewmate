@@ -1,4 +1,4 @@
-/* Уровень знаний пользователя — влияет на плотность интерфейса и подсказки. */
+/* Уровень знаний пользователя — влияет на подсказки помощника. */
 import { reportStorageError } from '../storageError'
 export type SkillLevel = 'beginner' | 'enthusiast' | 'pro'
 

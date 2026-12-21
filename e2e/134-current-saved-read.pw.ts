@@ -117,11 +117,11 @@ test('download, restore in a fresh profile, retry, and reject a cup identity col
     expect((await snap())[1]).toBeNull()
     await target.reload()
     await upload(bytes)
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 2/)).toBeVisible()
     const confirmed = await snap()
     expect(JSON.parse(confirmed[1]!)).toEqual(ordinary)
     await upload(bytes)
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 2/)).toBeVisible()
     expect(await snap()).toEqual(confirmed)
     const collision = JSON.parse(bytes.toString())
     collision.data.logs = [{ ...a, createdAt: 999, updatedAt: 1000 }, b]
@@ -154,7 +154,7 @@ test('deleting a measured cup does not block unrelated import or resurrect the o
   const recipe = { ...a, id: 'unrelated-recipe', title: 'Несвязанный рецепт' }
   const oldCopy = { app: 'brewmate', version: 1, recipes: [recipe], logs: [a] }
   await chooser.setFiles({ name: 'old-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(oldCopy)) })
-  await expect(page.getByText(/✅ Импортировано: рецептов 1/)).toBeVisible()
+  await expect(page.getByText(/В файле: рецептов 1/)).toBeVisible()
   await page.reload()
   const disk = await page.evaluate(({ journal, measurements }) => ({
     journal: JSON.parse(localStorage.getItem(journal) ?? '[]'),
@@ -180,7 +180,7 @@ test('deleting a measured cup does not block unrelated import or resurrect the o
     page.getByRole('button', { name: /Загрузить из файла/ }).click(),
   ])
   await reimport.setFiles({ name: 'new-backup.json', mimeType: 'application/json', buffer: bytes })
-  await expect(page.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+  await expect(page.getByText(/В файле:.*замеров напитка 1/)).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe(saved)
 })
 
@@ -387,7 +387,7 @@ test('backup import refuses an unmeasured cup identity collision before changing
   ])
   const corrected = { ...copy, logs: [{ ...a, title: 'Уточнённая чашка', updatedAt: 1000 }] }
   await sameIdentity.setFiles({ name: 'same-cup-edit.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(corrected)) })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   const [raw] = await snapshot()
   expect(JSON.parse(raw!).find((cup: BrewLog) => cup.id === a.id).title).toBe('Уточнённая чашка')
 })
@@ -423,7 +423,7 @@ test('backup import refuses to discard or overwrite an opaque cup field', async 
   await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
   expect(await snapshot()).toEqual(before)
   await upload({ ...a, title: 'Обычная правка чашки', futureCue: opaque, updatedAt: 1002 })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   const after = await snapshot()
   expect(JSON.parse(after[0]!).find((cup: BrewLog) => cup.id === a.id)).toMatchObject({
     title: 'Обычная правка чашки', futureCue: opaque,
@@ -458,7 +458,7 @@ test('nested cup extensions survive opening and cannot be omitted by a newer imp
   await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
   expect(await snapshot()).toEqual([cup])
   await upload({ ...cup, notes: 'kept', updatedAt: 101 })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   expect(await snapshot()).toMatchObject([{ ...cup, notes: 'kept' }])
 })
 
@@ -710,7 +710,7 @@ test('simulated R2 measurement survives backup export and restore in a fresh pro
       target.getByRole('button', { name: /Загрузить из файла/ }).click(),
     ])
     await chooser.setFiles({ name: 'r2-backup.json', mimeType: 'application/json', buffer: bytes })
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 1/)).toBeVisible()
     expect(await target.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)).toEqual(stored)
     await target.goto('/#/journal/A')
     await openMeasurements(target)

@@ -328,7 +328,7 @@ for (const width of [320, 390]) {
       await dismissPrompt(page)
       await expect(backup(page).getByRole('status')).toHaveText('')
       await upload.setInputFiles(backupPath)
-      await expect(backup(page).getByRole('status')).toContainText('Импортировано')
+      await expect(backup(page).getByRole('status')).toContainText('Импорт завершён')
       expect(await readChecks(page)).toHaveLength(2)
       expect((await readChecks(page)).map(c => c.id).sort()).toEqual(importedIds)
 
