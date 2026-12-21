@@ -53,7 +53,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, getWater, restored, lockState, canControl,
-    start, pause, resume, reset,
+    start, pause, resume, finish, reset,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
 
@@ -204,7 +204,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   // прогресс по граммам, если подключены весы
   const inProgress = status === 'run' || status === 'pause'
-  const byWeight = inProgress && liveG !== null && cur?.pour && cur.pourTo > 0
+  const beyondPlan = recipe.method === 'hario-switch' && inProgress && elapsed >= total
+  const byWeight = inProgress && !beyondPlan && liveG !== null && cur?.pour && cur.pourTo > 0
   const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
     : total ? Math.min(100, (elapsed / total) * 100) : 0
@@ -243,7 +244,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         <div className="clock-label">
           {status === 'idle' ? 'План заваривания' : status === 'done' ? 'Заваривание завершено'
             : status === 'pause' ? 'На паузе' : 'Заваривание'}
-          {inProgress && cur && ` · Шаг ${cur.i + 1} из ${rows.length}`}
+          {inProgress && !beyondPlan && cur && ` · Шаг ${cur.i + 1} из ${rows.length}`}
         </div>
         <div className="time" role="timer" aria-label="Прошло времени">{fmt(elapsed)}</div>
         <div className="clock-caption">
@@ -253,7 +254,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           aria-valuenow={Math.round(progressPct)}>
           <div className="fill" style={{ width: `${progressPct}%` }} />
         </div>
-        {inProgress && cur && (
+        {inProgress && !beyondPlan && cur && (
           <div className="now">
             <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
             {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
@@ -271,6 +272,12 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           </div>
         )}
 
+        {beyondPlan && (
+          <div className="now" role="status">
+            <div className="note">{status === 'run' ? 'План закончился. Таймер продолжает идти.' : 'План закончился. Таймер на паузе.'}</div>
+            <p className="small">Если клапан закрыт, откройте его вручную. Завершите, когда кофе стечёт.</p>
+          </div>
+        )}
         {canControl && status === 'done' && (
           <div className="now"><div className="note">Готово ☕️</div></div>
         )}
@@ -347,6 +354,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
           </button>
         )}
+        {canControl && status === 'run' && beyondPlan && (
+          <button type="button" className="btn" onClick={finish}>Завершить заваривание</button>
+        )}
         {canControl && status === 'pause' && <>
           {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
           <button className="btn secondary" onClick={resetTimer}>Сброс</button>
@@ -366,10 +376,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         <div className="pour-head"><span>До</span><span>Цель</span><span>Действие</span></div>
         <ul className="steps">
           {rows.map(r => (
-            <li key={r.i} aria-current={inProgress && r.i === stepIndex ? 'step' : undefined}
+            <li key={r.i} aria-current={inProgress && !beyondPlan && r.i === stepIndex ? 'step' : undefined}
               className={
-                inProgress && r.i === stepIndex ? 'active'
-                : status === 'done' || r.i < stepIndex ? 'past'
+                inProgress && !beyondPlan && r.i === stepIndex ? 'active'
+                : status === 'done' || beyondPlan || r.i < stepIndex ? 'past'
                 : (r.pour && liveG !== null && r.pourTo <= liveG) ? 'done' : ''
               }>
               <span className="t">{fmt(r.end)}</span>

@@ -29,6 +29,7 @@ async function brew(page:Page) {
   await page.clock.fastForward(121_000)
   await expect(step).toContainText('Клапан: открой вручную')
   await page.clock.fastForward(61_000)
+  await button(page, 'Завершить заваривание').click()
   await page.getByRole('button',{name:/Записать в журнал/}).click()
   await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
   await expect(page.getByText('Вода чашки · не указана',{exact:true})).toBeVisible()

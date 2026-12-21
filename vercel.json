@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/switch-actual-duration": false,
       "dot/switch-release-candidate": false,
       "dot/recipe-grinder-setting": false,
       "dot/first-cup-short-entry": false,

@@ -227,42 +227,46 @@ test.describe('Mukera Switch new recipe', () => {
       await expectNoOverflow(page)
     })
 
-    test(`the Switch timer keeps valve hints and the finished plan at ${width}px`, async ({ page }, info) => {
-      const saved: Recipe = {
-        id: 'switch-saved', title: 'Мукера Switch', method: 'hario-switch',
-        beanId: MUKERA.id, beanRoastDate: MUKERA.roastDate,
-        doseG: 12, waterG: 200, tempC: 93, steps: SWITCH_STEPS, createdAt: 1,
-        planOrigin: {
-          version: 1, kind: 'base', source: 'Базовый рецепт Hario Switch',
-          reason: 'Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.',
-          considered: ['Метод · Hario Switch'],
-        },
-      }
+    test(`Switch records actual time beyond its plan at ${width}px`, async ({ page }, info) => {
+      const steps: BrewStep[] = [
+        { duration: 40, pourTo: 45, valve: 'open', note: 'Влей 45 г' },
+        { duration: 30, pourTo: 140, valve: 'open', note: 'Долей до 140 г' },
+        { duration: 75, pourTo: 240, valve: 'closed', note: 'Выдержи' },
+        { duration: 60, pourTo: 240, valve: 'open', note: 'Дождись слива' },
+      ]
+      const saved: Recipe = { id: 'switch-saved', title: 'Switch на две чашки', method: 'hario-switch',
+        beanId: MUKERA.id, beanRoastDate: MUKERA.roastDate, doseG: 15, waterG: 240, tempC: 92, steps, createdAt: 1 }
       await seed(page, { beans: [MUKERA], recipes: [saved] })
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
       await page.goto('/#/brew/switch-saved')
       await dismissNotice(page)
-      const start = page.getByRole('button', { name: 'Старт', exact: true })
-      await expect(start).toBeEnabled()
-      const planList = page.locator('.pour-plan')
-      await expect(planList).toContainText('Клапан: закрой вручную')
-      await expect(planList).toContainText('Клапан: открой вручную')
-
       await page.clock.install()
-      await start.click()
-      await expect(page.locator('.now')).toContainText('Клапан: закрой вручную')
-      await page.clock.fastForward(121_000)
+      await page.getByRole('button', { name: 'Старт', exact: true }).click()
+      await page.clock.fastForward(145_000)
       await expect(page.locator('.now')).toContainText('Клапан: открой вручную')
-      await page.clock.fastForward(59_000)
+      await page.clock.fastForward(105_000)
       const timer = page.getByRole('timer')
-      await expect(timer).toHaveText('3:00')
-      await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
-      // A finished plan stays finished instead of resetting to the idle 0:00.
-      await page.clock.fastForward(120_000)
-      await expect(timer).toHaveText('3:00')
-      await expect(page.locator('.pour-plan li').last()).toContainText('Клапан: открой вручную')
-      await page.screenshot({ path: info.outputPath('mukera-switch-timer.png') })
+      await expect(timer).toHaveText(/4:1[0-2]/)
+      await expect(page.getByText('План · 3:25')).toBeVisible()
+      await expect(page.getByText('План закончился. Таймер продолжает идти.')).toBeVisible()
+      await expect(page.getByRole('button', { name: /Записать в журнал/ })).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath('mukera-switch-overtime.png') })
       await expectNoOverflow(page)
+
+      await page.reload()
+      await expect(page.getByText(/Восстановлено незавершённое заваривание/)).toBeVisible()
+      await expect(timer).toHaveText(/4:1[0-3]/)
+      await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+      await page.clock.fastForward(10_000)
+      await page.getByRole('button', { name: 'Завершить заваривание', exact: true }).click()
+      await expect(timer).toHaveText(/4:2[0-4]/)
+      await page.getByRole('button', { name: /Записать в журнал/ }).click()
+      await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+      await page.reload()
+      const [cup] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+      expect(cup.steps).toEqual(steps)
+      expect(cup.durationS).toBeGreaterThanOrEqual(260)
+      expect(cup.durationS).toBeLessThan(265)
     })
 
     test(`a shown cup is not the saved source unless applied at ${width}px`, async ({ page }) => {
