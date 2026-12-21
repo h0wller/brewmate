@@ -4,7 +4,8 @@ import { Icon } from '../ui/shell/Icon'
 import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
-import { MixSteps } from './MixInstruction'
+import { DosePicker } from './DosePicker'
+import { MixSteps, MassMixSteps } from './MixInstruction'
 import './water.css'
 
 const calculatedSource = 'Расчёт из концентратов (не измерение)'
@@ -13,6 +14,11 @@ const amounts = [
   ['gh', 'Общая жёсткость GH', 'мг/л в пересчёте на CaCO₃', 'Показывает суммарное содержание ионов кальция и магния.'],
   ['alkalinity', 'Щёлочность', 'мг/л в пересчёте на CaCO₃', 'Способность воды нейтрализовать кислоту.'],
   ['tds', 'TDS', 'мг/л', 'Общее содержание растворённых веществ. По TDS нельзя определить жёсткость или щёлочность.'],
+] as const
+
+const massAmounts = [
+  ['ghMgKg', 'Общая жёсткость GH', 'мг/кг в пересчёте на CaCO₃', 'По массе готовой воды, не по объёму.'],
+  ['alkalinityMgKg', 'Щёлочность', 'мг/кг в пересчёте на CaCO₃', 'По массе готовой воды, не по объёму.'],
 ] as const
 
 export function WaterProfiles({ onBack }: { onBack: () => void }) {
@@ -42,7 +48,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
       setStored(previous => previous && {
         profiles: next,
         mixUnavailable: previous.mixUnavailable.filter(id =>
-          next.some(profile => profile.id === id && profile.mix === undefined)),
+          next.some(profile => profile.id === id && profile.mix === undefined && profile.massMix === undefined)),
       })
       open(null)
       setNotice(message)
@@ -50,6 +56,8 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
       setError(e instanceof Error && !(e instanceof DOMException || e instanceof SyntaxError) ? e.message : 'Не удалось сохранить воду. Проверь доступ к хранилищу и свободное место.')
     }
   }
+
+  const formFields = draft?.unit === 'mass' ? massAmounts : amounts
 
   return <div className="water-profiles">
     <button className="back" onClick={onBack}>← Лаборатория</button>
@@ -62,7 +70,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         const form = event.currentTarget
         const data = new FormData(form)
         const profile = { ...draft, id: draft.id || uid(), name: name.trim(), source: String(data.get('source')).trim() || undefined }
-        for (const [key, label] of amounts) {
+        for (const [key, label] of formFields) {
           const value = String(data.get(key))
           if (value === String(draft[key] ?? '')) continue
           try { profile[key] = parseAmount(value) } catch {
@@ -72,6 +80,9 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             form.querySelector<HTMLInputElement>(`[name="${key}"]`)?.focus()
             return
           }
+        }
+        if (profile.unit === 'mass' && (profile.ghMgKg !== draft.ghMgKg || profile.alkalinityMgKg !== draft.alkalinityMgKg)) {
+          delete profile.massMix
         }
         commit(draft.id ? profiles.map(p => p.id === draft.id ? profile : p) : [profile, ...profiles], 'Профиль сохранён')
       }}>
@@ -85,17 +96,22 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
             <button type="button" className="chip" key={title} aria-pressed={name === title}
               onClick={() => setName(title)}>{title}</button>)}
         </div>}
-        {draft.id && !draft.mix && mixUnavailable.includes(draft.id) &&
+        {draft.id && !draft.mix && !draft.massMix && mixUnavailable.includes(draft.id) &&
           <p role="status">Инструкция смеси недоступна: сохранённые данные повреждены. Показатели воды профиля сохранены.</p>}
         {draft.mix && <section aria-label="Рецепт смеси">
           <h3>Рецепт смеси</h3>
           <p>Это исходная инструкция на момент расчёта, а не текущие значения бутылок. Изменение или удаление бутылки её не переписывает.</p>
           <MixSteps mix={draft.mix} />
         </section>}
-        <details open={amounts.some(([key]) => draft[key] !== undefined) || !!draft.source}>
+        {draft.massMix && <section aria-label="Рецепт смеси по массе">
+          <h3>Рецепт смеси по массе</h3>
+          <p>Это исходная инструкция на момент расчёта. Граммы и мг/кг не приравнены к мл и мг/л.</p>
+          <MassMixSteps mix={draft.massMix} />
+        </section>}
+        <details open={formFields.some(([key]) => draft[key] !== undefined) || !!draft.source}>
           <summary>Состав</summary>
           <p>Заполни только известные значения. Пустое поле означает «неизвестно».</p>
-          {amounts.map(([key, label, unit, hint]) => <div key={key}>
+          {formFields.map(([key, label, unit, hint]) => <div key={key}>
             <label>{label}, {unit}
               <input name={key} type="text" inputMode="decimal" aria-describedby={'water-' + key}
                 defaultValue={draft[key] ?? ''} />
@@ -132,17 +148,24 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
         </details>
         <ConcentrateBottles onChanged={() => setBottleVersion(version => version + 1)} />
+        <DosePicker key={bottleVersion}
+          onUseMix={({ gh, alkalinity }, mix) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource, mix })}
+          onUseMassMix={({ ghMgKg, alkalinityMgKg }, massMix) => open({ id: '', name: '', unit: 'mass', ghMgKg, alkalinityMgKg, source: calculatedSource, massMix })} />
         <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }, mix) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource, mix })} />
-        {profiles.map(profile => <div className="card library-record" key={profile.id}>
-          <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
-            <span className="library-record-title">{profile.name}</span>
-            <span className="meta">{[amounts.filter(([key]) => profile[key] !== undefined)
-              .map(([key, label, unit]) => (key === 'gh' ? 'GH' : label) + ' ' + profile[key] + ' ' + unit)
-              .join(' · ') || 'Без измерений', mixUnavailable.includes(profile.id) ? 'рецепт смеси недоступен'
-              : profile.mix ? 'рецепт смеси' : undefined].filter(Boolean).join(' · ')}</span>
-          </button>
-          <Icon name="arrow" size={18} />
-        </div>)}
+        {profiles.map(profile => {
+          const fields = profile.unit === 'mass' ? massAmounts : amounts
+          return <div className="card library-record" key={profile.id}>
+            <button type="button" className="library-record-primary grow" onClick={() => open(profile)}>
+              <span className="library-record-title">{profile.name}</span>
+              <span className="meta">{[fields.filter(([key]) => profile[key] !== undefined)
+                .map(([key, label, unit]) => (key === 'gh' || key === 'ghMgKg' ? 'GH' : label) + ' ' + profile[key] + ' ' + unit)
+                .join(' · ') || 'Без измерений',
+                mixUnavailable.includes(profile.id) ? 'рецепт смеси недоступен'
+                  : profile.mix ? 'рецепт смеси' : profile.massMix ? 'рецепт смеси (по массе)' : undefined].filter(Boolean).join(' · ')}</span>
+            </button>
+            <Icon name="arrow" size={18} />
+          </div>
+        })}
       </div>
       </>}
   </div>

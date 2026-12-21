@@ -74,7 +74,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
     if (!waterChoice) return start()
     if (waterChoice === 'plan' || waterChoice === 'previous') {
       const explicit = waterChoice === 'plan' ? planned : previous
-      if (!explicit?.mix) {
+      if (!(explicit?.mix || explicit?.massMix)) {
         setActionError('Смесь недоступна. Выбери воду заново.')
         return
       }
@@ -293,8 +293,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
               value={waterChoice} onChange={event => { setWaterChoice(event.currentTarget.value); setActionError('') }}>
               <option value="">Не указывать</option>
-              {planned?.mix && <option value="plan">Смесь по плану · {planned.name}</option>}
-              {previous?.mix && !sameWaterRecord(planned, previous) &&
+              {(planned?.mix || planned?.massMix) && <option value="plan">Смесь по плану · {planned.name}</option>}
+              {(previous?.mix || previous?.massMix) && !sameWaterRecord(planned, previous) &&
                 <option value="previous">Смесь исходной чашки · {previous.name}</option>}
               {!!profiles?.length && <optgroup label="Сохранённые профили">
                 {profiles.map(p => <option key={p.id} value={'profile:' + p.id}>

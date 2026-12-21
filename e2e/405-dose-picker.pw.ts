@@ -1,0 +1,155 @@
+import { chromium, expect, test, webkit } from '@playwright/test'
+import { BOTTLES_KEY } from '../src/water/bottles'
+import { WATER_KEY } from '../src/water/profiles'
+
+test.setTimeout(30_000)
+
+// The acceptance bottles, recorded by mass (g salt / g solution). Nominal Mg 6.15 g.
+const massBottles = [
+  { id: 'mg', name: 'Магний', axis: 'gh', basis: 'mass', salt: 'MgSO4-7H2O', massG: 6.15, finalG: 502.6 },
+  { id: 'ca', name: 'Кальций', axis: 'gh', basis: 'mass', salt: 'CaCl2-2H2O', massG: 3.7, finalG: 501.2 },
+  { id: 'buf', name: 'Буфер', axis: 'alkalinity', basis: 'mass', salt: 'NaHCO3', massG: 4.6, finalG: 520 },
+]
+const volumeBottle = { id: 'vol-ca', name: 'Кальций в мл', axis: 'gh', salt: 'CaCl2-2H2O', massG: 1.469, finalMl: 1000 }
+
+async function openWater(page: import('@playwright/test').Page) {
+  await page.goto('/#/lab/water')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+}
+
+test('mass dose picker gives the 1 kg instruction and saves an honest mg/kg profile', async ({ page }) => {
+  await page.addInitScript(({ key, bottles }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(bottles))
+  }, { key: BOTTLES_KEY, bottles: massBottles })
+  await openWater(page)
+  await page.getByText('Подобрать дозы', { exact: true }).click()
+  await page.getByLabel('Магний: бутылка').selectOption('mg')
+  await page.getByLabel('Кальций: бутылка').selectOption('ca')
+  await page.getByLabel('Буфер: бутылка').selectOption('buf')
+  await page.getByLabel('Итоговая масса, г').fill('1000')
+  await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('60')
+  await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('25')
+  await page.getByLabel('Шаг инструмента, г').fill('0.1')
+  await page.getByRole('button', { name: 'Подобрать дозы' }).click()
+  const status = page.getByRole('status').filter({ hasText: 'Долить основы' })
+  await expect(status).toContainText('Магний 8,1 г')
+  await expect(status).toContainText('Кальций 4 г')
+  await expect(status).toContainText('Буфер 4,7 г')
+  await expect(status).toContainText('Долить основы: 983,2 г')
+  await expect(status).toContainText('до итоговых 1000 г')
+  await expect(status).toContainText('Это расчёт, не измерение')
+  await page.getByRole('button', { name: 'Сохранить как профиль' }).click()
+  await expect(page.getByRole('heading', { name: 'Профиль из расчёта' })).toBeVisible()
+  await page.getByLabel('Название воды').fill('Массовая смесь')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), WATER_KEY)
+  expect(saved[0]).toMatchObject({ name: 'Массовая смесь', unit: 'mass' })
+  expect(saved[0].ghMgKg).toBeCloseTo(60.35, 1)
+  expect(saved[0].gh).toBeUndefined()
+  expect(saved[0].massMix.parts.map((p: { g: number }) => p.g)).toEqual([4, 8.1, 4.7])
+})
+
+test('distillate with GH 0 and only a buffer bottle succeeds with zero calcium and magnesium', async ({ page }) => {
+  await page.addInitScript(({ key, bottles }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(bottles))
+  }, { key: BOTTLES_KEY, bottles: massBottles })
+  await openWater(page)
+  await page.getByText('Подобрать дозы', { exact: true }).click()
+  await page.getByLabel('Буфер: бутылка').selectOption('buf')
+  await page.getByLabel('Итоговая масса, г').fill('1000')
+  await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('0')
+  await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('25')
+  await page.getByLabel('Шаг инструмента, г').fill('0.1')
+  await page.getByRole('button', { name: 'Подобрать дозы' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const status = page.getByRole('status').filter({ hasText: 'Долить основы' })
+  await expect(status).toContainText('Буфер 4,7 г')
+  await expect(status).not.toContainText('Кальций')
+  await expect(status).not.toContainText('Магний')
+  await expect(status).toContainText('Долить основы: 995,3 г')
+  await expect(status).toContainText('GH 0 · щёлочность 24,77')
+})
+
+test('the manual mL calculator never offers bottles recorded in grams', async ({ page }) => {
+  await page.addInitScript(({ key, bottles }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(bottles))
+  }, { key: BOTTLES_KEY, bottles: [...massBottles, volumeBottle] })
+  await openWater(page)
+  await page.getByText('Рассчитать воду из концентратов', { exact: true }).click()
+  const mixer = page.getByRole('form', { name: 'Рассчитать воду из концентратов' })
+  await expect(mixer.getByRole('option', { name: /Кальций в мл/ }).first()).toBeAttached()
+  for (const name of ['Магний', 'Кальций', 'Буфер']) {
+    await expect(mixer.getByRole('option', { name: new RegExp('^' + name + ' ·') })).toHaveCount(0)
+  }
+})
+
+test('unknown base and rounding overflow are explained, not faked', async ({ page }) => {
+  await page.addInitScript(({ key, bottles }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(bottles))
+  }, { key: BOTTLES_KEY, bottles: [
+    { id: 'ca', name: 'Кальций', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
+    { id: 'mg', name: 'Магний', axis: 'gh', basis: 'mass', concentrationMgKg: 1000 },
+    { id: 'buf', name: 'Буфер', axis: 'alkalinity', basis: 'mass', concentrationMgKg: 1000 },
+  ] })
+  await openWater(page)
+  await page.getByText('Подобрать дозы', { exact: true }).click()
+  await page.getByLabel('Магний: бутылка').selectOption('mg')
+  await page.getByLabel('Кальций: бутылка').selectOption('ca')
+  await page.getByLabel('Буфер: бутылка').selectOption('buf')
+  await page.getByLabel('Основа').selectOption('unknown')
+  await page.getByRole('button', { name: 'Подобрать дозы' }).click()
+  await expect(page.getByRole('alert')).toContainText('Состав основы неизвестен')
+  await page.getByLabel('Основа').selectOption('distillate')
+  await page.getByLabel('Итоговая масса, г').fill('10')
+  await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('500')
+  await page.getByLabel('Цель щёлочность, мг/кг CaCO₃').fill('500')
+  await page.getByLabel('Доля кальция в жёсткости').selectOption('0.5')
+  await page.getByLabel('Шаг инструмента, г').fill('1')
+  await page.getByRole('button', { name: 'Подобрать дозы' }).click()
+  await expect(page.getByRole('alert')).toContainText('не помещаются')
+})
+
+
+for (const width of [320, 390]) {
+  test(`save real mass doses and reopen cold offline at ${width}px`, async ({ baseURL, browserName, request }, info) => {
+    test.setTimeout(120_000)
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    const engine = browserName === 'webkit' ? webkit : chromium
+    const launch = (offline = false) => engine.launchPersistentContext(info.outputPath('profile'), {
+      baseURL, offline, isMobile: true, hasTouch: true, viewport: { width, height: 740 },
+    })
+    const online = await launch()
+    try {
+      const page = await online.newPage()
+      await openWater(page)
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true)
+      await page.evaluate(({ key, bottles }) => localStorage.setItem(key, JSON.stringify(bottles)), { key: BOTTLES_KEY, bottles: massBottles })
+      await page.reload()
+      await page.getByText('Подобрать дозы', { exact: true }).click()
+      for (const [label, value] of [['Магний', 'mg'], ['Кальций', 'ca'], ['Буфер', 'buf']]) {
+        await page.getByLabel(label + ': бутылка').selectOption(value)
+      }
+      await page.getByRole('button', { name: 'Подобрать дозы' }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'Долить основы' })).toContainText('983,2 г')
+      await page.getByRole('button', { name: 'Сохранить как профиль' }).click()
+      await page.getByLabel('Название воды').fill('Массовая смесь')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page.locator('.library-record-title').getByText('Массовая смесь', { exact: true })).toBeVisible()
+      await page.evaluate(key => localStorage.removeItem(key), BOTTLES_KEY)
+    } finally { await online.close() }
+
+    const offline = await launch(true)
+    try {
+      const page = await offline.newPage()
+      await openWater(page)
+      await page.locator('.library-record-title').getByText('Массовая смесь', { exact: true }).click()
+      const recipe = page.getByRole('region', { name: 'Рецепт смеси по массе' })
+      await expect(recipe).toContainText('Конечная масса: 1000 г')
+      await expect(recipe).toContainText('отвесить 4 г')
+      await expect(recipe).toContainText('отвесить 8,1 г')
+      await expect(recipe).toContainText('отвесить 4,7 г')
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    } finally { await offline.close() }
+  })
+}

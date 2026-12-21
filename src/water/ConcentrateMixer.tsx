@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
 import { parseAmount, type MixRecipe } from './profiles'
-import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
+import { bottleUnit, bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 
 const bottles = [
   { id: 'ca', title: 'Кальций', axis: 'gh' },
@@ -119,7 +119,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
-    try { return loadBottles() } catch { return null }
+    try { return loadBottles().filter(b => bottleUnit(b) === 'volume') } catch { return null }
   })
   const [selectedBottles, setSelectedBottles] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   // A bottle recorded while this mixer is already open must become selectable without reopening it.
@@ -127,7 +127,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   useEffect(() => {
     if (!bottlesVersion) return
     let next: ConcentrateBottle[] | null
-    try { next = loadBottles() } catch { next = null }
+    try { next = loadBottles().filter(b => bottleUnit(b) === 'volume') } catch { next = null }
     setSavedBottles(next)
     let invalidated = false
     for (const bottle of bottles) {
@@ -220,7 +220,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   return <details onToggle={event => {
     // Re-read on open so a bottle just recorded above is selectable without a reload.
     if (event.currentTarget.open) {
-      try { setSavedBottles(loadBottles()) } catch { setSavedBottles(null) }
+      try { setSavedBottles(loadBottles().filter(b => bottleUnit(b) === 'volume')) } catch { setSavedBottles(null) }
     }
   }}>
     <summary id={title}>Рассчитать воду из концентратов</summary>
