@@ -11,6 +11,7 @@ import {
 import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
 import { reportStorageError } from './storageError'
+import { uid } from './storage'
 import { holdBrewSessionLock } from './brewlog/activeSessionLock'
 
 export const fmt = (s: number) =>
@@ -37,8 +38,8 @@ export function beep(times = 1) {
 
 export function useBrewTimer(recipe: Recipe) {
   const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
-  // Switch drain is manual: the end of the last timed step is not a measurement.
-  const manualFinish = recipe.method === 'hario-switch'
+  // The end of the last timed step does not say when the coffee finished draining.
+  const manualFinish = recipe.method === 'hario-switch' || recipe.method === 'v60'
   const [storage] = useState<Storage | null>(() => {
     try { return typeof window === 'undefined' ? null : window.localStorage }
     catch { return null }
@@ -47,6 +48,8 @@ export function useBrewTimer(recipe: Recipe) {
   const [restored, setRestored] = useState(false)
   const [status, setStatus] = useState<TimerStatus>('idle')
   const [elapsed, setElapsed] = useState(0)
+  const [entryId, setEntryId] = useState<string>()
+  const pendingRecord = useRef<{ entryId: string; elapsed: number } | null>(null)
   const timerActivityOwner = useRef<object>({})
   const transitionStatus = useCallback((next: TimerStatus) => {
     setStatus(next)
@@ -90,7 +93,7 @@ export function useBrewTimer(recipe: Recipe) {
     return next
   }, [manualFinish, total])
 
-  const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number) => {
+  const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number, entryId?: string) => {
     const savedAt = Date.now()
     if (!storage) {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
@@ -99,6 +102,7 @@ export function useBrewTimer(recipe: Recipe) {
     const saved = saveActiveBrewSession(storage, {
       recipeId: recipe.id,
       status: nextStatus,
+      entryId,
       waterSnapshot: water.current,
       elapsed: Math.max(0, nextElapsed),
       savedAt,
@@ -128,8 +132,12 @@ export function useBrewTimer(recipe: Recipe) {
       setRestored(true)
       setStatus(session.status)
       setElapsed(session.elapsed)
+      if (session.entryId) {
+        pendingRecord.current = { entryId: session.entryId, elapsed: session.elapsed }
+        setEntryId(session.entryId)
+      }
       // A formerly running session has already been projected and paused.
-      persistSession(session.status, session.elapsed)
+      persistSession(session.status, session.elapsed, session.entryId)
     }
 
     if (typeof navigator === 'undefined' || !('locks' in navigator) || !navigator.locks) {
@@ -161,6 +169,7 @@ export function useBrewTimer(recipe: Recipe) {
   useEffect(() => {
     if (status !== 'run') return
     const id = setInterval(() => {
+      if (pendingRecord.current) return
       const now = Date.now()
       const clockRolledBack = now < lastObservedWall.current
       const wasBeforePlanEnd = lastObservedElapsed.current < total
@@ -287,6 +296,21 @@ export function useBrewTimer(recipe: Recipe) {
     transitionStatus('done')
   }
 
+  // The journal can only be written after its stable ID and elapsed time are durable.
+  const prepareV60Record = () => {
+    if (!canControl || recipe.method !== 'v60' || status === 'idle') return null
+    if (pendingRecord.current) return pendingRecord.current
+    const actualElapsed = status === 'run' ? elapsedAt(Date.now()) : base.current
+    const record = { entryId: uid(), elapsed: actualElapsed }
+    if (!persistSession('done', record.elapsed, record.entryId)) return null
+    pendingRecord.current = record
+    setEntryId(record.entryId)
+    base.current = record.elapsed
+    setElapsed(record.elapsed)
+    transitionStatus('done')
+    return record
+  }
+
   const reset = () => {
     if (!canControl || !clearSession()) return false
     base.current = 0
@@ -295,6 +319,8 @@ export function useBrewTimer(recipe: Recipe) {
     setElapsed(0)
     setRestored(false)
     water.current = undefined
+    pendingRecord.current = null
+    setEntryId(undefined)
     transitionStatus('idle')
     return true
   }
@@ -305,6 +331,6 @@ export function useBrewTimer(recipe: Recipe) {
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),
-    start, pause, resume, finish, reset,
+    start, pause, resume, finish, reset, entryId, prepareV60Record,
   }
 }

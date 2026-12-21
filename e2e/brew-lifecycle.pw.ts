@@ -889,3 +889,110 @@ test.describe('V60 timing boundaries', () => {
     await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
   })
 })
+
+test.describe('V60 actual brew duration and recovery', () => {
+  const recipe = { id: 'v60-fact-e2e', title: 'V60: фактическое время', method: 'v60', doseG: 15,
+    waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1 }
+  const route = '/#/brew/' + recipe.id
+  const draftKey = 'brewmate.active-brew.v1:' + recipe.id
+  const logsKey = 'brewmate.logs.v1'
+  const save = (page: import('@playwright/test').Page) => page.getByRole('button', { name: '📓 Записать в журнал', exact: true })
+  const read = <T>(page: import('@playwright/test').Page, key: string) =>
+    page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null') as T, key)
+  const open = async (page: import('@playwright/test').Page) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.addInitScript(({ recipe, draftKey, logsKey }) => {
+      if (!localStorage.getItem('brewmate.recipes.v1')) {
+        localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      }
+      const set = Storage.prototype.setItem
+      const remove = Storage.prototype.removeItem
+      Storage.prototype.setItem = function (key, value) {
+        if ((key === logsKey && sessionStorage.getItem('deny-v60-log')) ||
+            (key === draftKey && sessionStorage.getItem('deny-v60-draft'))) throw new Error('test write refused')
+        set.call(this, key, value)
+      }
+      Storage.prototype.removeItem = function (key) {
+        if (key === draftKey && sessionStorage.getItem('deny-v60-cleanup')) throw new Error('test removal refused')
+        remove.call(this, key)
+      }
+    }, { recipe, draftKey, logsKey })
+    await page.clock.install()
+    await page.goto(route)
+    await dismissOfflineReadyPrompt(page)
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  }
+
+  for (const overrun of [false, true]) {
+    test(`one press records ${overrun ? '5:00 after reload' : '3:00 at the plan end'}`, async ({ page }) => {
+      await open(page)
+      await page.clock.fastForward(overrun ? 240_000 : 180_000)
+      await expect(page.getByText('План закончился. Таймер продолжает идти.')).toBeVisible()
+      if (overrun) {
+        await page.reload()
+        await dismissOfflineReadyPrompt(page)
+        await expect(page.getByRole('timer')).toHaveText('4:00', { timeout: 5000 })
+        await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+        await page.clock.fastForward(60_000)
+      }
+      const expected = overrun ? 300 : 180
+      await save(page).click()
+      await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+      const logs = await read<{ durationS: number; steps: typeof recipe.steps }[]>(page, logsKey)
+      expect(logs).toHaveLength(1)
+      expect(logs[0].durationS).toBeGreaterThanOrEqual(expected)
+      expect(logs[0].durationS).toBeLessThan(expected + 3)
+      expect(logs[0].steps).toEqual(recipe.steps)
+      expect(await read(page, 'brewmate.recipes.v1')).toEqual([recipe])
+      expect(await read(page, draftKey)).toBeNull()
+    })
+  }
+
+  test('refused draft or journal write does not lose the stopped time on retry', async ({ page }) => {
+    await open(page)
+    await page.clock.fastForward(240_000)
+    await page.evaluate(() => sessionStorage.setItem('deny-v60-draft', 'yes'))
+    await save(page).click()
+    await expect(page.getByText(/Не удалось зафиксировать время/)).toBeVisible()
+    expect(await read(page, logsKey)).toBeNull()
+    await page.evaluate(() => {
+      sessionStorage.removeItem('deny-v60-draft')
+      sessionStorage.setItem('deny-v60-log', 'yes')
+    })
+    await save(page).click()
+    await expect(page.getByText(/Не удалось сохранить чашку в журнал/)).toBeVisible()
+    expect(await read(page, logsKey)).toBeNull()
+    const draft = await read<{ status: string; elapsed: number; entryId: string }>(page, draftKey)
+    expect(draft).toMatchObject({ status: 'done', entryId: expect.any(String) })
+    await page.clock.fastForward(60_000)
+    await page.reload()
+    await dismissOfflineReadyPrompt(page)
+    await page.evaluate(() => sessionStorage.removeItem('deny-v60-log'))
+    await save(page).click()
+    await expect(page).toHaveURL(new RegExp('/journal/' + draft.entryId + '$'))
+    expect(await read(page, logsKey)).toEqual([
+      expect.objectContaining({ id: draft.entryId, durationS: Math.round(draft.elapsed), steps: recipe.steps }),
+    ])
+  })
+
+  test('double press and cleanup failure reopen the same saved cup after reload', async ({ page }) => {
+    await open(page)
+    await page.clock.fastForward(240_000)
+    await page.evaluate(() => sessionStorage.setItem('deny-v60-cleanup', 'yes'))
+    await save(page).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    const cupUrl = page.url()
+    const draft = await read<{ elapsed: number; entryId: string }>(page, draftKey)
+    const stored = await read(page, logsKey)
+    expect(stored).toEqual([expect.objectContaining({ id: draft.entryId, durationS: Math.round(draft.elapsed) })])
+    await page.goto(route)
+    await page.reload()
+    await dismissOfflineReadyPrompt(page)
+    await expect(page.getByText('Чашка уже записана в журнал.')).toBeVisible()
+    await page.evaluate(() => sessionStorage.removeItem('deny-v60-cleanup'))
+    await page.getByRole('button', { name: 'Открыть чашку', exact: true }).click()
+    await expect(page).toHaveURL(cupUrl)
+    expect(await read(page, logsKey)).toEqual(stored)
+    expect(await read(page, draftKey)).toBeNull()
+  })
+})

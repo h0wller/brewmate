@@ -271,13 +271,28 @@ export default function App() {
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
-  const addLog = (d: LogDraft): boolean => {
+  const addLog = (d: LogDraft, entryId?: string): boolean => {
+    if (entryId) {
+      try {
+        const { entries } = readJournalForBackup()
+        if (!entries || Object.hasOwn(readStoredDeleted(), entryId)) return false
+        const existing = entries.find(cup => cup?.id === entryId)
+        if (existing) {
+          if (existing.recipeId !== d.recipeId || existing.method !== d.method || existing.durationS !== d.durationS) return false
+          navigate({ name: 'entry', id: entryId })
+          return true
+        }
+      } catch (error) {
+        reportStorageError('brewmate.logs.v1', error)
+        return false
+      }
+    }
     const now = Date.now()
     const beanName = beans.find(bean => bean.id === d.beanId)?.name
     const draft: BrewLog = {
       ...d,
       ...(typeof beanName === 'string' && beanName.trim() ? { beanName } : {}),
-      id: uid(),
+      id: entryId ?? uid(),
       startedAt: now - d.durationS * 1000,
       createdAt: now,
     }

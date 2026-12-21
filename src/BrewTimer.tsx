@@ -36,14 +36,20 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   recipe: Recipe
   history?: BrewLog[]
   checkGrinder?: () => boolean
-  onLog?: (d: LogDraft) => boolean
+  onLog?: (d: LogDraft, entryId?: string) => boolean
 }) {
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, getCurve, getWater, restored, lockState, canControl,
-    start, pause, resume, finish, reset,
+    start, pause, resume, finish, reset, entryId, prepareV60Record,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
+  const recordingV60 = useRef(false)
+  const isV60 = recipe.method === 'v60'
+  const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
+  // The journal writer rechecks persisted storage; this only chooses the label.
+  const alreadyRecorded = !!entryId && !!history?.some(cup => cup.id === entryId
+    && cup.recipeId === recipe.id && cup.method === recipe.method && cup.durationS === Math.round(elapsed))
 
   const canRecordWater = supportsCupWater(recipe.method)
   const [profiles, setProfiles] = useState(() => canRecordWater ? availableWater() : [])
@@ -59,6 +65,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
+    recordingV60.current = false
     if (!waterChoice) return start()
     if (waterChoice === 'plan' || waterChoice === 'previous') {
       const explicit = waterChoice === 'plan' ? planned : previous
@@ -92,7 +99,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   // A held keyboard gesture belongs to the action visible at keydown, not
   // a new action displayed when the same native button is reused.
-  const primaryAction = status === 'done' ? (onLog ? 'save' : 'reset') : status
+  const primaryAction = saveAfterPlan ? 'finish-and-save' : status === 'done' ? (onLog ? 'save' : 'reset') : status
   const spacePress = useRef<{ action: typeof primaryAction; button: HTMLButtonElement } | null>(null)
   const primaryButton = useRef<HTMLButtonElement>(null)
 
@@ -113,6 +120,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
+    if (isV60 && recordingV60.current) return
+    const record = isV60 ? prepareV60Record() : undefined
+    if (record === null) {
+      setActionError('Не удалось зафиксировать время в черновике. Чашка не записана.')
+      return
+    }
+    if (isV60) recordingV60.current = true
     const curve = getCurve()
     const water = canRecordWater ? getWater() : undefined
     const waterTrialTarget = recipe.method === 'v60' ? waterSnapshot(recipe.waterTrialTarget) : undefined
@@ -138,12 +152,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
       tempC: recipe.tempC,
       grind,
       steps: recipe.steps,
-      durationS: Math.round(elapsed),
+      durationS: Math.round(record?.elapsed ?? elapsed),
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
-    })
+    }, record?.entryId)
 
     if (!saved) {
+      recordingV60.current = false
       setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
       return
     }
@@ -192,7 +207,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   // прогресс по граммам, если подключены весы
   const inProgress = status === 'run' || status === 'pause'
-  const beyondPlan = recipe.method === 'hario-switch' && inProgress && elapsed >= total
+  const beyondPlan = (recipe.method === 'hario-switch' || isV60) && inProgress && elapsed >= total
   const byWeight = inProgress && !beyondPlan && liveG !== null && cur?.pour && cur.pourTo > 0
   const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
@@ -223,7 +238,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         )}
         {restored && (
           <div className="small" role="status" aria-live="polite">
-            {status === 'done'
+            {alreadyRecorded ? 'Чашка уже записана в журнал.' : status === 'done'
               ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
               : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
           </div>
@@ -263,7 +278,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {beyondPlan && (
           <div className="now" role="status">
             <div className="note">{status === 'run' ? 'План закончился. Таймер продолжает идти.' : 'План закончился. Таймер на паузе.'}</div>
-            <p className="small">Если клапан закрыт, откройте его вручную. Завершите, когда кофе стечёт.</p>
+            <p className="small">{isV60
+              ? 'Запишите чашку, когда кофе стечёт.'
+              : 'Если клапан закрыт, откройте его вручную. Завершите, когда кофе стечёт.'}</p>
           </div>
         )}
         {canControl && status === 'done' && (
@@ -310,7 +327,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && (
           <button
             ref={primaryButton}
-            className={status === 'run' || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+            className={(status === 'run' && !saveAfterPlan) || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
             onKeyDown={event => {
               if (event.key === 'Enter' && event.repeat) event.preventDefault()
               if (event.key === ' ') {
@@ -335,14 +352,16 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
                 return
               }
               setActionError('')
-              const act = status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+              const act = saveAfterPlan ? logBrew : status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
               act()
             }}
           >
-            {status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
+            {saveAfterPlan ? '📓 Записать в журнал' : status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза'
+              : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
           </button>
         )}
-        {canControl && status === 'run' && beyondPlan && (
+        {canControl && saveAfterPlan && <button type="button" className="btn secondary" onClick={pause}>Пауза</button>}
+        {canControl && status === 'run' && beyondPlan && !saveAfterPlan && (
           <button type="button" className="btn" onClick={finish}>Завершить заваривание</button>
         )}
         {canControl && status === 'pause' && <>

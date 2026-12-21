@@ -12,6 +12,7 @@ export interface ActiveBrewSession {
   savedAt: number
   samples: WeightSample[]
   waterSnapshot?: WaterSnapshot
+  entryId?: string
 }
 
 export interface RestoredActiveBrewSession {
@@ -20,6 +21,7 @@ export interface RestoredActiveBrewSession {
   samples: WeightSample[]
   waterSnapshot?: WaterSnapshot
   restored: true
+  entryId?: string
 }
 
 interface StoredActiveBrewSession extends ActiveBrewSession {
@@ -31,6 +33,7 @@ type StorageWriter = Pick<Storage, 'setItem'>
 
 const VERSION = 1
 const MAX_CURVE_POINTS = 240
+const ENTRY_ID = /^[a-f0-9]{20}$/
 const KEY_PREFIX = 'brewmate.active-brew.v1:'
 
 export const activeBrewSessionKey = (recipeId: string): string =>
@@ -121,12 +124,14 @@ function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
       || parsed.elapsed < 0
       || typeof parsed.savedAt !== 'number'
       || !Number.isFinite(parsed.savedAt)
-      || parsed.savedAt < 0) {
+      || parsed.savedAt < 0
+      || (parsed.entryId !== undefined && (parsed.status !== 'done' || typeof parsed.entryId !== 'string' || !ENTRY_ID.test(parsed.entryId)))) {
       return null
     }
 
     return {
       recipeId,
+      ...(typeof parsed.entryId === 'string' ? { entryId: parsed.entryId } : {}),
       status: parsed.status,
       elapsed: parsed.elapsed,
       savedAt: parsed.savedAt,
@@ -160,7 +165,8 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
   if (!session.recipeId
     || !validStatus(session.status)
     || !Number.isFinite(session.elapsed) || session.elapsed < 0
-    || !Number.isFinite(session.savedAt) || session.savedAt < 0) {
+    || !Number.isFinite(session.savedAt) || session.savedAt < 0
+    || (session.entryId !== undefined && (session.status !== 'done' || !ENTRY_ID.test(session.entryId)))) {
     reportStorageError(activeBrewSessionKey(session.recipeId), new Error('Некорректная сессия заваривания'))
     return false
   }
@@ -169,6 +175,7 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
     version: VERSION,
     recipeId: session.recipeId,
     status: session.status,
+    ...(session.entryId ? { entryId: session.entryId } : {}),
     elapsed: session.elapsed,
     savedAt: session.savedAt,
     waterSnapshot: waterSnapshot(session.waterSnapshot),
@@ -201,6 +208,7 @@ export function restoreActiveBrewSession(
   return {
     status,
     elapsed,
+    ...(saved.entryId ? { entryId: saved.entryId } : {}),
     waterSnapshot: saved.waterSnapshot,
     samples: saved.samples,
     restored: true,
