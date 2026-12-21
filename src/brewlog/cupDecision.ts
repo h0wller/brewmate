@@ -1,3 +1,4 @@
+import { fromDose, scaleSteps } from '../recipeScale'
 import { sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
@@ -27,10 +28,13 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export type TrialField = 'doseG' | 'tempC' | 'grind' | 'waterPlan'
+export type TrialField = 'doseG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
 type TrialValue = number | string | WaterSnapshot | undefined
 
 export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
+  // A Switch setting can be recorded by hand without attaching today's grinder.
+  if (plan.method === 'hario-switch')
+    return !plan.grind?.grinder || sameGrinderProfile(plan.grind.grinder, grinder)
   return plan.method === 'v60' && !!plan.grind?.setting?.trim() &&
     sameGrinderProfile(plan.grind.grinder, grinder)
 }
@@ -45,10 +49,15 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
   if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
     return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
-      value.length <= 200 && !sameSetting(plan.grind!.setting!, value)
+      value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
   }
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value !== plan[field] &&
-    (field === 'doseG' || (plan.method === 'v60' && value <= 100))
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value === plan[field]) return false
+  if (plan.method === 'hario-switch') {
+    if (field === 'tempC') return false
+    const waterG = field === 'waterG' ? value : Math.round(value * (plan.waterG / plan.doseG))
+    return waterG > 0 && Number.isSafeInteger(waterG)
+  }
+  return field === 'doseG' || (field === 'tempC' && plan.method === 'v60' && value <= 100)
 }
 
 export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, createdAt: number,
@@ -57,13 +66,31 @@ export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, creat
   const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
   const recipe = { ...plan, id, createdAt, title: 'Проба · ' + name }
   if (field === 'grind' && typeof value === 'string') {
-    return { ...recipe, grindTrial: true, grind: { ...plan.grind, setting: value.trim() } }
+    return { ...recipe, ...(plan.grind?.grinder ? { grindTrial: true } : {}), grind: { ...plan.grind, setting: value.trim() } }
   }
   if (field === 'waterPlan') {
     const target = waterSnapshot(value)
     return { ...recipe, waterPlan: target, waterTrialTarget: target }
   }
+  if (plan.method === 'hario-switch' && typeof value === 'number') {
+    const scaled = field === 'doseG'
+      ? fromDose({ water: plan.waterG, steps: plan.steps }, plan.waterG / plan.doseG, value)
+      : { waterG: value, steps: scaleSteps(plan.steps, plan.waterG, value) }
+    return { ...recipe, ...scaled }
+  }
   return { ...recipe, [field]: value }
+}
+
+// Match the complete projected plan, including valve timings and planned water.
+// A linked cup can differ from its source in more than the chosen variable.
+export function switchTrialField(source: RepeatPlan, next: RepeatPlan) {
+  if (source.method !== 'hario-switch' || next.method !== source.method) return
+  const field = source.doseG !== next.doseG ? 'doseG' : source.waterG !== next.waterG ? 'waterG' : 'grind'
+  const value = field === 'grind' ? next.grind?.setting : next[field]
+  const expected = makeTrial(source, value, '', 0, field, next.grind?.grinder)
+  if (!expected) return
+  const plan = repeatPlanFromLog(expected)
+  if (plan && JSON.stringify(plan) === JSON.stringify({ ...next, title: plan.title })) return field
 }
 
 function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
@@ -92,6 +119,7 @@ export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repe
 
 // Timer routes also open from Today, Recipes and bookmarks, bypassing the journal.
 export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
+  if (recipe.method === 'hario-switch') return recipe.grindTrial === true
   if (recipe.method !== 'v60') return false
   // New recipes keep the safety requirement even after importing a backup or
   // losing the source cup. The older two-part link can only classify a trial
@@ -147,16 +175,23 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
   for (const recipe of recipes) {
     if (!recipe.id || duplicates.has(recipe.id) || completed.has(recipe.id) ||
         recipe.method !== plan.method || recipe.beanId !== plan.beanId) continue
+    try {
+      if (localStorage.getItem(sourceKey(recipe.id)) !== identity) continue
+    } catch { return [] }
     const next = repeatPlanFromLog(recipe)
     if (!next) continue
+    if (source.method === 'hario-switch') {
+      const field = switchTrialField(plan, next)
+      if (!field || (field === 'grind' && !canAdjustGrind(plan, grinder))) continue
+      pending.push(recipe)
+      continue
+    }
     const target = waterSnapshot(recipe.waterTrialTarget)
     if (target) {
       if (!validChange(plan, 'waterPlan', target, grinder, source.waterSnapshot) ||
           !sameWaterRecord(target, recipe.waterPlan) ||
           JSON.stringify({ ...next, title: plan.title, waterPlan: plan.waterPlan }) !== JSON.stringify(plan)) continue
-      try {
-        if (localStorage.getItem(sourceKey(recipe.id)) === identity) pending.push(recipe)
-      } catch { return [] }
+      pending.push(recipe)
       continue
     }
     const field = next.doseG !== plan.doseG ? 'doseG' : next.tempC !== plan.tempC ? 'tempC' : 'grind'
@@ -167,12 +202,8 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
       ? { ...next, grind: { ...next.grind, setting: plan.grind?.setting } }
       : { ...next, [field]: plan[field] }
     if (JSON.stringify({ ...restored, title: plan.title }) !== JSON.stringify(plan)) continue
-    try {
-      if (localStorage.getItem(sourceKey(recipe.id)) === identity) {
-        pending.push(recipe)
-        if (source.method !== 'v60') break
-      }
-    } catch { return [] }
+    pending.push(recipe)
+    if (source.method !== 'v60') break
   }
   return pending
 }

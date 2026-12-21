@@ -39,6 +39,15 @@ export interface HistoricalReference {
 export interface Recipe {
   /** User-attested URL for an explicitly associated V60 plan. Never fetched. */
   roasterSource?: RoasterSourceV1
+  /** Where the saved starting plan came from and why. Additive: old recipes have none. */
+  planOrigin?: {
+    version: 1
+    kind: 'history' | 'roaster' | 'base' | 'manual'
+    source: string
+    reason: string
+    considered: string[]
+    lotSourceUrl?: string
+  }
   reference?: HistoricalReference
   trial?: TrialMetadata
   /** A one-variable V60 grinder trial requires its saved grinder profile at start/resume. */
@@ -165,7 +174,7 @@ export interface BrewLog {
   beanRoastDate?: string
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
-  /** Water specified in the saved V60 plan, independent of the actual selection. */
+  /** Water specified in the saved V60 or Switch plan, independent of the actual selection. */
   waterPlan?: import('./water/profiles').WaterSnapshot
   waterSnapshot?: import('./water/profiles').WaterSnapshot
   waterTrialTarget?: import('./water/profiles').WaterSnapshot

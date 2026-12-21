@@ -7,7 +7,7 @@
 .cup-decision .cup-save { min-height: 44px; width: auto; margin-block: 4px 0; }
 .cup-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cup-options button {
-  padding: 4px;
+  padding: 4px 1px;
   overflow-wrap: anywhere;
   min-height: 46px;
   background: var(--bmux-panel);
@@ -22,6 +22,6 @@
 .cup-decision :focus-visible { outline: 3px solid #ffe3af; outline-offset: 3px; }
 .cup-decision .small { margin-block: 10px; }
 .cup-decision input { display: block; width: 100%; margin-top: 6px; }
-.cup-decision .journal-comparison { padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
+.cup-decision .journal-comparison { overflow-wrap: anywhere; padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
 .cup-decision summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .cup-decision table { width: 100%; table-layout: fixed; text-align: start; font-size: 14px; }

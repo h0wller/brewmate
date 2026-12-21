@@ -17,11 +17,14 @@
   "git": {
     "deploymentEnabled": {
       "feat/backup-personal-cva": false,
+      "dot/switch-release-candidate": false,
       "dot/recipe-grinder-setting": false,
+      "dot/first-cup-short-entry": false,
       "dot/sca104-resume-partial": false,
       "feat/water-concentrates-guide": false,
       "feat/water-profile-mix-recipe": false,
       "feat/grind-lab-offline-cycle": false,
+      "feat/mukera-switch-recipe": false,
       "dot/cupping-room-share": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
@@ -75,6 +78,7 @@
       "feat/v60-compare-water": false,
       "feat/v60-series": false,
       "feat/v60-mixture": false,
+      "feat/switch-next": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
