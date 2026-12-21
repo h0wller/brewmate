@@ -8,8 +8,8 @@ export const decisions = ['Не повторять', 'Доработать', 'П
 export type Decision = typeof decisions[number]
 
 // Keep personal intent out of BrewLog, ratings, sensory evidence and sync.
-const decisionKey = (log: BrewLog) => 'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
-const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + recipeId
+export const decisionKey = (log: BrewLog) => 'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
+export const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + recipeId
 
 export function readDecision(log: BrewLog): Decision | null | undefined {
   try {
