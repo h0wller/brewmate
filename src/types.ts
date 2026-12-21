@@ -42,7 +42,7 @@ export interface Recipe {
   /** Where the saved starting plan came from and why. Additive: old recipes have none. */
   planOrigin?: {
     version: 1
-    kind: 'history' | 'roaster' | 'base'
+    kind: 'history' | 'roaster' | 'base' | 'manual'
     source: string
     reason: string
     considered: string[]

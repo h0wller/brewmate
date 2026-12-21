@@ -264,6 +264,61 @@ test.describe('Mukera Switch new recipe', () => {
       await page.screenshot({ path: info.outputPath('mukera-switch-timer.png') })
       await expectNoOverflow(page)
     })
+
+    test(`a shown cup is not the saved source unless applied at ${width}px`, async ({ page }) => {
+      const v60Cup = {
+        ...MUKERA_CUP, id: 'cup-91', title: 'Утренний V60', method: 'v60', tempC: 91, createdAt: 1001,
+        doseG: 15, waterG: 250, steps: [{ duration: 45, pourTo: 50 }, { duration: 75, pourTo: 250 }],
+      }
+      await seed(page, { beans: [MUKERA], logs: [v60Cup], decisions: { [decisionKey(v60Cup)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await expect(originPanel(page)).toContainText('Из твоей истории')
+      // The suggestion is shown but not taken: the saved plan keeps the user's own temperature.
+      await page.getByLabel('Температура, °C', { exact: true }).fill('93')
+      await page.getByLabel('Название', { exact: true }).fill('Свой V60')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'manual', source: 'Свой план' })
+      expect(JSON.stringify(saved.planOrigin)).not.toMatch(/истори/i)
+      await expect(page.locator('.recipe-card').filter({ hasText: 'Свой V60' })).not.toContainText('Из твоей истории')
+    })
+
+    test(`an applied cup edited afterwards is marked as edited at ${width}px`, async ({ page }) => {
+      const cup91 = { ...MUKERA_CUP, id: 'cup-91', tempC: 91, createdAt: 1001 }
+      await seed(page, { beans: [MUKERA], logs: [cup91], decisions: { [decisionKey(cup91)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(page.getByLabel('Температура, °C', { exact: true })).toHaveValue('91')
+      await page.getByLabel('Температура, °C', { exact: true }).fill('92')
+      await page.getByLabel('Название', { exact: true }).fill('Мукера 92')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'history', source: 'На основе прошлой чашки, с правками' })
+      expect(saved.planOrigin.reason).toContain('изменены после применения')
+    })
+
+    test(`changing the bag after applying drops the old lot origin at ${width}px`, async ({ page }) => {
+      const cup91 = { ...MUKERA_CUP, id: 'cup-91', tempC: 91, createdAt: 1001 }
+      await seed(page, { beans: [MUKERA, OTHER], logs: [cup91], decisions: { [decisionKey(cup91)]: 'Повторить' } })
+      await openNewRecipe(page, width)
+      await beanSelect(page).selectOption(MUKERA.id)
+      await methodSelect(page).selectOption('hario-switch')
+      await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
+      await expect(originPanel(page)).toContainText('Применено · Чашка · Утренний Switch · Повторить')
+      await beanSelect(page).selectOption(OTHER.id)
+      await page.getByLabel('Название', { exact: true }).fill('Другая пачка')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+      expect(saved.planOrigin).toMatchObject({ kind: 'manual', source: 'Свой план' })
+      expect(saved.planOrigin.lotSourceUrl).toBeUndefined()
+      expect(JSON.stringify(saved.planOrigin)).not.toMatch(/Мукера|истори/i)
+    })
   }
 })
 
