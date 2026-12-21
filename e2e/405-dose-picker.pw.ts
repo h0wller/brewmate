@@ -68,7 +68,7 @@ for (const width of [320, 390]) {
     await expect(status).toContainText('Буфер 25 г')
     await expect(status).toContainText('Долить основы: 975 г')
 
-    await page.getByLabel('Основа', { exact: true }).selectOption('custom')
+    await page.getByLabel('Основа').selectOption('custom')
     await page.getByLabel('GH основы, мг/кг').fill('50')
     await page.getByLabel('Щёлочность основы, мг/кг').fill('0')
     await page.getByLabel('Цель GH, мг/кг CaCO₃').fill('45')
