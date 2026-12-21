@@ -1,4 +1,5 @@
-import { describeWater, supportsCupWater } from './water/profiles'
+import { MixInstruction } from './water/MixInstruction'
+import { describeWater, supportsCupWater, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
@@ -162,7 +163,12 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
         <V60Series log={log} history={history} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
+      {log.method === 'v60' && waterSnapshot(log.waterPlan) && <>
+        <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
+        <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
+      </>}
       {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
+      {log.method === 'v60' && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onDecisionChange={() => setDecisionRevision(revision => revision + 1)}

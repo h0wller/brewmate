@@ -25,6 +25,6 @@ export function assessWaterTrial(left: BrewLog, right: BrewLog): keyof typeof wa
   if (sameWaterRecord(a, b)) return 'same-record'
   const first = repeatPlanFromLog(left)
   const second = repeatPlanFromLog(right)
-  if (!first || !second || JSON.stringify(first) !== JSON.stringify({ ...second, title: first.title })) return 'other-plan'
+  if (!first || !second || JSON.stringify(first) !== JSON.stringify({ ...second, title: first.title, waterPlan: first.waterPlan })) return 'other-plan'
   return 'different-records'
 }

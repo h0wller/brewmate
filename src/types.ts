@@ -165,6 +165,8 @@ export interface BrewLog {
   beanRoastDate?: string
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
+  /** Water specified in the saved V60 plan, independent of the actual selection. */
+  waterPlan?: import('./water/profiles').WaterSnapshot
   waterSnapshot?: import('./water/profiles').WaterSnapshot
   waterTrialTarget?: import('./water/profiles').WaterSnapshot
   startedAt: number
@@ -180,7 +182,7 @@ export interface BrewLog {
 
 /* Что таймер передаёт приложению при «Записать в журнал»; остальное (id, даты) добавляет App */
 export type LogDraft = Pick<BrewLog,
-  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterSnapshot' | 'waterTrialTarget' |
+  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterPlan' | 'waterSnapshot' | 'waterTrialTarget' |
   'durationS' | 'finalG' | 'curve' | 'trial' | 'reference'>
 
 export interface BeanProfile {

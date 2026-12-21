@@ -1,3 +1,5 @@
+import { mixWater } from './concentrates'
+
 /** One stock bottle as it was measured into a saved mix, frozen at calculation time. */
 export type MixRecipePart = {
   name: string
@@ -9,7 +11,7 @@ export type MixRecipePart = {
 /**
  * The making of a saved mix: the base water, the finished volume and what was
  * measured from each bottle. It is a snapshot, never recomputed from the
- * current bottles, and it is stored only with the saved profile.
+ * current bottles, and copied into the selected water snapshot.
  */
 export type MixRecipe = {
   finalMl: number
@@ -158,7 +160,7 @@ export function saveWaterProfiles(previous: WaterProfile[], next: WaterProfile[]
 }
 
 // A cup records what was selected, without the mutable profile ID or private source note.
-export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds'>
+export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds' | 'mix'>
 
 export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
@@ -171,6 +173,20 @@ export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
     if (typeof amount === 'number' && Number.isFinite(amount) && amount >= 0) {
       result[key] = amount
     }
+  }
+  // The profile can be edited after calculation. Verify its embedded instructions
+  // against the original axes only, never look for a similar profile or bottle.
+  if (row.mix !== undefined) {
+    try {
+      const mix = mixRecipe(row.mix)
+      if (mix) {
+        const { final } = mixWater(mix.finalMl, mix.base, mix.parts.map(({ ml, axis, concentration }) => ({
+          ml, stock: { gh: 0, alkalinity: 0, [axis]: concentration },
+        })))
+        if ((final.gh !== undefined || final.alkalinity !== undefined) &&
+            final.gh === row.gh && final.alkalinity === row.alkalinity) result.mix = mix
+      }
+    } catch { /* Invalid optional instructions must not hide a usable water record. */ }
   }
   return result
 }

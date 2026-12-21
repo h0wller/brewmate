@@ -1,3 +1,5 @@
+import { sameWaterRecord } from './brewlog/waterTrial'
+import { MixInstruction } from './water/MixInstruction'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { trialSource } from './brewlog/cupDecision'
@@ -50,8 +52,20 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
   }, [profiles])
   const sourceCup = recipe.method === 'v60' && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
+  const planned = recipe.method === 'v60' ? waterSnapshot(recipe.waterPlan) : undefined
+  const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
     if (!waterChoice) return start()
+    if (waterChoice === 'plan' || waterChoice === 'previous') {
+      const explicit = waterChoice === 'plan' ? planned : previous
+      if (!explicit?.mix) {
+        setActionError('Смесь недоступна. Выбери воду заново.')
+        return
+      }
+      start(explicit)
+      setWaterChoice('')
+      return
+    }
     const simple = SIMPLE_WATER_OPTIONS.find(([key]) => waterChoice === 'type:' + key)
     if (simple) {
       start({ name: simple[1] })
@@ -110,6 +124,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
       beanId: recipe.beanId,
       beanRoastDate: recipe.beanRoastDate,
       waterTdsBand: recipe.waterTdsBand,
+      ...(planned ? { waterPlan: planned } : {}),
       ...(water ? { waterSnapshot: water } : {}),
       ...(waterTrialTarget ? { waterTrialTarget } : {}),
       title: recipe.title,
@@ -249,10 +264,14 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
             {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
           </p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+          {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
           <label>Вода для этой чашки (необязательно)
             <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
               value={waterChoice} onChange={event => { setWaterChoice(event.currentTarget.value); setActionError('') }}>
               <option value="">Не указывать</option>
+              {planned?.mix && <option value="plan">Смесь по плану · {planned.name}</option>}
+              {previous?.mix && !sameWaterRecord(planned, previous) &&
+                <option value="previous">Смесь исходной чашки · {previous.name}</option>}
               {!!profiles?.length && <optgroup label="Сохранённые профили">
                 {profiles.map(p => <option key={p.id} value={'profile:' + p.id}>
                   {profileNameCounts.get(p.name) === 1 ? p.name : describeWater(p)}
