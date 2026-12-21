@@ -5,9 +5,9 @@ import type { BeanProfile, BrewLog, BrewStep, Recipe } from '../src/types'
 /* Mukera Switch acceptance: manual lot → new recipe → saved plan → Switch timer → offline repeat.
    All data is synthetic and local; nothing is sent to a model or the cloud. */
 
-const MUKERA = { id: 'mukera', name: 'Эфиопия Мукера Анаэробный', roastDate: '2026-12-01', createdAt: 10 } satisfies BeanProfile
+const MUKERA = { id: 'mukera', name: 'Эфиопия Мукера Соакинг', roastDate: '2026-12-01', createdAt: 10 } satisfies BeanProfile
 const OTHER = { id: 'other', name: 'Руанда Киву', roastDate: '2026-12-02', createdAt: 11 } satisfies BeanProfile
-const MUKERA_URL = 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic'
+const MUKERA_URL = 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-soaking'
 
 const SWITCH_STEPS: BrewStep[] = [
   { duration: 120, pourTo: 200, valve: 'closed', note: 'Закрой клапан. Залей всю воду и дай кофе настояться.' },
@@ -93,12 +93,12 @@ test.describe('Mukera Switch new recipe', () => {
       await page.screenshot({ path: info.outputPath('mukera-new-recipe-2.png') })
 
       const reason = await origin.locator('p.small').first().innerText()
-      expect(reason).toContain('Для лота «Эфиопия Мукера Анаэробный» нет подтверждённого рецепта обжарщика.')
+      expect(reason).toContain('Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.')
       expect(reason).toContain('2 мин настаивания')
       expect(reason).not.toMatch(/95\s*°C|\+\s*1\s*г|идеальн/i)
-      await expect(origin).toContainText('Учтено: Лот · Эфиопия Мукера Анаэробный · Метод · Hario Switch')
-      await expect(origin).toContainText('Tasty Coffee · Эфиопия Мукера Анаэробный · для фильтра')
-      await expect(origin).toContainText('Гедеб')
+      await expect(origin).toContainText('Учтено: Метод · Hario Switch')
+      await expect(origin).toContainText('Tasty Coffee · Эфиопия Мукера Соакинг · для фильтра')
+      await expect(origin).toContainText('Гедео')
       await expect(origin.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
       await page.getByRole('button', { name: 'Взять настройки', exact: true }).click()
       await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('12')
@@ -119,7 +119,7 @@ test.describe('Mukera Switch new recipe', () => {
       await expect(lot).toHaveCount(1)
       await lot.locator('summary').click()
       await expect(lot).toContainText('Регион')
-      await expect(lot).toContainText('Гедеб')
+      await expect(lot).toContainText('Гедео')
       await expect(lot).toContainText('Обработка')
       await expect(lot.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
       await expectNoOverflow(page)
@@ -200,8 +200,8 @@ test.describe('Mukera Switch new recipe', () => {
         doseG: 12, waterG: 200, tempC: 93, steps: SWITCH_STEPS, createdAt: 1,
         planOrigin: {
           version: 1, kind: 'base', source: 'Базовый рецепт Hario Switch',
-          reason: 'Для лота «Эфиопия Мукера Анаэробный» нет подтверждённого рецепта обжарщика.',
-          considered: ['Лот · Эфиопия Мукера Анаэробный', 'Метод · Hario Switch'],
+          reason: 'Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.',
+          considered: ['Метод · Hario Switch'],
         },
       }
       await seed(page, { beans: [MUKERA], recipes: [saved] })
@@ -252,7 +252,7 @@ test.describe('Mukera Switch offline repeat', () => {
       const title = 'Мукера Switch'
       const card = page.locator('.recipe-card').filter({ hasText: title })
       await expect(card).toContainText('Откуда: Базовый рецепт Hario Switch')
-      await expect(card).toContainText('Эфиопия Мукера Анаэробный')
+      await expect(card).toContainText('Эфиопия Мукера Соакинг')
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toMatchObject([
         { method: 'hario-switch', planOrigin: { kind: 'base', source: 'Базовый рецепт Hario Switch', lotSourceUrl: MUKERA_URL } },
       ])
@@ -264,7 +264,7 @@ test.describe('Mukera Switch offline repeat', () => {
       await page.reload()
       await dismissNotice(page)
       expect(await page.evaluate(() => navigator.onLine)).toBe(false)
-      await expect(card).toContainText('Откуда: Базовый рецепт Hario Switch · Для лота «Эфиопия Мукера Анаэробный» нет подтверждённого рецепта обжарщика.')
+      await expect(card).toContainText('Откуда: Базовый рецепт Hario Switch · Для лота «Эфиопия Мукера Соакинг» нет подтверждённого рецепта обжарщика.')
       await page.screenshot({ path: info.outputPath('mukera-offline-repeat.png') })
 
       await card.getByText(title, { exact: true }).click()

@@ -30,7 +30,7 @@ const mukera: LotReference = {
   id: 'tasty-coffee-ethiopia-mukera-anaerobic',
   roaster: 'Tasty Coffee',
   lot: 'Эфиопия Мукера Анаэробный',
-  aliases: ['Мукера', 'Эфиопия Мукера'],
+  aliases: ['Tasty Coffee Эфиопия Мукера Анаэробный'],
   source: {
     title: 'Эфиопия Мукера Анаэробный',
     publisher: 'Tasty Coffee',
@@ -54,7 +54,31 @@ const mukera: LotReference = {
   ],
 }
 
-const LOT_REFERENCES: readonly LotReference[] = [mukera]
+const mukeraSoaking: LotReference = {
+  id: 'tasty-coffee-ethiopia-mukera-soaking',
+  roaster: 'Tasty Coffee',
+  lot: 'Эфиопия Мукера Соакинг',
+  aliases: ['Tasty Coffee Эфиопия Мукера Соакинг'],
+  source: {
+    title: 'Эфиопия Мукера Соакинг',
+    publisher: 'Tasty Coffee',
+    url: 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-soaking',
+    fetchedAt: '2026-12-21',
+  },
+  facts: [
+    { key: 'region', label: 'Регион', value: 'Гедео', origin: 'roaster' },
+    { key: 'process', label: 'Обработка', value: 'Натуральный фанки · замачивание целых ягод 180 часов', origin: 'roaster' },
+    { key: 'variety', label: 'Разновидность', value: 'Местные', origin: 'roaster' },
+    { key: 'station', label: 'Станция обработки', value: 'Идидо', origin: 'roaster' },
+    { key: 'elevation', label: 'Высота', value: '2000–2200 м', origin: 'roaster' },
+    { key: 'harvest', label: 'Урожай', value: '2026', origin: 'roaster' },
+  ],
+  brewing: 'для фильтра',
+  roasterSwitchRecipe: 'none-found',
+  notes: ['Руководство со страницы лота описывает Clever, не рецепт Hario Switch для этой партии.'],
+}
+
+const LOT_REFERENCES: readonly LotReference[] = [mukera, mukeraSoaking]
 
 /** Case, ё/е and repeated whitespace do not distinguish lot names. */
 export function normalizeLotName(name: string): string {

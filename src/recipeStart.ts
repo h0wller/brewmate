@@ -102,7 +102,7 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
     historical: false, source, plan: starter(method),
     kind: 'base',
     reason: `${scope} нет подтверждённого рецепта обжарщика. ${detail}`,
-    considered: [...considered, `Источник · ${source}`],
+    considered: [`Метод · ${METHODS[method].label}`],
   })
 }
 

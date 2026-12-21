@@ -50,6 +50,7 @@ export function FirstBagEntry({ onConfirm }: {
   const [form, setForm] = useState<false | 'manual' | PackageLabel>(false)
   const scan = form && form !== 'manual' ? form : null
   const extra = useRef<HTMLDetailsElement>(null)
+  const manualFacts = useRef<HTMLDetailsElement>(null)
   const [label, setLabel] = useState<PackageLabel>(EMPTY_PACKAGE_LABEL)
   const [busy, setBusy] = useState<'cloud' | 'local' | false>(false)
   const [localText, setLocalText] = useState('')
@@ -194,7 +195,10 @@ export function FirstBagEntry({ onConfirm }: {
       return
     }
     if (target === 'name') nameInput.current?.setCustomValidity('')
-    if (scan && target !== 'name' && !scan[target] && extra.current) extra.current.open = true
+    if (target !== 'name') {
+      const fieldGroup = !scan ? manualFacts.current : !scan[target] ? extra.current : null
+      if (fieldGroup) fieldGroup.open = true
+    }
     update({ [target]: next })
     setLastInsertion({ target, previous })
     setLabelFeedback(m.inserted(line, title, target !== 'name' && Boolean(previous)))
@@ -320,7 +324,8 @@ export function FirstBagEntry({ onConfirm }: {
         return
       }
       if (badElevation) {
-        if (scan && !scan.elevationM && extra.current) extra.current.open = true
+        const fieldGroup = !scan ? manualFacts.current : !scan.elevationM ? extra.current : null
+        if (fieldGroup) fieldGroup.open = true
         heightInput.current?.focus()
         return
       }
@@ -332,12 +337,13 @@ export function FirstBagEntry({ onConfirm }: {
           aria-describedby={scan ? titleId + '-status' : undefined} value={label.name} required maxLength={labelTargets.name.maxLength}
           onChange={e => { e.currentTarget.setCustomValidity(''); editLabelField('name', e.target.value.replace(/[\r\n]+/g, ' ')) }} />
       </label>
-      {!scan && fields.origin}
       {labelText}
-      {scan ? visible : <fieldset className="first-bag-fields first-bag-bean-facts">
-        <legend>{m.optional}</legend>
-        {fields.process}{fields.variety}{fields.elevationM}
-      </fieldset>}
+      {scan ? visible : <details ref={manualFacts}>
+        <summary>{m.optional}</summary>
+        <div className="first-bag-fields first-bag-bean-facts">
+          {fields.origin}{fields.process}{fields.variety}{fields.elevationM}
+        </div>
+      </details>}
       {(!scan || additional.length > 0) && <details ref={extra}>
         <summary>{scan ? m.more : m.roastNotes}</summary>
         <div className="first-bag-fields">
