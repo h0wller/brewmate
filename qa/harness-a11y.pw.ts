@@ -470,7 +470,7 @@ for (const { width, colorScheme } of [
     await page.goto('/#/journal/a11y-cup')
     const consent = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await consent.isVisible()) await consent.click()
-    for (const name of ['Детали заваривания', 'Рассчитать EY · доза 65 г', 'DiFluid R2 по Bluetooth']) {
+    for (const name of ['Детали заваривания', 'Измерения TDS и EY', 'Рассчитать EY · доза 65 г', 'DiFluid R2 по Bluetooth']) {
       const summary = page.getByText(name, { exact: true })
       await summary.focus()
       await page.keyboard.press('Enter')
