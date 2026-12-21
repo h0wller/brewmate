@@ -536,7 +536,7 @@ export default function App() {
 
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
-        const grind = r?.method === 'v60' && formatGrind(r.grind, { withGrinder: true })
+        const grind = (r?.method === 'v60' || r?.method === 'hario-switch') && formatGrind(r.grind, { withGrinder: true })
         const savedGrinder = r?.grind?.grinder?.id
         const currentGrinder = profile.grinder?.id
         return r ? (

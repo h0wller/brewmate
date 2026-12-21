@@ -11,7 +11,7 @@ import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
-import { settingFor } from './grinders/profile'
+import { APPROX, grindFor, settingFor } from './grinders/profile'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
 import { GrinderConverter } from './GrinderConverter'
@@ -68,6 +68,12 @@ export function RecipeEditor({
   const { beanId: selectedBean, beanRoastDate } = r
   const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
+  // The method template supplies a size, not a setting on a particular dial.
+  // Never replace a setting from a saved plan or journal with today's grinder.
+  const offerSize = !historical && profile.grinder ? plan.grind?.size : undefined
+  const offeredGrind = offerSize ? grindFor(profile, offerSize) : plan.grind
+  const savedDial = offerSize ? settingFor(profile, offerSize) : undefined
+  const approximateDial = savedDial?.startsWith(APPROX) ? savedDial : undefined
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to an older V60 setting.
@@ -103,8 +109,8 @@ export function RecipeEditor({
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
 
   const takeSettings = () => {
-    const { doseG, waterG, tempC, steps, grind, waterTdsBand } = plan
-    update({ ...r, method, doseG, waterG, tempC, steps, grind,
+    const { doseG, waterG, tempC, steps, waterTdsBand } = plan
+    update({ ...r, method, doseG, waterG, tempC, steps, grind: offeredGrind,
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
@@ -243,7 +249,12 @@ export function RecipeEditor({
             <div aria-live="polite">
               <strong>{source}</strong>
               <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
-              {plan.grind && <p>Помол · {formatGrind(plan.grind, { withGrinder: true })}</p>}
+              {offeredGrind && <p>Помол · {formatGrind(offeredGrind, { withGrinder: true })}</p>}
+              {offerSize && (offeredGrind?.setting
+                ? <p className="small">Настройка из твоего профиля кофемолки.</p>
+                : approximateDial
+                  ? <p className="small">Ориентир из профиля: {approximateDial}. Проверь его и введи своё значение в «Настройка».</p>
+                  : <p className="small">В профиле нет настройки для этой крупности. Можно указать её ниже.</p>)}
               {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
               {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
               {!switching && applied === source && <p>Настройки применены. Можно менять.</p>}
