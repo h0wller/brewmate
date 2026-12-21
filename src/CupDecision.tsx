@@ -10,9 +10,17 @@ import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profile
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
 import { navigate } from './useRoute'
+import { SwitchTrialPreview } from './SwitchTrialPreview'
 import './cupDecision.css'
 
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
+
+const trialInput = {
+  doseG: { label: 'Новая доза кофе, г', action: 'Создать пробу с новой дозой' },
+  tempC: { label: 'Новая температура воды, °C', action: 'Создать пробу с новой температурой' },
+  waterG: { label: 'Новая масса воды, г', action: 'Создать пробу с новой пропорцией' },
+  grind: { label: 'Новая настройка помола', action: 'Создать пробу с новым помолом' },
+}
 
 export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false }: {
   log: BrewLog
@@ -25,7 +33,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   onDecisionChange?: () => void
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
-  const [field, setField] = useState<TrialField | ''>(plan.method === 'v60' ? '' : 'doseG')
+  const isSwitch = plan.method === 'hario-switch'
+  const chooseField = isSwitch || plan.method === 'v60'
+  const [field, setField] = useState<TrialField | ''>(chooseField ? '' : 'doseG')
   const [grinder, setGrinder] = useState(() => loadProfile().grinder)
   const grindAvailable = canAdjustGrind(plan, grinder)
   const temperature = field === 'tempC'
@@ -52,12 +62,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const value = field === 'waterPlan' ? pickedWater : field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
   const valid = field !== '' && validChange(plan, field, value, grinder, sourceWater)
   const [selectedId, setSelectedId] = useState('')
-  const duplicate = showTrial && plan.method === 'v60' && field && valid && resumeTrial?.recipes.find(r =>
+  const duplicate = showTrial && chooseField && field && valid && resumeTrial?.recipes.find(r =>
     field === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, pickedWater)
-      : field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft) : r[field] === value)
+      : field === 'grind' ? sameSetting(r.grind?.setting ?? '', draft)
+      : field === 'waterG' ? r.doseG === plan.doseG && r.waterG === value : r[field] === value)
   const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
     if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
+    if (recipe.waterG !== plan.waterG) return `вода · ${recipe.waterG} г`
     if (recipe.tempC !== plan.tempC) return `${recipe.tempC} °C`
     if (recipe.waterTrialTarget) return `вода · ${recipe.waterTrialTarget.name}`
     return `помол · ${recipe.grind?.setting}`
@@ -169,7 +181,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         navigate({ name: 'entry', id: log.id, intent: 'dose-trial' })
       }}>Изменить один параметр</button>
     )}
-    {showTrial && plan.method === 'v60' && <>
+    {showTrial && chooseField && <>
+      {isSwitch && !field && <p className="small">Слишком крепко? Попробуйте другую пропорцию. Для другой порции измените дозу кофе.</p>}
       <label>Что изменить
         <select className="select" value={field} onChange={event => {
           const next = event.target.value as TrialField
@@ -183,13 +196,16 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         }}>
           <option value="" disabled>Выберите параметр</option>
           <option value="doseG">Дозу кофе</option>
-          <option value="tempC">Температуру воды</option>
-          <option value="waterPlan">Профиль воды</option>
+          {isSwitch ? <option value="waterG">Пропорцию кофе и воды</option> : <>
+            <option value="tempC">Температуру воды</option>
+            <option value="waterPlan">Профиль воды</option>
+          </>}
           {grindAvailable && <option value="grind">Помол</option>}
         </select>
       </label>
-      {!grindAvailable &&
-        <p className="small">Для пробы с помолом нужны сохранённая настройка и тот же именованный профиль кофемолки.</p>}
+      {!grindAvailable && <p className="small">{isSwitch
+        ? 'Не удалось подтвердить исходную кофемолку. Выберите другой параметр.'
+        : 'Для пробы с помолом нужны сохранённая настройка и тот же именованный профиль кофемолки.'}</p>}
     </>}
     {showTrial && field === 'waterPlan' && <>
       <p className="small">Вода исходной чашки · {describeWater(sourceWater)}</p>
@@ -210,14 +226,16 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с другой водой</button>
     </>}
     {showTrial && field && field !== 'waterPlan' && <>
-      <label>{field === 'grind' ? 'Новая настройка помола' : temperature ? 'Новая температура воды, °C' : 'Новая доза кофе, г'}
+      <label>{trialInput[field].label}
         <input inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
           maxLength={field === 'grind' ? 200 : undefined}
           placeholder={field === 'grind' ? plan.grind?.setting : planValue(plan, field, '')}
           aria-describedby="trial-help" aria-invalid={!!draft && !valid}
           onChange={event => setDraft(event.target.value)} />
       </label>
-      {field === 'grind' ? <p className="small" id="trial-help">
+      {isSwitch ? <SwitchTrialPreview plan={plan} field={field}
+        next={makeTrial(plan, value, 'preview', 0, field, grinder)} />
+      : field === 'grind' ? <p className="small" id="trial-help">
         {grinderLabel(plan.grind)} · {plan.grind?.grinder?.label} · сейчас {plan.grind?.setting}. Укажите другую настройку той же кофемолки.
         Доза {plan.doseG} г, вода {plan.waterG} г, температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'} и проливы останутся прежними.
       </p> : <p className="small" id="trial-help">{
@@ -226,13 +244,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
       }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>}
       {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
-      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>Создать пробу с {field === 'grind' ? 'новым помолом' : temperature ? 'новой температурой' : 'новой дозой'}</button>
+      <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={startTrial}>{trialInput[field].action}</button>
     </>}
     {comparison && source && <details className="journal-comparison">
       <summary>Сравнить с исходной чашкой</summary>
       {waterTrial && <p className="small">
         {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
       </p>}
+      {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
       {comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}

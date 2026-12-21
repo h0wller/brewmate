@@ -56,6 +56,23 @@ describe('резервная копия', () => {
     expect(restored.logs[0].waterTdsBand).toBe('high')
   })
 
+  it('keeps the saved recipe origin through backup and restore', () => {
+    const planOrigin = {
+      version: 1 as const,
+      kind: 'base' as const,
+      source: 'Базовый рецепт Hario Switch',
+      reason: 'Нет подтверждённого рецепта обжарщика.',
+      considered: ['Метод · Hario Switch'],
+      lotSourceUrl: 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic',
+    }
+    const recipe = {
+      id: 'origin', title: 'Switch', method: 'hario-switch', doseG: 12, waterG: 200, tempC: 93,
+      steps: [{ duration: 120, pourTo: 200 }], createdAt: 1, planOrigin,
+    }
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(makeBackup({ ...emptyData(), recipes: [recipe] }, mine))))
+    expect(restored.recipes[0].planOrigin).toEqual(planOrigin)
+  })
+
   it('keeps exact V60 mix snapshots apart on restore and never invents missing doses', () => {
     const plan = { title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1 }
     const composition = { name: 'Фильтр', gh: 40, alkalinity: 0 }

@@ -2,6 +2,7 @@ import { sameWaterRecord } from './brewlog/waterTrial'
 import { MixInstruction } from './water/MixInstruction'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
+import { switchPlanSummary } from './brewlog/compare'
 import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -29,7 +30,21 @@ function availableWater() {
   try { return loadWaterProfiles() } catch { return null }
 }
 
-export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
+// Targets are cumulative. Count only water added during one uninterrupted closure.
+function largestClosedPour({ steps, waterG }: Recipe) {
+  let previous = 0, atClosure = 0, largest = 0
+  for (const { valve, pourTo } of steps) {
+    if (!Number.isFinite(pourTo) || pourTo < previous) return undefined
+    if (valve === 'open') atClosure = pourTo
+    else if (valve === 'closed') largest = Math.max(largest, pourTo - atClosure)
+    else return undefined
+    previous = pourTo
+  }
+  return previous === waterG && waterG > 0 ? largest : undefined
+}
+
+export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: {
+  onEditDose?: () => void
   recipe: Recipe
   history?: BrewLog[]
   checkGrinder?: () => boolean
@@ -50,9 +65,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
     for (const profile of profiles ?? []) counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1)
     return counts
   }, [profiles])
-  const sourceCup = recipe.method === 'v60' && status === 'idle' && history
+  const sourceCup = canRecordWater && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
-  const planned = recipe.method === 'v60' ? waterSnapshot(recipe.waterPlan) : undefined
+  const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
+  const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
     if (!waterChoice) return start()
@@ -263,6 +279,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
             Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
             {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
           </p>}
+          {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
           {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
           <label>Вода для этой чашки (необязательно)
@@ -283,6 +300,14 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
             </select>
           </label>
           {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
+          {closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
+            <p className="small">
+              {closedPour === undefined ? 'Объём залива при закрытом клапане неизвестен.' : <>
+                При закрытом клапане — <strong>{closedPour.toLocaleString('ru-RU')} г воды</strong>.
+              </>} Проверьте вместимость воронки с учётом {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} и запаса до края.
+            </p>
+            {onEditDose && <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
+          </div>}
         </>}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from

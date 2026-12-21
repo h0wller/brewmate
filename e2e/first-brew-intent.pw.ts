@@ -202,6 +202,8 @@ test('Hario Switch preserves custom notes and planned valve positions through jo
   await page.getByRole('button', { name: 'Повторить', exact: true }).click()
   await page.getByRole('button', { name: 'Сохранить удачный план' }).click()
   await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+  await expect(page).toHaveURL(timer)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toHaveLength(1)
   await expect(page.locator('.steps li')).toContainText([/Смочить кофе.*открой вручную/, /Выдержать.*закрой вручную/])
   await expect(page.getByRole('timer')).toHaveText('0:00')
 })
