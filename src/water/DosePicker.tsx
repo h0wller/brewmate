@@ -116,7 +116,7 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
         <label>Щёлочность основы, {concUnit}<input inputMode="decimal" value={baseAlk} onChange={e => setBaseAlk(e.currentTarget.value)} /></label>
       </>}
       <label>Шаг инструмента, {amountUnit}<input inputMode="decimal" value={stepText} onChange={e => setStepText(e.currentTarget.value)} /></label>
-      <button type="submit" className="btn">Подобрать дозы</button>
+      <button type="submit" className="btn">Рассчитать дозы</button>
       {error && <p role="alert">{error}</p>}
       {result && <div>
         <div role="status">
