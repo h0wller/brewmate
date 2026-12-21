@@ -135,6 +135,7 @@
       "feat/equipment-catalog-search": false,
       "fix/lab-water-equipment-rows": false,
       "dot/water-evidence-design": false,
+      "dot/water-bottle-dose-help": false,
       "feat/local-label-fields": false,
       "fix/ai-settings-clarity": false,
       "dot/brewmate-changelog": false,
