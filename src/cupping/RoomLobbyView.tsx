@@ -142,6 +142,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const [connectionNotice,setConnectionNotice] = useState('')
   const [busy,setBusy] = useState(false)
   const [draft,setDraft] = useState<RoomCvaDraft[]>()
+  const [selectedLot,setSelectedLot] = useState<string>()
+  const selectedLotKey = 'bm-room-selected-lot:' + id
   const working = useRef(false)
   const generation = useRef(0)
   const invite = roomInvite(location.origin,id)
@@ -173,7 +175,14 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
 
   const startDraft = (current: LobbyView) => {
     try { setDraft(readDraft(id,current.lots,current.method === 'sca-103-2024')) }
-    catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.') }
+    catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.'); return }
+    try { setSelectedLot(sessionStorage.getItem(selectedLotKey) ?? undefined) }
+    catch { setSelectedLot(undefined) }
+  }
+
+  function selectLot(lotId:string) {
+    setSelectedLot(lotId)
+    try { sessionStorage.setItem(selectedLotKey,lotId) } catch { /* The lot still opens if storage is unavailable. */ }
   }
 
   async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', partialConfirmed = false, expectedParticipants?:number) {
@@ -249,9 +258,11 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         <p>Сдали оценки: {view.progress.submitted} из {view.target}</p>
         <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'сдал' : 'в процессе'}</li>)}</ul>
         <button type="button" className="btn" disabled={busy || view.progress.submitted !== view.target} onClick={() => void act('reveal')}>Открыть результаты</button>
-        {view.progress.submitted >= 2 && view.progress.submitted < view.target &&
+        {view.progress.submitted >= (view.method === 'sca-104-2024' ? 1 : 2) && view.progress.submitted < view.target &&
           <button type="button" className="btn secondary" disabled={busy} onClick={() => {
-            if (window.confirm('Завершить комнату без оставшихся карточек? После раскрытия дослать оценки нельзя.'))
+            const warning = view.progress?.submitted === 1
+              ? ' В итогах каждого лота будет оценка одного дегустатора, без сравнения.' : ''
+            if (window.confirm('Завершить комнату без оставшихся карточек? После раскрытия дослать оценки нельзя.' + warning))
               void act('reveal',true)
           }}>Завершить без оставшихся оценок</button>}
       </>}
@@ -268,7 +279,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             Аромат напитка
           </button>
         </div>}
-        <RoomCvaBallot method={view.method} lots={draft} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? fields : undefined}
+        <RoomCvaBallot method={view.method} lots={draft} selectedId={selectedLot} onSelect={selectLot} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? fields : undefined}
           descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
           descriptiveFinal={fields?.showReview} disabled={busy || Boolean(view.submitted || closed)} onChange={update} />
         {!view.submitted && !closed && canSubmit && correction === undefined &&

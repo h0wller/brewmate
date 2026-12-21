@@ -176,7 +176,8 @@ export function createCuppingLobbyService({
         if (state.revealed) return {status:200,body:view(state)}
         const submitted = state.workflow.members.filter(member => member.submitted && (descriptive ? state.descriptions?.[member.id] : state.scores?.[member.id])).length
         const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true
-        if (state.workflow.startedAt === null || submitted < 2 ||
+        const minimum = !descriptive && confirmed ? 1 : 2
+        if (state.workflow.startedAt === null || submitted < minimum ||
             (submitted !== state.workflow.members.length && !confirmed)) return fail(409, 'not-all-submitted')
         const stopped = setRoomTimerPaused(state.workflow,true,time)
         next = {...state,revealed:true,revealedAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
