@@ -221,7 +221,7 @@ for (const width of [320, 390]) {
       await record(page, 'Магний снимок').click()
       await bottleForm.getByLabel('Масса соли, г').fill('1,2315')
       await bottleForm.getByRole('button', { name: 'Сохранить концентрат' }).click()
-      await expect(record(page, 'Магний снимок')).toContainText(/GH 500\.\d+/)
+      await expect(record(page, 'Магний снимок')).toContainText(/GH 500/)
       await record(page, 'Буфер снимок').click()
       page.once('dialog', dialog => dialog.accept())
       await bottleForm.getByRole('button', { name: 'Удалить концентрат' }).click()

@@ -320,7 +320,16 @@ test('calculated mix becomes one offline water profile only after saving', async
   await noOverflow(page)
   expect(await saved()).toBeNull()
   await button(page, 'Сохранить').click()
-  const expected = { id: expect.any(String), name: 'Тестовая смесь', gh: 0, alkalinity: 1.23456789, source: 'Расчёт из концентратов (не измерение)' }
+  const expected = {
+    id: expect.any(String), name: 'Тестовая смесь', gh: 0, alkalinity: 1.23456789,
+    source: 'Расчёт из концентратов (не измерение)',
+    // The saved mix keeps its making instructions beside the result.
+    mix: {
+      finalMl: 1000,
+      base: { gh: 0, alkalinity: 0 },
+      parts: [{ name: 'Буфер', axis: 'alkalinity', concentration: 9.87654312, ml: 125 }],
+    },
+  }
   expect(JSON.parse((await saved())!)).toEqual([expected])
 
   await page.reload()
