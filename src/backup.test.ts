@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { backupFileName, dialInProfilesToRestore, hasProfile, makeBackup, parseBackupJson, profileToRestore } from './backup'
 import type { DialInProfile } from './beans/dialInProfile'
-import type { PhotoGrindProfile } from './grind/store'
-import { emptyData, sanitizeData } from './sync/merge'
+import type { GrindCheck, PhotoGrindProfile } from './grind/store'
+import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { emptyProfile } from './grinders/profile'
 import type { BrewLog, GrinderProfile } from './types'
 
@@ -90,6 +90,60 @@ describe('восстановление «Моя кофемолка» из фай
   })
 })
 
+
+describe('замеры помола в резервной копии', () => {
+  const oldCheck: GrindCheck = {
+    id: 'old', at: 1, createdAt: 1, updatedAt: 1, setting: 20, grinderId: 'c40', size: 'medium',
+    d10: 400, d50: 600, d90: 900, n: 300,
+  }
+  const photoCheck: GrindCheck = {
+    id: 'photo', at: 2, createdAt: 2, updatedAt: 2, source: 'photo', grinderId: 'c40', setting: 22, size: 'medium',
+    d10: 420, d50: 640, d90: 980, n: 320, calibrationFactor: 1, flags: [], taste: 'ok',
+  }
+  const sieveCheck: GrindCheck = {
+    id: 'sieve', at: 3, createdAt: 3, updatedAt: 3, source: 'sieve', sieveBracket: '600-900', rawD50: 810,
+    calibrationFactor: 0.91, setting: 22, grinderId: 'c40', size: 'medium_coarse',
+    d10: 600, d50: 735, d90: 900, n: 300, flags: ['clumps', 'few_particles'], taste: 'ok',
+  }
+  const backupOf = (checks: GrindCheck[]) =>
+    makeBackup({ ...emptyData(), grindChecks: checks }, mine, '2026-12-20T00:00:00.000Z')
+  const restored = (checks: GrindCheck[]) =>
+    sanitizeData(parseBackupJson(JSON.stringify(backupOf(checks))))
+
+  it('старые замеры без новых полей переживают JSON-копию без изменений', () => {
+    const [r] = restored([oldCheck]).grindChecks
+    expect(r).toEqual(oldCheck)
+    expect(Object.hasOwn(r, 'flags')).toBe(false)
+  })
+
+  it('флаги, калибровка и ситовые поля сохраняются', () => {
+    expect(restored([photoCheck, sieveCheck]).grindChecks).toEqual([photoCheck, sieveCheck])
+  })
+
+  it('повторный импорт той же копии не создаёт дублей', () => {
+    const local = sanitizeData(backupOf([photoCheck, sieveCheck]))
+    const imported = restored([photoCheck, sieveCheck])
+    const once = mergeData(local, imported)
+    const twice = mergeData(once, imported)
+    expect(twice.grindChecks.map(c => c.id)).toEqual(['photo', 'sieve'])
+    expect(twice.grindChecks).toEqual(once.grindChecks)
+  })
+
+  it('битые flags отбрасываются при импорте, старые записи остаются без поля', () => {
+    const raw = {
+      ...emptyData(),
+      grindChecks: [
+        { ...oldCheck, flags: 'clumps' },
+        { ...oldCheck, id: 'mixed', flags: ['clumps', 'weird', 'clumps'] },
+        { ...oldCheck, id: 'legacy' },
+      ],
+    }
+    const d = sanitizeData(parseBackupJson(JSON.stringify(raw)))
+    expect(Object.hasOwn(d.grindChecks[0], 'flags')).toBe(false)
+    expect(d.grindChecks[1].flags).toEqual(['clumps'])
+    expect(Object.hasOwn(d.grindChecks[2], 'flags')).toBe(false)
+  })
+})
 
 describe('BrewLog provenance backup compatibility', () => {
   it('preserves field provenance and point evidence through JSON backup round-trip', () => {
