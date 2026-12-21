@@ -364,10 +364,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             <p className="settings-feedback small" role="status">{recipeMsg}</p>
           </div>
         </details>
-        <details>
-          <summary>О приложении и обновления</summary>
-          <CheckForUpdate />
-        </details>
+        <CheckForUpdate />
       </section>
     </div>
   )

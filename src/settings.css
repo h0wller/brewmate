@@ -42,6 +42,7 @@
   cursor: pointer;
 }
 .settings-row span { color: var(--bmux-muted); }
+.settings-other > .pwa-update-check { margin: 0; padding: 12px 0 0; border: 0; background: transparent; }
 .settings-page ~ .companion-fab[aria-expanded="false"] { display: none; }
 
 .settings-sync-fields { display: grid; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }

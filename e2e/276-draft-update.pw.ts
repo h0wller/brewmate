@@ -46,7 +46,6 @@ for (const mode of ['automatic', 'manual']) {
     expect(update.ok()).toBe(true)
     if (mode === 'manual') {
       await page.evaluate(() => { location.hash = '#/settings' })
-      await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
       await page.getByRole('button', { name: 'Проверить обновления' }).click()
     } else await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }).catch(e => {
       if (!String(e).includes('Execution context was destroyed')) throw e
@@ -268,7 +267,6 @@ test('manual update explains up-to-date and offline outcomes', async ({ context,
   await page.goto('/#/settings')
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
-  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   const check = card.getByRole('button', { name: 'Проверить обновления' })
   await check.press('Enter')
@@ -295,7 +293,6 @@ test('manual update times out, prevents overlapping clicks and can retry', async
     } })
   })
   await page.clock.install()
-  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   const check = card.getByRole('button', { name: 'Проверить обновления' })
   await check.press('Enter')
@@ -317,7 +314,6 @@ test('manual update confirms the new version after the guarded reload', async ({
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
   expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
-  await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
   const card = page.getByRole('region', { name: 'Обновление приложения' })
   await card.getByRole('button', { name: 'Проверить обновления' }).click()
   await expect(card.getByRole('status')).toHaveText('BrewMate обновлён.', { timeout: 20_000 })
@@ -351,10 +347,8 @@ for (const manual of [false, true]) {
     })
     if (manual) await page.goto('/#/settings')
     expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
-    if (manual) {
-      await page.getByText('О приложении и обновления', { exact: true }).press('Enter')
-      await page.getByRole('button', {name:'Проверить обновления', exact:true}).click()
-    } else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(e => {
+    if (manual) await page.getByRole('button', {name:'Проверить обновления', exact:true}).click()
+    else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(e => {
       if (!String(e).includes('Execution context was destroyed')) throw e
     })
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-controller-changed')).catch(() => null), {timeout: 15000}).toBe('yes')
