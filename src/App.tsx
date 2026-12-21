@@ -554,6 +554,8 @@ export default function App() {
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
         const grind = r && grindView ? formatGrind(r.grind, { withGrinder: true }) : ''
+        const savedGrindUnconfirmed = !!grindView?.saved && grindView.match !== 'same'
+        const canSetGrind = r && grindView && (!grindView.saved || savedGrindUnconfirmed) && !hasHiddenGrindFields(rawRecipes, r.id)
         const grindCaveat = r && grindView && (grindView.saved || grindView.savedApprox || r.grind?.grinder)
           ? grindView.match === 'different'
             ? 'В профиле другая кофемолка. Не переносите настройку напрямую.'
@@ -578,16 +580,18 @@ export default function App() {
               {recipeContext(r)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
-              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
+              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
+                Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
+              </div>}
               {grindView && !grindView.hasGrind &&
                 <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
                 <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
-              {grindView?.saved && <div className="small">Настройка сохранена в плане.</div>}
+              {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}
               {grindView?.savedApprox && !grindView.saved &&
                 <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
               {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {grindView && !grindView.saved &&
+              {canSetGrind &&
                 <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}

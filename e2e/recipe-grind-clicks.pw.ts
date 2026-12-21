@@ -155,6 +155,42 @@ for (const width of [320, 390]) {
     await current.close()
   })
 
+  test(`repeating a cup flags clicks from another profile of the same model at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize(viewport)
+    const active = { ...HOME, label: 'Дача', profileId: '22222222-2222-4222-8222-222222222222' }
+    const cup: BrewLog = {
+      ...plan('v60'), id: 'source-cup', title: 'Удачная чашка', startedAt: 1, createdAt: 10, durationS: 90,
+      grind: { grinder: HOME, size: 'medium', setting: '24 клика' },
+    }
+    await seed(context, { profile: profile(active, { medium: '18 кликов' }), logs: [cup] })
+    const current = await coldOffline(context, page, '/#/journal/source-cup')
+    const originalLogs = await current.evaluate(() => localStorage.getItem('brewmate.logs.v1'))
+
+    await button(current, 'Повторить').click()
+    await button(current, 'Сохранить удачный план').click()
+    await expect(current.getByRole('timer')).toHaveText('0:00')
+    await expect(button(current, 'Старт')).toBeEnabled()
+    const [saved] = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+    expect(saved.grind).toEqual(cup.grind)
+    const summary = current.locator('.timer-summary')
+    await expect(summary).toContainText('Настройка из исходного плана')
+    await expect(summary).toContainText('24 клика')
+    await expect(summary).not.toContainText('18 кликов')
+    await expect(summary).not.toContainText('Настройка сохранена в плане.')
+    await expect(summary).toContainText('Кофемолка не подтверждена')
+    await expectNoHorizontalOverflow(current, width)
+
+    await button(current, 'Указать настройку').click()
+    await expect(current).toHaveURL(new RegExp('/brew/' + saved.id + '/edit$'))
+    await expect(current.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible()
+    await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
+    await button(current, '← Назад').click()
+    await expect(current).toHaveURL(new RegExp('/brew/' + saved.id + '$'))
+    await expect(current.getByRole('timer')).toHaveText('0:00')
+    expect(await current.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(originalLogs)
+    await current.close()
+  })
+
   test(`old Save with category only applies a matching profile setting offline, never rewriting history at ${width}px`, async ({ context, page }) => {
     await page.setViewportSize(viewport)
     const method = 'hario-switch'
@@ -213,10 +249,9 @@ for (const width of [320, 390]) {
     let current = await coldOffline(context, page, '/#/recipes')
 
     await openTimer(current, exact.id)
-    await expect(current.locator('.timer-summary')).toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана')
     await expect(current.locator('.timer-summary')).toContainText('В профиле другая кофемолка. Не переносите настройку напрямую.')
-    await expect(button(current, 'Указать настройку')).toHaveCount(0)
-    await current.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
     await expect(current.getByText(/В профиле другая кофемолка\. Число в поле осталось из сохранённого плана/)).toBeVisible()
     await expect(button(current, 'Применить')).toHaveCount(0)
@@ -316,11 +351,10 @@ for (const width of [320, 390]) {
     expect(stored.find(r => r.id === empty.id)?.grind).toEqual(empty.grind)
 
     await openTimer(current, manual.id)
-    await expect(current.locator('.timer-summary')).toContainText('Помол · Comandante C40 · 48 · средний')
-    await expect(current.locator('.timer-summary')).toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана · Comandante C40 · 48 · средний')
     await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('51')
-    await current.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('48')
     await expect(current.getByText(/Кофемолка не подтверждена\. Число в поле осталось из сохранённого плана/)).toBeVisible()
     await expect(button(current, 'Применить')).toHaveCount(0)
@@ -355,12 +389,10 @@ for (const width of [320, 390]) {
     await seed(context, { profile: profile(newGrinder, { medium: '18 кликов' }), recipes: [legacy] })
     const current = await coldOffline(context, page, '/#/recipes')
     await openTimer(current, legacy.id)
-    await expect(current.locator('.timer-summary')).toContainText('Помол · Comandante C40 · 24 клика · средний')
-    await expect(current.locator('.timer-summary')).toContainText('Настройка сохранена в плане.')
+    await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана · Comandante C40 · 24 клика · средний')
     await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
-    await expect(button(current, 'Указать настройку')).toHaveCount(0)
-    await current.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
     await expect(current.getByText(/Кофемолка не подтверждена\. Число в поле осталось из сохранённого плана/)).toBeVisible()
     await expect(current.getByText(/Настройка из твоего профиля кофемолки/)).toHaveCount(0)
