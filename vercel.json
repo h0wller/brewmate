@@ -18,6 +18,7 @@
     "deploymentEnabled": {
       "dot/grind-trust-boundary": false,
       "dot/405-dose-picker": false,
+      "dot/409-taste-first": false,
       "dot/switch-actual-duration": false,
       "dot/switch-release-candidate": false,
       "dot/recipe-grinder-setting": false,

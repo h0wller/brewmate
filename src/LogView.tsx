@@ -17,7 +17,7 @@ import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
-import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
+import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
@@ -102,9 +102,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const saveNotes = (value: string) => {
     setNotesDraft(set({ notes: value }) ? null : value)
   }
-  const dialIn = diagnoseNextCup(log)
-  const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
-  const trial = nextExperiment?.recipe
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
   const referenceAssessment = canCompareSteps && log.reference ? assessTrialOutcome(sourceLog, log) : undefined
@@ -161,21 +158,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
 
-      {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
-        <V60Series log={log} history={history} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
-      {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
-        <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
-        <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
-      </>}
-      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
-      {supportsCupWater(log.method) && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
-      {!pendingDeletion && (repeatPlan
-        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
-            onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
-            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
-        : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
-      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
-
       <section className="log-view-section" aria-labelledby="log-tasting">
         <h2 id="log-tasting">Как получилась чашка?</h2>
         <div className="small" id="log-rating">Оценка</div>
@@ -218,7 +200,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
         <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
           disabled={pendingDeletion}
-          placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
+          placeholder="Например: прохладная чашка стала слаще" />
         {notesDraft !== null && (
           <div className="small">
             <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
@@ -227,11 +209,31 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         )}
       </section>
 
-      <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+      {!pendingDeletion && (repeatPlan
+        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+            onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
+            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
+        : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
+      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+
+      <details className="log-view-disclosure">
+        <summary>Измерения TDS и EY</summary>
+        <div className="log-view-disclosure-body">
+          <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+        </div>
+      </details>
+
+      {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
+        <V60Series log={log} history={history} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
+      {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
+        <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
+        <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
+      </>}
+      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
+      {supportsCupWater(log.method) && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
 
       {(repeatability && !log.trial && !log.reference && relatedTrials.length > 0 ||
-        comparable || log.reference || candidateProfile || canCompareSteps && log.trial ||
-        reportedTaste && nextExperiment) && (
+        comparable || log.reference || candidateProfile || canCompareSteps && log.trial) && (
         <details className="log-view-disclosure">
           <summary>Разбор чашки</summary>
           <div className="log-view-disclosure-body">
@@ -368,19 +370,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               </div>
             )}
 
-            {reportedTaste && nextExperiment && (
-              <div className="log-view-finding">
-                <div><b>Следующий шаг: {nextExperiment.title}</b></div>
-                <div className="small">{nextExperiment.reason}</div>
-                <div className="small">Сенсорная гипотеза: {dialIn.reason}</div>
-                <div>{dialIn.action}</div>
-                <div className="small">
-                  Методика: <a href={dialIn.sourceUrl} target="_blank" rel="noreferrer">Barista Hustle — Coffee Compass</a>.
-                  Это проверяемая гипотеза, не диагноз: вкус зависит также от зерна, обжарки, воды и равномерности экстракции.
-                </div>
-                {trial && <button className="btn" onClick={() => onMakeTrial(trial)}>{nextExperiment.kind === 'repeat' ? 'Создать рецепт для повторной проверки' : 'Создать отдельный пробный рецепт'}</button>}
-              </div>
-            )}
           </div>
         </details>
       )}
