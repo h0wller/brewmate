@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { backupFileName, dialInProfilesToRestore, hasProfile, makeBackup, parseBackupJson, profileToRestore } from './backup'
+import { describe, expect, it, vi } from 'vitest'
+import { backupFileName, dialInProfilesToRestore, hasProfile, makeBackup, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { blankCva } from './cupping/cva'
 import type { DialInProfile } from './beans/dialInProfile'
 import type { GrindCheck, PhotoGrindProfile } from './grind/store'
 import { emptyData, mergeData, sanitizeData } from './sync/merge'
@@ -371,5 +372,34 @@ describe('backup import preflight protects opaque curve evidence (#127)', () => 
   it('still permits normal cleanup of malformed v1 points', () => {
     const restored = sanitizeData(parseBackupJson(backupWith(120, null, { version: 1 })))
     expect(restored.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+  })
+})
+
+describe('личные данные в копии', () => {
+  /* The download path reads the browser storage: decisions, trial links and CVA live outside AppData. */
+  it('includes personal decisions, trial links and CVA in the downloaded backup', () => {
+    const values = new Map<string, string>()
+    const fake = {
+      get length() { return values.size },
+      key: (i: number) => [...values.keys()][i] ?? null,
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => { values.set(k, String(v)) },
+      removeItem: (k: string) => { values.delete(k) },
+      clear: () => values.clear(),
+    } as Storage
+    vi.stubGlobal('localStorage', fake)
+    try {
+      fake.setItem('brewmate.decision.v1.' + JSON.stringify(['cup-1', 100]), 'Повторить')
+      fake.setItem('brewmate.trial-source.v1.recipe-1', JSON.stringify(['cup-1', 100, 'repeat']))
+      fake.setItem('brewmate.cva.103-104.v1', JSON.stringify([{ ...blankCva(), id: 'cva-1', name: 'Мукера' }]))
+      const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-21T00:00:00.000Z')
+      const saved = JSON.parse(file.text)
+      expect(saved.personal).toMatchObject({
+        version: 1,
+        decisions: [{ logId: 'cup-1', logCreatedAt: 100, decision: 'Повторить' }],
+        trialSources: [{ recipeId: 'recipe-1', logId: 'cup-1', logCreatedAt: 100, repeat: true }],
+      })
+      expect(saved.personal.cva).toMatchObject([{ id: 'cva-1', name: 'Мукера' }])
+    } finally { vi.unstubAllGlobals() }
   })
 })
