@@ -35,6 +35,15 @@ export type DosePlan =
 const positive = (v: number) => Number.isFinite(v) && v > 0
 const nonNegative = (v: number) => Number.isFinite(v) && v >= 0
 
+// When the base contains GH, its fraction is fixed if we add none.
+export function baseFractionWithoutHardness(base: WaterAxes, target: WaterAxes, buffer: number): number | undefined {
+  if (!base.gh || base.alkalinity === undefined || target.gh === undefined || target.alkalinity === undefined) return
+  const fraction = target.gh / base.gh
+  if (fraction <= 0 || fraction > 1 || (fraction < 1 && buffer === 0)) return
+  const alk = base.alkalinity * fraction + buffer * (1 - fraction)
+  if (Math.abs(alk - target.alkalinity) <= Number.EPSILON * 8 * Math.max(1, alk, target.alkalinity)) return fraction
+}
+
 /**
  * Solve "how much to pour from each bottle" for a final GH/alkalinity target.
  * Pure mass balance (same model as mixWater); not a solubility, density, TDS or taste model.
@@ -65,15 +74,18 @@ export function planConcentrateDoses(input: DosePlanInput): DosePlan {
   if (target.alkalinity === 0 && k0 > 0) return { ok: false, reason: 'unreachable' }
   if (target.gh === 0 && g0 > 0) return { ok: false, reason: 'unreachable' }
   // With a zero-GH base and a zero-GH target only the buffer is needed: never divide by an absent stock.
-  const needsGh = target.gh > 0 || g0 > 0
+  const baseOnlyGh = baseFractionWithoutHardness(base, target, c)
+  const needsGh = baseOnlyGh === undefined && (target.gh > 0 || g0 > 0)
   if (needsGh && ((f > 0 && !positive(a)) || (f < 1 && !positive(b)))) {
     return { ok: false, reason: 'missing-bottle' }
   }
   if (target.alkalinity > 0 && !positive(c)) return { ok: false, reason: 'missing-bottle' }
   const p = needsGh ? (f > 0 ? f / a : 0) + (f < 1 ? (1 - f) / b : 0) : 0
   const den = 1 - p * g0 - (positive(c) ? k0 / c : 0)
-  if (den === 0) return { ok: false, reason: 'unreachable' }
-  const baseExact = final * (1 - p * target.gh - (positive(c) ? target.alkalinity / c : 0)) / den
+  if (den === 0 && baseOnlyGh === undefined) return { ok: false, reason: 'unreachable' }
+  const baseExact = baseOnlyGh === undefined
+    ? final * (1 - p * target.gh - (positive(c) ? target.alkalinity / c : 0)) / den
+    : final * baseOnlyGh
   const addedGh = target.gh * final - g0 * baseExact
   const ca = needsGh && f > 0 ? f * addedGh / a : 0
   const mg = needsGh && f < 1 ? (1 - f) * addedGh / b : 0

@@ -125,13 +125,17 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
   const backup = page.getByRole('region', { name: 'Резервная копия', exact: true })
-  const recipes = page.getByRole('region', { name: 'Перенос рецептов', exact: true })
-  const cloud = page.getByRole('region', { name: 'Один журнал на двух устройствах', exact: true })
+  const recipes = page.getByRole('region', { name: 'Только рецепты (CoffeeJSON)', exact: true })
+  const cloud = page.getByRole('region', { name: 'Ручная синхронизация', exact: true })
   await expect(backup.getByRole('button', { name: /Скачать копию/ })).toBeVisible()
-  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeVisible()
+  await expect(backup.getByRole('button', { name: 'Скачать копию' })).toHaveAccessibleDescription('Где есть записи')
+  await expect(backup.getByRole('button', { name: 'Загрузить из файла' })).toHaveAccessibleDescription('Куда перенести')
+  await expect(cloud).toContainText('Только вручную, через свой сервер.')
+  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeHidden()
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeHidden()
   await expect(cloud.getByRole('link')).toHaveCount(0)
   await expect(cloud.getByRole('button', { name: 'Обновить журнал' })).toBeHidden()
+  await backup.getByText('Как перенести и что в копии', { exact: true }).press('Enter')
   await expect(backup.getByRole('listitem')).toHaveText([
     /На старом устройстве.*Скачать копию/, /На новом.*Загрузить из файла/,
   ])
@@ -145,23 +149,47 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   await chooser.setFiles({ name: 'not-a-backup.json', mimeType: 'application/json', buffer: Buffer.from('{') })
   await expect(backup.getByRole('status')).toContainText('Импорт:')
   await expect(cloud.getByRole('status')).toBeEmpty()
+  await page.getByText('Только рецепты (CoffeeJSON)', { exact: true }).press('Enter')
+  await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeVisible()
   await expect(recipes.getByRole('status')).toBeEmpty()
-  await cloud.getByText('Подключить свой сервер (необязательно)', { exact: true }).press('Enter')
+  await cloud.getByText('Настроить свой сервер', { exact: true }).press('Enter')
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeVisible()
 })
 
-test('mobile cloud setup explains the three inputs and saves without contacting Supabase', async ({ page }) => {
+test('settings choices fit above the bottom navigation on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true)
+  await expect(page.getByText('BrewMate готов работать офлайн', { exact: true })).toBeHidden()
+  for (const action of [
+    page.getByRole('button', { name: 'Скачать копию', exact: true }),
+    page.getByRole('button', { name: 'Загрузить из файла', exact: true }),
+    page.getByText('Настроить свой сервер', { exact: true }),
+  ]) {
+    await expect(action).toBeInViewport({ ratio: 1 })
+    const hit = await action.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      const target = document.elementFromPoint(r.x + r.width / 2, r.bottom - 5)
+      return { label: el.textContent, height: r.height, reachable: el.contains(target), coveredBy: target?.className }
+    })
+    expect(hit.height, hit.label ?? '').toBeGreaterThanOrEqual(44)
+    expect(hit.reachable, JSON.stringify(hit)).toBe(true)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('mobile cloud setup saves without network and shows a failed exchange separately', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   const cloudRequests: string[] = []
   await page.route('https://test-project.supabase.co/**', route => {
     cloudRequests.push(route.request().url())
-    return route.abort()
+    return route.fulfill({ status: 400, json: { code: 'QA_OFFLINE', message: 'Synthetic exchange failure' } })
   })
   await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
-  const cloud = page.getByRole('region', { name: 'Один журнал на двух устройствах', exact: true })
-  await cloud.getByText('Подключить свой сервер (необязательно)', { exact: true }).press('Enter')
+  const cloud = page.getByRole('region', { name: 'Ручная синхронизация', exact: true })
+  await cloud.getByText('Настроить свой сервер', { exact: true }).press('Enter')
   const url = cloud.getByLabel('Адрес проекта Supabase')
   const key = cloud.getByLabel('Публичный ключ Supabase')
   const code = cloud.getByLabel('Код подключения', { exact: true })
@@ -176,11 +204,23 @@ test('mobile cloud setup explains the three inputs and saves without contacting 
   await key.fill('sb_publishable_test_fixture')
   await code.fill('BM-ABCD-EFGH-JKLM')
   await cloud.getByRole('button', { name: 'Сохранить настройки' }).click()
-  await expect(cloud.getByRole('status')).toContainText('Настройки сохранены')
+  await expect(cloud.getByRole('status')).toContainText('Сервер ещё не проверен')
+  const sync = cloud.getByRole('button', { name: 'Обновить журнал' })
+  await expect(sync).toBeEnabled()
+  await code.fill('BM-OTHER-CODE-TEST')
+  await expect(sync).toBeDisabled()
+  await code.fill('BM-ABCD-EFGH-JKLM')
+  await expect(sync).toBeEnabled()
+  expect(cloudRequests).toEqual([])
+  await sync.click()
+  await expect(cloud.getByRole('status')).toContainText('Не удалось синхронизировать')
+  await expect(cloud.getByText('Настройки сохранены. Последний успешный обмен не записан.')).toBeVisible()
+  expect(cloudRequests.length).toBeGreaterThan(0)
+  const requestsAfterSync = cloudRequests.length
   await page.reload()
   await cloud.getByText('Настройки своего сервера', { exact: true }).press('Enter')
   await expect(code).toHaveValue('BM-ABCD-EFGH-JKLM')
-  expect(cloudRequests).toEqual([])
+  expect(cloudRequests).toHaveLength(requestsAfterSync)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
@@ -211,6 +251,13 @@ test('move a copy to a separate mobile profile without cloud setup', async ({ br
     await expect.poll(() => next.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual([
       expect.objectContaining({ id: 'qa-transfer-bean', name: 'Перенесённое зерно' }),
     ])
+    const report = next.getByRole('region', { name: 'Резервная копия' }).getByRole('status')
+    await expect(report).toContainText('добавлено 1, обновлено 0, удалено 0')
+    const input = next.getByRole('region', { name: 'Резервная копия' }).locator('input[type=file]')
+    await input.setInputFiles(savedCopy)
+    await expect(report).toContainText('добавлено 0, обновлено 0, удалено 0')
+    await expect(report).toContainText('В файле: рецептов 0, зерна 1')
+    expect(JSON.parse((await next.evaluate(key => localStorage.getItem(key), key))!)).toHaveLength(1)
     await expect(next.getByLabel('Адрес проекта Supabase')).toBeHidden()
   } finally { await target.close() }
 })
