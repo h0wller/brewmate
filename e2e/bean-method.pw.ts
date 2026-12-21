@@ -394,3 +394,42 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await expect(page.getByRole('alert').filter({ hasText: 'Профиль пробы изменился' })).toBeVisible()
   await expect(page.getByRole('timer')).toHaveText('0:00')
 })
+
+for (const { width, setting } of [{ width: 320, setting: '24 клика' }, { width: 390, setting: '≈ 26 кл.' }, { width: 320, setting: '' }]) {
+  test(`Switch without a bean explains a grinder setting at ${width}px: ${setting || 'unknown'}`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 740 })
+    await context.addInitScript(saved => {
+      if (!localStorage.getItem('brewmate.grinder.v1')) localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+        grinder: { id: 'comandante-c40', label: 'Comandante C40' },
+        calibration: saved ? { medium: saved } : {},
+      }))
+    }, setting)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.goto('/#/brew/new')
+    await context.setOffline(true)
+    if (await button('Понятно').isVisible()) await button('Понятно').click()
+    await expect(page.getByLabel('Зерно', { exact: true })).toHaveValue('')
+    await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('hario-switch')
+    const offer = page.locator('.recipe-offer')
+    await expect(offer).toContainText('Comandante C40')
+    await expect(offer).toContainText('средний')
+    if (setting) await expect(offer).toContainText(setting)
+    if (setting.startsWith('≈')) await expect(offer).toContainText('Ориентир из профиля')
+    if (!setting) await expect(offer).toContainText('В профиле нет настройки для этой крупности')
+    await button('Взять настройки').click()
+    const exact = Boolean(setting && !setting.startsWith('≈'))
+    await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue(exact ? setting : '')
+    await page.getByLabel('Название', { exact: true }).fill('Switch без зерна')
+    await button('Сохранить').click()
+    const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    expect(saved).toMatchObject({ method: 'hario-switch', grind: { size: 'medium', grinder: { id: 'comandante-c40' } } })
+    expect(saved.beanId).toBeUndefined()
+    expect(saved.grind.setting).toBe(exact ? setting : undefined)
+    if (exact) {
+      await page.getByText('Switch без зерна', { exact: true }).click()
+      await expect(page.locator('.timer-summary')).toContainText(setting)
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

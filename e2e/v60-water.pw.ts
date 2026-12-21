@@ -217,7 +217,79 @@ test('recipe water stays planned and separate from the water actually used', asy
   await finish(page)
   const [cup] = await logs(page)
   expect(cup.waterSnapshot).toEqual({ name: 'Другая вода' })
-  expect(cup).not.toHaveProperty('waterPlan')
+  expect(cup.waterPlan).toEqual(water)
+})
+
+const composition = { name: 'Одна вода', gh: 40, alkalinity: 0 }
+const firstMix = {
+  ...composition,
+  mix: { finalMl: 1000, base: { gh: 0, alkalinity: 0 }, parts: [{ name: 'Mg', axis: 'gh', concentration: 1000, ml: 40 }] },
+}
+const secondMix = {
+  ...composition,
+  mix: { ...firstMix.mix, parts: [{ ...firstMix.mix.parts[0], concentration: 2000, ml: 20 }] },
+}
+
+test('legacy and damaged water plans never borrow a matching profile’s mix', async ({ page }) => {
+  const damaged = { ...composition, mix: { ...firstMix.mix, parts: [{ name: 'Mg', axis: 'gh', ml: 40 }] } }
+  await page.goto('/')
+  await page.evaluate(({ key, recipe, composition, damaged, secondMix }) => {
+    localStorage.setItem(key, JSON.stringify([{ ...secondMix, id: 'lookalike' }]))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([
+      { ...recipe, waterPlan: composition }, { ...recipe, id: 'damaged', waterPlan: damaged },
+    ]))
+  }, { key: WATER_KEY, recipe, composition, damaged, secondMix })
+  await page.reload()
+  for (const id of ['v60', 'damaged']) {
+    await page.goto('/#/brew/' + id)
+    await expect(page.getByText(/^Плановая вода · Одна вода/)).toContainText('GH 40 мг/л CaCO₃ · Щёлочность 0 мг/л CaCO₃')
+    await expect(page.getByText(/Как приготовить воду/)).toHaveCount(0)
+    await expect(chooser(page)).toHaveValue('')
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await expect(page.getByRole('combobox', { name: 'Плановая вода', exact: true })).toHaveValue('saved')
+    await button(page, 'Сохранить').click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    await page.goto('/#/brew/' + id)
+    await expect(button(page, 'Старт')).toBeEnabled()
+    await expect(page.getByText(/Как приготовить воду/)).toHaveCount(0)
+  }
+})
+
+test('V60 keeps different instructions with identical readings through a paused offline reload and repeat', async ({ page, context, request }) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.goto('/')
+  await page.evaluate(({ key, recipe, firstMix, secondMix }) => {
+    localStorage.setItem(key, JSON.stringify([{ ...secondMix, id: 'other' }]))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{ ...recipe, waterPlan: firstMix }]))
+  }, { key: WATER_KEY, recipe, firstMix, secondMix })
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await page.reload()
+  await page.goto('/#/brew/v60')
+  await chooser(page).selectOption('profile:other')
+  await button(page, 'Старт').click()
+  await button(page, 'Пауза').click()
+  await page.evaluate(key => localStorage.removeItem(key), WATER_KEY)
+  await context.setOffline(true)
+  await page.reload()
+  await expect(button(page, 'Продолжить')).toBeEnabled()
+  await page.getByRole('button', { name: /Закончить и записать/ }).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  const [cup] = await logs(page)
+  expect(cup.waterPlan).toEqual(firstMix)
+  expect(cup.waterSnapshot).toEqual(secondMix)
+  const checkInstruction = async (label: string, dose: string) => {
+    const summary = page.getByText(label, { exact: true })
+    await summary.click()
+    await expect(summary.locator('..')).toContainText(dose)
+  }
+  await checkInstruction('Как приготовить воду по плану', 'GH 1000 мг/л CaCO₃ · отмерить 40 мл')
+  await checkInstruction('Как приготовить воду чашки', 'GH 2000 мг/л CaCO₃ · отмерить 20 мл')
+  await button(page, 'Создать рецепт').click()
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await expect(chooser(page)).toHaveValue('')
+  await checkInstruction('Как приготовить воду по плану', 'GH 1000 мг/л CaCO₃ · отмерить 40 мл')
+  await checkInstruction('Как приготовить воду исходной чашки', 'GH 2000 мг/л CaCO₃ · отмерить 20 мл')
+  expect(await logs(page)).toEqual([cup])
 })
 
 for (const width of [320, 390]) {
@@ -327,7 +399,7 @@ test('Switch logs explicitly selected water without changing the saved plan or v
   await expect(page.getByText('Вода чашки · Другая вода', { exact: true })).toBeVisible()
   const [cup] = await logs(page)
   expect(cup).toMatchObject({ method: 'hario-switch', steps, waterSnapshot: { name: 'Другая вода' } })
-  expect(cup).not.toHaveProperty('waterPlan')
+  expect(cup.waterPlan).toEqual(water)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([switchRecipe])
   await page.goto('/#/brew/switch-cup')
   await expect(chooser(page)).toHaveValue('')

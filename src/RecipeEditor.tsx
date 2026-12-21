@@ -1,4 +1,5 @@
 import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRoasterUrl } from './beans/roasterPlan'
+import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
@@ -11,7 +12,8 @@ import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
-import { settingFor } from './grinders/profile'
+import { grindFor } from './grinders/profile'
+import { recipeGrindView } from './grinders/recipeSetting'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
 import { GrinderConverter } from './GrinderConverter'
@@ -19,7 +21,29 @@ import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
+import { sameWaterRecord } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
+
+const PLAN_ORIGIN_LABEL = { history: 'Из твоей истории', roaster: 'Рецепт обжарщика', base: 'Базовый план' } as const
+
+type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
+interface AppliedPlan {
+  kind: 'history' | 'roaster' | 'base'
+  source: string
+  reason: string
+  considered: string[]
+  lotSourceUrl?: string
+  plan: PlanFields
+}
+
+/** A saved origin must describe the plan that was applied, not the suggestion shown later. */
+const samePlanFields = (a: PlanFields, b: PlanFields) =>
+  a.doseG === b.doseG && a.waterG === b.waterG && a.tempC === b.tempC && a.waterTdsBand === b.waterTdsBand &&
+  JSON.stringify(a.steps) === JSON.stringify(b.steps) && JSON.stringify(a.grind) === JSON.stringify(b.grind)
+
+const editedSource = (kind: AppliedPlan['kind']) => kind === 'history'
+  ? 'На основе прошлой чашки, с правками'
+  : kind === 'roaster' ? 'На основе рецепта обжарщика, с правками' : 'На основе базового плана, с правками'
 
 export function RecipeEditor({
   initial,
@@ -62,21 +86,31 @@ export function RecipeEditor({
     catch { return null }
   })
   const plannedWater = waterSnapshot(r.waterPlan)
-  const waterChoice = plannedWater && waterChoices?.find(p =>
-    p.name === plannedWater.name && p.gh === plannedWater.gh &&
-    p.alkalinity === plannedWater.alkalinity && p.tds === plannedWater.tds)
+  const waterChoice = plannedWater && waterChoices?.find(p => sameWaterRecord(p, plannedWater))
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
-  const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
-    recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
+  const selectedLot = findLotReference(beans.find(bean => bean.id === selectedBean)?.name ?? '')
+  const suggestion = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
+    recipes, logs, deleted, selectedLot), [method, selectedBean, beanRoastDate, recipes, logs, deleted, selectedLot])
+  const { historical, source, plan } = suggestion
+  // The method template supplies a size, not a setting on a particular dial.
+  // Never replace a setting from a saved plan or journal with today's grinder.
+  const offerSize = !historical && profile.grinder ? plan.grind?.size : undefined
+  const offeredGrind = offerSize
+    ? (plan.grind?.setting ? plan.grind : grindFor(profile, offerSize))
+    : plan.grind
+  const offerCalibration = offerSize && !plan.grind?.setting
+    ? recipeGrindView(plan.grind, profile, profile.grinder)
+    : undefined
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
-  // Never attach today's grinder or calibration to an older V60 setting.
-  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
+  // Never attach today's grinder or calibration to a saved setting.
+  const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
+  const [appliedProfileSetting, setAppliedProfileSetting] = useState<string | undefined>(undefined)
   const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
   const [roasterEdited, setRoasterEdited] = useState(false)
-  const [applied, setApplied] = useState('')
+  const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [showConverter, setShowConverter] = useState(false)
   const titleId = useId()
@@ -104,13 +138,18 @@ export function RecipeEditor({
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
 
   const takeSettings = () => {
-    const { doseG, waterG, tempC, steps, grind, waterTdsBand } = plan
-    update({ ...r, method, doseG, waterG, tempC, steps, grind,
+    const { doseG, waterG, tempC, steps, waterTdsBand } = plan
+    update({ ...r, method, doseG, waterG, tempC, steps, grind: offeredGrind,
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
     setBorrowedGrind(historical)
-    setApplied(source)
+    setAppliedPlan({
+      kind: suggestion.kind, source: suggestion.source, reason: suggestion.reason,
+      considered: suggestion.considered,
+      ...(suggestion.lot ? { lotSourceUrl: suggestion.lot.source.url } : {}),
+      plan: { doseG, waterG, tempC, steps, grind: offeredGrind, waterTdsBand: waterTdsBand ?? r.waterTdsBand },
+    })
     setErrorMsg('')
   }
 
@@ -135,16 +174,17 @@ export function RecipeEditor({
   }
 
   const grind: Grind = r.grind ?? {}
+  const profileView = recipeGrindView(r.grind, profile)
 
-  /* выбор уровня: если настройка не вводилась руками (пусто или взята из калибровки
-     прежнего уровня) — подставляем настройку пользователя для нового уровня */
+  /* Выбор уровня меняет только крупность. Настройку из профиля применяет явная кнопка «Применить». */
   const pickSize = (size: GrindSize | undefined) => {
-    if (borrowedGrind) { set({ grind: { ...grind, size } }); return }
-    const prevCal = grind.size ? settingFor(profile, grind.size) : undefined
-    const auto = !grind.setting || grind.setting === prevCal
-    const next: Grind = { ...grind, size }
-    if (auto) next.setting = size ? settingFor(profile, size) : undefined
-    set({ grind: next })
+    set({ grind: { ...grind, size } })
+    setAppliedProfileSetting(undefined)
+  }
+  const applyProfileSetting = () => {
+    if (!profileView.offer) return
+    set({ grind: { ...grind, setting: profileView.offer } })
+    setAppliedProfileSetting(profileView.offer)
   }
 
   const setStep = (i: number, p: Partial<BrewStep>) =>
@@ -155,7 +195,7 @@ export function RecipeEditor({
     if (switching) return
     if (preset && presetSaved.current) return
     // A resumed timer reads its plan by recipe ID, including edits from another tab.
-    if (initial?.method === 'v60') {
+    if (initial?.method === 'v60' || initial?.method === 'hario-switch') {
       const session = inspectActiveBrewSession(window.localStorage, initial.id)
       if (session.kind !== 'none') {
         setErrorMsg(session.kind === 'present'
@@ -173,7 +213,27 @@ export function RecipeEditor({
     const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
       ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
     })
-    const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind }
+    // The saved origin describes the applied plan; a shown suggestion that was never taken is not a source.
+    const edited = appliedPlan !== null && !samePlanFields(appliedPlan.plan, r)
+    const beanChanged = initial ? r.beanId !== initial.beanId || r.beanRoastDate !== initial.beanRoastDate : false
+    const manualOrigin: Recipe['planOrigin'] = {
+      version: 1, kind: 'manual', source: 'Свой план',
+      reason: 'Подсказка не применялась: параметры введены вручную.', considered: [],
+    }
+    const savedOrigin = initial && !beanChanged ? initial.planOrigin : undefined
+    const savedPlanEdited = initial && !samePlanFields(initial, { ...r, steps, grind: finalGrind })
+    const planOrigin: Recipe['planOrigin'] = appliedPlan ? {
+      version: 1, kind: appliedPlan.kind,
+      source: edited ? editedSource(appliedPlan.kind) : appliedPlan.source,
+      reason: edited ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason,
+      considered: appliedPlan.considered,
+      ...(appliedPlan.lotSourceUrl ? { lotSourceUrl: appliedPlan.lotSourceUrl } : {}),
+    } : savedPlanEdited && savedOrigin?.version === 1 && savedOrigin.kind !== 'manual' ? {
+      ...savedOrigin,
+      source: editedSource(savedOrigin.kind),
+      reason: 'Параметры изменены после применения подсказки.',
+    } : initial && !beanChanged ? savedOrigin : manualOrigin
+    const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind, ...(planOrigin ? { planOrigin } : {}) }
     let source = confirmedRoasterSource(finalized)
     if (roasterEdited) {
       source = undefined
@@ -205,7 +265,7 @@ export function RecipeEditor({
               aria-describedby={!beans.length ? beanId + '-hint' : undefined}
               onChange={event => {
                 const bean = beans.find(item => item.id === event.target.value)
-                setApplied('')
+                setAppliedPlan(null)
                 set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate || undefined : undefined })
               }}>
               <option value="">Без привязки к зерну</option>
@@ -231,7 +291,7 @@ export function RecipeEditor({
           <h2>Зерно и метод</h2>
           {beanChooser}
           <label className="recipe-method">Метод
-            <select className="select" value={method} onChange={e => setMethod(e.target.value as BrewMethod)}>
+            <select className="select" value={method} onChange={e => { setMethod(e.target.value as BrewMethod); setAppliedPlan(null) }}>
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
             </select>
           </label>
@@ -244,10 +304,15 @@ export function RecipeEditor({
             <div aria-live="polite">
               <strong>{source}</strong>
               <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
-              {plan.grind && <p>Помол · {formatGrind(plan.grind, { withGrinder: true })}</p>}
+              {offeredGrind && <p>Помол · {formatGrind(offeredGrind, { withGrinder: true })}</p>}
+              {offerCalibration && (offerCalibration.offer
+                ? <p className="small">Настройка из твоего профиля кофемолки{offerCalibration.grinderLabel ? ` (${offerCalibration.grinderLabel})` : ''}: {offerCalibration.offer}.</p>
+                : offerCalibration.profileApprox
+                  ? <p className="small">Ориентир из профиля: {offerCalibration.profileApprox} — проверь его и введи своё значение в «Настройка».</p>
+                  : <p className="small">В профиле нет настройки для этой крупности. Можно указать её ниже.</p>)}
               {plan.waterTdsBand && <p>Вода · {WATER_TDS_BAND_LABEL[plan.waterTdsBand]}</p>}
               {switching && <p>Сейчас в форме {METHODS[r.method as BrewMethod].label}. Выбери, какие настройки оставить.</p>}
-              {!switching && applied === source && <p>Настройки применены. Можно менять.</p>}
+              {!switching && appliedPlan?.source === source && <p>Настройки применены. Можно менять.</p>}
             </div>
             <details>
               <summary>Шаги · {plan.steps.length} · {plan.steps.reduce((total, step) => total + step.duration, 0)} с</summary>
@@ -299,6 +364,28 @@ export function RecipeEditor({
         </div>
 
       </section>
+      {!initial && <section className="recipe-panel">
+        <h2>Откуда рецепт</h2>
+        <p><b>{appliedPlan ? 'Применено' : PLAN_ORIGIN_LABEL[suggestion.kind]}</b>{' · '}
+          {appliedPlan
+            ? (appliedPlan && !samePlanFields(appliedPlan.plan, r) ? editedSource(appliedPlan.kind) : appliedPlan.source)
+            : source}</p>
+        <p className="small">{appliedPlan
+          ? (!samePlanFields(appliedPlan.plan, r) ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason)
+          : suggestion.reason}</p>
+        <p className="small">Учтено: {(appliedPlan?.considered ?? suggestion.considered).join(' · ')}</p>
+        {suggestion.lot && <>
+          <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
+          <dl>
+            {suggestion.lot.facts.slice(0, 3).map(fact => <div key={fact.key}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value} <span className="small">· Обжарщик</span></dd>
+            </div>)}
+          </dl>
+          <p className="small"><a href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
+            {' '}· получено {suggestion.lot.source.fetchedAt}</p>
+        </>}
+      </section>}
       <section className="recipe-panel recipe-steps">
         <h2>Шаги заваривания</h2>
         {r.steps.map((s, i) => (
@@ -408,9 +495,46 @@ export function RecipeEditor({
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
           <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
-            onChange={(e) => set({ grind: { ...grind, setting: e.target.value } })}
+            onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
             placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
         </div>
+        {initial && !protectedGrind && (
+          <div aria-live="polite">
+            {profileView.saved && profileView.grinderMismatch && <p className="small">
+              {profileView.match === 'different'
+                ? 'В профиле другая кофемолка. Число в поле осталось из сохранённого плана и не переносится на новую.'
+                : 'Кофемолка не подтверждена. Число в поле осталось из сохранённого плана; сверьте его.'}
+            </p>}
+            {!profileView.saved && profileView.offer && <>
+              <p className="small">
+                Настройка из твоего профиля кофемолки{profileView.grinderLabel ? ` (${profileView.grinderLabel})` : ''} для «{profileView.sizeLabel}»: {profileView.offer}.
+                Нажми «Применить», чтобы записать её в план.
+              </p>
+              <button type="button" className="chip" onClick={applyProfileSetting}>Применить</button>
+            </>}
+            {!profileView.saved && profileView.savedApprox && <p className="small">
+              В плане указан ориентир: {profileView.savedApprox} — это не точная настройка.
+            </p>}
+            {!profileView.saved && !profileView.offer && !profileView.savedApprox && profileView.profileApprox && <p className="small">
+              Ориентир из профиля: {profileView.profileApprox} — это не сохранённая настройка, введи своё значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && !profileView.offer && !profileView.profileApprox &&
+              profileView.size && profileView.match === 'same' && <p className="small">
+                В профиле нет настройки для этой крупности. Введи её вручную.
+              </p>}
+            {!profileView.saved && profileView.match === 'different' && <p className="small">
+              В профиле другая кофемолка — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && profileView.match === 'unconfirmed' && <p className="small">
+              Кофемолка не подтверждена — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.saved && !profileView.savedApprox && profileView.match === 'none' && !!grind.grinder && <p className="small">
+              Кофемолка не подтверждена — настройка из профиля не подставляется. Введи значение вручную.
+            </p>}
+            {!profileView.hasGrind && <p className="small">Настройка не указана. Введи значение для своей кофемолки.</p>}
+            {appliedProfileSetting && <p role="status">Настройка из профиля применена: {appliedProfileSetting}. Сохрани рецепт.</p>}
+          </div>
+        )}
 
         <div style={{ marginBottom: 10 }}>
           <button

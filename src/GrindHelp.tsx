@@ -16,7 +16,7 @@ import type { Circle, GrindStats, Segmentation } from './grind/analyze'
 import { adviseGrind, VERDICT_TEXT } from './grind/advise'
 import type { Taste } from './grind/advise'
 import { fitCurve } from './grind/curve'
-import { activeCalibrationFactor, curvePoints, photoProfileFor, savePhotoProfile } from './grind/store'
+import { activeCalibrationFactor, curvePoints, photoProfileFor } from './grind/store'
 import type { GrindCheck, PhotoGrindProfile } from './grind/store'
 import { uid } from './storage'
 import { AIError, loadAIConfig } from './ai/client'
@@ -25,6 +25,7 @@ import type { GrindOpinion } from './ai/grind'
 import { imageDataToJpeg } from './ai/image'
 import { SIEVE_REFERENCES } from './grind/target'
 import type { SieveBracket } from './grind/target'
+import { GrindHistory } from './grind/GrindHistory'
 
 const MAX_SIDE = 1600
 const TASTE_LABEL = { sour: 'Кисло', bitter: 'Горько', ok: 'Нормально' } as const
@@ -120,7 +121,6 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     && c.sieveBracket !== undefined && typeof c.rawD50 === 'number' && c.rawD50 > 0 && c.n > 0
     && typeof c.calibrationFactor === 'number' && c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45
     && (!grinderId || (c.grinderId ?? '') === grinderId)), [checks, grinderId])
-  const mine = useMemo(() => checks.filter(c => (c.grinderId ?? '') === (grinderId ?? '')), [checks, grinderId])
 
   const pickSize = (nextSize: GrindSize) => {
     setSize(nextSize)
@@ -296,22 +296,14 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   }
 
   const save = () => {
-    if (!stats || !advice || setting === null) return
+    if (!stats || !advice || setting === null || calibrationFactor === null) return
     const now = Date.now()
     const checkId = uid()
-    if (grinderId) {
-      const nextProfile = { grinderId, size, setting: advice.suggested ?? setting, measuredSetting: setting, d50: Math.round(stats.d50), updatedAt: now, checkId }
-      /* профиль пишем до замера: иначе неудачная запись оставляет замер в журнале,
-         а повторное нажатие добавляет дубль с новым id */
-      if (!savePhotoProfile(nextProfile)) {
-        setErr('Не удалось сохранить профиль помола. Замер не сохранён — попробуйте ещё раз.')
-        return
-      }
-      setPhotoProfile(nextProfile)
-    }
     onAddCheck({
       id: checkId, at: now, createdAt: now, updatedAt: now, source: 'photo', grinderId, setting, size, taste, logId: log?.id,
       d10: Math.round(stats.d10), d50: Math.round(stats.d50), d90: Math.round(stats.d90), n: stats.n,
+      /* Поправка этого снимка, а не текущая на момент сохранения: activeFactor мог измениться. */
+      calibrationFactor, flags: stats.flags,
     })
     setSaved(true)
   }
@@ -327,6 +319,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       ...(setting !== null ? { setting } : {}),
       size, sieveBracket, rawD50: Math.round(rawStats.d50), calibrationFactor,
       d10: Math.round(stats.d10), d50: reference.d50Um, d90: Math.round(stats.d90), n: rawStats.n,
+      flags: rawStats.flags,
     })
     setSieveSaved(true)
   }
@@ -393,9 +386,6 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             </label>
           </div>
 
-          <p className="small grind-setup-hint">{mode === 'sieve'
-            ? 'Только выбранная фракция на белой бумаге. Положи рядом монету и сними сверху.'
-            : 'Разложи щепотку на белой бумаге. Положи рядом монету и сними сверху.'}</p>
           <input ref={fileRef} type="file" accept="image/*" capture={mode === 'sieve' ? 'environment' : undefined} hidden
             onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
           <button type="button" className="btn grind-setup-photo" disabled={busy} onClick={() => fileRef.current?.click()}>
@@ -405,6 +395,9 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
 
           <details>
             <summary>{mode === 'photo' ? 'Вкус и подсказки' + (taste ? ' · ' + TASTE_LABEL[taste] : '') : 'Как подготовить фракцию'}</summary>
+            <p className="small">{mode === 'sieve'
+              ? 'Только выбранная фракция на белой бумаге. Положи рядом монету и сними сверху.'
+              : 'Разложи щепотку на белой бумаге. Положи рядом монету и сними сверху.'}</p>
             {mode === 'photo' && <>
               <p className="small">Вкус прошлой чашки — необязательно. Он уточняет совет, но не меняет размер частиц на фото.</p>
               <div className="chips" role="group" aria-label="Вкус прошлой чашки">
@@ -419,31 +412,16 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             {mode === 'photo' && hasSieveCalibration && <p className="small">
               Применяется калибровка по ситам (×{activeFactor.toFixed(2)}).
             </p>}
-          </details>
-
-          {(photoProfile || mine.length > 0) && <details>
-            <summary>Прошлые замеры{mine.length > 0 && ` · ${mine.length}`}</summary>
-            {photoProfile && <p className="small">
-              Последний профиль по фото · {SIZE_LABEL[size]}: рекомендация {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
+            {mode === 'photo' && photoProfile && <p className="small">
+              Прошлый ориентир по фото · {SIZE_LABEL[size]}: {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
               замер при {photoProfile.measuredSetting} · D50 ≈ {photoProfile.d50} мкм · {new Date(photoProfile.updatedAt).toLocaleDateString('ru-RU')}.
-              Ручная калибровка и заводские настройки не изменены.
+              Не подставляется в рецепт.
             </p>}
-            {mine.length > 0 && <p className="small">{curve
-              ? 'Для совета по настройке используются прошлые замеры на этой кофемолке.'
-              : 'Чтобы уточнить совет по настройке, сделай замеры на двух разных настройках.'}</p>}
-            {[...mine].sort((a, b) => b.at - a.at).slice(0, 6).map(c => (
-              <div key={c.id} className="row">
-                <div className="grow">
-                  <div>Настройка {c.setting} · ≈ {c.d50} мкм</div>
-                  <div className="meta">{new Date(c.at).toLocaleDateString('ru-RU')} · {SIZE_LABEL[c.size]}</div>
-                </div>
-                <button type="button" className="x" aria-label={`Удалить замер: настройка ${c.setting}`}
-                  onClick={() => { if (window.confirm('Удалить этот замер?')) onDeleteCheck(c.id) }}>×</button>
-              </div>
-            ))}
-          </details>}
+          </details>
         </div>
       )}
+
+      {step === 'setup' && <GrindHistory checks={checks} onDeleteCheck={onDeleteCheck} hasCurve={curve !== null} />}
 
       <canvas
         ref={canvas}
@@ -534,11 +512,11 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             <>
           <div className="card" style={{ marginTop: 12, display: 'block', cursor: 'default' }}>
             <div style={{ fontSize: 18, fontWeight: 600 }}>
-              {VERDICT_TEXT[advice.verdict]}{advice.offPct > 0 ? ` (на ~${advice.offPct}%)` : ''}
+              {advice.needsRetake ? 'По этому фото не стоит менять настройку' : advice.reliable ? VERDICT_TEXT[advice.verdict] : 'Размер частиц по фото'}
             </div>
-            {advice.suggested !== undefined && (
+            {!advice.needsRetake && advice.reliable && advice.suggested !== undefined && (
               <div style={{ marginTop: 6, fontSize: 16 }}>
-                Поставь ≈ <b>{advice.suggested} {grinderScale?.unit ?? ''}</b>
+                Пробная настройка по твоим замерам: ≈ <b>{advice.suggested} {grinderScale?.unit ?? ''}</b>
                 {setting !== null && <span className="small"> (сейчас {setting})</span>}
               </div>
             )}
@@ -551,15 +529,21 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
               {seg && seg.clumps.length > 0 ? ` (слипшихся комков отброшено: ${seg.clumps.length})` : ''}.
             </div>
           </div>
-          {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
-          <div className="small">
-            🟢 Зелёные кружки — отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
-          </div>
-          <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-            <b>Второе мнение ИИ</b> <span className="small" style={{ margin: 0 }}>необязательно</span>
+          {advice.needsRetake && <p className="small">Рассыпь щепотку без комков на белой бумаге и сними сверху, с монетой в той же плоскости.</p>}
+          <details className="grind-details">
+            <summary>Что повлияло на оценку</summary>
+            {advice.notes.map((n, i) => <div key={i} className="small">• {n}</div>)}
+          </details>
+          <button className="btn" style={{ marginTop: 8 }} disabled={setting === null || saved} onClick={save}>
+            {saved ? 'Замер сохранён' : 'Сохранить замер'}
+          </button>
+          {err && <div className="small" role="alert" style={{ color: '#ff6961' }}>{err}</div>}
+          <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
+          <details className="grind-details">
+            <summary>Второе мнение ИИ · необязательно</summary>
             {!opinion && (
               <>
-                <div className="small" style={{ margin: '6px 0' }}>
+                <div className="small">
                   ИИ посмотрит снимок на мелкую пыль, комки и неравномерность.
                 </div>
                 <button className="btn secondary" disabled={asking} onClick={askAI}>{asking ? 'Смотрю…' : 'Спросить ИИ'}</button>
@@ -567,23 +551,24 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
             )}
             {aiErr && <div className="small" style={{ color: '#ff6961' }}>{aiErr}</div>}
             {opinion && (
-              <div style={{ marginTop: 6 }}>
+              <div>
                 {opinion.comment && <div>{opinion.comment}</div>}
                 {opinion.issues.length > 0 && (
-                  <div className="small" style={{ margin: '6px 0 0' }}>Заметил: {opinion.issues.map(i => ISSUE_TEXT[i]).join(', ')}.</div>
+                  <div className="small">Заметил: {opinion.issues.map(i => ISSUE_TEXT[i]).join(', ')}.</div>
                 )}
-                {opinion.verdict === 'unsure' && <div className="small" style={{ margin: '6px 0 0' }}>По этому снимку ИИ судить не берётся.</div>}
+                {opinion.verdict === 'unsure' && <div className="small">По этому снимку ИИ судить не берётся.</div>}
                 {opinionAgrees(opinion, advice.verdict) === false && (
-                  <div className="small" style={{ margin: '6px 0 0' }}>ИИ и замер расходятся.</div>
+                  <div className="small">ИИ и замер расходятся.</div>
                 )}
               </div>
             )}
-          </div>
-          <button className="btn" style={{ marginTop: 8 }} disabled={setting === null || saved} onClick={save}>
-            {saved ? 'Замер сохранён' : 'Сохранить замер'}
-          </button>
-          {err && <div className="small" role="alert" style={{ color: '#ff6961' }}>{err}</div>}
-          <button className="btn secondary" style={{ marginTop: 8 }} onClick={retake}>Переснять</button>
+          </details>
+          <details className="grind-details">
+            <summary>Что отмечено на снимке</summary>
+            <p className="small">
+              🟢 Зелёные кружки — отдельные крупинки кофе. 🟠 Жёлтый пунктир — слипшиеся комки/горка (исключены из расчёта).
+            </p>
+          </details>
           {hasSieveCalibration && (
             <div className="card" role="status" style={{ display: 'block', cursor: 'default' }}>
               🔬 Оптический анализ откалиброван по твоим ситам (коэфф. ×{activeFactor.toFixed(2)})

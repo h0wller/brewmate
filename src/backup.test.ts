@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { backupFileName, dialInProfilesToRestore, hasProfile, makeBackup, parseBackupJson, profileToRestore } from './backup'
+import { describe, expect, it, vi } from 'vitest'
+import { backupFileName, dialInProfilesToRestore, hasProfile, makeBackup, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { blankCva } from './cupping/cva'
 import type { DialInProfile } from './beans/dialInProfile'
-import type { PhotoGrindProfile } from './grind/store'
-import { emptyData, sanitizeData } from './sync/merge'
+import type { GrindCheck, PhotoGrindProfile } from './grind/store'
+import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { emptyProfile } from './grinders/profile'
 import type { BrewLog, GrinderProfile } from './types'
 
@@ -56,6 +57,46 @@ describe('резервная копия', () => {
     expect(restored.logs[0].waterTdsBand).toBe('high')
   })
 
+  it('keeps the saved recipe origin through backup and restore', () => {
+    const planOrigin = {
+      version: 1 as const,
+      kind: 'base' as const,
+      source: 'Базовый рецепт Hario Switch',
+      reason: 'Нет подтверждённого рецепта обжарщика.',
+      considered: ['Метод · Hario Switch'],
+      lotSourceUrl: 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic',
+    }
+    const recipe = {
+      id: 'origin', title: 'Switch', method: 'hario-switch', doseG: 12, waterG: 200, tempC: 93,
+      steps: [{ duration: 120, pourTo: 200 }], createdAt: 1, planOrigin,
+    }
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(makeBackup({ ...emptyData(), recipes: [recipe] }, mine))))
+    expect(restored.recipes[0].planOrigin).toEqual(planOrigin)
+  })
+
+  it('keeps exact V60 mix snapshots apart on restore and never invents missing doses', () => {
+    const plan = { title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1 }
+    const composition = { name: 'Фильтр', gh: 40, alkalinity: 0 }
+    const stock = { name: 'Mg', axis: 'gh' as const, concentration: 1000, ml: 40 }
+    const mix = { finalMl: 1000, base: { gh: 0, alkalinity: 0 }, parts: [stock] }
+    const waterPlan = { ...composition, mix }
+    const waterSnapshot = { ...composition, mix: { ...mix, parts: [{ ...stock, concentration: 2000, ml: 20 }] } }
+    const data = {
+      ...emptyData(),
+      recipes: [{ ...plan, id: 'exact', waterPlan }, { ...plan, id: 'old', waterPlan: composition }],
+      logs: [{ ...plan, id: 'cup', startedAt: 1, durationS: 180, waterPlan, waterSnapshot }],
+    }
+    const backup = makeBackup(data, mine)
+    const restored = sanitizeData(parseBackupJson(JSON.stringify(backup)))
+    expect(restored.recipes.map(recipe => recipe.waterPlan)).toEqual([waterPlan, composition])
+    expect(restored.logs[0]).toMatchObject({ waterPlan, waterSnapshot })
+    const broken = JSON.parse(JSON.stringify(backup))
+    delete broken.recipes[0].waterPlan.mix.parts[0].ml
+    const recovered = sanitizeData(parseBackupJson(JSON.stringify(broken)))
+    expect(recovered.recipes[0].waterPlan).toEqual(composition)
+    expect(recovered.logs[0].waterSnapshot).toEqual(waterSnapshot)
+  })
+
   it('rejects malformed backup JSON for the import error handler', () => {
     expect(() => parseBackupJson('{broken json')).toThrow()
   })
@@ -90,6 +131,60 @@ describe('восстановление «Моя кофемолка» из фай
   })
 })
 
+
+describe('замеры помола в резервной копии', () => {
+  const oldCheck: GrindCheck = {
+    id: 'old', at: 1, createdAt: 1, updatedAt: 1, setting: 20, grinderId: 'c40', size: 'medium',
+    d10: 400, d50: 600, d90: 900, n: 300,
+  }
+  const photoCheck: GrindCheck = {
+    id: 'photo', at: 2, createdAt: 2, updatedAt: 2, source: 'photo', grinderId: 'c40', setting: 22, size: 'medium',
+    d10: 420, d50: 640, d90: 980, n: 320, calibrationFactor: 1, flags: [], taste: 'ok',
+  }
+  const sieveCheck: GrindCheck = {
+    id: 'sieve', at: 3, createdAt: 3, updatedAt: 3, source: 'sieve', sieveBracket: '600-900', rawD50: 810,
+    calibrationFactor: 0.91, setting: 22, grinderId: 'c40', size: 'medium_coarse',
+    d10: 600, d50: 735, d90: 900, n: 300, flags: ['clumps', 'few_particles'], taste: 'ok',
+  }
+  const backupOf = (checks: GrindCheck[]) =>
+    makeBackup({ ...emptyData(), grindChecks: checks }, mine, '2026-12-20T00:00:00.000Z')
+  const restored = (checks: GrindCheck[]) =>
+    sanitizeData(parseBackupJson(JSON.stringify(backupOf(checks))))
+
+  it('старые замеры без новых полей переживают JSON-копию без изменений', () => {
+    const [r] = restored([oldCheck]).grindChecks
+    expect(r).toEqual(oldCheck)
+    expect(Object.hasOwn(r, 'flags')).toBe(false)
+  })
+
+  it('флаги, калибровка и ситовые поля сохраняются', () => {
+    expect(restored([photoCheck, sieveCheck]).grindChecks).toEqual([photoCheck, sieveCheck])
+  })
+
+  it('повторный импорт той же копии не создаёт дублей', () => {
+    const local = sanitizeData(backupOf([photoCheck, sieveCheck]))
+    const imported = restored([photoCheck, sieveCheck])
+    const once = mergeData(local, imported)
+    const twice = mergeData(once, imported)
+    expect(twice.grindChecks.map(c => c.id)).toEqual(['photo', 'sieve'])
+    expect(twice.grindChecks).toEqual(once.grindChecks)
+  })
+
+  it('битые flags отбрасываются при импорте, старые записи остаются без поля', () => {
+    const raw = {
+      ...emptyData(),
+      grindChecks: [
+        { ...oldCheck, flags: 'clumps' },
+        { ...oldCheck, id: 'mixed', flags: ['clumps', 'weird', 'clumps'] },
+        { ...oldCheck, id: 'legacy' },
+      ],
+    }
+    const d = sanitizeData(parseBackupJson(JSON.stringify(raw)))
+    expect(Object.hasOwn(d.grindChecks[0], 'flags')).toBe(false)
+    expect(d.grindChecks[1].flags).toEqual(['clumps'])
+    expect(Object.hasOwn(d.grindChecks[2], 'flags')).toBe(false)
+  })
+})
 
 describe('BrewLog provenance backup compatibility', () => {
   it('preserves field provenance and point evidence through JSON backup round-trip', () => {
@@ -277,5 +372,34 @@ describe('backup import preflight protects opaque curve evidence (#127)', () => 
   it('still permits normal cleanup of malformed v1 points', () => {
     const restored = sanitizeData(parseBackupJson(backupWith(120, null, { version: 1 })))
     expect(restored.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+  })
+})
+
+describe('личные данные в копии', () => {
+  /* The download path reads the browser storage: decisions, trial links and CVA live outside AppData. */
+  it('includes personal decisions, trial links and CVA in the downloaded backup', () => {
+    const values = new Map<string, string>()
+    const fake = {
+      get length() { return values.size },
+      key: (i: number) => [...values.keys()][i] ?? null,
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => { values.set(k, String(v)) },
+      removeItem: (k: string) => { values.delete(k) },
+      clear: () => values.clear(),
+    } as Storage
+    vi.stubGlobal('localStorage', fake)
+    try {
+      fake.setItem('brewmate.decision.v1.' + JSON.stringify(['cup-1', 100]), 'Повторить')
+      fake.setItem('brewmate.trial-source.v1.recipe-1', JSON.stringify(['cup-1', 100, 'repeat']))
+      fake.setItem('brewmate.cva.103-104.v1', JSON.stringify([{ ...blankCva(), id: 'cva-1', name: 'Мукера' }]))
+      const file = prepareLocalBackupDownload(emptyData(), emptyProfile(), '2026-12-21T00:00:00.000Z')
+      const saved = JSON.parse(file.text)
+      expect(saved.personal).toMatchObject({
+        version: 1,
+        decisions: [{ logId: 'cup-1', logCreatedAt: 100, decision: 'Повторить' }],
+        trialSources: [{ recipeId: 'recipe-1', logId: 'cup-1', logCreatedAt: 100, repeat: true }],
+      })
+      expect(saved.personal.cva).toMatchObject([{ id: 'cva-1', name: 'Мукера' }])
+    } finally { vi.unstubAllGlobals() }
   })
 })

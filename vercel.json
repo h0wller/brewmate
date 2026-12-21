@@ -16,9 +16,18 @@
   },
   "git": {
     "deploymentEnabled": {
-      "dot/equipment-catalog-cron": false,
+      "dot/grind-trust-boundary": false,
+      "dot/405-dose-picker": false,
+      "dot/409-taste-first": false,
+      "dot/switch-actual-duration": false,
+      "dot/switch-release-candidate": false,
+      "dot/recipe-grinder-setting": false,
+      "dot/first-cup-short-entry": false,
+      "dot/sca104-resume-partial": false,
       "feat/water-concentrates-guide": false,
       "feat/water-profile-mix-recipe": false,
+      "feat/grind-lab-offline-cycle": false,
+      "feat/mukera-switch-recipe": false,
       "dot/cupping-room-share": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
@@ -71,6 +80,8 @@
       "feat/v60-cup-water": false,
       "feat/v60-compare-water": false,
       "feat/v60-series": false,
+      "feat/v60-mixture": false,
+      "feat/switch-next": false,
       "feat/bm04-compare-open-cup": false,
       "feat/r2-lab-readonly": false,
       "feat/bm09-roast-date-sort": false,
@@ -133,6 +144,7 @@
       "feat/equipment-catalog-search": false,
       "fix/lab-water-equipment-rows": false,
       "dot/water-evidence-design": false,
+      "dot/water-bottle-dose-help": false,
       "feat/local-label-fields": false,
       "fix/ai-settings-clarity": false,
       "dot/brewmate-changelog": false,
@@ -142,7 +154,11 @@
       "dot/grind-setup-compact": false,
       "dot/bean-knowledge-seed": false,
       "dot/bench-local-ocr": false,
-      "dot/english-first-bag": false
+      "dot/english-first-bag": false,
+      "dot/305-final-ballot": false,
+      "feat/404-recipe-grind-clicks": false,
+      "feat/backup-personal-cva": false,
+      "dot/equipment-catalog-cron": false
     }
   }
 }

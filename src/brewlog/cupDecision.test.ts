@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials } from './cupDecision'
+import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 
 const cup: BrewLog = {
@@ -24,13 +24,27 @@ it('keeps decisions local and refuses stale and unknown choices', () => {
   expect(saveDecision(cup, null, 'Повторить')).toBe(false)
   expect(readDecision({ ...cup, createdAt: 456 })).toBeNull()
   expect(saveDecision(cup, 'Доработать', null)).toBe(true)
-  expect(data.size).toBe(0)
+  expect(readDecision(cup)).toBeNull()
+  expect(data.get(decisionKey(cup))).toBe(DECISION_CLEARED_VALUE)
   saveDecision(cup, null, 'Не повторять')
   const [key] = data.keys()
   data.set(key, 'future')
   expect(readDecision(cup)).toBeUndefined()
   expect(saveDecision(cup, null, 'Повторить')).toBe(false)
   expect(data.get(key)).toBe('future')
+})
+
+it('clearing is a single write: a failed write keeps the original decision', () => {
+  expect(saveDecision(cup, null, 'Повторить')).toBe(true)
+  const key = decisionKey(cup)
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: () => { throw new Error('quota') },
+    removeItem: (k: string) => data.delete(k),
+  })
+  expect(saveDecision(cup, 'Повторить', null)).toBe(false)
+  expect(data.get(key)).toBe('Повторить')
+  expect(readDecision(cup)).toBe('Повторить')
 })
 
 it('rejects blocked and silently ignored writes', () => {
@@ -184,4 +198,63 @@ it('creates and resumes a water trial without changing the rest of the plan', ()
   expect(unfinishedTrials(original, [trial], [original])).toEqual([trial])
   expect(unfinishedTrials(original, [{ ...trial, waterG: 260 }], [original])).toEqual([])
   expect(unfinishedTrials(original, [{ ...trial, waterPlan: { name: 'Другая вода' } }], [original])).toEqual([])
+})
+
+const immersion: BrewLog = {
+  ...cup, method: 'hario-switch', title: 'Switch', tempC: 92, grind: { size: 'medium' },
+  waterPlan: { name: 'Фильтр', gh: 0 },
+  steps: [
+    { duration: 30, pourTo: 50, valve: 'closed' },
+    { duration: 90, pourTo: 250, valve: 'closed' },
+    { duration: 60, pourTo: 250, valve: 'open', note: 'Дать стечь' },
+  ],
+}
+const original = repeatPlanFromLog(immersion)!
+
+it('scales a Switch dose at the original ratio, retaining the 2:00 valve opening and the source', () => {
+  const before = structuredClone(immersion)
+  const trial = makeTrial(original, 23, 'large', 1, 'doseG')!
+  expect(trial).toMatchObject({
+    doseG: 23, waterG: 383, tempC: 92, grind: { size: 'medium' }, waterPlan: immersion.waterPlan,
+    steps: immersion.steps.map((step, i) => ({ ...step, pourTo: i ? 383 : 77 })),
+  })
+  expect(switchTrialField(original, repeatPlanFromLog(trial)!)).toBe('doseG')
+  expect(immersion).toEqual(before)
+  expect(original).toEqual(repeatPlanFromLog(before))
+  expect(makeTrial(original, 0.001, 'tiny', 1, 'doseG')).toBeUndefined()
+})
+
+it('changes Switch ratio by water only and excludes a second plan change on resume or comparison', () => {
+  const ratio = makeTrial(original, 300, 'ratio', 1, 'waterG')!
+  expect(ratio).toMatchObject({ doseG: 15, waterG: 300, tempC: 92 })
+  expect(ratio.steps.map(step => step.pourTo)).toEqual([60,300,300])
+  expect(switchTrialField(original, repeatPlanFromLog(ratio)!)).toBe('waterG')
+  expect(makeTrial(plan, 300, 'v60', 1, 'waterG')).toBeUndefined()
+  const scaled = makeTrial(original, 23, 'scaled', 1, 'doseG')!
+  linkSource(ratio.id, immersion)
+  linkSource(scaled.id, immersion)
+  expect(unfinishedTrials(immersion, [ratio, scaled], [immersion])).toEqual([ratio, scaled])
+  for (const patch of [
+    { waterG: 390 }, { tempC: 95 }, { grind: { size: 'fine' as const } },
+    { waterPlan: { name: 'Одна' } }, { beanId: 'other' },
+    ...[{ valve: 'closed' as const }, { duration: 80 }, { note: 'Другая инструкция' }]
+      .map(change => ({ steps: scaled.steps.map((step,i) => i === 2 ? { ...step, ...change } : step) })),
+  ]) {
+    const edited = { ...scaled, ...patch }
+    expect(switchTrialField(original, repeatPlanFromLog(edited)!)).toBeUndefined()
+    expect(unfinishedTrials(immersion, [edited], [immersion])).toEqual([])
+  }
+})
+
+it('records a typed Switch setting without inventing a grinder or bypassing a saved profile', () => {
+  const trial = makeTrial(original, ' 3.2 ', 'setting', 2, 'grind', grinder)!
+  expect(trial.grind).toEqual({ size: 'medium', setting: '3.2' })
+  expect(switchTrialField(original, repeatPlanFromLog(trial)!)).toBe('grind')
+  expect(isLinkedGrindTrial(trial, [immersion])).toBe(false)
+  const profiled = { ...original, grind: { size: 'medium' as const, grinder, setting: '3.2' } }
+  expect(makeTrial(profiled, '3,2', 'same', 2, 'grind', grinder)).toBeUndefined()
+  expect(makeTrial(profiled, '4', 'different', 2, 'grind', { ...grinder, profileId: undefined })).toBeUndefined()
+  const guarded = makeTrial(profiled, '4', 'guarded', 2, 'grind', grinder)!
+  expect(isLinkedGrindTrial(guarded, [])).toBe(true)
+  expect(switchTrialField(profiled, repeatPlanFromLog(guarded)!)).toBe('grind')
 })

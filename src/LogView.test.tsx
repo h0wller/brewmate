@@ -124,3 +124,17 @@ it('shows planned Switch positions alongside the recorded curve without inferrin
   expect(html).toContain('Выдержать · Клапан закрыт по плану')
   expect(html).toContain('Открыть клапан · Клапан не указан по плану')
 })
+
+it.each(['v60', 'hario-switch'] as const)('shows taste before the single next action and collapsed measurements for %s', method => {
+  const cup = log({ method, taste: 'sour' })
+  const html = renderTrial(cup, { ...cup, provenance: createBrewLogProvenance(cup, 2) })
+  const taste = html.indexOf('Как получилась чашка?')
+  const decision = html.indexOf('aria-label="Быстрая оценка"')
+  expect(taste).toBeGreaterThan(-1)
+  expect(decision).toBeGreaterThan(taste)
+  expect(html.indexOf('<summary>Измерения TDS и EY</summary>')).toBeGreaterThan(decision)
+  expect(html.match(/aria-label="Быстрая оценка"/g)).toHaveLength(1)
+  expect(html).not.toContain('Создать отдельный пробный рецепт')
+  expect(html).not.toContain('Создать рецепт для повторной проверки')
+  expect(html).not.toContain('Кисло — помол мельче')
+})

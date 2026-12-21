@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { mixWater, stockFromSalt, type ConcentrateSalt, type StockDose, type WaterAxes } from './concentrates'
 import { parseAmount, type MixRecipe } from './profiles'
-import { bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
+import { bottleUnit, bottleConcentration, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
 
 const bottles = [
   { id: 'ca', title: 'Кальций', axis: 'gh' },
@@ -18,6 +18,7 @@ const saltOptions = [
 
 const fieldNumber = new Intl.NumberFormat('en', { maximumSignificantDigits: 10, useGrouping: false })
 const number = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 })
+const doseNumber = new Intl.NumberFormat('ru', { maximumSignificantDigits: 3 })
 const format = (n: number | undefined) => n === undefined ? 'неизвестно' : number.format(n) + ' мг/л CaCO₃'
 
 function readAmount(data: FormData, name: string, label: string) {
@@ -118,7 +119,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   const title = useId()
   const [concentrations, setConcentrations] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   const [savedBottles, setSavedBottles] = useState<ConcentrateBottle[] | null>(() => {
-    try { return loadBottles() } catch { return null }
+    try { return loadBottles().filter(b => bottleUnit(b) === 'volume') } catch { return null }
   })
   const [selectedBottles, setSelectedBottles] = useState<Partial<Record<typeof bottles[number]['id'], string>>>({})
   // A bottle recorded while this mixer is already open must become selectable without reopening it.
@@ -126,7 +127,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   useEffect(() => {
     if (!bottlesVersion) return
     let next: ConcentrateBottle[] | null
-    try { next = loadBottles() } catch { next = null }
+    try { next = loadBottles().filter(b => bottleUnit(b) === 'volume') } catch { next = null }
     setSavedBottles(next)
     let invalidated = false
     for (const bottle of bottles) {
@@ -219,12 +220,12 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
   return <details onToggle={event => {
     // Re-read on open so a bottle just recorded above is selectable without a reload.
     if (event.currentTarget.open) {
-      try { setSavedBottles(loadBottles()) } catch { setSavedBottles(null) }
+      try { setSavedBottles(loadBottles().filter(b => bottleUnit(b) === 'volume')) } catch { setSavedBottles(null) }
     }
   }}>
     <summary id={title}>Рассчитать воду из концентратов</summary>
     <p>Для отдельных бутылок: кальций и магний добавляют жёсткость, гидрокарбонатный буфер — щёлочность. Не подходит для готовых смесей солей.</p>
-    <p>Вводи концентрации в пересчёте на CaCO₃, не массу соли и не TDS. Используй питьевую основу и растворы из пищевых солей. Не пей концентраты неразбавленными.</p>
+    <p>Если выбираешь сохранённую бутылку, введи только дозу: крепость подставится сама. При ручном вводе указывай концентрацию в пересчёте на CaCO₃, не массу соли и не TDS. Используй питьевую основу и растворы из пищевых солей. Не пей концентраты неразбавленными.</p>
     <ConcentrateGuide />
     <ReadyConcentrates />
     <StockCalculator apply={applyBottle} />
@@ -237,23 +238,33 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         <label>GH основы, мг/л CaCO₃<input name="base-gh" inputMode="decimal" /></label>
         <label>Щёлочность основы, мг/л CaCO₃<input name="base-alkalinity" inputMode="decimal" /></label>
       </fieldset>
-      {bottles.map(bottle => <fieldset key={bottle.id}>
-        <legend>{bottle.title}</legend>
-        {savedBottles?.some(saved => saved.axis === bottle.axis) && <label>{bottle.title}: сохранённая бутылка
-          <select value={selectedBottles[bottle.id] ?? ''} onChange={event => {
-            selectSavedBottle(bottle.id, savedBottles?.find(item => item.id === event.currentTarget.value))
-          }}>
-            <option value="">Вручную</option>
-            {savedBottles?.filter(saved => saved.axis === bottle.axis)
-              .map(saved => <option key={saved.id} value={saved.id}>{describeBottle(saved)}</option>)}
-          </select>
-        </label>}
-        <label>{bottle.title}: {bottle.axis === 'gh' ? 'GH' : 'щёлочность'} концентрата, мг/л CaCO₃
-          <input name={`${bottle.id}-stock`} inputMode="decimal" value={concentrations[bottle.id] ?? ''}
-            onChange={event => applyBottle(bottle.id, event.currentTarget.value)} />
-        </label>
-        <label>{bottle.title}: доза концентрата, мл<input name={`${bottle.id}-ml`} inputMode="decimal" /></label>
-      </fieldset>)}
+      {bottles.map(bottle => {
+        const choices = savedBottles?.filter(saved => saved.axis === bottle.axis)
+        const selected = choices?.find(saved => saved.id === selectedBottles[bottle.id])
+        const doseHelp = `${title}-${bottle.id}-dose-help`
+        const axis = bottle.axis === 'gh' ? 'жёсткости' : 'щёлочности'
+        return <fieldset key={bottle.id}>
+          <legend>{bottle.title}</legend>
+          {!!choices?.length && <label>{bottle.title}: сохранённая бутылка
+            <select value={selectedBottles[bottle.id] ?? ''} onChange={event => {
+              selectSavedBottle(bottle.id, choices.find(item => item.id === event.currentTarget.value))
+            }}>
+              <option value="">Вручную</option>
+              {choices.map(saved => <option key={saved.id} value={saved.id}>{describeBottle(saved)}</option>)}
+            </select>
+          </label>}
+          <label>{bottle.title}: доза концентрата, мл
+            <input name={`${bottle.id}-ml`} inputMode="decimal" aria-describedby={selected ? doseHelp : undefined} />
+          </label>
+          {selected && <p id={doseHelp} className="small">
+            1 мл этой бутылки на 1 л готовой воды добавляет к {axis} примерно {doseNumber.format(bottleConcentration(selected) / 1000)} мг/л CaCO₃.
+          </p>}
+          <label>{bottle.title}: {bottle.axis === 'gh' ? 'GH' : 'щёлочность'} концентрата, мг/л CaCO₃
+            <input name={`${bottle.id}-stock`} inputMode="decimal" value={concentrations[bottle.id] ?? ''}
+              onChange={event => applyBottle(bottle.id, event.currentTarget.value)} />
+          </label>
+        </fieldset>
+      })}
       <button type="submit" className="btn">Рассчитать смесь</button>
     </form>
     {error && <p role="alert">{error}</p>}

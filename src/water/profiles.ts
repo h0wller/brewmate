@@ -1,3 +1,6 @@
+import { mixWater } from './concentrates'
+import { massMixRecipe, massMixComposition, type MassMixRecipe } from './massMix'
+
 /** One stock bottle as it was measured into a saved mix, frozen at calculation time. */
 export type MixRecipePart = {
   name: string
@@ -9,7 +12,7 @@ export type MixRecipePart = {
 /**
  * The making of a saved mix: the base water, the finished volume and what was
  * measured from each bottle. It is a snapshot, never recomputed from the
- * current bottles, and it is stored only with the saved profile.
+ * current bottles, and copied into the selected water snapshot.
  */
 export type MixRecipe = {
   finalMl: number
@@ -25,6 +28,11 @@ export type WaterProfile = {
   tds?: number
   source?: string
   mix?: MixRecipe
+  /** Mass-basis profile: concentrations in mg/kg as CaCO3, doses in g. Never stored in the mg/L fields. */
+  unit?: 'mass'
+  ghMgKg?: number
+  alkalinityMgKg?: number
+  massMix?: MassMixRecipe
 }
 
 export function supportsCupWater(method: string) {
@@ -87,6 +95,18 @@ function profileFields(row: unknown): WaterProfile {
       [profile.gh, profile.alkalinity, profile.tds].some(x => x !== undefined && (!Number.isFinite(x) || (x as number) < 0))) {
     throw new Error('Проверь данные профилей воды. Список не изменён.')
   }
+  const mass = profile.unit === 'mass'
+  if (profile.unit !== undefined && !mass) throw new Error('Проверь данные профилей воды. Список не изменён.')
+  if ([profile.ghMgKg, profile.alkalinityMgKg].some(x => x !== undefined && (!Number.isFinite(x) || (x as number) < 0))) {
+    throw new Error('Проверь данные профилей воды. Список не изменён.')
+  }
+  if (mass) {
+    if (profile.gh !== undefined || profile.alkalinity !== undefined || profile.tds !== undefined || profile.mix !== undefined) {
+      throw new Error('Проверь данные профилей воды. Список не изменён.')
+    }
+  } else if (profile.ghMgKg !== undefined || profile.alkalinityMgKg !== undefined || profile.massMix !== undefined) {
+    throw new Error('Проверь данные профилей воды. Список не изменён.')
+  }
   return profile as WaterProfile
 }
 
@@ -97,6 +117,7 @@ function validate(rows: unknown): WaterProfile[] {
     profileFields(row)
     if (seen.has(row.id)) throw new Error('Проверь данные профилей воды. Список не изменён.')
     mixRecipe(row.mix)
+    massMixRecipe(row.massMix)
     seen.add(row.id)
   }
   return rows
@@ -128,14 +149,16 @@ export function readLocalWaterProfiles(storage: Pick<Storage, 'getItem'> = local
     const profile = profileFields(row)
     if (seen.has(profile.id)) throw new Error('Проверь данные профилей воды. Список не изменён.')
     seen.add(profile.id)
-    if (profile.mix === undefined) return profile
-    try {
-      return { ...profile, mix: mixRecipe(profile.mix) }
-    } catch {
-      const { mix: _damaged, ...rest } = profile
-      mixUnavailable.push(profile.id)
-      return rest
+    let out = profile
+    if (profile.mix !== undefined) {
+      try { out = { ...out, mix: mixRecipe(profile.mix) } }
+      catch { const { mix: _damaged, ...rest } = out; out = rest; mixUnavailable.push(profile.id) }
     }
+    if (profile.massMix !== undefined) {
+      try { out = { ...out, massMix: massMixRecipe(profile.massMix) } }
+      catch { const { massMix: _damagedMass, ...rest } = out; out = rest; if (!mixUnavailable.includes(profile.id)) mixUnavailable.push(profile.id) }
+    }
+    return out
   })
   return { profiles, mixUnavailable }
 }
@@ -158,7 +181,7 @@ export function saveWaterProfiles(previous: WaterProfile[], next: WaterProfile[]
 }
 
 // A cup records what was selected, without the mutable profile ID or private source note.
-export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds'>
+export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds' | 'mix' | 'unit' | 'ghMgKg' | 'alkalinityMgKg' | 'massMix'>
 
 export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
@@ -166,29 +189,61 @@ export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
   const name = row.name
   if (typeof name !== 'string' || !name.trim()) return
   const result: WaterSnapshot = { name }
-  for (const key of ['gh', 'alkalinity', 'tds'] as const) {
+  const massBased = row.unit === 'mass'
+  const values = massBased ? ['ghMgKg', 'alkalinityMgKg'] as const : ['gh', 'alkalinity', 'tds'] as const
+  for (const key of values) {
     const amount = row[key]
     if (typeof amount === 'number' && Number.isFinite(amount) && amount >= 0) {
       result[key] = amount
     }
+  }
+  if (massBased) result.unit = 'mass'
+  // The profile can be edited after calculation. Verify its embedded instructions
+  // against the original axes only, never look for a similar profile or bottle.
+  if (!massBased && row.mix !== undefined) {
+    try {
+      const mix = mixRecipe(row.mix)
+      if (mix) {
+        const { final } = mixWater(mix.finalMl, mix.base, mix.parts.map(({ ml, axis, concentration }) => ({
+          ml, stock: { gh: 0, alkalinity: 0, [axis]: concentration },
+        })))
+        if ((final.gh !== undefined || final.alkalinity !== undefined) &&
+            final.gh === row.gh && final.alkalinity === row.alkalinity) result.mix = mix
+      }
+    } catch { /* Invalid optional instructions must not hide a usable water record. */ }
+  }
+  if (massBased && row.massMix !== undefined) {
+    try {
+      const mass = massMixRecipe(row.massMix)
+      if (mass) {
+        const { final } = massMixComposition(mass)
+        if ((final.gh !== undefined || final.alkalinity !== undefined) &&
+            final.gh === row.ghMgKg && final.alkalinity === row.alkalinityMgKg) result.massMix = mass
+      }
+    } catch { /* Invalid optional mass instructions must not hide a usable water record. */ }
   }
   return result
 }
 
 // A changed label or a difference on a jointly recorded axis is evidence of a changed record, not chemistry.
 export function recordedWaterDiffers(a: WaterSnapshot, b: WaterSnapshot): boolean {
-  return a.name !== b.name || (['gh', 'alkalinity', 'tds'] as const).some(key =>
+  if ((a.unit ?? 'volume') !== (b.unit ?? 'volume')) return true
+  return a.name !== b.name || (['gh', 'alkalinity', 'tds', 'ghMgKg', 'alkalinityMgKg'] as const).some(key =>
     a[key] !== undefined && b[key] !== undefined && a[key] !== b[key])
 }
 
 export function describeWater(value: unknown) {
   const water = waterSnapshot(value)
   if (!water) return 'не указана'
-  const { name, gh, alkalinity, tds } = water
+  const { name, gh, alkalinity, tds, ghMgKg, alkalinityMgKg, unit } = water
+  const mass = unit === 'mass'
   return [
     name,
     gh === undefined ? undefined : `GH ${gh} мг/л CaCO₃`,
     alkalinity === undefined ? undefined : `Щёлочность ${alkalinity} мг/л CaCO₃`,
+    ghMgKg === undefined ? undefined : `GH ${ghMgKg} мг/кг CaCO₃`,
+    alkalinityMgKg === undefined ? undefined : `Щёлочность ${alkalinityMgKg} мг/кг CaCO₃`,
     tds === undefined ? undefined : `TDS ${tds} мг/л`,
+    mass ? 'по массе' : undefined,
   ].filter(Boolean).join(' · ')
 }

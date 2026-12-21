@@ -12,6 +12,7 @@ import { BeanGlossary } from './beans/BeanGlossary'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
+import { findLotReference } from './beans/lotReference'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
@@ -27,7 +28,6 @@ import { grindFor, smartSettingFor } from './grinders/profile'
 import { findGrinder } from './grinders/catalog'
 import { NumField } from './NumField'
 import { inRange } from './numFieldFormat'
-import { loadPhotoProfiles } from './grind/store'
 import { loadDialInProfiles, findDialInProfile } from './beans/dialInProfile'
 import { uid } from './storage'
 import { readDecision } from './brewlog/cupDecision'
@@ -108,8 +108,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const doseOk = inRange(dose, 1, 500)
   const ready = method !== null && doseOk
   const rec = ready ? recommend(bean, method, water ?? 'balanced', dose, moccamasterMode) : null
-  const photoProfiles = loadPhotoProfiles()
-  const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness, photoProfiles) : undefined
+  const mySetting = rec ? smartSettingFor(profile, rec.size, rec.coarseness) : undefined
   const lotContext: SameLotContext | undefined = method && doseOk && dose !== null ? {
     beanId: bean.id, roastDate: bean.roastDate, method, doseG: dose, grinder: profile.grinder,
     waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
@@ -149,6 +148,17 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     ? (findGrinder(profile.grinder.id)?.label ?? profile.grinder.label ?? profile.grinder.id)
     : null
   const days = daysSince(bean.roastDate)
+  const lotReference = findLotReference(bean.name)
+  const ownLotFacts: { label: string; value: string }[] = []
+  if (bean.origin?.trim()) ownLotFacts.push({ label: 'Регион', value: bean.origin.trim() })
+  if (typeof bean.variety === 'string' && bean.variety.trim()) ownLotFacts.push({ label: 'Разновидность', value: bean.variety.trim() })
+  if (bean.elevationM) {
+    const elevation = formatBeanElevation(bean.elevationM)
+    if (elevation) ownLotFacts.push({ label: 'Высота', value: elevation + ' м' })
+  }
+  if (bean.process) ownLotFacts.push({ label: 'Обработка', value: beanProcessLabel(bean.process) })
+  if (bean.roastDate) ownLotFacts.push({ label: 'Дата обжарки', value: bean.roastDate })
+  if (bean.notes?.trim()) ownLotFacts.push({ label: 'Заметки', value: bean.notes.trim() })
   const chooseMethod = (value: MethodKey) => {
     const next = method === value ? null : value
     setMethod(next)
@@ -258,7 +268,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     const starterTitle = english && method === 'v60' ? 'Starting recipe' : 'Стартовый рецепт'
     const openStarter = (destination: 'timer' | 'edit') => {
       if (!rec || !ready) return
-      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose)
+      const plan = recipeFromBean(bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose)
       if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
       else onStarterBrew(plan)
     }
@@ -376,6 +386,30 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           setElevationText(formatted)
         }} invalid={elevationError} />
       <BeanGlossary facts={{ ...bean, elevationM: parseBeanElevation(elevationText) }} />
+      {lotReference && <details className="bean-glossary" lang="ru">
+        <summary>Что известно о лоте</summary>
+        <dl>
+          {lotReference.facts.map(fact => <div key={fact.key}>
+            <dt>{fact.label}</dt>
+            <dd>{fact.value} <span className="small">· {fact.origin === 'roaster' ? 'Обжарщик' : fact.origin === 'label' ? 'Этикетка' : 'Твоя запись'}</span></dd>
+          </div>)}
+          <div><dt>Приготовление</dt>
+            <dd>{lotReference.brewing} <span className="small">· Обжарщик</span></dd></div>
+        </dl>
+        {ownLotFacts.length > 0 && <>
+          <p className="small"><b>Из твоей записи</b></p>
+          <dl>
+            {ownLotFacts.map(fact => <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value} <span className="small">· Этикетка/твоя правка</span></dd>
+            </div>)}
+          </dl>
+        </>}
+        <p className="small"><a href={lotReference.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
+          {' '}· получено {lotReference.source.fetchedAt}</p>
+        <p className="small">{lotReference.notes.join(' ')}</p>
+        <p className="small">Рецепта Hario Switch на странице лота нет. Пока нет проверенного рецепта обжарщика, будет предложен базовый рецепт BrewMate.</p>
+      </details>}
 
       <div className="row"><label htmlFor={fieldId + "-date"}>Дата обжарки</label>
         <input id={fieldId + "-date"} type="date" value={bean.roastDate ?? ''}
@@ -550,7 +584,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           </div>
           {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
           <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe(recipeFromBean(
-            bean, method, rec, grindFor(profile, rec.size, rec.coarseness, photoProfiles), dose,
+            bean, method, rec, grindFor(profile, rec.size, rec.coarseness), dose,
             water ? waterTdsBandFromKey(water) : undefined,
           ))}>
             Создать рецепт
