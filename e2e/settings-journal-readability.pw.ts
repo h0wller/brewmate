@@ -70,7 +70,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
         await page.goto('/#/settings')
         await applyTheme()
-        const summary = page.getByText('Подключить свой сервер (необязательно)', { exact: true })
+        const summary = page.getByText('Настроить свой сервер', { exact: true })
         const url = page.getByLabel('Адрес проекта Supabase')
         await expect(url).toBeHidden()
         await summary.click()

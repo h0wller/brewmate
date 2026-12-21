@@ -73,17 +73,19 @@ export function FirstBagEntry({ onConfirm }: {
     }
   }, [form, file, scan])
 
-  const reset = (focus = true) => {
+  const reset = (focus = true, keepPhotoForReference = false) => {
     generation.current++
     localRun.current?.abort()
-    setLocalText('')
+    if (!keepPhotoForReference) {
+      setLocalText('')
+      setPhoto(null)
+      setPreviewFailed(false)
+      setLocalOnly(false)
+    }
     setTarget('name')
     setLastInsertion(null)
     setLabelFeedback('')
     setShowRawText(false)
-    setPhoto(null)
-    setPreviewFailed(false)
-    setLocalOnly(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
     setElevationText('')
@@ -93,7 +95,8 @@ export function FirstBagEntry({ onConfirm }: {
     returnFocus.current = focus
   }
   const manual = () => {
-    reset(false)
+    // Scan failures keep the original as a local reference, not as a new scan.
+    reset(false, Boolean(photo && status && !previewFailed))
     setLocalText(localText)
     setForm('manual')
   }
@@ -284,13 +287,13 @@ export function FirstBagEntry({ onConfirm }: {
     {!form && !photo && <p className="small">{m.photoHint}</p>}
     {photo && <figure className="first-bag-photo">
       <figcaption tabIndex={-1} ref={photoCaption} className="small">
-        {m.photoSelected}
+        {form ? m.photoForReference : m.photoSelected}
       </figcaption>
       {!previewFailed && <img key={photo.url} src={photo.url} alt={m.photoAlt}
         onError={() => setPreviewFailed(true)} />}
       {previewFailed && <p className="small" role="status">{m.previewFailed}</p>}
     </figure>}
-    {file && !localOnly && <div className="first-bag-fields">
+    {!form && file && !localOnly && <div className="first-bag-fields">
       <p className="small">{m.uploadNotice}</p>
       <button type="button" className="btn" aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
         {busy === 'cloud' ? m.scanning : status ? m.retry : m.scan}
@@ -303,7 +306,7 @@ export function FirstBagEntry({ onConfirm }: {
       <button type="button" className="btn secondary" onClick={manual}>{m.manual}</button>
       <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={Boolean(busy)}>{m.gallery}</button>
     </div>}
-    {file && <details>
+    {!form && file && <details>
       <summary>{m.noUpload}</summary>
       <p className="small">{m.onDeviceNote}</p>
       <button type="button" className="linkBtn" aria-disabled={Boolean(busy)} onClick={() => void recognizeLocally()}>
@@ -313,7 +316,7 @@ export function FirstBagEntry({ onConfirm }: {
     {status && <p role="status" id={titleId + '-status'} className="small">
       {scan && !label.name.trim() ? m.missingName : status}
     </p>}
-    {file && labelText}
+    {!form && file && labelText}
     {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)

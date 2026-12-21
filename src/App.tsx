@@ -2,7 +2,7 @@ import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
-import { PWAUpdatePrompt, CheckForUpdate } from './pwa/PWAUpdatePrompt'
+import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -58,7 +58,6 @@ import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
 import { LazyVisionBench } from './LazyVisionBench'
-import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
@@ -489,10 +488,7 @@ export default function App() {
     switch (route.name) {
       /* ⚙️ Данные и синхронизация — отдельный экран внутри вкладки «Заваривание» */
       case 'settings': return (
-        <div>
-          <SkillLevelPicker />
-          <CheckForUpdate />
-          <SyncSettings
+        <SyncSettings
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
           profile={profile}
@@ -514,7 +510,6 @@ export default function App() {
           onOpenGrinder={() => navigate({ name: 'grinder' })}
           onOpenAI={() => navigate({ name: 'ai' })}
         />
-        </div>
       )
 
       case 'grinder': return (
@@ -879,13 +874,13 @@ export default function App() {
         />
         {beanFeedback}
         {content()}
-        <Companion context={companionContext}
+        <Companion context={companionContext} inlineLauncher={route.name === 'settings'}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}
           bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
-      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} />
+      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>
   )
 }

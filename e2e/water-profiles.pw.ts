@@ -125,7 +125,7 @@ test('older backups keep water, mixed backups keep existing records and reject m
   const status = backup(page).getByRole('status')
   const old = { app: 'brewmate', version: 1, beans: [{ id: 'legacy', name: 'Кения', createdAt: 123 }] }
   await upload(old)
-  await expect(status).toContainText('Импортировано')
+  await expect(status).toContainText('Импорт завершён')
   expect(await page.evaluate(key => localStorage.getItem(key), WATER_KEY)).toBe(original)
   const before = await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))
   expect(before).toContain('Кения')

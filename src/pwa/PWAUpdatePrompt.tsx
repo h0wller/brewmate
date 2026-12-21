@@ -111,9 +111,10 @@ export function CheckForUpdate() {
   )
 }
 
-export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
+export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }: {
   beanQueue: ReturnType<typeof createBeanEditQueue>
   beanBusy: boolean
+  showOfflineReady?: boolean
 }) {
   const timerActive = useSyncExternalStore(
     subscribeBrewTimerActivity,
@@ -154,7 +155,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
     reloadController.onActivityChanged()
   }, [timerActive, beanBusy, cvaBusy, reloadPending, reloadController])
 
-  if (!reloadPending && !offlineReady) return null
+  if (!reloadPending && (!offlineReady || !showOfflineReady)) return null
 
   return (
     <section className="pwa-update" role="status" aria-live="polite" aria-atomic="true">
