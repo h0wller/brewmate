@@ -235,7 +235,7 @@ for (const incomingDamaged of [false, true]) {
       name: 'synthetic-grind-backup.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [incoming] })),
     })
-    await expect(page.getByText(/✅ Импортировано:.*завариваний 1/)).toBeVisible()
+    await expect(page.getByText(/В файле:.*завариваний 1/)).toBeVisible()
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), logKey)).toEqual([incoming])
     if (incomingDamaged) {
       const [download] = await Promise.all([

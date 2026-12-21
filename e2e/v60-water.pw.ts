@@ -97,7 +97,7 @@ test('V60 water survives profile edit, deletion, cold offline restart and transf
     page = await ctx.newPage()
     await page.goto('/#/settings')
     await backup(page).locator('input[type=file]').setInputFiles(file)
-    await expect(backup(page).getByRole('status')).toContainText('Импортировано')
+    await expect(backup(page).getByRole('status')).toContainText('Импорт завершён')
     expect((await logs(page)).find(row => row.id === cup.id)).toEqual(cup)
     await page.goto('/#/journal/' + cup.id)
     await checkRepeat(page)
@@ -183,6 +183,35 @@ for (const width of [320, 390]) {
     expect(await logs(page)).toEqual(before)
   })
 }
+
+test('recipe card shows saved planned water without changing the recipe at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const chosen = { id: 'card-water', name: 'Тестовый профиль воды ' + 'БезПробелов'.repeat(7), gh: 60, alkalinity: 25 }
+  await page.addInitScript(({ key, chosen, recipe }) => {
+    if (localStorage.getItem('brewmate.recipes.v1') !== null) return
+    localStorage.setItem(key, JSON.stringify([chosen]))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+  }, { key: WATER_KEY, chosen, recipe })
+  await page.goto('/#/recipes')
+  if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+
+  const card = page.locator('.recipe-card').filter({ hasText: recipe.title })
+  await expect(card.getByText('Вода по плану:', { exact: false })).toHaveCount(0)
+  await card.getByRole('link').click()
+  await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+  await page.getByRole('combobox', { name: 'Плановая вода', exact: true }).selectOption('profile:card-water')
+  await button(page, 'Сохранить').click()
+
+  await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
+  await expect(card.getByText(`Вода по плану: ${chosen.name}`, { exact: true })).toBeVisible()
+  await expect(card).toContainText('15 г · 250 г воды · 93°C')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])).toMatchObject({
+    ...plan, waterPlan: { name: chosen.name, gh: chosen.gh, alkalinity: chosen.alkalinity },
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.reload()
+  await expect(card.getByText(`Вода по плану: ${chosen.name}`, { exact: true })).toBeVisible()
+})
 
 test('recipe water stays planned and separate from the water actually used', async ({ page, context, request }) => {
   expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)

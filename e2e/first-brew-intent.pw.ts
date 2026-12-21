@@ -145,7 +145,7 @@ test('old imported bean metadata cannot block the new recipe form', async ({ pag
   ])
   await file.setFiles({ name: 'legacy-backup.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ beans: [legacy] })) })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   await page.getByRole('navigation', { name: 'Основная навигация' })
     .getByRole('button', { name: 'Рецепты', exact: true }).click()
   await page.getByRole('button', { name: 'Начать с V60' }).click()
