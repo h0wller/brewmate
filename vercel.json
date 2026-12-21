@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/equipment-catalog-cron": false,
       "feat/water-concentrates-guide": false,
       "feat/water-profile-mix-recipe": false,
       "dot/cupping-room-share": false,
