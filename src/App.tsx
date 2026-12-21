@@ -62,7 +62,7 @@ import { buildContext } from './companion/context'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
-import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { hasHiddenGrindFields } from './recipeListStorage'
 import { reportStorageError } from './storageError'
 
@@ -223,17 +223,35 @@ export default function App() {
     const actual = log.method === 'v60' ? waterSnapshot(log.waterSnapshot) : undefined
     const waterPlan = waterSnapshot(log.waterTrialTarget) || (!plan.waterPlan && actual?.mix) ? actual : undefined
     const recipe = stamp({ ...plan, ...(waterPlan ? { waterPlan } : {}), id: uid(), createdAt: Date.now() })
-    const unlink = plan.method === 'v60' ? linkSource(recipe.id, log, 'repeat') : undefined
+    const linked = plan.method === 'v60' || plan.method === 'hario-switch'
+    const unlink = linked ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
-    const reuse = plan.method === 'v60' ? (existing: Recipe) =>
-      isRepeatOf(existing.id, log) && stableJson({
+    const reuseSavedSwitch = plan.method === 'hario-switch' && readDecision(log) === 'Повторить'
+    const reuse = linked ? (existing: Recipe) => {
+      if (plan.method === 'hario-switch') {
+        // Keep explicit “Создать рецепт” separate from reopening an already saved favourite plan.
+        if (!(reuseSavedSwitch && existing.id === log.recipeId) && !isRepeatOf(existing.id, log)) return false
+        const saved = repeatPlanFromLog(existing)
+        return !!saved && stableJson({ ...saved, title: plan.title }) === stableJson(plan)
+      }
+      return isRepeatOf(existing.id, log) && stableJson({
         ...existing, title: recipe.title, id: recipe.id, createdAt: recipe.createdAt, updatedAt: recipe.updatedAt,
         favorite: seriesFrom ? undefined : existing.favorite,
-      }) === stableJson(recipe) : undefined
+      }) === stableJson(recipe)
+    } : undefined
     const result = prependRepeatedRecipe(recipe, log, deleted, pendingUnrelatedDeletes.current, reuse)
     if ('error' in result) {
       unlink?.()
       return result.error
+    }
+    if (plan.method === 'hario-switch' && result.recipeId !== recipe.id) {
+      const session = inspectActiveBrewSession(window.localStorage, result.recipeId)
+      if (session.kind !== 'none') {
+        unlink?.()
+        return session.kind === 'present'
+          ? 'Сначала завершите начатое заваривание в этом рецепте или сбросьте таймер.'
+          : 'Не удалось проверить таймер. Повтор не открыт.'
+      }
     }
     // Publish the confirmed deletion map alongside the fresh recipes. Do not
     // re-write either key through an effect or acknowledge unconfirmed intent.
@@ -555,7 +573,7 @@ export default function App() {
             <div className="timer-summary">
               {recipeContext(r)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
-              {r.method === 'v60' && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Помол · {grind}</div>}
               {r.method === 'v60' && !r.grind?.setting && !r.grind?.size &&
                 <div className="small">Помол не указан в плане.</div>}

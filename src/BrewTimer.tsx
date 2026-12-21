@@ -2,6 +2,7 @@ import { sameWaterRecord } from './brewlog/waterTrial'
 import { MixInstruction } from './water/MixInstruction'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
+import { switchPlanSummary } from './brewlog/compare'
 import { trialSource } from './brewlog/cupDecision'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -50,9 +51,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
     for (const profile of profiles ?? []) counts.set(profile.name, (counts.get(profile.name) ?? 0) + 1)
     return counts
   }, [profiles])
-  const sourceCup = recipe.method === 'v60' && status === 'idle' && history
+  const sourceCup = canRecordWater && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
-  const planned = recipe.method === 'v60' ? waterSnapshot(recipe.waterPlan) : undefined
+  const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
     if (!waterChoice) return start()
@@ -263,6 +264,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history }: {
             Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
             {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
           </p>}
+          {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
           {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
           <label>Вода для этой чашки (необязательно)

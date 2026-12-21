@@ -70,8 +70,8 @@ export function RecipeEditor({
     recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
-  // Never attach today's grinder or calibration to an older V60 setting.
-  const [borrowedGrind, setBorrowedGrind] = useState(initial?.method === 'v60' &&
+  // Never attach today's grinder or calibration to a saved setting.
+  const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
   const [roasterEdited, setRoasterEdited] = useState(false)
@@ -154,7 +154,7 @@ export function RecipeEditor({
     if (switching) return
     if (preset && presetSaved.current) return
     // A resumed timer reads its plan by recipe ID, including edits from another tab.
-    if (initial?.method === 'v60') {
+    if (initial?.method === 'v60' || initial?.method === 'hario-switch') {
       const session = inspectActiveBrewSession(window.localStorage, initial.id)
       if (session.kind !== 'none') {
         setErrorMsg(session.kind === 'present'
