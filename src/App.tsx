@@ -825,6 +825,7 @@ export default function App() {
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
       {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+      {recipe.planOrigin && <><br />Откуда: {recipe.planOrigin.source} · {recipe.planOrigin.reason}</>}
     </div>
   }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id

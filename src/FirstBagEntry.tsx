@@ -26,7 +26,7 @@ export function FirstBagEntry({ onConfirm }: {
   }
   const scanErrors = {
     limit_user: m.userLimit, limit_global: m.globalLimit, busy: m.busy,
-    unavailable: m.unavailable, network: m.network, bad: m.scanFailed,
+    unavailable: m.unavailable, network: m.network, timeout: m.timeout, bad: m.scanFailed,
   }
   const titleId = useId()
   const capture = useRef<HTMLInputElement>(null)
@@ -153,7 +153,8 @@ export function FirstBagEntry({ onConfirm }: {
       const fields = localLabelFields(text)
       setLocalText(text)
       if (!hasPackageLabel(fields)) {
-        setStatus(m.noFields)
+        const missing = [fields.name ? '' : m.name, fields.origin ? '' : m.origin].filter(Boolean).join(', ')
+        setStatus(m.noFields(missing))
         return
       }
       setLabel(fields)
@@ -214,9 +215,9 @@ export function FirstBagEntry({ onConfirm }: {
       setLabelFeedback(m.copyUnavailable)
     }
   }
-  const labelText = localText && <details className="first-bag-label-text">
-    <summary ref={form ? labelSummary : undefined}>{m.labelText}</summary>
-    {form && <div className="first-bag-fields">
+  const labelText = localText && (form ? <details className="first-bag-label-text">
+    <summary ref={labelSummary}>{m.labelText}</summary>
+    <div className="first-bag-fields">
       <label htmlFor={titleId + '-label-target'}>{m.target}</label>
       <select id={titleId + '-label-target'} ref={targetSelect} value={target} onChange={e => setTarget(e.target.value as LabelTarget)}>
         {labelTargetKeys.map(key => <option key={key} value={key}>{labelTargets[key].title}</option>)}
@@ -234,9 +235,9 @@ export function FirstBagEntry({ onConfirm }: {
             onClick={() => insertLabelLine(line)}>{line}</button>
         </li>)}
       </ul>
-    </div>}
-    {(!form || showRawText) && <p className="first-bag-label-raw">{localText}</p>}
-  </details>
+    </div>
+    {showRawText && <p className="first-bag-label-raw">{localText}</p>}
+  </details> : <p className="first-bag-label-raw">{localText}</p>)
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
 

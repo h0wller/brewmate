@@ -1,4 +1,5 @@
 import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRoasterUrl } from './beans/roasterPlan'
+import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
@@ -21,6 +22,8 @@ import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
+
+const PLAN_ORIGIN_LABEL = { history: 'Из твоей истории', roaster: 'Рецепт обжарщика', base: 'Базовый план' } as const
 
 export function RecipeEditor({
   initial,
@@ -66,8 +69,10 @@ export function RecipeEditor({
   const waterChoice = plannedWater && waterChoices?.find(p => sameWaterRecord(p, plannedWater))
   const [method, setMethod] = useState<BrewMethod>('v60')
   const { beanId: selectedBean, beanRoastDate } = r
-  const { historical, source, plan } = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
-    recipes, logs, deleted), [method, selectedBean, beanRoastDate, recipes, logs, deleted])
+  const selectedLot = findLotReference(beans.find(bean => bean.id === selectedBean)?.name ?? '')
+  const suggestion = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
+    recipes, logs, deleted, selectedLot), [method, selectedBean, beanRoastDate, recipes, logs, deleted, selectedLot])
+  const { historical, source, plan } = suggestion
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to an older V60 setting.
@@ -172,7 +177,13 @@ export function RecipeEditor({
     const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
       ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
     })
-    const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind }
+    // An edit that did not adopt a new suggestion keeps the origin saved with its plan.
+    const planOrigin: Recipe['planOrigin'] = !initial || applied === suggestion.source ? {
+      version: 1, kind: suggestion.kind, source: suggestion.source, reason: suggestion.reason,
+      considered: suggestion.considered,
+      ...(suggestion.lot ? { lotSourceUrl: suggestion.lot.source.url } : {}),
+    } : initial.planOrigin
+    const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind, ...(planOrigin ? { planOrigin } : {}) }
     let source = confirmedRoasterSource(finalized)
     if (roasterEdited) {
       source = undefined
@@ -298,6 +309,23 @@ export function RecipeEditor({
         </div>
 
       </section>
+      {!initial && <section className="recipe-panel">
+        <h2>Откуда рецепт</h2>
+        <p><b>{PLAN_ORIGIN_LABEL[suggestion.kind]}</b> · {source}</p>
+        <p className="small">{suggestion.reason}</p>
+        <p className="small">Учтено: {suggestion.considered.join(' · ')}</p>
+        {suggestion.lot && <>
+          <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
+          <dl>
+            {suggestion.lot.facts.slice(0, 3).map(fact => <div key={fact.key}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value} <span className="small">· Обжарщик</span></dd>
+            </div>)}
+          </dl>
+          <p className="small"><a href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
+            {' '}· получено {suggestion.lot.source.fetchedAt}</p>
+        </>}
+      </section>}
       <section className="recipe-panel recipe-steps">
         <h2>Шаги заваривания</h2>
         {r.steps.map((s, i) => (
