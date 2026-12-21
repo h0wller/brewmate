@@ -311,6 +311,11 @@ test('known-concentration bottle fills only its axis and empty stays unknown at 
   const [saved] = await page.evaluate(key =>
     JSON.parse(localStorage.getItem(key) ?? '[]'), BOTTLES_KEY) as Array<{ id: string }>
   await mixer.getByLabel('Буфер: сохранённая бутылка').selectOption(saved.id)
+  const dose = mixer.getByLabel('Буфер: доза концентрата, мл')
+  await expect(dose).toHaveAccessibleDescription(
+    '1 мл этой бутылки на 1 л готовой воды добавляет к щёлочности примерно 1 мг/л CaCO₃.',
+  )
+  await expect(dose).toHaveValue('25')
   await mixer.getByLabel('GH основы, мг/л CaCO₃').fill('0')
   await mixer.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
   await mixer.getByRole('button', { name: 'Рассчитать смесь' }).click()
@@ -424,6 +429,9 @@ test('switching between saved bottles of one axis keeps the new selection at 320
   await bottleSelect.selectOption(bottleB.id)
   await expect(bottleSelect).toHaveValue(bottleB.id)
   await expect(concentration).toHaveValue('500')
+  const dose = mixer.getByLabel('Магний: доза концентрата, мл')
+  await expect(dose).toHaveAccessibleDescription('1 мл этой бутылки на 1 л готовой воды добавляет к жёсткости примерно 0,5 мг/л CaCO₃.')
+  await expect(dose).toHaveValue('')
   await page.screenshot({ fullPage: true, path: info.outputPath('concentrate-6-switch-320.png') })
 
   await mixer.getByLabel('Магний: доза концентрата, мл').fill('40')
@@ -451,6 +459,7 @@ test('switching between saved bottles of one axis keeps the new selection at 320
   await expect(page.getByText(/Добавят концентраты: GH 10 мг\/л/)).toBeVisible()
   await concentration.fill('999')
   await expect(bottleSelect).toHaveValue('')
+  await expect(dose).toHaveAccessibleDescription('')
   await expect(button(page, 'Сохранить как профиль')).toHaveCount(0)
 
   // Deleting the selected bottle B also invalidates a calculated result.
