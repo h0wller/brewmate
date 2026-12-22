@@ -132,11 +132,11 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     })
     expect((await store.read(id))?.state).toBeTruthy()
 
-    const denied = (error: { code?: string; message: string } | null) => {
+    const denied = (error: { code?: string; message: string } | null, message = /pairing access denied/i) => {
       // Именно отказ прав (42501), а не неверный URL/сеть.
       expect(error).toBeTruthy()
       expect(error?.code).toBe('42501')
-      expect(error?.message).toMatch(/pairing access denied/i)
+      expect(error?.message).toMatch(message)
     }
     const anon = createClient(url!, anonKey!, clientOptions())
     // p_token:null проходит сопоставление сигнатуры и доходит до проверки токена;
@@ -149,10 +149,12 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     expect(allowed.data).toEqual([expect.objectContaining({ version: 0, state: expect.objectContaining({ kind: 'brewmate-pairing-v1' }) })])
     // Authenticated не имеет EXECUTE даже с верным токеном: отказ прав 42501.
     const authenticated = createClient(url!, authenticatedKey!, clientOptions())
-    denied((await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })).error)
+    // У роли нет EXECUTE: сообщение именно об отказе прав на функцию.
+    const noExecute = /permission denied for function/i
+    denied((await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })).error, noExecute)
     denied((await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_id: newId(), p_state: {
       kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
-    } })).error)
+    } })).error, noExecute)
     // Прямой доступ к хранилищу запрещён.
     const table = await anon.schema('bm_pairing_v1').from('sessions').select('id').limit(1)
     expect(table.error).toBeTruthy()
