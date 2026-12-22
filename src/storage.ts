@@ -7,11 +7,11 @@ import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
-import type { Tombstones } from './sync/merge'
+import type { AppData, Tombstones } from './sync/merge'
 import { reportStorageError, safeWrite } from './storageError'
-import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
+import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, loadPhotoProfiles, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
-import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
+import { DIAL_IN_PROFILES_KEY, loadDialInProfiles } from './beans/dialInProfile'
 import { BOTTLES_KEY } from './water/bottles'
 import { WATER_KEY } from './water/profiles'
 
@@ -484,4 +484,70 @@ export function deleteStoredBean(expected: BeanProfile, requestedAt: number): Be
   return result.status === 'deleted'
     ? { status: 'deleted', deleted: result.deleted, beans: result.records }
     : result
+}
+
+/* ---------- Снимок для обмена и копии ---------- */
+
+/* Ключи, которые перезаписывает applyLocalData. Сырой baseline ловит запись
+   другой вкладки между отправкой запроса и локальным применением. */
+export const SYNC_APPLIED_KEYS = [
+  RKEY, CKEY, BKEY, LKEY, DKEY, GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, DIAL_IN_PROFILES_KEY,
+] as const
+
+const MISSING = '\u0000missing'
+
+export function readAppliedBaseline(): string[] {
+  return SYNC_APPLIED_KEYS.map(key => localStorage.getItem(key) ?? MISSING)
+}
+
+export function appliedBaselineChanged(baseline: readonly string[]): boolean {
+  if (baseline.length !== SYNC_APPLIED_KEYS.length) return true
+  return SYNC_APPLIED_KEYS.some((key, index) => (localStorage.getItem(key) ?? MISSING) !== baseline[index])
+}
+
+/* Каждая секция читается отдельно. Раздел, который не удалось прочитать
+   безопасно, попадает в unreadable, а не подменяется пустым значением:
+   иначе битый JSON выглядел бы как «данных нет». */
+export function readDataForBackup(): { data: AppData; unreadable: string[] } {
+  const unreadable: string[] = []
+  const attempt = <T>(label: string, read: () => T, fallback: T): T => {
+    try { return read() } catch { unreadable.push(label); return fallback }
+  }
+  const validRaw = (label: string, key: string, array: boolean): boolean => {
+    try {
+      const raw = localStorage.getItem(key)
+      if (raw === null) return true
+      const parsed: unknown = JSON.parse(raw)
+      const valid = array
+        ? Array.isArray(parsed)
+        : !!parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      if (!valid) throw new Error('bad shape')
+      return true
+    } catch { unreadable.push(label); return false }
+  }
+
+  let recipes: Recipe[] = []
+  try {
+    const list = loadRecipeListSnapshot()
+    if (list.raw === undefined) throw new Error('unreadable')
+    recipes = list.recipes
+  } catch { unreadable.push('рецепты') }
+  const sessions = validRaw('каппинги', CKEY, true) ? attempt('каппинги', loadSessions, []) : []
+  const beans = validRaw('зерно', BKEY, true) ? attempt('зерно', readStoredBeans, []) : []
+  let logs: BrewLog[] = []
+  try {
+    const journal = readJournalForBackup()
+    // Защищённый журнал: prepareLocalBackupDownload отдаст его байт-в-байт.
+    if (journal.entries === null) unreadable.push('журнал')
+    else logs = journal.entries
+  } catch { unreadable.push('журнал') }
+  const grindChecks = validRaw('замеры помола', GRIND_CHECKS_KEY, true) ? attempt('замеры помола', loadChecks, []) : []
+  const deleted = validRaw('метки удалений', DKEY, false) ? attempt('метки удалений', readStoredDeleted, {}) : {}
+  const dialInProfiles = validRaw('dial-in профили', DIAL_IN_PROFILES_KEY, true) ? attempt('dial-in профили', loadDialInProfiles, []) : []
+  const photoProfiles = validRaw('фото-профили', PHOTO_GRIND_PROFILES_KEY, true) ? attempt('фото-профили', loadPhotoProfiles, []) : []
+
+  return {
+    data: { recipes, sessions, beans, logs, grindChecks, dialInProfiles, photoProfiles, deleted },
+    unreadable,
+  }
 }

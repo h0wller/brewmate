@@ -5,13 +5,14 @@ import { CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import './settings.css'
 import { genCode, saveSyncConfig, syncAll } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
-import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
+import { emptyData, mergeData, sanitizeData } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile, Recipe } from './types'
 import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, loadDeleted, loadLogs, readJournalForBackup, readStoredDeleted, saveRecipes } from './storage'
+import { loadProfile } from './grinders/profile'
+import { appliedBaselineChanged, assertLocalJournalWritable, readAppliedBaseline, readDataForBackup, readJournalForBackup, readStoredDeleted, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
@@ -62,17 +63,18 @@ export function SyncSettings({ initial, readLocal, profile, onProfile, onMerged,
     setSyncMsg('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
   }
 
-  const beanSignature = ({ beans, deleted }: SyncData) => stableJson({ beans, deleted })
   const doSync = async () => {
     if (!saved || changed || busy) return
     setBusy(true); setSyncMsg('Обмениваюсь записями…')
     try {
-      const snapshot = await withJournalMutation(readLocal)
+      // Сырой baseline: после ответа сервера сверяем все ключи, которые перезапишет applyLocalData.
+      const { snapshot, baseline } = await withJournalMutation(() =>
+        ({ snapshot: readLocal(), baseline: readAppliedBaseline() }))
       const result = await runSync({
         fetchMerged: () => syncAll(saved, snapshot),
         applyLocal: merged => withJournalMutation(() => {
-          if (beanSignature(readLocal()) !== beanSignature(snapshot)) {
-            throw new Error('Зерно или метки удаления изменились. Локальные данные не перезаписаны.')
+          if (appliedBaselineChanged(baseline)) {
+            throw new Error('Другая вкладка сохранила данные, пока шёл обмен. Сервер обмен подтвердил, но на этом устройстве ничего не перезаписано. Повторите обмен.')
           }
           const failures = applyLocalData(merged)
           if (!failures.length) onMerged(merged)
@@ -95,14 +97,29 @@ export function SyncSettings({ initial, readLocal, profile, onProfile, onMerged,
   const exportJson = (memoryOnly = false) => {
     try {
       let data: SyncData
+      let unreadable: string[] = []
       try { data = readLocal() } catch {
-        // Журнал защищён или повреждён: prepareLocalBackupDownload сам отдаст recovery-файл.
-        data = { ...emptyData(), logs: loadLogs(), deleted: loadDeleted() }
+        const partial = readDataForBackup()
+        data = partial.data
+        unreadable = partial.unreadable
       }
-      const file = prepareLocalBackupDownload(data, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      const file = prepareLocalBackupDownload(data, loadProfile(), new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      if (file.recovery) {
+        // Защищённый журнал: исходные байты, а не пересобранная «полная» копия.
+        downloadText(file.filename, file.text)
+        setShowMemoryCopy(true)
+        setBackupMsg(file.notice)
+        return
+      }
+      if (unreadable.length && !memoryOnly) {
+        setBackupMsg('❌ Обычная копия не создана: не удалось прочитать ' + unreadable.join(', ') +
+          '. Неполную копию можно скачать только явно из памяти.')
+        return
+      }
       downloadText(file.filename, file.text)
-      if (file.recovery) setShowMemoryCopy(true)
-      setBackupMsg(file.notice)
+      setBackupMsg(unreadable.length
+        ? '⚠️ Скачана неполная копия из памяти: не удалось прочитать ' + unreadable.join(', ') + '. ' + file.notice
+        : file.notice)
     } catch { setBackupMsg('❌ Не удалось скачать копию данных.') }
   }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { freshJournalSnapshot } from './journalSnapshot'
 import { applyLocalData } from './sync/applyLocal'
 import { emptyData } from './sync/merge'
+import { appliedBaselineChanged, readAppliedBaseline, readDataForBackup } from './storage'
 
 /* Снимок для обмена и копии обязан читать storage, а не React-проекцию:
    другая вкладка могла сохранить чашку или рецепт после отрисовки экрана. */
@@ -66,5 +67,40 @@ describe('freshJournalSnapshot', () => {
     expect(() => freshJournalSnapshot(noBeans)).toThrow(/Не удалось прочитать рецепты/)
     expect(() => freshJournalSnapshot(() => { throw new Error('Сначала сохрани или отмени правку зерна.') }))
       .toThrow(/правку зерна/)
+  })
+})
+
+describe('raw baseline and backup sections', () => {
+  it('detects any write to a key that applyLocalData overwrites', () => {
+    const storage = install()
+    const baseline = readAppliedBaseline()
+    expect(appliedBaselineChanged(baseline)).toBe(false)
+    storage.setItem('brewmate.logs.v1', JSON.stringify([cup('new', 'Другая вкладка')]))
+    expect(appliedBaselineChanged(baseline)).toBe(true)
+    expect(appliedBaselineChanged([])).toBe(true)
+    const current = readAppliedBaseline()
+    expect(appliedBaselineChanged(current)).toBe(false)
+  })
+
+  it('keeps parse failures visible instead of turning them into empty sections', () => {
+    const storage = install()
+    expect(readDataForBackup().unreadable).toEqual([])
+    storage.setItem('brewmate.beans.v1', 'not json')
+    const broken = readDataForBackup()
+    expect(broken.unreadable).toEqual(['зерно'])
+    // Остальные разделы читаются, рецепт не подменён пустым списком.
+    expect(broken.data.recipes.map(r => r.id)).toEqual(['a'])
+    expect(broken.data.logs.map(l => l.id)).toEqual(['l1'])
+  })
+
+  it('keeps a protected journal in the recovery path, not as an empty read', () => {
+    const storage = install()
+    storage.setItem('brewmate.logs.v1', JSON.stringify([{
+      ...cup('opaque', 'Неизвестная версия'),
+      curve: [{ t: 0, g: 0 }, { t: null, g: 240, evidence: { version: 2, kind: 'future' } }],
+    }]))
+    const result = readDataForBackup()
+    expect(result.unreadable).toContain('журнал')
+    expect(result.data.recipes.map(r => r.id)).toEqual(['a'])
   })
 })
