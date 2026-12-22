@@ -37,6 +37,20 @@ BEGIN
 END;
 $$;
 
+-- Роль authenticated получает именно отказ прав 42501 на уровне базы
+-- (PostgREST скрывает функцию от роли как несуществующую).
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.bm_pairing_v1_read('qa-pairing-token', repeat('a', 32));
+    RAISE EXCEPTION 'TEST_FAILED: authenticated executed the relay RPC';
+  EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
+
 -- Неверный или отсутствующий токен отклоняется до любых данных.
 DO $$
 DECLARE

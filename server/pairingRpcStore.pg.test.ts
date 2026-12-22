@@ -142,15 +142,20 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     // Без токена даже разрешённая роль отклоняется.
     denied((await anon.rpc('bm_pairing_v1_read', { p_id: id })).error)
     denied((await anon.rpc('bm_pairing_v1_read', { p_token: 'wrong-token', p_id: id })).error)
-    // Authenticated не имеет EXECUTE вовсе, даже с верным токеном.
+    // Authenticated не имеет EXECUTE: PostgREST не показывает функцию роли (PGRST202).
+    // Отказ прав на уровне базы (42501) отдельно доказан в pairing_relay.test.sql.
     const authenticated = createClient(url!, authenticatedKey!, clientOptions())
-    denied((await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })).error)
+    for (const deniedCall of [
+      await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id }),
+      await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_id: newId(), p_state: {
+        kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
+      } }),
+    ]) {
+      expect(deniedCall.error).toBeTruthy()
+      expect(deniedCall.error?.code).toBe('PGRST202')
+    }
     // Прямой доступ к хранилищу запрещён.
     const table = await anon.schema('bm_pairing_v1').from('sessions').select('id').limit(1)
     expect(table.error).toBeTruthy()
-    // Запись через RPC тоже запрещена без токена, даже с валидным телом.
-    denied((await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_id: newId(), p_state: {
-      kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
-    } })).error)
   })
 })
