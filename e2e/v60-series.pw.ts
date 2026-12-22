@@ -160,7 +160,9 @@ test('conflicting V60 counts and shares leave both plans to the barista', async 
   await expect(panel).toContainText('15,8 г · «Повторить» — 1 из 1')
   await expect(panel).toContainText('Выберите план для проверки')
   await expect(panel.getByText('Открыть план на завтра')).toHaveCount(0)
-  await expect(panel.getByRole('button')).toHaveCount(2)
+  // Two plan choices plus the printable report.
+  await expect(panel.getByRole('button')).toHaveCount(3)
+  await expect(panel.getByRole('button', { name: /^Открыть план · / })).toHaveCount(2)
   await summary.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   await page.screenshot({ path: info.outputPath('conflict.png'), animations: 'disabled' })

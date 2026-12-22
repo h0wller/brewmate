@@ -8,7 +8,7 @@ test('live Lab exposes its existing tools in three labelled keyboard groups at 3
   await expect(main.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
   const groups = [
     ['Чашка', 'Вода', 'Каппинг'],
-    ['Зерно и помол', 'Зерно', 'Моя кофемолка', 'Анализ помола'],
+    ['Зерно и помол', 'Зерно', 'Справочник', 'Моя кофемолка', 'Анализ помола'],
     ['Служебные инструменты', 'Настройки', 'AI-тест', 'Настройки AI'],
   ]
   await expect(main.getByRole('region')).toHaveCount(groups.length)

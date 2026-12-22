@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localLabelFields } from './localLabelText'
+import { localLabelFields, localLabelFieldsWithSources } from './localLabelText'
 
 describe('local label hints', () => {
   it('uses only explicit labelled lines in English and Russian', () => {
@@ -96,5 +96,83 @@ describe('bilingual processing on a multi-column label', () => {
       'PROCESO/PROCESS:\nLAVADO/WASHED\nProcess: natural',
       'PROCESO/PROCESS:\nLAVADO/WASHED\nPROCESO/PROCESS:\nNATURAL/NATURAL',
     ]) expect(localLabelFields(text).process, text).toBeUndefined()
+  })
+})
+
+describe('local label field sources', () => {
+  it('returns the actual OCR line for each unambiguous field in Russian and English', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'Coffee name: Rwanda Kivu\nСтрана: Руанда\nРазновидность: Bourbon\nОбработка: мытая\nAltitude: 1850 m'
+    )
+    expect(label).toEqual({
+      name: 'Rwanda Kivu', origin: 'Руанда', variety: 'Bourbon',
+      process: 'washed', elevationM: { min: 1850, max: 1850 }, notes: '',
+    })
+    expect(sources.origin).toBe('Страна: Руанда')
+    expect(sources.variety).toBe('Разновидность: Bourbon')
+    expect(sources.process).toBe('Обработка: мытая')
+    expect(sources.elevationM).toBe('Altitude: 1850 m')
+  })
+
+  it('returns the actual OCR line for English-only labels', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'Country: Ethiopia\nVariety: Gesha\nProcess: natural\nElevation: 2000-2100 masl'
+    )
+    expect(label.origin).toBe('Ethiopia')
+    expect(label.variety).toBe('Gesha')
+    expect(label.process).toBe('natural')
+    expect(label.elevationM).toEqual({ min: 2000, max: 2100 })
+    expect(sources.origin).toBe('Country: Ethiopia')
+    expect(sources.variety).toBe('Variety: Gesha')
+    expect(sources.process).toBe('Process: natural')
+    expect(sources.elevationM).toBe('Elevation: 2000-2100 masl')
+  })
+
+  it('returns no source for conflicting fields', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'Country: Rwanda\nCountry: Kenya\nVariety: Bourbon\nProcess: washed\nProcess: natural'
+    )
+    expect(label.origin).toBe('')
+    expect(label.process).toBeUndefined()
+    expect(sources.origin).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+    expect(sources.variety).toBe('Variety: Bourbon')
+  })
+
+  it('returns no source for empty or missing fields', () => {
+    const { label, sources } = localLabelFieldsWithSources('Just some text\nNo labels here')
+    expect(label.name).toBe('')
+    expect(label.origin).toBe('')
+    expect(sources.origin).toBeUndefined()
+    expect(sources.variety).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+    expect(sources.elevationM).toBeUndefined()
+  })
+
+  it('returns no source when a field value is empty after parsing', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'Country:\nVariety: Bourbon\nProcess: washed'
+    )
+    expect(label.origin).toBe('')
+    expect(sources.origin).toBeUndefined()
+    expect(sources.variety).toBe('Variety: Bourbon')
+    expect(sources.process).toBe('Process: washed')
+  })
+
+  it('returns the bilingual process pair as source', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'PROCESO/PROCESS:\n\n  LAVADO/WASHED  \nCountry: Colombia'
+    )
+    expect(label.process).toBe('washed')
+    expect(sources.process).toBe('LAVADO/WASHED')
+    expect(sources.origin).toBe('Country: Colombia')
+  })
+
+  it('does not return a source for a process that was manually overridden by conflict', () => {
+    const { label, sources } = localLabelFieldsWithSources(
+      'Process: washed\nОбработка: супер сухая'
+    )
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
   })
 })

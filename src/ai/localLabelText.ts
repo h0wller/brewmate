@@ -45,46 +45,105 @@ const processOf = (value: string): BeanProcess | undefined => {
   return undefined
 }
 
+/** Actual OCR line that produced a field value. Never invent a quote. */
+export interface LabelFieldSources {
+  origin?: string
+  variety?: string
+  process?: string
+  elevationM?: string
+}
+
+interface MatchWithLine {
+  value: string
+  line: string
+}
+
 /** Only unambiguous, explicitly labelled lines. The user must confirm even these. */
-export function localLabelFields(text: string): PackageLabel {
+export function localLabelFieldsWithSources(text: string): {
+  label: PackageLabel
+  sources: LabelFieldSources
+} {
   const space = '[^\\S\\r\\n]'
   const separator = `${space}*(?::|[–—]|-(?=${space}))${space}*`
-  const matches = (keys: string, allowSpaceOnly = false) => {
+  const matchesWithLine = (keys: string, allowSpaceOnly = false): MatchWithLine[] => {
     const gap = allowSpaceOnly ? `(?:${separator}|${space}+)` : separator
     const pattern = new RegExp(`^(?:${keys})${gap}([^\\r\\n]+)$`, 'gimu')
-    return [...text.matchAll(pattern)].map(row => row[1].trim()).filter(Boolean)
+    return [...text.matchAll(pattern)]
+      .map(row => ({ value: row[1].trim(), line: row[0].trim() }))
+      .filter(m => m.value)
   }
-  const unique = (keys: string, allowSpaceOnly = false) => [...new Set(matches(keys, allowSpaceOnly))]
-  const field = (keys: string, allowSpaceOnly = false) => {
-    const values = unique(keys, allowSpaceOnly)
+  const uniqueWithLine = (keys: string, allowSpaceOnly = false): MatchWithLine[] => {
+    const seen = new Set<string>()
+    const result: MatchWithLine[] = []
+    for (const m of matchesWithLine(keys, allowSpaceOnly)) {
+      if (!seen.has(m.value)) {
+        seen.add(m.value)
+        result.push(m)
+      }
+    }
+    return result
+  }
+  const fieldWithLine = (keys: string, allowSpaceOnly = false): MatchWithLine | undefined => {
+    const values = uniqueWithLine(keys, allowSpaceOnly)
     return values.length === 1 ? values[0] : undefined
   }
+
   const processes = new Set<BeanProcess>()
+  const processLines: string[] = []
   let processConflict = false
-  for (const value of matches('process(?:ing)?|обработка|способ обработки')) {
-    const process = processOf(value)
-    if (process) processes.add(process)
-    else processConflict = true // an unreadable claim must not be overridden by another line
+  for (const m of matchesWithLine('process(?:ing)?|обработка|способ обработки')) {
+    const process = processOf(m.value)
+    if (process) {
+      processes.add(process)
+      processLines.push(m.line)
+    } else {
+      processConflict = true // an unreadable claim must not be overridden by another line
+    }
   }
   // Sparse OCR can put a numeric row between the heading and the translation pair.
   const rows = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n')
   const pairs = /^proceso *\/ *process *:\n(?:\d+\n)?([^/\n:]+\/[^/\n:]+)$/gim
-  for (const [, pair] of rows.matchAll(pairs)) {
+  for (const match of rows.matchAll(pairs)) {
+    const pair = match[1]
     // An unsupported pair can flag a conflict but must never become a new process.
-    if (/^lavado *\/ *washed$/i.test(pair)) processes.add('washed')
-    else processConflict = true
+    if (/^lavado *\/ *washed$/i.test(pair)) {
+      processes.add('washed')
+      processLines.push(pair)
+    } else {
+      processConflict = true
+    }
   }
-  const height = field('altitude|elevation|высота', true)
+  const heightMatch = fieldWithLine('altitude|elevation|высота', true)
+  const height = heightMatch?.value
   const metres = height?.match(/^([\d–—\-\s]+)\s*(?:m|м|masl)$/iu)?.[1]?.trim()
-  const names = unique('name|coffee name|название')
-  const name = names.length === 1 ? names[0] : names.length ? undefined : headingName(text)
-  return readPackageLabel({
+  const names = uniqueWithLine('name|coffee name|название')
+  const name = names.length === 1 ? names[0].value : names.length ? undefined : headingName(text)
+
+  const originMatch = fieldWithLine('country|origin|region|страна|происхождение|регион')
+  const varietyMatch = fieldWithLine('variety|разновидность|сорт')
+
+  const label = readPackageLabel({
     name,
-    origin: field('country|origin|region|страна|происхождение|регион'),
-    variety: field('variety|разновидность|сорт')?.replace(/:+$/u, '').trimEnd(),
+    origin: originMatch?.value,
+    variety: varietyMatch?.value.replace(/:+$/u, '').trimEnd(),
     elevationM: metres ? parseBeanElevation(metres) : undefined,
     process: !processConflict && processes.size === 1 ? [...processes][0] : undefined,
   }) ?? EMPTY_PACKAGE_LABEL
+
+  const sources: LabelFieldSources = {}
+  if (originMatch && label.origin) sources.origin = originMatch.line
+  if (varietyMatch && label.variety) sources.variety = varietyMatch.line
+  if (!processConflict && processes.size === 1 && label.process && processLines.length > 0) {
+    sources.process = processLines[0]
+  }
+  if (heightMatch && label.elevationM) sources.elevationM = heightMatch.line
+
+  return { label, sources }
+}
+
+/** Only unambiguous, explicitly labelled lines. The user must confirm even these. */
+export function localLabelFields(text: string): PackageLabel {
+  return localLabelFieldsWithSources(text).label
 }
 
 const letters = (line: string) => line.match(/\p{L}/gu)?.length ?? 0

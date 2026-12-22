@@ -93,6 +93,10 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+.first-bag-field-source {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 .first-bag-scan { gap: 6px; }
 .first-bag-scan > label { gap: 3px; }

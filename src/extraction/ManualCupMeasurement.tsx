@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { BrewLog } from '../types'
 import { uid } from '../storage'
 import { canUseJournalMutation, withJournalMutation } from '../journalMutation'
@@ -10,6 +10,7 @@ import { measurementFromDraft, emptyManualDraft } from './manualDraft'
 import type { Instrument } from './manualDraft'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
 import type { ExtractionRecord } from './records'
+import { setMeasurementDraftActive } from './measurementDraftActivity'
 import { useR2LabCapture } from './readonlyLab/useR2LabCapture'
 
 const fields = [
@@ -43,6 +44,13 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
   const r2State = r2.state
   const r2Result = r2State.kind === 'complete' ? r2State.result : undefined
   const canConnectR2 = r2State.kind === 'idle' || r2State.kind === 'failed' || r2State.kind === 'disconnected'
+  const draftOwner = useRef({})
+  const draftActive = busy || Boolean(values.tds || values.beverageMass || doseOverride !== null)
+  useLayoutEffect(() => {
+    const owner = draftOwner.current
+    setMeasurementDraftActive(owner, draftActive)
+    return () => setMeasurementDraftActive(owner, false)
+  }, [draftActive])
   const { id, createdAt, startedAt } = cup
   useEffect(() => {
     const refresh = () => setHistory(readExtractionHistory({ id, createdAt, startedAt }))

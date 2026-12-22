@@ -2,7 +2,8 @@ import { memo, useState } from 'react'
 import { fmtDate } from './brewlog/format'
 import { repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { selectSeries } from './brewlog/series'
-import type { BrewLog } from './types'
+import type { BeanProfile, BrewLog } from './types'
+import { V60Report } from './V60Report'
 
 const parameter = { doseG: 'Доза', tempC: 'Температура', grind: 'Помол' }
 
@@ -12,13 +13,15 @@ function cupDate(cup: BrewLog) {
 
 // The local verdict changes without replacing the journal entries.
 // Recompute on a verdict change, but not on each keystroke in the notes.
-export const V60Series = memo(function V60Series({ log, history, onRepeat }: {
+export const V60Series = memo(function V60Series({ log, history, beans, onRepeat }: {
   log: BrewLog
   history: BrewLog[]
+  beans: BeanProfile[]
   decisionRevision: number
   onRepeat: (cup: BrewLog, plan: RepeatPlan, seriesFrom: BrewLog) => string | undefined
 }) {
   const [error, setError] = useState<string>()
+  const [report, setReport] = useState(false)
   const series = selectSeries(log, history)
   if (!series) return null
 
@@ -77,6 +80,8 @@ export const V60Series = memo(function V60Series({ log, history, onRepeat }: {
           </ul>
         </div>}
         {count > 1 && <div className="small">Совпадают записи о воде. Одинаковый химический состав не подтверждён.</div>}
+        <button type="button" className="btn secondary" onClick={() => setReport(true)}>Отчёт для печати · PDF</button>
+        {report && <V60Report series={series} beans={beans} onClose={() => setReport(false)} />}
       </div>
     </details>
   )

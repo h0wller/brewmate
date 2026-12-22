@@ -99,3 +99,12 @@ it('round-trips an explicit journal dose trial without changing the ordinary ent
   expect(parseRoute(formatRoute(trial) + '/extra')).toEqual(ordinary)
   expect(shellSectionOf(trial)).toBe('journal')
 })
+
+it('round-trips the glossary independently of water and Lab home', () => {
+  const glossary: Route = { name: 'lab', tool: 'glossary' }
+  expect(formatRoute(glossary)).toBe('#/lab/glossary')
+  expect(parseRoute(formatRoute(glossary))).toEqual(glossary)
+  expect(shellSectionOf(glossary)).toBe('lab')
+  expect(parseRoute('#/lab/water')).toEqual({ name: 'lab', tool: 'water' })
+  expect(parseRoute('#/lab/other')).toEqual({ name: 'lab' })
+})
