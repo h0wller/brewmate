@@ -10,7 +10,7 @@ import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile, Recipe } from './types'
-import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, parseBackupJson, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, readBackupFile, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { assertLocalJournalWritable, readJournalForBackup, readStoredDeleted, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
@@ -120,7 +120,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const importJson = async (f: File) => {
     setBackupMsg('')
     try {
-      const raw = parseBackupJson(await f.text())
+      const raw = await readBackupFile(f)
       const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
       // A malformed v1 personal section throws here, before any write; an unknown version is ignored below.
       const personal = readPersonalBackup(rawObject.personal)
