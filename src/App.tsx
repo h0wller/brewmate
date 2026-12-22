@@ -6,13 +6,13 @@ import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import type { BeanProfile, BrewLog, CuppingSession, LogDraft, Recipe } from './types'
+import type { BeanProfile, BrewLog, LogDraft, Recipe } from './types'
 import {
-  assertLocalJournalWritable, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
+  assertLocalJournalWritable, assertCuppingWritable, CKEY, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
   readJournalForBackup, readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveRecipeListChange, saveSessions, uid,
   deleteJournalEntry, saveJournalChange, prependRepeatedRecipe, canRepeatStoredPlan,
 } from './storage'
-import { loadPhotoProfiles } from './grind/store'
+import { assertGrindChecksWritable, capChecks, GRIND_CHECKS_KEY, loadPhotoProfiles } from './grind/store'
 import { METHODS, type MethodKey } from './beans/engine'
 import { loadDialInProfiles } from './beans/dialInProfile'
 import { createBeanEditQueue } from './beans/editQueue'
@@ -20,7 +20,6 @@ import type { BeanEditState } from './beans/editQueue'
 import { canUseJournalMutation, withBeanRecipeCreation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { stableJson, stamp } from './sync/merge'
-import type { GrindCheck } from './grind/store'
 import { StorageWarning } from './StorageWarning'
 import type { Tombstones } from './sync/merge'
 import { BrewTimer } from './BrewTimer'
@@ -43,7 +42,6 @@ import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
 import { PairPage } from './PairPage'
-import { freshJournalSnapshot } from './journalSnapshot'
 import type { AppData } from './sync/merge'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
@@ -53,7 +51,7 @@ import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
 import { formatGrind, sameGrinderProfile } from './grinders/grind'
-import { loadProfile, saveProfile } from './grinders/profile'
+import { assertProfileWritable, GRINDER_KEY, loadProfile, saveProfile } from './grinders/profile'
 import { recipeGrindView } from './grinders/recipeSetting'
 import { formatRoute, shellSectionOf } from './route'
 import { WeeklySummary } from './ui/shell/WeeklySummary'
@@ -67,8 +65,9 @@ import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatu
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
-import { hasHiddenGrindFields } from './recipeListStorage'
+import { hasHiddenGrindFields, recipeSaveFailure, type RecipeListSnapshot, type RecipeSaveIntent, type RecipeSaveFailure } from './recipeListStorage'
 import { reportStorageError } from './storageError'
+import { useConfirmedSection } from './useConfirmedSection'
 
 const RoomEntry = lazy(() => import('./cupping/RoomLobbyView').then(module => ({default:module.RoomEntry})))
 
@@ -100,6 +99,7 @@ export default function App() {
     if (route.name !== 'brew') setPrebrewBlocked(false)
   }, [route.name])
   const [recipeSnapshot, setRecipeSnapshot] = useState(loadRecipeListSnapshot)
+  const [recipeFeedback,setRecipeFeedback] = useState('')
   const recipes = recipeSnapshot.recipes
   const rawRecipes = recipeSnapshot.raw
   const recipesAreEmpty = rawRecipes === null ||
@@ -125,8 +125,8 @@ export default function App() {
     return true
   }
 
-  const [sessions, setSessions] = useState<CuppingSession[]>(loadSessions)
-  useEffect(() => { saveSessions(sessions) }, [sessions])
+  const sessionStore = useConfirmedSection(CKEY, loadSessions, assertCuppingWritable, saveSessions)
+  const sessions = sessionStore.value
 
   const [beanState, setBeanState] = useState<BeanEditState>(() => {
     try { return { beans: readStoredBeans(), pending: 0, saving: false, error: null } }
@@ -155,8 +155,8 @@ export default function App() {
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
 
   /* «Моя кофемолка» — настройка этого устройства, в синхронизацию пока не входит */
-  const [profile, setProfile] = useState(loadProfile)
-  useEffect(() => { saveProfile(profile) }, [profile])
+  const profileStore = useConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable, saveProfile)
+  const profile = profileStore.value
 
   const [logs, setLogs] = useState<BrewLog[]>(loadLogs)
   // Reading must not replay a possibly stale journal snapshot. Every writer
@@ -167,8 +167,9 @@ export default function App() {
   }, [])
 
   /* замеры помола: входят в копию и синхронизацию, как журнал */
-  const [grindChecks, setGrindChecks] = useState<GrindCheck[]>(loadChecks)
-  useEffect(() => { saveChecks(grindChecks) }, [grindChecks])
+  const grindStore = useConfirmedSection(GRIND_CHECKS_KEY, loadChecks, assertGrindChecksWritable, saveChecks,
+    checks => JSON.stringify(capChecks(checks)))
+  const grindChecks = grindStore.value
 
   /* метки удалений: без них синхронизация вернёт удалённое обратно */
   const [deleted, setDeleted] = useState<Tombstones>(loadDeleted)
@@ -195,9 +196,12 @@ export default function App() {
   }
   /* Общий вход после объединения журналов (ручная синхронизация, импорт, QR-обмен) */
   const applyMergedData = (d: AppData) => {
+    // Разделы уже сохранены до onMerged: публикуем только подтверждённые байты.
+    sessionStore.adopt(d.sessions)
+    grindStore.adopt(d.grindChecks)
     setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
-    setSessions(d.sessions); beanQueue.replace(d.beans)
-    setLogs(d.logs); setGrindChecks(d.grindChecks); publishSavedDeleted(d.deleted)
+    beanQueue.replace(d.beans)
+    setLogs(d.logs); publishSavedDeleted(d.deleted)
   }
   const assertBeansIdle = () => {
     const state = beanQueue.state()
@@ -209,9 +213,31 @@ export default function App() {
     setDeleted(d => ({ ...d, [id]: Math.max(Object.hasOwn(d, id) ? d[id] : 0, timestamp) }))
   }
 
-  const upsertRecipe = (r: Recipe): boolean => {
-    const s = stamp(r)
-    if (!saveRecipeChange(recipes.some(x => x.id === s.id) ? recipes.map(x => x.id === s.id ? s : x) : [s, ...recipes])) return false
+  const upsertRecipe = (r: Recipe, intent: RecipeSaveIntent = 'normal', expected: RecipeListSnapshot = recipeSnapshot): boolean | RecipeSaveFailure => {
+    const failure = (): RecipeSaveFailure => {
+      try { return recipeSaveFailure(expected, loadRecipeListSnapshot(), r.id, readStoredDeleted(), r.createdAt) }
+      catch { return { kind: 'unreadable', message: 'Не удалось прочитать исходные данные. Правки остались в форме.' } }
+    }
+    const problem = failure()
+    if (problem.kind === 'unreadable') return problem
+    if (intent === 'normal' && problem.kind !== 'storage') return problem
+    if (intent === 'rebase' && problem.kind !== 'other' && problem.kind !== 'storage') return problem
+    // Explicit copy never writes the conflicted/deleted ID.
+    if (intent === 'copy' && problem.kind !== 'conflict' && problem.kind !== 'deleted') return problem
+    const basis = intent === 'normal' ? expected : loadRecipeListSnapshot()
+    // Re-check the target against the exact basis being written, not a prior read.
+    if (intent === 'rebase') {
+      try {
+        const checked = recipeSaveFailure(expected, basis, r.id, readStoredDeleted(), r.createdAt)
+        if (checked.kind !== 'other' && checked.kind !== 'storage') return checked
+      } catch { return {kind:'unreadable',message:'Не удалось прочитать метки удаления. Правки остались в форме.'} }
+    }
+    const value = stamp(intent === 'copy' ? { ...r, id: uid(), createdAt: Date.now(), favorite: undefined } : r)
+    if (intent === 'copy' && basis.recipes.some(x => x.id === value.id)) return {kind:'conflict',message:'Не удалось создать отдельный идентификатор. Повторите.'}
+    const next = basis.recipes.some(x => x.id === value.id) ? basis.recipes.map(x => x.id === value.id ? value : x) : [value, ...basis.recipes]
+    const saved = saveRecipeListChange(basis, next)
+    if (!saved) return failure()
+    setRecipeSnapshot(saved)
     navigate({ name: 'recipes' }, { replace: true })
     return true
   }
@@ -275,12 +301,15 @@ export default function App() {
     repeatDestination.current = result.recipeId
     navigate({ name: 'timer', id: result.recipeId })
   }
-  const delRecipe = (id: string) => {
-    if (!saveRecipeChange(recipes.filter(x => x.id !== id))) return
+  const delRecipe = (id: string, expected: RecipeListSnapshot = recipeSnapshot): boolean => {
+    const saved = saveRecipeListChange(expected, expected.recipes.filter(x => x.id !== id))
+    if (!saved) return false
+    setRecipeSnapshot(saved)
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
     navigate({ name: 'recipes' }, { replace: true })
+    return true
   }
 
   /* таймер → запись в журнал → экран записи (там оценка, зерно, заметки) */
@@ -515,16 +544,22 @@ export default function App() {
   const content = () => {
     switch (route.name) {
       /* ⚙️ Данные и синхронизация — отдельный экран внутри вкладки «Заваривание» */
-      /* onMerged: профили помола уже записаны до него; повторная запись маскировала бы сбой */
       case 'settings': return (
         <SyncSettings
           initial={loadSyncConfig()}
-          readLocal={() => freshJournalSnapshot(assertBeansIdle)}
+          local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
           profile={profile}
-          onProfile={setProfile}
+          onProfile={profileStore.adopt}
           onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}
           assertBeansIdle={assertBeansIdle}
-          onMerged={applyMergedData}
+          onMerged={d => {
+            // Sync/import have already persisted these sections. Publish only verified bytes.
+            sessionStore.adopt(d.sessions)
+            grindStore.adopt(d.grindChecks)
+            setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
+            beanQueue.replace(d.beans)
+            setLogs(d.logs); publishSavedDeleted(d.deleted)
+          }}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
           onOpenAI={() => navigate({ name: 'ai' })}
@@ -538,7 +573,7 @@ export default function App() {
       )
 
       case 'grinder': return (
-        <GrinderSettings profile={profile} onChange={setProfile} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
+        <GrinderSettings profile={profile} onChange={p => profileStore.change(() => p)} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
       )
 
       case 'grind': return (
@@ -547,8 +582,8 @@ export default function App() {
           log={route.logId ? logs.find(x => x.id === route.logId) : undefined}
           profile={profile}
           checks={grindChecks}
-          onAddCheck={c => setGrindChecks(cs => [...cs, c])}
-          onDeleteCheck={id => { markDeleted(id); setGrindChecks(cs => cs.filter(c => c.id !== id)) }}
+          onAddCheck={c => grindStore.change(cs => capChecks([...cs, c]))}
+          onDeleteCheck={id => { if (grindStore.change(cs => cs.filter(c => c.id !== id))) markDeleted(id) }}
           onBack={() => goBack(route.logId ? { name: 'entry', id: route.logId } : { name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
         />
@@ -641,8 +676,9 @@ export default function App() {
             recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
             profile={profile}
-            onSave={recipe => {
-              if (!draft || recipe.beanId !== draft.bean.id) return upsertRecipe(recipe)
+            editSnapshot={recipeSnapshot}
+            onSave={(recipe, intent, baseline) => {
+              if (!draft || recipe.beanId !== draft.bean.id || intent === 'copy') return upsertRecipe(recipe, intent, baseline)
               void makeRecipeFromBean(draft.bean, recipe, 'recipes')
             }}
             onCancel={() => goBack({ name: 'recipes' })}
@@ -699,8 +735,8 @@ export default function App() {
         <CuppingList
           sessions={sessions}
           onOpen={id => navigate({ name: 'session', id })}
-          onCreate={s => { setSessions(ss => [stamp(s), ...ss]); navigate({ name: 'session', id: s.id }) }}
-          onDelete={id => { markDeleted(id); setSessions(ss => ss.filter(x => x.id !== id)) }}
+          onCreate={s => { if (!sessionStore.change(ss => [stamp(s), ...ss])) return false; navigate({ name: 'session', id: s.id }); return true }}
+          onDelete={id => { if (sessionStore.change(ss => ss.filter(x => x.id !== id))) markDeleted(id) }}
         />
       )
 
@@ -717,7 +753,7 @@ export default function App() {
             key={s.id}
             session={s}
             onBack={() => navigate({ name: 'cupping' })}
-            onChange={ns => setSessions(ss => ss.map(x => x.id === ns.id ? stamp(ns) : x))}
+            onChange={ns => sessionStore.change(ss => ss.map(x => x.id === ns.id ? stamp(ns) : x))}
           />
         ) : <NotFound to={{ name: 'cupping' }} label="Каппинги" />
       }
@@ -762,8 +798,9 @@ export default function App() {
             onDelete={delLog}
             onMakeTrial={r => {
               const saved = stamp(r)
-              if (!saveRecipeChange([saved, ...recipes])) return
+              if (!saveRecipeChange([saved, ...recipes])) return false
               navigate({ name: 'timer', id: saved.id })
+              return true
             }}
           />
         ) : <NotFound to={{ name: 'journal' }} label="Журнал" />
@@ -836,6 +873,7 @@ export default function App() {
                 node.focus()
               }
             }}>Рецепты</h1>
+          {recipeFeedback && <p role="alert" className="small">{recipeFeedback}</p>}
             {!recipesAreEmpty && !recipesUnavailable && (
               <button type="button" className="new-recipe" aria-label="Новый рецепт" onClick={() => navigate({ name: 'edit' })}>
                 <Icon name="plus" /><span>Новый рецепт</span>
@@ -863,7 +901,7 @@ export default function App() {
                 <button type="button" className={'heart library-record-action' + (r.favorite ? ' on' : '')}
                   aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
                   onClick={() => {
-                    saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id)
+                    setRecipeFeedback(saveRecipeChange(recipes.map(x => x.id === r.id ? stamp({ ...x, favorite: !x.favorite }) : x), r.id) ? '' : 'Не удалось изменить избранное. Рецепт не изменён.')
                   }}>
                   {r.favorite ? '♥' : '♡'}
                 </button>

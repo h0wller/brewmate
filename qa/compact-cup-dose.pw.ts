@@ -50,7 +50,7 @@ test('Moccamaster dose comes from this brew, not its live recipe or water amount
   const dose = panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
   const mass = panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true })
   await expect(dose).not.toBeVisible()
-  await panel.getByText('Рассчитать EY · доза 65 г', { exact: true }).click()
+  await panel.getByText('Рассчитать EY · доза по плану 65 г', { exact: true }).click()
   await expect(dose).toHaveValue('65')
   await expect(mass).toHaveValue('')
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,3')

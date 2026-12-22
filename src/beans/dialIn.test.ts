@@ -892,3 +892,17 @@ it('does not credit a dose or grind trial when the recorded V60 water also chang
     expect(assessTrialOutcome(source, { ...trial, waterSnapshot: { name: 'Фильтр' } }).verdict).toBe('promising')
   }
 })
+
+it('does not promote three confounded legacy trials to repeatable evidence or a saved profile', () => {
+  const source=log({id:'s',beanId:'b',rating:3,taste:'sour'})
+  const trials=['a','b','c'].map(id=>log({id,beanId:'b',doseG:21,tempC:96,rating:5,taste:'balanced',trial:{sourceLogId:'s',variable:'dose',baselineTaste:'sour'}}))
+  expect(assessTrialOutcome(source,trials[0]).verdict).toBe('inconclusive')
+  expect(assessTrialRepeatability(source,trials,trials[0])).toMatchObject({status:'insufficient',trials:0})
+  expect(assessTrialEvidenceConfidence(source,trials,trials[0])).toMatchObject({status:'hypothesis',ratedTrials:0})
+})
+
+it('does not attribute a Switch dose trial to the dose when actual recorded water changed', () => {
+  const source=log({id:'s',method:'hario-switch',waterSnapshot:{name:'A',gh:30,alkalinity:10},taste:'sour',rating:3})
+  const trial=log({...source,id:'b',doseG:21,waterSnapshot:{name:'B',gh:60,alkalinity:25},taste:'balanced',rating:5,trial:{sourceLogId:'s',variable:'dose',baselineTaste:'sour'}})
+  expect(assessTrialOutcome(source,trial).verdict).toBe('inconclusive')
+})

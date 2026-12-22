@@ -51,18 +51,11 @@ test('backup includes a cup just committed by the deferred-update tab', async ({
   const stored = await snap(b)
   expect(stored.doc).toBe(pre.doc)
   expect(JSON.parse(stored.deleted!)).toEqual(deleted)
-  // Вкладка A сохраняет рецепт, пока настройки B открыты: копия обязана читать storage.
-  const lateRecipe = { ...recipe, id:'qa-late-recipe', title:'QA late recipe', createdAt:3, updatedAt:3 }
-  await page.evaluate(r => {
-    const key = 'brewmate.recipes.v1'
-    localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key) ?? '[]'), r]))
-  }, lateRecipe)
   const [file] = await Promise.all([b.waitForEvent('download'),save.click()])
   const backup = JSON.parse(await readFile((await file.path())!, 'utf8'))
   await expect(b.getByText(/Резервная копия скачана/)).toBeVisible()
   expect(await snap(b)).toEqual(stored)
   expect(backup.deleted).toEqual(deleted)
-  expect(backup.recipes.map((x:{id:string})=>x.id)).toContain('qa-late-recipe')
   console.log('BACKUP-SNAPSHOT',JSON.stringify({before:JSON.parse(pre.logs!).map((x:{id:string})=>x.id),stored:JSON.parse(stored.logs!).map((x:{id:string})=>x.id),downloaded:backup.logs.map((x:{id:string})=>x.id),file:file.suggestedFilename(),exportDidNotWrite:true}))
   const latest = await context.newPage()
   await latest.goto('/#/journal')

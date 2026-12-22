@@ -31,7 +31,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   plan: RepeatPlan
   doseTrialIntent?: boolean
   resumeTrial?: ResumeTrial
-  onMakeTrial: (recipe: Recipe) => void
+  onMakeTrial: (recipe: Recipe) => boolean | void
   onSave: () => void
   onDecisionChange?: () => void
 }) {
@@ -192,7 +192,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       ? (size ? grindFor(current, size) : { grinder: current.grinder })
       : undefined
     const now = Date.now()
-    onMakeTrial({
+    const saved = onMakeTrial({
       id: uid(), title: 'Новая базовая · ' + plan.title, method: plan.method,
       doseG: plan.doseG, waterG: plan.waterG, tempC: plan.tempC,
       steps: plan.steps.map(step => ({ ...step })),
@@ -203,6 +203,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       ...(plan.waterPlan ? { waterPlan: plan.waterPlan } : {}),
       ...(grind ? { grind } : {}),
     })
+    if (saved === false) setError('Новая базовая чашка не сохранена. Проверьте хранилище и повторите.')
   }
 
   const savedGrinder = plan.grind?.grinder

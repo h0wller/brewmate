@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadRecipeListSnapshot, saveRecipeListChange } from './storage'
+import { recipeSaveFailure } from './recipeListStorage'
 
 const key = 'brewmate.recipes.v1'
 const deletedKey = 'brewmate.deleted.v1'
@@ -130,5 +131,25 @@ describe('editor preserves fields it cannot display (#137)', () => {
     expect(saved).toBeDefined()
     expect(JSON.parse(raw)).toEqual([{ ...a, title, updatedAt: 4 }, b])
     expect(saved?.recipes[0].grind).not.toHaveProperty('future')
+  })
+})
+
+
+describe('editor failure classification from original bytes', () => {
+  const snap = (rows: unknown[]) => ({ raw: JSON.stringify(rows), recipes: [] })
+  it('distinguishes unknown nested changes in the same record from another ID', () => {
+    const old = snap([a,b])
+    const newerA = {...a,grind:{...a.grind,future:{samples:[99]}}}
+    expect(recipeSaveFailure(old,snap([newerA,b]),'a',{}).kind).toBe('conflict')
+    expect(recipeSaveFailure(old,snap([a,{...b,title:'New B'}]),'a',{}).kind).toBe('other')
+  })
+  it('never classifies a deleted or malformed baseline as normal retry', () => {
+    const old = snap([a,b])
+    expect(recipeSaveFailure(old,old,'a',{a:2}).kind).toBe('deleted')
+    expect(recipeSaveFailure(old,snap([b]),'a',{}).kind).toBe('deleted')
+    const broken = {raw:'{}',recipes:[]}
+    expect(recipeSaveFailure(broken,broken,'a',{}).kind).toBe('unreadable')
+    expect(recipeSaveFailure(old,old,'a',{}).kind).toBe('storage')
+    expect(recipeSaveFailure(old,old,'a',{},999).kind).toBe('conflict')
   })
 })

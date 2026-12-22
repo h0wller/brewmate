@@ -46,7 +46,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
-  onMakeTrial: (recipe: Recipe) => void
+  onMakeTrial: (recipe: Recipe) => boolean | void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)

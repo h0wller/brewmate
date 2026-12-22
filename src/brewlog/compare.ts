@@ -94,9 +94,7 @@ export function compareCups(left: BrewLog, right: BrewLog) {
   const a = left.grind?.grinder?.id
   const b = right.grind?.grinder?.id
   const switchPair = left.method === 'hario-switch' && right.method === 'hario-switch'
-  const comparableGrind = switchPair || left.method === 'v60' || right.method === 'v60'
-    ? sameGrinderProfile(left.grind?.grinder, right.grind?.grinder)
-    : Boolean(a && a === b && a !== 'custom')
+  const comparableGrind = sameGrinderProfile(left.grind?.grinder, right.grind?.grinder)
   if (!a || !b || a === 'custom' || b === 'custom') context.push('нет подтверждения, что кофемолка одна и та же')
   else if (a !== b) context.push('разные кофемолки')
   else if (!comparableGrind) context.push('нет подтверждения, что профиль кофемолки один и тот же')

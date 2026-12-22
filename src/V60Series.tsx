@@ -36,11 +36,11 @@ export const V60Series = memo(function V60Series({ log, history, beans, onRepeat
       <div className="log-view-disclosure-body">
         {field && <strong>{parameter[field]} по плану</strong>}
         {groups.map(group => <div key={group.value}>
-          <b>{group.value}</b> · «Повторить» — {group.repeats} из {group.cups.length}
+          <b>{group.value}</b> · «Повторить» — {group.repeats} из {group.cups.length}{group.cups.some(cup => cup.decision === 'Не повторять') && ` · «Не повторять» — ${group.cups.filter(cup => cup.decision === 'Не повторять').length}`}
         </div>)}
 
         {choices ? <>
-          <div>У одного варианта больше отметок «Повторить», у другого выше их доля. Одной удачной чашки мало для вывода. Выберите план для проверки.</div>
+          <div>{series.mixedVotes ? 'Отметки одного варианта противоречивы. Предпочтительный план не определён. Выберите план для проверки.' : 'У одного варианта больше отметок «Повторить», у другого выше их доля. Одной удачной чашки мало для вывода. Выберите план для проверки.'}</div>
           {choices.map(choice => {
             const selected = repeatPlanFromLog(choice.log)
             return selected && <button key={choice.value} type="button" className="btn secondary"

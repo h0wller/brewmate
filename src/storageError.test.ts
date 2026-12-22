@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { reportStorageError, runStorageWrites, safeRemove, safeWrite, subscribeStorageError } from './storageError'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { assertNotProtectedRaw, readProtectedRaw, reportStorageError, runStorageWrites, safeRemove, safeWrite, subscribeStorageError } from './storageError'
 import type { StorageErrorInfo } from './storageError'
+
+afterEach(() => vi.unstubAllGlobals())
 
 const full = { setItem() { throw new Error('QuotaExceededError') } }
 
@@ -94,5 +96,55 @@ describe('multi-key storage writes', () => {
       { key: 'recipes', write: () => true },
       { key: 'beans', write: () => true },
     ])).toEqual([])
+  })
+})
+
+describe('protected raw reads', () => {
+  const mem = (initial: Record<string, string>) => {
+    const store = new Map<string, string>(Object.entries(initial))
+    return {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      _store: store,
+    }
+  }
+
+  it('returns null for missing keys', () => {
+    const store = mem({})
+    expect(readProtectedRaw(store, 'k', Array.isArray)).toBeNull()
+  })
+
+  it('returns null for valid JSON that passes validation', () => {
+    const store = mem({ k: '[{"id":"a"}]' })
+    expect(readProtectedRaw(store, 'k', (v) => Array.isArray(v))).toBeNull()
+  })
+
+  it('returns raw string for invalid JSON', () => {
+    const store = mem({ k: '{protected-synthetic-json' })
+    expect(readProtectedRaw(store, 'k', Array.isArray)).toBe('{protected-synthetic-json')
+  })
+
+  it('returns raw string for valid JSON that fails validation', () => {
+    const store = mem({ k: '{"not":"an array"}' })
+    expect(readProtectedRaw(store, 'k', Array.isArray)).toBe('{"not":"an array"}')
+  })
+
+  it('throws when getItem cannot read storage', () => {
+    const store = { getItem: () => { throw new Error('SecurityError') } }
+    expect(() => readProtectedRaw(store, 'k', Array.isArray)).toThrow('SecurityError')
+  })
+
+  it('assertNotProtectedRaw does not throw for missing or valid data', () => {
+    const store = mem({})
+    expect(() => assertNotProtectedRaw(store, 'k', Array.isArray, 'protected')).not.toThrow()
+    const store2 = mem({ k: '[]' })
+    expect(() => assertNotProtectedRaw(store2, 'k', Array.isArray, 'protected')).not.toThrow()
+  })
+
+  it('assertNotProtectedRaw throws for corrupted data', () => {
+    const store = mem({ k: '{bad json' })
+    expect(() => assertNotProtectedRaw(store, 'k', Array.isArray, 'protected')).toThrow('protected')
+    const store2 = mem({ k: '{"not":"array"}' })
+    expect(() => assertNotProtectedRaw(store2, 'k', Array.isArray, 'protected')).toThrow('protected')
   })
 })

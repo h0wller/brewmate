@@ -397,6 +397,8 @@ test('PWA update from another tab waits for the unsaved extraction measurement',
   await other.goto('/#/settings')
   const otherNotice = other.getByRole('button', { name: 'Понятно', exact: true })
   if (await otherNotice.isVisible()) await otherNotice.click()
+  // The second tab must already be controlled by v1 before switching the server.
+  await expect.poll(() => other.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true)
   expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
   const update = other.getByRole('region', {name:'Обновление приложения'})
   await update.getByRole('button', {name:'Проверить обновления'}).click()

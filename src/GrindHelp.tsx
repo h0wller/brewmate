@@ -66,7 +66,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
   profile: GrinderProfile
   log?: BrewLog
   checks: GrindCheck[]
-  onAddCheck: (c: GrindCheck) => void
+  onAddCheck: (c: GrindCheck) => boolean | void
   onDeleteCheck: (id: string) => void
   onBack: () => void
   onOpenGrinder: () => void
@@ -299,13 +299,13 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     if (!stats || !advice || setting === null || calibrationFactor === null) return
     const now = Date.now()
     const checkId = uid()
-    onAddCheck({
+    const stored = onAddCheck({
       id: checkId, at: now, createdAt: now, updatedAt: now, source: 'photo', grinderId, setting, size, taste, logId: log?.id,
       d10: Math.round(stats.d10), d50: Math.round(stats.d50), d90: Math.round(stats.d90), n: stats.n,
       /* Поправка этого снимка, а не текущая на момент сохранения: activeFactor мог измениться. */
       calibrationFactor, flags: stats.flags,
     })
-    setSaved(true)
+    if (stored !== false) setSaved(true)
   }
 
   const saveSieveReference = () => {
@@ -313,7 +313,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
     const reference = SIEVE_REFERENCES[sieveBracket]
     const now = Date.now()
     const checkId = uid()
-    onAddCheck({
+    const stored = onAddCheck({
       id: checkId, at: now, createdAt: now, updatedAt: now, source: 'sieve',
       ...(grinderId ? { grinderId } : {}),
       ...(setting !== null ? { setting } : {}),
@@ -321,7 +321,7 @@ export function GrindHelp({ profile, log, checks, onAddCheck, onDeleteCheck, onB
       d10: Math.round(stats.d10), d50: reference.d50Um, d90: Math.round(stats.d90), n: rawStats.n,
       flags: rawStats.flags,
     })
-    setSieveSaved(true)
+    if (stored !== false) setSieveSaved(true)
   }
 
   const askAI = async () => {

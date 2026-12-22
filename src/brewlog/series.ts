@@ -16,6 +16,7 @@ export interface CupSeries {
   excluded: { log: BrewLog; reason: string }[]
   candidate?: BrewLog
   choices?: { value: string; log: BrewLog }[]
+  mixedVotes?: boolean
 }
 
 // Follow explicit recipe links (including repeats) and older trial metadata.
@@ -150,7 +151,9 @@ export function selectSeries(log: BrewLog, history: BrewLog[]): CupSeries | unde
   const conflict = groups.some(group =>
     group.repeats * leader.cups.length > leader.repeats * group.cups.length)
   const latestRepeat = (group: Group) => group.cups.findLast(cup => cup.decision === 'Повторить')?.log
-  if (conflict) {
+  const mixed = leader.cups.filter(cup => cup.decision === 'Не повторять').length >= leader.repeats
+  if (conflict || mixed) {
+    if (mixed) series.mixedVotes = true
     series.choices = groups.flatMap(group => {
       const log = latestRepeat(group)
       return log ? [{ value: group.value, log }] : []
