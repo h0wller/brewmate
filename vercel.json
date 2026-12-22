@@ -168,7 +168,8 @@
       "dot/settings-data-devices": false,
       "dot/first-bag-photo-reference": false,
       "dot/water-hardness-choice": false,
-      "dot/recipe-card-planned-water": false
+      "dot/recipe-card-planned-water": false,
+      "dot/ocr-field-sources": false
     }
   }
 }

@@ -7,7 +7,7 @@ import { BeanElevationField } from './beans/BeanElevationField'
 import { BeanGlossary } from './beans/BeanGlossary'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
-import { localLabelFields } from './ai/localLabelText'
+import { localLabelFieldsWithSources, type LabelFieldSources } from './ai/localLabelText'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import './firstBag.css'
 
@@ -52,6 +52,7 @@ export function FirstBagEntry({ onConfirm }: {
   const extra = useRef<HTMLDetailsElement>(null)
   const manualFacts = useRef<HTMLDetailsElement>(null)
   const [label, setLabel] = useState<PackageLabel>(EMPTY_PACKAGE_LABEL)
+  const [sources, setSources] = useState<LabelFieldSources>({})
   const [busy, setBusy] = useState<'cloud' | 'local' | false>(false)
   const [localText, setLocalText] = useState('')
   const [target, setTarget] = useState<LabelTarget>('name')
@@ -88,6 +89,7 @@ export function FirstBagEntry({ onConfirm }: {
     setShowRawText(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
+    setSources({})
     setElevationText('')
     setHeightTouched(false)
     setBusy(false)
@@ -125,6 +127,7 @@ export function FirstBagEntry({ onConfirm }: {
       }
       setLocalText('')
       setLabel(result)
+      setSources({})
       setElevationText(formatBeanElevation(result.elevationM))
       setStatus(m.checkScan)
       setPhoto(null)
@@ -154,7 +157,7 @@ export function FirstBagEntry({ onConfirm }: {
         setStatus(m.localFailed)
         return
       }
-      const fields = localLabelFields(text)
+      const { label: fields, sources: fieldSources } = localLabelFieldsWithSources(text)
       setLocalText(text)
       if (!hasPackageLabel(fields)) {
         const missing = [fields.name ? '' : m.name, fields.origin ? '' : m.origin].filter(Boolean).join(', ')
@@ -162,6 +165,7 @@ export function FirstBagEntry({ onConfirm }: {
         return
       }
       setLabel(fields)
+      setSources(fieldSources)
       setElevationText(formatBeanElevation(fields.elevationM))
       setStatus(m.localDone)
       setPhoto(null)
@@ -176,7 +180,17 @@ export function FirstBagEntry({ onConfirm }: {
       }
     }
   }
-  const update = (patch: Partial<PackageLabel>) => setLabel(old => ({ ...old, ...patch }))
+  const update = (patch: Partial<PackageLabel>) => {
+    setLabel(old => ({ ...old, ...patch }))
+    // A manual edit invalidates the OCR source for that field.
+    const editedFields = Object.keys(patch) as (keyof PackageLabel)[]
+    setSources(old => {
+      if (!editedFields.some(f => f in old)) return old
+      const next = { ...old }
+      for (const f of editedFields) delete next[f as keyof LabelFieldSources]
+      return next
+    })
+  }
   const editLabelField = (field: LabelTarget, value: string) => {
     if (lastInsertion?.target === field) {
       setLastInsertion(null)
@@ -248,20 +262,44 @@ export function FirstBagEntry({ onConfirm }: {
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
 
+  const changeElevation = (value: string) => {
+    setElevationText(value)
+    setSources(old => {
+      if (!old.elevationM) return old
+      const next = { ...old }
+      delete next.elevationM
+      return next
+    })
+  }
+
+  const sourceId = (field: keyof LabelFieldSources) => sources[field] ? `${titleId}-ocr-${field}` : undefined
+  const sourceHint = (field: keyof LabelFieldSources) =>
+    sources[field] ? <p id={sourceId(field)} className="small first-bag-field-source">{locale === 'en' ? 'Read from label' : 'Из текста этикетки'}: «{sources[field]}»</p> : null
+
   const fields = {
-    origin: <label>{m.origin}<input value={label.origin} maxLength={labelTargets.origin.maxLength} onChange={e => editLabelField('origin', e.target.value)} /></label>,
-    process: <label>{m.process}<select value={label.process ?? ''} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
-      <option value="">{m.unspecified}</option>
-      {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{locale === 'en' ? englishProcessLabels[key] : text}</option>)}
-    </select></label>,
+    origin: <>
+      <label>{m.origin}<input value={label.origin} maxLength={labelTargets.origin.maxLength} aria-describedby={sourceId('origin')} onChange={e => editLabelField('origin', e.target.value)} /></label>
+      {sourceHint('origin')}
+    </>,
+    process: <>
+      <label>{m.process}<select value={label.process ?? ''} aria-describedby={sourceId('process')} onChange={e => update({ process: e.target.value as PackageLabel['process'] || undefined })}>
+        <option value="">{m.unspecified}</option>
+        {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{locale === 'en' ? englishProcessLabels[key] : text}</option>)}
+      </select></label>
+      {sourceHint('process')}
+    </>,
     variety: <>
       <label>{m.variety}
         <input value={label.variety ?? ''} maxLength={labelTargets.variety.maxLength} placeholder={m.varietyPlaceholder}
-          list={titleId + '-variety-options'} onChange={e => editLabelField('variety', e.target.value)} />
+          list={titleId + '-variety-options'} aria-describedby={sourceId('variety')} onChange={e => editLabelField('variety', e.target.value)} />
       </label>
+      {sourceHint('variety')}
       <VarietalOptions id={titleId + '-variety-options'} />
     </>,
-    elevationM: <BeanElevationField locale={locale} inputRef={heightInput} value={elevationText} onChange={setElevationText} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />,
+    elevationM: <>
+      <BeanElevationField locale={locale} inputRef={heightInput} value={elevationText} describedBy={sourceId('elevationM')} onChange={changeElevation} onBlur={() => setHeightTouched(true)} invalid={heightTouched && badElevation} />
+      {sourceHint('elevationM')}
+    </>,
     roastLevel: <label>{m.roast}<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
       <option value="">{m.unspecified}</option><option value="light">{m.light}</option><option value="medium">{m.medium}</option><option value="dark">{m.dark}</option>
     </select></label>,

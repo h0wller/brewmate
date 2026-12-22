@@ -309,7 +309,8 @@ test('reviews and replaces a local photo without sending it', async ({ page }) =
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('can read a clear label on device without sending the photo', async ({ context, page, baseURL }) => {
+for (const width of [320, 390]) test(`can read a clear label on device without sending the photo at ${width}px`, async ({ context, page, baseURL }) => {
+  await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
   test.setTimeout(90_000)
   const origin = new URL(baseURL!).origin
   const outbound: string[] = []
@@ -352,6 +353,28 @@ test('can read a clear label on device without sending the photo', async ({ cont
   await expect(bag.getByRole('button', { name: /Coffee name: Rwanda Kivu/i })).toBeVisible()
   await expect(bag.getByRole('textbox', { name: 'Страна или регион', exact: true })).toHaveValue('Rwanda')
   await expect(bag.getByRole('combobox', { name: 'Разновидность', exact: true })).toHaveValue('Bourbon')
+  const country = bag.getByRole('textbox', { name: 'Страна или регион', exact: true })
+  const variety = bag.getByRole('combobox', { name: 'Разновидность', exact: true })
+  const process = bag.getByRole('combobox', { name: 'Обработка', exact: true })
+  const elevation = bag.getByLabel('Высота, м над уровнем моря', { exact: true })
+  await expect(country).toHaveAccessibleDescription('Из текста этикетки: «Country: Rwanda»')
+  await expect(variety).toHaveAccessibleDescription('Из текста этикетки: «Variety: Bourbon»')
+  await expect(process).toHaveAccessibleDescription('Из текста этикетки: «Process: washed»')
+  await expect(elevation).toHaveAccessibleDescription('Из текста этикетки: «Altitude: 1850 m»')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  await bag.getByText('Текст с этикетки', { exact: true }).click()
+  await page.screenshot({path: test.info().outputPath('ocr-evidence.png'), fullPage:true})
+  await bag.getByText('Текст с этикетки', { exact: true }).click()
+  await bag.getByLabel('Куда вставить строку').selectOption('origin')
+  await bag.getByRole('button', { name: /^Variety: Bourbon/ }).click()
+  await expect(country).not.toHaveAttribute('aria-describedby', /ocr/)
+  await bag.getByRole('button', { name: 'Отменить вставку' }).click()
+  await expect(country).toHaveValue('Rwanda')
+  await expect(country).not.toHaveAttribute('aria-describedby', /ocr/)
+  await variety.fill('Gesha')
+  await process.selectOption('natural')
+  await elevation.fill('1700')
+  await expect(bag.locator('.first-bag-field-source')).toHaveCount(0)
   expect(assets).toContain('/local-ocr/v7/worker.min.js')
   expect(outbound).toEqual([])
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))).toEqual([])
