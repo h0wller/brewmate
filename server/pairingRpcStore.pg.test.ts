@@ -139,9 +139,14 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
       expect(error?.message).toMatch(/pairing access denied/i)
     }
     const anon = createClient(url!, anonKey!, clientOptions())
-    // Без токена даже разрешённая роль отклоняется.
-    denied((await anon.rpc('bm_pairing_v1_read', { p_id: id })).error)
+    // p_token:null проходит сопоставление сигнатуры и доходит до проверки токена;
+    // без аргумента PostgREST вернул бы PGRST202 (функция не найдена), это не отказ прав.
+    denied((await anon.rpc('bm_pairing_v1_read', { p_token: null, p_id: id })).error)
     denied((await anon.rpc('bm_pairing_v1_read', { p_token: 'wrong-token', p_id: id })).error)
+    // Положительный контроль по тому же RPC: правильный токен действительно читает.
+    const allowed = await anon.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })
+    expect(allowed.error).toBeNull()
+    expect(allowed.data).toEqual([expect.objectContaining({ version: 0, state: expect.objectContaining({ kind: 'brewmate-pairing-v1' }) })])
     // Authenticated не имеет EXECUTE: PostgREST не показывает функцию роли (PGRST202).
     // Отказ прав на уровне базы (42501) отдельно доказан в pairing_relay.test.sql.
     const authenticated = createClient(url!, authenticatedKey!, clientOptions())
