@@ -48,7 +48,10 @@ describe('Cyrillic label chain from on-device OCR', () => {
   })
   it('reads a process by its root in any case instead of dropping it', () => {
     expect(localLabelFields('Обработка: НАТУРАЛЬНЫЙ ФАНКИ').process).toBe('natural')
-    expect(localLabelFields('Process: natural anaerobic').process).toBe('natural')
+    expect(localLabelFields('Process: natural anaerobic').process).toBe('natural-anaerobic')
+    expect(localLabelFields('Обработка: натуральная анаэробная').process).toBe('natural-anaerobic')
+    expect(localLabelFields('Обработка: мытая анаэробная').process).toBe('washed-anaerobic')
+    expect(localLabelFields('Process: anaerobic honey').process).toBe('honey-anaerobic')
     expect(localLabelFields('Обработка: хани 72 часа').process).toBe('honey')
   })
   it('keeps fields when unrelated rows sit between them', () => {

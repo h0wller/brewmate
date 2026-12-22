@@ -3,6 +3,7 @@ import { uid } from '../storage'
 import { GRIND_SIZES, describeCoarseness } from '../grinders/size'
 import type { GrindSize } from '../grinders/size'
 import { BREW_KNOWLEDGE } from './knowledge'
+import { beanProcessLabel } from './processLabel'
 import type { WaterTdsBand } from '../water/tds'
 
 export type RoastLevel = 'light' | 'medium' | 'dark'
@@ -140,8 +141,8 @@ export function recommend(
     }
   }
 
-  if (bean.process === 'honey' || bean.process === 'natural' || bean.process === 'anaerobic') {
-    tips.push(`${bean.process === 'honey' ? 'Honey' : bean.process === 'natural' ? 'Натуральная' : 'Анаэробная'} обработка: не меняй помол или температуру автоматически только по названию процесса; начни с профиля устройства и корректируй по вкусу/протоку.`)
+  if (bean.process && ['honey', 'natural', 'anaerobic', 'natural-anaerobic', 'washed-anaerobic', 'honey-anaerobic'].includes(bean.process)) {
+    tips.push(`Обработка «${(bean.process === 'honey' ? 'Honey' : beanProcessLabel(bean.process))}»: не меняй помол или температуру автоматически только по названию процесса; начни с профиля устройства и корректируй по вкусу/протоку.`)
   }
 
   if (water !== 'balanced') {

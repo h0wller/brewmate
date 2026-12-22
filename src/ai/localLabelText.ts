@@ -39,9 +39,15 @@ const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
   const words = key.split(/[^\p{L}\p{N}]+/u)
-  if (key.includes('натураль') || words.includes('natural')) return 'natural'
-  if (key.includes('хани') || words.includes('honey')) return 'honey'
-  if (key.includes('мыт') || words.includes('washed')) return 'washed'
+  const anaerobic = key.includes('анаэроб') || words.includes('anaerobic')
+  const natural = key.includes('натураль') || words.includes('natural')
+  const honey = key.includes('хани') || words.includes('honey')
+  const washed = key.includes('мыт') || words.includes('washed')
+  if (Number(natural) + Number(honey) + Number(washed) > 1) return
+  if (natural) return anaerobic ? 'natural-anaerobic' : 'natural'
+  if (honey) return anaerobic ? 'honey-anaerobic' : 'honey'
+  if (washed) return anaerobic ? 'washed-anaerobic' : 'washed'
+  if (anaerobic) return 'anaerobic'
   return undefined
 }
 

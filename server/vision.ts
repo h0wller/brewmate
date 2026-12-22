@@ -252,7 +252,7 @@ export function validateRequest(
   if (b.bean && typeof b.bean === 'object' && !Array.isArray(b.bean)) {
     const p = b.bean as Record<string, unknown>
     bean = {
-      ...(p.process === 'washed' || p.process === 'natural' || p.process === 'honey' || p.process === 'anaerobic' ? { process: p.process } : {}),
+      ...(p.process === 'washed' || p.process === 'natural' || p.process === 'honey' || p.process === 'anaerobic' || p.process === 'natural-anaerobic' || p.process === 'washed-anaerobic' || p.process === 'honey-anaerobic' ? { process: p.process } : {}),
       ...(p.roastLevel === 'light' || p.roastLevel === 'medium' || p.roastLevel === 'dark' ? { roastLevel: p.roastLevel } : {}),
       ...(typeof p.roastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.roastDate) ? { roastDate: p.roastDate } : {}),
     }
@@ -469,7 +469,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const boundedText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max
 
-const PROCESSES = ['washed', 'natural', 'honey', 'anaerobic', 'other'] as const
+const PROCESSES = ['washed', 'natural', 'honey', 'anaerobic', 'natural-anaerobic', 'washed-anaerobic', 'honey-anaerobic', 'other'] as const
 const ROASTS = ['light', 'medium', 'dark'] as const
 const GRIND_VERDICTS = ['ok', 'finer', 'coarser', 'unsure'] as const
 const GRIND_ISSUES = ['fines', 'clumps', 'uneven', 'bad_photo'] as const

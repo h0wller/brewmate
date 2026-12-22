@@ -33,7 +33,7 @@ describe('generic preset provenance', () => {
       onMakeRecipe={() => undefined} onRepeatSameLot={() => undefined} onOpenGrinder={() => undefined}
       onOpenGrindHelp={() => undefined} onOpenAI={() => undefined}
     />)
-    expect(html).toContain('Подсказка без фото:')
+    expect(html).toContain('aria-label="Стартовый план"')
     expect(html).toContain(disclaimer)
     expect(html).toContain(boundary)
     expect(html).toContain('Поправки BrewMate по обжарке, возрасту и дозе — эвристики')

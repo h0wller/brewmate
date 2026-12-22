@@ -342,3 +342,15 @@ describe('buildContext',()=>{
 
 
 })
+it('keeps named planned water in the bean, timer and journal without substituting a TDS category', () => {
+  const planned = { name: '60/30', gh: 60, alkalinity: 30 }
+  const actual = { name: '60/25', gh: 60, alkalinity: 25 }
+  const selection: BeanRecipeSelection = { beanId: 'b1', method: 'hario-switch', dose: 12, water: null, waterPlan: planned }
+  const fromBean = buildContext({ name: 'bean', id: 'b1' }, [], [bean()], [], selection)
+  expect(fromBean).toContain('Плановая вода (выбранный профиль): 60/30')
+  expect(fromBean).not.toContain('профиль воды не выбран')
+  expect(buildContext({ name: 'timer', id: 'r1' }, [recipe({ waterPlan: planned })], [], [])).toContain('60/30')
+  const fromCup = buildContext({ name: 'entry', id: 'l1' }, [], [], [log({ waterPlan: planned, waterSnapshot: actual })])
+  expect(fromCup).toContain('Плановая вода: 60/30')
+  expect(fromCup).toContain('Записанная вода чашки (не независимое измерение): 60/25')
+})
