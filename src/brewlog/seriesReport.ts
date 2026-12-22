@@ -26,12 +26,13 @@ export const reportDate = (ts: unknown) => validTime(ts)
  * is read without the app around it, so a preference needs at least two
  * comparable cups in every variant and two «Повторить» for the leader.
  */
-export function seriesConclusion({ groups, candidate, choices }: CupSeries): { preferred?: string; text: string } {
+export function seriesConclusion({ groups, candidate, choices, mixedVotes }: CupSeries): { preferred?: string; text: string } {
   if (!groups.length) return { text: 'Сопоставимых чашек нет.' }
   if (groups.length < 2) return { text: 'Сравнивать не с чем: все сопоставимые чашки относятся к одному варианту.' }
   if (groups.some(group => group.cups.length < 2)) {
     return { text: 'Данных мало: в каждом варианте нужно не меньше двух сопоставимых чашек.' }
   }
+  if (mixedVotes) return { text: 'Отметки одного варианта противоречивы. Предпочтительный план не определён.' }
   if (choices) return { text: 'Число отметок «Повторить» и их доля указывают на разные варианты.' }
   const leader = candidate && groups.find(group => group.cups.some(cup => cup.log.id === candidate.id))
   if (!leader) {

@@ -176,4 +176,53 @@ describe('профили помола по фото', () => {
     unsubscribe()
     expect(errors).toEqual(['brewmate.grindchecks.v1', 'brewmate.photo-grind-profiles.v1'])
   })
+
+  it('preserves corrupted bytes: saveChecks refuses to overwrite damaged JSON', () => {
+    const store = new Map<string, string>([['brewmate.grindchecks.v1', '{protected-synthetic-json']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    const errors: string[] = []
+    const unsubscribe = subscribeStorageError(error => errors.push(error.key))
+    expect(saveChecks([c({})])).toBe(false)
+    unsubscribe()
+    expect(store.get('brewmate.grindchecks.v1')).toBe('{protected-synthetic-json')
+    expect(errors).toEqual(['brewmate.grindchecks.v1'])
+  })
+
+  it('preserves corrupted bytes: savePhotoProfiles refuses to overwrite damaged JSON', () => {
+    const store = new Map<string, string>([['brewmate.photo-grind-profiles.v1', '{broken']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    const errors: string[] = []
+    const unsubscribe = subscribeStorageError(error => errors.push(error.key))
+    expect(savePhotoProfiles([profile])).toBe(false)
+    unsubscribe()
+    expect(store.get('brewmate.photo-grind-profiles.v1')).toBe('{broken')
+    expect(errors).toEqual(['brewmate.photo-grind-profiles.v1'])
+  })
+
+  it('preserves corrupted bytes: saveChecks refuses non-array JSON', () => {
+    const store = new Map<string, string>([['brewmate.grindchecks.v1', '{"not":"array"}']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    expect(saveChecks([c({})])).toBe(false)
+    expect(store.get('brewmate.grindchecks.v1')).toBe('{"not":"array"}')
+  })
+
+  it('allows normal save when storage is valid or empty', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    expect(saveChecks([c({ id: 'x' })])).toBe(true)
+    expect(store.has('brewmate.grindchecks.v1')).toBe(true)
+    expect(saveChecks([c({ id: 'y' })])).toBe(true)
+  })
 })

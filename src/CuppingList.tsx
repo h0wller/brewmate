@@ -12,7 +12,7 @@ import { uid } from './storage'
 export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   sessions: CuppingSession[]
   onOpen: (id: string) => void
-  onCreate: (s: CuppingSession) => void
+  onCreate: (s: CuppingSession) => boolean | void
   onDelete: (id: string) => void
 }) {
   const [title, setTitle] = useState('')
@@ -42,13 +42,14 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
 
   const create = () => {
     if (!form) return
-    onCreate({
+    const saved = onCreate({
       id: uid(),
       title: title.trim() || `Каппинг ${new Date().toLocaleDateString('ru-RU')}`,
       form,
       createdAt: Date.now(),
       lots: Array.from({ length: n }, (_, i) => emptyLot(`Лот ${i + 1}`)),
     })
+    if (saved === false) return
     setForm(null)
     setTitle('')
   }
