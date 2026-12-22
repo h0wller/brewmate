@@ -341,15 +341,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       if (!resumeTrial.open(pending.id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
     }}>Продолжить пробу · {trialLabel(pending)}</button>}
     {decision === 'Доработать' && !doseTrialIntent && <div className="taste-guided" aria-label="Следующая проба">
-      <h3>Что понравилось?</h3>
+      <h3>Что понравилось? <small>необязательно</small></h3>
       <div className="lotChips" role="group" aria-label="Что понравилось">
         {likedOptions.map(([option, label]) => <button key={option} type="button"
           className={'chip' + (liked.includes(option) ? ' on' : '')}
           aria-pressed={liked.includes(option)} onClick={() => toggleLiked(option)}>{label}</button>)}
       </div>
-      <p className="small">Можно пропустить.</p>
       <h3>Что хочется улучшить?</h3>
-      {recordedTaste && <p className="small">Уже отмечено: {TASTE_LABEL[recordedTaste]}. Повторно не спрашиваю.</p>}
+      {recordedTaste && <p className="small">Уже отмечено: {TASTE_LABEL[recordedTaste]}.</p>}
       <div className="lotChips" role="group" aria-label="Что хочется улучшить">
         {improveOptions.map(option => <button key={option.value} type="button"
           className={'chip' + (effectiveImprove === option.value ? ' on' : '')}
@@ -367,9 +366,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
           <div><dt>Попробовать</dt><dd>{trialProposal.next}</dd></div>
         </dl>
-        <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
         <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
-        <p className="small">{trialProposal.why}</p>
+        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+          <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
+          <p className="small">{trialProposal.why}</p>
+        </details>
         {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
         {trialDuplicate
           ? <p role="status">Такая проба уже есть. Продолжи её ниже.</p>
@@ -381,9 +382,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
           <div><dt>Шаг</dt><dd>{guidedGrindProposal.next}</dd></div>
         </dl>
-        <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
         <p className="small"><b>Что сравнить:</b> {guidedGrindProposal.compare}</p>
-        <p className="small" id={guidedHelpId}>{guidedGrindProposal.why}{!sameGrinder && ' Профиль не подтверждён: это ручная отметка, сверяй ту же кофемолку.'} {guidedValue && !guidedValid ? 'Укажи настройку, отличную от исходной.' : ''}</p>
+        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+          <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
+          <p className="small">{guidedGrindProposal.why}</p>
+        </details>
+        <p className="small" id={guidedHelpId}>{!sameGrinder ? 'Профиль не подтверждён: сверь ту же кофемолку. ' : 'Та же кофемолка. '}{guidedValue && !guidedValid ? 'Укажи другую настройку.' : 'Введи свою настройку.'}</p>
         <label>Настройка для пробного помола
           <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind} placeholder={guidedGrindProposal.was}
             aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}

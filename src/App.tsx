@@ -637,7 +637,7 @@ export default function App() {
               }
             }}>{r.title}</h1>
             <div className="timer-summary">
-              {recipeContext(r)}
+              {recipeContext(r, true)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
@@ -913,13 +913,18 @@ export default function App() {
     }
   }
 
-  const recipeContext = (recipe: Recipe) => {
+  const recipeContext = (recipe: Recipe, allowDetails = false) => {
     const method = typeof recipe.method === 'string' && recipe.method.trim()
       ? METHODS[recipe.method as MethodKey]?.label ?? recipe.method
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
-      {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
-      {recipe.planOrigin && <><br />Откуда: {planOriginText(recipe.planOrigin)}</>}
+      {method}{recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+      {recipe.planOrigin && (allowDetails
+        ? <details className="compact-explainer timer-origin">
+          <summary>Откуда: {planOriginText(recipe.planOrigin)}</summary>
+          <p className="small">{recipe.planOrigin.reason}</p>
+        </details>
+        : <><br />Откуда: {planOriginText(recipe.planOrigin)}</>)}
     </div>
   }
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id

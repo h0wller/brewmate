@@ -54,7 +54,7 @@ describe('BeanView selection persistence', () => {
   it('with selection restores own past choice and shows ready recommendation', () => {
     const html = renderBean(bean, { beanId: 'bean-1', method: 'v60', dose: 15, water: 'balanced' })
 
-    expect(html).toContain('Подсказка без фото: V60, 15 г')
+    expect(html).toContain('V60 · 15 г кофе')
     expect(html).toContain('aria-pressed="true">⚖️ Средний TDS')
     expect(html).not.toContain('Выбери метод и дозу')
   })
@@ -63,7 +63,7 @@ describe('BeanView selection persistence', () => {
     const html = renderBean(bean)
 
     expect(html).toContain('Выбери метод и дозу')
-    expect(html).not.toContain('Подсказка без фото')
+    expect(html).not.toContain('aria-label="Стартовый план"')
   })
 })
 

@@ -734,7 +734,7 @@ test('updated bean glossary survives a cold offline launch without changing V60 
     await capture('offline')
     await button('V60').click()
     await button('15 г').click()
-    await expect(page.getByText('Подсказка без фото: V60, 15 г')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'V60 · 15 г кофе', exact: true })).toBeVisible()
     await expect(page.locator('.recBig .recVal')).toHaveText(['средне-мелкий', '93°C', '240 г'])
     await page.locator('.recBig').scrollIntoViewIfNeeded()
     await capture('offline-plan')
@@ -742,4 +742,116 @@ test('updated bean glossary survives a cold offline launch without changing V60 
     release()
     await context.close()
   }
+})
+
+for (const width of [320, 390]) {
+  test(`manual Wonosalam plan carries named water and grinder setting without extra TDS question at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 })
+    const grinder = { id: 'timemore-c3-esp', label: 'Моя Timemore C3 ESP Pro', profileId: '01234567-1234-4321-8123-456789abcdef' }
+    const water = { id: 'mix-1', name: '60/30', gh: 60, alkalinity: 30 }
+    await page.addInitScript(({ grinder, water }) => {
+      if (localStorage.getItem('brewmate.beans.v1')) return
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([{ id: 'wonosalam', name: 'Индонезия Воносалам A', roastDate: '2026-12-09', roastLevel: 'light', variety: 'Excelsa', createdAt: 1 }]))
+      localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+      localStorage.setItem('brewmate.water-profiles.v1', JSON.stringify([water]))
+    }, { grinder, water })
+    await page.goto('/#/beans/wonosalam')
+    await page.getByLabel('Обработка', { exact: true }).selectOption('natural-anaerobic', { timeout: 3000 })
+    await page.getByRole('button', { name: 'Hario Switch', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Hario Switch · 15 г кофе', exact: true })).toBeVisible()
+    await page.getByLabel('Своя доза, г').fill('12')
+    await page.getByLabel('Плановая вода', { exact: true }).selectOption('profile:mix-1')
+    await expect(page.getByRole('button', { name: /Низкий TDS/ })).toHaveCount(0)
+    await page.getByLabel('Настройка помола', { exact: true }).fill('50 кликов')
+    await expect(page.locator('.recBig')).toContainText('50 кликов')
+    await expect(page.locator('.recBig')).toContainText('200 г')
+    // Dense default: keep the complete primary card shorter than one mobile screen.
+    const planCard = page.locator('.recBig').locator('..')
+    const cardHeight = (await planCard.boundingBox())!.height
+    console.log(`Compact plan at ${width}px: ${Math.round(cardHeight)}px high`)
+    expect(cardHeight).toBeLessThanOrEqual(width === 320 ? 530 : 470)
+    const guide = planCard.locator('details.compact-explainer')
+    await expect(guide).not.toHaveAttribute('open', '')
+    await guide.getByText('Почему такой план', { exact: true }).click()
+    await expect(guide.getByText(/Учтено: Метод · Hario Switch/)).toBeVisible()
+    await expect(guide.getByText(/не измерение и не стандарт/)).toBeVisible()
+    await guide.getByText('Почему такой план', { exact: true }).click()
+
+    await page.getByLabel('Настройка помола', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await page.screenshot({path: info.outputPath('wonosalam-plan.png')})
+    await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible()
+    const origin = page.locator('.compact-origin')
+    const reasons = origin.locator('details.compact-explainer')
+    await expect(reasons).not.toHaveAttribute('open', '')
+    await reasons.getByText('Почему и что учтено', { exact: true }).click()
+    await expect(reasons.getByText(/Учтено: Метод · Hario Switch/)).toBeVisible()
+    await reasons.getByText('Почему и что учтено', { exact: true }).click()
+
+    await expect(page.getByLabel('Плановая вода', { exact: true })).toHaveValue('profile:mix-1')
+    await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('50 кликов')
+    await expect(page.getByRole('button', { name: /Низкий TDS/ })).toHaveCount(0)
+    const result = await page.evaluate(() => ({
+      beans: JSON.parse(localStorage.getItem('brewmate.beans.v1')!),
+      recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1')!),
+      profile: JSON.parse(localStorage.getItem('brewmate.grinder.v1')!),
+    }))
+    expect(result.beans).toMatchObject([{ process: 'natural-anaerobic' }])
+    expect(result.recipes).toMatchObject([{ method: 'hario-switch', doseG: 12, waterG: 200, waterPlan: { name: '60/30', gh: 60, alkalinity: 30 }, grind: { grinder, setting: '50 кликов' } }])
+    expect(result.recipes[0].waterTdsBand).toBeUndefined()
+    expect(result.profile.calibration).toEqual({})
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await page.getByText('Индонезия Воносалам A · Hario Switch', { exact: true }).click()
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await expect(page.locator('.timer-summary')).toContainText('50 кликов')
+    await expect(page.locator('.timer-summary')).toContainText('Плановая вода · 60/30')
+    await page.getByLabel('Вода для этой чашки (необязательно)').selectOption('profile:mix-1')
+    await page.clock.install()
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+    await page.clock.fastForward(181000)
+    await page.getByRole('button', { name: 'Завершить заваривание', exact: true }).click()
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') || '[]'))).toMatchObject([
+      { method: 'hario-switch', doseG: 12, waterG: 200, waterPlan: { name: '60/30', gh: 60, alkalinity: 30 }, waterSnapshot: { name: '60/30', gh: 60, alkalinity: 30 }, grind: { setting: '50 кликов' } },
+    ])
+    await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+    await page.goto('/#/beans/wonosalam')
+    await page.reload()
+    await page.getByRole('button', { name: 'Hario Switch', exact: true }).click()
+    await page.getByLabel('Своя доза, г').fill('12')
+    await page.getByLabel('Плановая вода', { exact: true }).selectOption('profile:mix-1')
+    const previous = page.getByRole('region', { name: 'Рецепт из журнала для этой партии' })
+    await expect(previous).toContainText('200 г воды')
+    await expect(previous).toContainText('Записанная вода: 60/30')
+    await previous.getByRole('button', { name: 'Заварить по плану из журнала' }).click()
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await expect(page.locator('.timer-summary')).toContainText('50 кликов')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!).length)).toBe(1)
+
+  })
+}
+
+test('first bag carries personal calibration and named mixture straight to Switch timer', async ({ page }) => {
+  const grinder = { id: 'timemore-c3-esp', label: 'Моя C3 ESP Pro', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  await page.addInitScript(grinder => {
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: { medium: '48 кликов' } }))
+    localStorage.setItem('brewmate.water-profiles.v1', JSON.stringify([{ id: 'mix', name: '60/25', gh: 60, alkalinity: 25 }]))
+  }, grinder)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  await bag.getByRole('button', { name: 'Ввести вручную' }).click()
+  await bag.getByLabel('Название зерна').fill('Воносалам A')
+  await bag.getByText('Характеристики зерна · необязательно', { exact: true }).click()
+  await bag.getByRole('combobox', { name: 'Обработка', exact: true }).selectOption('natural-anaerobic')
+  await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
+  await page.getByLabel('Способ заваривания').selectOption('hario-switch')
+  await page.getByLabel('Плановая вода').selectOption('profile:mix')
+  await expect(page.getByLabel('Настройка помола', { exact: true })).toHaveValue('48 кликов')
+  await page.getByRole('region', { name: 'Стартовый рецепт' }).getByRole('button', { name: 'Заварить', exact: true }).click()
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+  expect(recipes).toMatchObject([{ method: 'hario-switch', waterPlan: { name: '60/25', gh: 60, alkalinity: 25 }, grind: { grinder, setting: '48 кликов' } }])
+  expect(recipes[0].waterTdsBand).toBeUndefined()
 })

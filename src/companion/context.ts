@@ -13,6 +13,7 @@ import { METHODS, WATER_PROFILES } from '../beans/engine'
 import type { BeanRecipeSelection } from './types'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
 import { hasUserReportedBrewLogField } from '../brewlog/provenance'
+import { describeWater, waterSnapshot } from '../water/profiles'
 
 const MAX_CONTEXT_CHARS = 4_000
 const MAX_BREWLOG_TITLE_CHARS = 120
@@ -261,6 +262,7 @@ export function buildContext(
     if (!recipe) return ''
     const grind = formatGrind(recipe.grind)
     return boundedContext([
+      ...(waterSnapshot(recipe.waterPlan) ? ['Плановая вода (выбранный профиль, не измерение чашки): ' + describeWater(recipe.waterPlan)] : []),
       waterContext(recipe.waterTdsBand),
       'Активный рецепт (план): ' + recipe.title + ', метод ' + recipe.method +
       ', ' + recipe.doseG + ' г кофе, ' + recipe.waterG + ' г воды, ' + recipe.tempC +
@@ -286,7 +288,9 @@ export function buildContext(
       } else {
         parts.push('доза не выбрана')
       }
-      parts.push(beanSelection.water
+      parts.push(waterSnapshot(beanSelection.waterPlan)
+        ? 'Плановая вода (выбранный профиль): ' + describeWater(beanSelection.waterPlan)
+        : beanSelection.water
         ? 'профиль воды: ' + WATER_PROFILES[beanSelection.water].label.replace(/^\S+\s/, '')
         : 'профиль воды не выбран')
     }
@@ -301,6 +305,8 @@ export function buildContext(
       ? title.slice(0, MAX_BREWLOG_TITLE_CHARS) + '… [название сокращено]'
       : title
     return boundedContext([
+      ...(waterSnapshot(log.waterPlan) ? ['Плановая вода: ' + describeWater(log.waterPlan)] : []),
+      ...(waterSnapshot(log.waterSnapshot) ? ['Записанная вода чашки (не независимое измерение): ' + describeWater(log.waterSnapshot)] : []),
       waterContext(log.waterTdsBand, sourceLabel(log, 'waterTdsBand')),
       'Запись BrewLog: ' + contextTitle +
       ' [' + sourceLabel(log, 'title') + '].',

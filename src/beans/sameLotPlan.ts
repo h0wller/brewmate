@@ -4,6 +4,8 @@ import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import { sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog, Grind } from '../types'
 import type { WaterTdsBand } from '../water/tds'
+import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
+import { sameWaterRecord } from '../brewlog/waterTrial'
 
 export interface SameLotContext {
   beanId: string
@@ -12,6 +14,7 @@ export interface SameLotContext {
   doseG: number
   grinder?: Grind['grinder']
   waterTdsBand?: WaterTdsBand
+  waterPlan?: WaterSnapshot
 }
 export interface SameLotPlan {
   log: BrewLog
@@ -23,7 +26,7 @@ export function selectSameLotPlan(
   logs: readonly BrewLog[], context: SameLotContext,
   decisionFor: (log: BrewLog) => Decision | null | undefined,
 ): SameLotPlan | undefined {
-  if (context.method !== 'v60' || !context.beanId || !Number.isFinite(context.doseG) || context.doseG <= 0) return
+  if ((context.method !== 'v60' && context.method !== 'hario-switch') || !context.beanId || !Number.isFinite(context.doseG) || context.doseG <= 0) return
   const counts = new Map<string, number>()
   for (const log of logs) {
     if (log && typeof log.id === 'string') counts.set(log.id, (counts.get(log.id) ?? 0) + 1)
@@ -34,9 +37,16 @@ export function selectSameLotPlan(
         !Number.isSafeInteger(log.createdAt) || log.createdAt <= 0 ||
         !Number.isFinite(log.startedAt) || log.startedAt <= 0 ||
         log.beanId !== context.beanId || log.method !== context.method || log.doseG !== context.doseG ||
-        log.beanRoastDate !== context.roastDate || log.waterTdsBand !== context.waterTdsBand) continue
+        log.beanRoastDate !== context.roastDate || (!context.waterPlan && log.waterTdsBand !== context.waterTdsBand)) continue
     const plan = repeatPlanFromLog(log)
     if (!plan || plan.tempC <= 0 || plan.tempC > 100) continue
+    // A selected mixture is not interchangeable with a legacy TDS category.
+    if (context.waterPlan && (!sameWaterRecord(context.waterPlan, log.waterSnapshot) ||
+        !sameWaterRecord(context.waterPlan, plan.waterPlan))) continue
+    // For Switch, only offer a complete known plan for explicitly selected water.
+    if (context.method === 'hario-switch' && (!context.waterPlan || !waterSnapshot(log.waterSnapshot) ||
+        !context.roastDate || plan.steps.some(step => !step.valve) ||
+        plan.steps.at(-1)?.pourTo !== plan.waterG)) continue
     // A numeric/labelled setting is useful only on that confirmed physical grinder.
     // Generic grind sizes remain portable when neither cup uses a saved grinder.
     if (plan.grind?.setting || plan.grind?.grinder || context.grinder) {

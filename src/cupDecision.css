@@ -20,7 +20,7 @@
 }
 .cup-options button[aria-pressed=true] { background: #c3e6ab; color: #172b20; font-weight: 700; }
 .cup-decision :focus-visible { outline: 3px solid #ffe3af; outline-offset: 3px; }
-.cup-decision .small { margin-block: 10px; }
+.cup-decision .small { margin-block: 6px; }
 .cup-decision input { display: block; width: 100%; margin-top: 6px; }
 .cup-decision .journal-comparison { overflow-wrap: anywhere; padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
 .cup-decision summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
