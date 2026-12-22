@@ -43,6 +43,7 @@ import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
 import { PairPage } from './PairPage'
+import { freshJournalSnapshot } from './journalSnapshot'
 import type { AppData } from './sync/merge'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
@@ -198,10 +199,6 @@ export default function App() {
     setSessions(d.sessions); beanQueue.replace(d.beans)
     setLogs(d.logs); setGrindChecks(d.grindChecks); publishSavedDeleted(d.deleted)
   }
-  const localJournalData = (): AppData => ({
-    recipes, sessions, beans, logs, grindChecks,
-    dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted,
-  })
   const assertBeansIdle = () => {
     const state = beanQueue.state()
     if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
@@ -522,7 +519,7 @@ export default function App() {
       case 'settings': return (
         <SyncSettings
           initial={loadSyncConfig()}
-          local={localJournalData()}
+          readLocal={() => freshJournalSnapshot(assertBeansIdle)}
           profile={profile}
           onProfile={setProfile}
           onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}

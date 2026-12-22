@@ -6,36 +6,11 @@ import type { AppData } from './sync/merge'
 import { assertConvergentPairMerge } from './sync/pairingGuard'
 import { runSync } from './sync/runSync'
 import { syncWithStore } from './sync/sync'
-import {
-  assertLocalJournalWritable, loadChecks, loadRecipeListSnapshot, loadSessions,
-  readJournalForBackup, readStoredBeans, readStoredDeleted,
-} from './storage'
-import { loadDialInProfiles } from './beans/dialInProfile'
-import { loadPhotoProfiles } from './grind/store'
+import { freshJournalSnapshot } from './journalSnapshot'
 import { withJournalMutation } from './journalMutation'
 
-/* Свежий полный снимок всех разделов обмена из storage, а не из React-проекции. */
-export function freshPairSnapshot(assertBeansIdle: () => void): AppData {
-  assertBeansIdle()
-  assertLocalJournalWritable()
-  const journal = readJournalForBackup()
-  if (journal.entries === null) throw new Error('Исходный журнал несовместим. Обмен остановлен, данные не перезаписаны.')
-  const recipeList = loadRecipeListSnapshot()
-  if (recipeList.raw === undefined) throw new Error('Не удалось прочитать рецепты. Обмен остановлен, данные не перезаписаны.')
-  return {
-    recipes: recipeList.recipes,
-    sessions: loadSessions(),
-    beans: readStoredBeans(),
-    logs: journal.entries,
-    grindChecks: loadChecks(),
-    dialInProfiles: loadDialInProfiles(),
-    photoProfiles: loadPhotoProfiles(),
-    deleted: readStoredDeleted(),
-  }
-}
-
 export async function takePairSnapshot(assertBeansIdle: () => void): Promise<AppData> {
-  return withJournalMutation(() => freshPairSnapshot(assertBeansIdle))
+  return withJournalMutation(() => freshJournalSnapshot(assertBeansIdle))
 }
 
 export type PairExchangeResult = {
@@ -73,7 +48,7 @@ export async function exchangePairJournal({ role, id, key, assertBeansIdle, onMe
   const result = await runSync({
     fetchMerged: () => syncWithStore(id, snapshot, store),
     applyLocal: merged => withJournalMutation(() => {
-      const current = freshPairSnapshot(assertBeansIdle)
+      const current = freshJournalSnapshot(assertBeansIdle)
       if (stableJson(current) !== stableJson(snapshot)) {
         throw new Error('Локальные данные изменились во время обмена. Ничего не перезаписано — повторите обмен.')
       }

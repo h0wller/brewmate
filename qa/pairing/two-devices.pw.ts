@@ -65,6 +65,20 @@ test('two journals merge both ways, deletions included, and the old phone return
       [LOGS_KEY]: JSON.stringify([cup('guest-l', 'Гость'), cup('gone', 'Старая на госте', 5)]),
     })
 
+    // Вкладка A сохраняет рецепт, пока настройки B уже открыты: публикация QR обязана
+    // взять снимок из storage, а не React-состояние настроек.
+    const hostTab = await host.context.newPage()
+    await hostTab.goto('/#/settings')
+    await hostTab.evaluate(() => {
+      const key = 'brewmate.recipes.v1'
+      const list = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown[]
+      localStorage.setItem(key, JSON.stringify([...list, {
+        id: 'late-r', title: 'Из вкладки A', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+        steps: [], createdAt: 1, updatedAt: 30,
+      }]))
+    })
+    await hostTab.close()
+
     const href = await createQr(host.page)
     await guest.page.goto(href)
     await expect(guest.page.getByRole('heading', { name: 'Подтвердить объединение журналов?' })).toBeVisible()
@@ -80,7 +94,7 @@ test('two journals merge both ways, deletions included, and the old phone return
     await guestDone
 
     const guestRecipes = await stored<Array<{ id: string; title: string }>>(guest.page, RECIPES_KEY)
-    expect(guestRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'shared'])
+    expect(guestRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'late-r', 'shared'])
     expect(guestRecipes.find(r => r.id === 'shared')?.title).toBe('Новая версия')
     const guestLogs = await stored<Array<{ id: string }>>(guest.page, LOGS_KEY)
     expect(guestLogs.map(l => l.id).sort()).toEqual(['guest-l', 'host-l'])
@@ -89,7 +103,7 @@ test('two journals merge both ways, deletions included, and the old phone return
     await host.page.getByRole('button', { name: 'Завершить подключение' }).click()
     await expect(host.page.getByRole('status').filter({ hasText: 'Журналы объединены' })).toBeVisible({ timeout: 30_000 })
     const hostRecipes = await stored<Array<{ id: string; title: string }>>(host.page, RECIPES_KEY)
-    expect(hostRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'shared'])
+    expect(hostRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'late-r', 'shared'])
     expect(hostRecipes.find(r => r.id === 'shared')?.title).toBe('Новая версия')
     const hostLogs = await stored<Array<{ id: string }>>(host.page, LOGS_KEY)
     expect(hostLogs.map(l => l.id).sort()).toEqual(['guest-l', 'host-l'])
