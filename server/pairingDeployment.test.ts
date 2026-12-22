@@ -85,6 +85,22 @@ describe('pairing deployment endpoint', () => {
     expect(memory.calls()).toBe(0)
   })
 
+  it('keeps the Vercel 4.5 MB body limit even when the environment asks for more', async () => {
+    const memory = memoryClient()
+    const handler = pairingDeployment({ ...env, PAIRING_MAX_BODY: String(64 * 1024 * 1024) }, { client: memory.client })
+    const oversized = await handler(call('/api/pairing/sessions', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      body: json({
+        id: sessionId,
+        data: { ...snapshot, big: 'y'.repeat(4 * 1024 * 1024) },
+        updated_at: new Date().toISOString(),
+      }),
+    }))
+    expect(oversized.status).toBe(413)
+    expect(memory.rows.size).toBe(0)
+  })
+
   it('serves the one-time QR protocol through the existing RPC adapter', async () => {
     const memory = memoryClient()
     const handler = pairingDeployment(env, { client: memory.client })

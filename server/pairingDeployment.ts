@@ -45,11 +45,14 @@ export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
     PAIRING_SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   })
   const store = createPairingRpcStore({ client })
-  const service = createPairingService({ store, now })
+  /* Vercel Functions принимают тело до 4.5 МБ (Hobby), и ответ тоже ограничен
+     4.5 МБ. Снимок читается целиком, поэтому держим 4 МиБ с запасом на JSON. */
+  const bodyLimit = limit(env.PAIRING_MAX_BODY, 4 * 1024 * 1024, 4 * 1024 * 1024)
+  const service = createPairingService({ store, now, maxSnapshotBytes: bodyLimit })
   const http = pairingHttp({
     service, origin, now,
     rateLimit: limit(env.PAIRING_RATE_LIMIT, 120, 600),
-    maxBody: limit(env.PAIRING_MAX_BODY, 8 * 1024 * 1024, 8 * 1024 * 1024),
+    maxBody: bodyLimit,
   })
 
   /* TTL-очистка ленивая: не чаще раза в 10 минут на инстанс, ошибка базы не
