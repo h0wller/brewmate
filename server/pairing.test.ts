@@ -200,9 +200,14 @@ describe('pairing service: updates, revoke and equal-version protection', () => 
 
 describe('pairing HTTP boundary', () => {
   const origin = 'https://brewmate.example'
-  function httpFixture(options: { maxBody?: number; maxSnapshotBytes?: number } = {}) {
+  function httpFixture(options: { maxBody?: number; maxSnapshotBytes?: number; rateLimit?: number; now?: () => number } = {}) {
     const f = fixture(options)
-    const http = pairingHttp({ service: f.api, origin, ...(options.maxBody ? { maxBody: options.maxBody } : {}) })
+    const http = pairingHttp({
+      service: f.api, origin,
+      ...(options.maxBody ? { maxBody: options.maxBody } : {}),
+      ...(options.rateLimit ? { rateLimit: options.rateLimit } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    })
     const call = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
       http(new Request(origin + path, init))
     return { ...f, http, call }
@@ -259,6 +264,23 @@ describe('pairing HTTP boundary', () => {
     })
     expect(hugeSnapshot.status).toBe(413)
     expect(await hugeSnapshot.json()).toEqual({ code: 'snapshot-too-large' })
+  })
+
+  it('limits request frequency per client and reports retry-after', async () => {
+    let time = 1_000
+    const { call, api } = httpFixture({ rateLimit: 2, now: () => time })
+    await api.publish(hostKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
+    const read = () => call(`/api/pairing/sessions/${id}`, {
+      method: 'GET', headers: { authorization: 'Bearer ' + hostKey },
+    })
+    expect((await read()).status).toBe(200)
+    expect((await read()).status).toBe(200)
+    const limited = await read()
+    expect(limited.status).toBe(429)
+    expect(await limited.json()).toEqual({ code: 'rate-limited' })
+    expect(limited.headers.get('retry-after')).toBe('60')
+    time += 60_000
+    expect((await read()).status).toBe(200)
   })
 
   it('bounds the done marker body and accepts it only from the claimed guest', async () => {

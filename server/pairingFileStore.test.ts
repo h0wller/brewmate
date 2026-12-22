@@ -73,6 +73,29 @@ describe('pairing file store: durable relay sessions', () => {
     expect(rows).toEqual([id + '.json'])
   })
 
+  it('keeps test directories isolated from each other', async () => {
+    const a = await fixture()
+    const b = await fixture()
+    expect(a.dir).not.toBe(b.dir)
+    await a.publish()
+    expect(await readdir(a.dir)).toEqual([id + '.json'])
+    expect(await readdir(b.dir)).toEqual([])
+  })
+
+  it('removes a corrupt or unfinished file once it is older than the retention window', async () => {
+    const f = await fixture()
+    const corrupt = join(f.dir, 'f'.repeat(32) + '.json')
+    await writeFile(corrupt, 'not json')
+    // Свежий повреждённый файл не трогаем: возможно, его ещё пишут.
+    f.setTime(100_000_000)
+    expect(await f.store.sweep()).toBe(0)
+    expect(await readdir(f.dir)).toContain('f'.repeat(32) + '.json')
+    // Старше 24 часов — удаляем, иначе он лежал бы бессрочно.
+    await utimes(corrupt, new Date(0), new Date(0))
+    expect(await f.store.sweep()).toBe(1)
+    expect(await readdir(f.dir)).toEqual([])
+  })
+
   it('sweeps temp leftovers but skips a corrupt session file without crashing', async () => {
     const f = await fixture()
     await f.publish()

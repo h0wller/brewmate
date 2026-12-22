@@ -1,0 +1,63 @@
+import { createClient } from '@supabase/supabase-js'
+import type { PairingStore } from './pairing.js'
+
+/* PairingStore поверх существующего PostgreSQL/Supabase через SECURITY DEFINER RPC.
+   Тот же протокол и тот же PairingService, что у файлового пилота: меняется только
+   хранилище. CAS выполняет один UPDATE ... WHERE version = p_version в базе,
+   поэтому он атомарен между независимыми процессами.
+
+   Клиент обязан работать с ключом service_role на сервере. В браузер этот модуль
+   не попадает: anon/authenticated не имеют доступа к таблице и функциям. */
+
+export type PairingRpcResult = { data: unknown; error: { message: string; code?: string } | null }
+export type PairingRpcClient = {
+  rpc(name: string, args: Record<string, unknown>): PromiseLike<PairingRpcResult>
+}
+
+export type PairingRpcStore = PairingStore & { sweep(): Promise<number> }
+
+export function createPairingRpcStore({ client }: { client: PairingRpcClient }): PairingRpcStore {
+  const rpc = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+    const { data, error } = await client.rpc(name, args)
+    if (error) throw new Error(name + ': ' + error.message)
+    return data
+  }
+  const booleanReply = (name: string, data: unknown): boolean => {
+    if (typeof data !== 'boolean') throw new Error(name + ': неожиданный ответ базы')
+    return data
+  }
+
+  return {
+    async read(id) {
+      const data = await rpc('pairing_read', { p_id: id })
+      const rows = Array.isArray(data) ? data : data ? [data] : []
+      const row = rows[0] as { version?: unknown; state?: unknown } | undefined
+      if (!row) return null
+      const version = Number(row.version)
+      if (!Number.isSafeInteger(version) || version < 0 || !row.state || typeof row.state !== 'object') {
+        throw new Error('pairing_read: повреждённая строка')
+      }
+      return { version, state: row.state }
+    },
+    async create(id, state) {
+      return booleanReply('pairing_create', await rpc('pairing_create', { p_id: id, p_state: state }))
+    },
+    async replace(id, version, state) {
+      return booleanReply('pairing_replace', await rpc('pairing_replace', { p_id: id, p_version: version, p_state: state }))
+    },
+    async sweep() {
+      const removed = Number(await rpc('pairing_sweep', {}))
+      if (!Number.isSafeInteger(removed) || removed < 0) throw new Error('pairing_sweep: неожиданный ответ базы')
+      return removed
+    },
+  }
+}
+
+/* Секрет читается только на сервере из окружения; в клиентский код он не попадает. */
+export function pairingRpcClientFromEnv(env: Record<string, string | undefined> = process.env): PairingRpcClient {
+  const url = env.PAIRING_SUPABASE_URL
+  const key = env.PAIRING_SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) throw new Error('Нужны PAIRING_SUPABASE_URL и PAIRING_SUPABASE_SERVICE_ROLE_KEY.')
+  const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return { rpc: (name, args) => client.rpc(name, args) as PromiseLike<PairingRpcResult> }
+}

@@ -52,11 +52,44 @@ const bodyError = (result: { ok: false; tooLarge?: boolean }, tooLargeCode = 'sn
 /** Not registered in production. The deployment supplies an explicit origin and transport. */
 const CONTROL_BODY = 16 * 1024
 
-export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
+export function pairingHttp({
+  service, origin, maxBody = 8 * 1024 * 1024, now = Date.now,
+  rateLimit = 120, rateWindowMs = 60_000,
+}: {
   service: PairingService
   origin: string
   maxBody?: number
+  now?: () => number
+  /** Запросов на клиента за окно; защита relay от флуда публикациями и чтениями. */
+  rateLimit?: number
+  rateWindowMs?: number
 }) {
+  const buckets = new Map<string, { start: number; count: number }>()
+  const rateLimited = (request: Request, scope: string): Response | null => {
+    // За обратным прокси адрес ставит deployment; в loopback-стенде ключ один.
+    // Ограничение по клиенту и сессии: занятая сессия не блокирует остальные.
+    const client = (request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local') + ':' + scope
+    const time = now()
+    const bucket = buckets.get(client)
+    if (!bucket || time - bucket.start >= rateWindowMs) {
+      buckets.set(client, { start: time, count: 1 })
+      if (buckets.size > 1000) {
+        for (const [key, value] of buckets) if (time - value.start >= rateWindowMs) buckets.delete(key)
+      }
+      return null
+    }
+    bucket.count += 1
+    if (bucket.count <= rateLimit) return null
+    return Response.json({ code: 'rate-limited' }, {
+      status: 429,
+      headers: {
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+        'retry-after': String(Math.max(1, Math.ceil((bucket.start + rateWindowMs - time) / 1000))),
+      },
+    })
+  }
+
   const validated = new URL(origin)
   if (validated.origin !== origin || (validated.protocol !== 'https:' &&
       !(validated.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(validated.hostname))))
@@ -67,6 +100,8 @@ export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
     if (url.origin !== origin || url.search) return reply(404, { code: 'not-found' })
 
     if (url.pathname === '/api/pairing/sessions') {
+      const limited = rateLimited(request, 'publish')
+      if (limited) return limited
       if (request.method !== 'POST') return reply(405, { code: 'method-not-allowed' })
       if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
       const key = bearer(request)
@@ -80,6 +115,8 @@ export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
     const match = url.pathname.match(/^\/api\/pairing\/sessions\/([a-f0-9]{32})(?:\/(qr|preview|claim|revoke|status|done))?$/)
     if (!match) return reply(404, { code: 'not-found' })
     const [, id, action] = match
+    const limited = rateLimited(request, id)
+    if (limited) return limited
 
     if (!action) {
       if (request.method === 'GET') {

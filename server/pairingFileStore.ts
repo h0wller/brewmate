@@ -14,9 +14,11 @@ export type PairingFileStore = PairingStore & { sweep(): Promise<number> }
 
 const NAME = /^[a-f0-9]{32}\.json$/
 
-export function createPairingFileStore({ dir, now = Date.now }: {
+export function createPairingFileStore({ dir, now = Date.now, retentionMs = 24 * 60 * 60_000 }: {
   dir: string
   now?: () => number
+  /** Сколько хранить повреждённый или незавершённый файл, который нельзя проверить по expiresAt. */
+  retentionMs?: number
 }): PairingFileStore {
   const file = (id: string) => join(dir, id + '.json')
 
@@ -88,7 +90,13 @@ export function createPairingFileStore({ dir, now = Date.now }: {
         const id = name.slice(0, 32)
         await withLock(id, async () => {
           let row: StoredRow | null
-          try { row = await readRow(id) } catch { return }
+          try { row = await readRow(id) } catch {
+            // Повреждённый файл не хранится бессрочно: возраст по mtime, не по содержимому.
+            try {
+              if ((await stat(file(id))).mtimeMs < now() - retentionMs) { await unlink(file(id)); removed += 1 }
+            } catch { /* файл уже удалён */ }
+            return
+          }
           if (row && row.state.expiresAt <= now()) { await unlink(file(id)); removed += 1 }
         })
       }
