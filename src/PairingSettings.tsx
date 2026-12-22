@@ -95,8 +95,8 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
         setError(sessionExpiredText)
       } else if (e instanceof PairRejectedError && e.code === 'already-claimed' && attempted) {
         const savedHost: PairHost = { id: attempted.id, hostKey: attempted.hostKey }
-        savePairHost(savedHost); setHost(savedHost)
-        setStatus('Новое устройство уже подтвердило обмен. Нажмите «Завершить подключение».')
+        savePairHost(savedHost); setHost(savedHost); setRemoteClaimed(true)
+        setStatus('Новое устройство уже подключилось. Нажмите «Завершить подключение», новый QR не нужен.')
       } else {
         setError(failMessage(e))
       }
@@ -137,7 +137,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       setRemoteClaimed(true)
       const result = await exchangePairJournal({ role: 'host', id: host.id, key: host.hostKey, assertBeansIdle, onMerged })
       if (!result.apply) throw new Error(result.message || 'Локальная запись не подтверждена. Данные не объединены.')
-      const saved: PairHost = { id: host.id, hostKey: host.hostKey, paired: true }
+      const saved: PairHost = { id: host.id, hostKey: host.hostKey, paired: true, ...(state.guestRevoked ? { revokedGuest: true } : {}) }
       const ok = savePairHost(saved)
       setHost(saved)
       const merged = result.merged ?? result.snapshot
@@ -306,7 +306,9 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
 
       {host?.paired && !host.revoked && (
         <>
-          <p className="small">Новое устройство подключено. Данные сохранены на этом устройстве. Доступ можно отозвать в любой момент.</p>
+          <p className="small">{host.revokedGuest
+            ? 'Доступ нового устройства отозван. Уже опубликованные записи объединены и сохранены на этом устройстве.'
+            : 'Новое устройство подключено. Данные сохранены на этом устройстве. Доступ можно отозвать в любой момент.'}</p>
           {counts && <PairCountsList counts={counts} title="Журнал после объединения" />}
           <div className="pairing-actions">
             <button type="button" className="btn" disabled={busy !== ''} onClick={() => void finishPairing()}>

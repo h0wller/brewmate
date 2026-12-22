@@ -261,6 +261,23 @@ describe('pairing HTTP boundary', () => {
     expect(await hugeSnapshot.json()).toEqual({ code: 'snapshot-too-large' })
   })
 
+  it('bounds the done marker body and accepts it only from the claimed guest', async () => {
+    const { call, api } = httpFixture()
+    await api.publish(hostKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
+    await api.issueQr(id, hostKey, { qrKey })
+    await api.claim(id, { qrKey, guestKey })
+    const done = (key: string, body?: string) => call(`/api/pairing/sessions/${id}/done`, {
+      method: 'POST',
+      headers: { origin, authorization: 'Bearer ' + key, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body } : {}),
+    })
+    expect((await done(hostKey)).status).toBe(403)
+    expect((await done(guestKey)).status).toBe(200)
+    expect((await done(guestKey)).status).toBe(200)
+    expect((await done(guestKey, JSON.stringify({ pad: 'x'.repeat(17 * 1024) }))).status).toBe(413)
+    expect((await api.status(id, hostKey)).body).toMatchObject({ guestDone: true })
+  })
+
   it('returns no-store/no-referrer, hides keys and never accepts credentials in the URL', async () => {
     const { call, api } = httpFixture()
     const response = await call('/api/pairing/sessions', {

@@ -16,6 +16,7 @@ export type PairHost = {
   qrExpiresAt?: number
   paired?: boolean
   revoked?: boolean
+  revokedGuest?: boolean
 }
 
 export type PairCounts = {
@@ -94,6 +95,7 @@ export function loadPairHost(): PairHost | null {
       ...(typeof h.qrExpiresAt === 'number' && Number.isFinite(h.qrExpiresAt) ? { qrExpiresAt: h.qrExpiresAt } : {}),
       ...(h.paired === true ? { paired: true } : {}),
       ...(h.revoked === true ? { revoked: true } : {}),
+      ...(h.revokedGuest === true ? { revokedGuest: true } : {}),
     }
   } catch { return null }
 }

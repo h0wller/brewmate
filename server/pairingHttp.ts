@@ -30,6 +30,22 @@ async function readJson(request: Request, limit: number): Promise<{ ok: true; va
   }
 }
 
+async function discard(request: Request, limit: number): Promise<boolean> {
+  if (!request.body) return true
+  const declared = request.headers.get('content-length')
+  if (declared !== null && Number(declared) > limit) { await request.body.cancel(); return false }
+  const reader = request.body.getReader()
+  let bytes = 0
+  try {
+    while (true) {
+      const chunk = await reader.read()
+      if (chunk.done) return true
+      bytes += chunk.value.byteLength
+      if (bytes > limit) { await reader.cancel(); return false }
+    }
+  } catch { return false }
+}
+
 const bodyError = (result: { ok: false; tooLarge?: boolean }, tooLargeCode = 'snapshot-too-large') =>
   reply(result.tooLarge ? 413 : 400, { code: result.tooLarge ? tooLargeCode : 'invalid-json' })
 
@@ -97,6 +113,7 @@ export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
     if (action === 'done') {
       const key = bearer(request)
       if (!key) return reply(403, { code: 'key-required' })
+      if (!(await discard(request, CONTROL_BODY))) return reply(413, { code: 'request-too-large' })
       const result = await service.done(id, key)
       return reply(result.status, result.body)
     }
