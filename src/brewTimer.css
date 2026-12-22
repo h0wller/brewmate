@@ -1,5 +1,6 @@
 main:has(.timer-page) { max-width: 1000px; }
 .timer-page { overflow-wrap: anywhere; }
+.timer-summary { min-inline-size: 0; margin-block-end: 8px; }
 .timer-links, .timer-facts, .timer-facts span {
   display: flex;
   align-items: center;
@@ -57,7 +58,7 @@ main:has(.timer-page) { max-width: 1000px; }
     column-gap: 8px;
   }
   .timer-page { display: contents; }
-  .timer-page h1, .brew-console, main:has(.timer-page) .storageWarn { grid-column: 1 / -1; }
+  .timer-page h1, .timer-summary, .brew-console, main:has(.timer-page) .storageWarn { grid-column: 1 / -1; }
   .timer-page + .companion-fab {
     position: static;
     grid-column: 2;

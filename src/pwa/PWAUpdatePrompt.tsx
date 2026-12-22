@@ -3,6 +3,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import { createDeferredReloadController } from './deferredReload'
 import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
+import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/measurementDraftActivity'
 import './updatePrompt.css'
 
 import type { createBeanEditQueue } from '../beans/editQueue'
@@ -111,9 +112,10 @@ export function CheckForUpdate() {
   )
 }
 
-export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
+export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }: {
   beanQueue: ReturnType<typeof createBeanEditQueue>
   beanBusy: boolean
+  showOfflineReady?: boolean
 }) {
   const timerActive = useSyncExternalStore(
     subscribeBrewTimerActivity,
@@ -121,11 +123,12 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
     isBrewTimerActive,
   )
   const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
+  const measurementBusy = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasPendingCvaDraft() || isBrewTimerActive()
+      return pending > 0 || saving || hasPendingCvaDraft() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
@@ -152,9 +155,9 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, cvaBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, cvaBusy, measurementBusy, reloadPending, reloadController])
 
-  if (!reloadPending && !offlineReady) return null
+  if (!reloadPending && (!offlineReady || !showOfflineReady)) return null
 
   return (
     <section className="pwa-update" role="status" aria-live="polite" aria-atomic="true">
@@ -167,6 +170,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy }: {
         <>
           <strong>Обновление ожидает сохранения пробы</strong>
           <p>Открой «Каппинг» и сохрани пробу CVA. После этого BrewMate обновится сам.</p>
+        </>
+      ) : reloadPending && measurementBusy ? (
+        <>
+          <strong>Обновление ожидает сохранения замера</strong>
+          <p>Сохрани замер на экране чашки. После этого BrewMate обновится сам.</p>
         </>
       ) : reloadPending ? (
         <>

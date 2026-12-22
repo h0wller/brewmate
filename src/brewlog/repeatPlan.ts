@@ -1,9 +1,10 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
+import { supportsCupWater, waterSnapshot } from '../water/profiles'
 import { isWaterTdsBand } from '../water/tds'
 import { readSnapshotGrind } from '../grinders/grind'
 
 export type RepeatPlan = Pick<Recipe,
-  'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand'>
+  'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterPlan'>
 
 export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
   if (!Array.isArray(steps)) return false
@@ -45,6 +46,7 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
     : title
   return {
     title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
+    waterPlan: supportsCupWater(method) ? waterSnapshot(log.waterPlan) : undefined,
     grind: snapshotGrind,
     steps: steps.map(({ duration, pourTo, note, valve }) => ({ duration, pourTo, note, ...(valve ? { valve } : {}) })),
   }
@@ -54,6 +56,6 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
 export function planValue(plan: Pick<RepeatPlan, 'method' | 'doseG' | 'waterG' | 'tempC'>,
   field: 'doseG' | 'waterG' | 'tempC', suffix: string) {
   const value = plan[field]
-  if (!Number.isFinite(value) || (plan.method === 'v60' && value <= 0)) return undefined
+  if (!Number.isFinite(value) || ((plan.method === 'v60' || plan.method === 'hario-switch') && value <= 0)) return undefined
   return value + suffix
 }

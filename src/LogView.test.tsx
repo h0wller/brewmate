@@ -36,6 +36,20 @@ function renderTrial(source: BrewLog, trial: BrewLog): string {
   )
 }
 
+it('does not present a missing step as a measured pour or an observed zero', () => {
+  const cup = log({
+    method:'v60', waterG:200,
+    steps:[{duration:10,pourTo:50},{duration:10,pourTo:100},{duration:10,pourTo:150},{duration:10,pourTo:200}],
+    curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}],
+  })
+  const html = renderTrial(log({id:'source'}), cup)
+  expect(html.match(/50\/50 г/g)).toHaveLength(1)
+  expect(html.match(/—\/50 г/g)).toHaveLength(2)
+  expect(html).toContain('0/50 г')
+  expect(html.match(/5\.0\/5\.0/g)).toHaveLength(1)
+  expect(html).toContain('0.0/5.0')
+})
+
 describe('LogView trial honesty', () => {
   it('does not label a trial that also changed temperature as controlled', () => {
     const source = log({ id: 'source', taste: 'sour', rating: 3 })
@@ -95,4 +109,32 @@ describe('LogView saved mass provenance', () => {
     expect(verified).toContain('Последняя точка графика веса: 280 г')
     expect(verified).not.toContain('Сохранённая масса: 280 г')
   })
+})
+
+it('shows planned Switch positions alongside the recorded curve without inferring a valve from old notes', () => {
+  const cup = log({
+    method: 'hario-switch',
+    steps: [
+      { duration: 120, pourTo: 334, valve: 'closed', note: 'Выдержать' },
+      { duration: 120, pourTo: 334, note: 'Открыть клапан' },
+    ],
+    curve: [{ t: 0, g: 0 }, { t: 240, g: 334 }],
+  })
+  const html = renderTrial(log({ id: 'source' }), cup)
+  expect(html).toContain('Выдержать · Клапан закрыт по плану')
+  expect(html).toContain('Открыть клапан · Клапан не указан по плану')
+})
+
+it.each(['v60', 'hario-switch'] as const)('shows taste before the single next action and collapsed measurements for %s', method => {
+  const cup = log({ method, taste: 'sour' })
+  const html = renderTrial(cup, { ...cup, provenance: createBrewLogProvenance(cup, 2) })
+  const taste = html.indexOf('Как получилась чашка?')
+  const decision = html.indexOf('aria-label="Быстрая оценка"')
+  expect(taste).toBeGreaterThan(-1)
+  expect(decision).toBeGreaterThan(taste)
+  expect(html.indexOf('<summary>Измерения TDS и EY</summary>')).toBeGreaterThan(decision)
+  expect(html.match(/aria-label="Быстрая оценка"/g)).toHaveLength(1)
+  expect(html).not.toContain('Создать отдельный пробный рецепт')
+  expect(html).not.toContain('Создать рецепт для повторной проверки')
+  expect(html).not.toContain('Кисло — помол мельче')
 })

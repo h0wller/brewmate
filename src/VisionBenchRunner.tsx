@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { blobToDataUrl, saveVisionBenchRecord } from './ai/visionBenchStore'
+import { useEffect, useRef, useState } from 'react'
+import { blobToDataUrl, saveVisionBenchRecord, saveVisionBenchRun } from './ai/visionBenchStore'
 import type { VisionBenchRecord, VisionBenchRun } from './ai/visionBenchStore'
+import { LOCAL_BENCH_PROVIDER, localBenchScore } from './ai/localBenchScore'
 
 type PublicProvider = { id: string; model: string; priority: number }
 type ProviderStatus = { id: string; model: string; configured: boolean }
@@ -75,7 +76,8 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
   const [providerStatus, setProviderStatus] = useState<ProviderStatus[]>([])
   const [providerListError, setProviderListError] = useState('')
   const [maxImageChars, setMaxImageChars] = useState(1_500_000)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<false | 'local' | 'cloud'>(false)
+  const localRun = useRef<AbortController | null>(null)
   const [message, setMessage] = useState('')
   const [isError, setIsError] = useState(false)
 
@@ -94,6 +96,40 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
     return () => { active = false }
   }, [])
 
+  useEffect(() => () => localRun.current?.abort(), [])
+
+  const runLocal = async () => {
+    const photo = record.photos[0]
+    if (busy || !record.verified || !photo) return
+    const controller = new AbortController()
+    localRun.current = controller
+    const timeout = window.setTimeout(() => controller.abort(), 45_000)
+    setBusy('local')
+    setIsError(false)
+    setMessage('Читаю первое фото на устройстве…')
+    try {
+      const [{ prepareLabelImage }, { readLabelOnDevice }, { localLabelFields }] = await Promise.all([
+        import('./ai/image'), import('./ai/localLabelOcr'), import('./ai/localLabelText'),
+      ])
+      const jpeg = await prepareLabelImage(new File([photo.blob], photo.name, { type: photo.type }))
+      const text = await readLabelOnDevice(jpeg, controller.signal)
+      if (controller.signal.aborted) throw new Error('OCR aborted')
+      const result = localLabelFields(text)
+      await saveVisionBenchRun(record, {
+        providerId: LOCAL_BENCH_PROVIDER, model: 'Tesseract · локально', photoId: photo.id, ranAt: Date.now(), result,
+      })
+      await onComplete()
+      setMessage('Локальный прогон сохранён. Фото не отправлялось.')
+    } catch {
+      setIsError(true)
+      setMessage('Не удалось завершить локальный прогон. Проверь фото и попробуй снова.')
+    } finally {
+      clearTimeout(timeout)
+      localRun.current = null
+      setBusy(false)
+    }
+  }
+
   const run = async () => {
     if (!record.verified) {
       setMessage('Сначала отметь эталонные поля как проверенные.')
@@ -106,7 +142,7 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
       return
     }
     const photo = record.photos[0]
-    setBusy(true)
+    setBusy('cloud')
     setMessage('')
     setIsError(false)
     const runs: VisionBenchRun[] = [...(record.benchmarkRuns ?? [])]
@@ -159,13 +195,32 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
           <strong className={provider.configured ? 'isConfigured' : 'isMissing'}>{provider.configured ? 'настроен' : 'нет API-ключа'}</strong>
         </div>)}
       </div>}
-      <button type="button" className="chip" disabled={busy || !record.verified || !providers.length} onClick={() => void run()}>
-        {busy ? 'Тестирую…' : 'Проверить моделями (' + providers.length + ')'}
+      <button type="button" className="chip" disabled={!!busy || !record.verified || !record.photos.length} onClick={() => void runLocal()}>
+        {busy === 'local' ? 'Читаю на устройстве…' : 'Проверить локально'}
+      </button>
+      <button type="button" className="chip" disabled={!!busy || !record.verified || !providers.length} onClick={() => void run()}>
+        {busy === 'cloud' ? 'Тестирую…' : 'Проверить моделями (' + providers.length + ')'}
       </button>
       {message && <p className={isError ? 'benchRunError' : 'benchRunnerMessage'} role={isError ? 'alert' : 'status'}>{message}</p>}
       {record.benchmarkRuns && record.benchmarkRuns.length > 0 && (
         <div className="benchRunList">
           {record.benchmarkRuns.map((item, index) => {
+            if (item.providerId === LOCAL_BENCH_PROVIDER) {
+              const score = localBenchScore(record, item.result)
+              return <div className="benchRun" key={item.providerId + '-' + item.photoId + '-' + index}>
+                <div><strong>Локальное OCR</strong><span>{item.model}</span></div>
+                {score && <>
+                  <span className="benchScore">Совпало: {score.correct} · Пусто: {score.missing} · Отличается: {score.different}</span>
+                  <details>
+                    <summary>Поля локального OCR</summary>
+                    <dl>{score.fields.map(row => <div key={row.field}>
+                      <dt>{row.field} · {row.status}</dt>
+                      <dd>Эталон: {row.expected} · OCR: {row.found || '—'}</dd>
+                    </div>)}</dl>
+                  </details>
+                </>}
+              </div>
+            }
             const score = scoreRun(record, item)
             const result = item.result && typeof item.result === 'object' ? item.result as PackageResult : undefined
             return (
@@ -191,7 +246,7 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
           })}
         </div>
       )}
-      <p className="benchTip">Для сравнения используется первое фото записи. Каждый провайдер расходует отдельный AI-запрос; дневной лимит действует. Ответ модели — это распознавание с фотографии, а не подтверждённые факты. Совпадение считается только по заполненным полям проверенного эталона.</p>
+      <p className="benchTip">Для сравнения используется первое фото записи. Локальный прогон не отправляет фото. Каждый облачный провайдер расходует отдельный AI-запрос; дневной лимит действует. Ответ модели — это распознавание с фотографии, а не подтверждённые факты. Совпадение считается только по заполненным полям проверенного эталона.</p>
     </div>
   )
 }

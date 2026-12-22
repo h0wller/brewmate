@@ -7,8 +7,11 @@ import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfi
 import type { DialInProfile } from './beans/dialInProfile'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
+import { loadWaterProfiles } from './water/profiles'
+import { loadBottles } from './water/bottles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
+import { collectPersonalBackup, unreadableCva } from './backupPersonal'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -128,6 +131,18 @@ export function parseBackupJson(text: string): unknown {
 }
 
 
+/* Personal decisions, trial links and CVA live outside AppData and cloud sync: only the local file carries them. */
+function personalSection(notices: string[]) {
+  try {
+    if (unreadableCva()) notices.push('Копия неполная. Личная CVA повреждена и не вошла в файл.')
+    const personal = collectPersonalBackup()
+    return personal.decisions.length || personal.trialSources.length || personal.cva.length || (personal.clearedDecisions?.length ?? 0) ? { personal } : {}
+  } catch {
+    notices.push('Копия неполная. Не удалось прочитать личные решения, связи проб и CVA.')
+    return {}
+  }
+}
+
 /* A protected journal is exported byte-for-byte, not reserialized as a full backup.
    The separate memory copy can preserve unsaved UI work but is not a recovery file. */
 export function prepareLocalBackupDownload(
@@ -193,7 +208,19 @@ export function prepareLocalBackupDownload(
   }
   // Older importers look only at top-level payload fields and reject empty data.
   // Never put importable cup records beside measurements on that old surface.
-  const content = { ...backup, ...observations }
+  let waterProfiles: ReturnType<typeof loadWaterProfiles> = []
+  try {
+    waterProfiles = loadWaterProfiles()
+  } catch {
+    notices.push('Копия неполная. Не удалось прочитать профили воды.')
+  }
+  let waterConcentrates: ReturnType<typeof loadBottles> = []
+  try {
+    waterConcentrates = loadBottles()
+  } catch {
+    notices.push('Копия неполная. Не удалось прочитать концентраты.')
+  }
+  const content = { ...backup, ...personalSection(notices), ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
   const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),

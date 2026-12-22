@@ -5,7 +5,7 @@ import { starter } from './recipeStart'
 import { methodSteps } from './beans/engine'
 import type { Recipe } from './types'
 
-const state = vi.hoisted(() => ({ stepIndex: 0, status: 'run', liveG: 18, flow: 2, elapsed: 10, total: 300 }))
+const state = vi.hoisted(() => ({ canControl: true, stepIndex: 0, status: 'run', liveG: 18, flow: 2, elapsed: 10, total: 300 }))
 vi.mock('./useBrewTimer', () => ({ useBrewTimer: () => state, fmt: String }))
 vi.mock('./ScaleChip', () => ({ ScaleChip: () => null }))
 
@@ -114,5 +114,26 @@ describe('live timer cues with synthetic scale readings', () => {
     pour(render(recipe, 0), 45)
     pour(render(recipe, 1, 'pause'), 150)
     timed(render(recipe, 2, 'done'))
+  })
+})
+
+describe('Switch capacity before start', () => {
+  const recipe: Recipe = { ...base, ...starter('hario-switch'), method: 'hario-switch', waterG: 383, steps: [
+    { duration: 30, pourTo: 100, valve: 'open' },
+    { duration: 30, pourTo: 150, valve: 'closed' },
+    { duration: 60, pourTo: 300, valve: 'closed' },
+    { duration: 30, pourTo: 300, valve: 'open' },
+    { duration: 30, pourTo: 383, valve: 'closed' },
+  ] }
+  it('counts consecutive closed additions together, excluding earlier and later pours', () => {
+    expect(render(recipe, 0, 'idle')).toContain('200 г воды')
+    expect(render(recipe, 0)).not.toContain('Вместимость Switch')
+  })
+  it('does not infer a valve state or a missing target from the total', () => {
+    for (const steps of [recipe.steps.slice(0, 3), [{ duration: 120, pourTo: 383 }]]) {
+      expect(render({ ...recipe, steps }, 0, 'idle')).toContain('Объём залива при закрытом клапане неизвестен')
+    }
+    expect(render({ ...recipe, steps: [{ duration: 60, pourTo: 383, valve: 'open' }] }, 0, 'idle'))
+      .not.toContain('Вместимость Switch')
   })
 })

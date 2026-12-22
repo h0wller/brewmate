@@ -1,0 +1,74 @@
+name: Water profiles
+
+on:
+  pull_request:
+    paths: &water_paths
+      - 'src/water/**'
+      - 'src/backup*.ts'
+      - 'src/SyncSettings.tsx'
+      - 'src/StorageWarning.tsx'
+      - 'src/extraction/backupRecords*.ts'
+      - 'src/sync/applyLocal*.ts'
+      - 'src/sync/merge.ts'
+      - 'src/storage.ts'
+      - 'src/route.ts'
+      - 'src/ui/shell/LiveNavigation.tsx'
+      - 'e2e/water-profiles.pw.ts'
+      - 'e2e/405-dose-picker.pw.ts'
+      - 'e2e/v60-water.pw.ts'
+      - 'e2e/water-concentrates.pw.ts'
+      - 'src/BrewTimer.tsx'
+      - 'src/useBrewTimer.ts'
+      - 'src/brewlog/activeSession.ts'
+      - 'src/brewlog/cupDecision.ts'
+      - 'src/LogView.tsx'
+      - 'src/JournalList.tsx'
+      - 'src/brewlog/compare.ts'
+      - 'src/CupDecision.tsx'
+      - 'playwright.water.config.ts'
+      - 'playwright.config.ts'
+      - 'scripts/e2e/**'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/water-profiles.yml'
+  push:
+    branches: [main]
+    paths: *water_paths
+
+permissions:
+  contents: read
+
+jobs:
+  water-profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test water profiles, offline restart and backup recovery
+        run: npx playwright test --config playwright.water.config.ts
+      - name: Upload the concentrate walkthrough
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: water-concentrate-walkthrough
+          path: test-results/**/concentrate-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the V60 water trial walkthrough
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v60-water-trial-walkthrough
+          path: test-results/**/water-trial-*.png
+          if-no-files-found: ignore
+          retention-days: 7

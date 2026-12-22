@@ -41,13 +41,8 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 .today-title > span { color: var(--bmux-muted); font-size: 15px; }
 .today-title > span::first-letter { text-transform: uppercase; }
 .today .new-recipe { margin-left: auto; }
-.today .card { padding: 20px; overflow-wrap: anywhere; }
-.today .recipe-card { cursor: default; }
-.today .recipe-card-link { display: block; min-width: 0; min-height: 44px; color: inherit; text-decoration: none; }
-.today .recipe-card-link:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 4px; border-radius: 4px; }
-.today .card .grow > :first-child { font-size: 19px; font-weight: 600; }
-.today .card .meta, .library-count { font-size: 15px; margin-top: 6px; color: var(--bmux-muted); }
-.today .heart { min-width: 44px; min-height: 44px; cursor: pointer; font-size: 26px; }
+.library-count { font-size: 15px; margin-top: 6px; color: var(--bmux-muted); }
+.today .heart { cursor: pointer; font-size: 26px; }
 .bmux-recipes-heading[data-empty="true"]:not(:focus-visible) {
   position: absolute;
   width: 1px;
@@ -176,4 +171,19 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
   .today .new-recipe span { display: none; }
   .today-title { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; }
   .today .new-recipe { grid-area: 1 / 2 / 3; }
+}
+
+.card.today-weekly {
+  display: grid;
+  align-items: start;
+  gap: 4px;
+  margin-block-start: 16px;
+  cursor: default;
+}
+.today-weekly h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.today-weekly p { margin: 0; }
+.today-weekly .today-weekly-counts { margin-block-start: 6px; }
+.today-weekly .linkBtn {
+  display: inline-flex; align-items: center; justify-self: start;
+  min-height: 44px; max-inline-size: 100%; overflow-wrap: anywhere;
 }

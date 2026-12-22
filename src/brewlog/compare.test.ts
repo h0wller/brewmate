@@ -27,8 +27,8 @@ describe('compare two cups', () => {
     expect(row(a, b, 'Помол по плану')).toMatchObject({ first: '24 клика', second: '18 кликов' })
   })
 
-  it('highlights a changed grind setting when the saved grinder ID matches', () => {
-    const grinder = { id: 'comandante-c40' }
+  it('highlights a changed grind setting for the same named profile', () => {
+    const grinder = { id: 'comandante-c40', label: 'Профиль A', profileId: '01234567-1234-4321-8123-456789abcdef' }
     const a = { ...cup, grind: { grinder, setting: '24 клика' } }
     const b = { ...cup, grind: { grinder, setting: '25 кликов' } }
     expect(compareCups(a, b).keyChanges).toEqual([
@@ -162,4 +162,56 @@ it('compares Switch valve per step without reading legacy notes as positions', (
   const label = 'Шаги по плану (длительность / вода накопительно)'
   expect(row(closed, open, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан закрыт', second: '1: 120 с / 250 г / клапан открыт', differs: true })
   expect(row(unknown, closed, label)).toMatchObject({ first: '1: 120 с / 250 г / клапан не указан', differs: true })
+})
+
+it('does not highlight a V60 click change across profiles or on model evidence alone', () => {
+  const grind = (label: string | undefined, setting: string) =>
+    ({ grinder: { id: 'comandante-c40', label }, setting })
+  for (const [left, right] of [['A', 'B'], ['A', undefined], [undefined, undefined], ['Comandante C40', 'Comandante C40']]) {
+    const result = compareCups({ ...cup, grind: grind(left, '24') }, { ...cup, grind: grind(right, '25') })
+    expect(result.keyChanges).toEqual([])
+    expect(result.context).toContain('нет подтверждения, что профиль кофемолки один и тот же')
+  }
+})
+
+it('compares only recorded V60 water values, separately from plan changes', () => {
+  const a = { ...cup, waterSnapshot: { name: 'Фильтр', gh: 0, tds: 0 } }
+  const b = { ...cup, id: 'b', waterSnapshot: { name: 'Фильтр', gh: 15 } }
+  const result = compareCups(a, b)
+  expect(result.water).toEqual({ first: 'Фильтр', second: 'Фильтр' })
+  expect(result.keyChanges).toEqual([])
+  expect(result.rows.filter(x => x.differs).map(x => x.label)).toEqual(['Жёсткость GH'])
+  expect(row(a, b, 'TDS воды')).toMatchObject({ first: '0 мг/л', second: undefined, differs: false })
+  expect(compareCups(cup, cup).water).toEqual({ first: 'Не указана', second: 'Не указана' })
+  expect(compareCups(a, { ...b, method: 'french' }).water).toBeUndefined()
+})
+
+it('qualifies water evidence even when comparing ordinary V60 cups', () => {
+  const a = { ...cup, waterSnapshot: { name: 'Фильтр', gh: 0 } }
+  expect(compareCups(a, cup).context).toContain('вода указана только для одной чашки')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Фильтр', gh: 15 } }).context)
+    .toContain('записи о воде различаются; это не доказывает её влияние на вкус')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Другая вода', gh: 0 } }).context)
+    .toContain('записи о воде различаются; это не доказывает её влияние на вкус')
+  expect(compareCups(a, a).context)
+    .toContain('совпадение записанных данных не подтверждает одинаковый состав воды')
+  expect(compareCups(a, { ...a, waterSnapshot: { name: 'Фильтр' } }).context)
+    .toContain('записанных данных недостаточно, чтобы подтвердить одинаковый состав воды')
+})
+
+it('distinguishes a scaled Switch from another edit without assuming the water or coffee matched', () => {
+  const source: BrewLog = { ...cup, method: 'hario-switch', tempC: 92, beanId: undefined, beanName: undefined,
+    grind: { size: 'medium' }, steps: [
+      { duration: 120, pourTo: 250, valve: 'closed' }, { duration: 60, pourTo: 250, valve: 'open' },
+    ] }
+  const scaled = { ...source, doseG: 23, waterG: 383, steps: source.steps.map(step => ({ ...step, pourTo: 383 })) }
+  const dial = compareCups(source, { ...source, grind: { ...source.grind, setting: '3.2' } })
+  expect(dial.switchSummary).toContain('не указана → 3.2')
+  const result = compareCups(source, scaled)
+  expect(result.switchSummary).toContain('Масштаб порции')
+  expect(result.context.join(' ')).toContain('Фактическая вода не указана')
+  expect(result.water).toEqual({ first: 'Не указана', second: 'Не указана' })
+  expect(compareCups(source, { ...scaled, tempC: 93 }).switchSummary).toContain('нельзя свести')
+  expect(compareCups(source, { ...scaled, waterSnapshot: { name: 'Фильтр', gh: 0 } }).context)
+    .toContain('вода указана только для одной чашки')
 })

@@ -4,6 +4,7 @@ import { migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { sameWaterRecord } from './brewlog/waterTrial'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
@@ -11,6 +12,8 @@ import { reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
+import { BOTTLES_KEY } from './water/bottles'
+import { WATER_KEY } from './water/profiles'
 
 const RKEY = 'brewmate.recipes.v1'
 const CKEY = 'brewmate.cupping.v1'
@@ -19,7 +22,7 @@ const LKEY = 'brewmate.logs.v1'
 const DKEY = 'brewmate.deleted.v1'
 
 /* ключи с пользовательскими данными (без ключей AI и синхронизации — там секреты) */
-export const DATA_KEYS = [RKEY, CKEY, BKEY, LKEY, DKEY, GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, DIAL_IN_PROFILES_KEY, GRINDER_KEY]
+export const DATA_KEYS = [RKEY, CKEY, BKEY, LKEY, DKEY, GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, DIAL_IN_PROFILES_KEY, GRINDER_KEY, WATER_KEY, BOTTLES_KEY]
 export { loadChecks, saveChecks }
 
 function readList<T extends { id: string }>(key: string): T[] {
@@ -72,8 +75,8 @@ export function saveRecipeListChange(
 
 export function prependRepeatedRecipe(
   recipe: Recipe, source: BrewLog, localDeleted: Tombstones,
-  pendingUnrelated: ReadonlyMap<string, number>,
-): { recipes: Recipe[]; deleted: Tombstones; raw: string } | { error: string } {
+  pendingUnrelated: ReadonlyMap<string, number>, reuse?: (existing: Recipe) => boolean,
+): { recipes: Recipe[]; deleted: Tombstones; raw: string; recipeId: string } | { error: string } {
   try {
     // Read confirmed markers together with the fresh source and recipe list.
     // Never promote unconfirmed React state or retry a rejected marker here.
@@ -88,7 +91,8 @@ export function prependRepeatedRecipe(
     }
     if (!recipe.id || recipe.id === source.id || Object.hasOwn(deleted, recipe.id) ||
       !Number.isFinite(recipe.createdAt) || !Number.isFinite(recipe.updatedAt)) throw new Error()
-    const stored: unknown = JSON.parse(localStorage.getItem(RKEY) ?? '[]')
+    const storedRaw = localStorage.getItem(RKEY) ?? '[]'
+    const stored: unknown = JSON.parse(storedRaw)
     if (!Array.isArray(stored)) throw new Error()
     const ids = new Set<string>([recipe.id])
     for (const item of stored as unknown[]) {
@@ -98,10 +102,12 @@ export function prependRepeatedRecipe(
     }
     // Keep existing records as stored. This read/modify/write is not atomic
     // with another tab's write between getItem and setItem.
+    const existing = (stored as Recipe[]).find(item => !Object.hasOwn(deleted, item.id) && reuse?.(item))
+    if (existing) return { recipes: (stored as Recipe[]).map(migrateGrind), deleted, raw: storedRaw, recipeId: existing.id }
     const next = [recipe, ...(stored as Recipe[])]
     const recipes = next.map(migrateGrind)
     const raw = JSON.stringify(next)
-    if (saveRecipes(next)) return { recipes, deleted, raw }
+    if (saveRecipes(next)) return { recipes, deleted, raw, recipeId: recipe.id }
   } catch { /* inaccessible or corrupt storage must not be treated as empty */ }
   return { error: 'Не удалось сохранить рецепт. Проверьте хранилище и повторите попытку.' }
 }
@@ -170,7 +176,9 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
     const actual = repeatPlanFromLog(current)
     // Both plans have a fixed allowlist and canonical grind/step field order.
     // Notes, ratings, measurements and timestamps are not plan fields.
-    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed)
+    return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
+      (log.method !== 'v60' || (sameWaterRecord(current.waterSnapshot, log.waterSnapshot) &&
+        sameWaterRecord(current.waterTrialTarget, log.waterTrialTarget)))
   } catch { return false }
 }
 

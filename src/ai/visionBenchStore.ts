@@ -193,3 +193,30 @@ export async function importVisionBench(file: File): Promise<VisionBenchRecord[]
   }
   return records
 }
+
+/** Atomically add this run to the current sample without replaying a stale row. */
+export async function saveVisionBenchRun(record: VisionBenchRecord, run: VisionBenchRun): Promise<void> {
+  const db = await openDb()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      const store = tx.objectStore(STORE_NAME)
+      const request = store.get(record.id)
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? new Error('Образец изменился. Открой его заново.'))
+      tx.onerror = () => reject(tx.error ?? new Error('Не удалось сохранить результат.'))
+      request.onsuccess = () => {
+        const current = request.result as VisionBenchRecord | undefined
+        if (!current || current.updatedAt !== record.updatedAt || !current.photos.some(photo => photo.id === run.photoId)) {
+          tx.abort()
+          return
+        }
+        try {
+          const prior = (current.benchmarkRuns ?? []).filter(item =>
+            item.providerId !== run.providerId || item.photoId !== run.photoId)
+          store.put({ ...current, updatedAt: Math.max(Date.now(), current.updatedAt + 1), benchmarkRuns: [...prior, run] })
+        } catch { tx.abort() }
+      }
+    })
+  } finally { db.close() }
+}

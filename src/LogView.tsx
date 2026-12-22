@@ -1,8 +1,11 @@
+import { MixInstruction } from './water/MixInstruction'
+import { describeWater, supportsCupWater, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
+import { V60Series } from './V60Series'
 import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
 import { loadDialInProfiles, saveDialInProfile, profileFromRepeatableEvidence, findDialInProfile } from './beans/dialInProfile'
@@ -13,8 +16,8 @@ import { fmtDate } from './brewlog/format'
 import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
-import { stepStats } from './brewlog/curve'
-import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, diagnoseNextCup, extraTrialChanges, findBestComparableBrew, planNextExperiment } from './beans/dialIn'
+import { coveredStepStats, stepStats } from './brewlog/curve'
+import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
 import { useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
@@ -39,7 +42,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   doseTrialIntent?: boolean
   onChange: (l: BrewLog) => boolean
   onBack: () => void
-  onRepeat: (log: BrewLog, plan: RepeatPlan) => string | undefined
+  onRepeat: (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog) => string | undefined
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
@@ -57,10 +60,21 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     try { if (!await onDelete(log.id)) setDeleteWarning(true) }
     finally { setDeleting(false) }
   }
+  const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()
   const repeatPlan = repeatPlanAvailable ? repeatPlanFromLog(log) : undefined
   const massLabel = loggedMassLabel(log)
   const readableSteps = hasReadableSteps(log.steps)
+  const planSeconds = readableSteps && log.steps.every(step => step.duration > 0)
+    ? log.steps.reduce((sum, step) => sum + step.duration, 0) : 0
+  const hasPlanTime = Number.isFinite(planSeconds) && planSeconds > 0
+  const stepDescription = (index: number) => {
+    const { note, valve } = log.steps[index]
+    const action = note || `Шаг ${index + 1}`
+    if (log.method !== 'hario-switch') return action
+    const position = valve === 'open' ? 'открыт' : valve === 'closed' ? 'закрыт' : 'не указан'
+    return `${action} · Клапан ${position} по плану`
+  }
   const hasWeightTrace = Array.isArray(log.curve) && log.curve.length > 1
   const canCompareSteps = readableSteps && (!sourceLog || hasReadableSteps(sourceLog.steps))
   const stepHistory = history.filter(item => hasReadableSteps(item.steps))
@@ -91,9 +105,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const saveNotes = (value: string) => {
     setNotesDraft(set({ notes: value }) ? null : value)
   }
-  const dialIn = diagnoseNextCup(log)
-  const nextExperiment = repeatPlan && canCompareSteps ? planNextExperiment(log, stepHistory) : undefined
-  const trial = nextExperiment?.recipe
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
   const referenceAssessment = canCompareSteps && log.reference ? assessTrialOutcome(sourceLog, log) : undefined
@@ -144,17 +155,12 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
         : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
 
-      <dl className="log-view-plan" aria-label="План и время">
+      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
         <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
         <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
-        <div><dt>Время</dt><dd>{Number.isFinite(log.durationS) ? fmt(log.durationS) : '—'}</dd></div>
+        {hasPlanTime && <div><dt>Время по плану</dt><dd>{fmt(planSeconds)}</dd></div>}
+        <div><dt>Время по таймеру</dt><dd>{Number.isFinite(log.durationS) && log.durationS >= 0 ? fmt(log.durationS) : '—'}</dd></div>
       </dl>
-
-      {!pendingDeletion && (repeatPlan
-        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
-            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
-        : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
-      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
 
       <section className="log-view-section" aria-labelledby="log-tasting">
         <h2 id="log-tasting">Как получилась чашка?</h2>
@@ -198,7 +204,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
         <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
           disabled={pendingDeletion}
-          placeholder="Кисло — помол мельче; горчит — вода холоднее…" />
+          placeholder="Например: прохладная чашка стала слаще" />
         {notesDraft !== null && (
           <div className="small">
             <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
@@ -207,11 +213,31 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         )}
       </section>
 
-      <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+      {!pendingDeletion && (repeatPlan
+        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+            onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
+            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
+        : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
+      <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+
+      <details className="log-view-disclosure">
+        <summary>Измерения TDS и EY</summary>
+        <div className="log-view-disclosure-body">
+          <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion} />
+        </div>
+      </details>
+
+      {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
+        <V60Series log={log} history={history} beans={beans} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
+      {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
+        <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
+        <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
+      </>}
+      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
+      {supportsCupWater(log.method) && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
 
       {(repeatability && !log.trial && !log.reference && relatedTrials.length > 0 ||
-        comparable || log.reference || candidateProfile || canCompareSteps && log.trial ||
-        reportedTaste && nextExperiment) && (
+        comparable || log.reference || candidateProfile || canCompareSteps && log.trial) && (
         <details className="log-view-disclosure">
           <summary>Разбор чашки</summary>
           <div className="log-view-disclosure-body">
@@ -348,19 +374,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               </div>
             )}
 
-            {reportedTaste && nextExperiment && (
-              <div className="log-view-finding">
-                <div><b>Следующий шаг: {nextExperiment.title}</b></div>
-                <div className="small">{nextExperiment.reason}</div>
-                <div className="small">Сенсорная гипотеза: {dialIn.reason}</div>
-                <div>{dialIn.action}</div>
-                <div className="small">
-                  Методика: <a href={dialIn.sourceUrl} target="_blank" rel="noreferrer">Barista Hustle — Coffee Compass</a>.
-                  Это проверяемая гипотеза, не диагноз: вкус зависит также от зерна, обжарки, воды и равномерности экстракции.
-                </div>
-                {trial && <button className="btn" onClick={() => onMakeTrial(trial)}>{nextExperiment.kind === 'repeat' ? 'Создать рецепт для повторной проверки' : 'Создать отдельный пробный рецепт'}</button>}
-              </div>
-            )}
           </div>
         </details>
       )}
@@ -384,22 +397,22 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
           {readableSteps && hasWeightTrace && log.curve && (
             <>
-              <div className="small">Шаги: план → факт</div>
+              <div className="small">Шаги · оценка по весам / план</div>
               <ul className="steps stats">
-                {stepStats(log.curve, log.steps).map(st => (
+                {coveredStepStats(log.curve, log.steps).map(st => (
                   <li key={st.index}>
                     <span className="t">{fmt(st.end)}</span>
-                    <span className="n">{st.note || `Шаг ${st.index + 1}`}</span>
+                    <span className="n">{stepDescription(st.index)}</span>
                     <span className="w">
-                      {st.actualG === null ? '—' : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
+                      {st.actualG === null ? `—/${Math.round(st.planG)} г` : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
                     </span>
                     <span className="w">
-                      {st.actualRate === null ? '' : `${Math.max(0, st.actualRate).toFixed(1)}/${st.planRate.toFixed(1)}`}
+                      {st.actualRate === null ? `—/${st.planRate.toFixed(1)}` : `${st.actualRate.toFixed(1)}/${st.planRate.toFixed(1)}`}
                     </span>
                   </li>
                 ))}
               </ul>
-              <div className="small" style={{ marginTop: 0 }}>налито факт/план, г · скорость факт/план, г/с</div>
+              <div className="small" style={{ marginTop: 0 }}>Изменение веса, г · средняя скорость, г/с. Прочерк означает, что для шага недостаточно показаний.</div>
             </>
           )}
 
@@ -410,7 +423,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
               <ol>
                 {stepStats([], repeatPlan.steps).map(step => (
                   <li key={step.index}>
-                    <span>{step.note || `Шаг ${step.index + 1}`}</span>
+                    <span>{stepDescription(step.index)}</span>
                     <span className="small">
                       {fmt(step.start)} → {fmt(step.end)} · {repeatPlan.steps[step.index].pourTo} г воды к концу шага
                     </span>

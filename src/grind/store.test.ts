@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { subscribeStorageError } from '../storageError'
 
 afterEach(() => vi.unstubAllGlobals())
-import { activeCalibrationFactor, capChecks, curvePoints, sanitizeChecks, sanitizePhotoProfiles, saveChecks, savePhotoProfiles } from './store'
+import { activeCalibrationFactor, capChecks, curvePoints, loadChecks, sanitizeChecks, sanitizePhotoProfiles, saveChecks, savePhotoProfiles } from './store'
 import type { GrindCheck, PhotoGrindProfile } from './store'
 import { SIEVE_REFERENCES } from './target'
 
@@ -101,6 +101,57 @@ describe('лимит замеров', () => {
   it('старый замер без createdAt получает его из времени замера; logId сохраняется', () => {
     const [x] = sanitizeChecks([{ ...c({ id: 'q', at: 42 }), logId: 'log1' }])
     expect([x.createdAt, x.updatedAt, x.logId]).toEqual([42, 42, 'log1'])
+  })
+})
+
+describe('флаги качества и калибровка в замерах', () => {
+  it('старая запись без flags остаётся без поля, пустой массив сохраняется', () => {
+    const [old, none, some] = sanitizeChecks([
+      c({ id: 'old' }), c({ id: 'none', flags: [] }), c({ id: 'some', flags: ['clumps', 'few_particles'] }),
+    ])
+    expect(Object.hasOwn(old, 'flags')).toBe(false)
+    expect(none.flags).toEqual([])
+    expect(some.flags).toEqual(['clumps', 'few_particles'])
+  })
+
+  it('неизвестные флаги отбрасываются, дубли схлопываются, не-массив = нет поля', () => {
+    const [dedup] = sanitizeChecks([c({ flags: ['clumps', 'weird', 'clumps', 'low_resolution'] as never })])
+    expect(dedup.flags).toEqual(['clumps', 'low_resolution'])
+    const [bad] = sanitizeChecks([c({ flags: 'clumps' as never })])
+    expect(Object.hasOwn(bad, 'flags')).toBe(false)
+    const [allBad] = sanitizeChecks([c({ flags: ['weird', 'other'] as never })])
+    expect(allBad.flags).toEqual([])
+  })
+
+  it('калибровка фото сохраняется, включая 1 («без поправки»), в пределах 0.55..1.45', () => {
+    const saved = (calibrationFactor: number) => sanitizeChecks([c({ source: 'photo', calibrationFactor })])[0].calibrationFactor
+    expect(saved(1)).toBe(1)
+    expect(saved(0.88)).toBe(0.88)
+    expect(saved(0.55)).toBe(0.55)
+    expect(saved(1.45)).toBe(1.45)
+    expect(saved(1.46)).toBeUndefined()
+    expect(saved(0.54)).toBeUndefined()
+  })
+
+  it('JSON-круговорот не теряет старые и новые поля', () => {
+    const list = sanitizeChecks([
+      c({ id: 'old' }),
+      c({ id: 'new', source: 'photo', calibrationFactor: 0.88, flags: ['clumps'] }),
+      c({ id: 'empty', source: 'photo', calibrationFactor: 1, flags: [] }),
+      c({ id: 'sieve', source: 'sieve', sieveBracket: '600-900', rawD50: 810, calibrationFactor: 0.91, d50: 735 }),
+    ])
+    expect(sanitizeChecks(JSON.parse(JSON.stringify(list)))).toEqual(list)
+  })
+
+  it('save/load возвращают тот же набор', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    const list = [c({ id: 'old' }), c({ id: 'new', source: 'photo', flags: ['clumps'], calibrationFactor: 0.9 })]
+    expect(saveChecks(list)).toBe(true)
+    expect(loadChecks()).toEqual(sanitizeChecks(list))
   })
 })
 

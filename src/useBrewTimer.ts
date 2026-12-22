@@ -1,3 +1,4 @@
+import type { WaterSnapshot } from './water/profiles'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample, WeightSampleReading } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
@@ -10,6 +11,7 @@ import {
 import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
 import { reportStorageError } from './storageError'
+import { uid } from './storage'
 import { holdBrewSessionLock } from './brewlog/activeSessionLock'
 
 export const fmt = (s: number) =>
@@ -36,6 +38,8 @@ export function beep(times = 1) {
 
 export function useBrewTimer(recipe: Recipe) {
   const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
+  // The end of the last timed step does not say when the coffee finished draining.
+  const manualFinish = recipe.method === 'hario-switch' || recipe.method === 'v60'
   const [storage] = useState<Storage | null>(() => {
     try { return typeof window === 'undefined' ? null : window.localStorage }
     catch { return null }
@@ -44,6 +48,8 @@ export function useBrewTimer(recipe: Recipe) {
   const [restored, setRestored] = useState(false)
   const [status, setStatus] = useState<TimerStatus>('idle')
   const [elapsed, setElapsed] = useState(0)
+  const [entryId, setEntryId] = useState<string>()
+  const pendingRecord = useRef<{ entryId: string; elapsed: number } | null>(null)
   const timerActivityOwner = useRef<object>({})
   const transitionStatus = useCallback((next: TimerStatus) => {
     setStatus(next)
@@ -59,6 +65,7 @@ export function useBrewTimer(recipe: Recipe) {
   const [flow, setFlow] = useState<number | null>(null) // скорость вливания, г/с
   /* актуальный вес для таймера: интервал читает его из ref, а не из замыкания */
   const liveRef = useRef<WeightSampleReading | null>(null)
+  const water = useRef<WaterSnapshot | undefined>(undefined)
   const samples = useRef<WeightSample[]>([])
   const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
     liveRef.current = reading
@@ -79,14 +86,14 @@ export function useBrewTimer(recipe: Recipe) {
       base.current = lastObservedElapsed.current
       startAt.current = now
     }
-    const next = Math.min(total, Math.max(lastObservedElapsed.current,
-      base.current + Math.max(0, now - startAt.current) / 1000))
+    const observed = Math.max(lastObservedElapsed.current, base.current + Math.max(0, now - startAt.current) / 1000)
+    const next = manualFinish ? observed : Math.min(total, observed)
     lastObservedWall.current = now
     lastObservedElapsed.current = next
     return next
-  }, [total])
+  }, [manualFinish, total])
 
-  const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number) => {
+  const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number, entryId?: string) => {
     const savedAt = Date.now()
     if (!storage) {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
@@ -95,6 +102,8 @@ export function useBrewTimer(recipe: Recipe) {
     const saved = saveActiveBrewSession(storage, {
       recipeId: recipe.id,
       status: nextStatus,
+      entryId,
+      waterSnapshot: water.current,
       elapsed: Math.max(0, nextElapsed),
       savedAt,
       samples: downsample(samples.current),
@@ -114,16 +123,21 @@ export function useBrewTimer(recipe: Recipe) {
   /* A recipe draft is read only after this tab owns the recipe's cross-tab lock. */
   useEffect(() => {
     const restore = () => {
-      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total) : null
+      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total, Date.now(), manualFinish) : null
       if (!session) return
+      water.current = session.waterSnapshot
       samples.current = session.samples
       base.current = session.elapsed
       lastObservedElapsed.current = session.elapsed
       setRestored(true)
       setStatus(session.status)
       setElapsed(session.elapsed)
+      if (session.entryId) {
+        pendingRecord.current = { entryId: session.entryId, elapsed: session.elapsed }
+        setEntryId(session.entryId)
+      }
       // A formerly running session has already been projected and paused.
-      persistSession(session.status, session.elapsed)
+      persistSession(session.status, session.elapsed, session.entryId)
     }
 
     if (typeof navigator === 'undefined' || !('locks' in navigator) || !navigator.locks) {
@@ -141,7 +155,7 @@ export function useBrewTimer(recipe: Recipe) {
       },
       () => setLockState('error'),
     )
-  }, [persistSession, recipe.id, storage, total])
+  }, [manualFinish, persistSession, recipe.id, storage, total])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
@@ -155,29 +169,32 @@ export function useBrewTimer(recipe: Recipe) {
   useEffect(() => {
     if (status !== 'run') return
     const id = setInterval(() => {
+      if (pendingRecord.current) return
       const now = Date.now()
       const clockRolledBack = now < lastObservedWall.current
+      const wasBeforePlanEnd = lastObservedElapsed.current < total
       const e = elapsedAt(now)
       const reading = liveRef.current
       if (reading !== null) {
-        recordSample(samples.current, Math.min(e, total), reading)
-        setFlow(flowRateAt(samples.current, Math.min(e, total)))
+        recordSample(samples.current, e, reading)
+        setFlow(flowRateAt(samples.current, e))
       } else {
         setFlow(null)
       }
-      if (e >= total) {
+      if (!manualFinish && e >= total) {
         setElapsed(total)
         base.current = total
         persistSession('done', total)
         transitionStatus('done')
         beep(3)
       } else {
+        if (manualFinish && wasBeforePlanEnd && e >= total) beep(3)
         setElapsed(e)
         if (clockRolledBack || now < lastPersistAt.current || now - lastPersistAt.current >= 1000) persistSession('run', e)
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, elapsedAt, persistSession, transitionStatus])
+  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus])
 
   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
@@ -218,7 +235,7 @@ export function useBrewTimer(recipe: Recipe) {
     }
   }, [stepIndex, status])
 
-  const start = () => {
+  const start = (selectedWater?: WaterSnapshot) => {
     if (!canControl) return
     base.current = 0
     samples.current = []
@@ -233,6 +250,7 @@ export function useBrewTimer(recipe: Recipe) {
       const result = beginActiveBrewSession(storage, {
         recipeId: recipe.id,
         status: 'run',
+        waterSnapshot: selectedWater,
         elapsed: 0,
         savedAt,
         samples: [],
@@ -245,6 +263,7 @@ export function useBrewTimer(recipe: Recipe) {
     } else {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
     }
+    water.current = selectedWater
     transitionStatus('run')
     beep(1)
   }
@@ -268,6 +287,30 @@ export function useBrewTimer(recipe: Recipe) {
     transitionStatus('run')
   }
 
+  const finish = () => {
+    if (!canControl || !manualFinish || status !== 'run') return
+    const actualElapsed = elapsedAt(Date.now())
+    base.current = actualElapsed
+    setElapsed(actualElapsed)
+    persistSession('done', actualElapsed)
+    transitionStatus('done')
+  }
+
+  // The journal can only be written after its stable ID and elapsed time are durable.
+  const prepareV60Record = () => {
+    if (!canControl || recipe.method !== 'v60' || status === 'idle') return null
+    if (pendingRecord.current) return pendingRecord.current
+    const actualElapsed = status === 'run' ? elapsedAt(Date.now()) : base.current
+    const record = { entryId: uid(), elapsed: actualElapsed }
+    if (!persistSession('done', record.elapsed, record.entryId)) return null
+    pendingRecord.current = record
+    setEntryId(record.entryId)
+    base.current = record.elapsed
+    setElapsed(record.elapsed)
+    transitionStatus('done')
+    return record
+  }
+
   const reset = () => {
     if (!canControl || !clearSession()) return false
     base.current = 0
@@ -275,6 +318,9 @@ export function useBrewTimer(recipe: Recipe) {
     samples.current = []
     setElapsed(0)
     setRestored(false)
+    water.current = undefined
+    pendingRecord.current = null
+    setEntryId(undefined)
     transitionStatus('idle')
     return true
   }
@@ -283,7 +329,8 @@ export function useBrewTimer(recipe: Recipe) {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, restored, lockState, canControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
+    getWater: () => water.current,
     getCurve: () => downsample(samples.current),
-    start, pause, resume, reset,
+    start, pause, resume, finish, reset, entryId, prepareV60Record,
   }
 }

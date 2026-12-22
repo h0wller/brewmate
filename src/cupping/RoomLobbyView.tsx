@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
-import { activeHostedRoom, fetchRoom, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
+import { activeHostedRoom, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
-import { roomResultsCoverage, roomResultsText } from './roomResultsText'
+import { roomLotCardCount, roomResultsCoverage, roomResultsText } from './roomResultsText'
 import { affectiveScore, blankCva, readCva } from './cva'
 import qr from './vendor/qrcode.js'
 
@@ -84,7 +84,8 @@ function RoomResultsParticipation({view}:{view:LobbyView}) {
   const coverage = roomResultsCoverage(view)
   if (view.revealed !== true) return null
   return <>
-    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.</p>}
+    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.
+      {coverage.included < coverage.joined && ' Неотправленные карточки не учитываются.'}</p>}
     {view.progress && <details>
       <summary>Карточки участников</summary>
       <ul>{view.progress.people.map(person => {
@@ -97,18 +98,33 @@ function RoomResultsParticipation({view}:{view:LobbyView}) {
   </>
 }
 
-function RoomResultsDownload({view}:{view:LobbyView}) {
+function RoomResultsShare({view}:{view:LobbyView}) {
+  const [status,setStatus] = useState('')
   const report = roomResultsText(view)
   if (report === null) return null
+
+  async function copy(text:string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus('Итоги скопированы.')
+    } catch {
+      setStatus('Не удалось скопировать. Скачайте итоги как текстовый файл.')
+    }
+  }
+
   return <div>
-    <button type="button" className="btn" onClick={() => downloadText(
-      'brewmate-cupping-results.txt',report,'text/plain;charset=utf-8'
-    )}>Скачать итоги</button>
-    <p className="small">Текстовый файл с итогами по лотам, без отдельных карточек. Откроется и после закрытия комнаты.</p>
+    <div role="group" aria-label="Поделиться итогами" style={{display:'flex',flexWrap:'wrap',gap:8}}>
+      <button type="button" className="btn" onClick={() => void copy(report)}>Скопировать итоги</button>
+      <button type="button" className="btn secondary" onClick={() => downloadText(
+        'brewmate-cupping-results.txt',report,'text/plain;charset=utf-8'
+      )}>Скачать итоги</button>
+    </div>
+    <p className="small">Только итоги по лотам, без отдельных карточек участников.</p>
+    <div className="small" role="status">{status}</div>
   </div>
 }
 
-export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
+export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;canJoin?:boolean}) {
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
   const view = snapshot?.view
   const hasResults = Boolean(view?.results || view?.descriptiveResults)
@@ -117,8 +133,10 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   const [earlier,setEarlier] = useState<0|2>()
   const stage = view?.clock?.stageIndex
   const canSubmit = view?.canSubmit ?? (stage === undefined)
-  const correction = canSubmit && stage !== undefined ? earlier : undefined
+  const reviewAffective = view?.method === 'sca-104-2024' && stage === 6 && canSubmit
+  const correction = view?.method === 'sca-103-2024' && canSubmit && stage !== undefined ? earlier : undefined
   const fields = stage === undefined ? undefined : stageFields[correction ?? stage]
+  const affectiveFields = reviewAffective ? {indices:[0,1,2,3,4,5,6,7],showReview:true} : fields
   const hasFields = stage === undefined || fields !== undefined
   const showResults = hasResults && openPanel !== 'stages'
   const acceptSnapshot = (value: LobbyView) => setSnapshot({ view:value, receivedAt:performance.now() })
@@ -126,6 +144,8 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
   const [connectionNotice,setConnectionNotice] = useState('')
   const [busy,setBusy] = useState(false)
   const [draft,setDraft] = useState<RoomCvaDraft[]>()
+  const [selectedLot,setSelectedLot] = useState<string>()
+  const selectedLotKey = 'bm-room-selected-lot:' + id
   const working = useRef(false)
   const generation = useRef(0)
   const invite = roomInvite(location.origin,id)
@@ -157,7 +177,14 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
 
   const startDraft = (current: LobbyView) => {
     try { setDraft(readDraft(id,current.lots,current.method === 'sca-103-2024')) }
-    catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.') }
+    catch { setNotice('Не удалось прочитать черновик. Существующие данные не изменены.'); return }
+    try { setSelectedLot(sessionStorage.getItem(selectedLotKey) ?? undefined) }
+    catch { setSelectedLot(undefined) }
+  }
+
+  function selectLot(lotId:string) {
+    setSelectedLot(lotId)
+    try { sessionStorage.setItem(selectedLotKey,lotId) } catch { /* The lot still opens if storage is unavailable. */ }
   }
 
   async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', partialConfirmed = false, expectedParticipants?:number) {
@@ -203,8 +230,9 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             void act('start',false,view.joined)
         }}>Начать каппинг</button>
       </>}
-      {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' &&
-        <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>}
+      {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' && (canJoin === true
+        ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
+        : canJoin === false && <p>Совместный режим пока недоступен.</p>)}
       {!view.progress && view.joinedAsParticipant && view.phase === 'waiting' && <p>Вы в комнате. Ожидаем ведущего.</p>}
       {hasResults && <div role="group" aria-label="Экран комнаты">
         <button type="button" className={'chip' + (!showResults ? ' on' : '')} aria-pressed={!showResults}
@@ -232,9 +260,11 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
         <p>Сдали оценки: {view.progress.submitted} из {view.target}</p>
         <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'сдал' : 'в процессе'}</li>)}</ul>
         <button type="button" className="btn" disabled={busy || view.progress.submitted !== view.target} onClick={() => void act('reveal')}>Открыть результаты</button>
-        {view.progress.submitted >= 2 && view.progress.submitted < view.target &&
+        {view.progress.submitted >= (view.method === 'sca-104-2024' ? 1 : 2) && view.progress.submitted < view.target &&
           <button type="button" className="btn secondary" disabled={busy} onClick={() => {
-            if (window.confirm('Завершить комнату без оставшихся карточек? После раскрытия дослать оценки нельзя.'))
+            const warning = view.progress?.submitted === 1
+              ? ' В итогах каждого лота будет оценка одного дегустатора, без сравнения.' : ''
+            if (window.confirm('Завершить комнату без оставшихся карточек? После раскрытия дослать оценки нельзя.' + warning))
               void act('reveal',true)
           }}>Завершить без оставшихся оценок</button>}
       </>}
@@ -243,7 +273,8 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       {view.joinedAsParticipant && view.phase === 'running' && !showResults && !view.submitted && !closed && !hasFields &&
         <p>На этом этапе ничего заполнять не нужно. Черновик сохранён, если вы уже внесли оценки.</p>}
       {view.joinedAsParticipant && view.phase === 'running' && !showResults && draft && (hasFields || view.submitted) && <>
-        {!view.submitted && !closed && stage !== undefined && canSubmit && <div role="group" aria-label="Дозаполнить ранние оценки">
+        {!view.submitted && !closed && reviewAffective && <p className="small">Перед отправкой проверьте все восемь оценок каждого лота. Пропущенные можно заполнить здесь.</p>}
+        {view.method === 'sca-103-2024' && !view.submitted && !closed && stage !== undefined && canSubmit && <div role="group" aria-label="Дозаполнить ранние оценки">
           <button type="button" className="chip" aria-pressed={correction === 0} onClick={() => setEarlier(correction === 0 ? undefined : 0)}>
             Сухой аромат
           </button>
@@ -251,7 +282,7 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
             Аромат напитка
           </button>
         </div>}
-        <RoomCvaBallot method={view.method} lots={draft} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? fields : undefined}
+        <RoomCvaBallot method={view.method} lots={draft} selectedId={selectedLot} onSelect={selectLot} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? affectiveFields : undefined}
           descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
           descriptiveFinal={fields?.showReview} disabled={busy || Boolean(view.submitted || closed)} onChange={update} />
         {!view.submitted && !closed && canSubmit && correction === undefined &&
@@ -262,9 +293,9 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
         <h2>Описание по лотам</h2>
         <RoomResultsParticipation view={view} />
-        <RoomResultsDownload view={view} />
+        <RoomResultsShare view={view} />
         {view.descriptiveResults.map(lot => <section key={lot.name}>
-          <h3>{lot.name} · ответов {lot.count}</h3>
+          <h3>{lot.name} · карточек {roomLotCardCount(view.joined,lot.count)}</h3>
           <DescriptiveDiscussion lot={lot} />
           <ul aria-label="Средняя интенсивность">{lot.intensity.map(value =>
             <li key={value.section}>{value.section}: {value.mean?.toLocaleString('ru-RU',{maximumFractionDigits:1}) ?? 'нет данных'} · ответов {value.count}</li>)}</ul>
@@ -279,9 +310,9 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
       {view.results && showResults && <section aria-label="Итоги сессии">
         <h2>Итоги по лотам</h2>
         <RoomResultsParticipation view={view} />
-        <RoomResultsDownload view={view} />
+        <RoomResultsShare view={view} />
         <AffectiveDiscussion results={view.results} />
-        <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · ответов {result.count} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
+        <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · карточек {roomLotCardCount(view.joined,result.count)} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
       </section>}
     </>}
     {(notice || connectionNotice) && <p role="status">{notice || connectionNotice}</p>}
@@ -289,21 +320,28 @@ export function RoomLobbyView({id,onBack}:{id:string;onBack:()=>void}) {
 }
 
 export function RoomEntry({id,onBack}:{id:string;onBack:()=>void}) {
-  // Availability gates creating or joining a room, not reconnecting to a known
-  // hosted room. The room endpoint still checks the saved capability and expiry.
+  // A saved key only opens the recovery screen; the server's
+  // joinedAsParticipant decides participation, and availability gates joining.
   const [hosted] = useState(() => activeHostedRoom() === id)
+  const [known] = useState(() => hosted || hasRoomSession(id))
   const [enabled,setEnabled] = useState<boolean>()
   useEffect(() => {
     if (hosted) return
+    let stopped = false
+    let next: ReturnType<typeof setTimeout>
     const controller = new AbortController()
-    void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(status => {
-      if (!controller.signal.aborted) setEnabled(status.enabled)
-    })
-    return () => controller.abort()
+    const check = async () => {
+      const status = await roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)]))
+      if (stopped) return
+      setEnabled(status.enabled)
+      if (!status.enabled) next = setTimeout(() => void check(), 3500)
+    }
+    void check()
+    return () => { stopped = true; controller.abort(); clearTimeout(next) }
   },[hosted])
-  if (hosted) return <RoomLobbyView id={id} onBack={onBack} />
+  if (known) return <RoomLobbyView id={id} onBack={onBack} canJoin={enabled} />
   if (enabled === undefined) return <p>Открываем комнату…</p>
   if (!enabled) return <section><button className="back" onClick={onBack}>← Каппинг</button>
     <h1>Комната каппинга</h1><p>Совместный режим пока недоступен.</p></section>
-  return <RoomLobbyView id={id} onBack={onBack} />
+  return <RoomLobbyView id={id} onBack={onBack} canJoin={enabled} />
 }

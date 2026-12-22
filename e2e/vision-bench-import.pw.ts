@@ -259,3 +259,49 @@ test('first Bench visit works offline after service worker installation', async 
     await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
   } finally { await context.close() }
 })
+
+test('bench runs real local OCR without transmitting a photo and preserves three outcomes', async ({ context, page, baseURL }) => {
+  test.setTimeout(60_000)
+  const origin = new URL(baseURL!).origin
+  const outbound: string[] = []
+  await context.route('**/*', route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== origin || req.method() !== 'GET') {
+      outbound.push(req.url())
+      return route.abort()
+    }
+    if (url.pathname === '/api/vision') return route.fulfill({ json: { providers: [] } })
+    return route.continue()
+  })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/bench')
+  const dataUrl = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1000
+    canvas.height = 500
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#121212'
+    ctx.font = '44px sans-serif'
+    const lines = ['Coffee name: Rwanda Kivu', 'Country: Rwanda', 'Variety: Bourbon', 'Process: washed']
+    lines.forEach((text, i) => ctx.fillText(text, 40, 90 + 75 * i))
+    return canvas.toDataURL('image/png')
+  })
+  const fixture = {
+    ...importedRecord('local-label', 'Rwanda Kivu'),
+    country: 'Rwanda', region: '', variety: 'Gesha', altitude: '1850 m',
+    photos: [{ id: 'local-label-photo', name: 'local.png', dataUrl }],
+  }
+  await chooseImport(page, [fixture])
+  const record = page.locator('.benchRecord').filter({ has: page.getByRole('heading', { name: 'Rwanda Kivu' }) })
+  await record.getByRole('button', { name: 'Проверить локально' }).click()
+  await expect(record.getByText('Совпало: 3 · Пусто: 1 · Отличается: 1', { exact: true })).toBeVisible({ timeout: 50_000 })
+  await record.getByText('Поля локального OCR', { exact: true }).click()
+  await expect(record.getByText('Разновидность · Отличается', { exact: true })).toBeVisible()
+  expect(outbound).toEqual([])
+  await page.reload()
+  await expect(record.getByText('Совпало: 3 · Пусто: 1 · Отличается: 1', { exact: true })).toBeVisible()
+  expect(outbound).toEqual([])
+})

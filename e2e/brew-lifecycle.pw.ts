@@ -261,7 +261,7 @@ test('opening a saved profile trial offline focuses its visible heading without 
             ? `Исходная чашка: ${baseline.title}.`
             : 'Исходная чашка: запись недоступна.', { exact: false })).toBeVisible()
 
-          const notes = page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+          const notes = page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true })
           await notes.fill('Заметка')
           await expect(notes).toBeFocused()
           await page.keyboard.type(' о пробе')
@@ -535,8 +535,17 @@ test('active brew advances between repeated clock rollbacks and survives an imme
     Number.parseFloat((el as HTMLElement).style.width) * 9 / 100)).toBeCloseTo(8.8, 4)
   await page.clock.runFor(200)
   await expect(timer).toHaveText('0:09')
-  expect(await readDraft()).toMatchObject({ status: 'done', elapsed: 9, samples: [] })
+  expect(await readDraft()).toMatchObject({ status: 'run', elapsed: 9, samples: [] })
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
+
+  // Reaching the final pour does not stop V60 or record a cup automatically.
+  await page.clock.runFor(1000)
+  await expect(timer).toHaveText('0:10')
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  const [cup, ...duplicates] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
+  expect(cup).toMatchObject({ durationS: 10, steps: [{ duration: 9, pourTo: 40 }] })
+  expect(duplicates).toHaveLength(0)
 })
 
 test('active brew persists a small clock rollback before reload without pause (#234)', async ({ page }) => {
@@ -638,9 +647,15 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
       await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current', 'page')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
+    const recipes = nav.getByRole('button', { name: 'Рецепты', exact: true })
+    await expect(recipes).toBeInViewport({ ratio: 1 })
+    expect((await recipes.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await recipes.click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    await expect(recipes).toHaveAttribute('aria-current', 'page')
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
-  await nav.getByRole('button', { name: 'Заварить', exact: true }).click()
-  await expect(page).toHaveURL(/#\/recipes$/)
   await page.getByRole('button', { name: 'Начать с V60' }).click()
   await expect(page).toHaveURL(/#\/first-brew$/)
   await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
@@ -649,13 +664,13 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
   expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
 })
 
-test('live shell exposes Today, Journal, Lab and an explicit brew action', async ({ page }) => {
+test('live shell exposes Today, Journal, Lab and a single recipe library', async ({ page }) => {
   await page.goto('/#/')
   await dismissOfflineReadyPrompt(page)
   const nav = page.getByRole('navigation', { name: 'Основная навигация' })
   await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
   await expect(nav.getByRole('button')).toHaveCount(4)
-  const brew = nav.getByRole('button', { name: 'Заварить', exact: true })
+  const brew = nav.getByRole('button', { name: 'Рецепты', exact: true })
   await expect(brew).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Сегодня', exact: true })).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Лаборатория', exact: true }).click()
@@ -822,3 +837,171 @@ for (const state of libraryReadCases) {
     expect(raw).toBe(state.seed)
   })
 }
+
+test.describe('V60 timing boundaries', () => {
+  const recipe = {
+    id: 'v60-boundaries', title: 'V60: границы шагов', method: 'v60', doseG: 15, waterG: 250, tempC: 93, createdAt: 1,
+    steps: [
+      { duration: 45, pourTo: 45, note: 'Предсмачивание' },
+      { duration: 45, pourTo: 150, note: 'Второе вливание' },
+      { duration: 90, pourTo: 250, note: 'Третье вливание' },
+    ],
+  }
+
+  async function openTimer(page: import('@playwright/test').Page) {
+    await page.clock.install({ time: new Date('2026-12-19T12:00:00Z') })
+    await page.addInitScript(fixture => {
+      const key = 'brewmate.recipes.v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([fixture]))
+    }, recipe)
+    await page.goto('/#/brew/' + recipe.id)
+    await dismissOfflineReadyPrompt(page)
+    await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Пауза', exact: true })).toBeVisible()
+    return page.getByRole('region', { name: 'План рецепта' }).locator('[aria-current="step"]')
+  }
+
+  test('V60 timing boundaries follow elapsed time without adding seconds, including pause and reload', async ({ page }) => {
+    const active = await openTimer(page)
+    await page.clock.runFor(44_800)
+    await expect(active).toContainText('Предсмачивание')
+    await page.clock.runFor(200)
+    await expect(active).toContainText('Второе вливание')
+
+    await page.clock.runFor(44_800)
+    await expect(active).toContainText('Второе вливание')
+    await page.getByRole('button', { name: 'Пауза', exact: true }).click()
+    await page.clock.fastForward(10_000)
+    await page.reload()
+    await expect(active).toContainText('Второе вливание')
+    await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await page.clock.runFor(200)
+    await expect(active).toContainText('Третье вливание')
+
+    await page.clock.runFor(89_800)
+    await expect(active).toContainText('Третье вливание')
+    await page.clock.runFor(200)
+    await expect(active).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
+  })
+
+  test('V60 timing boundaries catch up after browser callbacks are suspended', async ({ page }) => {
+    const active = await openTimer(page)
+    await expect(active).toContainText('Предсмачивание')
+    // Advance the clock but dispatch at most one tick, as on waking a suspended tab.
+    await page.clock.fastForward(90_200)
+    await expect(active).toContainText('Третье вливание')
+    await page.clock.fastForward(90_000)
+    await expect(active).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Записать в журнал/ })).toBeVisible()
+  })
+})
+
+test.describe('V60 actual brew duration and recovery', () => {
+  const recipe = { id: 'v60-fact-e2e', title: 'V60: фактическое время', method: 'v60', doseG: 15,
+    waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1 }
+  const route = '/#/brew/' + recipe.id
+  const draftKey = 'brewmate.active-brew.v1:' + recipe.id
+  const logsKey = 'brewmate.logs.v1'
+  const save = (page: import('@playwright/test').Page) => page.getByRole('button', { name: '📓 Записать в журнал', exact: true })
+  const read = <T>(page: import('@playwright/test').Page, key: string) =>
+    page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null') as T, key)
+  const open = async (page: import('@playwright/test').Page) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.addInitScript(({ recipe, draftKey, logsKey }) => {
+      if (!localStorage.getItem('brewmate.recipes.v1')) {
+        localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      }
+      const set = Storage.prototype.setItem
+      const remove = Storage.prototype.removeItem
+      Storage.prototype.setItem = function (key, value) {
+        if ((key === logsKey && sessionStorage.getItem('deny-v60-log')) ||
+            (key === draftKey && sessionStorage.getItem('deny-v60-draft'))) throw new Error('test write refused')
+        set.call(this, key, value)
+      }
+      Storage.prototype.removeItem = function (key) {
+        if (key === draftKey && sessionStorage.getItem('deny-v60-cleanup')) throw new Error('test removal refused')
+        remove.call(this, key)
+      }
+    }, { recipe, draftKey, logsKey })
+    await page.clock.install()
+    await page.goto(route)
+    await dismissOfflineReadyPrompt(page)
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  }
+
+  for (const overrun of [false, true]) {
+    test(`one press records ${overrun ? '5:00 after reload' : '3:00 at the plan end'}`, async ({ page }) => {
+      await open(page)
+      await page.clock.fastForward(overrun ? 240_000 : 180_000)
+      await expect(page.getByText('План закончился. Таймер продолжает идти.')).toBeVisible()
+      if (overrun) {
+        await page.reload()
+        await dismissOfflineReadyPrompt(page)
+        await expect(page.getByRole('timer')).toHaveText('4:00', { timeout: 5000 })
+        await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+        await page.clock.fastForward(60_000)
+      }
+      const expected = overrun ? 300 : 180
+      await save(page).click()
+      await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+      const logs = await read<{ durationS: number; steps: typeof recipe.steps }[]>(page, logsKey)
+      expect(logs).toHaveLength(1)
+      expect(logs[0].durationS).toBeGreaterThanOrEqual(expected)
+      expect(logs[0].durationS).toBeLessThan(expected + 3)
+      expect(logs[0].steps).toEqual(recipe.steps)
+      expect(await read(page, 'brewmate.recipes.v1')).toEqual([recipe])
+      expect(await read(page, draftKey)).toBeNull()
+    })
+  }
+
+  test('refused draft or journal write does not lose the stopped time on retry', async ({ page }) => {
+    await open(page)
+    await page.clock.fastForward(240_000)
+    await page.evaluate(() => sessionStorage.setItem('deny-v60-draft', 'yes'))
+    await save(page).click()
+    await expect(page.getByText(/Не удалось зафиксировать время/)).toBeVisible()
+    expect(await read(page, logsKey)).toBeNull()
+    await page.evaluate(() => {
+      sessionStorage.removeItem('deny-v60-draft')
+      sessionStorage.setItem('deny-v60-log', 'yes')
+    })
+    await save(page).click()
+    await expect(page.getByText(/Не удалось сохранить чашку в журнал/)).toBeVisible()
+    expect(await read(page, logsKey)).toBeNull()
+    const draft = await read<{ status: string; elapsed: number; entryId: string }>(page, draftKey)
+    expect(draft).toMatchObject({ status: 'done', entryId: expect.any(String) })
+    await page.clock.fastForward(60_000)
+    await page.reload()
+    await dismissOfflineReadyPrompt(page)
+    await page.evaluate(() => sessionStorage.removeItem('deny-v60-log'))
+    await save(page).click()
+    await expect(page).toHaveURL(new RegExp('/journal/' + draft.entryId + '$'))
+    expect(await read(page, logsKey)).toEqual([
+      expect.objectContaining({ id: draft.entryId, durationS: Math.round(draft.elapsed), steps: recipe.steps }),
+    ])
+  })
+
+  test('double press and cleanup failure reopen the same saved cup after reload', async ({ page }) => {
+    await open(page)
+    await page.clock.fastForward(240_000)
+    await page.evaluate(() => sessionStorage.setItem('deny-v60-cleanup', 'yes'))
+    await save(page).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    const cupUrl = page.url()
+    const draft = await read<{ elapsed: number; entryId: string }>(page, draftKey)
+    const stored = await read(page, logsKey)
+    expect(stored).toEqual([expect.objectContaining({ id: draft.entryId, durationS: Math.round(draft.elapsed) })])
+    await page.goto(route)
+    await page.reload()
+    await dismissOfflineReadyPrompt(page)
+    await expect(page.getByText('Чашка уже записана в журнал.')).toBeVisible()
+    await page.evaluate(() => sessionStorage.removeItem('deny-v60-cleanup'))
+    await page.getByRole('button', { name: 'Открыть чашку', exact: true }).click()
+    await expect(page).toHaveURL(cupUrl)
+    expect(await read(page, logsKey)).toEqual(stored)
+    expect(await read(page, draftKey)).toBeNull()
+  })
+})

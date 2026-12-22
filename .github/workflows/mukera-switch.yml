@@ -1,0 +1,70 @@
+name: Mukera Switch
+
+on:
+  pull_request:
+    paths: &mukera_paths
+      - 'src/beans/**'
+      - 'src/BrewTimer.tsx'
+      - 'src/useBrewTimer.ts'
+      - 'src/brewlog/activeSession.ts'
+      - 'src/brewlog/cupDecision.ts'
+      - 'src/brewlog/switchCapacity.ts'
+      - 'src/CupDecision.tsx'
+      - 'src/cupDecision.css'
+      - 'src/recipeStart.ts'
+      - 'src/RecipeEditor.tsx'
+      - 'src/BeanView.tsx'
+      - 'src/App.tsx'
+      - 'src/types.ts'
+      - 'src/ai/**'
+      - 'src/FirstBagEntry.tsx'
+      - 'e2e/mukera-switch.pw.ts'
+      - 'playwright.mukera.config.ts'
+      - 'playwright.config.ts'
+      - 'scripts/e2e/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mukera-switch.yml'
+  push:
+    branches: [main]
+    paths: *mukera_paths
+
+permissions:
+  contents: read
+
+jobs:
+  mukera-switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test the Mukera Switch new recipe, timer and offline repeat
+        run: npx playwright test --config playwright.mukera.config.ts
+      - name: Upload Mukera Switch screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mukera-switch-walkthrough
+          path: |
+            test-results/**/mukera-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the Playwright report and traces
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mukera-switch-report
+          path: |
+            playwright-report/**
+            test-results/**
+          if-no-files-found: ignore
+          retention-days: 7

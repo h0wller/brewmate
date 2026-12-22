@@ -55,7 +55,9 @@
 }
 
 .cva-descriptor-choice {
-  --cva-tone: #8290a1;
+  --cva-tone-light: #687485;
+  --cva-tone-dark: #94a0af;
+  --cva-tone: var(--cva-tone-light);
   background: var(--bmux-panel);
   border: 1px solid var(--bmux-border);
   border-inline-start: 4px solid var(--cva-tone);
@@ -70,20 +72,26 @@
   overflow-wrap: anywhere;
 }
 
-.cva-descriptor-choice[data-tone="floral"] { --cva-tone: #c44c91; }
-.cva-descriptor-choice[data-tone="fruit"] { --cva-tone: #cd5a4d; }
-.cva-descriptor-choice[data-tone="berry"] { --cva-tone: #b63956; }
-.cva-descriptor-choice[data-tone="dried-fruit"] { --cva-tone: #b96144; }
-.cva-descriptor-choice[data-tone="citrus"] { --cva-tone: #c98e24; }
-.cva-descriptor-choice[data-tone="sour"] { --cva-tone: #b49a26; }
-.cva-descriptor-choice[data-tone="fermented"] { --cva-tone: #8c902f; }
-.cva-descriptor-choice[data-tone="green"] { --cva-tone: #4c925d; }
-.cva-descriptor-choice[data-tone="chemical"] { --cva-tone: #4980ad; }
-.cva-descriptor-choice[data-tone="papery-musty"] { --cva-tone: #3695a5; }
-.cva-descriptor-choice[data-tone="roast"] { --cva-tone: #c45b37; }
-.cva-descriptor-choice[data-tone="nut-cocoa"] { --cva-tone: #967359; }
-.cva-descriptor-choice[data-tone="spice"] { --cva-tone: #a04456; }
-.cva-descriptor-choice[data-tone="sweet"] { --cva-tone: #cf7747; }
+/* BrewMate accents follow SCA/WCR families, not the poster's exact swatches.
+   Keep the chip readable against its panel in either application theme. */
+[data-bmux][data-theme="dark"] .cva-descriptor-choice {
+  --cva-tone: var(--cva-tone-dark);
+}
+
+.cva-descriptor-choice[data-tone="floral"] { --cva-tone-light: #c44c91; --cva-tone-dark: #ee76b5; }
+.cva-descriptor-choice[data-tone="fruit"] { --cva-tone-light: #cd5a4d; --cva-tone-dark: #f68172; }
+.cva-descriptor-choice[data-tone="berry"] { --cva-tone-light: #b63956; --cva-tone-dark: #ef6b85; }
+.cva-descriptor-choice[data-tone="dried-fruit"] { --cva-tone-light: #ad4e57; --cva-tone-dark: #e87780; }
+.cva-descriptor-choice[data-tone="citrus"] { --cva-tone-light: #a66b14; --cva-tone-dark: #e7b342; }
+.cva-descriptor-choice[data-tone="sour"] { --cva-tone-light: #877312; --cva-tone-dark: #e0c941; }
+.cva-descriptor-choice[data-tone="fermented"] { --cva-tone-light: #777320; --cva-tone-dark: #c7ba4c; }
+.cva-descriptor-choice[data-tone="green"] { --cva-tone-light: #438854; --cva-tone-dark: #78b990; }
+.cva-descriptor-choice[data-tone="chemical"] { --cva-tone-light: #257a93; --cva-tone-dark: #6ac6e1; }
+.cva-descriptor-choice[data-tone="papery-musty"] { --cva-tone-light: #617b92; --cva-tone-dark: #a5b9cf; }
+.cva-descriptor-choice[data-tone="roast"] { --cva-tone-light: #c45b37; --cva-tone-dark: #e98766; }
+.cva-descriptor-choice[data-tone="nut-cocoa"] { --cva-tone-light: #906d68; --cva-tone-dark: #c49d96; }
+.cva-descriptor-choice[data-tone="spice"] { --cva-tone-light: #a04456; --cva-tone-dark: #dc7295; }
+.cva-descriptor-choice[data-tone="sweet"] { --cva-tone-light: #ad512b; --cva-tone-dark: #f19262; }
 
 .cva-descriptor-choice[data-checked="true"]:not(:has(input:focus-visible)) {
   outline: 1px solid var(--bmux-accent);
@@ -118,6 +126,7 @@
 .cva-editor > label,
 .cva-descriptive > label,
 .cva-intensity-fields > label,
+.cva-quality-fields > label,
 .cva-specific-notes > label {
   display: grid;
   gap: 6px;
@@ -125,7 +134,8 @@
   min-inline-size: 0;
 }
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), textarea, select) {
+.cva-descriptive :is(input:not([type=checkbox]), textarea, select),
+.cva-quality-fields select {
   display: block;
   width: 100%;
   min-inline-size: 0;
@@ -138,7 +148,8 @@
 }
 /* Keep the native select semantics/picker, but do not let WebKit paint a
    native dark control over the light theme's explicit panel and text colors. */
-.cva-descriptive .cva-intensity-fields select {
+.cva-descriptive .cva-intensity-fields select,
+.cva-quality-fields select {
   -webkit-appearance: none;
   appearance: none;
   padding-inline-end: 36px;
@@ -151,7 +162,8 @@
 }
 /* Textarea keeps its taller global min-height instead of the 44px control target. */
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), select) {
+.cva-descriptive :is(input:not([type=checkbox]), select),
+.cva-quality-fields select {
   min-height: var(--bmux-target);
 }
 .cva-modes {
@@ -183,3 +195,7 @@
 
 /* Long category names stay readable even in the compact two-column layout. */
 .cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }
+
+@media (forced-colors: active) {
+  .cva-quality-fields select { appearance: auto; background-image: none; }
+}

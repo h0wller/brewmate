@@ -1,0 +1,68 @@
+/* A lab sheet: serif headings, quiet hairlines, tabular figures. No web fonts, so it works offline. */
+body:has(> .v60-report) > #root { display: none; }
+
+.v60-report {
+  min-height: 100vh;
+  /* Background across the whole window, text in an A4-wide column. */
+  padding: 0 max(16px, env(safe-area-inset-right), (100% - 190mm) / 2) calc(32px + env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left), (100% - 190mm) / 2);
+  background: var(--bmux-bg);
+  color: var(--bmux-text);
+  font: 15px/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.v60-report-bar {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+  padding: calc(8px + env(safe-area-inset-top)) 0 8px;
+  background: var(--bmux-bg);
+}
+.v60-report-bar .btn { width: auto; margin: 0; min-height: 44px; }
+.v60-report :is(h1, h2, h3) { font-family: Georgia, 'Times New Roman', serif; }
+.v60-report h1 { font-size: 30px; line-height: 1.15; font-weight: 400; margin: 4px 0 8px; }
+.v60-report h1:focus { outline: none; }
+.v60-report h1:focus-visible { outline: 2px solid var(--bmux-accent); }
+.v60-report h2 {
+  font-size: 19px; font-weight: 400; margin: 28px 0 10px; padding-top: 8px;
+  border-top: 1px solid var(--bmux-text); break-after: avoid;
+}
+.v60-report h3 { font-size: 16px; margin: 0 0 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; break-after: avoid; }
+.v60-report h3 span { font: 13px system-ui, sans-serif; color: var(--bmux-muted); }
+.v60-report :is(h4, caption, dt, th, .v60-report-kicker) {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bmux-muted);
+}
+.v60-report h4 { margin: 10px 0 4px; break-after: avoid; }
+.v60-report p { margin: 6px 0; }
+.v60-report dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px 16px; margin: 6px 0; }
+.v60-report dd { margin: 1px 0 0; }
+.v60-report table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.v60-report caption { text-align: start; margin-bottom: 4px; }
+.v60-report :is(th, td) { text-align: start; vertical-align: top; padding: 5px 6px 5px 0; border-bottom: 1px solid var(--bmux-border); }
+.v60-report thead th[scope] { text-transform: none; letter-spacing: 0; font-size: 12px; overflow-wrap: anywhere; }
+.v60-report tbody th { overflow-wrap: normal; }
+.v60-report tbody th[scope] { font-size: 14px; text-transform: none; letter-spacing: 0; color: inherit; }
+.v60-report table { break-inside: avoid; }
+.v60-report-verdict strong { font: 400 21px/1.3 Georgia, 'Times New Roman', serif; }
+.v60-report-measurement { break-inside: avoid; }
+.v60-report-cup { border-top: 1px solid var(--bmux-border); padding: 10px 0 6px; break-inside: avoid; }
+.v60-report-note, .v60-report footer { font-size: 12px; color: var(--bmux-muted); }
+.v60-report-quote { white-space: pre-wrap; font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
+.v60-report footer { border-top: 1px solid var(--bmux-text); margin-top: 24px; }
+
+@media print {
+  /* Paper is always light, whatever theme the app uses. */
+  /* color-scheme too: a dark one paints the page margins dark. */
+  html[data-bmux]:has(.v60-report), html:has(.v60-report) body { background: #fff; color: #111; color-scheme: light; }
+  .v60-report[data-bmux][data-theme] {
+    --bmux-bg: #fff; --bmux-text: #111; --bmux-muted: #4a4a4a; --bmux-border: #b5b5b5;
+    color-scheme: light;
+  }
+  .v60-report { min-height: 0; padding: 0; font-size: 10pt; }
+  .v60-report-bar { display: none; }
+  .v60-report h1 { font-size: 22pt; }
+  .v60-report h2 { font-size: 13pt; margin-top: 16pt; }
+  .v60-report h3 { font-size: 11pt; }
+  .v60-report dl { grid-template-columns: repeat(4, 1fr); }
+  .v60-report-verdict { break-inside: avoid; }
+}

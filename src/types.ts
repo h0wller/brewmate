@@ -1,3 +1,5 @@
+import type { RoasterSourceV1 } from './beans/roasterPlan'
+import type { BeanElevationM } from './beans/beanFacts'
 import type { GrindSize } from './grinders/size'
 import type { WaterTdsBand } from './water/tds'
 
@@ -11,14 +13,14 @@ export interface BrewStep { valve?: SwitchValve; duration: number; pourTo: numbe
    настройка на конкретной кофемолке («22 клика»), уровень крупности и сама кофемолка.
    Настройки разных кофемолок между собой не конвертируются. */
 export interface Grind {
-  grinder?: { id: string; label?: string }  // id из каталога или 'custom'
+  grinder?: { id: string; label?: string; profileId?: string }  // id из каталога или 'custom'
   setting?: string                          // как выражено на этой кофемолке
   size?: GrindSize
 }
 
 /* «Моя кофемолка»: какая она и какую настройку пользователь ставит для каждого уровня */
 export interface GrinderProfile {
-  grinder?: { id: string; label?: string }
+  grinder?: Grind['grinder']
   calibration: Partial<Record<GrindSize, string>>
   redClix?: boolean
 }
@@ -35,13 +37,30 @@ export interface HistoricalReference {
 }
 
 export interface Recipe {
+  /** User-attested URL for an explicitly associated V60 plan. Never fetched. */
+  roasterSource?: RoasterSourceV1
+  /** Where the saved starting plan came from and why. Additive: old recipes have none. */
+  planOrigin?: {
+    version: 1
+    kind: 'history' | 'roaster' | 'base' | 'manual'
+    source: string
+    reason: string
+    considered: string[]
+    lotSourceUrl?: string
+  }
   reference?: HistoricalReference
   trial?: TrialMetadata
+  /** A one-variable V60 grinder trial requires its saved grinder profile at start/resume. */
+  grindTrial?: true
   id: string; title: string; method: string;
   beanId?: string
   beanRoastDate?: string
   /** User-selected coarse TDS category only; not a measured value or GH/KH result. */
   waterTdsBand?: WaterTdsBand
+  /** Planned composition only; never used as the actual water of a logged cup. */
+  waterPlan?: import('./water/profiles').WaterSnapshot
+  /** Intended water for this trial, distinct from the explicit cup selection. */
+  waterTrialTarget?: import('./water/profiles').WaterSnapshot
   doseG: number; waterG: number; tempC: number; grind?: Grind;
   steps: BrewStep[]; favorite?: boolean; createdAt: number;
   updatedAt?: number; // время последней правки (для слияния при синхронизации)
@@ -155,6 +174,10 @@ export interface BrewLog {
   beanRoastDate?: string
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
+  /** Water specified in the saved V60 or Switch plan, independent of the actual selection. */
+  waterPlan?: import('./water/profiles').WaterSnapshot
+  waterSnapshot?: import('./water/profiles').WaterSnapshot
+  waterTrialTarget?: import('./water/profiles').WaterSnapshot
   startedAt: number
   durationS: number
   finalG?: number         // последняя точка кривой при подтверждённом provenance; legacy: источник неизвестен; не масса напитка
@@ -168,13 +191,16 @@ export interface BrewLog {
 
 /* Что таймер передаёт приложению при «Записать в журнал»; остальное (id, даты) добавляет App */
 export type LogDraft = Pick<BrewLog,
-  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' |
+  'recipeId' | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'beanId' | 'beanRoastDate' | 'waterTdsBand' | 'waterPlan' | 'waterSnapshot' | 'waterTrialTarget' |
   'durationS' | 'finalG' | 'curve' | 'trial' | 'reference'>
 
 export interface BeanProfile {
   id: string
   name: string
   origin?: string
+  variety?: string
+  /** Label altitude in metres above sea level; a single value has equal bounds. */
+  elevationM?: BeanElevationM
   process?: string
   roastLevel?: 'light' | 'medium' | 'dark'
   agtron?: number

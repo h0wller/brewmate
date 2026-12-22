@@ -16,7 +16,7 @@ values ('<UUID ведущего>'::uuid, now() + interval '14 days')
 on conflict (user_id) do update set expires_at=excluded.expires_at, revoked_at=null;
 ```
 
-4. Включить на сервере CUPPING_HOST_AUTH_ENABLED=1, сохранив CUPPING_ENABLED=1 и CUPPING_SCA103_ENABLED=1. После применения конфигурации заново открыть Каппинг → SCA-103 → Вместе, войти и создать комнату. Проверить QR в чистом профиле. Создать SCA-104 с тем же входом.
+4. Включить на сервере CUPPING_HOST_AUTH_ENABLED=1, сохранив CUPPING_ENABLED=1 и CUPPING_SCA103_ENABLED=1. После применения конфигурации заново открыть Каппинг → SCA-103 → Настроить комнату, войти и создать комнату. Проверить QR в чистом профиле. Создать SCA-104 с тем же входом.
 
 ## Отзыв и откат
 

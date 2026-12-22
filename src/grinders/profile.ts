@@ -3,7 +3,7 @@ import type { GrindSize } from './size'
 import { GRIND_SIZES } from './size'
 import { normalizeGrind } from './grind'
 import { safeWrite } from '../storageError'
-import { allPresetSettings, getGrinderScale } from './presets'
+import { allPresetSettings } from './presets'
 import type { PhotoGrindProfile } from '../grind/store'
 
 export const GRINDER_KEY = 'brewmate.grinder.v1'
@@ -47,17 +47,11 @@ export function smartSettingFor(
   p: GrinderProfile,
   size: GrindSize,
   _coarseness?: number,
-  photoProfiles: PhotoGrindProfile[] = [],
+  _photoProfiles: PhotoGrindProfile[] = [],
 ): string | undefined {
   const manual = p.calibration[size]
   if (manual && !manual.trim().startsWith(APPROX)) return manual
-  const photo = p.grinder?.id
-    ? photoProfiles.find(x => x.grinderId === p.grinder?.id && x.size === size)
-    : undefined
-  if (photo) {
-    const unit = getGrinderScale(p.grinder?.id)?.unit
-    return `${photo.setting}${unit ? ` ${unit}` : ''}`
-  }
+  // Earlier photo suggestions remain in backup/history, not in new brew instructions.
   return undefined
 }
 

@@ -1,0 +1,150 @@
+{
+  "formatVersion": 1,
+  "revision": 3,
+  "entries": [
+    {
+      "id": "process:washed",
+      "title": {
+        "ru": "Мытая обработка",
+        "en": "Washed processing"
+      },
+      "text": {
+        "ru": "Перед сушкой с зерна удаляют кожицу и мякоть ягоды. Термин описывает обработку, а не гарантирует вкус этой партии.",
+        "en": "The fruit skin and pulp are removed before drying. The term describes processing, not a guaranteed flavour for this lot."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "process:natural",
+      "title": {
+        "ru": "Натуральная обработка",
+        "en": "Natural processing"
+      },
+      "text": {
+        "ru": "Кофе сушат в целой ягоде. По названию метода нельзя узнать, насколько фруктовой или ферментной будет эта чашка.",
+        "en": "The coffee dries inside the whole cherry. The process name alone does not determine the fruit or fermentation notes of this cup."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "process:honey",
+      "title": {
+        "ru": "Обработка хани",
+        "en": "Honey processing"
+      },
+      "text": {
+        "ru": "Кожицу снимают, а при сушке оставляют часть липкого слоя вокруг зерна. Название не означает, что в кофе добавили мёд.",
+        "en": "The skin is removed and some sticky fruit layer remains during drying. The name does not mean honey was added."
+      },
+      "source": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10981654/"
+    },
+    {
+      "id": "variety:bourbon",
+      "title": {
+        "ru": "Bourbon",
+        "en": "Bourbon"
+      },
+      "text": {
+        "ru": "Разновидность арабики. Каталог описывает её агрономические свойства и потенциал качества, а не вкус конкретной пачки.",
+        "en": "An Arabica variety. The catalogue describes agronomic traits and quality potential, not the flavour of this particular bag."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/bourbon"
+    },
+    {
+      "id": "variety:caturra",
+      "title": {
+        "ru": "Caturra",
+        "en": "Caturra"
+      },
+      "text": {
+        "ru": "Компактная разновидность арабики. Размер растения не подсказывает градусы воды или настройку помола.",
+        "en": "A compact Arabica variety. Plant stature does not establish water temperature or grind setting."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/caturra"
+    },
+    {
+      "id": "variety:sl28",
+      "title": {
+        "ru": "SL28",
+        "en": "SL28"
+      },
+      "text": {
+        "ru": "SL28 — разновидность арабики, которую отобрали в Кении в 1935 году. Её выращивают и в Уганде, поэтому по надписи SL28 на пачке нельзя определить страну происхождения кофе.",
+        "en": "SL28 is an Arabica variety selected in Kenya in 1935. It is also grown in Uganda, so the name SL28 on a bag alone cannot tell you where the coffee was grown."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/sl28"
+    },
+    {
+      "id": "origin",
+      "title": {
+        "ru": "Происхождение и высота",
+        "en": "Origin and elevation"
+      },
+      "text": {
+        "ru": "Терруар — условия выращивания, не только страна или высота. Влияние высоты может меняться с затенением и обработкой.",
+        "en": "Terroir describes growing conditions, not just country or elevation. The relationship with elevation can vary with shade and processing."
+      },
+      "source": "https://pubmed.ncbi.nlm.nih.gov/29433216/"
+    },
+    {
+      "id": "variety:typica",
+      "title": {
+        "ru": "Typica",
+        "en": "Typica"
+      },
+      "text": {
+        "ru": "Одна из исторически значимых разновидностей арабики. Каталог описывает агрономические свойства и потенциал качества, а не вкус конкретной пачки.",
+        "en": "One of the historically significant Arabica varieties. The catalogue describes agronomic traits and quality potential, not the flavour of a particular bag."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/typica"
+    },
+    {
+      "id": "variety:gesha",
+      "title": {
+        "ru": "Gesha (Panama)",
+        "en": "Gesha (Panama)"
+      },
+      "text": {
+        "ru": "Разновидность арабики, известная по панамским аукционным лотам. Название Gesha на пачке само по себе не подтверждает панамскую линию.",
+        "en": "An Arabica variety known from Panama auction lots. The name Gesha on a bag alone does not confirm the Panama line."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/geisha-panama"
+    },
+    {
+      "id": "variety:pacamara",
+      "title": {
+        "ru": "Pacamara",
+        "en": "Pacamara"
+      },
+      "text": {
+        "ru": "Разновидность арабики с очень крупными зёрнами. Размер зерна и потенциал качества в каталоге не определяют вкус конкретной чашки.",
+        "en": "An Arabica variety with very large beans. Bean size and catalogue quality potential do not determine the flavour of a particular cup."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/pacamara"
+    },
+    {
+      "id": "variety:sl34",
+      "title": {
+        "ru": "SL34",
+        "en": "SL34"
+      },
+      "text": {
+        "ru": "Разновидность арабики, отобранная в Кении в конце 1930-х. Сходство названия с SL28 не доказывает родство разновидностей.",
+        "en": "An Arabica variety selected in Kenya in the late 1930s. Similarity of the name to SL28 does not establish a genetic relationship."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/sl34"
+    },
+    {
+      "id": "variety:ruiru 11",
+      "title": {
+        "ru": "Ruiru 11",
+        "en": "Ruiru 11"
+      },
+      "text": {
+        "ru": "Компактный кенийский гибрид, устойчивый к болезни кофейных ягод (CBD) и толерантный к листовой ржавчине. Это свойства растения, а не прогноз вкуса чашки.",
+        "en": "A compact Kenyan hybrid resistant to coffee berry disease (CBD) and tolerant to coffee leaf rust. These are plant traits, not a prediction of cup flavour."
+      },
+      "source": "https://varieties.worldcoffeeresearch.org/varieties/ruiru-11"
+    }
+  ]
+}

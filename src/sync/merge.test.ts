@@ -353,6 +353,19 @@ describe('BrewLog provenance sanitization and compatibility', () => {
 })
 
 describe('sanitizeData', () => {
+  it('keeps recipe water as a clean snapshot without inventing measured values', () => {
+    const data = sanitizeData({ recipes: [
+      { id: 'planned', waterTdsBand: 'low', waterPlan: { id: 'profile', name: 'Фильтр', gh: 0, tds: -7, source: 'Private note' } },
+      { id: 'invalid', waterPlan: { gh: 0 } },
+      { id: 'old', waterTdsBand: 'high' },
+    ] })
+    expect(data.recipes[0]).toMatchObject({ waterTdsBand: 'low', waterPlan: { name: 'Фильтр', gh: 0 } })
+    expect(data.recipes[0].waterPlan).toEqual({ name: 'Фильтр', gh: 0 })
+    expect(data.recipes[1]).not.toHaveProperty('waterPlan')
+    expect(data.recipes[2]).toMatchObject({ waterTdsBand: 'high' })
+    expect(data.recipes[2]).not.toHaveProperty('waterPlan')
+  })
+
   it('мусор на входе даёт пустые данные', () => {
     expect(sanitizeData(null)).toEqual(emptyData())
     expect(sanitizeData('строка')).toEqual(emptyData())
@@ -505,6 +518,31 @@ describe('замеры помола в слиянии', () => {
     expect(d.grindChecks).toHaveLength(1)
     expect(d.grindChecks[0].id).toBe('a')
     expect([d.grindChecks[0].createdAt, d.grindChecks[0].updatedAt]).toEqual([7, 7])
+  })
+  it('флаги и калибровка переживают слияние, побеждает более свежая правка', () => {
+    const m = mergeData(
+      data({ grindChecks: [chk('a', 1, { flags: [], calibrationFactor: 1, updatedAt: 5 })] }),
+      data({ grindChecks: [chk('a', 1, { flags: ['clumps'], calibrationFactor: 0.9, updatedAt: 9 })] }),
+    )
+    expect(m.grindChecks).toHaveLength(1)
+    expect(m.grindChecks[0]).toMatchObject({ flags: ['clumps'], calibrationFactor: 0.9, updatedAt: 9 })
+  })
+  it('повторный импорт той же копии не множит замеры', () => {
+    const incoming = data({ grindChecks: [chk('a', 1, { flags: [] })] })
+    const once = mergeData(data({ grindChecks: [chk('a', 1, { flags: [] })] }), incoming)
+    expect(mergeData(once, incoming).grindChecks.map(c => c.id)).toEqual(['a'])
+  })
+  it('невалидные flags отбрасываются, старая запись остаётся без поля', () => {
+    const d = sanitizeData({
+      grindChecks: [
+        chk('mixed', 1, { flags: ['clumps', 'weird', 'clumps'] as never }),
+        chk('old', 2),
+        chk('nonArray', 3, { flags: 'clumps' as never }),
+      ],
+    })
+    expect(d.grindChecks.find(c => c.id === 'mixed')!.flags).toEqual(['clumps'])
+    expect(Object.hasOwn(d.grindChecks.find(c => c.id === 'old')!, 'flags')).toBe(false)
+    expect(Object.hasOwn(d.grindChecks.find(c => c.id === 'nonArray')!, 'flags')).toBe(false)
   })
 })
 

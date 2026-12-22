@@ -2,7 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect, test, webkit } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
+
+async function openManual(page: Page) {
+  const field = page.getByRole('combobox', { name: 'Что изменить' })
+  if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
+  return field
+}
 
 test('two actual journal writes and a cold offline V60 repeat', async ({ request }) => {
   test.setTimeout(60_000)
@@ -30,7 +37,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     if (await notice.isVisible()) await notice.click()
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     expect(await records()).toEqual([])
-    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     await page.getByRole('button', { name: 'Начать с V60', exact: true }).click()
     await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
     await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('v60')
@@ -49,7 +56,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await brew()
     const [first] = await records()
     expect(first.doseG).toBe(15)
-    await page.getByRole('navigation', { name: 'Основная навигация' }).getByText('Заварить', { exact: true }).click()
+    await page.getByRole('navigation', { name: 'Основная навигация' }).getByText('Рецепты', { exact: true }).click()
     await page.getByText(initial.title, { exact: true }).click()
     await page.getByRole('button', { name: /Изменить рецепт/ }).click()
     await page.getByRole('button', { name: /связаны/ }).click()
@@ -78,6 +85,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     const panel = page.getByRole('region', { name: 'Сравнение чашек' })
     await panel.getByLabel('Первая чашка').selectOption(first.id)
     await panel.getByLabel('Вторая чашка').selectOption(second.id)
+    await panel.getByText('Подробнее', { exact: true }).click()
     await expect(panel.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
     expect(await raw()).toBe(saved)
     console.log('Offline journal: 2 cups, dose 15 → 15.8 g; water, temperature, pours unchanged')
@@ -92,13 +100,13 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await page.clock.install({ time: winner.createdAt + 86_400_000 })
     const response = await page.goto('/#/')
     expect(response?.fromServiceWorker()).toBe(true)
-    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     const card = page.locator('.card').filter({ hasText: winner.title })
     await expect(card).toContainText('V60 · Эфиопия')
     await card.getByText(winner.title, { exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
-    await expect(page.locator('.timer-page')).toContainText('Помол · 24 клика')
+    await expect(page.locator('.timer-page')).toContainText('Помол · Настройка из исходного плана · 24 клика')
     expect(page.url()).toContain(winner.id)
     expect((await recipes()).find(r => r.id === winner.id)).toMatchObject({
       method: 'v60', beanId: second.beanId, beanRoastDate: second.beanRoastDate, grind: second.grind,
@@ -134,7 +142,7 @@ test('quick local decision → manual dose trial → compare → save plan offli
   const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]') as BrewLog[])
   const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]') as Recipe[])
   if (await button('Понятно').isVisible()) await button('Понятно').click()
-  await button('Заварить').click()
+  await button('Рецепты').click()
   await button('Начать с V60').click()
   await button('Сохранить').click()
   const [initial] = await recipes()
@@ -151,6 +159,8 @@ test('quick local decision → manual dose trial → compare → save plan offli
   await button('Не повторять').click()
   await expect(button('Не повторять')).toHaveAttribute('aria-pressed', 'true')
   await button('Доработать').click()
+  const field = await openManual(page)
+  await field.selectOption('doseG')
   const dose = page.getByLabel('Новая доза кофе, г')
   const trial = button('Создать пробу с новой дозой')
   await dose.fill('15')
@@ -200,6 +210,12 @@ test('quick local decision → manual dose trial → compare → save plan offli
   const [saved] = await recipes()
   expect(saved).toMatchObject({ doseG: 15.8, waterG: initial.waterG, steps: initial.steps })
   expect(saved.id).not.toBe(candidate.id)
+  const savedRecipes = await recipes()
+  await page.goto('/#/journal/' + both[0].id)
+  await button('Сохранить удачный план').click()
+  await expect(button('Старт')).toBeEnabled()
+  expect(page.url()).toContain(saved.id)
+  expect(await recipes()).toEqual(savedRecipes)
   expect(await logs()).toEqual(both)
 })
 
@@ -218,6 +234,8 @@ test('trial checks fresh source, markers and recipe write before retaining a lin
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   if (await button('Понятно').isVisible()) await button('Понятно').click()
   await button('Доработать').click()
+  const field = await openManual(page)
+  await field.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('16')
   const create = button('Создать пробу с новой дозой')
   const panel = page.getByRole('region', { name: 'Быстрая оценка' })
@@ -257,7 +275,7 @@ test('Today preserves opaque timer drafts while showing valid paused sessions', 
   }, { opaque: raw })
   await page.goto('/#/')
   await expect(page.getByRole('button', { name: 'Продолжить · draft-paused', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
   await expect(page.getByText('draft-unknown', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('brewmate.active-brew.v1:draft-unknown'))).toBe(raw)
 })
@@ -279,7 +297,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await page.goto('/')
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     if (await button('Понятно').isVisible()) await button('Понятно').click()
-    await button('Заварить').click()
+    await button('Рецепты').click()
     await button('Начать с V60').click()
     await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
     await page.getByLabel('Настройка', { exact: true }).fill('24 клика')
@@ -311,7 +329,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await page.goto('/')
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
-    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     const card = page.locator('.card').filter({ hasText: winner.title })
     await expect(card).toContainText('V60 · Эфиопия · 2026-05-01')
     await expect(card).toContainText('24 клика')
@@ -319,7 +337,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     expect(page.url()).toContain(winner.id)
     await expect(page.locator('.timer-page')).toContainText('V60 · Эфиопия')
-    await expect(page.locator('.timer-page')).toContainText('Помол · 24 клика')
+    await expect(page.locator('.timer-page')).toContainText('Помол · Настройка из исходного плана · 24 клика')
     await expect(page.locator('.timer-facts span')).toHaveText(['15 г кофе', '250 г воды', '93 °C'])
     await page.getByRole('button', { name: /Изменить рецепт/ }).click()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
@@ -369,7 +387,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   await page.reload()
   const notice = page.getByRole('button', { name: 'Понятно' })
   if (await notice.isVisible()) await notice.click()
-  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
   for (const [i, message] of ['В профиле другая кофемолка', 'Кофемолка не подтверждена', 'Помол не указан'].entries()) {
     await page.getByText(recipes[i].title, { exact: true }).click()
@@ -381,9 +399,20 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
     expect(saved[i].grind).toEqual(recipes[i].grind)
   }
+  await page.getByText('Без модели', { exact: true }).click()
+  await page.clock.install()
+  await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  await page.clock.fastForward(91_000)
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await page.getByRole('button', { name: 'Доработать', exact: true }).click()
+  const fields = await openManual(page)
+  await expect(fields.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе', 'Температуру воды', 'Профиль воды'])
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0])
+  expect(log.grind).toEqual(recipes[1].grind)
 })
 
-test('two paused V60 trials keep separate clocks and plans across cold offline restart', async ({ browserName, baseURL, request }, info) => {
+test('three paused V60 trials keep separate clocks and plans across cold offline restart', async ({ browserName, baseURL, request }, info) => {
+  test.setTimeout(60_000)
   const profile = info.outputPath('paused-profile')
   const browser = browserName === 'webkit' ? webkit : chromium
   const launch = (offline: boolean) => browser.launchPersistentContext(profile, {
@@ -391,12 +420,13 @@ test('two paused V60 trials keep separate clocks and plans across cold offline r
   })
   const source: BrewLog = {
     id: 'source', method: 'v60', title: 'Вчера', createdAt: 100001, startedAt: 1, durationS: 100,
-    beanId: 'lot', doseG: 15, waterG: 250, tempC: 93, grind: { setting: '24 клика' },
+    beanId: 'lot', beanRoastDate: '2026-05-01', doseG: 15, waterG: 250, tempC: 93, grind: { grinder: { id: 'comandante-c40', label: 'Профиль A' }, setting: '24 клика' },
     steps: [{ duration: 100, pourTo: 250 }],
   }
   const trials = [
-    { field: 'doseG', label: 'Новая доза кофе, г', value: 16, unit: 'г', action: 'дозой', seconds: 12 },
-    { field: 'tempC', label: 'Новая температура воды, °C', value: 95, unit: '°C', action: 'температурой', seconds: 31 },
+    { field: 'doseG', label: 'Новая доза кофе, г', value: 16, resume: '16 г', action: 'новой дозой', seconds: 12 },
+    { field: 'tempC', label: 'Новая температура воды, °C', value: 95, resume: '95 °C', action: 'новой температурой', seconds: 31 },
+    { field: 'grind', label: 'Новая настройка помола', value: '25 кликов', resume: 'помол · 25 кликов', action: 'новым помолом', seconds: 23 },
   ] as const
   expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
   let context = await launch(false)
@@ -404,47 +434,226 @@ test('two paused V60 trials keep separate clocks and plans across cold offline r
     let page = await context.newPage()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
-    await page.addInitScript(cup => localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup])), source)
-    await page.goto('/#/journal/source')
+    await page.goto('/#/grinder')
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
     if (await button('Понятно').isVisible()) await button('Понятно').click()
-    await button('Доработать').click()
+    await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
+    await button('Comandante C40').click()
+    await page.getByLabel('Имя профиля кофемолки').fill('Профиль A')
+    source.grind!.grinder = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder)
+    expect(source.grind!.grinder?.profileId).toBeTruthy()
+    await page.evaluate(cup => {
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([
+        { id: cup.beanId, name: 'Кения', roastDate: cup.beanRoastDate, createdAt: 1 },
+      ]))
+      localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]), 'Повторить')
+    }, source)
+    await page.reload()
+    const fromBean = async () => {
+      await page.goto('/#/beans/lot')
+      await page.getByRole('region', { name: 'Удачная чашка V60' }).getByRole('link', { name: 'Изменить один параметр' }).click()
+      await expect(button('Повторить')).toHaveAttribute('aria-pressed', 'true')
+    }
+    await fromBean()
     await page.clock.install()
     await context.setOffline(true)
+    const elapsedByTrial = new Map<string, string>()
     for (const trial of trials) {
       await page.getByRole('combobox', { name: 'Что изменить' }).selectOption(trial.field)
       await page.getByLabel(trial.label).fill(String(trial.value))
-      await button('Создать пробу с новой ' + trial.action).click()
+      await button('Создать пробу с ' + trial.action).click()
       await button('Старт').click()
       await page.clock.fastForward(trial.seconds * 1000)
       await button('Пауза').click()
-      await expect(page.getByRole('timer')).toHaveText('0:' + trial.seconds)
-      await page.goto('/#/journal/source')
+      const elapsed = (await page.getByRole('timer').innerText()).trim()
+      expect(elapsed).toMatch(new RegExp('^0:(' + [trial.seconds, trial.seconds + 1, trial.seconds + 2].join('|') + ')$'))
+      elapsedByTrial.set(trial.field, elapsed)
+      await fromBean()
     }
     const before = await recipes()
-    expect(before).toHaveLength(2)
+    expect(before).toHaveLength(3)
+    const grindTrial = before.find(r => r.grind?.setting === '25 кликов')!
+    expect(grindTrial).toMatchObject({
+      beanId: source.beanId, waterG: source.waterG, doseG: source.doseG, tempC: source.tempC,
+      steps: source.steps, grind: { ...source.grind, setting: '25 кликов' },
+    })
     await context.close()
     context = await launch(true)
     page = await context.newPage()
     await page.clock.install()
-    await page.goto('/#/journal/source')
+    await fromBean()
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     for (const trial of [...trials, ...trials]) {
-      const plan = before.find(r => r[trial.field] === trial.value)!
+      const field = trial.field
+      const plan = field === 'grind' ? grindTrial : before.find(r => r[field] === trial.value)!
       await page.getByRole('combobox', { name: 'Незавершённая проба' }).selectOption(plan.id)
-      await button(`Продолжить пробу · ${trial.value} ${trial.unit}`).click()
+      await button(`Продолжить пробу · ${trial.resume}`).click()
       await expect(button('Продолжить')).toBeEnabled()
       expect(page.url()).toContain(plan.id)
       await expect(page.locator('.timer-facts span')).toHaveText([
         trial.field === 'doseG' ? '16 г кофе' : '15 г кофе', '250 г воды', trial.field === 'tempC' ? '95 °C' : '93 °C',
       ])
       await page.clock.fastForward(5000)
-      await expect(page.getByRole('timer')).toHaveText('0:' + trial.seconds)
-      await page.goto('/#/journal/source')
+      await expect(page.getByRole('timer')).toHaveText(elapsedByTrial.get(field)!)
+      await fromBean()
     }
+    await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('grind')
+    await page.getByLabel('Новая настройка помола').fill('25 КЛИКОВ')
+    await expect(button('Создать пробу с новым помолом')).toBeDisabled()
+    await expect(page.getByText(/Такая проба уже есть/)).toBeVisible()
     expect(await recipes()).toEqual(before)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([source])
+    await button('Продолжить пробу · помол · 25 кликов').click()
+    await button('Продолжить').click()
+    await page.clock.fastForward(101_000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await page.getByText('Сравнить с исходной чашкой').click()
+    await expect(page.getByRole('list', { name: 'Что изменилось в плане' }).getByRole('listitem'))
+      .toHaveText(['Помол по плану: 24 клика → 25 кликов'])
+    const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+    expect(logs).toHaveLength(2)
+    expect(logs[1]).toEqual(source)
+    await expect(page.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')).toHaveText(['Повторить', '—'])
+    expect(logs[0]).toMatchObject({ recipeId: grindTrial.id, grind: grindTrial.grind,
+      beanId: source.beanId, waterG: source.waterG, doseG: source.doseG, tempC: source.tempC, steps: source.steps })
+  } finally {
+    await context.close()
+  }
+})
+
+for (const width of [320, 390]) test(`rated V60 → choose one change → idle trial at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 760 })
+  const plan = {
+    method: 'v60', doseG: 15, waterG: 250, tempC: 93, beanId: 'lot', beanRoastDate: '2026-03-01',
+    grind: { setting: '24 клика' }, steps: [{ duration: 30, pourTo: 45 }, { duration: 90, pourTo: 250 }],
+  }
+  const source = {
+    ...plan, id: 'cup', title: 'Утро', startedAt: 1, createdAt: 2, durationS: 120,
+    // The historical composition is still available without the saved profile.
+    waterSnapshot: { name: 'Фильтр', gh: 0, alkalinity: 12.5, tds: 87 },
+  }
+  await page.addInitScript(cup => {
+    if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+  }, source)
+  await page.goto('/#/journal/cup')
+  await expect(page.getByRole('heading', { name: source.title, exact: true })).toBeVisible()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+  const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]') as Recipe[])
+  await button('Оценка: 4 из 5').click()
+  await expect.poll(async () => (await logs())[0].rating).toBe(4)
+  const rated = await logs()
+  await button('Доработать').click()
+  await expect(page.locator('.taste-guided')).toContainText('Что понравилось?')
+  await expect(page.locator('.taste-guided')).toContainText('Что хочется улучшить?')
+  const field = await openManual(page)
+  await expect(field).toHaveValue('')
+  await expect(page.getByRole('button', { name: /^Создать пробу/ })).toHaveCount(0)
+  expect(await recipes()).toHaveLength(0)
+  await field.selectOption('tempC')
+  await page.getByLabel('Новая температура воды, °C').fill('94')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  await page.clock.install()
+  await button('Создать пробу с новой температурой').click()
+  await expect(button('Старт')).toBeEnabled()
+  await expect(page.getByText(/^Исходная чашка · Утро · .*\d{2}:\d{2}/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  await expect(page.getByText(/^Вода исходной чашки · Фильтр/))
+    .toContainText('GH 0 мг/л CaCO₃ · Щёлочность 12.5 мг/л CaCO₃ · TDS 87 мг/л')
+  await expect(page.getByRole('combobox', { name: /Вода для этой чашки/ })).toHaveValue('')
+  await page.clock.fastForward(5000)
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  const trials = await recipes()
+  expect(trials).toHaveLength(1)
+  expect(trials[0]).toMatchObject({ ...plan, tempC: 94 })
+  expect(new URL(page.url()).hash).toBe('#/brew/' + trials[0].id)
+  expect(await logs()).toEqual(rated)
+})
+
+for (const width of [320, 390]) test(`custom V60 from the first bag survives a cold offline restart at ${width}px`, async ({ browserName, baseURL }, info) => {
+  const browser = browserName === 'webkit' ? webkit : chromium
+  const launch = (offline: boolean) => browser.launchPersistentContext(info.outputPath('custom-v60'), {
+    baseURL, offline, isMobile: true, hasTouch: true, viewport: { width, height: width === 320 ? 568 : 844 },
+  })
+  let context = await launch(false)
+  try {
+    let page = context.pages()[0]
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]') as Recipe[])
+    const journal = () => page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))
+    await page.goto('/#/')
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    if (await button('Понятно').isVisible()) await button('Понятно').click()
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Эфиопия Сидамо')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('v60')
+    const lot = page.url()
+    const starter = page.getByRole('region', { name: 'Стартовый рецепт' })
+    const customize = starter.getByRole('button', { name: 'Создать свой рецепт' })
+    await expect(customize).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const temperature = page.getByLabel('Температура, °C', { exact: true })
+    for (const exit of ['button', 'browser']) {
+      await customize.click()
+      await expect(temperature).toHaveValue('93')
+      await temperature.fill('89')
+      if (exit === 'button') await button('← Назад').click()
+      else await page.goBack()
+      await expect(customize).toBeVisible()
+      await button('Рецепты').click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      await expect(page.locator('.recipe-card')).toHaveCount(0)
+      expect(await recipes()).toHaveLength(0)
+      await page.goto(lot)
+    }
+    await starter.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await expect(button('Старт')).toBeEnabled()
+    const [original] = await recipes()
+    await page.clock.install()
+    await button('Старт').click()
+    await page.clock.fastForward(181000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toBeVisible()
+    const before = await journal()
+    expect(JSON.parse(before!)).toHaveLength(1)
+    await page.goto(lot)
+    await customize.click()
+    await expect(page.getByText('Зерно · Эфиопия Сидамо', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('15')
+    await expect(page.getByLabel('Вода, г', { exact: true })).toHaveValue('240')
+    await expect(button('Удалить рецепт')).toHaveCount(0)
+    expect(await recipes()).toEqual([original])
+    await expect(temperature).toHaveValue('93')
+    await temperature.fill('91')
+    expect(await recipes()).toEqual([original])
+    await button('Сохранить').click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    await context.setOffline(true)
+    await context.close()
+    context = await launch(true)
+    page = await context.newPage()
+    await page.goto('/#/')
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    await button('Рецепты').click()
+    const saved = await recipes()
+    expect(saved).toHaveLength(2)
+    const [custom, source] = saved
+    expect(source).toEqual(original)
+    expect(custom.id).not.toBe(source.id)
+    expect(custom).toMatchObject({ method: 'v60', beanId: source.beanId, doseG: 15, waterG: 240,
+      tempC: 91, steps: source.steps, grind: source.grind })
+    await page.getByText(custom.title, { exact: true }).click()
+    await expect(page.locator('.timer-facts span')).toHaveText(['15 г кофе', '240 г воды', '91 °C'])
+    await expect(button('Старт')).toBeEnabled()
+    await page.clock.install()
+    await page.clock.fastForward(5000)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    expect(await journal()).toEqual(before)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   } finally {
     await context.close()
   }

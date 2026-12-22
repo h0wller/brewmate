@@ -1,0 +1,114 @@
+.first-bag.card {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  cursor: default;
+}
+.first-bag h2, .first-bag p, .starter-recipe h2, .starter-recipe p { margin: 0; }
+.first-bag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.first-bag .btn, .first-bag-gallery, .starter-recipe .btn {
+  min-block-size: 44px;
+  margin-block: 0;
+}
+.first-bag-fields, .first-bag-fields label, .starter-recipe, .starter-recipe label {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+.first-bag-fields input, .first-bag-fields select, .first-bag-fields textarea, .starter-recipe select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+.first-bag-fields details label, .starter-recipe details > :not(summary) { margin-block: 8px 0; }
+.first-bag-fields summary, .starter-recipe summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.first-bag-fields summary::marker, .starter-recipe summary::marker { color: var(--accent); }
+.starter-recipe { gap: 14px; }
+.starter-recipe .starter-plan { overflow-wrap: anywhere; }
+
+.first-bag-fields input, .first-bag-fields select, .first-bag-fields textarea, .starter-recipe select {
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+  border: 1px solid var(--bmux-muted);
+  border-radius: 10px;
+  padding-inline: 10px;
+}
+.first-bag-gallery { padding-inline: 8px; }
+.first-bag-photo {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+}
+.first-bag-photo img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: min(30vh, 14rem);
+  @media (max-height: 640px) { max-block-size: 8rem; }
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--bmux-surface);
+}
+
+.first-bag-bean-facts {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.first-bag-bean-facts legend { padding: 0; margin-block-end: 8px; }
+.bean-elevation-field { display: grid; gap: 6px; min-inline-size: 0; }
+.bean-elevation-field input[aria-invalid="true"] { border-color: var(--warn, #ff6961); }
+.card.starter-recipe {
+  display: grid;
+  align-items: normal;
+  cursor: default;
+  gap: 10px;
+}
+
+.first-bag-label-text { min-inline-size: 0; overflow-wrap: anywhere; }
+.first-bag-label-text > summary { cursor: pointer; padding-block: 10px; }
+.first-bag-label-text:not([open]) > :not(summary) { display: none; }
+.first-bag-label-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.first-bag-label-lines .btn {
+  inline-size: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.first-bag-label-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.first-bag-field-source {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.first-bag-scan { gap: 6px; }
+.first-bag-scan > label { gap: 3px; }
+.first-bag-scan > label > textarea[required] {
+  field-sizing: content;
+  padding-block: 9px;
+  overflow-wrap: anywhere;
+}
+
+.first-bag-plan-actions {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+}
+.first-bag-plan-actions .btn { padding: 8px; }

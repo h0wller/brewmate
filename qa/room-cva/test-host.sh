@@ -34,8 +34,10 @@ insert into bm_cupping_v1.hosts(user_id, expires_at)
 values (:'host_id'::uuid, now() + interval '14 days')
 on conflict (user_id) do update set expires_at=excluded.expires_at, revoked_at=null;
 SQL
+docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres < qa/room-cva/host-security.sql
 rest=$(docker run -d --network bm-host-qa -p 127.0.0.1:54992:3000 \
   -e PGRST_DB_URI=postgres://postgres@bm-host-db:5432/postgres -e PGRST_DB_ANON_ROLE=anon postgrest/postgrest:v12.2.12)
+curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:54992/ >/dev/null
 export BM_HOST_TEST_DB="$db"
 npx playwright test -c playwright.room-host.config.ts "$@"
 BM_HOST_TEST_CODE_ONLY=1 npx playwright test -c playwright.room-host.config.ts "$@"

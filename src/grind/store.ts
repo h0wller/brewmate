@@ -3,6 +3,7 @@ import { SIEVE_REFERENCES } from './target'
 import type { SieveBracket } from './target'
 import { GRIND_SIZES } from '../grinders/size'
 import type { Taste } from './advise'
+import type { QualityFlag } from './analyze'
 import type { CurvePoint } from './curve'
 import { safeWrite } from '../storageError'
 
@@ -23,6 +24,7 @@ export interface GrindCheck {
   sieveBracket?: SieveBracket
   rawD50?: number
   calibrationFactor?: number
+  flags?: QualityFlag[]      // undefined — не записано (старая запись); [] — записано «флагов нет»
 }
 
 export const GRIND_CHECKS_KEY = 'brewmate.grindchecks.v1'
@@ -35,6 +37,19 @@ export const capChecks = (list: GrindCheck[]): GrindCheck[] =>
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+const QUALITY_FLAGS: readonly QualityFlag[] = ['few_particles', 'too_dense', 'low_resolution', 'clumps']
+
+/* Только известные флаги, без дублей. Не-массив → поле отсутствует (старая запись).
+   Пустой массив сохраняем: это записанное «флагов нет», а не пропуск. */
+const cleanFlags = (v: unknown): QualityFlag[] | undefined => {
+  if (!Array.isArray(v)) return undefined
+  const out: QualityFlag[] = []
+  for (const f of v) {
+    if (QUALITY_FLAGS.includes(f as QualityFlag) && !out.includes(f as QualityFlag)) out.push(f as QualityFlag)
+  }
+  return out
+}
+
 export function sanitizeChecks(raw: unknown): GrindCheck[] {
   if (!Array.isArray(raw)) return []
   const out: GrindCheck[] = []
@@ -44,6 +59,7 @@ export function sanitizeChecks(raw: unknown): GrindCheck[] {
     if (typeof c.id !== 'string' || !num(c.at) || !num(c.d10) || !num(c.d50) || !num(c.d90) || !num(c.n)) continue
     if (!num(c.setting) && c.source !== 'sieve') continue
     if (c.d50 <= 0 || !GRIND_SIZES.includes(c.size as GrindSize)) continue
+    const flags = cleanFlags(c.flags)
     out.push({
       id: c.id, at: c.at, ...(num(c.setting) ? { setting: c.setting } : {}), size: c.size as GrindSize,
       d10: c.d10, d50: c.d50, d90: c.d90, n: c.n,
@@ -56,6 +72,7 @@ export function sanitizeChecks(raw: unknown): GrindCheck[] {
       sieveBracket: typeof c.sieveBracket === 'string' && Object.hasOwn(SIEVE_REFERENCES, c.sieveBracket) ? c.sieveBracket as SieveBracket : undefined,
       rawD50: num(c.rawD50) && c.rawD50 > 0 ? c.rawD50 : undefined,
       calibrationFactor: num(c.calibrationFactor) && c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45 ? c.calibrationFactor : undefined,
+      ...(flags ? { flags } : {}),
     })
   }
   return capChecks(out)
@@ -90,7 +107,7 @@ export function curvePoints(list: GrindCheck[], grinderId?: string): CurvePoint[
   for (const c of list) {
     if ((c.grinderId ?? '') !== (grinderId ?? '') || typeof c.setting !== 'number') continue
     // Even a complete sieve reference stores the assumed table D50, not the observed photo D50.
-    if (c.source === 'sieve') continue
+    if (c.source === 'sieve' || c.flags?.some(flag => flag !== 'clumps')) continue
     const prev = bySetting.get(c.setting)
     if (!prev || prev.at <= c.at) bySetting.set(c.setting, c)
   }

@@ -103,6 +103,62 @@ test('recovery download is byte-exact and memory copy is explicitly separate', a
   expect(await readJournal(page)).toBe(rawJournal)
 })
 
+test('protected journal: import the separate memory download in a fresh profile without reviving a deleted cup', async ({ context, page, browser, baseURL }, testInfo) => {
+  const marker = { [log.id]: 5, 'previously-deleted': 50 }
+  const bytes = JSON.stringify(marker)
+  await seedProtected(context, rawJournal, bytes, [recipe])
+  await page.goto('/#/settings')
+  const download = async (label: string, filename: string) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      warning(page).getByRole('button', { name: label, exact: true }).click(),
+    ])
+    const path = testInfo.outputPath(filename)
+    await file.saveAs(path)
+    return path
+  }
+  const rawPath = await download('Скачать защищённую копию', 'raw-journal.json')
+  const memoryPath = await download('Скачать отдельную копию из памяти', 'memory-backup.json')
+  expect(await readFile(rawPath, 'utf8')).toBe(rawJournal)
+  const memory = JSON.parse(await readFile(memoryPath, 'utf8'))
+  expect(memory.deleted).toEqual(marker)
+  expect(memory.logs[0].curve).toEqual([{ t: 0, g: 0 }])
+
+  const clean = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  try {
+    const target = await clean.newPage()
+    await target.goto('/#/settings')
+    await expect(target.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
+    const before = await storageSnapshot(target)
+    const importFile = async (path: string) => {
+      const [chooser] = await Promise.all([
+        target.waitForEvent('filechooser'),
+        target.getByRole('button', { name: /Загрузить из файла/ }).click(),
+      ])
+      await chooser.setFiles(path)
+    }
+    await importFile(rawPath)
+    await expect(target.getByText(/^❌ Импорт:/)).toBeVisible()
+    expect(await storageSnapshot(target)).toEqual(before)
+    await importFile(memoryPath)
+    await expect(target.getByText(/^✅ Импорт завершён/)).toBeVisible()
+    expect(JSON.parse((await readJournal(target))!)).toEqual(memory.logs)
+    expect(JSON.parse((await readDeleted(target))!)).toEqual(marker)
+
+    const deletedCup = { ...memory.logs[0], id: 'previously-deleted', title: 'Старая удалённая чашка' }
+    await upload(target, { app: 'brewmate', version: 1, logs: [deletedCup] })
+    await expect(target.getByText(/^✅ Импорт завершён/)).toBeVisible()
+    await target.goto('/#/journal')
+    await target.reload()
+    await expect(target.getByText(log.title, { exact: true })).toBeVisible()
+    await expect(target.getByText(deletedCup.title, { exact: true })).toHaveCount(0)
+    expect(JSON.parse((await readJournal(target))!)).toEqual(memory.logs)
+    expect(JSON.parse((await readDeleted(target))!)).toEqual(marker)
+  } finally { await clean.close() }
+  expect(await readJournal(page)).toBe(rawJournal)
+  expect(await readDeleted(page)).toBe(bytes)
+})
+
 test('protected local journal rejects valid import and sync before writes or network', async ({ context, page }) => {
   await seedProtected(context)
   const requests: string[] = []
@@ -124,7 +180,7 @@ test('protected local journal rejects valid import and sync before writes or net
 
 test('healthy local state rejects incompatible backup before importing unrelated recipes', async ({ page }) => {
   await page.goto('/#/settings')
-  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
   const before = await storageSnapshot(page)
   await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [log] })
   await expect(page.getByText(/^❌ Импорт: Повреждённая точка кривой/)).toBeVisible()
@@ -134,9 +190,9 @@ test('healthy local state rejects incompatible backup before importing unrelated
 test('compatible backup imports and exports valid opaque evidence unchanged', async ({ page }, testInfo) => {
   const validLog = { ...log, curve: [{ t: 0, g: 0 }, { t: 120, g: 240, evidence: opaque }] }
   await page.goto('/#/settings')
-  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
   await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], logs: [validLog] })
-  await expect(page.getByText(/✅ Импортировано: рецептов 1/)).toBeVisible()
+  await expect(page.getByText(/В файле: рецептов 1/)).toBeVisible()
   const stored = JSON.parse((await readJournal(page)) ?? '[]')
   expect(stored[0].curve[1].evidence).toEqual(opaque)
   const [download] = await Promise.all([
@@ -152,7 +208,7 @@ test('compatible backup imports and exports valid opaque evidence unchanged', as
 })
 
 const entry = '/#/journal/' + log.id
-const notes = (page: Page) => page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…')
+const notes = (page: Page) => page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true })
 const rating = (page: Page) => page.getByRole('button', { name: 'Оценка: 4 из 5' })
 const healthyLog = { ...log, notes: 'saved note', curve: [{ t: 0, g: 0 }] }
 
@@ -364,11 +420,15 @@ for (const partial of [false, true]) {
     expect(writes[0]).toMatchObject({ recipes: [], logs: [], deleted: committed })
     expect(JSON.parse((await readDeleted(page))!)).toEqual(committed)
     expect(JSON.parse((await readJournal(page))!)).toEqual([])
+    const lastSync = page.getByText(/^Последний успешный обмен:/)
+    await expect(lastSync).toBeVisible()
+    const syncTime = await lastSync.innerText()
     await page.reload()
+    await expect(lastSync).toHaveText(syncTime)
     await page.getByRole('navigation', { name: 'Основная навигация' })
       .getByRole('button', { name: 'Сегодня', exact: true }).click()
     await expect(page).toHaveURL(/#\/$/)
-    await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     await expect(page).toHaveURL(/#\/recipes$/)
     await expect(page.getByText(recipe.title, { exact: true })).toHaveCount(0)
   })
@@ -465,25 +525,25 @@ for (const scenario of beanImportCases) {
       localStorage.setItem(key, JSON.stringify([row]))
     }, { key: beansKey, row: localBean })
     await page.goto('/#/settings')
-    await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     const before = await storageSnapshot(page)
     expect(JSON.parse(before[beansKey]!)).toEqual([localBean])
     await upload(page, { app: 'brewmate', version: 1, recipes: [recipe], beans: scenario.beans, deleted: scenario.deleted })
-    await expect(page.getByText(/Импортировано: рецептов 1|записи о зерне с одинаковым ID/)).toBeVisible()
+    await expect(page.getByText(/В файле: рецептов 1|записи о зерне с одинаковым ID/)).toBeVisible()
     const after = await storageSnapshot(page)
     if (scenario.refuse) {
       await expect(page.getByText(/записи о зерне с одинаковым ID/)).toBeVisible()
-      await expect(page.getByText(/Импортировано:/)).toHaveCount(0)
+      await expect(page.getByText(/Импорт завершён/)).toHaveCount(0)
       expect(after).toEqual(before)
     } else {
-      await expect(page.getByText(/Импортировано: рецептов 1/)).toBeVisible()
+      await expect(page.getByText(/В файле: рецептов 1/)).toBeVisible()
       expect(JSON.parse(after['brewmate.recipes.v1']!)).toEqual([recipe])
       expect(JSON.parse(after[beansKey]!)).toEqual(scenario.retain ? [...scenario.beans, localBean] : scenario.beans)
       expect(JSON.parse(after[deletedKey]!)).toEqual(scenario.deleted)
     }
     const reopened = await context.newPage()
     await reopened.goto('/#/settings')
-    await expect(reopened.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+    await expect(reopened.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     expect(await storageSnapshot(reopened)).toEqual(after)
     await reopened.close()
   })

@@ -875,3 +875,20 @@ it('does not count a Switch trial with a changed or unknown valve as a dose-only
   expect(extraTrialChanges(source, { ...trial, steps: [step] }).map(change => change.key)).toEqual(['steps'])
   expect(extraTrialChanges(source, { ...trial, steps: [{ ...step, valve: 'closed', note: 'Другая заметка' }] })).toEqual([])
 })
+
+it('does not credit a dose or grind trial when the recorded V60 water also changed', () => {
+  const source = log({ method: 'v60', taste: 'sour', rating: 3, waterSnapshot: { name: 'Фильтр', gh: 0 } })
+  for (const variable of ['dose', 'grind'] as const) {
+    const trial = log({
+      method: 'v60', id: 'trial-water', taste: 'balanced', rating: 4,
+      trial: { sourceLogId: source.id, variable, baselineTaste: 'sour' },
+      ...(variable === 'dose' ? { doseG: 21 } : { grind: { ...source.grind, size: 'medium' } }),
+      waterSnapshot: { name: 'Фильтр', gh: 15 },
+    })
+    expect(assessTrialOutcome(source, trial).verdict).toBe('inconclusive')
+    expect(assessTrialOutcome(source, trial).summary).toContain('профиль или показатели воды')
+    expect(assessTrialRepeatability(source, [trial], trial).trials).toBe(0)
+    expect(assessTrialEvidenceConfidence(source, [trial], trial).ratedTrials).toBe(0)
+    expect(assessTrialOutcome(source, { ...trial, waterSnapshot: { name: 'Фильтр' } }).verdict).toBe('promising')
+  }
+})

@@ -5,6 +5,7 @@ import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField } from '../brew
 import type { GrindSize } from '../grinders/size'
 import { uid } from '../storage'
 import type { WaterTdsBand } from '../water/tds'
+import { recordedWaterDiffers, waterSnapshot } from '../water/profiles'
 
 export interface DialInAdvice {
   title: string
@@ -30,7 +31,7 @@ function reportedTaste(log: BrewLog): BrewLog['taste'] {
   return hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
 }
 
-export type TrialParameterKey = 'dose' | 'water' | 'temp' | 'grind' | 'steps'
+export type TrialParameterKey = 'dose' | 'water' | 'temp' | 'grind' | 'steps' | 'recordedWater'
 
 export interface TrialParameterChange {
   key: TrialParameterKey
@@ -38,6 +39,7 @@ export interface TrialParameterChange {
 }
 
 const TRIAL_PARAMETER_LABEL: Record<TrialParameterKey, string> = {
+  recordedWater: 'профиль или показатели воды',
   dose: 'доза кофе',
   water: 'количество воды',
   temp: 'температура',
@@ -64,6 +66,13 @@ function stepsSignature(log: Pick<BrewLog, 'steps' | 'method'>): string {
   return JSON.stringify(analyticalSteps(log))
 }
 
+function changedRecordedWater(source: BrewLog, trial: BrewLog): boolean {
+  if (source.method !== 'v60' || trial.method !== 'v60') return false
+  const a = waterSnapshot(source.waterSnapshot)
+  const b = waterSnapshot(trial.waterSnapshot)
+  return Boolean(a && b && recordedWaterDiffers(a, b))
+}
+
 /** Recipe parameters that differ between a trial cup and its source cup. */
 export function changedTrialParameters(source: BrewLog, trial: BrewLog): TrialParameterChange[] {
   const changed: TrialParameterChange[] = []
@@ -72,6 +81,7 @@ export function changedTrialParameters(source: BrewLog, trial: BrewLog): TrialPa
   if (source.tempC !== trial.tempC) changed.push({ key: 'temp', label: TRIAL_PARAMETER_LABEL.temp })
   if (grindSignature(source.grind) !== grindSignature(trial.grind)) changed.push({ key: 'grind', label: TRIAL_PARAMETER_LABEL.grind })
   if (stepsSignature(source) !== stepsSignature(trial)) changed.push({ key: 'steps', label: TRIAL_PARAMETER_LABEL.steps })
+  if (changedRecordedWater(source, trial)) changed.push({ key: 'recordedWater', label: TRIAL_PARAMETER_LABEL.recordedWater })
   return changed
 }
 
@@ -529,6 +539,7 @@ export function assessTrialRepeatability(
     log.trial?.sourceLogId === source.id &&
     (!targetSignature || trialSignature(log) === targetSignature) &&
     (!referenceTrial?.trial || log.trial?.variable === referenceTrial.trial.variable) &&
+    !changedRecordedWater(source, log) &&
     log.waterTdsBand === source.waterTdsBand &&
     (!referenceTrial?.trial || referenceTrial.waterTdsBand === source.waterTdsBand) &&
     log.method === source.method &&
@@ -609,6 +620,7 @@ export function assessTrialEvidenceConfidence(
     log.trial?.sourceLogId === source.id &&
     log.trial.variable === targetTrial.trial!.variable &&
     trialSignature(log) === signature &&
+    !changedRecordedWater(source, log) &&
     log.waterTdsBand === source.waterTdsBand &&
     log.method === source.method &&
     (source.beanId ? log.beanId === source.beanId : log.beanName === source.beanName) &&

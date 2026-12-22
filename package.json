@@ -7,19 +7,27 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "check:glossary": "node --experimental-strip-types scripts/check-bean-glossary.mjs",
     "test": "vitest run",
     "preview": "vite preview",
     "test:e2e": "playwright test",
     "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts",
-    "test:a11y": "playwright test --config playwright.harness-a11y.config.ts"
+    "test:a11y": "playwright test --config playwright.harness-a11y.config.ts",
+    "predev": "node scripts/prepare-local-ocr.mjs",
+    "prebuild": "node scripts/prepare-local-ocr.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/rus": "1.0.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -29,7 +37,14 @@
     "typescript": "~6.0.2",
     "vite": "^8.4.1",
     "vite-plugin-pwa": "^1.3.0",
-    "vitest": "^5.0.5",
-    "@playwright/test": "1.65.2"
+    "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": {
+        ".": "14.0.9",
+        "minimatch": "11.0.19"
+      }
+    }
   }
 }

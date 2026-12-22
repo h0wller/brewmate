@@ -1,0 +1,19 @@
+.water-profiles { overflow-wrap: anywhere; }
+.water-profiles .back { min-height: 44px; }
+.water-profiles p { color: var(--bmux-muted); font-size: 15px; line-height: 1.45; margin: 8px 0 16px; }
+.water-profiles label { display: block; font-weight: 600; line-height: 1.4; }
+.water-profiles input { display: block; color: var(--bmux-text); min-height: 48px; margin-top: 6px; font-weight: 400; }
+.water-profiles input::placeholder { color: var(--bmux-muted); }
+.water-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.water-choices .chip { min-height: 44px; white-space: normal; }
+.water-choices [aria-pressed=true] { outline: 2px solid var(--bmux-accent); }
+.water-profiles details { background: var(--bmux-surface); border-radius: var(--bmux-radius-lg); margin-top: 18px; padding: 0 14px; }
+.water-profiles details[open] { padding-bottom: 16px; }
+.water-profiles summary { padding: 16px 0; font-weight: 600; cursor: pointer; }
+.water-profiles [role=alert] { color: var(--bmux-text); font-weight: 600; }
+
+.water-mixer { display: grid; gap: 12px; }
+.water-mixer fieldset { display: grid; min-inline-size: 0; gap: 10px; padding: 10px; }
+.water-mixer fieldset p { margin: 0; }
+.water-mixer input, .water-mixer select { width: 100%; min-width: 0; }
+.water-mixer select { display: block; min-height: 48px; margin-top: 6px; }

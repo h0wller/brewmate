@@ -49,6 +49,11 @@ for (const mode of ['valid', 'recreated', 'opaque'] as const) {
   })
 }
 
+async function openMeasurements(page: import('@playwright/test').Page) {
+  const summary = page.locator('summary').filter({ hasText: /^Измерения TDS и EY$/ })
+  if (!await summary.evaluate(el => el.parentElement?.hasAttribute('open'))) await summary.click()
+}
+
 test('download, restore in a fresh profile, retry, and reject a cup identity collision', async ({ browser, page }) => {
   const ordinary = [record(a, 1.2, true), record(b, 1.4)]
   const saved = JSON.stringify(ordinary)
@@ -112,11 +117,11 @@ test('download, restore in a fresh profile, retry, and reject a cup identity col
     expect((await snap())[1]).toBeNull()
     await target.reload()
     await upload(bytes)
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 2/)).toBeVisible()
     const confirmed = await snap()
     expect(JSON.parse(confirmed[1]!)).toEqual(ordinary)
     await upload(bytes)
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 2/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 2/)).toBeVisible()
     expect(await snap()).toEqual(confirmed)
     const collision = JSON.parse(bytes.toString())
     collision.data.logs = [{ ...a, createdAt: 999, updatedAt: 1000 }, b]
@@ -149,7 +154,7 @@ test('deleting a measured cup does not block unrelated import or resurrect the o
   const recipe = { ...a, id: 'unrelated-recipe', title: 'Несвязанный рецепт' }
   const oldCopy = { app: 'brewmate', version: 1, recipes: [recipe], logs: [a] }
   await chooser.setFiles({ name: 'old-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(oldCopy)) })
-  await expect(page.getByText(/✅ Импортировано: рецептов 1/)).toBeVisible()
+  await expect(page.getByText(/В файле: рецептов 1/)).toBeVisible()
   await page.reload()
   const disk = await page.evaluate(({ journal, measurements }) => ({
     journal: JSON.parse(localStorage.getItem(journal) ?? '[]'),
@@ -175,7 +180,7 @@ test('deleting a measured cup does not block unrelated import or resurrect the o
     page.getByRole('button', { name: /Загрузить из файла/ }).click(),
   ])
   await reimport.setFiles({ name: 'new-backup.json', mimeType: 'application/json', buffer: bytes })
-  await expect(page.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+  await expect(page.getByText(/В файле:.*замеров напитка 1/)).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), measurements)).toBe(saved)
 })
 
@@ -190,6 +195,7 @@ test('two actual manual measurements save offline, survive reload and compare by
   if (await notice.isVisible()) await notice.click()
   await context.setOffline(true)
 
+  await openMeasurements(page)
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   const store = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
   const originalJournal = await page.evaluate(key => localStorage.getItem(key), journal)
@@ -199,6 +205,10 @@ test('two actual manual measurements save offline, survive reload and compare by
   await expect(dose).toHaveValue('15')
   await expect(dose).toHaveAccessibleDescription(/Из записи заваривания/)
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,20')
+  await page.getByText('Измерения TDS и EY', { exact: true }).click()
+  await expect(panel).toBeHidden()
+  await openMeasurements(page)
+  await expect(panel.getByLabel('TDS напитка, %', { exact: true })).toHaveValue('1,20')
   await panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('225')
   await panel.getByRole('checkbox', { name: 'Я использовал 15 г кофе' }).check()
   await page.evaluate(key => {
@@ -221,6 +231,7 @@ test('two actual manual measurements save offline, survive reload and compare by
   expect((await store()).length).toBe(1)
   await page.evaluate(() => { location.hash = '#/journal/B' })
   await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
+  await openMeasurements(page)
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,40')
   await ey.click()
   await expect(dose).toHaveValue('15')
@@ -238,6 +249,7 @@ test('two actual manual measurements save offline, survive reload and compare by
   expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(originalJournal)
   const loaded = await page.reload()
   expect(loaded?.fromServiceWorker()).toBe(true)
+  await openMeasurements(page)
   await expect(panel.getByText(/TDS 1,4% \(вручную\); EY не рассчитано/)).toBeVisible()
   await page.evaluate(() => { location.hash = '#/journal' })
   await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
@@ -255,6 +267,7 @@ test('old cup form cannot save after another tab deletes the cup', async ({ page
   await page.goto('/#/journal/A')
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
+  await openMeasurements(page)
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,20')
   const second = await context.newPage()
@@ -281,6 +294,7 @@ for (const deleteFirst of [true, false]) {
       const consent = tab.getByRole('button', { name: 'Понятно', exact: true })
       if (await consent.isVisible()) await consent.click()
     }
+    await openMeasurements(page)
     const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
     await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,2')
     const submit = panel.getByRole('button', { name: 'Сохранить замер', exact: true })
@@ -333,6 +347,7 @@ test('without Web Locks, observation and deletion explain the refusal while hist
     localStorage.getItem(journal), localStorage.getItem(measurements), localStorage.getItem('brewmate.deleted.v1'),
   ], { journal, measurements })
   const before = await snapshot()
+  await openMeasurements(page)
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   await expect(panel.getByText(/не поддерживает безопасное сохранение замеров/)).toBeVisible()
   await expect(panel.getByText(/TDS 1,2% \(вручную\); расчётный EY 18%/)).toBeVisible()
@@ -372,7 +387,7 @@ test('backup import refuses an unmeasured cup identity collision before changing
   ])
   const corrected = { ...copy, logs: [{ ...a, title: 'Уточнённая чашка', updatedAt: 1000 }] }
   await sameIdentity.setFiles({ name: 'same-cup-edit.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(corrected)) })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   const [raw] = await snapshot()
   expect(JSON.parse(raw!).find((cup: BrewLog) => cup.id === a.id).title).toBe('Уточнённая чашка')
 })
@@ -408,7 +423,7 @@ test('backup import refuses to discard or overwrite an opaque cup field', async 
   await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
   expect(await snapshot()).toEqual(before)
   await upload({ ...a, title: 'Обычная правка чашки', futureCue: opaque, updatedAt: 1002 })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   const after = await snapshot()
   expect(JSON.parse(after[0]!).find((cup: BrewLog) => cup.id === a.id)).toMatchObject({
     title: 'Обычная правка чашки', futureCue: opaque,
@@ -443,7 +458,7 @@ test('nested cup extensions survive opening and cannot be omitted by a newer imp
   await expect(page.getByText(/неизвестные поля чашки/)).toBeVisible()
   expect(await snapshot()).toEqual([cup])
   await upload({ ...cup, notes: 'kept', updatedAt: 101 })
-  await expect(page.getByText(/Импортировано:/)).toBeVisible()
+  await expect(page.getByText(/Импорт завершён/)).toBeVisible()
   expect(await snapshot()).toMatchObject([{ ...cup, notes: 'kept' }])
 })
 
@@ -532,25 +547,39 @@ async function installSimulatedR2(page: import('@playwright/test').Page) {
       Object.defineProperty(device, 'gatt', { value: gatt })
       return device
     }
+    const requested: unknown[] = []
+    Object.assign(window, { qaR2RequestedOptions: requested })
     Object.defineProperty(navigator, 'bluetooth', {
       configurable: true,
-      value: { requestDevice: async () => makeDevice() },
+      value: { requestDevice: async (options: unknown) => {
+        requested.push(options)
+        return makeDevice()
+      } },
     })
   })
 }
 
-test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, cup B manual fallback, compare', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, standard reconnect and cup B manual fallback', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
   await seed(page, '[]')
   await installSimulatedR2(page)
   await page.goto('/#/journal/A')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
+  await openMeasurements(page)
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   const store = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)
   const originalJournal = await page.evaluate(key => localStorage.getItem(key), journal)
   await panel.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
-  await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  const requested = () => page.evaluate(() => (window as unknown as { qaR2RequestedOptions: unknown[] }).qaR2RequestedOptions)
+  const bluefy = panel.getByRole('button', { name: 'Подключить R2 через Bluefy', exact: true })
+  expect(await requested()).toEqual([])
+  await expect(bluefy).toBeVisible()
+  expect((await bluefy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await bluefy.click()
+  expect(await requested()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2', services: [255] }] }])
+  await expect(bluefy).toHaveCount(0)
   await expect(panel.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(panel.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
@@ -591,11 +620,13 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   expect(await page.evaluate(key => localStorage.getItem(key), journal)).toBe(originalJournal)
 
   await page.reload()
+  await openMeasurements(page)
   const reloaded = page.getByRole('region', { name: 'Экстракция', exact: true })
   await expect(reloaded.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
   // Незакреплённое показание R2 из A не переносится в B после перехода.
   await reloaded.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
   await reloaded.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  expect(await requested()).toEqual([{ filters: [{ namePrefix: 'DiFluid R2' }], optionalServices: [255] }])
   await expect(reloaded.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toBeVisible()
   await reloaded.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
@@ -603,6 +634,7 @@ test('simulated R2 Bluetooth: attach to cup A, retry without duplicate, reload, 
   // Замер чашки A не появляется в B; ручной ввод без прибора по-прежнему работает.
   await page.evaluate(() => { location.hash = '#/journal/B' })
   await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
+  await openMeasurements(page)
   await expect(reloaded.getByRole('button', { name: 'Прикрепить замер к этой чашке' })).toHaveCount(0)
   await expect(reloaded.getByRole('list', { name: 'Сохранённые замеры' })).toHaveCount(0)
   await reloaded.getByLabel('TDS напитка, %', { exact: true }).fill('1,4')
@@ -635,6 +667,7 @@ test('simulated R2 measurement survives backup export and restore in a fresh pro
   await page.goto('/#/journal/A')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
+  await openMeasurements(page)
   const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
   await panel.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
   await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
@@ -677,12 +710,14 @@ test('simulated R2 measurement survives backup export and restore in a fresh pro
       target.getByRole('button', { name: /Загрузить из файла/ }).click(),
     ])
     await chooser.setFiles({ name: 'r2-backup.json', mimeType: 'application/json', buffer: bytes })
-    await expect(target.getByText(/✅ Импортировано:.*замеров напитка 1/)).toBeVisible()
+    await expect(target.getByText(/В файле:.*замеров напитка 1/)).toBeVisible()
     expect(await target.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), measurements)).toEqual(stored)
     await target.goto('/#/journal/A')
+    await openMeasurements(target)
     const cup = target.getByRole('region', { name: 'Экстракция', exact: true })
     await expect(cup.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
     await target.reload()
+    await openMeasurements(target)
     await expect(cup.getByText('Замер 1: TDS 8,11% (DiFluid R2, Bluetooth); расчётный EY 32,44%', { exact: true })).toBeVisible()
     await target.evaluate(() => { location.hash = '#/journal' })
     await target.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()

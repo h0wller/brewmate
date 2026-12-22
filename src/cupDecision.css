@@ -7,7 +7,7 @@
 .cup-decision .cup-save { min-height: 44px; width: auto; margin-block: 4px 0; }
 .cup-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cup-options button {
-  padding: 4px;
+  padding: 4px 1px;
   overflow-wrap: anywhere;
   min-height: 46px;
   background: var(--bmux-panel);
@@ -22,6 +22,20 @@
 .cup-decision :focus-visible { outline: 3px solid #ffe3af; outline-offset: 3px; }
 .cup-decision .small { margin-block: 10px; }
 .cup-decision input { display: block; width: 100%; margin-top: 6px; }
-.cup-decision .journal-comparison { padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
+.cup-decision .journal-comparison { overflow-wrap: anywhere; padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
 .cup-decision summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .cup-decision table { width: 100%; table-layout: fixed; text-align: start; font-size: 14px; }
+.taste-guided { margin-top: 12px; }
+.taste-guided h3 { font-size: 15px; margin: 12px 0 6px; }
+.taste-guided .lotChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.taste-question legend { padding: 0 0 6px; font-weight: 600; }
+.taste-trial { margin-top: 12px; padding: 10px; border: 1px solid var(--bmux-border); border-radius: 12px; background: var(--bmux-panel); }
+.taste-trial h3 { margin-top: 0; }
+.taste-trial dl { display: grid; gap: 4px; margin: 0 0 8px; }
+.taste-trial dl div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 6px; }
+.taste-trial dt { font-weight: 600; }
+.taste-trial dd { margin: 0; overflow-wrap: anywhere; }
+.taste-manual { margin-top: 12px; }
+.taste-grinder { margin-block: 8px; padding: 8px; border-left: 3px solid var(--bmux-border); }
+.taste-grinder .btn { margin-top: 8px; }

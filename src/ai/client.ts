@@ -1,4 +1,5 @@
-import { buildPackagePrompt } from './prompt'
+import { buildPackageLabelPrompt, buildPackagePrompt } from './prompt'
+import { readPackageLabel, type PackageLabel } from './packageLabel'
 import type { PromptOptions } from './prompt'
 import { reportStorageError, safeRemove, safeWrite } from '../storageError'
 export { buildPackagePrompt }
@@ -12,9 +13,9 @@ export interface AIConfig {
 
 export const AI_PROVIDERS = [
   { id: 'qwen', label: 'Qwen · DashScope', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl-max' },
-  { id: 'gemini', label: 'Gemini · free', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.5-flash' },
-  { id: 'groq', label: 'Groq · free', baseUrl: 'https://api.groq.com/openai/v1', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
-  { id: 'openrouter', label: 'OpenRouter · free', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.2-11b-vision-instruct:free' },
+  { id: 'gemini', label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.5-flash' },
+  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.2-11b-vision-instruct:free' },
   { id: 'custom', label: 'Свой (OpenAI-формат)', baseUrl: '', model: '' },
 ]
 
@@ -45,24 +46,31 @@ export function fileToBase64(f: File): Promise<string> {
 
 /* Прямой вызов vision-модели в OpenAI-формате — режим «свой ключ» (⚙️ → Расширенные настройки AI) */
 export async function askVision(cfg: AIConfig, image: string, prompt: string): Promise<any> {
-  const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: cfg.model,
-      temperature: 0.3,
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          { type: 'image_url', image_url: { url: image } },
-        ],
-      }],
-    }),
-  })
+  let res: Response
+  try {
+    res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      body: JSON.stringify({
+        model: cfg.model,
+        temperature: 0.3,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: image } },
+          ],
+        }],
+      }),
+    })
+  } catch (error) {
+    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
+    throw error
+  }
   if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 200)}`)
   const data = await res.json()
   const text: string = data.choices?.[0]?.message?.content ?? ''
@@ -73,7 +81,7 @@ export async function askVision(cfg: AIConfig, image: string, prompt: string): P
 
 /* ---------- бесплатный AI через сервер BrewMate (/api/vision) ---------- */
 
-export type AIErrorKind = 'limit_user' | 'limit_global' | 'busy' | 'unavailable' | 'network' | 'bad'
+export type AIErrorKind = 'limit_user' | 'limit_global' | 'busy' | 'unavailable' | 'network' | 'timeout' | 'bad'
 
 export class AIError extends Error {
   kind: AIErrorKind
@@ -85,6 +93,13 @@ export class AIError extends Error {
 
 const OWN_KEY_HINT = 'Или добавь свой ключ: ⚙️ → Расширенные настройки AI.'
 const fail = (e: AIError): never => { throw e }
+
+/* Сетевые вызовы распознавания не должны висеть бесконечно. */
+const VISION_TIMEOUT_MS = 30_000
+const timedOut = (error: unknown) => {
+  const name = (error as { name?: unknown } | null)?.name
+  return name === 'TimeoutError' || name === 'AbortError'
+}
 
 /* Ответ сервера → результат или понятная пользователю ошибка (чистая функция, проверяется тестами) */
 export function parseProxyResponse(status: number, body: unknown): unknown {
@@ -123,14 +138,29 @@ export async function recognizePackage(
   cfg: AIConfig | null, methodLabel: string, image: string, opts: PromptOptions = {},
 ): Promise<any> {
   if (cfg?.apiKey && cfg.baseUrl) return askVision(cfg, image, buildPackagePrompt(methodLabel, opts))
+  return askVisionProxy({ task: 'package', methodLabel, image, ...opts })
+}
+
+export async function recognizePackageLabel(cfg: AIConfig | null, image: string): Promise<PackageLabel> {
+  const result: unknown = cfg?.apiKey && cfg.baseUrl
+    ? await askVision(cfg, image, buildPackageLabelPrompt())
+    : await askVisionProxy({ task: 'package-label', image })
+  const label = readPackageLabel(result && typeof result === 'object' && 'bean' in result ? result.bean : null)
+  if (!label) throw new AIError('bad', 'Не удалось прочитать этикетку. Можно ввести данные вручную.')
+  return label
+}
+
+async function askVisionProxy(payload: object): Promise<unknown> {
   let res: Response
   try {
     res = await fetch('/api/vision', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'package', methodLabel, image, ...opts }),
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      body: JSON.stringify(payload),
     })
-  } catch {
+  } catch (error) {
+    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
     throw new AIError('network', 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.')
   }
   let body: unknown = null
@@ -169,13 +199,33 @@ export async function askCompanion(message: string, context?: string): Promise<s
   throw new AIError('bad', 'Компаньон не ответил. Попробуй ещё раз.')
 }
 
-export async function pingAI(cfg: AIConfig): Promise<string> {
-  const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({ model: cfg.model, messages: [{ role: 'user', content: 'Ответь одним словом: кофе' }] }),
-  })
-  if (!res.ok) throw new Error(`${res.status}: ${(await res.text()).slice(0, 300)}`)
-  const d = await res.json()
-  return d.choices?.[0]?.message?.content ?? 'OK'
+export async function pingAI(cfg: AIConfig): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify({ model: cfg.model, messages: [{ role: 'user', content: 'Ответь одним словом: кофе' }] }),
+    })
+  } catch {
+    throw new AIError('network', 'Нет связи с сервисом. Проверь интернет и Base URL.')
+  }
+  if (!res.ok) {
+    const code = res.status
+    if (code === 401 || code === 403) throw new AIError('bad', `Сервис отклонил ключ или доступ (код ${code}). Проверь API-ключ и модель.`)
+    if (code === 404) throw new AIError('bad', 'Адрес не найден (код 404). Проверь Base URL.')
+    if (code === 429) throw new AIError('bad', 'Сервис ограничил запросы (код 429). У провайдера действуют свои лимиты и возможная оплата; проверь тариф и квоту.')
+    throw new AIError('bad', `Сервис ответил ошибкой ${code}. Проверь Base URL, модель и ключ.`)
+  }
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    throw new AIError('bad', 'Сервис вернул не JSON. Проверь Base URL.')
+  }
+  const body = (data && typeof data === 'object' ? data : {}) as { choices?: { message?: { content?: unknown } }[] }
+  const reply = body.choices?.[0]?.message?.content
+  if (typeof reply !== 'string' || !reply.trim()) {
+    throw new AIError('bad', 'Сервис не вернул текст модели. Проверь модель и Base URL.')
+  }
 }

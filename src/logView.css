@@ -7,6 +7,7 @@
   text-align: center; margin: 0; padding: 10px 4px;
   background: var(--bmux-surface); border-radius: 14px;
 }
+.log-view-plan.with-plan-time { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .log-view-plan dt { color: var(--bmux-muted); font-size: 12px; }
 .log-view-plan dd { margin: 4px 0 0; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .log-view > .cup-decision { margin: 0; }

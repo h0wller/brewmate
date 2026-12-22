@@ -1,0 +1,65 @@
+name: Grind lab
+
+on:
+  pull_request:
+    paths: &grind_paths
+      - 'src/GrindHelp.tsx'
+      - 'src/grind/**'
+      - 'src/grindSetup.css'
+      - 'src/grinders/**'
+      - 'src/backup*.ts'
+      - 'src/storage.ts'
+      - 'src/sync/**'
+      - 'e2e/grind-offline-cycle.pw.ts'
+      - 'e2e/grind-setup-mobile.pw.ts'
+      - 'playwright.grind.config.ts'
+      - 'playwright.config.ts'
+      - 'scripts/e2e/**'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/grind-offline.yml'
+  push:
+    branches: [main]
+    paths: *grind_paths
+
+permissions:
+  contents: read
+
+jobs:
+  grind-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test the grind lab offline cycle, history and comparison
+        run: npx playwright test --config playwright.grind.config.ts
+      - name: Upload grind history and comparison screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grind-offline-cycle-walkthrough
+          path: |
+            test-results/**/grind-*.png
+            test-results/**/axe-*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the Playwright report and traces
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grind-offline-cycle-report
+          path: |
+            playwright-report/**
+            test-results/**
+          if-no-files-found: ignore
+          retention-days: 7

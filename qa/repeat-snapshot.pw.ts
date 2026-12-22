@@ -191,7 +191,7 @@ test('opening or editing a cup preserves the usable and damaged parts of saved g
   expect(await readStoredLog()).toEqual(entry)
   await expect(repeat(page)).toHaveCount(0)
 
-  await page.getByPlaceholder('Кисло — помол мельче; горчит — вода холоднее…').fill('Новая заметка')
+  await page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true }).fill('Новая заметка')
   expect(await readStoredLog()).toMatchObject({ grind, notes: 'Новая заметка' })
   await page.reload()
   await expectSavedDoseAndGrind(page)
@@ -235,7 +235,7 @@ for (const incomingDamaged of [false, true]) {
       name: 'synthetic-grind-backup.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ app: 'brewmate', version: 1, logs: [incoming] })),
     })
-    await expect(page.getByText(/✅ Импортировано:.*завариваний 1/)).toBeVisible()
+    await expect(page.getByText(/В файле:.*завариваний 1/)).toBeVisible()
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), logKey)).toEqual([incoming])
     if (incomingDamaged) {
       const [download] = await Promise.all([
@@ -397,7 +397,7 @@ test('repeat after a second-tab UI deletion preserves confirmed markers in backu
   await page.getByRole('navigation', { name: 'Основная навигация' })
     .getByRole('button', { name: 'Сегодня', exact: true }).click()
   await expect(page).toHaveURL(/#\/$/)
-  await page.getByRole('button', { name: 'Заварить', exact: true }).click()
+  await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
   await expect(page).toHaveURL(/#\/recipes$/)
   await expect(page.getByText(created.title, { exact: true })).toBeVisible()
   await expect(page.getByText(original.title, { exact: true })).toHaveCount(0)

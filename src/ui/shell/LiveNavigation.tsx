@@ -1,3 +1,7 @@
+import { useRoute } from '../../useRoute'
+import { GlossaryBrowser } from '../../beans/GlossaryBrowser'
+import { previewLocale } from '../../i18n/firstBagMessages'
+import { WaterProfiles } from '../../water/WaterProfiles'
 import { Icon } from './Icon'
 import { useId } from 'react'
 import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
@@ -33,7 +37,7 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
           fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z M17 9h2a2 2 0 0 1 0 4h-2 M4 22h15 M8 3v2 M12 3v2" />
         </svg>
-        <span className="bmux-nav-label">Заварить</span>
+        <span className="bmux-nav-label">Рецепты</span>
       </button>
     </nav>
   )
@@ -41,10 +45,12 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
 
 const groups = [
   { title: 'Чашка', items: [
+    { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
     { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
   ] },
   { title: 'Зерно и помол', items: [
     { label: 'Зерно', detail: 'Профили и информация о кофе', icon: 'bean', route: { name: 'beans' } },
+    { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
   ] },
@@ -57,6 +63,9 @@ const groups = [
 
 export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
+  const route = useRoute()
+  if (route.name === 'lab' && route.tool === 'water') return <WaterProfiles onBack={() => onOpen({ name: 'lab' })} />
+  if (route.name === 'lab' && route.tool === 'glossary') return <GlossaryBrowser locale={previewLocale(window.location.search)} onBack={() => onOpen({ name: 'lab' })} />
   return (
     <div className="bmux-lab-home">
       <h1>Лаборатория</h1>
@@ -64,11 +73,11 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
         <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
           {group.title === 'Чашка' && <R2ReadOnlyTool />}
-          {group.items.map(item => (
-            <button type="button" key={item.label} aria-label={item.label} aria-describedby={labId + item.route.name}
+          {group.items.map((item, itemIndex) => (
+            <button type="button" key={item.label} aria-label={item.label} aria-describedby={`${labId}-${index}-${itemIndex}`}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
               <Icon name={item.icon} size={24} />
-              <span><strong>{item.label}</strong><small id={labId + item.route.name}>{item.detail}</small></span>
+              <span><strong>{item.label}</strong><small id={`${labId}-${index}-${itemIndex}`}>{item.detail}</small></span>
               <Icon name="arrow" size={18} />
             </button>
           ))}

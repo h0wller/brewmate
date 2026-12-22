@@ -97,6 +97,28 @@ export function stepStats(curve: WeightSample[], steps: BrewStep[]): StepStat[] 
   })
 }
 
+// Keep the plan even when raw interpolation spans a gap in the scale trace.
+// The journal and comparison must use the same evidence for each interval.
+export function coveredStepStats(curve: WeightSample[], steps: BrewStep[]): StepStat[] {
+  if (!Array.isArray(curve) || curve.length < 2 || curve.some((point, index) =>
+    !point || !Number.isFinite(point.t) || !Number.isFinite(point.g) ||
+    point.t < 0 || (index > 0 && point.t <= curve[index - 1].t))) return stepStats([], steps)
+  const boundaryCovered = (time: number, duration: number) => {
+    const next = curve.findIndex(({ t }) => t >= time)
+    return next >= 0 && (curve[next].t === time ||
+      (next > 0 && curve[next].t - curve[next - 1].t <= duration))
+  }
+  return stepStats(curve, steps).map(stat => {
+    const { start, end, actualG, actualRate } = stat
+    const localPoints = curve.filter(({ t }) => t >= start && t <= end)
+    if (localPoints.length < 2 || !Number.isFinite(actualG) || !Number.isFinite(actualRate) ||
+        !boundaryCovered(start, end - start) || !boundaryCovered(end, end - start)) {
+      return { ...stat, actualG: null, actualRate: null }
+    }
+    return stat
+  })
+}
+
 /* Итоговый вес — последнее показание; без весов (пустая кривая) — undefined */
 export const finalWeight = (samples: WeightSample[]): number | undefined => samples.at(-1)?.g
 

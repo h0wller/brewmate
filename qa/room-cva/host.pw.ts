@@ -17,7 +17,7 @@ test.beforeEach(() => {
 })
 
 const button = (page:Page,name:string) => page.getByRole('button',{name,exact:true})
-async function setup(page:Page, format:number, mode='Вместе') {
+async function setup(page:Page, format:number, mode='Настроить комнату') {
   await page.goto('/#/cupping')
   await page.getByRole('radio',{name:new RegExp('SCA-'+format)}).check()
   await button(page,mode).click()
@@ -162,4 +162,55 @@ test('expired session with revoked refresh token keeps the open roster',async ({
   expect(sql(`SELECT state#>>'{workflow,setup,method}',state#>>'{workflow,setup,target}',
     state#>>'{workflow,setup,lots}',state->>'hostTastesAtCreation' FROM bm_cupping_v1.rooms`))
     .toBe('sca-104-2024|3|["Кения", "Руанда"]|false')
+})
+
+test('revoked organizer cannot create again but can finish existing room with two account-free guests', async ({page:host,browser}) => {
+  await setup(host,104)
+  await host.getByLabel('Число дегустаторов').fill('2')
+  await button(host,'Войти как ведущий').click()
+  await login(host,'host')
+  await button(host,'Создать комнату').click()
+  const invite = await readInvite(host)
+  const roomUrl = host.url()
+  const guestContexts = await Promise.all([browser.newContext(),browser.newContext()])
+  try {
+    const guests = await Promise.all(guestContexts.map(c => c.newPage()))
+    for (const guest of guests) {
+      await guest.goto(invite)
+      await button(guest,'Войти участником').click()
+      await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    }
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    sql("UPDATE bm_cupping_v1.hosts SET revoked_at=now() WHERE user_id=(SELECT id FROM auth.users WHERE email='host@example.test')")
+    await setup(host,104)
+    await button(host,'Создать комнату').click()
+    await expect(host.getByText(/нет действующего права/)).toBeVisible()
+    expect(sql('SELECT count(*) FROM bm_cupping_v1.rooms')).toBe('1')
+    await button(host,'Вернуться в мою комнату').click()
+    await expect(host).toHaveURL(roomUrl)
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await button(host,'Начать каппинг').click()
+    for(let i=0;i<6;i++) await button(host,'Подтвердить следующий этап').click()
+    for (const [index,guest] of guests.entries()) {
+      await expect(guest.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+      const openCard = button(guest,'Открыть мою карточку')
+      if (await openCard.isVisible()) await openCard.click()
+      for (const [lotIndex,lot] of ['Кения','Руанда'].entries()) {
+        await button(guest,`${lotIndex+1}. ${lot}`).click()
+        const scales = guest.getByRole('combobox',{name:/^Качество:/})
+        await expect(scales).toHaveCount(8)
+        for (const scale of await scales.all()) await scale.selectOption(index === 0 ? '5' : '7')
+        await guest.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
+      }
+      await button(guest,'Отправить оценки').click()
+      await expect(guest.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+      for (const page of [host,...guests]) await expect(page.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    }
+    await button(host,'Открыть результаты').click()
+    for (const page of [host,...guests]) {
+      const results=page.getByRole('region',{name:'Итоги сессии'})
+      await expect(results).toBeVisible()
+      for(const lot of ['Кения','Руанда']) await expect(results.getByText(lot+':',{exact:false}).filter({hasText:'карточек 2 из 2'})).toBeVisible()
+    }
+  } finally { await Promise.all(guestContexts.map(c => c.close())) }
 })

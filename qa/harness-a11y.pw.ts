@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 for (const { screen, route, readyButton } of [
-  { screen: 'Today', route: '/#/', readyButton: 'Заварить' },
+  { screen: 'Today', route: '/#/', readyButton: 'Рецепты' },
   { screen: 'empty recipes', route: '/#/recipes', readyButton: 'Создать свой рецепт' },
   { screen: 'saved recipes', route: '/#/recipes', readyButton: 'Новый рецепт' },
   { screen: 'recipe editor', route: '/#/brew/new', readyButton: 'Сохранить' },
@@ -329,6 +329,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
         await expect.soft(save).toBeFocused({ timeout: 500 })
       }
       await tabTo(save)
+      const [m, sec] = (await main.getByRole('timer').innerText()).split(':').map(Number)
       await page.keyboard.press('Enter')
       await expect(page).toHaveURL(/#\/journal\//)
       const heading = main.getByRole('heading', { name: title, exact: true })
@@ -336,7 +337,9 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await expect(heading).toBeFocused()
       const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))
       expect(logs).toHaveLength(1)
-      expect(logs[0]).toMatchObject({ title, durationS: 30 })
+      expect(logs[0]).toMatchObject({ title })
+      expect(logs[0].durationS).toBeGreaterThanOrEqual(m * 60 + sec)
+      expect(logs[0].durationS).toBeLessThanOrEqual(m * 60 + sec + 2)
       expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
       expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
     })
@@ -391,12 +394,13 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await assertPrimary('📓 Записать в журнал')
     const completed = await draft()
     expect(completed).not.toBeNull()
-    expect(JSON.parse(completed!).status).toBe('done')
+    expect(JSON.parse(completed!).status).toBe('run')
     await page.keyboard.up('Space')
     // A held pause gesture must never authorize the new save action.
     await expect.soft(page).toHaveURL(/#\/brew\/[^/]+$/, { timeout: 500 })
     expect.soft(await logs()).toEqual([])
-    expect(await draft()).toBe(completed)
+    expect(JSON.parse((await draft())!).status).toBe('run')
+    expect(JSON.parse((await draft())!).elapsed).toBeGreaterThanOrEqual(JSON.parse(completed!).elapsed)
     const save = await assertPrimary('📓 Записать в журнал')
     await expect(save).toBeInViewport()
     const hit = await save.evaluate(el => {
@@ -412,11 +416,14 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     // are recorded for diagnostics. This is not a full overlay audit.
     expect(hit.points[4].clear, JSON.stringify(hit)).toBe(true)
     // A fresh Space press still has native activation semantics.
+    const [m, sec] = (await page.getByRole('timer').innerText()).split(':').map(Number)
     await page.keyboard.press('Space')
     await expect(page).toHaveURL(/#\/journal\//)
     const stored = await logs()
     expect(stored).toHaveLength(1)
-    expect(stored[0]).toMatchObject({ title, durationS: 30 })
+    expect(stored[0]).toMatchObject({ title })
+    expect(stored[0].durationS).toBeGreaterThanOrEqual(m * 60 + sec)
+    expect(stored[0].durationS).toBeLessThanOrEqual(m * 60 + sec + 2)
     expect(Object.hasOwn(stored[0], 'finalG')).toBe(false)
     expect(Object.hasOwn(stored[0], 'curve')).toBe(false)
     expect(await draft()).toBeNull()
@@ -470,7 +477,7 @@ for (const { width, colorScheme } of [
     await page.goto('/#/journal/a11y-cup')
     const consent = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await consent.isVisible()) await consent.click()
-    for (const name of ['Детали заваривания', 'Рассчитать EY · доза 65 г', 'DiFluid R2 по Bluetooth']) {
+    for (const name of ['Детали заваривания', 'Измерения TDS и EY', 'Рассчитать EY · доза 65 г', 'DiFluid R2 по Bluetooth']) {
       const summary = page.getByText(name, { exact: true })
       await summary.focus()
       await page.keyboard.press('Enter')
