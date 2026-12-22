@@ -12,6 +12,8 @@ import type { PairingRpcClient } from './pairingRpcStore.js'
    таблице и функциям запрещён в SQL. */
 
 const supabaseUrl = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/
+// Явный denylist: даже без VITE_SUPABASE_URL в runtime основная production-база отклоняется.
+const PRODUCTION_DB = 'https://atdesokgnkobwwbkmthi.supabase.co'
 
 function strictOrigin(value: unknown): string | undefined {
   if (typeof value !== 'string') return
@@ -35,7 +37,7 @@ export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
   const serviceKey = env.PAIRING_SERVICE_ROLE_KEY
   const allowedStage = env.VERCEL_ENV === 'preview' || env.VERCEL_ENV === 'production'
   if (env.PAIRING_ENABLED !== '1' || !allowedStage || !origin || !data || !supabaseUrl.test(data) ||
-      data === primary || !serviceKey) return OFF
+      data === primary || data === PRODUCTION_DB || !serviceKey) return OFF
 
   const now = options.now ?? Date.now
   const client = options.client ?? pairingRpcClientFromEnv({

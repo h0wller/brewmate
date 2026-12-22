@@ -19,8 +19,10 @@ const env = {
 function memoryClient() {
   const rows = new Map<string, { version: number; state: Record<string, unknown> }>()
   let sweeps = 0
+  let calls = 0
   const client: PairingRpcClient = {
     async rpc(name, args) {
+      calls += 1
       const id = String(args.p_id)
       if (name === 'pairing_read') {
         const row = rows.get(id)
@@ -41,7 +43,7 @@ function memoryClient() {
       return { data: null, error: { message: 'unknown rpc ' + name } }
     },
   }
-  return { client, rows, sweeps: () => sweeps }
+  return { client, rows, sweeps: () => sweeps, calls: () => calls }
 }
 
 const json = (body: unknown) => JSON.stringify(body)
@@ -62,6 +64,7 @@ describe('pairing deployment endpoint', () => {
       { ...env, PAIRING_APP_ORIGIN: 'http://brewmate.example' },
       { ...env, PAIRING_DB_URL: 'https://other.example' },
       { ...env, VITE_SUPABASE_URL: dbUrl },
+      { ...env, PAIRING_DB_URL: 'https://atdesokgnkobwwbkmthi.supabase.co' },
       { ...env, PAIRING_SERVICE_ROLE_KEY: undefined },
     ]) {
       const memory = memoryClient()
@@ -70,7 +73,16 @@ describe('pairing deployment endpoint', () => {
       expect(response.status).toBe(503)
       expect(await response.json()).toEqual({ enabled: false })
       expect(memory.rows.size).toBe(0)
+      expect(memory.calls()).toBe(0)
     }
+  })
+
+  it('fails closed for a foreign origin or an unrelated path', async () => {
+    const memory = memoryClient()
+    const handler = pairingDeployment(env, { client: memory.client })
+    expect((await handler(new Request('https://other.example/api/pairing/sessions'))).status).toBe(503)
+    expect((await handler(call('/api/other'))).status).toBe(503)
+    expect(memory.calls()).toBe(0)
   })
 
   it('serves the one-time QR protocol through the existing RPC adapter', async () => {
@@ -105,6 +117,15 @@ describe('pairing deployment endpoint', () => {
     const memory = memoryClient()
     const handler = pairingDeployment(env, { client: memory.client })
     await publish(handler)
+    // POST с телом через rewrite: method, заголовки и тело должны сохраниться.
+    const rewriteId = 'f'.repeat(32)
+    const rewritePublish = await handler(call('/api/pairing?path=/sessions', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      body: json({ id: rewriteId, data: snapshot, updated_at: new Date().toISOString() }),
+    }))
+    expect(rewritePublish.status).toBe(201)
+    expect(memory.rows.has(rewriteId)).toBe(true)
     const rewritten = await handler(call(`/api/pairing?path=/sessions/${sessionId}`, {
       headers: { authorization: 'Bearer ' + hostKey },
     }))

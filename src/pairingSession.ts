@@ -9,10 +9,6 @@ import { syncWithStore } from './sync/sync'
 import { appliedBaselineChanged, captureJournalSnapshot } from './journalSnapshot'
 import { withJournalMutation } from './journalMutation'
 
-export async function takePairSnapshot(assertBeansIdle: () => void): Promise<AppData> {
-  return withJournalMutation(() => captureJournalSnapshot(assertBeansIdle).data)
-}
-
 export type PairExchangeResult = {
   apply: boolean
   failed: string[]

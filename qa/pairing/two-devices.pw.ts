@@ -199,7 +199,7 @@ test('expired QR is refused and a fresh one works; revoked guest is reported to 
     await expect(host.page.getByRole('status').filter({ hasText: 'Доступ отозван' })).toBeVisible({ timeout: 30_000 })
     // Отзыв действует на госте: его сохранённый ключ больше не открывает сессию.
     await guest.page.reload()
-    await expect(guest.page.locator('.pairing-error')).toBeVisible({ timeout: 20_000 })
+    await expect(guest.page.locator('.pairing-error')).toContainText(/QR не подходит к этой сессии|Доступ устройства отклонён или отозван/, { timeout: 20_000 })
     await expect(guest.page.getByRole('status').filter({ hasText: 'Журналы объединены' })).toHaveCount(0)
   } finally {
     await host.context.close()
