@@ -42,6 +42,8 @@ import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
+import { PairPage } from './PairPage'
+import type { AppData } from './sync/merge'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
 import { loadSyncConfig } from './sync/sync'
@@ -189,6 +191,20 @@ export default function App() {
     acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
     savedDeleted.current = next
     setDeleted(next)
+  }
+  /* Общий вход после объединения журналов (ручная синхронизация, импорт, QR-обмен) */
+  const applyMergedData = (d: AppData) => {
+    setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
+    setSessions(d.sessions); beanQueue.replace(d.beans)
+    setLogs(d.logs); setGrindChecks(d.grindChecks); publishSavedDeleted(d.deleted)
+  }
+  const localJournalData = (): AppData => ({
+    recipes, sessions, beans, logs, grindChecks,
+    dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted,
+  })
+  const assertBeansIdle = () => {
+    const state = beanQueue.state()
+    if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
   }
   const markDeleted = (id: string) => {
     const timestamp = Math.max(Date.now(), pendingUnrelatedDeletes.current.get(id) ?? 0)
@@ -502,29 +518,25 @@ export default function App() {
   const content = () => {
     switch (route.name) {
       /* ⚙️ Данные и синхронизация — отдельный экран внутри вкладки «Заваривание» */
+      /* onMerged: профили помола уже записаны до него; повторная запись маскировала бы сбой */
       case 'settings': return (
         <SyncSettings
           initial={loadSyncConfig()}
-          local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
+          local={localJournalData()}
           profile={profile}
           onProfile={setProfile}
           onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}
-          assertBeansIdle={() => {
-            const state = beanQueue.state()
-            if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
-          }}
-          onMerged={d => {
-            /* профили помола уже записаны в SyncSettings до onMerged; повторная запись здесь
-               маскировала бы сбой, поэтому только состояние интерфейса */
-            // Sync/import have already persisted this list before onMerged.
-            setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
-            setSessions(d.sessions); beanQueue.replace(d.beans)
-            setLogs(d.logs); setGrindChecks(d.grindChecks); publishSavedDeleted(d.deleted)
-          }}
+          assertBeansIdle={assertBeansIdle}
+          onMerged={applyMergedData}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
           onOpenAI={() => navigate({ name: 'ai' })}
         />
+      )
+
+      case 'pair': return (
+        <PairPage id={route.id} token={route.token}
+          assertBeansIdle={assertBeansIdle} onMerged={applyMergedData} />
       )
 
       case 'grinder': return (

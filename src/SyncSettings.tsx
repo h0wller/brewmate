@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { PairingSettings } from './PairingSettings'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import './settings.css'
@@ -344,6 +345,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           <p>Журнал завариваний, рецепты, зерно и сессии каппинга. Отдельные профили воды, концентраты, личные оценки CVA и отметки «Повторить / Доработать» переносите через копию.</p>
         </details>
       </section>
+
+      <PairingSettings assertBeansIdle={assertBeansIdle} onMerged={onMerged} />
 
       <section className="settings-section settings-other" aria-labelledby={id + '-other'}>
         <h2 id={id + '-other'}>Остальные настройки</h2>

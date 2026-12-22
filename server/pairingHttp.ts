@@ -1,0 +1,113 @@
+import type { createPairingService } from './pairing.js'
+
+type PairingService = ReturnType<typeof createPairingService>
+
+const reply = (status: number, body: unknown) => Response.json(body, {
+  status, headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
+})
+
+const bearer = (request: Request) =>
+  request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{32})$/)?.[1]
+
+async function readJson(request: Request, limit: number): Promise<{ ok: true; value: unknown } | { ok: false; tooLarge?: boolean }> {
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json' || !request.body) return { ok: false }
+  const reader = request.body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  let text = ''
+  try {
+    while (true) {
+      const data = await reader.read()
+      if (data.done) break
+      bytes += data.value.byteLength
+      if (bytes > limit) { await reader.cancel(); return { ok: false, tooLarge: true } }
+      text += decoder.decode(data.value, { stream: true })
+    }
+    text += decoder.decode()
+    return { ok: true, value: JSON.parse(text) as unknown }
+  } catch {
+    return { ok: false }
+  }
+}
+
+const bodyError = (result: { ok: false; tooLarge?: boolean }, tooLargeCode = 'snapshot-too-large') =>
+  reply(result.tooLarge ? 413 : 400, { code: result.tooLarge ? tooLargeCode : 'invalid-json' })
+
+/** Not registered in production. The deployment supplies an explicit origin and transport. */
+const CONTROL_BODY = 16 * 1024
+
+export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
+  service: PairingService
+  origin: string
+  maxBody?: number
+}) {
+  const validated = new URL(origin)
+  if (validated.origin !== origin || (validated.protocol !== 'https:' &&
+      !(validated.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(validated.hostname))))
+    throw new Error('Expected the canonical app origin.')
+
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url)
+    if (url.origin !== origin || url.search) return reply(404, { code: 'not-found' })
+
+    if (url.pathname === '/api/pairing/sessions') {
+      if (request.method !== 'POST') return reply(405, { code: 'method-not-allowed' })
+      if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
+      const key = bearer(request)
+      if (!key) return reply(403, { code: 'key-required' })
+      const body = await readJson(request, maxBody)
+      if (!body.ok) return bodyError(body)
+      const result = await service.publish(key, body.value)
+      return reply(result.status, result.body)
+    }
+
+    const match = url.pathname.match(/^\/api\/pairing\/sessions\/([a-f0-9]{32})(?:\/(qr|preview|claim|revoke|status))?$/)
+    if (!match) return reply(404, { code: 'not-found' })
+    const [, id, action] = match
+
+    if (!action) {
+      if (request.method === 'GET') {
+        const key = bearer(request)
+        if (!key) return reply(403, { code: 'key-required' })
+        const result = await service.read(id, key)
+        return reply(result.status, result.body)
+      }
+      if (request.method === 'PATCH') {
+        if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
+        const key = bearer(request)
+        if (!key) return reply(403, { code: 'key-required' })
+        const body = await readJson(request, maxBody)
+        if (!body.ok) return bodyError(body)
+        const result = await service.update(id, key, body.value, request.headers.get('x-pair-expected-updated-at'))
+        return reply(result.status, result.body)
+      }
+      return reply(405, { code: 'method-not-allowed' })
+    }
+
+    if (action === 'status') {
+      if (request.method !== 'GET') return reply(405, { code: 'method-not-allowed' })
+      const key = bearer(request)
+      if (!key) return reply(403, { code: 'key-required' })
+      const result = await service.status(id, key)
+      return reply(result.status, result.body)
+    }
+
+    if (request.method !== 'POST') return reply(405, { code: 'method-not-allowed' })
+    if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
+    const body = await readJson(request, CONTROL_BODY)
+    if (!body.ok) return bodyError(body, 'request-too-large')
+
+    if (action === 'qr' || action === 'revoke') {
+      const key = bearer(request)
+      if (!key) return reply(403, { code: 'key-required' })
+      const result = action === 'qr'
+        ? await service.issueQr(id, key, body.value)
+        : await service.revoke(id, key, body.value)
+      return reply(result.status, result.body)
+    }
+    const result = action === 'preview'
+      ? await service.preview(id, body.value)
+      : await service.claim(id, body.value)
+    return reply(result.status, result.body)
+  }
+}

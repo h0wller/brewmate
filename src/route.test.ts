@@ -9,6 +9,7 @@ const ALL: Route[] = [
   { name: 'edit' },
   { name: 'edit', id: 'abc123' },
   { name: 'settings' },
+  { name: 'pair', id: 'a'.repeat(32), token: 'b'.repeat(32) },
   { name: 'grinder' },
   { name: 'grind' },
   { name: 'grind', logId: 'l1' },
@@ -66,7 +67,7 @@ describe('route', () => {
 describe('live shell section mapping', () => {
   it('groups all legacy screens and the new Lab without changing their hashes', () => {
     expect(ALL.map(shellSectionOf)).toEqual([
-      'today', 'brew', 'brew', 'brew', 'brew', 'lab', 'lab', 'lab', 'journal',
+      'today', 'brew', 'brew', 'brew', 'brew', 'lab', 'lab', 'lab', 'lab', 'journal',
       'lab', 'lab', 'lab', 'lab', 'lab', 'journal', 'journal', 'lab', 'lab',
     ])
     expect(formatRoute({ name: 'lab' })).toBe('#/lab')
@@ -98,4 +99,15 @@ it('round-trips an explicit journal dose trial without changing the ordinary ent
   expect(parseRoute(formatRoute(ordinary))).toEqual(ordinary)
   expect(parseRoute(formatRoute(trial) + '/extra')).toEqual(ordinary)
   expect(shellSectionOf(trial)).toBe('journal')
+})
+
+it('parses a one-time QR pair link only with two 32-hex tokens in the hash', () => {
+  const pair: Route = { name: 'pair', id: 'a'.repeat(32), token: 'b'.repeat(32) }
+  expect(formatRoute(pair)).toBe('#/pair/' + 'a'.repeat(32) + '/' + 'b'.repeat(32))
+  expect(parseRoute(formatRoute(pair))).toEqual(pair)
+  expect(tabOf(pair)).toBe('brew')
+  expect(shellSectionOf(pair)).toBe('lab')
+  expect(parseRoute('#/pair/' + 'a'.repeat(31) + '/' + 'b'.repeat(32))).toEqual({ name: 'brew' })
+  expect(parseRoute('#/pair/' + 'a'.repeat(32) + '/' + 'b'.repeat(32) + '/extra')).toEqual({ name: 'brew' })
+  expect(parseRoute('#/pair/' + 'z'.repeat(32) + '/' + 'b'.repeat(32))).toEqual({ name: 'brew' })
 })
