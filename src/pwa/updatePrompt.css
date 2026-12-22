@@ -62,6 +62,15 @@
 }
 
 @media (min-width: 900px) {
+  /* A pending reload must not scroll the desktop navigation out of reach. */
+  #root:has(.timer-page):has(.pwa-update) .masthead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bmux-bg);
+    padding-block: 6px;
+  }
+  html:has(.timer-page):has(.pwa-update) { scroll-padding-top: 76px; }
   #root:has(.timer-page) .pwa-update {
     inset-inline: auto 24px;
     bottom: 90px;

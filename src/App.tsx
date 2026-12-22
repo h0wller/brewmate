@@ -900,7 +900,7 @@ export default function App() {
       ? METHODS[recipe.method as MethodKey]?.label ?? recipe.method
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
-      {method}{recipe.method === 'v60' && recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+      {method}{recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
       {recipe.planOrigin && (allowDetails
         ? <details className="compact-explainer timer-origin">
           <summary>Откуда: {planOriginText(recipe.planOrigin)}</summary>
