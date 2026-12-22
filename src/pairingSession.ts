@@ -1,16 +1,16 @@
 import { applyLocalData } from './sync/applyLocal'
 import { guestPairStore, hostPairStore } from './sync/pairing'
 import type { SyncStore } from './sync/sync'
-import { sanitizeData, stableJson } from './sync/merge'
+import { sanitizeData } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { assertConvergentPairMerge } from './sync/pairingGuard'
 import { runSync } from './sync/runSync'
 import { syncWithStore } from './sync/sync'
-import { freshJournalSnapshot } from './journalSnapshot'
+import { appliedBaselineChanged, captureJournalSnapshot } from './journalSnapshot'
 import { withJournalMutation } from './journalMutation'
 
 export async function takePairSnapshot(assertBeansIdle: () => void): Promise<AppData> {
-  return withJournalMutation(() => freshJournalSnapshot(assertBeansIdle))
+  return withJournalMutation(() => captureJournalSnapshot(assertBeansIdle).data)
 }
 
 export type PairExchangeResult = {
@@ -40,16 +40,17 @@ export async function exchangePairJournal({ role, id, key, assertBeansIdle, onMe
   assertBeansIdle: () => void
   onMerged: (d: AppData) => void
 }): Promise<PairExchangeResult> {
-  const snapshot = await takePairSnapshot(assertBeansIdle)
+  // Общая с #432 защита: свежий снимок и сырой baseline всех применяемых ключей.
+  const snapshot = await withJournalMutation(() => captureJournalSnapshot(assertBeansIdle))
   const base = role === 'host' ? hostPairStore(id, key) : guestPairStore(id, key)
-  const store = guardedStore(base, snapshot)
+  const store = guardedStore(base, snapshot.data)
   let failed: string[] = []
   let mergedData: AppData | null = null
   const result = await runSync({
-    fetchMerged: () => syncWithStore(id, snapshot, store),
+    fetchMerged: () => syncWithStore(id, snapshot.data, store),
     applyLocal: merged => withJournalMutation(() => {
-      const current = freshJournalSnapshot(assertBeansIdle)
-      if (stableJson(current) !== stableJson(snapshot)) {
+      assertBeansIdle()
+      if (appliedBaselineChanged(snapshot.baseline)) {
         throw new Error('Локальные данные изменились во время обмена. Ничего не перезаписано — повторите обмен.')
       }
       const failures = applyLocalData(merged)
@@ -67,8 +68,8 @@ export async function exchangePairJournal({ role, id, key, assertBeansIdle, onMe
   return {
     apply: result.apply,
     failed,
-    merged: result.apply ? (mergedData ?? snapshot) : null,
-    snapshot,
+    merged: result.apply ? (mergedData ?? snapshot.data) : null,
+    snapshot: snapshot.data,
     message: result.message,
   }
 }
