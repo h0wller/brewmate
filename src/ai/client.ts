@@ -54,7 +54,7 @@ export async function askVision(cfg: AIConfig, image: string, prompt: string): P
         'Content-Type': 'application/json',
         Authorization: `Bearer ${cfg.apiKey}`,
       },
-      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      signal: aiRequestSignal(),
       body: JSON.stringify({
         model: cfg.model,
         temperature: 0.3,
@@ -68,11 +68,11 @@ export async function askVision(cfg: AIConfig, image: string, prompt: string): P
       }),
     })
   } catch (error) {
-    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
-    throw error
+    rethrowAITimeout(error)
+    throw new AIError('network', 'Нет связи с AI-провайдером. Проверь интернет и попробуй ещё раз.')
   }
-  if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  const data = await res.json()
+  if (!res.ok) throw new Error(`AI ${res.status}: ${(await readAIResponse(() => res.text())).slice(0, 200)}`)
+  const data = await readAIResponse(() => res.json())
   const text: string = data.choices?.[0]?.message?.content ?? ''
   const m = text.match(/\{[\s\S]*\}/)
   if (!m) throw new Error('AI не вернул JSON: ' + text.slice(0, 200))
@@ -94,11 +94,31 @@ export class AIError extends Error {
 const OWN_KEY_HINT = 'Или добавь свой ключ: ⚙️ → Расширенные настройки AI.'
 const fail = (e: AIError): never => { throw e }
 
-/* Сетевые вызовы распознавания не должны висеть бесконечно. */
-const VISION_TIMEOUT_MS = 30_000
-const timedOut = (error: unknown) => {
+/* One deadline for fetch and consumption of its response body. */
+export const AI_REQUEST_TIMEOUT_MS = 30_000
+export function rethrowAITimeout(error: unknown): void {
+  if (error instanceof AIError && error.kind === 'timeout') throw error
   const name = (error as { name?: unknown } | null)?.name
-  return name === 'TimeoutError' || name === 'AbortError'
+  if (name === 'TimeoutError' || name === 'AbortError')
+    throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
+}
+
+export function aiRequestSignal(cancel?: AbortSignal): AbortSignal {
+  const deadline = AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
+  if (!cancel) return deadline
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([cancel, deadline])
+  // Older WebViews may support timeout without the combined-signal helper.
+  const controller = new AbortController()
+  for (const source of [cancel, deadline]) {
+    if (source.aborted) { controller.abort(source.reason); break }
+    source.addEventListener('abort', () => controller.abort(source.reason), { once: true })
+  }
+  return controller.signal
+}
+
+export async function readAIResponse<T>(read: () => Promise<T>): Promise<T> {
+  try { return await read() }
+  catch (error) { rethrowAITimeout(error); throw error }
 }
 
 /* Ответ сервера → результат или понятная пользователю ошибка (чистая функция, проверяется тестами) */
@@ -156,27 +176,34 @@ async function askVisionProxy(payload: object): Promise<unknown> {
     res = await fetch('/api/vision', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      signal: aiRequestSignal(),
       body: JSON.stringify(payload),
     })
   } catch (error) {
-    if (timedOut(error)) throw new AIError('timeout', 'AI не ответил вовремя. Попробуй ещё раз.')
+    rethrowAITimeout(error)
     throw new AIError('network', 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.')
   }
   let body: unknown = null
-  try { body = await res.json() } catch { /* не JSON — parseProxyResponse разберёт по статусу */ }
+  try { body = await res.json() } catch (error) { rethrowAITimeout(error) /* иначе parseProxyResponse разберёт по статусу */ }
   return parseProxyResponse(res.status, body)
 }
 
 /* Текстовый чат с моделью (для компаньона). Работает только со своим ключом. */
 export async function askChat(cfg: AIConfig, messages: { role: 'user' | 'assistant' | 'system'; content: string }[]): Promise<string> {
-  const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({ model: cfg.model, temperature: 0.5, messages }),
-  })
-  if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  const data = await res.json()
+  let res: Response
+  try {
+    res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+      signal: aiRequestSignal(),
+      body: JSON.stringify({ model: cfg.model, temperature: 0.5, messages }),
+    })
+  } catch (error) {
+    rethrowAITimeout(error)
+    throw new AIError('network', 'Нет связи с AI-провайдером. Проверь интернет и попробуй ещё раз.')
+  }
+  if (!res.ok) throw new Error(`AI ${res.status}: ${(await readAIResponse(() => res.text())).slice(0, 200)}`)
+  const data = await readAIResponse(() => res.json())
   return data.choices?.[0]?.message?.content ?? ''
 }
 
@@ -187,27 +214,31 @@ export async function askCompanion(message: string, context?: string): Promise<s
     res = await fetch('/api/vision', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: aiRequestSignal(),
       body: JSON.stringify({ task: 'chat', message, context }),
     })
-  } catch {
+  } catch (error) {
+    rethrowAITimeout(error)
     throw new AIError('network', 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.')
   }
   let body: unknown = null
-  try { body = await res.json() } catch { /* parseProxyResponse разберёт по статусу */ }
+  try { body = await res.json() } catch (error) { rethrowAITimeout(error) /* иначе parseProxyResponse разберёт по статусу */ }
   const result = parseProxyResponse(res.status, body) as { reply?: string } | null
   if (result && typeof result.reply === 'string') return result.reply
   throw new AIError('bad', 'Компаньон не ответил. Попробуй ещё раз.')
 }
 
-export async function pingAI(cfg: AIConfig): Promise<void> {
+export async function pingAI(cfg: AIConfig, cancel?: AbortSignal): Promise<void> {
   let res: Response
   try {
     res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+      signal: aiRequestSignal(cancel),
       body: JSON.stringify({ model: cfg.model, messages: [{ role: 'user', content: 'Ответь одним словом: кофе' }] }),
     })
-  } catch {
+  } catch (error) {
+    rethrowAITimeout(error)
     throw new AIError('network', 'Нет связи с сервисом. Проверь интернет и Base URL.')
   }
   if (!res.ok) {
@@ -220,7 +251,8 @@ export async function pingAI(cfg: AIConfig): Promise<void> {
   let data: unknown
   try {
     data = await res.json()
-  } catch {
+  } catch (error) {
+    rethrowAITimeout(error)
     throw new AIError('bad', 'Сервис вернул не JSON. Проверь Base URL.')
   }
   const body = (data && typeof data === 'object' ? data : {}) as { choices?: { message?: { content?: unknown } }[] }
