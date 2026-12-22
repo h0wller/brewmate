@@ -3,6 +3,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import { createDeferredReloadController } from './deferredReload'
 import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
+import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/measurementDraftActivity'
 import './updatePrompt.css'
 
 import type { createBeanEditQueue } from '../beans/editQueue'
@@ -122,11 +123,12 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
     isBrewTimerActive,
   )
   const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
+  const measurementBusy = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasPendingCvaDraft() || isBrewTimerActive()
+      return pending > 0 || saving || hasPendingCvaDraft() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
@@ -153,7 +155,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, cvaBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, cvaBusy, measurementBusy, reloadPending, reloadController])
 
   if (!reloadPending && (!offlineReady || !showOfflineReady)) return null
 
@@ -168,6 +170,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
         <>
           <strong>Обновление ожидает сохранения пробы</strong>
           <p>Открой «Каппинг» и сохрани пробу CVA. После этого BrewMate обновится сам.</p>
+        </>
+      ) : reloadPending && measurementBusy ? (
+        <>
+          <strong>Обновление ожидает сохранения замера</strong>
+          <p>Сохрани замер на экране чашки. После этого BrewMate обновится сам.</p>
         </>
       ) : reloadPending ? (
         <>

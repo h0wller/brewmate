@@ -365,3 +365,50 @@ for (const manual of [false, true]) {
     await expect(notes).toHaveValue('Черновая заметка')
   })
 }
+
+test('PWA update from another tab waits for the unsaved extraction measurement', async ({ context, page, request }) => {
+  test.setTimeout(60_000)
+  const cup = {
+    id: 'qa-tds-cup', title: 'Тестовая чашка', method: 'v60', doseG: 15, waterG: 250,
+    tempC: 93, steps: [{duration: 180, pourTo: 250}], startedAt: 1, durationS: 180, createdAt: 2,
+  }
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await context.addInitScript(cup => {
+    if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+    sessionStorage.setItem('qa-tds-doc', String(Number(sessionStorage.getItem('qa-tds-doc') ?? 0) + 1))
+    navigator.serviceWorker.addEventListener('controllerchange', () => sessionStorage.setItem('qa-tds-sw','yes'))
+  }, cup)
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/#/journal/qa-tds-cup')
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true)
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByText('Измерения TDS и EY', {exact:true}).click()
+  const tds = page.getByLabel('TDS напитка, %')
+  const mass = page.getByLabel('Масса напитка без тары, г')
+  await tds.fill('1.45')
+  await page.getByText(/^Рассчитать EY/).click()
+  await mass.fill('250')
+  const before = await page.evaluate(() => {
+    sessionStorage.removeItem('qa-tds-sw')
+    return sessionStorage.getItem('qa-tds-doc')
+  })
+  const other = await context.newPage()
+  await other.goto('/#/settings')
+  const otherNotice = other.getByRole('button', { name: 'Понятно', exact: true })
+  if (await otherNotice.isVisible()) await otherNotice.click()
+  expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
+  const update = other.getByRole('region', {name:'Обновление приложения'})
+  await update.getByRole('button', {name:'Проверить обновления'}).click()
+  await expect(update.getByRole('status')).toHaveText('BrewMate обновлён.', {timeout: 20_000})
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-tds-sw')).catch(() => null), {timeout: 15_000}).toBe('yes')
+  await expect(page.getByText('Обновление ожидает сохранения замера')).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('qa-tds-doc'))).toBe(before)
+  await expect(tds).toHaveValue('1.45')
+  await expect(mass).toHaveValue('250')
+  await page.getByRole('checkbox', {name:'Я использовал 15 г кофе'}).check()
+  await page.getByRole('button', {name:'Сохранить замер'}).click()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-tds-doc')).catch(() => null)).toBe(String(Number(before) + 1))
+  await page.getByText('Измерения TDS и EY', {exact:true}).click()
+  await expect(page.getByText(/1,45/)).toBeVisible()
+})
