@@ -88,7 +88,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         return
       }
       sayLocal(
-        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode),
+        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode, selection.waterPlan),
       )
     }
     else if (sc === 'extract') sayLocal(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')

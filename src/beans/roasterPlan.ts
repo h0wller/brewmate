@@ -2,6 +2,7 @@ import { repeatPlanFromLog } from '../brewlog/repeatPlan'
 import { sameGrinderProfile } from '../grinders/grind'
 import type { Recipe } from '../types'
 import type { SameLotContext } from './sameLotPlan'
+import { sameWaterRecord } from '../brewlog/waterTrial'
 
 export interface RoasterSourceV1 {
   version: 1
@@ -54,7 +55,7 @@ export function selectRoasterPlan(recipes: readonly Recipe[], context: SameLotCo
     if (!recipe || typeof recipe.id !== 'string' || !recipe.id || /\p{Surrogate}/u.test(recipe.id) ||
         counts.get(recipe.id) !== 1 || Object.hasOwn(deleted, recipe.id) || recipe.beanId !== context.beanId ||
         recipe.method !== context.method || recipe.doseG !== context.doseG ||
-        recipe.beanRoastDate !== context.roastDate || recipe.waterTdsBand !== context.waterTdsBand) return []
+        recipe.beanRoastDate !== context.roastDate || (context.waterPlan ? !sameWaterRecord(context.waterPlan, recipe.waterPlan) : recipe.waterTdsBand !== context.waterTdsBand)) return []
     // A published generic grind size is portable; model-specific settings are not.
     if ((recipe.grind?.setting || recipe.grind?.grinder) &&
         !sameGrinderProfile(recipe.grind?.grinder, context.grinder)) return []

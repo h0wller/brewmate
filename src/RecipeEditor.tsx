@@ -490,6 +490,7 @@ export function RecipeEditor({
         {plannedWater && <p className="small">{supportsCupWater(r.method)
           ? 'Состав закреплён в рецепте. Фактическую воду можно выбрать отдельно перед стартом.'
           : 'Состав закреплён в рецепте. Для этого метода фактическая вода отдельно не записывается.'}</p>}
+        {(!plannedWater || r.waterTdsBand) && <>
         <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
         <div className="lotChips">
           {(['low', 'medium', 'high'] as const).map(band => (
@@ -509,6 +510,7 @@ export function RecipeEditor({
         </div>
         <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
 
+        </>}
         <div className="small">Помол <HelpTip termId="grind" /></div>
         {protectedGrind && <p className="small">В рецепте есть дополнительные данные помола. Помол доступен только для чтения. Остальные настройки можно менять.</p>}
         <div className="lotChips">

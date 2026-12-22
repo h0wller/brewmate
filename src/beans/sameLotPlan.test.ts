@@ -44,3 +44,32 @@ describe('exact lot recipe selector', () => {
     expect(selectSameLotPlan([log], { ...context, grinder: { ...grinder, label: 'Чужая C40' } }, () => 'Повторить')).toBeUndefined()
   })
 })
+
+describe('named water and exact Switch repeats', () => {
+  const water = { name: '60/30', gh: 60, alkalinity: 30 }
+  const grinder = { id: 'timemore-c3-esp', label: 'Моя C3 ESP Pro', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  const steps = [{ duration: 150, pourTo: 200, valve: 'closed' as const }, { duration: 70, pourTo: 200, valve: 'open' as const }]
+  const sw = { ...cup, method: 'hario-switch', doseG: 12, waterG: 200, steps,
+    waterPlan: water, waterSnapshot: water, grind: { grinder, setting: '50 кликов' } }
+  const ctx = { ...context, method: 'hario-switch', doseG: 12, grinder, waterPlan: water }
+  it('prefers an explicitly marked exact plan, including actual water and valve steps', () => {
+    expect(selectSameLotPlan([sw], ctx, () => 'Повторить')?.plan).toMatchObject({
+      tempC: 92, doseG: 12, waterG: 200, steps, waterPlan: water, grind: sw.grind,
+    })
+  })
+  it('does not silently substitute another water, unknown water, a different grinder or valve plan', () => {
+    for (const log of [
+      { ...sw, waterSnapshot: undefined },
+      { ...sw, waterPlan: undefined },
+      { ...sw, waterSnapshot: { ...water, alkalinity: 25 } },
+      { ...sw, grind: { ...sw.grind, grinder: { ...grinder, profileId: '22222222-2222-4222-8222-222222222222' } } },
+      { ...sw, steps: steps.map(({ duration, pourTo }) => ({ duration, pourTo })) },
+    ]) expect(selectSameLotPlan([log], ctx, () => 'Повторить')).toBeUndefined()
+    expect(selectSameLotPlan([sw], ctx, () => 'Доработать')).toBeUndefined()
+    expect(selectSameLotPlan([sw], { ...ctx, waterPlan: undefined }, () => 'Повторить')).toBeUndefined()
+  })
+  it('does not treat a matching legacy TDS category as the selected named water', () => {
+    expect(selectSameLotPlan([cup], { ...context, waterPlan: water }, () => 'Повторить')).toBeUndefined()
+    expect(selectSameLotPlan([{ ...cup, waterPlan: water, waterSnapshot: water }], { ...context, waterPlan: water }, () => 'Повторить')).toBeDefined()
+  })
+})

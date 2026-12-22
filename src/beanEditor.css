@@ -84,3 +84,8 @@
 .bean-glossary dl > div { margin-block-end: 10px; }
 .bean-glossary dt { font-weight: 600; }
 .bean-glossary dd { color: var(--bmux-muted); }
+
+/* Keep the chosen water and one-recipe grind field close to their descriptions. */
+.bean-plan-context { display: grid; gap: 6px; margin: 10px 0; min-width: 0; }
+.bean-plan-context > input, .bean-plan-context > select { width: 100%; min-width: 0; min-height: 48px; font-size: 16px; }
+.bean-plan-context > .small { margin: 0; overflow-wrap: anywhere; }

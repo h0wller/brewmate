@@ -3,6 +3,7 @@ import { WATER_TDS_BAND_LABEL } from '../water/tds'
 import type { SameLotPlan } from './sameLotPlan'
 import type { Locale } from '../i18n/firstBagMessages'
 import { englishPlanFacts, englishTdsBands } from '../i18n/starterMessages'
+import { describeWater, waterSnapshot } from '../water/profiles'
 
 export function SameLotRecipeCard({ selected, onRepeat, blocked, locale = 'ru' }: {
   selected: SameLotPlan
@@ -20,7 +21,8 @@ export function SameLotRecipeCard({ selected, onRepeat, blocked, locale = 'ru' }
     <p>{english ? englishPlanFacts(plan.doseG, plan.waterG, plan.tempC) : `${plan.doseG} г кофе · ${plan.waterG} г воды · ${plan.tempC} °C`}</p>
     <p className="small">
       {plan.beanRoastDate ? `${english ? 'Roast date' : 'Обжарка'}: ${plan.beanRoastDate}.` : (english ? 'Roast date not recorded.' : 'Дата обжарки не записана.')}{' '}
-      {plan.waterTdsBand
+      {waterSnapshot(log.waterSnapshot) ? (english ? 'Recorded water: ' : 'Записанная вода: ') + describeWater(log.waterSnapshot)
+        : plan.waterTdsBand
         ? english ? `Same water category: ${englishTdsBands[plan.waterTdsBand]}. Mineral content was not verified.`
           : `Выбрана та же категория воды: ${WATER_TDS_BAND_LABEL[plan.waterTdsBand]}. Состав воды не сверяли.`
         : (english ? 'Water category not recorded.' : 'Категория воды не записана.')}

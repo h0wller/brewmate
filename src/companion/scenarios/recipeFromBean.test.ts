@@ -9,3 +9,10 @@ describe('recipeAdvice',()=>{
  it('labels default water as assumption',()=>{const a=recipeAdvice(bean,'v60',15,null,'enthusiast');expect(a).toContain('Базовое допущение');expect(a).toContain('вода не выбрана');expect(a).not.toContain('Профиль воды: Баланс')})
  it('rejects invalid dose',()=>{for(const d of [0.5,-5,501])expect(recipeAdvice(bean,'v60',d)).toContain('от 1 до 500 г')})
 })
+
+it('describes the named mixture without inventing numerical chemistry adjustments', () => {
+  const plan = recipeAdvice(bean, 'hario-switch', 12, null, 'enthusiast', undefined, {name:'60/30',gh:60,alkalinity:30})
+  expect(plan).toContain('Плановая вода: 60/30')
+  expect(plan).toContain('численные поправки по нему не рассчитываются')
+  expect(plan).not.toContain('вода не выбрана')
+})
