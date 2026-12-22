@@ -1,0 +1,79 @@
+import { createPairingService } from './pairing.js'
+import { pairingHttp } from './pairingHttp.js'
+import { createPairingRpcStore, pairingRpcClientFromEnv } from './pairingRpcStore.js'
+import type { PairingRpcClient } from './pairingRpcStore.js'
+
+/* Production-совместимый вход relay. Выключен по умолчанию: без явных переменных
+   окружения endpoint отвечает 503 и ничего не читает и не пишет.
+
+   Серверная авторизация: секрет базы (service role key) есть только здесь, в
+   серверном окружении; клиент доказывает доступ к сессии host/guest/QR-ключами,
+   которые сервер сверяет с digest'ами в базе. Прямой доступ anon/authenticated к
+   таблице и функциям запрещён в SQL. */
+
+const supabaseUrl = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/
+
+function strictOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string') return
+  try { const url = new URL(value); if (url.protocol === 'https:' && url.origin === value) return url.origin }
+  catch { return }
+}
+
+function limit(value: unknown, fallback: number, max: number): number {
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback
+}
+
+export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
+  client?: PairingRpcClient
+  now?: () => number
+} = {}) {
+  const OFF = () => Response.json({ enabled: false }, { status: 503, headers: { 'cache-control': 'no-store' } })
+  const origin = strictOrigin(env.PAIRING_APP_ORIGIN)
+  const data = strictOrigin(env.PAIRING_DB_URL)
+  const primary = strictOrigin(env.VITE_SUPABASE_URL)
+  const serviceKey = env.PAIRING_SERVICE_ROLE_KEY
+  const allowedStage = env.VERCEL_ENV === 'preview' || env.VERCEL_ENV === 'production'
+  if (env.PAIRING_ENABLED !== '1' || !allowedStage || !origin || !data || !supabaseUrl.test(data) ||
+      data === primary || !serviceKey) return OFF
+
+  const now = options.now ?? Date.now
+  const client = options.client ?? pairingRpcClientFromEnv({
+    PAIRING_SUPABASE_URL: data,
+    PAIRING_SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+  })
+  const store = createPairingRpcStore({ client })
+  const service = createPairingService({ store, now })
+  const http = pairingHttp({
+    service, origin, now,
+    rateLimit: limit(env.PAIRING_RATE_LIMIT, 120, 600),
+    maxBody: limit(env.PAIRING_MAX_BODY, 8 * 1024 * 1024, 8 * 1024 * 1024),
+  })
+
+  /* TTL-очистка ленивая: не чаще раза в 10 минут на инстанс, ошибка базы не
+     ломает сам запрос и даст повторить очистку позже. */
+  const SWEEP_INTERVAL = 10 * 60_000
+  let sweptAt = 0
+  const lazySweep = () => {
+    const time = now()
+    if (time - sweptAt < SWEEP_INTERVAL) return
+    sweptAt = time
+    void store.sweep().catch(() => { sweptAt = 0 })
+  }
+
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url)
+    if (url.origin !== origin) return OFF()
+    let canonical = request
+    if (url.pathname === '/api/pairing' && url.searchParams.size === 1 && url.searchParams.has('path')) {
+      // Vercel rewrite: /api/pairing/<...> приходит как /api/pairing?path=/<...>.
+      const path = url.searchParams.get('path') ?? ''
+      if (!/^\/(?:sessions(?:\/[a-f0-9]{32}(?:\/(?:qr|preview|claim|revoke|status|done))?)?)?$/.test(path)) return OFF()
+      canonical = new Request(origin + '/api/pairing' + path, request)
+    } else if (url.pathname !== '/api/pairing' && !url.pathname.startsWith('/api/pairing/')) {
+      return OFF()
+    }
+    lazySweep()
+    return http(canonical)
+  }
+}

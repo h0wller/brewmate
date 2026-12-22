@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/pairing/(.*)",
+      "destination": "/api/pairing?path=/$1"
+    },
+    {
       "source": "/r",
       "destination": "/index.html"
     },
@@ -12,6 +16,9 @@
   "functions": {
     "api/vision.ts": {
       "maxDuration": 60
+    },
+    "api/pairing.ts": {
+      "maxDuration": 30
     }
   },
   "git": {

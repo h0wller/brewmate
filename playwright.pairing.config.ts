@@ -5,7 +5,8 @@ import { defineConfig, devices } from '@playwright/test'
    но удаляются по TTL 24 часа и остаются временными. */
 export default defineConfig({
   testDir: './qa/pairing',
-  testMatch: '**/*.pw.ts',
+  // flag-off.pw.ts проверяется отдельной конфигурацией без VITE_BM_PAIRING.
+  testMatch: '**/two-devices.pw.ts',
   fullyParallel: false,
   workers: 1,
   timeout: 120_000,

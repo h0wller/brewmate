@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest'
+import { pairingDeployment } from './pairingDeployment'
+import type { PairingRpcClient } from './pairingRpcStore'
+
+const origin = 'https://brewmate.example'
+const dbUrl = 'https://' + 'a'.repeat(20) + '.supabase.co'
+const hostKey = 'b'.repeat(32)
+const qrKey = 'c'.repeat(32)
+const guestKey = 'd'.repeat(32)
+const sessionId = 'e'.repeat(32)
+const snapshot = {
+  recipes: [], sessions: [], beans: [], logs: [], grindChecks: [], dialInProfiles: [], photoProfiles: [], deleted: {},
+}
+const env = {
+  PAIRING_ENABLED: '1', VERCEL_ENV: 'production', PAIRING_APP_ORIGIN: origin,
+  PAIRING_DB_URL: dbUrl, PAIRING_SERVICE_ROLE_KEY: 'test-only-service-key',
+}
+
+function memoryClient() {
+  const rows = new Map<string, { version: number; state: Record<string, unknown> }>()
+  let sweeps = 0
+  const client: PairingRpcClient = {
+    async rpc(name, args) {
+      const id = String(args.p_id)
+      if (name === 'pairing_read') {
+        const row = rows.get(id)
+        return { data: row ? [{ version: row.version, state: row.state }] : [], error: null }
+      }
+      if (name === 'pairing_create') {
+        if (rows.has(id)) return { data: false, error: null }
+        rows.set(id, { version: 0, state: args.p_state as Record<string, unknown> })
+        return { data: true, error: null }
+      }
+      if (name === 'pairing_replace') {
+        const row = rows.get(id)
+        if (!row || row.version !== args.p_version) return { data: false, error: null }
+        rows.set(id, { version: row.version + 1, state: args.p_state as Record<string, unknown> })
+        return { data: true, error: null }
+      }
+      if (name === 'pairing_sweep') { sweeps += 1; return { data: 0, error: null } }
+      return { data: null, error: { message: 'unknown rpc ' + name } }
+    },
+  }
+  return { client, rows, sweeps: () => sweeps }
+}
+
+const json = (body: unknown) => JSON.stringify(body)
+const call = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
+  new Request(origin + path, init)
+const publish = (handler: ReturnType<typeof pairingDeployment>, id = sessionId) => handler(call('/api/pairing/sessions', {
+  method: 'POST',
+  headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+  body: json({ id, data: snapshot, updated_at: new Date().toISOString() }),
+}))
+
+describe('pairing deployment endpoint', () => {
+  it('is disabled by default and fails closed on bad configuration', async () => {
+    for (const bad of [
+      {},
+      { ...env, PAIRING_ENABLED: '0' },
+      { ...env, VERCEL_ENV: 'development' },
+      { ...env, PAIRING_APP_ORIGIN: 'http://brewmate.example' },
+      { ...env, PAIRING_DB_URL: 'https://other.example' },
+      { ...env, VITE_SUPABASE_URL: dbUrl },
+      { ...env, PAIRING_SERVICE_ROLE_KEY: undefined },
+    ]) {
+      const memory = memoryClient()
+      const handler = pairingDeployment(bad as NodeJS.ProcessEnv, { client: memory.client })
+      const response = await handler(call('/api/pairing/sessions'))
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({ enabled: false })
+      expect(memory.rows.size).toBe(0)
+    }
+  })
+
+  it('serves the one-time QR protocol through the existing RPC adapter', async () => {
+    const memory = memoryClient()
+    const handler = pairingDeployment(env, { client: memory.client })
+    expect((await publish(handler)).status).toBe(201)
+
+    const host = { authorization: 'Bearer ' + hostKey }
+    const qr = await handler(call(`/api/pairing/sessions/${sessionId}/qr`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json', ...host }, body: json({ qrKey }),
+    }))
+    expect(qr.status).toBe(200)
+    expect(await qr.json()).toHaveProperty('expiresAt')
+
+    const preview = await handler(call(`/api/pairing/sessions/${sessionId}/preview`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: json({ qrKey }),
+    }))
+    const previewBody = await preview.text()
+    expect(JSON.parse(previewBody)).toMatchObject({ counts: { recipes: 0, deleted: 0 } })
+    expect(previewBody).not.toContain('"data"')
+
+    const claim = await handler(call(`/api/pairing/sessions/${sessionId}/claim`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: json({ qrKey, guestKey }),
+    }))
+    expect(claim.status).toBe(200)
+    const read = await handler(call(`/api/pairing/sessions/${sessionId}`, { headers: { authorization: 'Bearer ' + guestKey } }))
+    expect(read.status).toBe(200)
+    expect(await read.json()).toMatchObject({ updatedAt: expect.any(String) })
+  })
+
+  it('normalizes the Vercel rewrite path and rejects anything else', async () => {
+    const memory = memoryClient()
+    const handler = pairingDeployment(env, { client: memory.client })
+    await publish(handler)
+    const rewritten = await handler(call(`/api/pairing?path=/sessions/${sessionId}`, {
+      headers: { authorization: 'Bearer ' + hostKey },
+    }))
+    expect(rewritten.status).toBe(200)
+    for (const path of ['/other', '/sessions/not-a-session', '/sessions/' + sessionId + '/unknown']) {
+      const response = await handler(call('/api/pairing?path=' + encodeURIComponent(path), {
+        headers: { authorization: 'Bearer ' + hostKey },
+      }))
+      expect(response.status).toBe(503)
+    }
+    expect((await handler(call('/api/pairing/other', { headers: { authorization: 'Bearer ' + hostKey } }))).status).toBe(404)
+  })
+
+  it('sweeps lazily at most once per interval and applies the configured rate limit', async () => {
+    let time = 1_000_000
+    const memory = memoryClient()
+    const handler = pairingDeployment({ ...env, PAIRING_RATE_LIMIT: '2' }, { client: memory.client, now: () => time })
+    await publish(handler)
+    await publish(handler)
+    expect(memory.sweeps()).toBe(1)
+    time += 10 * 60_000
+    await publish(handler)
+    expect(memory.sweeps()).toBe(2)
+
+    const read = () => handler(call(`/api/pairing/sessions/${sessionId}`, { headers: { authorization: 'Bearer ' + hostKey } }))
+    expect((await read()).status).toBe(200)
+    expect((await read()).status).toBe(200)
+    const limited = await read()
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('retry-after')).toBe('60')
+  })
+})
