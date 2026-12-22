@@ -80,7 +80,12 @@
 }
 .pairing-qr svg { width: min(220px, 100%); height: auto; }
 .pairing-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   max-width: 100%;
+  padding: 4px 8px;
   overflow-wrap: anywhere;
   text-align: center;
   font-size: 13px;

@@ -102,8 +102,16 @@ describe('pairing service: publish, QR and one-time claim', () => {
     expect(guest.body).toMatchObject({ data: snapshot(), updatedAt: iso(1_000_000) })
     expect((await f.api.read(id, otherGuest)).status).toBe(403)
     expect((await f.api.status(id, hostKey)).body).toMatchObject({
-      claimed: true, guestRevoked: false, hasQr: false, qrExpiresAt: null,
+      claimed: true, guestRevoked: false, guestDone: false, hasQr: false, qrExpiresAt: null,
     })
+    // Гость подтверждает завершение; повтор идемпотентен, чужой ключ отклонён.
+    expect(await f.api.done(id, guestKey)).toEqual({ status: 200, body: { done: true } })
+    expect(await f.api.done(id, guestKey)).toEqual({ status: 200, body: { done: true } })
+    expect((await f.api.done(id, otherGuest)).status).toBe(403)
+    expect((await f.api.status(id, hostKey)).body).toMatchObject({ guestDone: true })
+    // Ключи не попадают в сохранённую строку даже после QR и claim.
+    const storedAfter = f.rowJson()
+    for (const raw of [hostKey, qrKey, guestKey]) expect(storedAfter).not.toContain(raw)
   })
 
   it('expires the QR after its TTL and the session after 24 hours', async () => {
@@ -163,6 +171,8 @@ describe('pairing service: updates, revoke and equal-version protection', () => 
     expect((await f.api.read(id, guestKey)).status).toBe(403)
     expect((await f.api.claim(id, { qrKey: otherQr, guestKey: otherGuest })).status).toBe(200)
     expect((await f.api.read(id, otherGuest)).status).toBe(200)
+    // Новый гость начинает с чистого маркера завершения.
+    expect((await f.api.status(id, hostKey)).body).toMatchObject({ guestDone: false })
 
     // старый отозванный ключ не может управлять новой сессией
     expect((await f.api.revoke(id, guestKey, { target: 'guest' })).status).toBe(403)

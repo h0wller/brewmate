@@ -5,7 +5,7 @@ import { exchangePairJournal } from './pairingSession'
 import type { PairExchangeResult } from './pairingSession'
 import { PairCountsList } from './PairingCounts'
 import {
-  claimPair, countData, loadPairGuestKey, newPairKey, PairRejectedError,
+  claimPair, countData, loadPairGuestKey, newPairKey, PairRejectedError, pairDone,
   previewPair, revokePair, savePairGuestKey, validPairToken,
 } from './sync/pairing'
 import type { PairCounts } from './sync/pairing'
@@ -57,10 +57,22 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
   const [ownRevoked, setOwnRevoked] = useState(false)
   const [revokeNote, setRevokeNote] = useState('')
   const [revokeError, setRevokeError] = useState('')
+  const [doneNote, setDoneNote] = useState('')
   const busyRef = useRef(false)
 
   const callExchange = (key: string) =>
     exchangePairJournal({ role: 'guest', id, key, assertBeansIdle, onMerged })
+
+  /* Хост не объявляет подключение завершённым, пока не увидит этот маркер.
+     Сбой уведомления не отменяет уже сохранённые данные, но и не скрывается. */
+  const notifyDone = async (key: string) => {
+    try {
+      await pairDone(id, key)
+      setDoneNote('')
+    } catch {
+      setDoneNote('Данные сохранены здесь, но старое устройство не узнало о завершении. Нажмите «Сообщить старому устройству ещё раз» или на нём «Завершить подключение» после сохранения.')
+    }
+  }
 
   const succeed = (key: string, result: PairExchangeResult) => {
     const merged = result.merged ?? result.snapshot
@@ -68,6 +80,7 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
        иначе App перерисуется на «Сегодня» и итог обмена исчезнет. */
     setGuestKey(key)
     setStage({ kind: 'success', snapshot: result.snapshot, merged, counts: countData(merged) })
+    void notifyDone(key)
   }
 
   const handleExchangeResult = (key: string, result: PairExchangeResult) => {
@@ -270,6 +283,15 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
                   Не отзывать
                 </button>
               </div>
+            )}
+            {doneNote && (
+              <>
+                <p className="small pairing-warning" role="status">{doneNote}</p>
+                <button type="button" className="btn secondary" disabled={busy}
+                  onClick={() => { if (guestKey) void notifyDone(guestKey) }}>
+                  Сообщить старому устройству ещё раз
+                </button>
+              </>
             )}
             {ownRevoked && <p className="small" role="status">{revokeNote}</p>}
             {revokeError && <p className="settings-feedback small pairing-error" role="alert">{revokeError}</p>}

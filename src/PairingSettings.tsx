@@ -46,12 +46,15 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       .then(state => {
         if (cancelled) return
         setCounts(state.counts)
-        if (state.guestRevoked && !state.claimed) {
-          setRemoteClaimed(false)
-          setStatus('Новое устройство отозвало доступ к обмену. Доступ больше не действует.')
+        if (state.claimed && !state.guestDone) {
+          setRemoteClaimed(true)
+          setStatus('Новое устройство подключилось, но ещё сохраняет журнал. Дождитесь успеха на нём.')
         } else if (state.claimed && !host.paired) {
           setRemoteClaimed(true)
-          setStatus('Новое устройство подтвердило обмен. Нажмите «Завершить подключение», чтобы получить его записи.')
+          setStatus('Новое устройство сохранило журнал. Нажмите «Завершить подключение», чтобы получить его записи.')
+        } else if (state.guestRevoked && !state.claimed) {
+          setRemoteClaimed(false)
+          setStatus('Новое устройство отозвало доступ. Нажмите «Завершить подключение», чтобы забрать уже опубликованные записи.')
         }
       })
       .catch(() => { /* Офлайн: сохранённое состояние остаётся; действия покажут реальную ошибку. */ })
@@ -108,15 +111,13 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
     try {
       const state = await pairStatus(host.id, host.hostKey)
       setCounts(state.counts)
-      if (state.guestRevoked && !state.claimed) {
-        const saved: PairHost = { id: host.id, hostKey: host.hostKey, revoked: true }
-        const ok = savePairHost(saved)
-        setHost(saved); setRemoteClaimed(false)
-        if (!ok) { setError('Доступ отозван на сервере, но состояние не сохранилось на устройстве.'); return }
-        setStatus('Доступ нового устройства отозван.')
+      if (state.claimed && !state.guestDone) {
+        // Гость ещё пишет объединённый снимок: успех сейчас был бы ложным.
+        setRemoteClaimed(true)
+        setStatus('Новое устройство ещё сохраняет журнал. Дождитесь успеха на нём и нажмите «Завершить подключение» снова.')
         return
       }
-      if (!state.claimed) {
+      if (!state.claimed && !state.guestRevoked) {
         setRemoteClaimed(false)
         if (!state.hasQr) {
           const saved: PairHost = { id: host.id, hostKey: host.hostKey }
@@ -141,7 +142,9 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       setHost(saved)
       const merged = result.merged ?? result.snapshot
       setCounts(countData(merged))
-      setStatus(`✅ Подключение завершено: журналы объединены и сохранены на этом устройстве. ${dataChangesSummary(result.snapshot, merged)}`)
+      setStatus(state.guestRevoked
+        ? `Доступ нового устройства отозван. Уже опубликованные записи объединены. ${dataChangesSummary(result.snapshot, merged)}`
+        : `✅ Подключение завершено: журналы объединены и сохранены на этом устройстве. ${dataChangesSummary(result.snapshot, merged)}`)
       if (!ok) setError('Данные объединены, но состояние подключения не сохранилось на этом устройстве.')
     } catch (e) {
       if (e instanceof PairRejectedError && (e.code === 'pair-expired' || e.code === 'pair-not-found')) {
@@ -249,7 +252,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
           {qrActive && !inviteHref && (
             <p className="small" role="alert">Не удалось построить ссылку для QR. Откройте BrewMate по https или на localhost и повторите.</p>
           )}
-          {expiredQr && (
+          {expiredQr && !remoteClaimed && (
             <>
               <p className="small">Срок действия QR истёк. Он больше не сработает — создайте новый QR.</p>
               <div className="pairing-actions">
@@ -259,7 +262,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
               </div>
             </>
           )}
-          {idle && (
+          {idle && !remoteClaimed && (
             <>
               <p className="small">QR сейчас не активен.</p>
               <div className="pairing-actions">

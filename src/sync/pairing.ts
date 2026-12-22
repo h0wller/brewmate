@@ -258,6 +258,12 @@ export async function claimPair(id: string, qrKey: string, guestKey: string): Pr
   if (result.status !== 200) throw rejected(result)
 }
 
+/** Гость подтверждает серверу, что его объединённый снимок уже сохранён. */
+export async function pairDone(id: string, guestKey: string): Promise<void> {
+  const result = await api(`/sessions/${id}/done`, { method: 'POST', key: guestKey })
+  if (result.status !== 200) throw rejected(result)
+}
+
 export async function revokePair(id: string, hostKey: string, target: 'guest' | 'qr'): Promise<void> {
   const result = await api(`/sessions/${id}/revoke`, { method: 'POST', key: hostKey, body: { target } })
   if (result.status !== 200) throw rejected(result)
@@ -266,6 +272,7 @@ export async function revokePair(id: string, hostKey: string, target: 'guest' | 
 export type PairStatus = {
   claimed: boolean
   guestRevoked: boolean
+  guestDone: boolean
   hasQr: boolean
   qrExpiresAt: number | null
   expiresAt: number
@@ -279,6 +286,7 @@ export async function pairStatus(id: string, hostKey: string): Promise<PairStatu
   return {
     claimed: b.claimed === true,
     guestRevoked: b.guestRevoked === true,
+    guestDone: b.guestDone === true,
     hasQr: b.hasQr === true,
     qrExpiresAt: typeof b.qrExpiresAt === 'number' ? b.qrExpiresAt : null,
     expiresAt: typeof b.expiresAt === 'number' ? b.expiresAt : 0,

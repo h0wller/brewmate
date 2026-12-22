@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import qr from './cupping/vendor/qrcode.js'
 import { COUNT_LABELS } from './sync/pairing'
 import type { PairCounts } from './sync/pairing'
@@ -18,7 +19,8 @@ export function PairCountsList({ counts, title }: { counts: PairCounts; title: s
   )
 }
 
-export function PairQr({ value }: { value: string }) {
+/* Countdown обновляет родителя каждую секунду; QR перестраивается только при смене ссылки. */
+export const PairQr = memo(function PairQr({ value }: { value: string }) {
   const code = qr(0, 'M')
   code.addData(value, 'Byte')
   code.make()
@@ -36,4 +38,4 @@ export function PairQr({ value }: { value: string }) {
       <path d={squares.join('')} fill="black" />
     </svg>
   )
-}
+})

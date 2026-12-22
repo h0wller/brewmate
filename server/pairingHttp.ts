@@ -61,7 +61,7 @@ export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
       return reply(result.status, result.body)
     }
 
-    const match = url.pathname.match(/^\/api\/pairing\/sessions\/([a-f0-9]{32})(?:\/(qr|preview|claim|revoke|status))?$/)
+    const match = url.pathname.match(/^\/api\/pairing\/sessions\/([a-f0-9]{32})(?:\/(qr|preview|claim|revoke|status|done))?$/)
     if (!match) return reply(404, { code: 'not-found' })
     const [, id, action] = match
 
@@ -94,6 +94,12 @@ export function pairingHttp({ service, origin, maxBody = 8 * 1024 * 1024 }: {
 
     if (request.method !== 'POST') return reply(405, { code: 'method-not-allowed' })
     if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
+    if (action === 'done') {
+      const key = bearer(request)
+      if (!key) return reply(403, { code: 'key-required' })
+      const result = await service.done(id, key)
+      return reply(result.status, result.body)
+    }
     const body = await readJson(request, CONTROL_BODY)
     if (!body.ok) return bodyError(body, 'request-too-large')
 

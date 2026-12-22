@@ -9,6 +9,7 @@ export type PairingRecord = {
   hostDigest: string
   guestDigest?: string
   guestRevoked?: boolean
+  guestDoneAt?: number
   qr?: { digest: string; expiresAt: number; usedAt?: number }
   snapshot: Record<string, unknown>
   updatedAt: string
@@ -49,6 +50,12 @@ function asPairing(state: unknown): PairingRecord | null {
   if (state.kind !== 'brewmate-pairing-v1' || !validDigest(state.hostDigest) || !validIso(state.updatedAt) ||
       !Number.isSafeInteger(state.createdAt) || !Number.isSafeInteger(state.expiresAt) ||
       !validObject(state.snapshot)) return null
+  if (state.guestDigest !== undefined && !validDigest(state.guestDigest)) return null
+  if (state.guestDoneAt !== undefined && !Number.isSafeInteger(state.guestDoneAt)) return null
+  if (state.qr !== undefined) {
+    if (!validObject(state.qr) || !validDigest(state.qr.digest) || !Number.isSafeInteger(state.qr.expiresAt)) return null
+    if (state.qr.usedAt !== undefined && !Number.isSafeInteger(state.qr.usedAt)) return null
+  }
   return state as unknown as PairingRecord
 }
 
@@ -157,6 +164,7 @@ export function createPairingService({
       // Старый отозванный ключ не должен снова стать активным после выдачи нового QR.
       delete next.guestRevoked
       delete next.guestDigest
+      delete next.guestDoneAt
       next.qr = { digest: qrDigest, expiresAt: time + qrTtlMs }
       return { state: next, reply: { status: 200, body: { expiresAt: next.qr.expiresAt } } }
     })
@@ -202,7 +210,22 @@ export function createPairingService({
       next.qr = { ...next.qr!, usedAt: time }
       next.guestDigest = guestDigest
       delete next.guestRevoked
+      delete next.guestDoneAt
       return { state: next, reply: { status: 200, body: { claimed: true } } }
+    })
+  }
+
+  /* Гость подтверждает, что его объединённый снимок уже сохранён на сервере.
+     Хост не объявляет подключение завершённым раньше этого маркера. */
+  async function done(id: string, key: unknown): Promise<Reply> {
+    if (!validToken(id)) return fail(404, 'pair-not-found')
+    if (!validToken(key)) return fail(403, 'key-required')
+    return mutate(id, (state, time) => {
+      if (!isGuest(state, id, key)) return { reply: fail(403, 'key-rejected') }
+      if (state.guestDoneAt !== undefined) return { reply: { status: 200, body: { done: true } } }
+      const next = structuredClone(state)
+      next.guestDoneAt = time
+      return { state: next, reply: { status: 200, body: { done: true } } }
     })
   }
 
@@ -243,6 +266,7 @@ export function createPairingService({
       body: {
         claimed: Boolean(state.guestDigest && !state.guestRevoked),
         guestRevoked: state.guestRevoked === true,
+        guestDone: Boolean(state.guestDigest && !state.guestRevoked && state.guestDoneAt !== undefined),
         hasQr: qrActive,
         qrExpiresAt: qrActive ? state.qr!.expiresAt : null,
         expiresAt: state.expiresAt,
@@ -251,5 +275,5 @@ export function createPairingService({
     }
   }
 
-  return { publish, read, update, issueQr, preview, claim, revoke, status }
+  return { publish, read, update, issueQr, preview, claim, done, revoke, status }
 }

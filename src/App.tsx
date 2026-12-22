@@ -535,7 +535,8 @@ export default function App() {
       )
 
       case 'pair': return (
-        <PairPage id={route.id} token={route.token}
+        /* key: новая ссылка не должна унаследовать ключ и сообщения прошлой сессии */
+        <PairPage key={route.id + route.token} id={route.id} token={route.token}
           assertBeansIdle={assertBeansIdle} onMerged={applyMergedData} />
       )
 

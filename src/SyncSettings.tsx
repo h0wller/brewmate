@@ -21,20 +21,7 @@ import { withJournalMutation } from './journalMutation'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { applyPersonalRestore, collectPersonalBackup, localPersonalState, personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
-
-function backupChanges(before: SyncData, after: SyncData) {
-  let added = 0, updated = 0, removed = 0
-  for (const section of ['recipes', 'beans', 'logs', 'sessions'] as const) {
-    const previous = new Map<string, unknown>(before[section].map(record => [record.id, record]))
-    for (const record of after[section]) {
-      if (!previous.has(record.id)) added++
-      else if (stableJson(previous.get(record.id)) !== stableJson(record)) updated++
-      previous.delete(record.id)
-    }
-    removed += previous.size
-  }
-  return `Рецепты, зерно, заваривания и каппинги: добавлено ${added}, обновлено ${updated}, удалено ${removed}.`
-}
+import { dataChangesSummary } from './sync/summary'
 
 export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, assertBeansIdle, onClose, onOpenGrinder, onOpenAI }: {
   initial: SyncConfig | null
@@ -180,7 +167,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           ? planPersonalRestore(cvaUnreadable ? { ...personal, cva: [] } : personal, localPersonalState(collectPersonalBackup()),
             { logs: merged.logs, recipes: merged.recipes, deleted: merged.deleted })
           : null
-        journalReport = backupChanges(before, dataToApply)
+        journalReport = dataChangesSummary(before, dataToApply)
         const failures = applyLocalData(dataToApply, restored ?? undefined)
         if (!failures.length && measurementPlan) {
           try {

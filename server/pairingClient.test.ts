@@ -8,7 +8,7 @@ import { emptyData } from '../src/sync/merge'
 import type { AppData } from '../src/sync/merge'
 import {
   countData, issueQrPair, loadPairGuestKey, loadPairHost, newPairKey, pairCountsFrom,
-  pairInviteUrl, pairStatus, previewPair, claimPair, revokePair, savePairGuestKey,
+  pairInviteUrl, pairStatus, previewPair, claimPair, revokePair, savePairGuestKey, pairDone,
   savePairHost, PairRejectedError, PAIR_HOST_KEY, validPairToken,
 } from '../src/sync/pairing'
 import { DIAL_IN_PROFILES_KEY } from '../src/beans/dialInProfile'
@@ -114,6 +114,7 @@ function device(storage = new FakeStorage()) {
 afterEach(() => {
   vi.unstubAllGlobals()
   storages = []
+  id = '1'.repeat(32)
 })
 
 const noBeans = () => undefined
@@ -207,7 +208,9 @@ describe('one-time QR exchange across two devices', () => {
     // до подтверждения сервер отдаёт только состав; сам снимок в ответе preview отсутствует
     const counts = await previewPair(id, qrKey)
     expect(counts).toMatchObject({ recipes: 2, logs: 1, sessions: 1, deleted: 1 })
-    expect(server.requests.find(request => request.url.endsWith('/preview'))?.body).not.toContain('Host brew')
+    const previewRequest = server.requests.find(request => request.url.endsWith('/preview'))
+    expect(previewRequest).toBeDefined()
+    expect(previewRequest!.body).not.toContain('Host brew')
     const storedSnapshot = JSON.stringify(server.rows.get(id)?.state)
     for (const secret of [hostKey, qrKey]) expect(storedSnapshot).not.toContain(secret)
     for (const request of server.requests) expect(request.url).not.toContain(qrKey)
@@ -235,8 +238,12 @@ describe('one-time QR exchange across two devices', () => {
 
     // старое устройство возвращается позже и забирает записи гостя
     host.install()
+    expect(await pairStatus(id, hostKey)).toMatchObject({ claimed: true, guestDone: false })
+    await pairDone(id, guestKey)
+    await expect(pairDone(id, guestKey)).resolves.toBeUndefined() // повтор после потери ответа
+    await expect(pairDone(id, hostKey)).rejects.toMatchObject({ status: 403 })
     const status = await pairStatus(id, hostKey)
-    expect(status).toMatchObject({ claimed: true, hasQr: false, counts: { recipes: 3, logs: 2, deleted: 1 } })
+    expect(status).toMatchObject({ claimed: true, guestDone: true, hasQr: false, counts: { recipes: 3, logs: 2, deleted: 1 } })
     const later = await exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined })
     expect(later.apply).toBe(true)
     expect(later.merged!.recipes.map(r => r.id).sort()).toEqual(['guest-only', 'host-only', 'shared'])

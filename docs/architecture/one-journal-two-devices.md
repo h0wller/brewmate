@@ -85,7 +85,7 @@ Production-размещение не добавлено. Для hosted-реле 
 
 - `server/pairing.test.ts`: сервис и HTTP-граница (ключи, лимиты, origin, одноразовый
   claim, повторы, истечение, отзыв, CAS).
-- `src/sync/pairing.test.ts`: два устройства целиком на существующих merge/applyLocal
+- `server/pairingClient.test.ts`: два устройства целиком на существующих merge/applyLocal
   (два непустых журнала, удаления, потеря ответов publish/claim, конфликт равных
   меток, частичная запись и повтор, отзыв, истечение, возврат старого телефона).
 - `qa/pairing/two-devices.pw.ts` + `playwright.pairing.config.ts`: два независимых

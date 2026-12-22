@@ -61,7 +61,8 @@ test('two journals merge both ways, deletions included, and the old phone return
     })
     await seed(guest.page, {
       [RECIPES_KEY]: JSON.stringify([recipe('guest-r', 'Гость'), recipe('shared', 'Новая версия', 20)]),
-      [LOGS_KEY]: JSON.stringify([cup('guest-l', 'Гость')]),
+      // 'gone' уже удалён на хосте tombstone'ом: гость должен потерять её, а не воскресить.
+      [LOGS_KEY]: JSON.stringify([cup('guest-l', 'Гость'), cup('gone', 'Старая на госте', 5)]),
     })
 
     const href = await createQr(host.page)
@@ -72,8 +73,11 @@ test('two journals merge both ways, deletions included, and the old phone return
     await expect(guest.page.getByText('Удалённая на хосте')).toHaveCount(0)
     await noOverflow(guest.page)
 
+    const guestDone = guest.page.waitForResponse(response =>
+      response.url().includes('/done') && response.status() === 200)
     await guest.page.getByRole('button', { name: 'Подтвердить и получить журнал' }).click()
     await expect(guest.page.getByRole('status').filter({ hasText: 'Журналы объединены' })).toBeVisible({ timeout: 30_000 })
+    await guestDone
 
     const guestRecipes = await stored<Array<{ id: string; title: string }>>(guest.page, RECIPES_KEY)
     expect(guestRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'shared'])
@@ -84,8 +88,9 @@ test('two journals merge both ways, deletions included, and the old phone return
     // Возврат старого телефона: он получает записи нового.
     await host.page.getByRole('button', { name: 'Завершить подключение' }).click()
     await expect(host.page.getByRole('status').filter({ hasText: 'Журналы объединены' })).toBeVisible({ timeout: 30_000 })
-    const hostRecipes = await stored<Array<{ id: string }>>(host.page, RECIPES_KEY)
+    const hostRecipes = await stored<Array<{ id: string; title: string }>>(host.page, RECIPES_KEY)
     expect(hostRecipes.map(r => r.id).sort()).toEqual(['guest-r', 'host-r', 'shared'])
+    expect(hostRecipes.find(r => r.id === 'shared')?.title).toBe('Новая версия')
     const hostLogs = await stored<Array<{ id: string }>>(host.page, LOGS_KEY)
     expect(hostLogs.map(l => l.id).sort()).toEqual(['guest-l', 'host-l'])
     await noOverflow(host.page)
@@ -178,6 +183,10 @@ test('expired QR is refused and a fresh one works; revoked guest is reported to 
     await host.page.getByRole('button', { name: 'Отозвать доступ' }).first().click()
     await host.page.getByRole('button', { name: 'Да, отозвать' }).click()
     await expect(host.page.getByRole('status').filter({ hasText: 'Доступ отозван' })).toBeVisible({ timeout: 30_000 })
+    // Отзыв действует на госте: его сохранённый ключ больше не открывает сессию.
+    await guest.page.reload()
+    await expect(guest.page.locator('.pairing-error')).toBeVisible({ timeout: 20_000 })
+    await expect(guest.page.getByRole('status').filter({ hasText: 'Журналы объединены' })).toHaveCount(0)
   } finally {
     await host.context.close()
     await guest.context.close()
