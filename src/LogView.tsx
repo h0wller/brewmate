@@ -228,7 +228,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       </details>
 
       {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
-        <V60Series log={log} history={history} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
+        <V60Series log={log} history={history} beans={beans} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
       {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
         <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
         <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />

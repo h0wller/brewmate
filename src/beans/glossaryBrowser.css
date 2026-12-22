@@ -1,0 +1,13 @@
+.glossary-browser { min-inline-size: 0; max-inline-size: 720px; margin-inline: auto; overflow-wrap: anywhere; }
+.glossary-browser .glossary-back { width: auto; min-height: 44px; margin-block: 0 12px; padding: 8px 14px; }
+.glossary-intro, .glossary-status { color: var(--bmux-muted); }
+.glossary-search label { display: block; font-weight: 600; margin-block-end: 6px; }
+.glossary-search input { width: 100%; min-height: 44px; color: var(--bmux-text); background: var(--bmux-panel); border: 1px solid var(--bmux-muted); border-radius: 8px; padding: 10px 12px; font: inherit; }
+.glossary-search input::placeholder { color: var(--bmux-muted); }
+.glossary-browser h2 { font-size: 18px; margin: 20px 0 8px; }
+.glossary-browser ul { list-style: none; padding: 0; margin: 0; }
+.glossary-browser li { padding: 14px; margin-block-end: 8px; background: var(--bmux-surface); border-radius: var(--bmux-radius-md); }
+.glossary-browser h3 { font-size: 17px; margin: 0 0 6px; }
+.glossary-browser li p { margin: 0 0 4px; }
+.glossary-browser li a { display: inline-flex; align-items: center; min-height: 44px; color: var(--bmux-accent); text-decoration: underline; }
+.glossary-browser :is(input, a, button):focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
