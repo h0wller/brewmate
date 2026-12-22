@@ -51,7 +51,7 @@ INSERT INTO public.pairing (id, version, state, created_at) VALUES
   (repeat('2', 32), 0, '{"broken":true}'::jsonb, now() - interval '25 hours'),
   (repeat('3', 32), 0, jsonb_build_object('expiresAt', '99999999999999999999'), now() - interval '25 hours'),
   (repeat('4', 32), 0, '[]'::jsonb, now() - interval '25 hours');
-PERFORM public.pairing_sweep();
+SELECT public.pairing_sweep();
 DO $$
 BEGIN
   IF EXISTS (
