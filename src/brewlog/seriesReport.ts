@@ -15,7 +15,9 @@ const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 export const num = (value: unknown, unit: string) =>
   typeof value === 'number' && Number.isFinite(value) ? decimal.format(value) + unit : NOT_RECORDED
 
-export const reportDate = (ts: number) => Number.isFinite(ts) && ts > 0
+export const validTime = (ts: unknown): ts is number =>
+  typeof ts === 'number' && ts > 0 && !Number.isNaN(new Date(ts).getTime())
+export const reportDate = (ts: unknown) => validTime(ts)
   ? new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   : 'без даты'
 
@@ -43,23 +45,23 @@ export function seriesConclusion({ groups, candidate, choices }: CupSeries): { p
 
 function extractionFacts(log: BrewLog) {
   const { records, warning, unanchored } = readExtractionHistory(log)
-  if (warning) return { tds: ['не прочитано'], ey: ['не прочитано'], note: warning }
-  const tds: string[] = []
-  const ey: string[] = []
-  for (const record of records) {
+  const empty = { tds: NOT_MEASURED, dryDose: NOT_RECORDED, beverageMass: NOT_RECORDED, ey: 'не рассчитан' }
+  if (warning) return { measurements: [{ ...empty, tds: 'не прочитано', ey: 'не прочитано' }], note: warning }
+  const reportedMass = (mass?: { grams: number }) => mass ? `${num(mass.grams, ' г')} · со слов пользователя` : NOT_RECORDED
+  const measurements = records.map(record => {
     const measurement = readExtractionMeasurement(record.measurement)
-    if (!measurement) {
-      tds.push('неподдерживаемый формат')
-      continue
-    }
+    if (!measurement) return { ...empty, tds: 'неподдерживаемый формат' }
     const reading = measurement.readings[measurement.selectedReadingIndex]
-    tds.push(`${decimal.format(reading.tdsPercent)} % · ${reading.source === 'ble' ? 'прибор по Bluetooth' : 'введено вручную'}`)
     const result = calculateCupExtraction(measurement)
-    if (result) ey.push(`${decimal.format(result.yieldPercent)} % · расчёт`)
-  }
+    return {
+      tds: `${decimal.format(reading.tdsPercent)} % · ${reading.source === 'ble' ? 'прибор по Bluetooth' : 'введено вручную'}`,
+      dryDose: reportedMass(measurement.actualDryDose),
+      beverageMass: reportedMass(measurement.beverageMass),
+      ey: result ? `${decimal.format(result.yieldPercent)} % · расчёт` : 'не рассчитан',
+    }
+  })
   return {
-    tds: tds.length ? tds : [NOT_MEASURED],
-    ey: ey.length ? ey : ['не рассчитан'],
+    measurements,
     note: unanchored ? 'Есть старые замеры без привязки к чашке, они не показаны.' : undefined,
   }
 }
@@ -68,12 +70,13 @@ function sensory(log: BrewLog, field: 'rating' | 'taste') {
   const value = log[field]
   if (value === undefined) return 'не оценено'
   if (!hasUserReportedBrewLogField(log, field)) return 'не учтено: источник не подтверждён'
-  return field === 'rating' ? `${log.rating} из 5` : TASTE_LABEL[log.taste!]
+  if (field === 'rating') return Number.isInteger(log.rating) && log.rating! >= 1 && log.rating! <= 5 ? `${log.rating} из 5` : 'не учтено: значение некорректно'
+  return TASTE_LABEL[log.taste!] ?? 'не учтено: значение некорректно'
 }
 
 export function cupFacts(log: BrewLog) {
   const decision = readDecision(log)
-  const mass = typeof log.finalG === 'number' && Number.isFinite(log.finalG)
+  const mass = typeof log.finalG === 'number' && Number.isFinite(log.finalG) && log.finalG > 0
     ? `${num(log.finalG, ' г')} · ${hasCalculatedBrewLogFinalG(log) ? 'последняя точка весов' : 'источник не подтверждён'}`
     : NOT_MEASURED
   return {

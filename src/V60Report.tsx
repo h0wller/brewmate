@@ -4,18 +4,19 @@ import { formatBeanElevation } from './beans/beanFacts'
 import { beanProcessLabel } from './beans/processLabel'
 import { decisions } from './brewlog/cupDecision'
 import type { CupSeries } from './brewlog/series'
-import { cupFacts, FIELD_LABEL, NOT_RECORDED, num, reportDate, seriesConclusion } from './brewlog/seriesReport'
+import { cupFacts, FIELD_LABEL, NOT_RECORDED, num, reportDate, seriesConclusion, validTime } from './brewlog/seriesReport'
 import { grinderLabel } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import type { BeanProfile, BrewLog } from './types'
 import { fmt } from './useBrewTimer'
+import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
 import { waterSnapshot } from './water/profiles'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import './v60Report.css'
 
 function Facts({ rows }: { rows: [string, string | undefined][] }) {
   return <dl>{rows.map(([label, value]) =>
-    <div key={label}><dt>{label}</dt><dd>{value?.trim() || NOT_RECORDED}</dd></div>)}</dl>
+    <div key={label}><dt>{label}</dt><dd>{typeof value === 'string' && value.trim() ? value : NOT_RECORDED}</dd></div>)}</dl>
 }
 
 function CupRecord({ cup, title, status }: { cup: BrewLog; title: string; status: [string, string] }) {
@@ -24,8 +25,13 @@ function CupRecord({ cup, title, status }: { cup: BrewLog; title: string; status
     <h3>{title}<span>{reportDate(cup.startedAt)}</span></h3>
     <Facts rows={[status]} />
     <h4>Измерения</h4>
-    <Facts rows={[['Время по таймеру', facts.time], ['Масса на весах', facts.mass],
-      ['TDS напитка', facts.tds.join('; ')], ['Экстракция (EY)', facts.ey.join('; ')]]} />
+    <Facts rows={[['Время по таймеру', facts.time], ['Последнее показание весов', facts.mass]]} />
+    {!facts.measurements.length && <p className="v60-report-note">TDS и фактические массы не записаны; EY не рассчитан.</p>}
+    {facts.measurements.map((measurement, i) => <div className="v60-report-measurement" key={i}>
+      {facts.measurements.length > 1 && <h4>Замер {i + 1}</h4>}
+      <Facts rows={[['TDS напитка', measurement.tds], ['Фактическая сухая доза', measurement.dryDose],
+        ['Масса напитка', measurement.beverageMass], ['Экстракция (EY)', measurement.ey]]} />
+    </div>)}
     {facts.note && <p className="v60-report-note">{facts.note}</p>}
     <h4>Вкус · по отметкам пользователя</h4>
     <Facts rows={[['Оценка', facts.rating], ['Вкус', facts.taste], ['Решение', facts.decision]]} />
@@ -39,17 +45,18 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
   const heading = useRef<HTMLHeadingElement>(null)
 
   const bean = beans.find(item => item.id === root.beanId)
-  const beanName = root.beanName || bean?.name || 'Зерно не указано'
+  const beanName = [root.beanName, bean?.name].find(name => typeof name === 'string' && name.trim()) || 'Зерно не указано'
   const count = groups.reduce((sum, group) => sum + group.cups.length, 0)
   const water = waterSnapshot(root.waterSnapshot)
   const conclusion = seriesConclusion(series)
+  const planFact = (cup: BrewLog, field: 'doseG'|'waterG'|'tempC', unit: string) => planValue(cup, field, unit) ?? NOT_RECORDED
   const cupValue = (cup: BrewLog) =>
-    `доза ${num(cup.doseG, ' г')} · ${num(cup.tempC, ' °C')} · помол ${cup.grind?.setting || NOT_RECORDED}`
+    `доза ${planFact(cup, 'doseG', ' г')} · ${planFact(cup, 'tempC', ' °C')} · помол ${cup.grind?.setting || NOT_RECORDED}`
   const conditions: [string, string | undefined][] = [
     ['Метод', 'V60'],
-    ...(field === 'doseG' ? [] : [['Доза кофе', num(root.doseG, ' г')] as [string, string]]),
-    ['Вода', num(root.waterG, ' г')],
-    ...(field === 'tempC' ? [] : [['Температура воды', num(root.tempC, ' °C')] as [string, string]]),
+    ...(field === 'doseG' ? [] : [['Доза кофе', planFact(root, 'doseG', ' г')] as [string, string]]),
+    ['Вода', planFact(root, 'waterG', ' г')],
+    ...(field === 'tempC' ? [] : [['Температура воды', planFact(root, 'tempC', ' °C')] as [string, string]]),
     ['Кофемолка', [grinderLabel(root.grind), root.grind?.grinder?.label].filter((x, i, all) => x && all.indexOf(x) === i).join(' · ')],
     ...(field === 'grind' ? [] : [['Настройка помола', root.grind?.setting] as [string, string | undefined]]),
     ['Крупность', root.grind?.size && SIZE_LABEL[root.grind.size]],
@@ -59,10 +66,12 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
     ['TDS воды по профилю', num(water?.tds, ' мг/л')],
     ...(root.waterTdsBand ? [['Категория TDS', WATER_TDS_BAND_LABEL[root.waterTdsBand]] as [string, string]] : []),
   ]
-  const steps = Array.isArray(root.steps) ? root.steps : []
+  const steps = repeatPlanFromLog(root)?.steps ?? []
   const stepEnds = steps.reduce<number[]>((ends, step) => [...ends, (ends.at(-1) ?? 0) + step.duration], [])
   const starts = [...groups.flatMap(group => group.cups.map(cup => cup.log)), ...excluded.map(x => x.log)]
-    .map(cup => cup.startedAt)
+    .map(cup => cup.startedAt).filter(validTime)
+  const period = starts.length ? `${reportDate(Math.min(...starts))} — ${reportDate(Math.max(...starts))}` : 'без даты'
+  const variantTables = Array.from({ length: Math.ceil(groups.length / 2) }, (_, i) => groups.slice(i * 2, i * 2 + 2))
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -99,7 +108,7 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
       <header>
         <p className="v60-report-kicker">BrewMate · Протокол серии V60</p>
         <h1 tabIndex={-1} ref={heading}>{beanName}</h1>
-        <p>Чашки: {reportDate(Math.min(...starts))} — {reportDate(Math.max(...starts))}.
+        <p>Чашки: {period}.
           Отчёт составлен {reportDate(created)}.</p>
         <Facts rows={[['Сопоставимых чашек', `${count} из ${count + excluded.length}`], ['Исключено', String(excluded.length)],
           ['Изменённая переменная', field ? FIELD_LABEL[field] : 'нет']]} />
@@ -108,7 +117,7 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
       <section className="v60-report-verdict">
         <h2>Вывод</h2>
         <p><strong>{conclusion.preferred ? `Предпочтение по отметкам: ${conclusion.preferred}` : 'Победитель не определён'}</strong></p>
-        <p>{conclusion.text} Проба не слепая; причину вкуса отметки не доказывают.</p>
+        <p>{conclusion.text} Слепой протокол не подтверждён; причину вкуса отметки не доказывают.</p>
       </section>
 
       <section>
@@ -126,14 +135,14 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
         <h2>{count ? 'Неизменные условия' : 'Исходный план'}</h2>
         <p className="v60-report-note">Значения из плана и записей чашек, не показания приборов.</p>
         <Facts rows={conditions} />
-        {steps.length > 0 && <table>
+        {steps.length > 0 ? <table>
           <caption>Проливы по плану</caption>
           <thead><tr><th scope="col">Интервал</th><th scope="col">Вода к концу</th><th scope="col">Действие</th></tr></thead>
           <tbody>{steps.map((step, i) => <tr key={i}>
             <td>{fmt(stepEnds[i] - step.duration)}–{fmt(stepEnds[i])}</td>
             <td>{num(step.pourTo, ' г')}</td><td>{step.note || `Шаг ${i + 1}`}</td>
           </tr>)}</tbody>
-        </table>}
+        </table> : <p className="v60-report-note">Шаги плана отсутствуют или неполны.</p>}
       </section>
 
       <section>
@@ -141,15 +150,15 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
         <p>{field
           ? `${FIELD_LABEL[field]}. В исходном плане: ${field === 'grind' ? root.grind?.setting : num(root[field], field === 'doseG' ? ' г' : ' °C')}.`
           : count ? 'Нет: сопоставимые чашки заварены по одному плану.' : 'Не определена.'}</p>
-        {groups.length > 0 && <table>
-          <caption>Решения по вариантам</caption>
-          <thead><tr><th scope="col">Решение</th>{groups.map(group => <th scope="col" key={group.value}>{group.value}</th>)}</tr></thead>
+        {variantTables.map((variants, index) => <table key={index}>
+          <caption>Решения по вариантам{variantTables.length > 1 ? ` · ${index + 1} из ${variantTables.length}` : ''}</caption>
+          <thead><tr><th scope="col">Решение</th>{variants.map(group => <th scope="col" key={group.value}>{group.value}</th>)}</tr></thead>
           <tbody>
             {[...decisions].reverse().map(d => <tr key={d}><th scope="row">{d}</th>
-              {groups.map(group => <td key={group.value}>{group.cups.filter(cup => cup.decision === d).length}</td>)}</tr>)}
-            <tr><th scope="row">Всего чашек</th>{groups.map(group => <td key={group.value}>{group.cups.length}</td>)}</tr>
+              {variants.map(group => <td key={group.value}>{group.cups.filter(cup => cup.decision === d).length}</td>)}</tr>)}
+            <tr><th scope="row">Всего чашек</th>{variants.map(group => <td key={group.value}>{group.cups.length}</td>)}</tr>
           </tbody>
-        </table>}
+        </table>)}
       </section>
 
       {count > 0 && <section>

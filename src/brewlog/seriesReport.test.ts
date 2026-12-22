@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
 import type { CupSeries } from './series'
-import { cupFacts, NOT_MEASURED, seriesConclusion } from './seriesReport'
+import { cupFacts, NOT_MEASURED, reportDate, seriesConclusion } from './seriesReport'
 
 const log = (id: string, patch: Partial<BrewLog> = {}): BrewLog => ({
   id, title: id, method: 'v60', doseG: 15, waterG: 240, tempC: 93, durationS: 0, steps: [],
@@ -50,7 +50,7 @@ describe('cup facts', () => {
   it('says what is missing instead of putting a zero', () => {
     const facts = cupFacts(log('a'))
     expect(facts).toMatchObject({
-      time: NOT_MEASURED, mass: NOT_MEASURED, tds: [NOT_MEASURED], ey: ['не рассчитан'],
+      time: NOT_MEASURED, mass: NOT_MEASURED, measurements: [],
       rating: 'не оценено', taste: 'не оценено', decision: 'нет вердикта',
     })
     expect(JSON.stringify(facts)).not.toMatch(/\b0\b/)
@@ -69,21 +69,28 @@ describe('cup facts', () => {
     version: 1, selectedReadingIndex: 0,
     readings: [{ tdsPercent: 1.4, source: 'manual', instrument: 'other-refractometer', recordedAtMs: 1 }], ...extra,
   })
-  const store = (measurement: unknown) => {
+  const store = (...measurements: unknown[]) => {
     data.set('brewmate.logs.v1', JSON.stringify([log('a')]))
-    data.set('brewmate.extraction-records.v1', JSON.stringify([{ version: 1, id: 'm', logId: 'a', cupAnchor: anchor, measurement }]))
+    data.set('brewmate.extraction-records.v1', JSON.stringify(measurements.map((measurement, i) => ({ version: 1, id: `m${i}`, logId: 'a', cupAnchor: anchor, measurement }))))
   }
 
   it('shows a saved TDS reading and calculates EY only with both masses', () => {
     store(measured({}))
-    expect(cupFacts(log('a'))).toMatchObject({ tds: ['1,4 % · введено вручную'], ey: ['не рассчитан'] })
+    expect(cupFacts(log('a')).measurements).toEqual([{ tds: '1,4 % · введено вручную', dryDose: 'не записано', beverageMass: 'не записано', ey: 'не рассчитан' }])
     const mass = (grams: number) => ({ grams, source: 'user_reported', recordedAtMs: 1 })
-    store(measured({ actualDryDose: mass(15), beverageMass: mass(225) }))
-    expect(cupFacts(log('a')).ey).toEqual(['21 % · расчёт'])
+    store(measured({ actualDryDose: mass(15), beverageMass: mass(225) }), measured({ readings:[{tdsPercent:1.9,source:'manual',instrument:'other-refractometer',recordedAtMs:2}] }))
+    expect(cupFacts(log('a')).measurements).toEqual([
+      { tds: '1,4 % · введено вручную', dryDose: '15 г · со слов пользователя', beverageMass: '225 г · со слов пользователя', ey: '21 % · расчёт' },
+      { tds: '1,9 % · введено вручную', dryDose: 'не записано', beverageMass: 'не записано', ey: 'не рассчитан' },
+    ])
   })
 
   it('distinguishes unreadable measurements from absent ones', () => {
     data.set('brewmate.extraction-records.v1', '{broken')
-    expect(cupFacts(log('a')).tds).toEqual(['не прочитано'])
+    expect(cupFacts(log('a')).measurements[0].tds).toBe('не прочитано')
   })
+})
+
+it.each([0, NaN, Infinity, 1e99, undefined, 'yesterday'])('does not print an invalid date: %s', value => {
+  expect(reportDate(value)).toBe('без даты')
 })

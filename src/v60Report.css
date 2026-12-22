@@ -39,11 +39,12 @@ body:has(> .v60-report) > #root { display: none; }
 .v60-report table { width: 100%; border-collapse: collapse; margin: 10px 0; }
 .v60-report caption { text-align: start; margin-bottom: 4px; }
 .v60-report :is(th, td) { text-align: start; vertical-align: top; padding: 5px 6px 5px 0; border-bottom: 1px solid var(--bmux-border); }
-.v60-report thead th[scope] { text-transform: none; letter-spacing: 0; font-size: 12px; overflow-wrap: normal; }
+.v60-report thead th[scope] { text-transform: none; letter-spacing: 0; font-size: 12px; overflow-wrap: anywhere; }
 .v60-report tbody th { overflow-wrap: normal; }
 .v60-report tbody th[scope] { font-size: 14px; text-transform: none; letter-spacing: 0; color: inherit; }
 .v60-report table { break-inside: avoid; }
 .v60-report-verdict strong { font: 400 21px/1.3 Georgia, 'Times New Roman', serif; }
+.v60-report-measurement { break-inside: avoid; }
 .v60-report-cup { border-top: 1px solid var(--bmux-border); padding: 10px 0 6px; break-inside: avoid; }
 .v60-report-note, .v60-report footer { font-size: 12px; color: var(--bmux-muted); }
 .v60-report-quote { white-space: pre-wrap; font-family: Georgia, 'Times New Roman', serif; font-style: italic; }

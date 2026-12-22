@@ -42,6 +42,9 @@ async function seed(page: Page, cups: BrewLog[], verdicts: (string | null)[]) {
         actualDryDose: { grams: 15.8, source: 'user_reported', recordedAtMs: 1 },
         beverageMass: { grams: 205, source: 'user_reported', recordedAtMs: 1 },
       },
+    }, {
+      version: 1, id: 'm2', logId: second.id, cupAnchor: { createdAt: second.createdAt, startedAt: second.startedAt },
+      measurement: { version: 1, selectedReadingIndex: 0, readings: [{ tdsPercent: 1.5, source: 'manual', instrument: 'other-refractometer', recordedAtMs: 2 }] },
     }]))
   }, { cups, verdicts, bean })
 }
@@ -60,7 +63,7 @@ const variants = [
 ] as const
 
 for (const { width, height, scheme } of variants) {
-  test(`offline V60 series report at ${width}px, ${scheme} screen and light paper`, async ({ page, context, request }, info) => {
+  test(`offline V60 series report at ${width}px, ${scheme} screen and light paper`, async ({ page, context, request, browserName }, info) => {
     test.setTimeout(60_000)
     expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
     await page.setViewportSize({ width, height })
@@ -82,8 +85,18 @@ for (const { width, height, scheme } of variants) {
     await expect(report).toContainText('Исключение 1: Не указана вода')
     await expect(report).toContainText('Исключение 2: Изменилась температура')
     await expect(report).toContainText('1,38 % · введено вручную')
-    await expect(report).toContainText('17,91 % · расчёт')
+    const measured = report.locator('.v60-report-cup').filter({ hasText: 'Слаще, чем в первой чашке.' })
+    const measurements = measured.locator('.v60-report-measurement')
+    await expect(measurements).toHaveCount(2)
+    await expect(measurements.nth(0)).toContainText('17,91 % · расчёт')
+    await expect(measurements.nth(0)).toContainText('15,8 г · со слов пользователя')
+    await expect(measurements.nth(0)).toContainText('205 г · со слов пользователя')
+    await expect(measurements.nth(1)).toContainText('1,5 % · введено вручную')
+    await expect(measurements.nth(1)).toContainText('не рассчитан')
+    await expect(measurements.nth(1)).not.toContainText('17,91')
+    await expect(report).toContainText('Слепой протокол не подтверждён')
     await expect(report).toContainText('не измерено')
+    await expect(report).toContainText('TDS и фактические массы не записаны; EY не рассчитан.')
     const before = await stored()
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(await overflow()).toBeLessThanOrEqual(0)
@@ -100,12 +113,13 @@ for (const { width, height, scheme } of variants) {
     await expect(report.getByRole('button', { name: 'Печать / PDF' })).toBeHidden()
     expect(await report.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]))
       .toEqual(['rgb(255, 255, 255)', 'rgb(17, 17, 17)'])
-    await page.pdf({ path: info.outputPath(`report-${width}-${scheme}.pdf`), preferCSSPageSize: true, printBackground: true })
+    if (browserName === 'chromium') await page.pdf({ path: info.outputPath(`report-${width}-${scheme}.pdf`), preferCSSPageSize: true, printBackground: true })
     await page.emulateMedia({ media: 'screen', colorScheme: scheme })
 
     await page.keyboard.press('Escape')
     await expect(report).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Отчёт для печати · PDF' })).toBeFocused()
+    await expect(page).toHaveURL(/#\/journal\/cup-1$/)
     expect(await stored()).toBe(before)
   })
 }
@@ -119,4 +133,24 @@ test('V60 series report names no winner on a single variant', async ({ page, req
   await expect(report).toContainText('Победитель не определён')
   await expect(report).toContainText('относятся к одному варианту')
   await page.screenshot({ path: info.outputPath('no-winner-390.png') })
+})
+
+
+test('many comparable variants stay readable at 320px and on paper', async ({ page, request, browserName }, info) => {
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  await page.setViewportSize({ width: 320, height: 568 })
+  const cups = [cup(1), ...Array.from({ length: 7 }, (_, i) => cup(i + 2, { doseG: 15 + (i + 1) / 10 }))]
+  await seed(page, cups, cups.map(() => 'Повторить'))
+  await openReport(page)
+  const report = page.getByRole('main').filter({ hasText: 'Протокол серии V60' })
+  await expect(report.getByRole('table', { name: /Решения по вариантам/ })).toHaveCount(4)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await expect(report).toContainText('Победитель не определён')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('#root')).toBeHidden()
+  await expect(report.getByRole('table', { name: /Решения по вариантам/ })).toHaveCount(4)
+  if (browserName === 'chromium') await page.pdf({path: info.outputPath('many-variants.pdf'), preferCSSPageSize: true})
+  await page.emulateMedia({ media: 'screen' })
+  await report.getByRole('button', { name: '← К чашке' }).click()
+  await expect(page).toHaveURL(/#\/journal\/cup-1$/)
 })
