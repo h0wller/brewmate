@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/backup-import-221": false,
       "dot/pwa-keep-measurement-draft": false,
       "feat/414-recipe-plan-origin": false,
       "feat/409-taste-one-trial": false,

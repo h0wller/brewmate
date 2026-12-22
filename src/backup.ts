@@ -12,6 +12,7 @@ import { loadBottles } from './water/bottles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { collectPersonalBackup, unreadableCva } from './backupPersonal'
+import { inspectRawJsonFidelity, RAW_JSON_MAX_LENGTH } from './rawJsonInspection'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -111,7 +112,95 @@ export const backupFileName = (exportedAt: string) => `brewmate-${exportedAt.sli
 
 const MEASUREMENT_BACKUP_APP = 'brewmate-measurements-backup'
 
+/* These fields are Unix millisecond timestamps used as order/identity anchors.
+ * Missing fields remain supported for legacy records; explicit malformed values
+ * must not silently become zero, fall back to another stamp, or win a merge.
+ * Measurements and opaque fields use decimal fidelity, not this integer rule. */
+const MERGE_TIMESTAMPS = {
+  recipes: ['createdAt', 'updatedAt'],
+  sessions: ['createdAt', 'updatedAt'],
+  beans: ['createdAt', 'updatedAt'],
+  logs: ['createdAt', 'updatedAt', 'startedAt'],
+  grindChecks: ['createdAt', 'updatedAt', 'at'],
+  photoProfiles: ['updatedAt'],
+  dialInProfiles: ['savedAt'],
+} as const
+
+const invalidTimestamp = (field: string) => new Error(
+  `В копии есть запись с некорректным полем «${field}». ` +
+  'Импорт остановлен до сохранения данных. Исходный файл не изменён.',
+)
+
+function assertImportMergeFieldsValid(raw: unknown): void {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+  const r = raw as Record<string, unknown>
+  // Sanitizing invalid tombstones into an empty map can resurrect a deleted cup.
+  const dead = r.deleted as Record<string, number> | undefined
+  if (Object.hasOwn(r, 'deleted') &&
+      (!dead || typeof dead !== 'object' || Array.isArray(dead) ||
+       !Object.entries(dead).every(([id, value]) => Number.isSafeInteger(value) &&
+         !Object.hasOwn(Object.prototype, id)))) throw invalidTimestamp('deleted')
+
+  for (const [key, fields] of Object.entries(MERGE_TIMESTAMPS)) {
+    const list = r[key]
+    if (!Array.isArray(list)) continue
+    const identities = new Map<string, number>()
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const obj = item as Record<string, unknown>
+      for (const field of fields) {
+        if (Object.hasOwn(obj, field) && !Number.isSafeInteger(obj[field])) throw invalidTimestamp(field)
+      }
+      if (typeof obj.id !== 'string') continue
+      const id = obj.id
+      // The current merge uses plain-object deletion lookups. A prototype key
+      // is not safely representable there; refuse instead of silently dropping it.
+      if (Object.hasOwn(Object.prototype, id)) {
+        throw new Error('В копии есть несовместимый идентификатор. Импорт остановлен до сохранения данных. Исходный файл не изменён.')
+      }
+      const created = obj.createdAt
+      if (key === 'photoProfiles' || key === 'dialInProfiles' || typeof created !== 'number' || created <= 0) continue
+      const updated = typeof obj.updatedAt === 'number' ? obj.updatedAt : key === 'grindChecks' && typeof obj.at === 'number' ? obj.at : 0
+      if (dead && Object.hasOwn(dead, id) && updated <= dead[id]) continue
+      const previous = identities.get(id)
+      if (previous !== undefined && previous !== created) {
+        throw new Error('В копии найдены разные записи с одинаковым ID. Импорт остановлен до сохранения данных. Исходный файл не изменён.')
+      }
+      identities.set(id, created)
+    }
+  }
+}
+
+/** Bound the selected file before allocation. A valid UTF-8 string needs at
+ * most three bytes per UTF-16 code unit, plus an optional three-byte BOM. */
+export const MAX_BACKUP_FILE_BYTES = RAW_JSON_MAX_LENGTH * 3 + 3
+export async function readBackupFile(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<unknown> {
+  if (file.size > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('Файл слишком большой. Импорт остановлен. Исходный файл не изменён.')
+  }
+  const buffer = await file.arrayBuffer()
+  let text: string
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buffer) }
+  catch { throw new Error('Файл не является корректным UTF-8. Исходный файл не изменён.') }
+  return parseBackupJson(text)
+}
+
 export function parseBackupJson(text: string): unknown {
+  // Raw JSON inspection before JSON.parse: detect duplicate keys (including
+  // escaped names) and size/depth limits before object decoding erases them.
+  const inspection = inspectRawJsonFidelity(text)
+  if (inspection === 'ambiguous_json') {
+    throw new Error('В копии есть дублирующиеся ключи. Импорт остановлен до сохранения данных. Исходный файл не изменён.')
+  }
+  if (inspection === 'raw_json_limit') {
+    throw new Error('Файл слишком большой или слишком вложенный. Импорт остановлен. Исходный файл не изменён.')
+  }
+  if (inspection === 'numeric_fidelity') {
+    throw new Error('В копии есть число, точность которого нельзя сохранить. Импорт остановлен до сохранения данных. Исходный файл не изменён.')
+  }
+  if (inspection === 'invalid_json') {
+    throw new Error('Некорректный JSON формат. Исходный файл не изменён.')
+  }
   const parsed: unknown = JSON.parse(text)
   let raw = parsed
   if (parsed && typeof parsed === 'object' && 'app' in parsed && parsed.app === MEASUREMENT_BACKUP_APP) {
@@ -121,6 +210,7 @@ export function parseBackupJson(text: string): unknown {
     }
     raw = parsed.data
   }
+  assertImportMergeFieldsValid(raw)
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +

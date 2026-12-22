@@ -67,3 +67,57 @@ test('F4 rejects normal export of corrupt section, labels explicit memory copy i
   const [file]=await Promise.all([page.waitForEvent('download'),section.getByRole('button',{name:'Скачать отдельную копию из памяти'}).click()]);await file.saveAs(info.outputPath('memory.json'))
   await expect(section.getByText(/Копия из памяти/)).toBeVisible();expect(await page.evaluate(k=>localStorage.getItem(k),cuppingKey)).toBe(raw)
 })
+
+test('raw backup preflight refuses ambiguity and numeric loss without any storage mutation', async ({ page }) => {
+  const localRecipe = { ...recipe, title: 'Local verified recipe', updatedAt: 200 }
+  await page.addInitScript(({ localRecipe, log }) => {
+    if (!localStorage.getItem('qa-import-221-seeded')) {
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([localRecipe], null, 2))
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([log], null, 2))
+      localStorage.setItem('brewmate.deleted.v1', '{"deleted-cup":100}')
+      localStorage.setItem('qa-import-221-seeded', '1')
+    }
+  }, {localRecipe, log})
+  await page.goto('/#/settings')
+  const section = page.getByRole('region', {name:'Резервная копия'})
+  await expect(section).toBeVisible()
+  const snapshot = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage)
+    .filter(key => key.startsWith('brewmate.')).sort().map(key => [key, localStorage.getItem(key)])))
+  const before = await snapshot()
+  // Count actual writes, even if a subsequent write restores the same bytes.
+  await page.evaluate(() => {
+    const writes: string[] = []
+    ;(window as unknown as {qaImportWrites: string[]}).qaImportWrites = writes
+    const set = Storage.prototype.setItem, remove = Storage.prototype.removeItem
+    Storage.prototype.setItem = function(key, value) { if (this === localStorage && key.startsWith('brewmate.')) writes.push(key); return set.call(this, key, value) }
+    Storage.prototype.removeItem = function(key) { if (this === localStorage && key.startsWith('brewmate.')) writes.push(key); return remove.call(this, key) }
+  })
+  const incoming = JSON.stringify({...recipe, title:'Unsafe replacement', updatedAt:300})
+  const cases: { text:string; error:RegExp }[] = [
+    { text:`{"recipes":[${incoming.slice(0,-1)},"\\u0074itle":"forged"}]}`, error:/дублирующиеся ключи/ },
+    { text:`{"recipes":[${incoming}],"deleted":{"fresh-cup":9007199254740993}}`, error:/точность/ },
+    { text:`{"recipes":[${incoming}],"deleted":{"fresh-cup":1000,"fresh-cup":1}}`, error:/дублирующиеся ключи/ },
+    { text:`{"recipes":[${incoming}],"deleted":{"fresh-cup":1e-400}}`, error:/точность/ },
+    { text:`{"recipes":[${incoming}],"deleted":{"fresh-cup":"1000"}}`, error:/некорректным полем «deleted»/ },
+    { text:`{"recipes":[${incoming.replace('"updatedAt":300','"updatedAt":null')}]}`, error:/некорректным полем «updatedAt»/ },
+  ]
+  const upload = async (text:string) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), section.getByRole('button',{name:'Загрузить из файла'}).click()])
+    await chooser.setFiles({name:'synthetic-221.json',mimeType:'application/json',buffer:Buffer.from(text)})
+  }
+  for (const [i, sample] of cases.entries()) {
+    // Consecutive cases have different error messages: a previous status cannot satisfy the next check.
+    await upload(sample.text)
+    await expect(section.getByRole('status'),`case ${i}`).toContainText(sample.error)
+    expect(await snapshot(),`bytes after case ${i}`).toEqual(before)
+    expect(await page.evaluate(() => (window as unknown as {qaImportWrites:string[]}).qaImportWrites),`writes after case ${i}`).toEqual([])
+  }
+  // A legacy backup is still importable in the same UI after the refusals.
+  const legacy = { ...recipe, id:'legacy-221', title:'Legacy unversioned recipe', updatedAt:undefined }
+  await upload(JSON.stringify({recipes:[legacy],deleted:{'deleted-cup':100}}))
+  await expect(section.getByRole('status')).toContainText('✅ Импорт завершён')
+  const saved = await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!), recipesKey)
+  expect(saved).toEqual(expect.arrayContaining([localRecipe,expect.objectContaining({id:legacy.id,title:legacy.title})]))
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!), logsKey)).toEqual([log])
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.deleted.v1')!))).toEqual({'deleted-cup':100})
+})
