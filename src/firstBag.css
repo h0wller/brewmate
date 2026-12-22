@@ -30,7 +30,7 @@
   padding-block: 10px;
 }
 .first-bag-fields summary::marker, .starter-recipe summary::marker { color: var(--accent); }
-.starter-recipe { gap: 14px; }
+.starter-recipe { gap: 8px; }
 .starter-recipe .starter-plan { overflow-wrap: anywhere; }
 
 .first-bag-fields input, .first-bag-fields select, .first-bag-fields textarea, .starter-recipe select {

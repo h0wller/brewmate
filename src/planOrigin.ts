@@ -15,7 +15,7 @@ export const editedSource = (kind: PlanOrigin['kind']) => kind === 'history'
     : kind === 'base' ? 'На основе базового плана, с правками'
       : 'Свой план, с правками'
 
-export const planOriginText = (origin: PlanOrigin) => `${origin.source} · ${origin.reason}`
+export const planOriginText = (origin: PlanOrigin) => origin.source
 
 /** Origin of a plan generated from the bean card: a base template, with only the listed inputs changing numbers. */
 export function baseStarterOrigin({ method, reason, considered, lotName }: {

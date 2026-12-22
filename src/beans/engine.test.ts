@@ -201,3 +201,11 @@ describe('recipeFromBean', () => {
     expect(recipe.waterTdsBand).toBeUndefined()
   })
 })
+
+it('retains the mixed processing description without inventing numerical adjustments', () => {
+  const input = { id: 'excelsa', name: 'Wonosalam', createdAt: 1, roastLevel: 'light' as const }
+  const base = recommend(input, 'hario-switch', 'balanced', 12)
+  const combined = recommend({ ...input, process: 'natural-anaerobic' }, 'hario-switch', 'balanced', 12)
+  expect(combined).toMatchObject({ temp: base.temp, size: base.size, ratio: base.ratio, bloom: base.bloom })
+  expect(combined.tips.join(' ')).toContain('Натуральная анаэробная')
+})

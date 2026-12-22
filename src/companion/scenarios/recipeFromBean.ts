@@ -3,6 +3,7 @@ import { recommend } from '../../beans/engine'
 import type { MethodKey, MoccamasterMode, WaterKey } from '../../beans/engine'
 import { METHODS, WATER_PROFILES } from '../../beans/engine'
 import type { SkillLevel } from '../level'
+import { describeWater, waterSnapshot, type WaterSnapshot } from '../../water/profiles'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from '../../beans/presetEvidence'
 
 /* Детерминированный сценарий: рецепт по зерну (без LLM). */
@@ -13,6 +14,7 @@ export function recipeAdvice(
   waterProfile: WaterKey | null = null,
   level: SkillLevel = 'enthusiast',
   moccamasterMode?: MoccamasterMode,
+  plannedWater?: WaterSnapshot,
 ): string {
   if (!Number.isFinite(dose) || dose < 1 || dose > 500) return 'Доза для рекомендации должна быть от 1 до 500 г.'
   const effectiveWaterProfile = waterProfile ?? 'balanced'
@@ -24,7 +26,9 @@ export function recipeAdvice(
     PRESET_EVIDENCE[method].boundary,
     PRESET_ADJUSTMENT_LIMIT,
     `Доза ${dose} г, вода ${water} г (пропорция 1:${rec.ratio}).`,
-    waterProfile
+    waterSnapshot(plannedWater)
+      ? 'Плановая вода: ' + describeWater(plannedWater) + '. Состав сохранён как контекст, численные поправки по нему не рассчитываются.'
+      : waterProfile
       ? `Профиль воды: ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`
       : `Базовое допущение (вода не выбрана): ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`,
     `Температура ${rec.temp} °C.`,

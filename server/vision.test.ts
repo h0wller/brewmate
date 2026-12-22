@@ -1215,3 +1215,14 @@ describe('package-label vision request', () => {
     })).toEqual({ bean: { name: 'Kivu', origin: '', notes: '', roastLevel: 'dark' } })
   })
 })
+
+it('retains explicit combined processing in package requests and both vision response paths', () => {
+  for (const process of ['natural-anaerobic', 'washed-anaerobic', 'honey-anaerobic']) {
+    expect(validateRequest({ task: 'package', image: IMG, methodLabel: 'V60', bean: { process } }, 100000))
+      .toMatchObject({ ok: true, value: { bean: { process } } })
+    expect(normalizeVisionResult('package', { ...MODEL_JSON, bean: { ...MODEL_JSON.bean, process } }))
+      .toMatchObject({ bean: { process } })
+    expect(normalizeVisionResult('package-label', { bean: { name: 'Wonosalam', process } }))
+      .toMatchObject({ bean: { process } })
+  }
+})

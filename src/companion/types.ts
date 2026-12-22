@@ -6,5 +6,6 @@ export interface BeanRecipeSelection {
   method: MethodKey | null
   dose: number | null
   water: WaterKey | null
+  waterPlan?: import('../water/profiles').WaterSnapshot
   moccamasterMode?: MoccamasterMode
 }
