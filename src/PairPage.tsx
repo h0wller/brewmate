@@ -13,8 +13,9 @@ import { dataChangesSummary } from './sync/summary'
 import type { AppData } from './sync/merge'
 
 /* Одноразовый QR-обмен: экран нового устройства.
-   Токен QR живёт только в hash. После успеха он уже израсходован (ключ устройства сохранён),
-   поэтому адрес остаётся до перехода; после терминальной ошибки токен убирается. */
+   Токен QR живёт только в hash и никогда не уходит в URL запросов. Адрес не подменяется
+   из кода: сообщение об успехе или ошибке должно оставаться на экране, пока пользователь
+   сам не перейдёт дальше. Одноразовый токен после использования бесполезен. */
 
 type Stage =
   | { kind: 'loading' }
@@ -22,10 +23,6 @@ type Stage =
   | { kind: 'success'; snapshot: AppData; merged: AppData; counts: PairCounts }
   | { kind: 'terminal'; text: string }
   | { kind: 'retry'; text: string }
-
-function stripPairToken(): void {
-  if (window.location.hash.startsWith('#/pair/')) history.replaceState(null, '', '#/')
-}
 
 const TERMINAL_CODES = new Set([
   'pair-not-found', 'pair-expired', 'qr-expired', 'qr-used', 'qr-rejected', 'key-rejected',
@@ -90,7 +87,6 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
       setStage({ kind: 'retry', text: errorText(e) })
       return
     }
-    stripPairToken()
     setStage({ kind: 'terminal', text: errorText(e) })
   }
 
@@ -155,7 +151,6 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
 
   useEffect(() => {
     if (!validPairToken(id) || !validPairToken(token)) {
-      stripPairToken()
       setStage({ kind: 'terminal', text: 'Ссылка QR-обмена повреждена. Покажите новый QR на старом устройстве.' })
       return
     }

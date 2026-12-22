@@ -3,7 +3,7 @@ import app from '../../vite.config'
 import { createPairingService, type PairingRecord } from '../../server/pairing'
 import { pairingHttp } from '../../server/pairingHttp'
 
-const port = Number(process.env.BM_PAIRING_QA_PORT ?? 4190)
+const port = Number(process.env.BM_PAIRING_QA_PORT ?? 4191)
 const origin = 'http://127.0.0.1:' + port
 const SNAPSHOT_LIMIT = 8 * 1024 * 1024
 
@@ -21,7 +21,10 @@ function loopbackPairingFixture(): Plugin {
         store: {
           read: async id => structuredClone(storage.get(id) ?? null),
           create: async (id, state) => {
-            if (storage.size >= 8 || storage.has(id)) return false
+            // Стенд живёт весь прогон: убираем истёкшие сессии, чтобы их накопление
+            // не блокировало создание новых (как TTL в реальном хранилище).
+            for (const [key, row] of storage) if (row.state.expiresAt <= clock) storage.delete(key)
+            if (storage.size >= 256 || storage.has(id)) return false
             storage.set(id, { version: 0, state: structuredClone(state) })
             return true
           },

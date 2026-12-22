@@ -16,7 +16,7 @@ import { DIAL_IN_PROFILES_KEY } from '../src/beans/dialInProfile'
 let id = '1'.repeat(32)
 const hostKey = '2'.repeat(32)
 const qrKey = '3'.repeat(32)
-const origin = 'http://127.0.0.1:4190'
+const origin = 'http://127.0.0.1:4191'
 
 class FakeStorage {
   map = new Map<string, string>()
@@ -172,10 +172,10 @@ describe('pairing client storage and URL helpers', () => {
   it('builds only https or loopback invite links and counts all shared sections', () => {
     expect(pairInviteUrl('https://brewmate.example', id, qrKey))
       .toBe(`https://brewmate.example/#/pair/${id}/${qrKey}`)
-    expect(pairInviteUrl('http://127.0.0.1:4190', id, qrKey))
-      .toBe(`http://127.0.0.1:4190/#/pair/${id}/${qrKey}`)
-    expect(pairInviteUrl('http://localhost:4190', id, qrKey)).toContain('/#/pair/')
-    expect(() => pairInviteUrl('http://192.168.1.5:4190', id, qrKey)).toThrow()
+    expect(pairInviteUrl('http://127.0.0.1:4191', id, qrKey))
+      .toBe(`http://127.0.0.1:4191/#/pair/${id}/${qrKey}`)
+    expect(pairInviteUrl('http://localhost:4191', id, qrKey)).toContain('/#/pair/')
+    expect(() => pairInviteUrl('http://192.168.1.5:4191', id, qrKey)).toThrow()
     expect(() => pairInviteUrl('https://brewmate.example', 'bad', qrKey)).toThrow()
     expect(() => pairInviteUrl('https://brewmate.example', id, 'bad')).toThrow()
 

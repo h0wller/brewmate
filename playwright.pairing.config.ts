@@ -8,7 +8,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 120_000,
-  use: { baseURL: 'http://127.0.0.1:4190' },
+  use: { baseURL: 'http://127.0.0.1:4191' },
   projects: [
     { name: 'chromium-320', use: { ...devices['Desktop Chrome'], viewport: { width: 320, height: 720 } } },
     { name: 'chromium-390', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
@@ -17,7 +17,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev -- --config qa/pairing/vite.pairing.config.ts',
-    url: 'http://127.0.0.1:4190/',
+    url: 'http://127.0.0.1:4191/',
     reuseExistingServer: false,
     timeout: 120_000,
   },
