@@ -174,7 +174,8 @@
       "dot/ocr-field-sources": false,
       "dot/glossary-catalog": false,
       "dot/data-integrity-science": false,
-      "dot/taste-experiment-cycle": false
+      "dot/taste-experiment-cycle": false,
+      "dot/ai-request-reliability": false
     }
   }
 }
