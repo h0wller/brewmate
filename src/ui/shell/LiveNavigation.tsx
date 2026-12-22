@@ -1,4 +1,6 @@
 import { useRoute } from '../../useRoute'
+import { GlossaryBrowser } from '../../beans/GlossaryBrowser'
+import { previewLocale } from '../../i18n/firstBagMessages'
 import { WaterProfiles } from '../../water/WaterProfiles'
 import { Icon } from './Icon'
 import { useId } from 'react'
@@ -48,6 +50,7 @@ const groups = [
   ] },
   { title: 'Зерно и помол', items: [
     { label: 'Зерно', detail: 'Профили и информация о кофе', icon: 'bean', route: { name: 'beans' } },
+    { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
   ] },
@@ -62,6 +65,7 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
   const route = useRoute()
   if (route.name === 'lab' && route.tool === 'water') return <WaterProfiles onBack={() => onOpen({ name: 'lab' })} />
+  if (route.name === 'lab' && route.tool === 'glossary') return <GlossaryBrowser locale={previewLocale(window.location.search)} onBack={() => onOpen({ name: 'lab' })} />
   return (
     <div className="bmux-lab-home">
       <h1>Лаборатория</h1>
@@ -69,11 +73,11 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
         <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
           {group.title === 'Чашка' && <R2ReadOnlyTool />}
-          {group.items.map(item => (
-            <button type="button" key={item.label} aria-label={item.label} aria-describedby={labId + item.route.name}
+          {group.items.map((item, itemIndex) => (
+            <button type="button" key={item.label} aria-label={item.label} aria-describedby={`${labId}-${index}-${itemIndex}`}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
               <Icon name={item.icon} size={24} />
-              <span><strong>{item.label}</strong><small id={labId + item.route.name}>{item.detail}</small></span>
+              <span><strong>{item.label}</strong><small id={`${labId}-${index}-${itemIndex}`}>{item.detail}</small></span>
               <Icon name="arrow" size={18} />
             </button>
           ))}
