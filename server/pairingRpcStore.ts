@@ -16,9 +16,16 @@ export type PairingRpcClient = {
 
 export type PairingRpcStore = PairingStore & { sweep(): Promise<number> }
 
-export function createPairingRpcStore({ client }: { client: PairingRpcClient }): PairingRpcStore {
-  const rpc = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
-    const { data, error } = await client.rpc(name, args)
+export function createPairingRpcStore({ client, prefix = 'pairing_', token }: {
+  client: PairingRpcClient
+  /** Префикс имён RPC: публичная поверхность развёртывания может быть bm_pairing_v1_. */
+  prefix?: string
+  /** Серверный RPC-токен; SQL проверяет его digest и не требует других секретов. */
+  token?: string
+}): PairingRpcStore {
+  const rpc = async (action: string, args: Record<string, unknown>): Promise<unknown> => {
+    const name = prefix + action
+    const { data, error } = await client.rpc(name, token === undefined ? args : { ...args, p_token: token })
     if (error) throw new Error(name + ': ' + error.message)
     return data
   }
@@ -29,7 +36,7 @@ export function createPairingRpcStore({ client }: { client: PairingRpcClient }):
 
   return {
     async read(id) {
-      const data = await rpc('pairing_read', { p_id: id })
+      const data = await rpc('read', { p_id: id })
       const rows = Array.isArray(data) ? data : data ? [data] : []
       const row = rows[0] as { version?: unknown; state?: unknown } | undefined
       if (!row) return null
@@ -43,13 +50,13 @@ export function createPairingRpcStore({ client }: { client: PairingRpcClient }):
       return { version, state: row.state }
     },
     async create(id, state) {
-      return booleanReply('pairing_create', await rpc('pairing_create', { p_id: id, p_state: state }))
+      return booleanReply('pairing_create', await rpc('create', { p_id: id, p_state: state }))
     },
     async replace(id, version, state) {
-      return booleanReply('pairing_replace', await rpc('pairing_replace', { p_id: id, p_version: version, p_state: state }))
+      return booleanReply('pairing_replace', await rpc('replace', { p_id: id, p_version: version, p_state: state }))
     },
     async sweep() {
-      const data = await rpc('pairing_sweep', {})
+      const data = await rpc('sweep', {})
       if (typeof data !== 'number' && typeof data !== 'string') throw new Error('pairing_sweep: неожиданный ответ базы')
       const removed = Number(data)
       if (!Number.isSafeInteger(removed) || removed < 0) throw new Error('pairing_sweep: неожиданный ответ базы')
@@ -61,8 +68,8 @@ export function createPairingRpcStore({ client }: { client: PairingRpcClient }):
 /* Секрет читается только на сервере из окружения; в клиентский код он не попадает. */
 export function pairingRpcClientFromEnv(env: Record<string, string | undefined> = process.env): PairingRpcClient {
   const url = env.PAIRING_SUPABASE_URL
-  const key = env.PAIRING_SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) throw new Error('Нужны PAIRING_SUPABASE_URL и PAIRING_SUPABASE_SERVICE_ROLE_KEY.')
+  const key = env.PAIRING_SUPABASE_KEY
+  if (!url || !key) throw new Error('Нужны PAIRING_SUPABASE_URL и PAIRING_SUPABASE_KEY.')
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
   return { rpc: (name, args) => client.rpc(name, args) as PromiseLike<PairingRpcResult> }
 }

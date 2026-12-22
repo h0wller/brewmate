@@ -1,21 +1,28 @@
--- Relay-хранилище одноразового QR-обмена журналом на существующем PostgreSQL.
+-- Relay-хранилище одноразового QR-обмена журналом.
 --
--- ВАЖНО: это QA/пилотный SQL для #427, он лежит вне production-каталога
--- supabase/migrations намеренно. Он НЕ применялся к production и не должен
--- применяться без отдельного решения о hosted relay. Проверяется только на чистой
--- локальной/QA-базе (psql -f qa/pairing/pairing_relay.sql).
+-- ВАЖНО: QA/пилотный SQL для #427. Он не применялся к production и не должен
+-- применяться к облачной базе без отдельного решения. Проверяется в изолированном
+-- Docker CI (GitHub Actions). Подходит и для отдельной схемы в уже существующем
+-- бесплатном Supabase-проекте (например, cupping preview), без третьего проекта.
 --
--- Доступ: у anon и authenticated нет ни таблицы, ни функций. Relay-сервер вызывает
--- функции ключом service_role. Прямых SELECT/INSERT/UPDATE/DELETE по таблице нет
--- даже у service_role: только SECURITY DEFINER RPC. Политик RLS нет, поэтому при
--- случайной выдаче грантов строки всё равно не видны.
+-- Изоляция и доступ:
+--   * данные лежат в отдельной схеме bm_pairing_v1, у anon/authenticated нет к ней доступа;
+--   * публичная поверхность — четыре SECURITY DEFINER функции public.bm_pairing_v1_*;
+--   * каждая функция требует серверный RPC-токен, digest которого хранится в
+--     bm_pairing_v1.access; токен есть только в серверном окружении;
+--   * прямой SELECT/INSERT/UPDATE/DELETE по таблице запрещён всем, кроме владельца.
 --
--- CAS атомарен на уровне БД: pairing_replace делает один UPDATE ... WHERE version =
--- p_version, поэтому два независимых процесса не могут оба записать версию N+1.
+-- Общие лимиты (атомарные между serverless-инстансами):
+--   * bm_pairing_v1.limits: max_sessions (по умолчанию 32), max_bytes (64 МиБ);
+--   * pg_advisory_xact_lock сериализует проверку квоты в create/replace/sweep,
+--     поэтому два инстанса не могут вместе превысить лимит.
 
 BEGIN;
 
-CREATE TABLE IF NOT EXISTS public.pairing (
+CREATE SCHEMA IF NOT EXISTS bm_pairing_v1;
+REVOKE ALL ON SCHEMA bm_pairing_v1 FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS bm_pairing_v1.sessions (
   id text PRIMARY KEY,
   version bigint NOT NULL DEFAULT 0,
   state jsonb NOT NULL,
@@ -24,12 +31,47 @@ CREATE TABLE IF NOT EXISTS public.pairing (
   CONSTRAINT pairing_version_nonnegative CHECK (version >= 0)
 );
 
-ALTER TABLE public.pairing ENABLE ROW LEVEL SECURITY;
--- Политик намеренно нет: доступ только через SECURITY DEFINER функции ниже.
-REVOKE ALL ON TABLE public.pairing FROM anon, authenticated, service_role;
+CREATE TABLE IF NOT EXISTS bm_pairing_v1.access (
+  token_digest text PRIMARY KEY,
+  CONSTRAINT pairing_token_digest_format CHECK (token_digest ~ '^[a-f0-9]{64}$')
+);
 
--- Форма состояния и верхняя граница объёма проверяются до записи.
-CREATE OR REPLACE FUNCTION public.pairing_valid_state(p_state jsonb)
+CREATE TABLE IF NOT EXISTS bm_pairing_v1.limits (
+  id integer PRIMARY KEY CHECK (id = 1),
+  max_sessions integer NOT NULL CHECK (max_sessions > 0),
+  max_bytes bigint NOT NULL CHECK (max_bytes > 0)
+);
+INSERT INTO bm_pairing_v1.limits (id, max_sessions, max_bytes)
+VALUES (1, 32, 64 * 1024 * 1024)
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE bm_pairing_v1.sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bm_pairing_v1.access ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bm_pairing_v1.limits ENABLE ROW LEVEL SECURITY;
+-- Политик намеренно нет: при случайной выдаче грантов строки всё равно не видны.
+REVOKE ALL ON TABLE bm_pairing_v1.sessions, bm_pairing_v1.access, bm_pairing_v1.limits
+  FROM anon, authenticated, service_role;
+
+-- Проверка серверного токена. Вызывается только внутри SECURITY DEFINER функций.
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_authorized(p_token text)
+RETURNS void
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  IF p_token IS NULL OR NOT EXISTS (
+    SELECT 1 FROM bm_pairing_v1.access a
+    WHERE a.token_digest = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')
+  ) THEN
+    RAISE EXCEPTION 'pairing access denied' USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
+
+-- Форма состояния и верхняя граница одного снимка проверяются до записи.
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_valid_state(p_state jsonb)
 RETURNS void
 LANGUAGE plpgsql
 IMMUTABLE
@@ -55,56 +97,100 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.pairing_read(p_id text)
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_read(p_token text, p_id text)
 RETURNS TABLE (version bigint, state jsonb)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
-  SELECT p.version, p.state
-  FROM public.pairing p
-  WHERE p.id = p_id AND p_id ~ '^[a-f0-9]{32}$';
+BEGIN
+  PERFORM public.bm_pairing_v1_authorized(p_token);
+  IF p_id !~ '^[a-f0-9]{32}$' THEN RETURN; END IF;
+  RETURN QUERY SELECT s.version, s.state FROM bm_pairing_v1.sessions s WHERE s.id = p_id;
+END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.pairing_create(p_id text, p_state jsonb)
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_create(p_token text, p_id text, p_state jsonb)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
+DECLARE
+  limits bm_pairing_v1.limits%ROWTYPE;
+  now_ms bigint := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
+  active integer;
+  used bigint;
 BEGIN
+  PERFORM public.bm_pairing_v1_authorized(p_token);
   IF p_id !~ '^[a-f0-9]{32}$' THEN
     RAISE EXCEPTION 'invalid pairing id' USING ERRCODE = '22023';
   END IF;
-  PERFORM public.pairing_valid_state(p_state);
-  INSERT INTO public.pairing (id, version, state) VALUES (p_id, 0, p_state)
+  PERFORM public.bm_pairing_v1_valid_state(p_state);
+  -- Одна точка сериализации квоты для всех инстансов.
+  PERFORM pg_advisory_xact_lock(734005427);
+  DELETE FROM bm_pairing_v1.sessions s
+  WHERE (
+      jsonb_typeof(s.state) = 'object'
+      AND (s.state->>'expiresAt') ~ '^[0-9]{1,18}$'
+      AND (s.state->>'expiresAt')::bigint <= now_ms
+    ) OR (
+      (
+        jsonb_typeof(s.state) <> 'object'
+        OR (s.state->>'expiresAt') IS NULL
+        OR (s.state->>'expiresAt') !~ '^[0-9]{1,18}$'
+      )
+      AND s.created_at < clock_timestamp() - interval '24 hours'
+    );
+  SELECT * INTO limits FROM bm_pairing_v1.limits WHERE id = 1;
+  SELECT count(*), COALESCE(sum(pg_column_size(s.state)), 0) INTO active, used FROM bm_pairing_v1.sessions s;
+  IF active >= limits.max_sessions THEN
+    RAISE EXCEPTION 'pairing session limit reached' USING ERRCODE = '54000';
+  END IF;
+  IF used + pg_column_size(p_state) > limits.max_bytes THEN
+    RAISE EXCEPTION 'pairing storage limit reached' USING ERRCODE = '54000';
+  END IF;
+  INSERT INTO bm_pairing_v1.sessions (id, version, state) VALUES (p_id, 0, p_state)
   ON CONFLICT (id) DO NOTHING;
   RETURN FOUND;
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.pairing_replace(p_id text, p_version bigint, p_state jsonb)
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_replace(p_token text, p_id text, p_version bigint, p_state jsonb)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
+DECLARE
+  limits bm_pairing_v1.limits%ROWTYPE;
+  previous bigint;
+  used bigint;
 BEGIN
+  PERFORM public.bm_pairing_v1_authorized(p_token);
   IF p_id !~ '^[a-f0-9]{32}$' OR p_version IS NULL OR p_version < 0 THEN
     RAISE EXCEPTION 'invalid pairing version request' USING ERRCODE = '22023';
   END IF;
-  PERFORM public.pairing_valid_state(p_state);
-  UPDATE public.pairing
-  SET version = version + 1, state = p_state
-  WHERE id = p_id AND version = p_version;
+  PERFORM public.bm_pairing_v1_valid_state(p_state);
+  PERFORM pg_advisory_xact_lock(734005427);
+  SELECT pg_column_size(s.state) INTO previous FROM bm_pairing_v1.sessions s WHERE s.id = p_id;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF pg_column_size(p_state) > previous THEN
+    SELECT * INTO limits FROM bm_pairing_v1.limits WHERE id = 1;
+    SELECT COALESCE(sum(pg_column_size(s.state)), 0) INTO used FROM bm_pairing_v1.sessions s;
+    IF used - previous + pg_column_size(p_state) > limits.max_bytes THEN
+      RAISE EXCEPTION 'pairing storage limit reached' USING ERRCODE = '54000';
+    END IF;
+  END IF;
+  UPDATE bm_pairing_v1.sessions s
+  SET version = s.version + 1, state = p_state
+  WHERE s.id = p_id AND s.version = p_version;
   RETURN FOUND;
 END;
 $function$;
 
--- TTL: истёкшие строки удаляются при очистке. Строка с испорченным expiresAt
--- удаляется по возрасту, чтобы не храниться бессрочно.
-CREATE OR REPLACE FUNCTION public.pairing_sweep()
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_sweep(p_token text)
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -114,33 +200,37 @@ DECLARE
   removed integer;
   now_ms bigint := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
 BEGIN
-  DELETE FROM public.pairing
+  PERFORM public.bm_pairing_v1_authorized(p_token);
+  PERFORM pg_advisory_xact_lock(734005427);
+  DELETE FROM bm_pairing_v1.sessions s
   WHERE (
-      jsonb_typeof(state) = 'object'
-      AND (state->>'expiresAt') ~ '^[0-9]{1,18}$'
-      AND (state->>'expiresAt')::bigint <= now_ms
+      jsonb_typeof(s.state) = 'object'
+      AND (s.state->>'expiresAt') ~ '^[0-9]{1,18}$'
+      AND (s.state->>'expiresAt')::bigint <= now_ms
     ) OR (
       (
-        jsonb_typeof(state) <> 'object'
-        OR (state->>'expiresAt') IS NULL
-        OR (state->>'expiresAt') !~ '^[0-9]{1,18}$'
+        jsonb_typeof(s.state) <> 'object'
+        OR (s.state->>'expiresAt') IS NULL
+        OR (s.state->>'expiresAt') !~ '^[0-9]{1,18}$'
       )
-      AND created_at < clock_timestamp() - interval '24 hours'
+      AND s.created_at < clock_timestamp() - interval '24 hours'
     );
   GET DIAGNOSTICS removed = ROW_COUNT;
   RETURN removed;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.pairing_valid_state(jsonb) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.pairing_read(text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.pairing_create(text, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.pairing_replace(text, bigint, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.pairing_sweep() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_authorized(text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_valid_state(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_read(text, text) FROM PUBLIC, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_create(text, text, jsonb) FROM PUBLIC, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_replace(text, text, bigint, jsonb) FROM PUBLIC, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_sweep(text) FROM PUBLIC, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION public.pairing_read(text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.pairing_create(text, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.pairing_replace(text, bigint, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.pairing_sweep() TO service_role;
+-- Единственная роль, которой разрешён вход, — anon с серверным токеном.
+GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_read(text, text) TO anon;
+GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_create(text, text, jsonb) TO anon;
+GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_replace(text, text, bigint, jsonb) TO anon;
+GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_sweep(text) TO anon;
 
 COMMIT;

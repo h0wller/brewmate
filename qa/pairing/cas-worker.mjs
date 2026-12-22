@@ -3,17 +3,18 @@
 import { access, writeFile } from 'node:fs/promises'
 import { rpc } from './postgrest.mjs'
 
-const [url, token, id, index, barrier] = process.argv.slice(2)
-if (!url || !token || !id || index === undefined || !barrier) throw new Error('usage: cas-worker.mjs <url> <token> <id> <index> <barrier>')
+const [url, token, rpcToken, id, index, barrier] = process.argv.slice(2)
+if (!url || !token || !rpcToken || !id || index === undefined || !barrier) throw new Error('usage: cas-worker.mjs <url> <token> <rpc-token> <id> <index> <barrier>')
 
-const rows = await rpc(url, token, 'pairing_read', { p_id: id })
+const rows = await rpc(url, token, 'bm_pairing_v1_read', { p_token: rpcToken, p_id: id })
 if (!Array.isArray(rows) || !rows[0]) throw new Error('no pairing row to race on')
 const version = rows[0].version
 await writeFile(barrier + '/ready-' + index, String(version))
 while (true) {
   try { await access(barrier + '/go'); break } catch { await new Promise(resolve => setTimeout(resolve, 20)) }
 }
-const won = await rpc(url, token, 'pairing_replace', {
+const won = await rpc(url, token, 'bm_pairing_v1_replace', {
+  p_token: rpcToken,
   p_id: id,
   p_version: version,
   p_state: {

@@ -34,17 +34,20 @@ export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
   const origin = strictOrigin(env.PAIRING_APP_ORIGIN)
   const data = strictOrigin(env.PAIRING_DB_URL)
   const primary = strictOrigin(env.VITE_SUPABASE_URL)
-  const serviceKey = env.PAIRING_SERVICE_ROLE_KEY
+  const publishableKey = env.PAIRING_PUBLISHABLE_KEY
+  const rpcToken = env.PAIRING_RPC_TOKEN
   const allowedStage = env.VERCEL_ENV === 'preview' || env.VERCEL_ENV === 'production'
   if (env.PAIRING_ENABLED !== '1' || !allowedStage || !origin || !data || !supabaseUrl.test(data) ||
-      data === primary || data === PRODUCTION_DB || !serviceKey) return OFF
+      data === primary || data === PRODUCTION_DB ||
+      !publishableKey?.startsWith('sb_publishable_') || !rpcToken) return OFF
 
   const now = options.now ?? Date.now
   const client = options.client ?? pairingRpcClientFromEnv({
     PAIRING_SUPABASE_URL: data,
-    PAIRING_SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+    PAIRING_SUPABASE_KEY: publishableKey,
   })
-  const store = createPairingRpcStore({ client })
+  // Минимально привилегированный доступ: anon-ключ + серверный RPC-токен, без service_role.
+  const store = createPairingRpcStore({ client, prefix: 'bm_pairing_v1_', token: rpcToken })
   /* Vercel Functions принимают тело до 4.5 МБ (Hobby), и ответ тоже ограничен
      4.5 МБ. Снимок читается целиком, поэтому держим 4 МиБ с запасом на JSON. */
   const bodyLimit = limit(env.PAIRING_MAX_BODY, 4 * 1024 * 1024, 4 * 1024 * 1024)

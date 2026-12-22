@@ -55,6 +55,11 @@ docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < qa/pairing/pairing_relay.test.sql
 
+# Серверный RPC-токен: digest в базе, сам токен только в окружении.
+RPC_TOKEN='qa-only-pairing-rpc-token'
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  -c "INSERT INTO bm_pairing_v1.access(token_digest) VALUES (encode(sha256(convert_to('$RPC_TOKEN','UTF8')),'hex')) ON CONFLICT DO NOTHING"
+
 docker run --detach --name "$api_container" --network "$network" -p 127.0.0.1:3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$db_container:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
@@ -66,13 +71,20 @@ curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:3000/ >
 
 export PGRST_JWT_SECRET="$JWT_SECRET"
 export PAIRING_QA_SUPABASE_URL='http://127.0.0.1:3000'
-export PAIRING_QA_SERVICE_ROLE_KEY="$(node qa/pairing/make-token.mjs service_role)"
 export PAIRING_QA_ANON_KEY="$(node qa/pairing/make-token.mjs anon)"
 export PAIRING_QA_AUTHENTICATED_KEY="$(node qa/pairing/make-token.mjs authenticated)"
+export PAIRING_QA_RPC_TOKEN="$RPC_TOKEN"
 
 # Пять DB-тестов адаптера: рестарт, два одновременных claim, TTL+sweep,
 # отзыв, отказ anon/authenticated.
 npx vitest run server/pairingRpcStore.pg.test.ts
 
 # CAS между независимыми OS-процессами: ровно один победитель, версия 1.
-node qa/pairing/cas-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_SERVICE_ROLE_KEY"
+node qa/pairing/cas-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN"
+
+# Общая квота БД: при max_sessions=1 два процесса создают одновременно.
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  -c 'DELETE FROM bm_pairing_v1.sessions'
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  -c 'UPDATE bm_pairing_v1.limits SET max_sessions = 1 WHERE id = 1'
+node qa/pairing/quota-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN"

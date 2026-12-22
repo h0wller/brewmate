@@ -8,13 +8,14 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rpc } from './postgrest.mjs'
 
-const [url, token] = process.argv.slice(2)
-if (!url || !token) throw new Error('usage: cas-race.mjs <postgrest-url> <service-token>')
+const [url, token, rpcToken] = process.argv.slice(2)
+if (!url || !token || !rpcToken) throw new Error('usage: cas-race.mjs <postgrest-url> <anon-token> <rpc-token>')
 
 const id = randomBytes(16).toString('hex')
 const barrier = await mkdtemp(join(tmpdir(), 'brewmate-cas-'))
 try {
-  const created = await rpc(url, token, 'pairing_create', {
+  const created = await rpc(url, token, 'bm_pairing_v1_create', {
+    p_token: rpcToken,
     p_id: id,
     p_state: {
       kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: Date.now() + 60_000,
@@ -25,7 +26,7 @@ try {
 
   const worker = fileURLToPath(new URL('./cas-worker.mjs', import.meta.url))
   const run = index => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [worker, url, token, id, String(index), barrier], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn(process.execPath, [worker, url, token, rpcToken, id, String(index), barrier], { stdio: ['ignore', 'pipe', 'inherit'] })
     let output = ''
     child.stdout.on('data', chunk => { output += chunk })
     child.on('error', reject)
@@ -42,7 +43,7 @@ try {
   const results = await Promise.all(workers)
   const winners = results.filter(result => result.won === true)
   if (winners.length !== 1) throw new Error('expected exactly one CAS winner, got ' + JSON.stringify(results))
-  const rows = await rpc(url, token, 'pairing_read', { p_id: id })
+  const rows = await rpc(url, token, 'bm_pairing_v1_read', { p_token: rpcToken, p_id: id })
   if (rows[0]?.version !== 1) throw new Error('expected row version 1, got ' + JSON.stringify(rows))
   console.log('PASS: cross-process CAS kept exactly one winner', JSON.stringify(results))
 } finally {

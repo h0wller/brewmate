@@ -11,9 +11,10 @@ const sessionId = 'e'.repeat(32)
 const snapshot = {
   recipes: [], sessions: [], beans: [], logs: [], grindChecks: [], dialInProfiles: [], photoProfiles: [], deleted: {},
 }
+const rpcToken = 'test-only-rpc-token-0123456789abcdef'
 const env = {
   PAIRING_ENABLED: '1', VERCEL_ENV: 'production', PAIRING_APP_ORIGIN: origin,
-  PAIRING_DB_URL: dbUrl, PAIRING_SERVICE_ROLE_KEY: 'test-only-service-key',
+  PAIRING_DB_URL: dbUrl, PAIRING_PUBLISHABLE_KEY: 'sb_publishable_TEST_ONLY', PAIRING_RPC_TOKEN: rpcToken,
 }
 
 function memoryClient() {
@@ -23,23 +24,24 @@ function memoryClient() {
   const client: PairingRpcClient = {
     async rpc(name, args) {
       calls += 1
+      if (args.p_token !== rpcToken) throw new Error('RPC called without the server token: ' + name)
       const id = String(args.p_id)
-      if (name === 'pairing_read') {
+      if (name === 'bm_pairing_v1_read') {
         const row = rows.get(id)
         return { data: row ? [{ version: row.version, state: row.state }] : [], error: null }
       }
-      if (name === 'pairing_create') {
+      if (name === 'bm_pairing_v1_create') {
         if (rows.has(id)) return { data: false, error: null }
         rows.set(id, { version: 0, state: args.p_state as Record<string, unknown> })
         return { data: true, error: null }
       }
-      if (name === 'pairing_replace') {
+      if (name === 'bm_pairing_v1_replace') {
         const row = rows.get(id)
         if (!row || row.version !== args.p_version) return { data: false, error: null }
         rows.set(id, { version: row.version + 1, state: args.p_state as Record<string, unknown> })
         return { data: true, error: null }
       }
-      if (name === 'pairing_sweep') { sweeps += 1; return { data: 0, error: null } }
+      if (name === 'bm_pairing_v1_sweep') { sweeps += 1; return { data: 0, error: null } }
       return { data: null, error: { message: 'unknown rpc ' + name } }
     },
   }
@@ -65,7 +67,8 @@ describe('pairing deployment endpoint', () => {
       { ...env, PAIRING_DB_URL: 'https://other.example' },
       { ...env, VITE_SUPABASE_URL: dbUrl },
       { ...env, PAIRING_DB_URL: 'https://atdesokgnkobwwbkmthi.supabase.co' },
-      { ...env, PAIRING_SERVICE_ROLE_KEY: undefined },
+      { ...env, PAIRING_RPC_TOKEN: undefined },
+      { ...env, PAIRING_PUBLISHABLE_KEY: 'service-role-key-is-not-allowed' },
     ]) {
       const memory = memoryClient()
       const handler = pairingDeployment(bad as NodeJS.ProcessEnv, { client: memory.client })

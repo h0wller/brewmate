@@ -7,17 +7,17 @@ import { createPairingRpcStore } from './pairingRpcStore'
 import type { PairingRpcClient, PairingRpcResult } from './pairingRpcStore'
 
 /* Интеграция с реальной QA-базой. Запускается только при явно заданном окружении:
-   PAIRING_QA_SUPABASE_URL, PAIRING_QA_SERVICE_ROLE_KEY, PAIRING_QA_ANON_KEY,
-   PAIRING_QA_AUTHENTICATED_KEY.
+   PAIRING_QA_SUPABASE_URL, PAIRING_QA_ANON_KEY, PAIRING_QA_AUTHENTICATED_KEY,
+   PAIRING_QA_RPC_TOKEN.
    QA-SQL qa/pairing/pairing_relay.sql должен быть применён к одноразовой
    QA-базе оператором; production не используется.
    Без окружения файл пропускается и НЕ считается проверенным. */
 
 const url = process.env.PAIRING_QA_SUPABASE_URL
-const serviceKey = process.env.PAIRING_QA_SERVICE_ROLE_KEY
 const anonKey = process.env.PAIRING_QA_ANON_KEY
 const authenticatedKey = process.env.PAIRING_QA_AUTHENTICATED_KEY
-const enabled = Boolean(url && serviceKey && anonKey && authenticatedKey)
+const rpcToken = process.env.PAIRING_QA_RPC_TOKEN
+const enabled = Boolean(url && anonKey && authenticatedKey && rpcToken)
 
 const newId = () => randomBytes(16).toString('hex')
 const newKey = () => randomBytes(16).toString('hex')
@@ -43,7 +43,8 @@ const rpcClient = (key: string): PairingRpcClient => {
 }
 
 function service(now: () => number = Date.now, sessionTtlMs?: number) {
-  const store = createPairingRpcStore({ client: rpcClient(serviceKey!) })
+  // Минимальные права: anon-ключ + серверный RPC-токен, без service_role.
+  const store = createPairingRpcStore({ client: rpcClient(anonKey!), prefix: 'bm_pairing_v1_', token: rpcToken })
   return { api: createPairingService({ store, now, ...(sessionTtlMs ? { sessionTtlMs } : {}) }), store }
 }
 
@@ -117,11 +118,11 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     expect((await service().api.read(id, guestKey)).status).toBe(403)
   })
 
-  it('denies anon and authenticated clients both the table and the RPCs', async () => {
+  it('allows only anon with the server token and denies authenticated or a missing token', async () => {
     const id = newId()
     const hostKey = newKey()
     const now = Date.now()
-    // Контроль: тот же URL и прокси реально работают для service_role.
+    // Контроль: тот же URL и прокси реально работают для anon + токена.
     const { store } = service()
     await store.create(id, {
       kind: 'brewmate-pairing-v1',
@@ -135,16 +136,21 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
       // Именно отказ прав (42501), а не неверный URL/сеть.
       expect(error).toBeTruthy()
       expect(error?.code).toBe('42501')
-      expect(error?.message).toMatch(/permission denied/i)
+      expect(error?.message).toMatch(/pairing access denied/i)
     }
-    for (const key of [anonKey!, authenticatedKey!]) {
-      const client = createClient(url!, key, clientOptions())
-      denied((await client.rpc('pairing_read', { p_id: id })).error)
-      denied((await client.from('pairing').select('id').limit(1)).error)
-      // Запись через RPC тоже запрещена, даже с валидным телом.
-      denied((await client.rpc('pairing_create', { p_id: newId(), p_state: {
-        kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
-      } })).error)
-    }
+    const anon = createClient(url!, anonKey!, clientOptions())
+    // Без токена даже разрешённая роль отклоняется.
+    denied((await anon.rpc('bm_pairing_v1_read', { p_id: id })).error)
+    denied((await anon.rpc('bm_pairing_v1_read', { p_token: 'wrong-token', p_id: id })).error)
+    // Authenticated не имеет EXECUTE вовсе, даже с верным токеном.
+    const authenticated = createClient(url!, authenticatedKey!, clientOptions())
+    denied((await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })).error)
+    // Прямой доступ к хранилищу запрещён.
+    const table = await anon.schema('bm_pairing_v1').from('sessions').select('id').limit(1)
+    expect(table.error).toBeTruthy()
+    // Запись через RPC тоже запрещена без токена, даже с валидным телом.
+    denied((await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_id: newId(), p_state: {
+      kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
+    } })).error)
   })
 })
