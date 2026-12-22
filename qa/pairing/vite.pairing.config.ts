@@ -72,6 +72,8 @@ function loopbackPairingFixture(): Plugin {
 }
 
 export default defineConfig(mergeConfig(app, {
+  // Явная конфигурация стенда: без неё QR-обмен выключен.
+  define: { 'import.meta.env.VITE_BM_PAIRING': JSON.stringify('1') },
   plugins: [loopbackPairingFixture()],
   server: { host: '127.0.0.1', port, strictPort: true },
 }))

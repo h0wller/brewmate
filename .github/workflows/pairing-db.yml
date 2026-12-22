@@ -1,0 +1,27 @@
+name: Pairing relay database
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pairing-db.yml'
+      - 'qa/pairing/**'
+      - 'server/pairing*'
+      - 'supabase/tests/integration/postgrest_bootstrap.sql'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  pairing-db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify isolated PostgreSQL, PostgREST, RLS, CAS and TTL
+        run: bash qa/pairing/test-host.sh

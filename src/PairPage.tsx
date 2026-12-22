@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './settings.css'
 import { navigate } from './useRoute'
+import { pairingEnabled } from './pairingFlag'
 import { exchangePairJournal } from './pairingSession'
 import type { PairExchangeResult } from './pairingSession'
 import { PairCountsList } from './PairingCounts'
@@ -163,6 +164,10 @@ export function PairPage({ id, token, assertBeansIdle, onMerged }: {
   }
 
   useEffect(() => {
+    if (!pairingEnabled()) {
+      setStage({ kind: 'terminal', text: 'Обмен по QR не настроен в этой сборке. Он не делает сетевых запросов и не меняет журнал.' })
+      return
+    }
     if (!validPairToken(id) || !validPairToken(token)) {
       setStage({ kind: 'terminal', text: 'Ссылка QR-обмена повреждена. Покажите новый QR на старом устройстве.' })
       return

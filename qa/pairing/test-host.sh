@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Isolated PostgreSQL + PostgREST for the pairing relay DB tests.
+# Run from the repository root. Requires Docker; no production database is used.
+set -euo pipefail
+
+JWT_SECRET='ci-only-postgrest-jwt-secret-long-enough-1234567890'
+suffix="${GITHUB_RUN_ID:-local}-$$"
+network="brewmate-pairing-$suffix"
+db_container="brewmate-pairing-db-$suffix"
+api_container="brewmate-pairing-api-$suffix"
+
+cleanup() {
+  local exit_code=$?
+  if [[ "$exit_code" -ne 0 ]]; then
+    docker logs "$api_container" >&2 2>/dev/null || true
+    docker logs "$db_container" >&2 2>/dev/null || true
+  fi
+  docker rm -f "$api_container" "$db_container" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  return "$exit_code"
+}
+trap cleanup EXIT
+
+docker network create "$network" >/dev/null
+
+docker run --detach --name "$db_container" --network "$network" \
+  --env POSTGRES_USER=postgres \
+  --env POSTGRES_PASSWORD=postgres \
+  --env POSTGRES_DB=brewmate \
+  postgres:17-alpine >/dev/null
+
+ready=0
+for _ in $(seq 1 60); do
+  if docker exec "$db_container" pg_isready -h 127.0.0.1 -U postgres -d brewmate >/dev/null 2>&1 \
+    && docker exec "$db_container" psql -h 127.0.0.1 -q -tAc 'SELECT 1' -U postgres -d brewmate >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then
+  echo 'PostgreSQL did not become ready' >&2
+  exit 1
+fi
+
+# CI-only roles (anon, authenticated, service_role, authenticator) and defaults.
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < supabase/tests/integration/postgrest_bootstrap.sql
+
+# Только QA-SQL relay, без production-миграций.
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < qa/pairing/pairing_relay.sql
+
+# Права, RLS, TTL, повреждённые строки, объём, CAS на уровне базы.
+docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+  < qa/pairing/pairing_relay.test.sql
+
+docker run --detach --name "$api_container" --network "$network" -p 127.0.0.1:3000:3000 \
+  --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$db_container:5432/brewmate" \
+  --env PGRST_DB_SCHEMAS=public \
+  --env PGRST_DB_ANON_ROLE=anon \
+  --env "PGRST_JWT_SECRET=$JWT_SECRET" \
+  postgrest/postgrest:v14.17 >/dev/null
+
+curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:3000/ >/dev/null
+
+export PGRST_JWT_SECRET="$JWT_SECRET"
+export PAIRING_QA_SUPABASE_URL='http://127.0.0.1:3000'
+export PAIRING_QA_SERVICE_ROLE_KEY="$(node qa/pairing/make-token.mjs service_role)"
+export PAIRING_QA_ANON_KEY="$(node qa/pairing/make-token.mjs anon)"
+export PAIRING_QA_AUTHENTICATED_KEY="$(node qa/pairing/make-token.mjs authenticated)"
+
+# Пять DB-тестов адаптера: рестарт, два одновременных claim, TTL+sweep,
+# отзыв, отказ anon/authenticated.
+npx vitest run server/pairingRpcStore.pg.test.ts
+
+# CAS между независимыми OS-процессами: ровно один победитель, версия 1.
+node qa/pairing/cas-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_SERVICE_ROLE_KEY"
