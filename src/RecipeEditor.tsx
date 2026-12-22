@@ -5,6 +5,7 @@ import './recipeJournal.css'
 import { useMemo, useId, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
+import type { RecipeListSnapshot, RecipeSaveIntent, RecipeSaveFailure } from './recipeListStorage'
 import { inspectActiveBrewSession } from './brewlog/activeSession'
 import { firstBrewPlan } from './firstBrew'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
@@ -47,6 +48,7 @@ export function RecipeEditor({
   beans, recipes = [], logs = [], deleted = {},
   profile,
   onSave,
+  editSnapshot,
   onCancel,
   onDelete,
 }: {
@@ -58,9 +60,10 @@ export function RecipeEditor({
   deleted?: Record<string, number>
   beans: readonly BeanProfile[]
   profile: GrinderProfile
-  onSave: (r: Recipe) => boolean | void
+  editSnapshot?: RecipeListSnapshot
+  onSave: (r: Recipe, intent?: RecipeSaveIntent, baseline?: RecipeListSnapshot) => boolean | void | RecipeSaveFailure
   onCancel: () => void
-  onDelete?: (id: string) => void
+  onDelete?: (id: string, baseline?: RecipeListSnapshot) => boolean | void
 }) {
   /* ленивая инициализация: новый id и время считаются один раз, а не на каждый рендер */
   const [r, setR] = useState<Recipe>(
@@ -107,6 +110,8 @@ export function RecipeEditor({
   const [roasterEdited, setRoasterEdited] = useState(false)
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
+  const [saveFailure,setSaveFailure] = useState<RecipeSaveFailure>()
+  const [baseline] = useState(editSnapshot)
   const [showConverter, setShowConverter] = useState(false)
   const titleId = useId()
   const beanId = useId()
@@ -203,11 +208,11 @@ export function RecipeEditor({
     update({ ...r, steps: r.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) })
 
   const presetSaved = useRef(false)
-  const save = () => {
+  const save = (intent: RecipeSaveIntent = 'normal') => {
     if (switching) return
     if (preset && presetSaved.current) return
     // A resumed timer reads its plan by recipe ID, including edits from another tab.
-    if (initial?.method === 'v60' || initial?.method === 'hario-switch') {
+    if (intent !== 'copy' && (initial?.method === 'v60' || initial?.method === 'hario-switch')) {
       const session = inspectActiveBrewSession(window.localStorage, initial.id)
       if (session.kind !== 'none') {
         setErrorMsg(session.kind === 'present'
@@ -266,7 +271,14 @@ export function RecipeEditor({
         }
       }
     }
-    const saved = onSave({ ...finalized, roasterSource: source })
+    const saved = onSave({ ...finalized, roasterSource: source }, intent, baseline)
+    if (saved === false || (saved && typeof saved === 'object')) {
+      const failure: RecipeSaveFailure = saved === false ? {kind:'storage',message:'Не удалось сохранить рецепт. Правки остались в форме.'} : saved
+      setSaveFailure(failure)
+      setErrorMsg(failure.message)
+      return
+    }
+    setSaveFailure(undefined)
     if (preset && saved === true) presetSaved.current = true
   }
 
@@ -294,7 +306,7 @@ export function RecipeEditor({
 
   return (
     <div className="recipeEditor">
-      <button className="back" onClick={onCancel}>← Назад</button>
+      <button className="back" onClick={() => { if (!saveFailure || window.confirm('Правки не сохранены. Выйти без сохранения?')) onCancel() }}>← Назад</button>
       <h1>{initial && onDelete ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="recipe-panels">
@@ -608,10 +620,12 @@ export function RecipeEditor({
       )}
 
       {switching && <p role="status">Подтверди выбор метода в начале формы.</p>}
-      <button className="btn" disabled={switching} onClick={save}>Сохранить</button>
+      <button className="btn" disabled={switching} onClick={() => save()}>Сохранить</button>
+      {saveFailure?.kind === 'other' && <button className="btn secondary" onClick={() => save('rebase')}>Обновить список и сохранить</button>}
+      {(saveFailure?.kind === 'conflict' || saveFailure?.kind === 'deleted') && <button className="btn secondary" onClick={() => save('copy')}>Сохранить как новый</button>}
 
       {initial && onDelete && (
-        <button className="btn danger" onClick={() => onDelete(r.id)}>
+        <button className="btn danger" onClick={() => { if (onDelete(r.id, baseline) === false) setErrorMsg('Не удалось удалить рецепт. Запись не изменена.') }}>
           Удалить рецепт
         </button>
       )}

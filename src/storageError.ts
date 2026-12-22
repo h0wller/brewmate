@@ -55,3 +55,33 @@ export function runStorageWrites(writes: Array<{ key: string; write: () => boole
   }
   return failed
 }
+
+/* Returns the raw stored string when it is corrupted (unparseable JSON or fails
+   the structural validator), null when the key is missing or the data is valid.
+   Used by save paths to preserve damaged bytes for recovery instead of silently
+   replacing them with an empty/default projection. */
+export function readProtectedRaw(
+  store: Pick<Storage, 'getItem'>,
+  key: string,
+  validate: (parsed: unknown) => boolean,
+): string | null {
+  const raw = store.getItem(key)
+  if (raw === null) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return validate(parsed) ? null : raw
+  } catch {
+    return raw
+  }
+}
+
+/* Throws when the stored raw value is corrupted. Save functions call this before
+   writing so damaged bytes are preserved for recovery. Missing keys are writable. */
+export function assertNotProtectedRaw(
+  store: Pick<Storage, 'getItem'>,
+  key: string,
+  validate: (parsed: unknown) => boolean,
+  message: string,
+): void {
+  if (readProtectedRaw(store, key, validate) !== null) throw new Error(message)
+}

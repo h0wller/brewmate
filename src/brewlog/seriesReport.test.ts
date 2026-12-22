@@ -94,3 +94,9 @@ describe('cup facts', () => {
 it.each([0, NaN, Infinity, 1e99, undefined, 'yesterday'])('does not print an invalid date: %s', value => {
   expect(reportDate(value)).toBe('без даты')
 })
+
+it('never names preference when negative and repeat votes conflict',()=>{
+  const input=series([[0,2],[2,4]],undefined,{mixedVotes:true,choices:[]})
+  expect(seriesConclusion(input)).toMatchObject({text:expect.stringContaining('противоречивы')})
+  expect(seriesConclusion(input).preferred).toBeUndefined()
+})

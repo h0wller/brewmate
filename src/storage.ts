@@ -8,7 +8,7 @@ import { sameWaterRecord } from './brewlog/waterTrial'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
-import { reportStorageError, safeWrite } from './storageError'
+import { assertNotProtectedRaw, readProtectedRaw, reportStorageError, safeWrite } from './storageError'
 import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } from './grind/store'
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
@@ -16,7 +16,7 @@ import { BOTTLES_KEY } from './water/bottles'
 import { WATER_KEY } from './water/profiles'
 
 const RKEY = 'brewmate.recipes.v1'
-const CKEY = 'brewmate.cupping.v1'
+export const CKEY = 'brewmate.cupping.v1'
 const BKEY = 'brewmate.beans.v1'
 const LKEY = 'brewmate.logs.v1'
 const DKEY = 'brewmate.deleted.v1'
@@ -113,7 +113,32 @@ export function prependRepeatedRecipe(
 }
 
 export const loadSessions = (): CuppingSession[] => readList<CuppingSession>(CKEY)
-export const saveSessions = (s: CuppingSession[]): boolean => writeJSON(CKEY, s)
+
+export const CUPPING_PROTECTED = 'Исходные данные каппингов повреждены. Запись остановлена для сохранения исходных байтов. Скачайте резервную копию и обновите приложение.'
+
+const isValidCuppingArray = (v: unknown): boolean =>
+  Array.isArray(v) && new Set(v.map(x => x?.id)).size === v.length && v.every(x =>
+    x && typeof x === 'object' && typeof x.id === 'string' && x.id.length > 0 &&
+    typeof x.title === 'string' && (x.form === 'sca' || x.form === 'coe') &&
+    Number.isFinite(x.createdAt) && Array.isArray(x.lots))
+
+export function readProtectedCupping(): string | null {
+  return readProtectedRaw(localStorage, CKEY, isValidCuppingArray)
+}
+
+export function assertCuppingWritable(): void {
+  assertNotProtectedRaw(localStorage, CKEY, isValidCuppingArray, CUPPING_PROTECTED)
+}
+
+export const saveSessions = (s: CuppingSession[]): boolean => {
+  try {
+    assertCuppingWritable()
+    return writeJSON(CKEY, s)
+  } catch (error) {
+    reportStorageError(CKEY, error)
+    return false
+  }
+}
 
 export const loadBeans = (): BeanProfile[] => readList<BeanProfile>(BKEY)
 export const saveBeans = (b: BeanProfile[]): boolean => writeJSON(BKEY, b)

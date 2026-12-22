@@ -8,15 +8,16 @@ import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile, Recipe } from './types'
-import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, parseBackupJson, prepareLocalBackupDownload, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, parseBackupJson, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
-import { assertLocalJournalWritable, readJournalForBackup, readStoredBeans, readStoredDeleted, saveRecipes } from './storage'
+import { assertLocalJournalWritable, readJournalForBackup, readStoredDeleted, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
 import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 import { loadWaterProfiles, mergeWaterProfiles, saveWaterProfiles, waterProfilesFrom } from './water/profiles'
 import { bottlesFrom, loadBottles, mergeBottles, saveBottles } from './water/bottles'
-import { withJournalMutation } from './journalMutation'
+import { withJournalMutation, withJournalRead } from './journalMutation'
+import { captureJournalSnapshot, appliedBaselineChanged, captureFreshProfile, prepareFreshBackup, strictRecipes } from './journalSnapshot'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { applyPersonalRestore, collectPersonalBackup, localPersonalState, personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
@@ -73,22 +74,18 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     setSyncMsg('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
   }
 
-  const freshBeanSnapshot = () => {
-    assertBeansIdle()
-    assertLocalJournalWritable()
-    return { ...local, beans: readStoredBeans(), deleted: readStoredDeleted() }
-  }
-  const beanSignature = ({ beans, deleted }: SyncData) => stableJson({ beans, deleted })
   const doSync = async () => {
     if (!saved || changed || busy) return
     setBusy(true); setSyncMsg('Обмениваюсь записями…')
     try {
-      const snapshot = await withJournalMutation(freshBeanSnapshot)
+      const snapshot = await withJournalMutation(() => captureJournalSnapshot(assertBeansIdle))
       const result = await runSync({
-        fetchMerged: () => syncAll(saved, snapshot),
+        fetchMerged: () => syncAll(saved, snapshot.data),
         applyLocal: merged => withJournalMutation(() => {
-          if (beanSignature(freshBeanSnapshot()) !== beanSignature(snapshot)) {
-            throw new Error('Зерно или метки удаления изменились. Локальные данные не перезаписаны.')
+          assertBeansIdle()
+          assertLocalJournalWritable()
+          if (appliedBaselineChanged(snapshot.baseline)) {
+            throw new Error('Данные изменились во время обмена. Локальные записи не перезаписаны. Повторите обмен.')
           }
           const failures = applyLocalData(merged)
           if (!failures.length) onMerged(merged)
@@ -108,13 +105,13 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     setBusy(false)
   }
 
-  const exportJson = (memoryOnly = false) => {
+  const exportJson = async (memoryOnly = false) => {
     try {
-      const file = prepareLocalBackupDownload(local, profile, new Date().toISOString(), loadDialInProfiles(), memoryOnly)
+      const file = await withJournalRead(() => prepareFreshBackup(local, profile, memoryOnly))
       downloadText(file.filename, file.text)
       if (file.recovery) setShowMemoryCopy(true)
       setBackupMsg(file.notice)
-    } catch { setBackupMsg('❌ Не удалось скачать копию данных.') }
+    } catch (error) { setShowMemoryCopy(true); setBackupMsg('❌ Полная копия не создана: ' + (error instanceof Error ? error.message : 'не удалось прочитать данные') + ' Можно отдельно скачать неполную копию из памяти.') }
   }
 
   /* импорт сливается с текущими данными (как синхронизация), а не заменяет их */
@@ -129,7 +126,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       assertLocalJournalWritable()
       const incoming = sanitizeData(raw)
       const measurements = extractionImportRecords(raw, incoming.logs, incoming.deleted)
-      const restored = profileToRestore(raw, profile)
+      let restored: GrinderProfile | null = null
+      const incomingProfile = profileToRestore(raw, { calibration: {} })
       const rawProfiles = raw && typeof raw === 'object'
         ? sanitizeDialInProfiles((raw as Record<string, unknown>).dialInProfiles)
         : []
@@ -142,7 +140,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       let cvaUnreadable = false
       const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
-        && !incoming.photoProfiles.length && !restored && !rawProfiles.length && !personal
+        && !incoming.photoProfiles.length && !incomingProfile && !rawProfiles.length && !personal
       if (onlyWater && !water.length && !concentrates.length) throw new Error('в файле нет данных BrewMate')
       const failed = await withJournalMutation(() => {
         const currentWater = water.length ? loadWaterProfiles() : []
@@ -158,17 +156,17 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           if (concentratesAdded) saveBottles(currentBottles, mergedBottles)
           return []
         }
-        const snapshot = freshBeanSnapshot()
-        assertNoLiveBeanBackupCollision(snapshot, incoming)
-        const currentJournal = readJournalForBackup()
-        if (currentJournal.entries === null) throw new Error('Исходный журнал несовместим.')
-        const before = { ...snapshot, logs: currentJournal.entries }
+        const snapshot = captureJournalSnapshot(assertBeansIdle)
+        const before = snapshot.data
+        const profileBefore = incomingProfile ? localStorage.getItem('brewmate.grinder.v1') : null
+        restored = incomingProfile ? profileToRestore(raw, captureFreshProfile()) : null
+        assertNoLiveBeanBackupCollision(before, incoming)
         const merged = mergeData(before, incoming)
         const measurementPlan = planExtractionRestore(
-          localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, currentJournal.entries,
+          localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, before.logs,
         )
-        assertNoLiveCupBackupCollision(currentJournal.entries, incoming.logs, merged.deleted)
-        assertOpaqueCupFieldsRetained(currentJournal.entries, raw, merged)
+        assertNoLiveCupBackupCollision(before.logs, incoming.logs, merged.deleted)
+        assertOpaqueCupFieldsRetained(before.logs, raw, merged)
         const dialInProfiles = rawProfiles.length
           ? dialInProfilesToRestore(raw, loadDialInProfiles())
           : merged.dialInProfiles
@@ -180,6 +178,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             { logs: merged.logs, recipes: merged.recipes, deleted: merged.deleted })
           : null
         journalReport = backupChanges(before, dataToApply)
+        if (appliedBaselineChanged(snapshot.baseline) || (incomingProfile && localStorage.getItem('brewmate.grinder.v1') !== profileBefore)) throw new Error('Данные изменились во время импорта. Повторите действие.')
         const failures = applyLocalData(dataToApply, restored ?? undefined)
         if (!failures.length && measurementPlan) {
           try {
@@ -233,10 +232,13 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   }
 
   /* обмен рецептами с другими приложениями (формат CoffeeJSON) */
-  const exportCoffeeJSON = () => {
-    if (!local.recipes.length) { setRecipeMsg('❌ Нет рецептов для экспорта'); return }
-    downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(local.recipes), COFFEEJSON_MEDIA_TYPE)
-    setRecipeMsg(`✅ Экспортировано рецептов: ${local.recipes.length} (CoffeeJSON)`)
+  const exportCoffeeJSON = async () => {
+    try {
+      const recipes = await withJournalRead(() => strictRecipes(true))
+      if (!recipes.length) { setRecipeMsg('❌ Нет рецептов для экспорта'); return }
+      downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(recipes), COFFEEJSON_MEDIA_TYPE)
+      setRecipeMsg(`✅ Экспортировано рецептов: ${recipes.length} (CoffeeJSON)`)
+    } catch (error) { setRecipeMsg('❌ Экспорт: ' + (error as Error).message) }
   }
 
   const importCoffeeJSON = async (f: File) => {
@@ -245,13 +247,19 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
       if (res.recipes.length) {
-        const merged = mergeData(local, { ...emptyData(), recipes: res.recipes })
-        const failed = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
+        const failed = await withJournalMutation(() => {
+          const baseline = localStorage.getItem('brewmate.recipes.v1')
+          const deletionBaseline = localStorage.getItem('brewmate.deleted.v1')
+          const merged = mergeData({ ...emptyData(), recipes: strictRecipes(), deleted: readStoredDeleted() }, { ...emptyData(), recipes: res.recipes })
+          if (localStorage.getItem('brewmate.recipes.v1') !== baseline || localStorage.getItem('brewmate.deleted.v1') !== deletionBaseline) throw new Error('Рецепты изменились во время импорта. Повторите действие.')
+          const failures = runStorageWrites([{ key: 'рецепты', write: () => saveRecipes(merged.recipes) }])
+          if (!failures.length) onRecipesImported(merged.recipes)
+          return failures
+        })
         if (failed.length) {
           setRecipeMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           return
         }
-        onRecipesImported(merged.recipes)
       }
       const lines = [
         res.recipes.length ? `✅ Импортировано рецептов: ${res.recipes.length}` : '❌ Ни один рецепт не подошёл',

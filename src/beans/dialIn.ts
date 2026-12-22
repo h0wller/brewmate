@@ -52,6 +52,7 @@ function grindSignature(grind: BrewLog['grind']): string {
     size: grind?.size ?? null,
     setting: grind?.setting ?? null,
     grinder: grind?.grinder?.id ?? null,
+    profileId: grind?.grinder?.profileId ?? null,
   })
 }
 
@@ -67,7 +68,7 @@ function stepsSignature(log: Pick<BrewLog, 'steps' | 'method'>): string {
 }
 
 function changedRecordedWater(source: BrewLog, trial: BrewLog): boolean {
-  if (source.method !== 'v60' || trial.method !== 'v60') return false
+  if (source.method !== trial.method || (source.method !== 'v60' && source.method !== 'hario-switch')) return false
   const a = waterSnapshot(source.waterSnapshot)
   const b = waterSnapshot(trial.waterSnapshot)
   return Boolean(a && b && recordedWaterDiffers(a, b))
@@ -116,6 +117,7 @@ export function assessTrialOutcome(source: BrewLog | undefined, trial: BrewLog):
     (source.beanId && source.beanId !== trial.beanId) ||
     (source.beanRoastDate && source.beanRoastDate !== trial.beanRoastDate) ||
     (sourceGrinder && sourceGrinder !== trialGrinder) ||
+    (source.grind?.grinder?.profileId !== trial.grind?.grinder?.profileId) ||
     source.waterTdsBand !== trial.waterTdsBand
   if (mismatch) return {
     verdict: 'inconclusive',
@@ -513,6 +515,7 @@ function trialSignature(log: BrewLog): string {
     tempC: log.tempC,
     grindSize: log.grind?.size,
     grinderId: log.grind?.grinder?.id,
+    grinderProfileId: log.grind?.grinder?.profileId,
     grinderSetting: log.grind?.setting,
     waterTdsBand: log.waterTdsBand,
     steps: analyticalSteps(log),
@@ -539,6 +542,8 @@ export function assessTrialRepeatability(
     log.trial?.sourceLogId === source.id &&
     (!targetSignature || trialSignature(log) === targetSignature) &&
     (!referenceTrial?.trial || log.trial?.variable === referenceTrial.trial.variable) &&
+    extraTrialChanges(source, log).length === 0 &&
+    source.grind?.grinder?.profileId === log.grind?.grinder?.profileId &&
     !changedRecordedWater(source, log) &&
     log.waterTdsBand === source.waterTdsBand &&
     (!referenceTrial?.trial || referenceTrial.waterTdsBand === source.waterTdsBand) &&
@@ -620,6 +625,8 @@ export function assessTrialEvidenceConfidence(
     log.trial?.sourceLogId === source.id &&
     log.trial.variable === targetTrial.trial!.variable &&
     trialSignature(log) === signature &&
+    extraTrialChanges(source, log).length === 0 &&
+    source.grind?.grinder?.profileId === log.grind?.grinder?.profileId &&
     !changedRecordedWater(source, log) &&
     log.waterTdsBand === source.waterTdsBand &&
     log.method === source.method &&

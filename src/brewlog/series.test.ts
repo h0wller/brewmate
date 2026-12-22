@@ -120,3 +120,13 @@ it('leaves 2 of 20 versus 1 of 1 to the barista when count and share disagree', 
   expect(series.candidate).toBeUndefined()
   expect(series.choices?.map(choice => choice.log.id)).toEqual(['cup3', 'cup21'])
 })
+
+it('does not prefer a variant with as many explicit rejections as repeat votes', () => {
+  const liked = trial(2,{doseG:14})
+  const rejected = trial(3,{doseG:14})
+  expect(saveDecision(rejected,'Повторить','Не повторять')).toBe(true)
+  const result=selectSeries(base,[base,liked,rejected])!
+  expect(result.candidate).toBeUndefined()
+  expect(result.mixedVotes).toBe(true)
+  expect(result.choices?.map(choice=>choice.log.id)).toEqual([liked.id])
+})
