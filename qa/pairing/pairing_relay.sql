@@ -130,6 +130,8 @@ BEGIN
   PERFORM public.bm_pairing_v1_valid_state(p_state);
   -- Одна точка сериализации квоты для всех инстансов.
   PERFORM pg_advisory_xact_lock(734005427);
+  -- Повтор после потери ответа не должен упираться в квоту: id уже существует.
+  IF EXISTS (SELECT 1 FROM bm_pairing_v1.sessions s WHERE s.id = p_id) THEN RETURN false; END IF;
   DELETE FROM bm_pairing_v1.sessions s
   WHERE (
       jsonb_typeof(s.state) = 'object'
