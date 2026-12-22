@@ -388,10 +388,11 @@ export function RecipeEditor({
         </div>
 
       </section>
-      {(!initial || initialOrigin) && <section className="recipe-panel">
+      {(!initial || initialOrigin) && <section className="recipe-panel compact-origin">
         <h2>Откуда рецепт</h2>
         {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
         <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
+        <details className="compact-explainer"><summary>Почему и что учтено</summary>
         <p className="small">{shownReason}</p>
         {shownConsidered.length > 0 && <p className="small">{showingUnapplied ? 'В подсказке учтено' : 'Учтено'}: {shownConsidered.join(' · ')}</p>}
         {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <>
@@ -402,10 +403,11 @@ export function RecipeEditor({
               <dd>{fact.value} <span className="small">· Обжарщик</span></dd>
             </div>)}
           </dl>
-          <p className="small"><a href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>
-            {' '}· получено {suggestion.lot.source.fetchedAt}</p>
+          <p className="small">Получено {suggestion.lot.source.fetchedAt}</p>
           <p className="small">Это справка о лоте: дозу, температуру и помол она не задаёт. «{suggestion.lot.brewing}» — назначение обжарщика, не степень обжарки.</p>
         </>}
+        </details>
+        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <a className="linkBtn" href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>}
         {!suggestion.lot && initialOrigin?.lotSourceUrl && <p className="small">
           <a href={initialOrigin.lotSourceUrl} target="_blank" rel="noopener noreferrer">Карточка лота, сохранённая с планом</a>
           {' '}· на числа плана она не влияла.
@@ -488,8 +490,8 @@ export function RecipeEditor({
           ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
           : !waterChoices.length && <p className="small">Профили можно добавить в разделе «Лаборатория → Вода».</p>}
         {plannedWater && <p className="small">{supportsCupWater(r.method)
-          ? 'Состав закреплён в рецепте. Фактическую воду можно выбрать отдельно перед стартом.'
-          : 'Состав закреплён в рецепте. Для этого метода фактическая вода отдельно не записывается.'}</p>}
+          ? 'План сохранён. Фактическую воду выбери перед стартом.'
+          : 'План сохранён. Этот метод не записывает фактическую воду.'}</p>}
         {(!plannedWater || r.waterTdsBand) && <>
         <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
         <div className="lotChips">

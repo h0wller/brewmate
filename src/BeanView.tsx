@@ -304,23 +304,26 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       <p className="small" id={fieldId + '-plan-water-help'}>
         {waterChoices === null && (english ? 'Water profiles could not be read. ' : 'Не удалось прочитать профили воды. ')}
         {planWater ? describeWater(planWater) + (english
-          ? '. Saved in the recipe; no automatic chemistry-based adjustment.'
-          : '. Состав будет сохранён в рецепте. Автоматической поправки температуры и помола по составу пока нет.')
-          : (english ? 'Choose your saved mixture if known.' : 'Выбери свою сохранённую смесь, если знаешь состав.')}
+          ? '. Recorded; no automatic adjustment.'
+          : '. Состав сохранится; параметры не меняются.')
+          : (english ? 'Optional.' : 'Необязательно.')}
       </p>
     </div>
   )
   const grindControls = rec && (
     <div className="bean-plan-context">
       {profile.grinder ? <>
-        <label htmlFor={fieldId + '-plan-grind'}>{english ? 'Grind setting for this recipe' : 'Настройка помола для этого рецепта'}</label>
+        <label htmlFor={fieldId + '-plan-grind'}>{english ? 'Grind setting' : 'Настройка помола'}</label>
         <input id={fieldId + '-plan-grind'} maxLength={80} value={ownGrind ?? calibratedSetting ?? ''}
           onChange={event => { setManualGrind({ key: grindKey, setting: event.target.value }); setAiResult(null) }}
           aria-describedby={fieldId + '-plan-grind-help'} placeholder={english ? 'e.g. 50 clicks' : 'например, 50 кликов'} />
         <p className="small" id={fieldId + '-plan-grind-help'}>
-          {grinderName} · {SIZE_LABEL[rec.size]}. {calibratedSetting
-            ? (english ? 'From your calibration; you can edit this recipe.' : 'Из твоей калибровки; можно изменить для этого рецепта.')
-            : (english ? 'No confirmed setting for this size. Enter your own; it does not change your grinder profile.' : 'Нет подтверждённых кликов для этой крупности. Введи свои; профиль кофемолки не изменится.')}
+          {ownGrind !== undefined
+            ? (english ? 'Only this recipe.' : 'Только этот рецепт.')
+            : calibratedSetting
+              ? (english ? 'From your calibration.' : 'Из твоей калибровки.')
+              : (english ? 'No confirmed setting yet.' : 'Клики не откалиброваны.')}
+          {onStarterBrew && <> · {grinderName}</>}
           {!calibratedSetting && profile.calibration[rec.size]?.startsWith('≈') && <> {english ? 'Unverified reference:' : 'Непроверенный ориентир:'} {profile.calibration[rec.size]}.</>}
         </p>
       </> : <p className="small">{english ? 'No grinder selected.' : 'Кофемолка не выбрана.'} <button type="button" className="linkBtn" onClick={onOpenGrinder}>{english ? 'Choose grinder' : 'Выбрать кофемолку'}</button></p>}
@@ -359,17 +362,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     const starterCard = rec && ready && (
         <section className="starter-recipe" lang={method === 'v60' ? locale : 'ru'} aria-label={starterTitle}>
           <h2>{starterTitle}</h2>
-          {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
-            {starterOrigin.source} · {english ? 'used' : 'учтено'}: {starterOrigin.considered.join(' · ')}.
-          </p>}
+          <p className="small">{english ? 'Starting guide' : 'Базовый план · ориентир'}</p>
           <p className="starter-plan">
             <b>{english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}</b><br />
             {english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}
           </p>
           {grindControls}
-          {method === 'v60'
-            ? <p><b>{english ? 'Why this recipe?' : 'Почему этот план?'}</b> {v60Reason(bean, rec, locale)}</p>
-            : <p><b>Почему так:</b> {rationale}</p>}
           <div className={method === 'v60' ? 'first-bag-plan-actions' : undefined}>
             <button type="button" className="btn" disabled={recipeBlocked} onClick={() => openStarter('timer')}>{english && method === 'v60' ? 'Brew' : 'Заварить'}</button>
             {method === 'v60' && (
@@ -380,6 +378,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           </div>
           <details>
             <summary>{english && method === 'v60' ? 'About this recipe' : 'Подробнее о рецепте'}</summary>
+          {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
+            {starterOrigin.source} · {english ? 'used' : 'учтено'}: {starterOrigin.considered.join(' · ')}.
+          </p>}
+          {method === 'v60'
+            ? <p><b>{english ? 'Why this recipe?' : 'Почему этот план?'}</b> {v60Reason(bean, rec, locale)}</p>
+            : <p><b>Почему так:</b> {rationale}</p>}
             <p className="small">{english && method === 'v60'
               ? 'BrewMate’s starting settings are a guide, not a measurement or a standard. Hario UK suggests a ratio of 1:15–1:17, water at 92–94 °C, and a 30–45 s bloom. That guidance does not verify every BrewMate step or its total brew time.'
               : `${PRESET_DISCLAIMER} ${PRESET_EVIDENCE[method].boundary}`}</p>
@@ -560,14 +564,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       {grinderName && <p className="small">Настройка берётся из твоей калибровки, если она есть.</p>}
 
       {rec && ready ? (
-        <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
-          <div className="small" style={{ margin: '0 0 6px' }}>Подсказка без фото: {METHODS[method].label}, {dose} г</div>
-          {mainOrigin && <p className="small">
-            <b>Откуда рецепт?</b> {mainOrigin.source}. {mainOrigin.reason}{' '}
-            Учтено: {mainOrigin.considered.join(' · ')}.
-            {lotReference && <> «{lotReference.brewing}» — назначение обжарщика, не степень обжарки.</>}
-          </p>}
-          <p className="small">{PRESET_DISCLAIMER}</p>
+        <section className="card compact-brew-card" aria-label="Стартовый план">
+          <h3>{METHODS[method].label} · {dose} г кофе</h3>
+          <p className="small">Базовый план · ориентир</p>
           <div className="recBig">
             <div>
               <div className={'recVal sm'}>{mySetting ?? SIZE_LABEL[rec.size]}</div>
@@ -582,9 +581,25 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
               <div className="small">воды · 1:{rec.ratio}</div>
             </div>
           </div>
-          {planWater && <p className="small"><b>Плановая вода:</b> {describeWater(planWater)}</p>}
+          {planWater && <p className="small"><b>Вода:</b> {planWater.name}</p>}
           {grindControls}
-          <details className="beanNotes"><summary>Почему такие параметры и источники</summary>
+          {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
+          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
+            ...recipeFromBean(bean, method, rec, recipeGrind(rec), dose,
+              water ? waterTdsBandFromKey(water) : undefined),
+            ...planContext,
+            ...(mainOrigin ? { planOrigin: mainOrigin } : {}),
+          })}>
+            Создать рецепт
+          </button>
+          <details className="beanNotes compact-explainer"><summary>Почему такой план</summary>
+          {mainOrigin && <p className="small">
+            <b>Откуда рецепт?</b> {mainOrigin.source}. {mainOrigin.reason}{' '}
+            Учтено: {mainOrigin.considered.join(' · ')}.
+            {lotReference && <> «{lotReference.brewing}» — назначение обжарщика, не степень обжарки.</>}
+          </p>}
+          <p className="small">{PRESET_DISCLAIMER}</p>
+          {planWater && <p className="small">Плановая вода · {describeWater(planWater)}. Состав не меняет параметры автоматически.</p>}
           <div className="tip">
             <div>{PRESET_EVIDENCE[method].boundary}</div>
             {PRESET_EVIDENCE[method].source && (
@@ -615,19 +630,8 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
                 : 'Предсмачивание показано как опциональный эксперимент, а не требование производителя.'}</div>
             </div>
           )}
+          <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить помол по фото</button>
           </details>
-          <div className="tip">
-            Не уверен в помоле? <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить по фото</button>
-          </div>
-          {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
-          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
-            ...recipeFromBean(bean, method, rec, recipeGrind(rec), dose,
-              water ? waterTdsBandFromKey(water) : undefined),
-            ...planContext,
-            ...(mainOrigin ? { planOrigin: mainOrigin } : {}),
-          })}>
-            Создать рецепт
-          </button>
           {savedDialIn && (
             <div className="card" style={{ display: 'block', cursor: 'default', marginTop: 12 }}>
               <b>Сохранённый профиль · {METHODS[method!].label}</b>
@@ -712,7 +716,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
               <button className="btn secondary" disabled={recipeBlocked} onClick={() => onMakeRecipe(historicalRecipe)}>Использовать исторический рецепт</button>
             </div>
           )}
-        </div>
+        </section>
       ) : (
         <div className="small">Выбери метод и дозу — покажу помол, температуру и воду.</div>
       )}
