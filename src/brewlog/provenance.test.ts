@@ -500,3 +500,11 @@ describe('hasUserReportedBrewLogField', () => {
     expect(hasUserReportedBrewLogField(fractionalRating, 'taste')).toBe(true)
   })
 })
+
+it('compares only nonempty tasting notes with real user-report provenance', () => {
+  const legacy = baseLog({ notes: 'Сладко и сушит' })
+  expect(hasUserReportedBrewLogField(legacy, 'notes')).toBe(false)
+  const confirmed: BrewLog = { ...legacy, provenance: { version: 1, fields: { notes: { kind: 'user_reported', capturedAtMs: 200_000 } } } }
+  expect(hasUserReportedBrewLogField(confirmed, 'notes')).toBe(true)
+  expect(hasUserReportedBrewLogField({ ...confirmed, notes: '  ' }, 'notes')).toBe(false)
+})

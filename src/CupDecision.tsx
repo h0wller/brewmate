@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, proposeTasteTrial, improveFromTaste, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
+import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, proposeTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -51,19 +51,21 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const storedTaste = (() => {
     try {
       const raw: unknown = JSON.parse(sessionStorage.getItem(tasteKey) ?? 'null')
-      return raw && typeof raw === 'object' ? raw as Partial<TasteAnswers> : undefined
+      return raw && typeof raw === 'object' ? raw as Partial<TasteAnswers> & { grindDraft?: string } : undefined
     } catch { return undefined }
   })()
   const [liked, setLiked] = useState<string[]>(() =>
     Array.isArray(storedTaste?.liked) ? storedTaste.liked.filter((item): item is string => typeof item === 'string') : [])
   const [improve, setImprove] = useState<TasteImprove | undefined>(() =>
-    (['too-strong', 'too-weak', 'sour', 'bitter'] as const).find(value => value === storedTaste?.improve))
+    storedTaste?.clarify === 'dry' && (storedTaste.improve === undefined || storedTaste.improve === 'bitter') ? 'astringent' : tasteImprovements.find(value => value === storedTaste?.improve))
   const [clarify, setClarify] = useState<TasteClarify | undefined>(() =>
-    (['sharp', 'soft', 'harsh', 'dry'] as const).find(value => value === storedTaste?.clarify))
+    (['sharp', 'soft'] as const).find(value => value === storedTaste?.clarify))
+  const [guidedGrind, setGuidedGrind] = useState(() => typeof storedTaste?.grindDraft === 'string' ? storedTaste.grindDraft.slice(0, 200) : '')
+  const guidedHelpId = useId()
   useEffect(() => {
-    try { sessionStorage.setItem(tasteKey, JSON.stringify({ liked, improve, clarify })) }
+    try { sessionStorage.setItem(tasteKey, JSON.stringify({ liked, improve, clarify, grindDraft: guidedGrind })) }
     catch { /* Session storage can be unavailable; the cup itself is still saved. */ }
-  }, [tasteKey, liked, improve, clarify])
+  }, [tasteKey, liked, improve, clarify, guidedGrind])
   const recordedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
   const effectiveImprove = improve ?? improveFromTaste(recordedTaste)
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify }
@@ -93,7 +95,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       : f === 'grind' ? sameSetting(r.grind?.setting ?? '', String(v))
         : f === 'waterG' ? r.doseG === plan.doseG && r.waterG === v : r[f] === v)
   const duplicate = showTrial && chooseField && field && valid ? duplicateFor(field, value) : undefined
-  const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
+  const guidedGrindProposal = tasteProposal?.kind === 'manual-grind' ? tasteProposal : undefined
+  const guidedValue = guidedGrind.trim()
+  const guidedValid = !!guidedGrindProposal && validChange(plan, 'grind', guidedValue, grinder)
+  const guidedDuplicate = guidedValid ? duplicateFor('grind', guidedValue) : undefined
+  const pending = duplicate || guidedDuplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
     if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
     if (recipe.waterG !== plan.waterG) return `вода · ${recipe.waterG} г`
@@ -170,19 +176,23 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   }
 
   const likedOptions = [
-    ['flavor', 'Вкус'], ['strength', 'Крепость'], ['aroma', 'Аромат'], ['aftertaste', 'Послевкусие'],
+    ['flavor', 'Вкус'], ['sweetness', 'Сладость'], ['fruit', 'Фруктовость'], ['strength', 'Крепость'], ['aroma', 'Аромат'], ['aftertaste', 'Послевкусие'],
   ] as const
   const improveOptions: { value: TasteImprove; label: string }[] = [
     { value: 'too-strong', label: 'Слишком крепко' },
     ...(recordedTaste === 'weak' ? [] : [{ value: 'too-weak' as const, label: 'Слишком водянисто' }]),
     ...(recordedTaste === 'sour' ? [] : [{ value: 'sour' as const, label: 'Кисло' }]),
     ...(recordedTaste === 'bitter' ? [] : [{ value: 'bitter' as const, label: 'Горько' }]),
+    { value: 'astringent', label: 'Сухо, вяжет' },
+    { value: 'low-sweetness', label: 'Мало сладости' },
   ]
   const toggleLiked = (value: string) =>
     setLiked(items => items.includes(value) ? items.filter(item => item !== value) : [...items, value])
   const pickImprove = (value: TasteImprove) => {
     setImprove(improve === value ? undefined : value)
     setClarify(undefined)
+    setGuidedGrind('')
+    setError('')
   }
 
   const startNewBaseCup = () => {
@@ -313,6 +323,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         <select className="select" value={pending.id} onChange={event => {
           setSelectedId(event.target.value)
           if (duplicate) setDraft('')
+          if (guidedDuplicate) setGuidedGrind('')
         }}>
           {resumeTrial.recipes.map(recipe =>
             <option key={recipe.id} value={recipe.id}>{trialLabel(recipe)}</option>)}
@@ -364,7 +375,28 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           ? <p role="status">Такая проба уже есть. Продолжи её ниже.</p>
           : <button type="button" className="btn" onClick={() => startProposed?.()}>Попробовать этот вариант</button>}
       </div>}
-      {tasteProposal?.kind === 'none' && <p className="small"><b>{tasteProposal.title}.</b> {tasteProposal.reason}</p>}
+      {guidedGrindProposal && <div className="taste-trial">
+        <h3>{guidedGrindProposal.title}</h3>
+        <dl>
+          <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
+          <div><dt>Шаг</dt><dd>{guidedGrindProposal.next}</dd></div>
+        </dl>
+        <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
+        <p className="small"><b>Что сравнить:</b> {guidedGrindProposal.compare}</p>
+        <p className="small" id={guidedHelpId}>{guidedGrindProposal.why}{!sameGrinder && ' Профиль не подтверждён: это ручная отметка, сверяй ту же кофемолку.'} {guidedValue && !guidedValid ? 'Укажи настройку, отличную от исходной.' : ''}</p>
+        <label>Настройка для пробного помола
+          <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind} placeholder={guidedGrindProposal.was}
+            aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
+            onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
+        </label>
+        {guidedDuplicate
+          ? <p role="status">Такая проба уже есть. Продолжи её.</p>
+          : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue})}>Попробовать более крупный помол</button>}
+      </div>}
+      {tasteProposal?.kind === 'none' && <>
+        <p className="small"><b>{tasteProposal.title}.</b> {tasteProposal.reason}</p>
+        {tasteProposal.needsGrinder && <button type="button" className="btn secondary" onClick={startNewBaseCup}>Новая базовая чашка с текущей кофемолкой</button>}
+      </>}
     </div>}
     {showTrial && (doseTrialIntent
       ? manualTrial
@@ -378,6 +410,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
       </p>}
       {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
+      {!waterTrial && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
       {comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}
@@ -388,6 +421,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
           {comparison.water && <tr style={{ overflowWrap: 'anywhere' }}>
             <th scope="row">Вода</th><td>{comparison.water.first}</td><td>{comparison.water.second}</td>
+          </tr>}
+          {(hasUserReportedBrewLogField(source, 'notes') || hasUserReportedBrewLogField(log, 'notes')) && <tr style={{ overflowWrap: 'anywhere' }}>
+            <th scope="row">Заметка о вкусе</th>
+            <td>{hasUserReportedBrewLogField(source, 'notes') ? source.notes : '—'}</td>
+            <td>{hasUserReportedBrewLogField(log, 'notes') ? log.notes : '—'}</td>
           </tr>}
           {comparison.rows.map(row => <tr key={row.label}>
             <th scope="row">{row.label}</th><td>{row.first ?? '—'}</td><td>{row.second ?? '—'}</td>
