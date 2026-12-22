@@ -33,7 +33,7 @@ $$;
 
 -- Даже случайно выданный грант не открывает строки: политик нет.
 INSERT INTO public.pairing (id, state)
-VALUES (repeat('a', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'));
+VALUES (repeat('a', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb));
 GRANT SELECT ON public.pairing TO anon;
 SET LOCAL ROLE anon;
 DO $$
@@ -47,7 +47,7 @@ RESET ROLE;
 
 -- TTL и повреждённые строки не остаются навсегда.
 INSERT INTO public.pairing (id, version, state, created_at) VALUES
-  (repeat('1', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 1, 'snapshot', '{}'), now()),
+  (repeat('1', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 1, 'snapshot', '{}'::jsonb), now()),
   (repeat('2', 32), 0, '{"broken":true}'::jsonb, now() - interval '25 hours'),
   (repeat('3', 32), 0, jsonb_build_object('expiresAt', '99999999999999999999'), now() - interval '25 hours'),
   (repeat('4', 32), 0, '[]'::jsonb, now() - interval '25 hours');
@@ -85,16 +85,16 @@ DO $$
 DECLARE
   version bigint;
 BEGIN
-  IF public.pairing_create(repeat('6', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}')) IS NOT TRUE THEN
+  IF public.pairing_create(repeat('6', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb)) IS NOT TRUE THEN
     RAISE EXCEPTION 'TEST_FAILED: first create failed';
   END IF;
-  IF public.pairing_create(repeat('6', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}')) IS NOT FALSE THEN
+  IF public.pairing_create(repeat('6', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb)) IS NOT FALSE THEN
     RAISE EXCEPTION 'TEST_FAILED: duplicate create was accepted';
   END IF;
-  IF public.pairing_replace(repeat('6', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}')) IS NOT TRUE THEN
+  IF public.pairing_replace(repeat('6', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb)) IS NOT TRUE THEN
     RAISE EXCEPTION 'TEST_FAILED: first replace failed';
   END IF;
-  IF public.pairing_replace(repeat('6', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}')) IS NOT FALSE THEN
+  IF public.pairing_replace(repeat('6', 32), 0, jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb)) IS NOT FALSE THEN
     RAISE EXCEPTION 'TEST_FAILED: stale replace won';
   END IF;
   SELECT p.version INTO version FROM public.pairing p WHERE p.id = repeat('6', 32);
