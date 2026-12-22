@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPairingService } from './pairing'
@@ -54,10 +54,37 @@ describe('pairing file store: durable relay sessions', () => {
     const f = await fixture()
     await f.publish()
     expect((await f.service.issueQr(id, hostKey, { qrKey })).status).toBe(200)
+    const afterQr = await readFile(join(f.dir, id + '.json'), 'utf8')
+    expect(afterQr).not.toContain(qrKey)
     const restarted = f.restart()
     expect((await restarted.claim(id, { qrKey, guestKey })).status).toBe(200)
+    const afterClaim = await readFile(join(f.dir, id + '.json'), 'utf8')
+    expect(afterClaim).not.toContain(qrKey)
+    expect(afterClaim).not.toContain(guestKey)
     expect((await restarted.claim(id, { qrKey, guestKey: otherGuest })).status).toBe(409)
     expect((await f.restart().read(id, guestKey)).status).toBe(200)
+  })
+
+  it('never overwrites an existing session file', async () => {
+    const f = await fixture()
+    expect((await f.publish()).status).toBe(201)
+    expect((await f.publish()).status).toBe(409)
+    const rows = (await readdir(f.dir)).filter(name => name.endsWith('.json'))
+    expect(rows).toEqual([id + '.json'])
+  })
+
+  it('sweeps temp leftovers but skips a corrupt session file without crashing', async () => {
+    const f = await fixture()
+    await f.publish()
+    const temp = join(f.dir, `.${id}.${process.pid}.abcdef.tmp`)
+    await writeFile(temp, 'partial')
+    await utimes(temp, new Date(0), new Date(0))
+    const corrupt = join(f.dir, 'f'.repeat(32) + '.json')
+    await writeFile(corrupt, 'not json')
+    f.setTime(100_000_000)
+    // Истёкшая сессия и старый temp удалены; повреждённый файл оставлен и не бросил исключение.
+    expect(await f.store.sweep()).toBe(2)
+    expect((await readdir(f.dir)).sort()).toEqual(['f'.repeat(32) + '.json'])
   })
 
   it('allows exactly one of two simultaneous claims with different keys', async () => {

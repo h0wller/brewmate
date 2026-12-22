@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PairingRecord, PairingStore } from './pairing.js'
 
@@ -77,17 +77,27 @@ export function createPairingFileStore({ dir, now = Date.now }: {
         return true
       })
     },
-    /* Срок хранения: истёкшие сессии удаляются с диска, а не только скрываются ответом 410. */
+    /* Срок хранения: истёкшие сессии удаляются с диска, а не только скрываются ответом 410.
+       Повреждённый файл не роняет стенд, а старые temp-файлы неудачных записей убираются. */
     async sweep() {
       await mkdir(dir, { recursive: true })
       let removed = 0
-      for (const name of await readdir(dir)) {
+      const entries = await readdir(dir)
+      for (const name of entries) {
         if (!NAME.test(name)) continue
         const id = name.slice(0, 32)
         await withLock(id, async () => {
-          const row = await readRow(id)
+          let row: StoredRow | null
+          try { row = await readRow(id) } catch { return }
           if (row && row.state.expiresAt <= now()) { await unlink(file(id)); removed += 1 }
         })
+      }
+      const cutoff = now() - 60 * 60_000
+      for (const name of entries) {
+        if (!/^\..+\.tmp$/.test(name)) continue
+        try {
+          if ((await stat(join(dir, name))).mtimeMs < cutoff) { await unlink(join(dir, name)); removed += 1 }
+        } catch { /* файл уже удалён другим sweep */ }
       }
       return removed
     },

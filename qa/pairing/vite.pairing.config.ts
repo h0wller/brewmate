@@ -20,7 +20,10 @@ function loopbackPairingFixture(): Plugin {
     configureServer(server) {
       let clock = Date.now()
       const store = createPairingFileStore({ dir: join(tmpdir(), 'brewmate-pairing-qa'), now: () => clock })
-      void store.sweep()
+      const sweep = () => { void store.sweep().catch(() => undefined) }
+      sweep()
+      // Периодическая очистка: TTL 24 часа не должен зависеть от перезапуска стенда.
+      setInterval(sweep, 5 * 60_000).unref()
       const service = createPairingService({ now: () => clock, store })
       const route = pairingHttp({ service, origin, maxBody: SNAPSHOT_LIMIT })
       server.middlewares.use(async (req, res, next) => {
