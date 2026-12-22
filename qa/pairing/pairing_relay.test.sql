@@ -63,6 +63,7 @@ $$;
 -- Даже случайно выданный грант не открывает строки: политик нет.
 INSERT INTO bm_pairing_v1.sessions (id, state)
 VALUES (repeat('a', 32), jsonb_build_object('kind', 'brewmate-pairing-v1', 'expiresAt', 9999999999999, 'snapshot', '{}'::jsonb));
+GRANT USAGE ON SCHEMA bm_pairing_v1 TO anon;
 GRANT SELECT ON bm_pairing_v1.sessions TO anon;
 SET LOCAL ROLE anon;
 DO $$
