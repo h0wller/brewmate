@@ -110,6 +110,7 @@ it('parses a one-time QR pair link only with two 32-hex tokens in the hash', () 
   expect(parseRoute('#/pair/' + 'a'.repeat(31) + '/' + 'b'.repeat(32))).toEqual({ name: 'brew' })
   expect(parseRoute('#/pair/' + 'a'.repeat(32) + '/' + 'b'.repeat(32) + '/extra')).toEqual({ name: 'brew' })
   expect(parseRoute('#/pair/' + 'z'.repeat(32) + '/' + 'b'.repeat(32))).toEqual({ name: 'brew' })
+})
 
 it('round-trips the glossary independently of water and Lab home', () => {
   const glossary: Route = { name: 'lab', tool: 'glossary' }
