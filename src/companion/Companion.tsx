@@ -1,5 +1,5 @@
 import { Icon } from '../ui/shell/Icon'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadAIConfig } from '../ai/client'
 
 /* Плавающий «компаньон»: чат с AI по контексту. Работает со своим ключом;
@@ -30,6 +30,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   const [input, setInput] = useState('')
   const [msgs, setMsgs] = useState<CompanionUiMessage[]>([])
   const [busy, setBusy] = useState(false)
+  const activeRequest = useRef<AbortController | null>(null)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
 
   // Returning focus to the recipe editor must not leave the focused control
@@ -46,6 +47,31 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     return () => document.removeEventListener('focusin', onFocusIn)
   }, [open])
 
+
+  // The panel persists across routes, but a pending remote answer belongs to
+  // the context and provider at the moment it was sent.
+  useEffect(() => {
+    const cancelCurrent = () => {
+      const current = activeRequest.current
+      if (!current) return
+      activeRequest.current = null
+      current.abort()
+      setBusy(false)
+      setMsgs(m => [...m, { role: 'assistant', text: 'Запрос отменён: контекст или настройки изменились. Вопрос сохранён выше.', localOnly: true }])
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'brewmate.ai.v1' || event.key === null) cancelCurrent()
+    }
+    window.addEventListener('hashchange', cancelCurrent)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('hashchange', cancelCurrent)
+      window.removeEventListener('storage', onStorage)
+      const current = activeRequest.current
+      activeRequest.current = null
+      current?.abort()
+    }
+  }, [])
 
   // Scenario replies can contain local journal notes or calibration. Keep them on-device.
   const sayLocal = (text: string) => setMsgs(m => [...m, { role: 'assistant', text, localOnly: true }])
@@ -71,30 +97,27 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
 
   const send = async () => {
     const q = input.trim()
-    if (!q || busy) return
+    if (!q || activeRequest.current) return
+    const request = new AbortController()
+    activeRequest.current = request
+    setBusy(true)
     setInput('')
     setMsgs(m => [...m, { role: 'user', text: q }])
     const cfg = loadAIConfig()
-    if (!cfg?.apiKey || !cfg.baseUrl) {
-      setBusy(true)
-      try {
-        const reply = await askCompanionFree(q, context, msgs)
-        setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
-      } catch (e) {
-        setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
-      } finally {
+    const ownProvider = !!(cfg?.apiKey && cfg.baseUrl)
+    try {
+      const reply = ownProvider && cfg
+        ? await askCompanionBYOK(cfg, buildCompanionMessages(context, msgs, q), request.signal)
+        : await askCompanionFree(q, context, msgs, request.signal)
+      if (activeRequest.current === request) setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
+    } catch (e) {
+      if (activeRequest.current === request)
+        setMsgs(m => [...m, { role: 'assistant', text: (ownProvider ? 'Ошибка: ' : 'Бесплатный компаньон недоступен: ') + (e as Error).message, localOnly: true }])
+    } finally {
+      if (activeRequest.current === request) {
+        activeRequest.current = null
         setBusy(false)
       }
-      return
-    }
-    setBusy(true)
-    try {
-      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, msgs, q))
-      setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
-    } catch (e) {
-      setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])
-    } finally {
-      setBusy(false)
     }
   }
 

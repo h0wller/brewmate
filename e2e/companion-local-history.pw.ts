@@ -135,3 +135,68 @@ test('#67 offline: confirmed bitterness suggests coarser grind even without a ra
   await expect(chat).toContainText(note)
   await expect(chat).not.toContainText('мельче')
 })
+
+for (const width of [320,390]) for (const mode of ['Free','BYOK'] as const) test(`Companion ${mode}: stale request cancelled on navigation, no duplicate, draft retained at ${width}px`, async ({page,context,baseURL}) => {
+  await page.setViewportSize({width,height:780})
+  const origin=new URL(baseURL!).origin
+  const release: Array<()=>void> = []
+  const requests: string[]=[]
+  const completed: number[]=[]
+  await context.route('**/*',async route=>{
+    const req=route.request()
+    const url=new URL(req.url())
+    const free=url.origin===origin&&url.pathname==='/api/vision'
+    const byok=url.origin===provider&&url.pathname==='/v1/chat/completions'
+    if(free||byok){
+      const headers={'access-control-allow-origin':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type','content-type':'application/json'}
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+      const i=requests.push(req.postData()??'')-1
+      await new Promise<void>(resolve=>release[i]=resolve)
+      try {
+        if(i===2) await route.abort('failed')
+        else await route.fulfill({headers,json:free?{result:{reply:'Remote reply '+i}}:{choices:[{message:{content:'Remote reply '+i}}]}})
+      } catch { /* a superseded request can be cancelled by the browser */ }
+      finally{completed.push(i)}
+      return
+    }
+    if(url.origin===origin)return route.continue()
+    return route.abort()
+  })
+  await page.goto('/#/settings')
+  if(mode==='BYOK')await page.evaluate(provider=>localStorage.setItem('brewmate.ai.v1',JSON.stringify({provider:'custom',apiKey:'synthetic-not-a-credential',baseUrl:provider+'/v1',model:'synthetic-model'})),provider)
+  await page.getByRole('button',{name:'Открыть компаньона'}).click()
+  const chat=page.getByRole('log',{name:'Сообщения компаньона'})
+  const input=page.getByRole('textbox',{name:'Вопрос компаньону'})
+  const send=page.getByRole('button',{name:'Отправить сообщение компаньону',exact:true})
+  try{
+    await input.fill('First question')
+    await input.press('Enter')
+    await expect.poll(()=>requests.length).toBe(1)
+    await input.fill('New draft')
+    await input.press('Enter')
+    await expect(send).toBeDisabled()
+    expect(requests).toHaveLength(1)
+    await page.getByRole('button',{name:'Лаборатория',exact:true}).click()
+    await expect(input).toHaveValue('New draft')
+    await expect(send).toBeEnabled()
+    await expect(chat).toContainText('First question')
+    await expect(chat).toContainText('Запрос отменён')
+    await send.click()
+    await expect.poll(()=>requests.length).toBe(2)
+    release[1]()
+    await expect(chat).toContainText('Remote reply 1')
+    release[0]()
+    await expect.poll(()=>completed.includes(0)).toBe(true)
+    await expect(chat).not.toContainText('Remote reply 0')
+    // A real transport failure must not discard a draft typed while waiting.
+    await input.fill('Question that fails')
+    await input.press('Enter')
+    await expect.poll(()=>requests.length).toBe(3)
+    await input.fill('Keep this draft')
+    release[2]()
+    await expect(send).toBeEnabled()
+    await expect(chat).toContainText('Question that fails')
+    await expect(input).toHaveValue('Keep this draft')
+    expect(requests).toHaveLength(3)
+  } finally{release.forEach(resolve=>resolve?.())}
+})

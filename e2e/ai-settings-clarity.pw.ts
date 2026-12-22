@@ -293,3 +293,62 @@ test.describe('invalid Base URL before Test and Save', () => {
     expect(await stored()).toBe(JSON.stringify(oldConfig))
   })
 })
+
+for (const width of [320,390]) test(`late connection test cannot survive config or mode changes at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:780})
+  const requestBodies: string[] = []
+  const releases: Array<()=>void> = []
+  const completed: number[] = []
+  await page.route('**/chat/completions', async route => {
+    const headers = {
+      'access-control-allow-origin':'*',
+      'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'POST,OPTIONS',
+      'content-type':'application/json',
+    }
+    if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers})
+    const index = requestBodies.push(route.request().postData() ?? '') - 1
+    await new Promise<void>(resolve => releases[index] = resolve)
+    try {
+      await route.fulfill({status:index === 1 ? 401 : 200,headers,json:{choices:[{message:{content:'test'}}]}})
+    } catch { /* The browser may already have cancelled a superseded request. */ }
+    finally { completed.push(index) }
+  })
+  await page.goto('/#/settings')
+  await page.evaluate(cfg=>localStorage.setItem('brewmate.ai.v1',JSON.stringify(cfg)),oldConfig)
+  await page.goto('/#/ai')
+  const testButton=page.getByRole('button',{name:'Проверить подключение',exact:true})
+  const status=page.locator('.ai-status')
+  const own=page.getByRole('radio',{name:'Свой провайдер',exact:true})
+  const free=page.getByRole('radio',{name:'BrewMate, без своего ключа',exact:true})
+  const model=page.getByLabel('Модель',{exact:true})
+  const key=page.getByLabel('API-ключ',{exact:true})
+  try {
+    await testButton.click()
+    await expect.poll(()=>requestBodies.length).toBe(1)
+    await free.check()
+    await own.check() // A → B → A, identical config must still invalidate the old test.
+    releases[0]()
+    await expect.poll(()=>completed.includes(0)).toBe(true)
+    await expect(testButton).toBeEnabled()
+    await expect(status).toHaveText('')
+    // Three explicit attempts; editing a setting cancels the second and does not
+    // let a late 401 override the third one's success.
+    await testButton.click()
+    await expect.poll(()=>requestBodies.length).toBe(2)
+    await model.fill('fresh-model')
+    await expect(testButton).toBeEnabled()
+    await testButton.click()
+    await expect.poll(()=>requestBodies.length).toBe(3)
+    releases[2]()
+    await expect(status).toContainText('Подключение работает')
+    releases[1]()
+    await expect.poll(()=>completed.includes(1)).toBe(true)
+    await expect(status).toContainText('Подключение работает')
+    await expect(model).toHaveValue('fresh-model')
+    await expect(key).toHaveValue(oldConfig.apiKey)
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.ai.v1'))).toBe(JSON.stringify(oldConfig))
+    expect(requestBodies).toHaveLength(3)
+    expect(requestBodies[2]).toContain('fresh-model')
+  } finally { releases.forEach(release=>release?.()) }
+})
