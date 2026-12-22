@@ -203,7 +203,7 @@ test('two actual manual measurements save offline, survive reload and compare by
   const ey = panel.getByText(/^Рассчитать EY/); await ey.click()
   const dose = panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
   await expect(dose).toHaveValue('15')
-  await expect(dose).toHaveAccessibleDescription(/Из записи заваривания/)
+  await expect(dose).toHaveAccessibleDescription(/Доза по плану, не измеренная/)
   await panel.getByLabel('TDS напитка, %', { exact: true }).fill('1,20')
   await page.getByText('Измерения TDS и EY', { exact: true }).click()
   await expect(panel).toBeHidden()

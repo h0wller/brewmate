@@ -173,7 +173,8 @@
       "dot/recipe-card-planned-water": false,
       "dot/v60-series-report": false,
       "dot/ocr-field-sources": false,
-      "dot/glossary-catalog": false
+      "dot/glossary-catalog": false,
+      "dot/data-integrity-science": false
     }
   }
 }

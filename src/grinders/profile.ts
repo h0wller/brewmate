@@ -2,7 +2,7 @@ import type { Grind, GrinderProfile } from '../types'
 import type { GrindSize } from './size'
 import { GRIND_SIZES } from './size'
 import { normalizeGrind } from './grind'
-import { safeWrite } from '../storageError'
+import { assertNotProtectedRaw, reportStorageError, safeWrite } from '../storageError'
 import { allPresetSettings } from './presets'
 import type { PhotoGrindProfile } from '../grind/store'
 
@@ -29,12 +29,43 @@ export function sanitizeProfile(raw: unknown): GrinderProfile {
   return profile
 }
 
+export const PROFILE_PROTECTED = 'Исходные данные профиля кофемолки повреждены. Запись остановлена для сохранения исходных байтов.'
+
+const isValidProfile = (v: unknown): boolean => {
+  if (v === null) return true // legacy empty profile
+  if (typeof v !== 'object' || Array.isArray(v)) return false
+  const r = v as Record<string, unknown>
+  if (!Object.keys(r).every(k => ['grinder', 'redClix', 'calibration'].includes(k))) return false
+  if (r.redClix !== undefined && typeof r.redClix !== 'boolean') return false
+  if (r.calibration !== undefined && (!r.calibration || typeof r.calibration !== 'object' || Array.isArray(r.calibration) ||
+    Object.entries(r.calibration).some(([k, value]) => !GRIND_SIZES.includes(k as GrindSize) || typeof value !== 'string'))) return false
+  if (r.grinder !== undefined) {
+    if (!r.grinder || typeof r.grinder !== 'object' || Array.isArray(r.grinder)) return false
+    const g = r.grinder as Record<string, unknown>
+    if (!Object.keys(g).every(k => ['id', 'label', 'profileId'].includes(k)) || typeof g.id !== 'string' || typeof g.label !== 'string' ||
+      (g.profileId !== undefined && typeof g.profileId !== 'string')) return false
+  }
+  return true
+}
+
+export function assertProfileWritable(): void {
+  assertNotProtectedRaw(localStorage, KEY, isValidProfile, PROFILE_PROTECTED)
+}
+
 export const loadProfile = (): GrinderProfile => {
   try { return sanitizeProfile(JSON.parse(localStorage.getItem(KEY) ?? 'null')) }
   catch { return emptyProfile() }
 }
 
-export const saveProfile = (p: GrinderProfile): boolean => safeWrite(localStorage, KEY, p)
+export function saveProfile(p: GrinderProfile): boolean {
+  try {
+    assertProfileWritable()
+    return safeWrite(localStorage, KEY, p)
+  } catch (error) {
+    reportStorageError(KEY, error)
+    return false
+  }
+}
 
 /* Настройка пользователя для уровня крупности (если он её указал вручную) */
 export const settingFor = (p: GrinderProfile, size: GrindSize): string | undefined =>

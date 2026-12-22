@@ -5,7 +5,7 @@ import { GRIND_SIZES } from '../grinders/size'
 import type { Taste } from './advise'
 import type { QualityFlag } from './analyze'
 import type { CurvePoint } from './curve'
-import { safeWrite } from '../storageError'
+import { assertNotProtectedRaw, reportStorageError, safeWrite } from '../storageError'
 
 /* Замер помола: только числа. Само фото остаётся на телефоне и нигде не сохраняется. */
 export interface GrindCheck {
@@ -93,11 +93,31 @@ export function activeCalibrationFactor(checks: GrindCheck[], grinderId?: string
   return factors.length % 2 ? factors[middle] : (factors[middle - 1] + factors[middle]) / 2
 }
 
+export const GRIND_CHECKS_PROTECTED = 'Исходные данные замеров помола повреждены. Запись остановлена для сохранения исходных байтов.'
+
+/* Every element must be a non-null object with a string id, otherwise the
+   stored array contains damaged records and must be preserved, not overwritten. */
+const isValidChecksArray = (v: unknown): boolean =>
+  Array.isArray(v) && new Set(v.map(x => x?.id)).size === v.length && v.every(x =>
+    x && typeof x.id === 'string' && x.id.length > 0 && sanitizeChecks([x]).length === 1)
+
+export function assertGrindChecksWritable(): void {
+  assertNotProtectedRaw(localStorage, KEY, isValidChecksArray, GRIND_CHECKS_PROTECTED)
+}
+
 export const loadChecks = (): GrindCheck[] => {
   try { return sanitizeChecks(JSON.parse(localStorage.getItem(KEY) ?? '[]')) } catch { return [] }
 }
 
-export const saveChecks = (list: GrindCheck[]): boolean => safeWrite(localStorage, KEY, capChecks(list))
+export const saveChecks = (list: GrindCheck[]): boolean => {
+  try {
+    assertGrindChecksWritable()
+    return safeWrite(localStorage, KEY, capChecks(list))
+  } catch (error) {
+    reportStorageError(KEY, error)
+    return false
+  }
+}
 
 /* Точки кривой: только фотооценки этой кофемолки (включая старые записи без source).
    Ситовой D50 — номинал таблицы, а не наблюдение конкретной настройки. По одной
@@ -144,8 +164,25 @@ export function loadPhotoProfiles(): PhotoGrindProfile[] {
   catch { return [] }
 }
 
+export const PHOTO_PROFILES_PROTECTED = 'Исходные данные фото-профилей помола повреждены. Запись остановлена для сохранения исходных байтов.'
+
+/* Every element must be a non-null object with a string grinderId, otherwise
+   the stored array contains damaged records and must be preserved. */
+const isValidPhotoProfilesArray = (v: unknown): boolean =>
+  Array.isArray(v) && v.every(x => sanitizePhotoProfiles([x]).length === 1)
+
+export function assertPhotoProfilesWritable(): void {
+  assertNotProtectedRaw(localStorage, PHOTO_GRIND_PROFILES_KEY, isValidPhotoProfilesArray, PHOTO_PROFILES_PROTECTED)
+}
+
 export function savePhotoProfiles(profiles: PhotoGrindProfile[]): boolean {
-  return safeWrite(localStorage, PHOTO_GRIND_PROFILES_KEY, sanitizePhotoProfiles(profiles))
+  try {
+    assertPhotoProfilesWritable()
+    return safeWrite(localStorage, PHOTO_GRIND_PROFILES_KEY, sanitizePhotoProfiles(profiles))
+  } catch (error) {
+    reportStorageError(PHOTO_GRIND_PROFILES_KEY, error)
+    return false
+  }
 }
 
 export function savePhotoProfile(profile: PhotoGrindProfile): boolean {

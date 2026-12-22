@@ -185,3 +185,23 @@ test('conflicting V60 counts and shares leave both plans to the barista', async 
   }
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual(cups)
 })
+
+test('mixed verdicts show no preferred plan and EY identifies unconfirmed planned dose', async ({context,page,request})=>{
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1,'Исходная',{doseG:15}),cup(2,'Понравилась'),cup(3,'Не понравилась')]
+  await context.addInitScript(({cups,bean})=>{
+    if(localStorage.getItem('qa-mixed-seed'))return
+    localStorage.setItem('qa-mixed-seed','1');localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]));localStorage.setItem('brewmate.logs.v1',JSON.stringify(cups))
+    cups.forEach((row,i)=>{localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([row.id,row.createdAt]),['Доработать','Повторить','Не повторять'][i]);if(i)localStorage.setItem('brewmate.trial-source.v1.'+row.recipeId,JSON.stringify([cups[0].id,cups[0].createdAt]))})
+  },{cups,bean})
+  await page.goto('/#/journal/'+cups[0].id)
+  await page.locator('summary').filter({hasText:'Серия V60'}).click()
+  await expect(page.getByText('Отметки одного варианта противоречивы. Предпочтительный план не определён. Выберите план для проверки.')).toBeVisible()
+  await expect(page.getByRole('button',{name:'Открыть план на завтра'})).toHaveCount(0)
+  await expect(page.getByText(/«Не повторять» — 1/)).toBeVisible()
+  await page.getByText('Измерения TDS и EY',{exact:true}).click()
+  await expect(page.getByText('Рассчитать EY · доза по плану 15 г',{exact:true})).toBeVisible()
+  await page.getByText('Рассчитать EY · доза по плану 15 г',{exact:true}).click()
+  await page.getByLabel('Фактическая доза, г (необязательно)',{exact:true}).fill('14')
+  await expect(page.getByText('Рассчитать EY · фактическая доза 14 г',{exact:true})).toBeVisible()
+})

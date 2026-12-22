@@ -165,6 +165,8 @@ test('expired session with revoked refresh token keeps the open roster',async ({
 })
 
 test('revoked organizer cannot create again but can finish existing room with two account-free guests', async ({page:host,browser}) => {
+  // This scenario runs against the real deployment protocol: the crust rests for 180 seconds.
+  test.setTimeout(300_000)
   await setup(host,104)
   await host.getByLabel('Число дегустаторов').fill('2')
   await button(host,'Войти как ведущий').click()
@@ -190,7 +192,13 @@ test('revoked organizer cannot create again but can finish existing room with tw
     await expect(host).toHaveURL(roomUrl)
     await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
     await button(host,'Начать каппинг').click()
-    for(let i=0;i<6;i++) await button(host,'Подтвердить следующий этап').click()
+    const next = button(host,'Подтвердить следующий этап')
+    await next.click() // Pouring: the server requires the full SCA-102 rest interval.
+    await expect(host.getByRole('heading',{name:'Заливка и аромат настоя'})).toBeVisible()
+    await expect(next).toBeDisabled()
+    await expect(next).toBeEnabled({timeout:200_000})
+    for(let i=0;i<5;i++) await next.click()
+    await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
     for (const [index,guest] of guests.entries()) {
       await expect(guest.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
       const openCard = button(guest,'Открыть мою карточку')

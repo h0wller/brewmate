@@ -156,7 +156,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
           </label>
         </div>
         <details className="extraction-masses">
-          <summary>Рассчитать EY{visibleDose && Number.isFinite(Number(visibleDose.replace(',', '.'))) && ` · доза ${visibleDose.replace('.', ',')} г`}</summary>
+          <summary>Рассчитать EY{visibleDose && Number.isFinite(Number(visibleDose.replace(',', '.'))) && ` · ${doseOverride === null && !doseConfirmed ? 'доза по плану' : 'фактическая доза'} ${visibleDose.replace('.', ',')} г`}</summary>
           <div className="extraction-fields">
             {fields.map(([name, label]) => <div key={name}>
               <label>{label}
@@ -171,7 +171,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
                   }} />
               </label>
               {name === 'dryDose' && suggestedDose && doseOverride === null &&
-                <p className="small" id={title + '-dose'}>Из записи заваривания. Исправьте, если доза отличалась.</p>}
+                <p className="small" id={title + '-dose'}>Доза по плану, не измеренная. Исправьте или подтвердите фактическую дозу.</p>}
             </div>)}
           </div>
           {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label

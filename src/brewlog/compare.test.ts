@@ -215,3 +215,13 @@ it('distinguishes a scaled Switch from another edit without assuming the water o
   expect(compareCups(source, { ...scaled, waterSnapshot: { name: 'Фильтр', gh: 0 } }).context)
     .toContain('вода указана только для одной чашки')
 })
+
+it('does not present clicks from different profiles of the same model as a comparable change in French press', () => {
+  const grinderA={id:'comandante-c40',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const grinderB={...grinderA,label:'Дача',profileId:'22222222-2222-4222-8222-222222222222'}
+  const a:BrewLog={...cup,method:'french',grind:{grinder:grinderA,setting:'22'}}
+  const b:BrewLog={...a,id:'b',grind:{grinder:grinderB,setting:'24'}}
+  const comparison=compareCups(a,b)
+  expect(comparison.keyChanges.map(change=>change.label)).not.toContain('Помол по плану')
+  expect(comparison.context).toContain('нет подтверждения, что профиль кофемолки один и тот же')
+})
