@@ -6,24 +6,15 @@ import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rpc } from './postgrest.mjs'
 
 const [url, token] = process.argv.slice(2)
 if (!url || !token) throw new Error('usage: cas-race.mjs <postgrest-url> <service-token>')
 
-async function call(name, args) {
-  const response = await fetch(url + '/rest/v1/rpc/' + name, {
-    method: 'POST',
-    headers: { apikey: token, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    body: JSON.stringify(args),
-  })
-  if (!response.ok) throw new Error(name + ': ' + response.status + ' ' + await response.text())
-  return response.json()
-}
-
 const id = randomBytes(16).toString('hex')
 const barrier = await mkdtemp(join(tmpdir(), 'brewmate-cas-'))
 try {
-  const created = await call('pairing_create', {
+  const created = await rpc(url, token, 'pairing_create', {
     p_id: id,
     p_state: {
       kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: Date.now() + 60_000,
@@ -51,7 +42,7 @@ try {
   const results = await Promise.all(workers)
   const winners = results.filter(result => result.won === true)
   if (winners.length !== 1) throw new Error('expected exactly one CAS winner, got ' + JSON.stringify(results))
-  const rows = await call('pairing_read', { p_id: id })
+  const rows = await rpc(url, token, 'pairing_read', { p_id: id })
   if (rows[0]?.version !== 1) throw new Error('expected row version 1, got ' + JSON.stringify(rows))
   console.log('PASS: cross-process CAS kept exactly one winner', JSON.stringify(results))
 } finally {

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { createClient } from '@supabase/supabase-js'
 import { createPairingService } from './pairing'
 import type { PairingRecord } from './pairing'
-import { createPairingRpcStore, pairingRpcClientFromEnv } from './pairingRpcStore'
+import { createPairingRpcStore } from './pairingRpcStore'
+import type { PairingRpcClient, PairingRpcResult } from './pairingRpcStore'
 
 /* Интеграция с реальной QA-базой. Запускается только при явно заданном окружении:
    PAIRING_QA_SUPABASE_URL, PAIRING_QA_SERVICE_ROLE_KEY, PAIRING_QA_ANON_KEY,
@@ -22,12 +23,27 @@ const newId = () => randomBytes(16).toString('hex')
 const newKey = () => randomBytes(16).toString('hex')
 const iso = (ms: number) => new Date(ms).toISOString()
 
+/* PostgREST стенда обслуживает корень, supabase-js добавляет /rest/v1.
+   Прокси снимает префикс, как supabase/tests/integration/sync_cas_supabase_client.mjs. */
+const proxyFetch: typeof fetch = (input, init) => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
+  const target = new URL(url.origin)
+  target.pathname = url.pathname.replace(/^\/rest\/v1/, '') || '/'
+  target.search = url.search
+  return fetch(target, init)
+}
+
+const clientOptions = () => ({
+  global: { fetch: proxyFetch },
+  auth: { persistSession: false, autoRefreshToken: false },
+})
+const rpcClient = (key: string): PairingRpcClient => {
+  const sb = createClient(url!, key, clientOptions())
+  return { rpc: (name, args) => sb.rpc(name, args) as PromiseLike<PairingRpcResult> }
+}
+
 function service(now: () => number = Date.now, sessionTtlMs?: number) {
-  const client = pairingRpcClientFromEnv({
-    PAIRING_SUPABASE_URL: url,
-    PAIRING_SUPABASE_SERVICE_ROLE_KEY: serviceKey,
-  })
-  const store = createPairingRpcStore({ client })
+  const store = createPairingRpcStore({ client: rpcClient(serviceKey!) })
   return { api: createPairingService({ store, now, ...(sessionTtlMs ? { sessionTtlMs } : {}) }), store }
 }
 
@@ -103,17 +119,32 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
 
   it('denies anon and authenticated clients both the table and the RPCs', async () => {
     const id = newId()
+    const hostKey = newKey()
+    const now = Date.now()
+    // Контроль: тот же URL и прокси реально работают для service_role.
+    const { store } = service()
+    await store.create(id, {
+      kind: 'brewmate-pairing-v1',
+      hostDigest: createHash('sha256').update('host:' + id + ':' + hostKey).digest('hex'),
+      snapshot: snapshot(),
+      updatedAt: iso(now), createdAt: now, expiresAt: now + 60_000,
+    })
+    expect((await store.read(id))?.state).toBeTruthy()
+
+    const denied = (error: { code?: string; message: string } | null) => {
+      // Именно отказ прав (42501), а не неверный URL/сеть.
+      expect(error).toBeTruthy()
+      expect(error?.code).toBe('42501')
+      expect(error?.message).toMatch(/permission denied/i)
+    }
     for (const key of [anonKey!, authenticatedKey!]) {
-      const client = createClient(url!, key, { auth: { persistSession: false, autoRefreshToken: false } })
-      const rpc = await client.rpc('pairing_read', { p_id: id })
-      expect(rpc.error).toBeTruthy()
-      const table = await client.from('pairing').select('id').limit(1)
-      expect(table.error).toBeTruthy()
+      const client = createClient(url!, key, clientOptions())
+      denied((await client.rpc('pairing_read', { p_id: id })).error)
+      denied((await client.from('pairing').select('id').limit(1)).error)
       // Запись через RPC тоже запрещена, даже с валидным телом.
-      const write = await client.rpc('pairing_create', { p_id: id, p_state: {
-        kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: Date.now(),
-      } })
-      expect(write.error).toBeTruthy()
+      denied((await client.rpc('pairing_create', { p_id: newId(), p_state: {
+        kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
+      } })).error)
     }
   })
 })
