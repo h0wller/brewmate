@@ -278,12 +278,12 @@ it('turns a clear strength request into one feasible trial without touching othe
   if (stronger.kind === 'trial') expect(stronger.unchanged).toContain('доза 15 г')
 })
 
-it('asks one clarifying question instead of inventing a sour or bitter fix', () => {
+it('asks about acidity and avoids inventing a bitter fix', () => {
   const sour = proposeTasteTrial(plan, { liked: [], improve: 'sour' })
   expect(sour).toMatchObject({ kind: 'question' })
   expect(JSON.stringify(sour)).not.toMatch(/\d+\s*(°C|г|клик)/)
   expect(proposeTasteTrial(plan, { liked: [], improve: 'sour', clarify: 'soft' })).toMatchObject({ kind: 'none' })
-  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter' })).toMatchObject({ kind: 'question' })
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter' })).toMatchObject({ kind: 'none' })
   expect(proposeTasteTrial(plan, { liked: [], improve: 'bitter', clarify: 'harsh' })).toMatchObject({ kind: 'none' })
 })
 
@@ -322,4 +322,37 @@ it('does not offer a larger closed pour when the plan cannot prove its capacity'
   expect(proposeTasteTrial(unknown, { liked: [], improve: 'too-strong' })).toMatchObject({
     kind: 'none', title: 'Не предлагаю увеличивать залив',
   })
+})
+
+it('offers a single manually chosen coarser setting for dry astringency, not a diagnosis', () => {
+  const grinder = { id: 'timemore-c3-esp', label: 'Timemore C3 ESP Pro', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  const original = repeatPlanFromLog({
+    ...cup, method: 'hario-switch', doseG: 12, waterG: 200, tempC: 92,
+    grind: { grinder, setting: '48 кликов', size: 'medium' },
+    steps: [{ duration: 150, pourTo: 200, valve: 'closed' }, { duration: 30, pourTo: 200, valve: 'open' }],
+  })!
+  const proposal = proposeTasteTrial(original, { liked: ['sweetness', 'fruit'], improve: 'astringent' }, grinder)
+  expect(proposal).toMatchObject({ kind: 'manual-grind', field: 'grind', was: '48 кликов' })
+  expect(proposal).not.toHaveProperty('value')
+  expect(proposal).toMatchObject({ compare: expect.stringMatching(/вяжет.*сладость.*фрукт/i) })
+  const next = makeTrial(original, '50 кликов', 'trial', 200, 'grind', grinder)!
+  expect(next).toMatchObject({ doseG: 12, waterG: 200, tempC: 92, steps: original.steps, grind: { ...original.grind, setting: '50 кликов' } })
+  expect(switchTrialField(original, repeatPlanFromLog(next)!)).toBe('grind')
+  expect(proposeTasteTrial(original, { liked: [], improve: 'astringent' }, { ...grinder, profileId: undefined })).toMatchObject({ kind: 'none', needsGrinder: true })
+})
+
+it('allows a hand-entered Switch setting, but never invents comparable V60 clicks', () => {
+  const grind = { setting: '48 кликов' }
+  const manual = { ...plan, method: 'hario-switch' as const, grind }
+  expect(proposeTasteTrial(manual, { liked: [], improve: 'astringent' })).toMatchObject({ kind: 'manual-grind', was: '48 кликов' })
+  expect(proposeTasteTrial({ ...plan, grind }, { liked: [], improve: 'astringent' })).toMatchObject({ kind: 'none', needsGrinder: true })
+  expect(proposeTasteTrial({ ...manual, grind: undefined }, { liked: [], improve: 'astringent' })).toMatchObject({ kind: 'none', needsGrinder: true })
+})
+
+it('does not equate low sweetness with strength or dry astringency with bitter taste', () => {
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'low-sweetness' })).toMatchObject({
+    kind: 'none', title: 'Проверить сладость при остывании',
+  })
+  const bitter = proposeTasteTrial(plan, { liked: [], improve: 'bitter' })
+  expect(bitter).toMatchObject({ kind: 'none', title: 'Числовой совет по горечи не даю' })
 })

@@ -39,3 +39,5 @@
 .taste-manual { margin-top: 12px; }
 .taste-grinder { margin-block: 8px; padding: 8px; border-left: 3px solid var(--bmux-border); }
 .taste-grinder .btn { margin-top: 8px; }
+
+.taste-grind-input, .taste-grind-submit { min-height: 48px; font-size: max(1rem, 1em); }
