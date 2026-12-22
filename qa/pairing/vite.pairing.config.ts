@@ -1,40 +1,27 @@
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
 import app from '../../vite.config'
-import { createPairingService, type PairingRecord } from '../../server/pairing'
+import { createPairingService } from '../../server/pairing'
+import { createPairingFileStore } from '../../server/pairingFileStore'
 import { pairingHttp } from '../../server/pairingHttp'
 
 const port = Number(process.env.BM_PAIRING_QA_PORT ?? 4191)
 const origin = 'http://127.0.0.1:' + port
 const SNAPSHOT_LIMIT = 8 * 1024 * 1024
 
-/* QA-стенд QR-обмена: тот же сервис и HTTP-граница, что в тестах, но в памяти
-   процесса Vite. Реле временное: при остановке стенда данные исчезают. */
+/* QA-стенд QR-обмена: тот же сервис, HTTP-граница и файловое хранилище, что в
+   тестах. Сессии лежат в каталоге временных файлов и переживают перезапуск Vite,
+   но остаются временными: TTL 24 часа, sweep при старте. */
 function loopbackPairingFixture(): Plugin {
   return {
     name: 'loopback-pairing-fixture',
     apply: 'serve',
     configureServer(server) {
       let clock = Date.now()
-      const storage = new Map<string, { version: number; state: PairingRecord }>()
-      const service = createPairingService({
-        now: () => clock,
-        store: {
-          read: async id => structuredClone(storage.get(id) ?? null),
-          create: async (id, state) => {
-            // Стенд живёт весь прогон: убираем истёкшие сессии, чтобы их накопление
-            // не блокировало создание новых (как TTL в реальном хранилище).
-            for (const [key, row] of storage) if (row.state.expiresAt <= clock) storage.delete(key)
-            if (storage.size >= 256 || storage.has(id)) return false
-            storage.set(id, { version: 0, state: structuredClone(state) })
-            return true
-          },
-          replace: async (id, version, state) => {
-            if (storage.get(id)?.version !== version) return false
-            storage.set(id, { version: version + 1, state: structuredClone(state) })
-            return true
-          },
-        },
-      })
+      const store = createPairingFileStore({ dir: join(tmpdir(), 'brewmate-pairing-qa'), now: () => clock })
+      void store.sweep()
+      const service = createPairingService({ now: () => clock, store })
       const route = pairingHttp({ service, origin, maxBody: SNAPSHOT_LIMIT })
       server.middlewares.use(async (req, res, next) => {
         const requested = new URL(req.url ?? '/', origin)
