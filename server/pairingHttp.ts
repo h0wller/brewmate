@@ -70,12 +70,17 @@ export function pairingHttp({
     // Ограничение по клиенту и сессии: занятая сессия не блокирует остальные.
     const client = (request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local') + ':' + scope
     const time = now()
+    if (buckets.size > 1000) {
+      for (const [key, value] of buckets) {
+        if (buckets.size <= 1000) break
+        if (time - value.start >= rateWindowMs) buckets.delete(key)
+      }
+      // Заголовок клиента может порождать уникальные ключи: держим жёсткий предел карты.
+      while (buckets.size > 1000) buckets.delete(buckets.keys().next().value as string)
+    }
     const bucket = buckets.get(client)
     if (!bucket || time - bucket.start >= rateWindowMs) {
       buckets.set(client, { start: time, count: 1 })
-      if (buckets.size > 1000) {
-        for (const [key, value] of buckets) if (time - value.start >= rateWindowMs) buckets.delete(key)
-      }
       return null
     }
     bucket.count += 1

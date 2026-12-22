@@ -33,6 +33,9 @@ export function createPairingRpcStore({ client }: { client: PairingRpcClient }):
       const rows = Array.isArray(data) ? data : data ? [data] : []
       const row = rows[0] as { version?: unknown; state?: unknown } | undefined
       if (!row) return null
+      if (typeof row.version !== 'number' && typeof row.version !== 'string') {
+        throw new Error('pairing_read: повреждённая строка')
+      }
       const version = Number(row.version)
       if (!Number.isSafeInteger(version) || version < 0 || !row.state || typeof row.state !== 'object') {
         throw new Error('pairing_read: повреждённая строка')
@@ -46,7 +49,9 @@ export function createPairingRpcStore({ client }: { client: PairingRpcClient }):
       return booleanReply('pairing_replace', await rpc('pairing_replace', { p_id: id, p_version: version, p_state: state }))
     },
     async sweep() {
-      const removed = Number(await rpc('pairing_sweep', {}))
+      const data = await rpc('pairing_sweep', {})
+      if (typeof data !== 'number' && typeof data !== 'string') throw new Error('pairing_sweep: неожиданный ответ базы')
+      const removed = Number(data)
       if (!Number.isSafeInteger(removed) || removed < 0) throw new Error('pairing_sweep: неожиданный ответ базы')
       return removed
     },

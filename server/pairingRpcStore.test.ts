@@ -30,8 +30,12 @@ describe('pairing RPC store', () => {
   it('returns null for an absent row and rejects a malformed reply', async () => {
     await expect(createPairingRpcStore(client(() => ({ data: [], error: null }))).read('a'.repeat(32)))
       .resolves.toBeNull()
-    await expect(createPairingRpcStore(client(() => ({ data: [{ version: 'x', state }], error: null }))).read('a'.repeat(32)))
-      .rejects.toThrow(/повреждённая строка/)
+    for (const version of ['x', null, undefined]) {
+      await expect(createPairingRpcStore(client(() => ({ data: [{ version, state }], error: null }))).read('a'.repeat(32)))
+        .rejects.toThrow(/повреждённая строка/)
+    }
+    await expect(createPairingRpcStore(client(() => ({ data: null, error: null }))).sweep())
+      .rejects.toThrow(/неожиданный ответ/)
   })
 
   it('passes CAS version through and requires a boolean reply', async () => {

@@ -6,8 +6,8 @@ import { createPairingRpcStore, pairingRpcClientFromEnv } from './pairingRpcStor
 
 /* Интеграция с реальной QA-базой. Запускается только при явно заданном окружении:
    PAIRING_QA_SUPABASE_URL, PAIRING_QA_SERVICE_ROLE_KEY, PAIRING_QA_ANON_KEY.
-   Миграция supabase/migrations/20261222120000_pairing_relay.sql должна быть
-   применена к одноразовой QA-базе оператором; production не используется.
+   QA-SQL qa/pairing/pairing_relay.sql должен быть применён к одноразовой
+   QA-базе оператором; production не используется.
    Без окружения файл пропускается и НЕ считается проверенным. */
 
 const url = process.env.PAIRING_QA_SUPABASE_URL
@@ -89,7 +89,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     expect((await service().api.read(id, guestKey)).status).toBe(403)
   })
 
-  it('denies anon and authenticated clients both the table and the RPCs', async () => {
+  it('denies anon clients both the table and the RPCs', async () => {
     const id = newId()
     const anon = createClient(url!, anonKey!, { auth: { persistSession: false, autoRefreshToken: false } })
     const rpc = await anon.rpc('pairing_read', { p_id: id })

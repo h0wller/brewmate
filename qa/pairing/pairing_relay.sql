@@ -1,8 +1,9 @@
 -- Relay-хранилище одноразового QR-обмена журналом на существующем PostgreSQL.
 --
--- ВАЖНО: это QA/пилотная миграция для #427. Она НЕ применялась к production и не
--- должна применяться без отдельного решения о hosted relay. Проверяется только на
--- чистой локальной/QA-базе.
+-- ВАЖНО: это QA/пилотный SQL для #427, он лежит вне production-каталога
+-- supabase/migrations намеренно. Он НЕ применялся к production и не должен
+-- применяться без отдельного решения о hosted relay. Проверяется только на чистой
+-- локальной/QA-базе (psql -f qa/pairing/pairing_relay.sql).
 --
 -- Доступ: у anon и authenticated нет ни таблицы, ни функций. Relay-сервер вызывает
 -- функции ключом service_role. Прямых SELECT/INSERT/UPDATE/DELETE по таблице нет
@@ -41,10 +42,10 @@ BEGIN
   IF p_state->>'kind' IS DISTINCT FROM 'brewmate-pairing-v1' THEN
     RAISE EXCEPTION 'unexpected pairing state kind' USING ERRCODE = '22023';
   END IF;
-  IF (p_state->>'expiresAt') !~ '^[0-9]+$' THEN
+  IF p_state->>'expiresAt' IS NULL OR (p_state->>'expiresAt') !~ '^[0-9]{1,18}$' THEN
     RAISE EXCEPTION 'pairing state needs a numeric expiresAt' USING ERRCODE = '22023';
   END IF;
-  IF jsonb_typeof(p_state->'snapshot') <> 'object' THEN
+  IF p_state->'snapshot' IS NULL OR jsonb_typeof(p_state->'snapshot') <> 'object' THEN
     RAISE EXCEPTION 'pairing state needs an object snapshot' USING ERRCODE = '22023';
   END IF;
   -- Тот же предел, что в сервисе и HTTP-границе: 8 МиБ на снимок.
@@ -115,10 +116,15 @@ DECLARE
 BEGIN
   DELETE FROM public.pairing
   WHERE (
-      (state->>'expiresAt') ~ '^[0-9]+$'
+      jsonb_typeof(state) = 'object'
+      AND (state->>'expiresAt') ~ '^[0-9]{1,18}$'
       AND (state->>'expiresAt')::bigint <= now_ms
     ) OR (
-      (state->>'expiresAt') !~ '^[0-9]+$'
+      (
+        jsonb_typeof(state) <> 'object'
+        OR (state->>'expiresAt') IS NULL
+        OR (state->>'expiresAt') !~ '^[0-9]{1,18}$'
+      )
       AND created_at < clock_timestamp() - interval '24 hours'
     );
   GET DIAGNOSTICS removed = ROW_COUNT;
@@ -126,7 +132,7 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.pairing_valid_state(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pairing_valid_state(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.pairing_read(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.pairing_create(text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.pairing_replace(text, bigint, jsonb) FROM PUBLIC, anon, authenticated;

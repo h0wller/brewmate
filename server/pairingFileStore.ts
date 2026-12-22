@@ -88,16 +88,24 @@ export function createPairingFileStore({ dir, now = Date.now, retentionMs = 24 *
       for (const name of entries) {
         if (!NAME.test(name)) continue
         const id = name.slice(0, 32)
+        const removeByAge = async (): Promise<boolean> => {
+          try {
+            if ((await stat(file(id))).mtimeMs < now() - retentionMs) { await unlink(file(id)); return true }
+          } catch { /* файл уже удалён */ }
+          return false
+        }
         await withLock(id, async () => {
           let row: StoredRow | null
           try { row = await readRow(id) } catch {
             // Повреждённый файл не хранится бессрочно: возраст по mtime, не по содержимому.
-            try {
-              if ((await stat(file(id))).mtimeMs < now() - retentionMs) { await unlink(file(id)); removed += 1 }
-            } catch { /* файл уже удалён */ }
+            if (await removeByAge()) removed += 1
             return
           }
-          if (row && row.state.expiresAt <= now()) { await unlink(file(id)); removed += 1 }
+          if (!row) return
+          const expiresAt = (row.state as { expiresAt?: unknown }).expiresAt
+          if (typeof expiresAt === 'number' && Number.isFinite(expiresAt)) {
+            if (expiresAt <= now()) { await unlink(file(id)); removed += 1 }
+          } else if (await removeByAge()) removed += 1
         })
       }
       const cutoff = now() - 60 * 60_000
