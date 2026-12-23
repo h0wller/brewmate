@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/255-qr-label-prototype": false,
       "dot/companion-extraction-context": false,
       "dot/255-coffee-lab-loop": false,
       "dot/backup-import-221": false,
