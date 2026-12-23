@@ -79,7 +79,7 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlo
     </>}
     {canControl && <dialog ref={dialog} className="room-stage-confirm" aria-labelledby={promptId}>
       <h2 id={promptId}>Разрушить корку?</h2>
-      <p>Минимальная выдержка прошла. Можно разрушить корку или подождать.</p>
+      <p>Прошло не менее 3 минут от начала этапа. Проверьте выдержку каждой чашки с момента её заливки. Если ещё рано — подождите.</p>
       <button type="button" className="btn secondary" autoFocus onClick={() => dialog.current?.close()}>Подождать</button>
       <button type="button" className="btn" disabled={!canPrompt} onClick={() => {
         dialog.current?.close()
