@@ -17,6 +17,9 @@
   "git": {
     "deploymentEnabled": {
       "dot/mcp-local-pilot": false,
+      "dot/ocr-partial-label-recovery": false,
+      "dot/companion-extraction-context": false,
+      "dot/255-coffee-lab-loop": false,
       "dot/backup-import-221": false,
       "dot/first-cup-context": false,
       "dot/pwa-keep-measurement-draft": false,
@@ -179,7 +182,9 @@
       "dot/data-integrity-science": false,
       "dot/taste-experiment-cycle": false,
       "dot/ai-request-reliability": false,
-      "dot/bean-async-protection": false
+      "dot/bean-async-protection": false,
+      "dot/unified-bean-entry": false,
+      "integrate/dot-438-439-440": false
     }
   }
 }

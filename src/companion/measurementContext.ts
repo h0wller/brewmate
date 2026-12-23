@@ -1,0 +1,48 @@
+import type { BrewLog } from '../types'
+import { readExtractionHistory } from '../extraction/history'
+import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { EXTRACTION_RECORDS_KEY } from '../extraction/storedHistoryReader'
+
+const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+const number = (value: number) => value > 0 && value < 0.005 ? '<0,01' : format.format(value)
+const visibleLimit = 3
+
+/** Only confirmed, cup-anchored observations; no raw identifiers, instrument
+ * packets, other cups, inferred masses or interpretation of unknown versions. */
+export function measurementContext(log: BrewLog): string {
+  const { records, warning, unanchored } = readExtractionHistory(log)
+  if (warning) return 'Замеры напитка не прочитаны: ' + warning
+  const known = records.flatMap(record => {
+    const measurement = readExtractionMeasurement(record.measurement)
+    return measurement ? [measurement] : []
+  })
+  const parts: string[] = []
+  if (known.length === 0) parts.push(records.length || unanchored
+    ? 'Нет замеров напитка с подтверждённой привязкой и поддерживаемым форматом.'
+    : 'Замеров напитка не сохранено.')
+  else {
+    parts.push(known.length > visibleLimit
+      ? 'Сохранённые замеры напитка (не воды), показано ' + visibleLimit + ' из ' + known.length + ' по порядку хранения:'
+      : 'Сохранённые замеры напитка (не воды):')
+    for (const [i, measurement] of known.slice(-visibleLimit).entries()) {
+      const reading = measurement.readings[measurement.selectedReadingIndex]
+      const source = reading.source === 'ble' ? 'DiFluid R2, Bluetooth, ' + (reading.evidence.mode === 'average' ? 'среднее прибора, ' : '') + 'подтверждено пользователем'
+        : reading.instrument === 'difluid-r2' ? 'DiFluid R2, введено вручную' : 'рефрактометр, введено вручную'
+      const facts = ['TDS напитка ' + number(reading.tdsPercent) + '% (' + source + ')']
+      if (measurement.actualDryDose) facts.push('фактическая доза ' + number(measurement.actualDryDose.grams) + ' г (со слов пользователя)')
+      if (measurement.beverageMass) facts.push('масса напитка ' + number(measurement.beverageMass.grams) + ' г (со слов пользователя)')
+      const result = calculateCupExtraction(measurement)
+      facts.push(result ? 'расчётный EY ' + number(result.yieldPercent) + '% (растворённое в напитке)' : 'EY не рассчитан')
+      parts.push('Замер ' + (known.length - Math.min(known.length, visibleLimit) + i + 1) + ': ' + facts.join('; ') + '.')
+    }
+    parts.push('TDS/EY сами по себе не определяют вкус или причину изменения экстракции.')
+  }
+  if (records.length !== known.length) parts.push('Замеры в неподдерживаемом формате не интерпретируются.')
+  if (unanchored) parts.push('Старые замеры без привязки к чашке не используются.')
+  return parts.join('\n')
+}
+
+export function isMeasurementContextStorageEvent(event: StorageEvent): boolean {
+  return event.key === EXTRACTION_RECORDS_KEY || event.key === 'brewmate.logs.v1' ||
+    event.key === 'brewmate.deleted.v1' || event.key === null
+}

@@ -5,7 +5,7 @@ import { canUseJournalMutation, withJournalMutation } from '../journalMutation'
 import { r2BluetoothSupported } from '../bt/difluidR2Connection'
 import { appendBleMeasurement, appendManualMeasurement } from './appendManualMeasurement'
 import { measurementFromR2 } from './bleMeasurement'
-import { readExtractionHistory } from './history'
+import { notifyExtractionHistoryChanged, readExtractionHistory } from './history'
 import { measurementFromDraft, emptyManualDraft } from './manualDraft'
 import type { Instrument } from './manualDraft'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
@@ -20,7 +20,9 @@ const fields = [
 const empty = { tds: '', beverageMass: '' }
 const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
-export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; pendingDeletion: boolean }) {
+export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
+  cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void
+}) {
   const title = useId()
   const safeSaveAvailable = canUseJournalMutation()
   const suggestedDose = Number.isFinite(cup.doseG) && cup.doseG > 0 ? String(cup.doseG) : ''
@@ -91,7 +93,9 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       if (controller.signal.aborted) return
       attempt.current = null
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
+      notifyExtractionHistoryChanged()
       setNotice('Замер сохранён на устройстве.')
+      onSaved?.()
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
     } finally {
@@ -122,7 +126,9 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       if (controller.signal.aborted) return
       r2Attempt.current = null
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
+      notifyExtractionHistoryChanged()
       setNotice('Замер с R2 сохранён на устройстве.')
+      onSaved?.()
       r2.reset()
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')

@@ -36,3 +36,10 @@ export function readExtractionHistory(cup: Cup): History {
     return { records: [], warning: 'Не удалось прочитать сохранённые измерения. Исходные данные не изменены.' }
   }
 }
+
+/** Same-document measurement saves do not emit the native storage event. */
+export const EXTRACTION_HISTORY_CHANGED = 'brewmate:extraction-history-changed'
+
+export function notifyExtractionHistoryChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EXTRACTION_HISTORY_CHANGED))
+}

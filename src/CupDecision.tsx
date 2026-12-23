@@ -3,12 +3,13 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, proposeTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
+import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
-import { canRepeatStoredPlan, loadRecipeListSnapshot, uid } from './storage'
+import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
+import { canRepeatStoredPlan, loadRecipeListSnapshot, readStoredDeleted, uid } from './storage'
 import { navigate } from './useRoute'
 import { SwitchTrialPreview } from './SwitchTrialPreview'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -90,7 +91,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const value = field === 'waterPlan' ? pickedWater : field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
   const valid = field !== '' && validChange(plan, field, value, grinder, sourceWater)
   const [selectedId, setSelectedId] = useState('')
-  const duplicateFor = (f: TrialField, v: typeof value) => resumeTrial?.recipes.find(r =>
+  const [picked, setPicked] = useState<[string, string]>(['', ''])
+  const [comparing, setComparing] = useState(false)
+  const duplicateFor = (f: TrialField, v: typeof value, pendingTrials = resumeTrial?.recipes) => pendingTrials?.find(r =>
     f === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, waterSnapshot(v))
       : f === 'grind' ? sameSetting(r.grind?.setting ?? '', String(v))
         : f === 'waterG' ? r.doseG === plan.doseG && r.waterG === v : r[f] === v)
@@ -153,6 +156,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     }
     if (!canRepeatStoredPlan(log)) {
       setError('Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.')
+      return
+    }
+    // This tab's recipe list can be behind: name the conflict instead of
+    // letting the guarded write report it as a full or broken storage.
+    const elsewhere = unfinishedTrials(log, loadRecipeListSnapshot().recipes, history, currentGrinder)
+      .filter(item => !Object.hasOwn(readStoredDeleted(), item.id))
+    if (duplicateFor(trialField, trialValue, elsewhere)) {
+      setError('Такая проба уже создана в другой вкладке. Обновите страницу, чтобы продолжить её.')
       return
     }
     const unlink = linkSource(recipe.id, log)
@@ -408,7 +419,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         <summary>Настроить вручную</summary>
         {manualTrial}
       </details>)}
-    {comparison && source && <details className="journal-comparison">
+    {comparison && source && <details className="journal-comparison" onToggle={event => setComparing(event.currentTarget.open)}>
       <summary>Сравнить с исходной чашкой</summary>
       {waterTrial && <p className="small">
         {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
@@ -437,6 +448,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </tbody>
       </table>
       {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
+      {comparing && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
+        setPicked(prev => index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />}
       {source.method === 'v60' && log.method === 'v60' && (
         <ExtractionComparison key={JSON.stringify([source.id, log.id])}
           firstTitle={source.title} secondTitle={log.title} />
