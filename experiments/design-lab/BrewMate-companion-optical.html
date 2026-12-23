@@ -298,8 +298,69 @@ html{--base:#171718;--surface:#222223;--fg:#f0ede7;--muted:#c0bfbc;--line:#3a393
 @keyframes window-breath{0%,100%{opacity:.30}42%,50%{opacity:.78}}
 @keyframes window-rim-breath{0%,100%{opacity:.24}42%,50%{opacity:.68}}
 @media(forced-colors:active){.free-mode .timer-card #slot{background:Canvas;border:1px solid CanvasText}.free-mode .timer-card #slot::before,.free-mode .timer-card #slot::after,.optical-grain,.optical-glow,.timer-content::before{display:none}.ring-track,.ring-ticks{stroke:CanvasText}.free-mode .timer-card .timer-number,.free-mode .timer-card .timer-label,.free-mode .timer-card .timer-phase{color:CanvasText}.timer-actions button{forced-color-adjust:auto}}
+
+/* 12: optical well. Only the live arc emits coloured light. */
+.top{padding:10px 16px 5px}
+.top .b{border:0;background:transparent;width:24px;height:24px}
+.demo-strip{order:4;display:block;padding:8px 16px;font-size:.67rem;text-align:center}
+.preferences{order:3;justify-content:center;border:0;border-top:1px solid var(--line);margin:0 16px;padding:0;gap:22px}
+.preferences button{font-size:.75rem}
+.screen{flex:0 0 auto;gap:12px;padding:10px 16px}
+.free-mode .timer-card{background:#27282a;border:1px solid #494b4e;border-radius:20px;padding:12px;gap:14px;box-shadow:0 3px 0 #111214,0 13px 22px #0005,inset 0 1px 0 #ffffff17}
+.free-mode .timer-card #slot{
+ min-height:282px;border:6px solid #161719;border-top-color:#111214;border-bottom-color:#393b3e;border-left-color:#202123;border-right-color:#202123;
+ border-radius:17px;background:#1a1b1e;box-shadow:0 1px 0 #606164,0 -1px 0 #090a0b,inset 0 3px 8px #000d,inset 0 -2px 3px #000b;overflow:clip
+}
+.free-mode .timer-card #slot::before{background:linear-gradient(180deg,#101113 0%,#3b3c4038 18%,#282a2d28 65%,#111214 100%);opacity:1;border-radius:10px}
+.free-mode .timer-card #slot::after{background:linear-gradient(180deg,#bcbab012 0%,transparent 7%,transparent 91%,#d1c7bb12);box-shadow:inset 0 1px 0 #a9aaa429,inset 0 -1px 0 #0009;opacity:1;border-radius:10px}
+.optical-glow{background:none;opacity:0}
+.optical-grain{opacity:.022}
+.free-mode .timer-card .glass{width:min(100%,282px)}
+.free-mode .timer-card .glow{max-width:282px}
+.timer-mode .ring-track{opacity:.95}
+.timer-mode .ring-ticks{opacity:1}
+.timer-mode .ring-idle.large{opacity:0}
+.free-mode .timer-mode .ring-mid,.free-mode .timer-mode .ring-core{opacity:0}
+.timer-mode .ring-progress{opacity:1}
+.timer-mode .ring-head{display:block}
+.ring-head{display:none;pointer-events:none}
+#slot[data-state="ready"] .ring-head{opacity:0}
+#slot[data-state="paused"] .ring-head{opacity:.35}
+#slot[data-state="paused"] .ring-progress{opacity:.48}
+#slot[data-state="ready"] .ring-track{opacity:.56}
+.free-mode .timer-mode .timer-content::before{display:none}
+.free-mode .timer-card .timer-label{display:none}
+.free-mode .timer-card .timer-phase{font-size:.79rem;color:#e3ddd5;font-weight:650;letter-spacing:.015em}
+.free-mode .timer-card .timer-number{font-variant-numeric:tabular-nums;font-weight:650}
+.plan-status{gap:4px;padding-top:0}
+.plan-status .kicker{font-size:.72rem;color:#c6c6c4}
+.plan-status strong{font:650 1.65rem/1.12 system-ui;letter-spacing:-.04em}
+.plan-status .muted{font-size:.88rem;color:#d4d2cc;line-height:1.35}
+.timer-actions button{min-height:50px;font-size:.9rem}
+.scale-absent{color:#c3c4c6;font-size:.75rem;border-top-color:#454649}
+.quiet-help{justify-content:flex-end}
+.quiet-help p{display:none}
+@media(max-height:680px){
+ .top{padding:7px 13px 3px}
+ .screen{padding:7px 13px;gap:8px}
+ .free-mode .timer-card{padding:9px;gap:10px}
+ .free-mode .timer-card #slot{min-height:205px;border-width:5px}
+ .free-mode .timer-card .glass{width:min(100%,198px)}
+ .free-mode .timer-card .timer-number{font-size:2.55rem}
+ .free-mode .timer-card .timer-phase{font-size:.64rem}
+ .plan-status strong{font-size:1.38rem}
+ .plan-status .muted{font-size:.79rem}
+ .timer-actions button{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .timer-mode .ring-progress,.timer-mode .ring-head,.timer-mode .ring-track{transition:opacity 380ms ease-in-out}
+ .free-mode .timer-card #slot.ready-breathe .ring-track{animation:well-idle 5600ms ease-in-out infinite}
+ .free-mode .timer-card #slot.ready-breathe .optical-glow,.free-mode .timer-card #slot.ready-breathe::after{animation:none}
+}
+@keyframes well-idle{0%,100%{opacity:.46}45%,55%{opacity:.90}}
+@media(forced-colors:active){.free-mode .timer-card #slot{border:1px solid CanvasText;background:Canvas}.timer-mode .ring-head{display:none}.timer-mode .ring-track{stroke:CanvasText}.free-mode .timer-card .timer-phase{color:CanvasText}}
 </style></head>
-<body class="free-mode"><main class="app"><header class="top"><div class="brand"><span class="b" aria-hidden="true">B</span><span>BrewMate</span></div><span class="state" id="route-label">ТАЙМЕР</span></header><div class="preferences"><button id="initiative">Подсказки: вкл.</button><button id="breathing">Дыхание: вкл.</button></div><div class="demo-strip">ДЕМО · ВРЕМЯ ×10</div><div id="view" class="screen"></div><footer class="foot"><span>BREWMATE / OPTICAL 11</span><span id="footer-stage">01 / 03</span></footer></main>
+<body class="free-mode"><main class="app"><header class="top"><div class="brand"><span class="b" aria-hidden="true">B</span><span>BrewMate</span></div><span class="state" id="route-label">ТАЙМЕР</span></header><div class="preferences"><button id="initiative">Подсказки: вкл.</button><button id="breathing">Дыхание: вкл.</button></div><div class="demo-strip">ДЕМО · ВРЕМЯ ×10</div><div id="view" class="screen"></div><footer class="foot"><span>BREWMATE / OPTICAL 12</span><span id="footer-stage">01 / 03</span></footer></main>
 <script>
 'use strict';
 const app={route:'timer',initiative:true,breathe:true,hintDismissed:false,lotConfirmed:true,contextOpen:false,saved:false,transitioning:false,cycle:0,run:'ready',elapsed:0,started:0,tick:null};
@@ -307,12 +368,12 @@ const view=document.getElementById('view');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const companion=document.createElement('div');companion.className='glass';companion.id='companion';
 const ringPath=(()=>{const a=[];for(let i=0;i<120;i++){let t=i/119,th=(70+327*t)*Math.PI/180,w=5.5+17*Math.sin(Math.PI*t)+4*t;a.push({x:150+72*Math.cos(th),y:150+71*Math.sin(th),dx:Math.cos(th)*w*.62,dy:Math.sin(th)*w*.62,tx:-Math.sin(th)*w*.62,ty:Math.cos(th)*w*.62})};const fmt=(x,y)=>x.toFixed(2)+','+y.toFixed(2);const first=a[0],last=a.at(-1),outer=a.map(p=>fmt(p.x+p.dx,p.y+p.dy)),inner=a.slice().reverse().map(p=>fmt(p.x-p.dx,p.y-p.dy));return 'M'+outer.join(' L')+' Q'+fmt(last.x+last.tx,last.y+last.ty)+' '+inner.join(' L')+' Q'+fmt(first.x-first.tx,first.y-first.ty)+' '+outer[0]+' Z'})();
-const point=d=>[150+72*Math.cos(d*Math.PI/180),150+71*Math.sin(d*Math.PI/180)].map(v=>v.toFixed(3)).join(' ');
-const arc='M '+point(70)+' A 72 71 0 1 1 '+point(397);
-const tick=d=>{const t=d*Math.PI/180;return [150+84*Math.cos(t),150+83*Math.sin(t),150+91*Math.cos(t),150+90*Math.sin(t)].map(v=>v.toFixed(2))};
-const ticks=[70,70+327*.25,70+327*.5,397].map(d=>{const [x1,y1,x2,y2]=tick(d);return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>'}).join('');
+const point=d=>[150+72*Math.cos(d*Math.PI/180),150+72*Math.sin(d*Math.PI/180)].map(v=>v.toFixed(3)).join(' ');
+const arc='M '+point(70)+' A 72 72 0 1 1 '+point(397);
+const tick=d=>{const t=d*Math.PI/180;return [150+68*Math.cos(t),150+68*Math.sin(t),150+76*Math.cos(t),150+76*Math.sin(t)].map(v=>v.toFixed(2))};
+const ticks=[70+327*.25,70+327*.5].map((d,i)=>{const [x1,y1,x2,y2]=tick(d);return '<line data-stage="'+(i+1)+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>'}).join('');
 
-companion.innerHTML='<div class="glow"><svg viewBox="0 0 300 300" aria-hidden="true"><defs><linearGradient id="warm" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="#fff5a2"/><stop offset=".39" stop-color="#ffc16c"/><stop offset=".76" stop-color="#ff4c3a"/><stop offset="1" stop-color="#ff6553"/></linearGradient><filter id="largeBlur"><feGaussianBlur stdDeviation="13"/></filter><filter id="midBlur"><feGaussianBlur stdDeviation="6"/></filter><filter id="smallBlur"><feGaussianBlur stdDeviation="2.8"/></filter></defs><g transform="translate(150 150) scale(1.43) translate(-150 -150) rotate(-97 150 150)"><path class="ring-idle large" d="'+ringPath+'" filter="url(#largeBlur)" fill="#ff543c" opacity=".8"/><path class="ring-idle ring-mid" d="'+ringPath+'" filter="url(#midBlur)" fill="#ff9a54"/><path class="ring-idle ring-core" d="'+ringPath+'" filter="url(#smallBlur)" fill="url(#warm)"/><path class="ring-track" d="'+arc+'" stroke="#775950" stroke-width="5.6" stroke-linecap="round" fill="none"/><g class="ring-ticks" stroke="#c3a190" stroke-width="1.25" stroke-linecap="round">'+ticks+'</g><path class="ring-progress" d="'+arc+'" pathLength="1" stroke="#ff925d" stroke-width="14" stroke-linecap="round" fill="none" stroke-dasharray="0 1" filter="url(#midBlur)"/><path class="ring-progress" d="'+arc+'" pathLength="1" stroke="#ffe2a0" stroke-width="7" stroke-linecap="round" fill="none" stroke-dasharray="0 1"/></g></svg><div class="timer-content" hidden aria-hidden="true"><div class="timer-number">0:00</div><div class="timer-label">ИЗ 3:00 · ПЛАН</div><div class="timer-phase">ГОТОВ</div></div></div><progress class="native-progress" max="180" value="0" aria-label="Время заваривания в демо" hidden></progress>';
+companion.innerHTML='<div class="glow"><svg viewBox="0 0 300 300" aria-hidden="true"><defs><linearGradient id="warm" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="#fff5a2"/><stop offset=".39" stop-color="#ffc16c"/><stop offset=".76" stop-color="#ff4c3a"/><stop offset="1" stop-color="#ff6553"/></linearGradient><radialGradient id="headLight"><stop stop-color="#ffe2aa" stop-opacity=".85"/><stop offset=".2" stop-color="#ffab70" stop-opacity=".35"/><stop offset=".55" stop-color="#ff7046" stop-opacity=".12"/><stop offset="1" stop-color="#ff7046" stop-opacity="0"/></radialGradient><filter id="largeBlur"><feGaussianBlur stdDeviation="13"/></filter><filter id="midBlur"><feGaussianBlur stdDeviation="6"/></filter><filter id="smallBlur"><feGaussianBlur stdDeviation="2.8"/></filter></defs><g transform="translate(150 150) scale(1.43) translate(-150 -150) rotate(-97 150 150)"><path class="ring-idle large" d="'+ringPath+'" filter="url(#largeBlur)" fill="#ff543c" opacity=".8"/><path class="ring-idle ring-mid" d="'+ringPath+'" filter="url(#midBlur)" fill="#ff9a54"/><path class="ring-idle ring-core" d="'+ringPath+'" filter="url(#smallBlur)" fill="url(#warm)"/><path class="ring-track" d="'+arc+'" stroke="#56575c" stroke-width="6.8" stroke-linecap="round" fill="none"/><path class="ring-progress" d="'+arc+'" pathLength="1" stroke="#ff925d" stroke-width="14" stroke-linecap="round" fill="none" stroke-dasharray="0 1" filter="url(#midBlur)"/><path class="ring-progress" d="'+arc+'" pathLength="1" stroke="url(#warm)" stroke-width="6.8" stroke-linecap="round" fill="none" stroke-dasharray="0 1"/><circle class="ring-head" cx="0" cy="0" r="31" fill="url(#headLight)"/><g class="ring-ticks" stroke="#18191b" stroke-width="2.8" stroke-linecap="butt">'+ticks+'</g></g></svg><div class="timer-content" hidden aria-hidden="true"><div class="timer-number">0:00</div><div class="timer-phase">ГОТОВ</div></div></div><progress class="native-progress" max="180" value="0" aria-label="Время заваривания в демо" hidden></progress>';
 const progress=companion.querySelector('progress'),number=companion.querySelector('.timer-number'),phase=companion.querySelector('.timer-phase'),timerContent=companion.querySelector('.timer-content'),svg=companion.querySelector('svg');
 const formatTime=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const metrics=(a)=>'<dl class="metrics">'+a.map(([name,value,unit])=>'<div><dt>'+name+'</dt><dd>'+value+'<small>'+unit+'</small></dd></div>').join('')+'</dl>';
@@ -320,8 +381,8 @@ const btn=(action,text,kind='')=>'<button data-action="'+action+'" class="'+kind
 const helper=()=>btn('context',app.contextOpen?'Скрыть контекст':'Что ты видишь?');
 function context(){if(!app.contextOpen)return '';let copy=app.route==='recipe'?'Демо-лот Эфиопия · V60, 15/250 г, 93 °C, 50 кликов. GH/KH неизвестны.':app.route==='timer'?'Контур показывает только прошедшее время по плану 3:00. Весы не подключены, фактическое количество воды неизвестно.':'Демо-чашка сохранена. Фактические доза, масса напитка и TDS не введены; EY неизвестен.';return '<section class="context-panel" aria-label="Контекст компаньона"><h3>Я вижу</h3><p>'+copy+'</p><p class="muted">Локальный демо-контекст, без сетевых запросов.</p></section>'}
 function recipe(){return '<div class="heading free-heading"><span class="kicker">01 / ЗЕРНО · ДЕМО-ЛОТ</span><h1 tabindex="-1">Эфиопия</h1><div id="perch-top" class="free-perch" aria-hidden="true"></div><p class="muted">Демо-лот · мытая · обжарка 14.12.2026</p><div class="tags"><span class="tag orange">Цитрус</span><span class="tag">Жасмин</span></div></div><div class="companion-slot" id="slot"><div class="card-copy"><span class="kicker">COMPANION</span><strong>'+(app.lotConfirmed?'Лот выбран.':'Я рядом.')+'</strong><p>'+(app.lotConfirmed?'План можно изменить.':'Подтверди зерно для демо-чашки.')+'</p><div class="helper-controls">'+helper()+'</div></div></div>'+context()+(app.initiative&&app.lotConfirmed&&!app.hintDismissed?'<section class="callout free-callout" data-hint aria-label="Подсказка"><p><strong>Вода пока неизвестна.</strong> Можно начать с редактируемого примера, не угадывая GH/KH.</p>'+btn('dismiss','Понятно')+'</section>':'')+'<section class="rule"><div class="row"><h2>Стартовый V60</h2><span class="kicker">ПЛАН</span></div>'+metrics([['Кофе','15',' г'],['Вода','250',' г'],['Температура','93',' °C']])+'<p class="muted">Синтетический пример, не индивидуальная рекомендация.</p></section><div class="equip"><div><span>Кофемолка</span><strong>Timemore C3 ESP Pro</strong></div><div><span>Помол</span><strong>50 кликов · сообщено</strong></div><div><span>Вода</span><strong>GH / KH неизвестны</strong></div></div><section class="rule"><div class="row"><h2>План заливок</h2><span class="muted">1:16,7</span></div><ol class="steps"><li><span>0:00–0:45</span><strong>45 г</strong></li><li><span>0:45–1:30</span><strong>150 г</strong></li><li><span>1:30–3:00</span><strong>250 г</strong></li></ol></section><div class="actions">'+(!app.lotConfirmed?btn('confirm','Подтвердить лот','primary'):btn('brew','Заварить · демо','primary'))+'</div>'}
-function timer(){return '<div class="heading"><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">15 г кофе / 250 г воды · 93 °C</p></div><section class="timer-card"><div class="timer-meta"><span>Заваривание</span><span>3:00 · план</span></div><div id="slot"><div class="optical-grain" aria-hidden="true"></div><div class="optical-glow" aria-hidden="true"></div></div><div class="plan-status"><span class="kicker" id="step-label">ГОТОВ К СТАРТУ</span><strong id="step-target">До 45 г · план</strong><span class="muted" id="step-time">0:00–0:45 · первая заливка</span></div><div class="timer-actions">'+btn('toggle',app.run==='running'?'Пауза':app.run==='paused'?'Продолжить':'Старт','primary')+btn('finish','Завершить')+'</div><p class="scale-absent">Весы не подключены · фактические данные неизвестны.</p></section><div class="quiet-help"><p class="muted">Демонстрационный рецепт.</p>'+helper()+'</div>'+context()}
-function journal(){return '<div class="heading"><div class="row"><span class="kicker">03 / ЧАШКА</span><span class="muted">Сохранена · демо</span></div><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">Демо-запись №'+String(app.cycle).padStart(2,'0')+'</p></div><section class="journal-report"><h2>План и факт</h2><table class="compare-table"><thead><tr><th>Параметр</th><th>План</th><th>Факт</th></tr></thead><tbody><tr><th>Доза</th><td>15 г</td><td>—</td></tr><tr><th>Вода</th><td>250 г</td><td>—</td></tr><tr><th>Время (демо)</th><td>3:00</td><td>'+formatTime(Math.floor(app.elapsed/1000))+'</td></tr></tbody></table></section><section class="journal-report"><h2>Измерения</h2>'+metrics([['TDS','—','%'],['EY','—','%'],['Напиток','—',' г']])+'<p class="muted">Нет введённых измерений. Никаких выводов о вкусе.</p></section><div class="companion-slot" id="slot"><div class="card-copy"><span class="kicker">COMPANION</span><strong>Чашка сохранена.</strong><p>Демо-таймер остановлен. Можно повторить рецепт.</p><div class="helper-controls">'+helper()+'</div></div></div>'+context()+'<div class="actions">'+btn('repeat','Повторить рецепт','primary')+'</div>'}
+function timer(){return '<div class="heading"><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">15 г кофе / 250 г воды · 93 °C</p></div><section class="timer-card"><div class="timer-meta"><span>Заваривание</span><span>3:00 · план</span></div><div id="slot"><div class="optical-grain" aria-hidden="true"></div><div class="optical-glow" aria-hidden="true"></div></div><div class="plan-status"><span class="kicker" id="step-label">ЭТАП 1 / 3</span><strong id="step-target">До 45 г · план</strong><span class="muted" id="step-time">0:00–0:45 · первая заливка</span></div><div class="timer-actions">'+btn('toggle',app.run==='running'?'Пауза':app.run==='paused'?'Продолжить':'Старт','primary')+btn('finish','Завершить')+'</div><p class="scale-absent">Весы не подключены · фактические данные неизвестны.</p></section><div class="quiet-help"><p class="muted">Демонстрационный рецепт.</p>'+helper()+'</div>'+context()}
+function journal(){return '<div class="heading"><div class="row"><span class="kicker">03 / ЧАШКА</span><span class="muted">Завершено · демо</span></div><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">Демо-запись №'+String(app.cycle).padStart(2,'0')+'</p></div><section class="journal-report"><h2>План и факт</h2><table class="compare-table"><thead><tr><th>Параметр</th><th>План</th><th>Факт</th></tr></thead><tbody><tr><th>Доза</th><td>15 г</td><td>—</td></tr><tr><th>Вода</th><td>250 г</td><td>—</td></tr><tr><th>Время (демо)</th><td>3:00</td><td>'+formatTime(Math.floor(app.elapsed/1000))+'</td></tr></tbody></table></section><section class="journal-report"><h2>Измерения</h2>'+metrics([['TDS','—','%'],['EY','—','%'],['Напиток','—',' г']])+'<p class="muted">Нет введённых измерений. Никаких выводов о вкусе.</p></section><div class="companion-slot" id="slot"><div class="card-copy"><span class="kicker">COMPANION</span><strong>Чашка сохранена.</strong><p>Демо-таймер остановлен. Можно повторить рецепт.</p><div class="helper-controls">'+helper()+'</div></div></div>'+context()+'<div class="actions">'+btn('repeat','Повторить рецепт','primary')+'</div>'}
 function updateBreath(){
  const idle=app.route!=='timer'&&app.breathe&&!document.hidden&&!reduced.matches&&!app.transitioning;
  if(app.route==='timer'){document.getElementById('slot')?.classList.toggle('ready-breathe',app.run==='ready'&&app.breathe&&!document.hidden&&!reduced.matches&&!app.transitioning)}
@@ -339,11 +400,13 @@ function updateTimer(){
  // Same source for the ring, the accessible progress and the elapsed value.
  number.textContent=formatTime(sec);
  progress.value=planned;progress.setAttribute('aria-valuetext',formatTime(sec)+'; план 3:00; '+(over?'план истёк; ':'')+({ready:'готов',running:'идёт',paused:'пауза'}[app.run]));
- phase.textContent=over?(app.run==='paused'?'ПАУЗА':'СВЕРХ ПЛАНА')+' +'+formatTime(sec-180):({ready:'ГОТОВ',running:'ИДЁТ',paused:'ПАУЗА'}[app.run]);
+ phase.textContent=over?(app.run==='paused'?'ПАУЗА':'СВЕРХ ПЛАНА')+' +'+formatTime(sec-180):({ready:'ГОТОВ К СТАРТУ',running:'ИДЁТ',paused:'ПАУЗА'}[app.run]);
  const p=planned/180;const plate=document.getElementById('slot');plate.dataset.state=app.run;plate.style.setProperty('--emit',app.run==='running'?'.96':app.run==='paused'?'.52':'.35');plate.classList.toggle('ready-breathe',app.run==='ready'&&app.breathe&&!document.hidden&&!reduced.matches&&!app.transitioning);
  companion.querySelectorAll('.ring-progress').forEach(e=>{e.setAttribute('stroke-dasharray',p+' 1');e.style.visibility=sec===0?'hidden':'visible'});
+ const head=companion.querySelector('.ring-head'), [hx,hy]=point(70+327*p).split(' ');head.setAttribute('cx',hx);head.setAttribute('cy',hy);head.style.visibility=sec===0?'hidden':'visible';
+ companion.querySelectorAll('.ring-ticks line').forEach(e=>{e.setAttribute('stroke',p>=Number(e.dataset.stage)*.25?'#fff0c8':'#18191b');e.setAttribute('stroke-width',p>=Number(e.dataset.stage)*.25?'1.5':'2.8')});
  const target=sec<45?[45,'0:00–0:45 · первая заливка']:sec<90?[150,'0:45–1:30 · вторая заливка']:[250,'1:30–3:00 · последняя заливка'];
- document.getElementById('step-label').textContent=app.run==='ready'?'ГОТОВ К СТАРТУ':over?'ВРЕМЯ ПЛАНА ИСТЕКЛО':sec<45?'ЭТАП 1 / 3':sec<90?'ЭТАП 2 / 3':'ЭТАП 3 / 3';
+ document.getElementById('step-label').textContent=over?'ВРЕМЯ ПЛАНА ИСТЕКЛО':sec<45?'ЭТАП 1 / 3':sec<90?'ЭТАП 2 / 3':'ЭТАП 3 / 3';
  document.getElementById('step-target').textContent='До '+target[0]+' г · цель плана';
  document.getElementById('step-time').textContent=over?'Подтверди окончание, когда приготовление действительно закончено.':target[1];
  const toggle=view.querySelector('[data-action="toggle"]');

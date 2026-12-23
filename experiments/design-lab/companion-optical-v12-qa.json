@@ -1,0 +1,330 @@
+[
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:08",
+    "buttonBottom": 367.046875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 367.046875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 597.015625,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 597.015625,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:11",
+    "buttonBottom": 368,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:10",
+    "buttonBottom": 368,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:11",
+    "buttonBottom": 594.984375,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "pages": [
+      {
+        "stage": "ready",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "pause",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "count": 1,
+          "small": []
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:10",
+    "buttonBottom": 594.984375,
+    "network": [],
+    "errors": []
+  }
+]
