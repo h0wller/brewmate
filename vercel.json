@@ -183,7 +183,8 @@
       "dot/ai-request-reliability": false,
       "dot/bean-async-protection": false,
       "dot/unified-bean-entry": false,
-      "integrate/dot-438-439-440": false
+      "integrate/dot-438-439-440": false,
+      "dot/pilot-146-synthetic-idb": false
     }
   }
 }

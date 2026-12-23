@@ -1,0 +1,36 @@
+chromium activation/raw fidelity PASS
+chromium snapshot change before activation PASS
+chromium raw write after commit PASS
+chromium live old tab writes after activation PASS
+chromium two-tab same revision PASS
+chromium delete + marker atomic PASS
+chromium anchored append and duplicate PASS
+chromium transaction abort PASS
+chromium opaque raw rejected before writes PASS
+chromium duplicate identity PASS
+chromium foreign domain and active session refused PASS
+chromium missing IDB after marker PASS
+chromium injected quota abort (not real hardware exhaustion) PASS
+chromium unknown legacy marker domain PASS
+chromium mismatched marker refuses without fallback PASS
+chromium missing row despite marker -> recovery PASS
+chromium actual blocked version upgrade, no blind downgrade PASS
+chromium precision guard and production key refusal PASS
+webkit activation/raw fidelity PASS
+webkit snapshot change before activation PASS
+webkit raw write after commit PASS
+webkit live old tab writes after activation PASS
+webkit two-tab same revision PASS
+webkit delete + marker atomic PASS
+webkit anchored append and duplicate PASS
+webkit transaction abort PASS
+webkit opaque raw rejected before writes PASS
+webkit duplicate identity PASS
+webkit foreign domain and active session refused PASS
+webkit missing IDB after marker PASS
+webkit injected quota abort (not real hardware exhaustion) PASS
+webkit unknown legacy marker domain PASS
+webkit mismatched marker refuses without fallback PASS
+webkit missing row despite marker -> recovery PASS
+webkit actual blocked version upgrade, no blind downgrade PASS
+webkit precision guard and production key refusal PASS
