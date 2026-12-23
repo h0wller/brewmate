@@ -1,9 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 
+const seedName = 'QA новая пачка'
+async function openNewBean(page: Page) {
+  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await page.getByRole('button', { name: 'Ввести вручную' }).click()
+  await page.getByLabel('Название зерна').fill(seedName)
+  await page.getByRole('button', { name: 'Подтвердить зерно' }).click()
+  await page.getByRole('button', { name: 'Все настройки зерна' }).click()
+}
 async function createBean(page: Page) {
   await page.goto('/#/beans')
-  await page.getByRole('button', { name: 'Добавить зерно' }).click()
-  await expect(page.getByRole('heading', { name: 'Новое зерно' })).toBeVisible()
+  await openNewBean(page)
 }
 
 for (const width of [320, 390]) {
@@ -46,10 +53,15 @@ for (const width of [320, 390]) {
       await expect(date).toHaveValue('2025-01-02')
       await date.fill('')
       await expect(date).toHaveAccessibleDescription(/Дата не указана/)
-      const process = page.getByRole('group', { name: 'Обработка' }).getByRole('button').first()
+      const process = page.getByRole('combobox', { name: 'Обработка', exact: true })
+      await expect(process).toHaveValue('')
+      await process.selectOption('natural-anaerobic')
+      await expect(process).toHaveValue('natural-anaerobic')
+      await process.selectOption('')
+      await expect(process).toHaveValue('')
       const method = page.getByRole('button', { name: 'V60', exact: true })
       const water = page.getByRole('group', { name: 'Вода' }).getByRole('button').first()
-      for (const choice of [process, method, water]) {
+      for (const choice of [method, water]) {
         await expect(choice).toHaveAttribute('aria-pressed', 'false')
         await choice.press('Space')
         await expect(choice).toHaveAttribute('aria-pressed', 'true')
@@ -86,8 +98,7 @@ for (const width of [320, 390]) {
       if (await prompt.isVisible()) await prompt.getByRole('button', { name: 'Понятно' }).click()
       await context.setOffline(true)
 
-      await page.getByRole('button', { name: 'Добавить зерно' }).click()
-      await expect(page.getByRole('heading', { name: 'Новое зерно' })).toBeVisible()
+      await openNewBean(page)
       const shotDirectory = process.env.BEAN_LOOP_EVIDENCE
       if (shotDirectory) await page.screenshot({ path: `${shotDirectory}/bean-${width}px.png` })
       const title = 'Сидамо офлайн'
@@ -132,7 +143,7 @@ for (const width of [320, 390]) {
       await expect(page.getByRole('status').filter({ hasText: 'Изменения ещё не сохранены.' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Повторить сохранение' })).toBeVisible()
       const [stored] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') ?? '[]'))
-      expect(stored.name).toBe('')
+      expect(stored.name).toBe(seedName)
     })
   })
 }
@@ -189,7 +200,7 @@ test('does not create a V60 recipe using an out-of-date bean card', async ({ con
   await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
   const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
-  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await openNewBean(page)
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Кения · проверка даты')
   await page.getByLabel('Дата обжарки').fill('2026-12-01')
   await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
@@ -214,7 +225,7 @@ test('does not create a recipe when the bean was deleted in another tab', async 
   await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
   const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
-  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await openNewBean(page)
   const title = 'Кения · удалена'
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill(title)
   const done = page.getByRole('button', { name: 'Готово', exact: true })
@@ -236,7 +247,7 @@ test('creates a recipe from an unchanged bean without losing recipes added in an
   await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
   const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
-  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await openNewBean(page)
   const name = 'Кения · два рецепта'
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill(name)
   await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
@@ -263,7 +274,7 @@ test('rejects overlapping recipe creation until the first tab finishes', async (
   await page.goto('/#/beans', { waitUntil: 'domcontentloaded' })
   const notice = page.locator('.pwa-update').filter({ hasText: 'BrewMate готов работать офлайн' })
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Понятно' }).click()
-  await page.getByRole('button', { name: 'Добавить зерно' }).click()
+  await openNewBean(page)
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Кения · параллельное сохранение')
   await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
   const b = await context.newPage()
