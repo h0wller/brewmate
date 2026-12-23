@@ -5,7 +5,7 @@ import { canUseJournalMutation, withJournalMutation } from '../journalMutation'
 import { r2BluetoothSupported } from '../bt/difluidR2Connection'
 import { appendBleMeasurement, appendManualMeasurement } from './appendManualMeasurement'
 import { measurementFromR2 } from './bleMeasurement'
-import { readExtractionHistory } from './history'
+import { notifyExtractionHistoryChanged, readExtractionHistory } from './history'
 import { measurementFromDraft, emptyManualDraft } from './manualDraft'
 import type { Instrument } from './manualDraft'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
@@ -91,6 +91,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       if (controller.signal.aborted) return
       attempt.current = null
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
+      notifyExtractionHistoryChanged()
       setNotice('Замер сохранён на устройстве.')
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
@@ -122,6 +123,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion }: { cup: BrewLog; p
       if (controller.signal.aborted) return
       r2Attempt.current = null
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
+      notifyExtractionHistoryChanged()
       setNotice('Замер с R2 сохранён на устройстве.')
       r2.reset()
     } catch (reason) {

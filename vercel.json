@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/companion-extraction-context": false,
       "dot/backup-import-221": false,
       "dot/first-cup-context": false,
       "dot/pwa-keep-measurement-draft": false,
