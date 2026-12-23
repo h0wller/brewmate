@@ -14,6 +14,8 @@ export type LobbyRecord = {
   descriptions?: Record<string, DescriptiveBallot[]>
   // Present only in rooms created with explicit stage-readiness support.
   stageReady?: readonly string[]
+  cancelled?: boolean
+  cancelledAt?: number
   revealed?: boolean
   revealedAt?: number
 }
@@ -99,7 +101,7 @@ export function createCuppingLobbyService({
     return fail(503, 'room-unavailable')
   }
 
-  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal' | 'ready', data?: unknown, descriptiveClient = false, readinessClient = false) {
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal' | 'ready' | 'cancel', data?: unknown, descriptiveClient = false, readinessClient = false) {
     if (!validToken(id)) return fail(404, 'room-not-found')
     if (!validToken(key)) return fail(403, 'key-required')
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -118,16 +120,17 @@ export function createCuppingLobbyService({
         const accepted = host || Boolean(own?.submitted)
         const stage = current.workflow.manualStage?.index
         const ready = current.stageReady
-        const stageReadiness = !current.revealed && ready && (stage === 4 || stage === 5) ? {
+        const stageReadiness = !current.revealed && !current.cancelled && ready && (stage === 4 || stage === 5) ? {
           stageIndex:stage, ownReady: Boolean(own && ready.includes(own.id)),
           ...(host ? {ready:current.workflow.members.filter(member => ready.includes(member.id)).length,
             people:current.workflow.members.map((member,index) => ({number:index+1,ready:ready.includes(member.id)}))} : {}),
         } : undefined
         return {
-          ...lobbyView(current.workflow, actor, current.revealedAt ?? time),
+          ...lobbyView(current.workflow, actor, current.revealedAt ?? current.cancelledAt ?? time),
           ...(current.revealed ? {revealed:true} : {}),
+          ...(current.cancelled ? {cancelled:true} : {}),
           ...(stageReadiness ? {stageReadiness} : {}),
-          canSubmit:!current.revealed && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
+          canSubmit:!current.revealed && !current.cancelled && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted
             ? descriptive ? { descriptiveResults:descriptiveRoomSummary(current.workflow.setup.lots,Object.values(current.descriptions ?? {})) } : {
@@ -139,12 +142,18 @@ export function createCuppingLobbyService({
         }
       }
       if (action === 'read') return { status:200, body:view(state) }
+      if (state.cancelled) return action === 'cancel' && host ? {status:200,body:view(state)} : fail(409,'room-closed')
 
       // An older installed PWA must not consume a descriptive seat it cannot complete.
       if (action === 'join' && descriptive && !descriptiveClient) return fail(409,'descriptive-client-required')
       if (action === 'join' && state.stageReady && !readinessClient) return fail(409,'stage-readiness-client-required')
       let next: LobbyRecord
-      if (action === 'join-host') {
+      if (action === 'cancel') {
+        if (!host) return fail(403,'host-required')
+        if (state.revealed) return fail(409,'room-closed')
+        const stopped = setRoomTimerPaused(state.workflow,true,time)
+        next = {...state,cancelled:true,cancelledAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
+      } else if (action === 'join-host') {
         if (!host) return fail(403,'host-required')
         const result = joinRoom(state.workflow,scoringId)
         if (!result.ok) return fail(409,result.reason)

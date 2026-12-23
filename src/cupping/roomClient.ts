@@ -1,5 +1,7 @@
+import type { HostAuth } from './hostAuth'
 import type { RoomRoster, RoomStep } from './roomWorkflow'
 import type { RoomCvaDraft } from './RoomCvaBallot'
+import { readRoomReport } from './roomReportArchive'
 
 export type LobbyView = {
   phase:'waiting'|'running'
@@ -12,6 +14,7 @@ export type LobbyView = {
   submitted?:boolean
   canSubmit?:boolean
   stageReadiness?:{stageIndex:number;ownReady:boolean;ready?:number;people?:{number:number;ready:boolean}[]}
+  cancelled?:boolean
   revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
   results?:{name:string;count:number;mean:number|null;spread:number|null}[]
@@ -25,6 +28,12 @@ const base = '/rooms'
 const transport = (route:string) => '/api/cupping-room?path=' + encodeURIComponent(route)
 
 export class RoomCreationError extends Error {}
+export class RoomExpiredError extends Error {
+  constructor() { super('Комната больше недоступна или срок её действия истёк.') }
+}
+export class HostSessionExpired extends RoomCreationError {
+  constructor() { super('Сессия истекла. Войдите снова. Настройки комнаты сохранены на экране.') }
+}
 
 
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
@@ -37,12 +46,15 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
   if (key) headers.authorization = 'Bearer ' + key
   if (data !== undefined) headers['content-type'] = 'application/json'
   const response = await fetch(transport(path), {
-    method, headers, body:data === undefined ? undefined : JSON.stringify(data),
+    method, headers, redirect:'error', body:data === undefined ? undefined : JSON.stringify(data),
     cache:'no-store', signal:signal ?? AbortSignal.timeout(6000),
   })
   if (!response.ok) {
     if (method === 'POST' && path === base) {
       const problem = await response.json().catch(() => null)
+      if (problem?.code === 'host-session-required') throw new HostSessionExpired()
+      if (problem?.code === 'host-not-allowed') throw new RoomCreationError('У аккаунта нет действующего права создавать комнаты. Обратитесь к администратору пилота.')
+      if (key && problem?.code === 'room-unavailable') throw new RoomCreationError('Комнаты заняты или сервер недоступен. Попробуйте позже.')
       if (problem?.code === 'host-required') throw new RoomCreationError('Сервер не принял код ведущего. Проверьте, что это код допуска, а не QR или код приглашения гостя.')
       if (problem?.code === 'room-unavailable') throw new RoomCreationError('Не удалось создать комнату. Код мог истечь, уже использоваться или все комнаты сейчас заняты. Проверьте код или попробуйте чуть позже.')
       if (problem?.code === 'invalid-setup') throw new RoomCreationError('Сервер не принял настройки комнаты. Проверьте формат каппинга, число дегустаторов и названия лотов.')
@@ -59,6 +71,7 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
       if (problem?.code === 'timer-paused') throw new Error('Сначала продолжите таймер.')
       if (problem?.code === 'room-closed') throw new Error('Каппинг уже завершён.')
     }
+    if (response.status === 404 && (await response.json().catch(() => null))?.code === 'room-not-found') throw new RoomExpiredError()
     throw new Error(response.status === 404 ? 'Комната не найдена или истекла.' : 'Команда не подтверждена сервером. Попробуйте ещё раз.')
   }
   return response.json()
@@ -67,6 +80,9 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
 const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
 
 const slot = (id: string) => 'bm-room-session:' + id
+const hostedPrefix = 'bm-room-hosted:'
+const endedSlot = (id:string) => 'bm-room-ended:'+id
+export function markRoomEnded(id:string,reason:'cancelled'|'expired') { localStorage.setItem(endedSlot(id),reason) }
 export function roomCredential(id: string): Credential {
   const previous = localStorage.getItem(slot(id))
   if (previous !== null) {
@@ -81,13 +97,19 @@ export function roomCredential(id: string): Credential {
   return saved
 }
 
-export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boolean;organizerCode:boolean;groupMethods:('sca-103-2024'|'sca-104-2024')[]}> {
+export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boolean;hostAuth?:HostAuth;organizerCode:boolean;groupMethods:('sca-103-2024'|'sca-104-2024')[]}> {
   try {
     const status = await request('/status','GET',undefined,undefined,signal)
-    return {enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
+    const auth = status?.hostAuth
+    const hostAuth = typeof auth?.url === 'string' && typeof auth.publishableKey === 'string' &&
+      auth.publishableKey.startsWith('sb_publishable_') &&
+      (/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(auth.url) ||
+        (import.meta.env.DEV && auth.url === location.origin && location.hostname === '127.0.0.1'))
+      ? auth : undefined
+    return {hostAuth,enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
   } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }
-export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) {
+export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, organizerCode?:string, accessToken?:string) {
   const pendingSlot = 'bm-room-pending-create'
   const setup = JSON.stringify(roster)
   const pending = JSON.parse(localStorage.getItem(pendingSlot) ?? 'null')
@@ -95,9 +117,11 @@ export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, org
     validToken(pending.id) && validToken(pending.key) ? {id:pending.id,key:pending.key} : {id:randomToken(),key:randomToken()}
   localStorage.setItem(pendingSlot,JSON.stringify({...creation,setup,until:Date.now()+4*60*60_000}))
   localStorage.setItem(slot(creation.id),JSON.stringify({kind:'host',key:creation.key}))
-  const {id,hostKey} = await request(base,'POST',undefined,{...roster,creation,stageReadiness:true},undefined,organizerCode)
+  const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true},undefined,organizerCode)
   if (id !== creation.id || hostKey !== creation.key) throw new Error('Сервер не подтвердил создание комнаты.')
-  localStorage.setItem('bm-room-active-host', JSON.stringify({id,until:Date.now()+4*60*60_000}))
+  const hosted = {id,until:Date.now()+4*60*60_000,lots:roster.lots}
+  localStorage.setItem(hostedPrefix+id,JSON.stringify(hosted))
+  localStorage.setItem('bm-room-active-host', JSON.stringify(hosted))
   localStorage.removeItem(pendingSlot)
   return id
 }
@@ -109,20 +133,41 @@ export function hasRoomSession(id: string): boolean {
   } catch { return false }
 }
 
-export function activeHostedRoom():string|undefined {
+type HostedRoom = {id:string;until:number;lots?:string[]}
+export function activeHostedRooms():HostedRoom[] {
   try {
-    const value = JSON.parse(localStorage.getItem('bm-room-active-host') ?? 'null')
-    if (!value || !validToken(value.id) || typeof value.until !== 'number' || value.until <= Date.now()) return
-    const saved = JSON.parse(localStorage.getItem(slot(value.id)) ?? 'null')
-    if (saved?.kind === 'host' && validToken(saved.key)) return value.id
-  } catch { /* Do not overwrite any data on a failed read. */ }
+    const rooms = new Map<string,HostedRoom>()
+    const add = (raw:string|null, expectedId?:string) => {
+      if (raw === null) return
+      try {
+        const value = JSON.parse(raw)
+        if (!value || !validToken(value.id) || (expectedId !== undefined && expectedId !== value.id) ||
+            typeof value.until !== 'number' || value.until <= Date.now()) return
+        const saved = JSON.parse(localStorage.getItem(slot(value.id)) ?? 'null')
+        if (saved?.kind !== 'host' || !validToken(saved.key) || readRoomReport(value.id) ||
+            ['cancelled','expired'].includes(localStorage.getItem(endedSlot(value.id)) ?? '')) return
+        const lots = Array.isArray(value.lots) && value.lots.every((lot:unknown) => typeof lot === 'string') ? value.lots : undefined
+        rooms.set(value.id,{id:value.id,until:value.until,lots})
+      } catch { /* Corrupt archived metadata never replaces preserved keys. */ }
+    }
+    add(localStorage.getItem('bm-room-active-host'))
+    for(let i=0;i<localStorage.length;i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(hostedPrefix)) add(localStorage.getItem(key),key.slice(hostedPrefix.length))
+    }
+    return [...rooms.values()].sort((a,b) => b.until-a.until || a.id.localeCompare(b.id))
+  } catch { return [] }
+}
+
+export function activeHostedRoom():string|undefined {
+  return activeHostedRooms()[0]?.id
 }
 
 export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promise<LobbyView> {
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number): Promise<LobbyView> {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number): Promise<LobbyView> {
   return request(base + '/' + id + '/' + action, 'POST', key, action === 'ready' ? {stageIndex,ready:partialConfirmed} : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
     intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
   } : ({

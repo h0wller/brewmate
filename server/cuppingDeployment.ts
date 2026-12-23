@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createCuppingLobbyService } from './cuppingLobby.js'
-import { cuppingLobbyHttp } from './cuppingLobbyHttp.js'
+import { cuppingLobbyHttp, HostAccessDenied } from './cuppingLobbyHttp.js'
 import { lobbyRpcStore } from './cuppingLobbyRpc.js'
 import { cuppingProtocol } from './cuppingProtocol.js'
 
@@ -28,11 +28,14 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
       data === primary || data === 'https://atdesokgnkobwwbkmthi.supabase.co' ||
       !key?.startsWith('sb_publishable_') || !token || !opaque.test(token)) return OFF
 
+  const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key} : undefined
   const store = lobbyRpcStore(async (action,args) => {
     const response = await fetcher(data + '/rest/v1/rpc/bm_cupping_v1_' + action,{
       method:'POST',headers:{apikey:key,'content-type':'application/json'},
       body:JSON.stringify({...args,p_token:token}),redirect:'error',signal:AbortSignal.timeout(2200),
     })
+    if (action === 'create' && response.status === 403 && (await response.json()).code === 'PT403')
+      throw new HostAccessDenied()
     if (!response.ok) throw new Error('Room store unavailable.')
     return response.json()
   })
@@ -42,6 +45,20 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     // Returning the digest is NOT a successful redemption. Only the atomic create RPC consumes it.
     authorizeHost:async request => {
       const code = request.headers.get('x-cupping-organizer')
+      const authorization = request.headers.get('authorization')
+      if (authorization !== null) {
+        if (!hostAuth || code !== null || !/^Bearer [^\s,]+$/.test(authorization)) return false
+        // Ask this room project's Auth server. Never trust a client-supplied id or JWT payload.
+        const response = await fetcher(data + '/auth/v1/user', {
+          headers:{apikey:key, authorization}, redirect:'error', cache:'no-store', signal:AbortSignal.timeout(2500),
+        })
+        if (response.status >= 500 || response.status === 429) throw new Error('Auth unavailable')
+        if (!response.ok) return false
+        const user = await response.json()
+        if (!user?.email || !user.email_confirmed_at || user.is_anonymous || typeof user.id !== 'string' ||
+            !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(user.id)) return false
+        return 'host:' + user.id
+      }
       return code && opaque.test(code) ? createHash('sha256').update(code).digest('hex') : false
     },
   })
@@ -54,7 +71,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     if (url.origin !== origin) return OFF()
     if (url.searchParams.size === 1 && url.searchParams.has('path')) {
       const path = url.searchParams.get('path')
-      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal|ready))?)?)$/.test(path)) return OFF()
+      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal|ready|cancel))?)?)$/.test(path)) return OFF()
       const canonical = '/api/cupping' + path
       // Vercel can pass the public path together with the rewrite destination query.
       if (url.pathname !== '/api/cupping-room' && url.pathname !== canonical) return OFF()
@@ -78,7 +95,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/api/cupping/status' && !url.search) {
       if (!await statusReady()) return OFF()
-      return Response.json({enabled:true,organizerCode:true,...(descriptiveEnabled ? {groupMethods:['sca-103-2024','sca-104-2024']} : {})},{headers:{'cache-control':'no-store'}})
+      return Response.json({enabled:true,organizerCode:true,hostAuth,...(descriptiveEnabled ? {groupMethods:['sca-103-2024','sca-104-2024']} : {})},{headers:{'cache-control':'no-store'}})
     }
     return route(request)
   }

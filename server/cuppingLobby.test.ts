@@ -353,3 +353,39 @@ it('requires explicit current-pass readiness in newly created rooms, without exp
   for (const stageIndex of [1,2,3,4,5])
     expect(await legacy.api.room(id,hostKey,'advance',{stageIndex})).toMatchObject({status:200})
 })
+
+it('cancels a waiting or running room only by its host and never loses previously revealed results', async () => {
+  const f = fixture(cuppingProtocol)
+  await f.api.create({...setup,stageReadiness:true,hostTastes:true},true)
+  await f.api.room(id,a,'join',undefined,true,true)
+  await f.api.room(id,hostKey,'start')
+  expect(await f.api.room(id,a,'cancel')).toMatchObject({status:403})
+  expect(await f.api.room(id,hostKey,'cancel')).toMatchObject({status:200,body:{cancelled:true,canSubmit:false}})
+  const saved = f.record()
+  expect(await f.restart().room(id,hostKey,'cancel')).toMatchObject({status:200,body:{cancelled:true}})
+  expect(f.record()).toEqual(saved)
+  for(const [key,action,data] of [
+    [a,'ready',{stageIndex:4,ready:true}], [a,'join',undefined], [hostKey,'advance',{stageIndex:0}],
+    [hostKey,'resume',undefined], [hostKey,'reveal',undefined], [a,'submit',[]],
+  ] as const) {
+    expect(await f.api.room(id,key,action,data,true,true)).toMatchObject({status:409,body:{code:'room-closed'}})
+  }
+  expect(await f.api.room(id,a,'read')).toMatchObject({status:200,body:{cancelled:true,canSubmit:false}})
+  expect((await f.api.room(id,a,'read')).body).not.toHaveProperty('results')
+  const waiting = fixture(cuppingProtocol)
+  await waiting.api.create(setup,true)
+  expect(await waiting.api.room(id,hostKey,'cancel')).toMatchObject({status:200,body:{cancelled:true}})
+  expect(await waiting.api.room(id,a,'join')).toMatchObject({status:409,body:{code:'room-closed'}})
+  const revealed = fixture()
+  await revealed.api.create(setup,true)
+  await revealed.api.room(id,a,'join')
+  await revealed.api.room(id,b,'join')
+  await revealed.api.room(id,hostKey,'start')
+  const card = {quality:Array(8).fill(7),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  await revealed.api.room(id,a,'submit',[card,card])
+  await revealed.api.room(id,b,'submit',[card,card])
+  await revealed.api.room(id,hostKey,'reveal')
+  const before = revealed.record()
+  expect(await revealed.api.room(id,hostKey,'cancel')).toMatchObject({status:409,body:{code:'room-closed'}})
+  expect(revealed.record()).toEqual(before)
+})

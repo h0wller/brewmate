@@ -65,18 +65,21 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlo
     } else onAdvance()
   }
   return <>
-    <p role="timer" aria-label="Время этапа">{format(seconds)}</p>
-    {!stopped && clock.paused && <p>Таймер на паузе</p>}
-    {canControl && !stopped && clock.stageIndex !== undefined && <>
-      <button type="button" className="btn secondary" disabled={busy} onClick={onPause}>
+    <div className="room-stage-clock">
+      <p role="timer" aria-label="Время этапа">{format(seconds)}</p>
+      {canControl && !stopped && clock.stageIndex !== undefined && <button type="button" className="btn secondary" disabled={busy} onClick={onPause}>
         {clock.paused ? 'Продолжить таймер' : 'Пауза'}
-      </button>
+      </button>}
+    </div>
+    {!stopped && clock.paused && <p className="small">Таймер на паузе</p>}
+    {!stopped && isInfusion && wait > 0 && <p className="small">До подтверждения корки: {format(wait)}</p>}
+    {canControl && !stopped && clock.stageIndex !== undefined && <>
       {clock.next && <button type="button" className="btn" disabled={busy || nextBlocked || Boolean(clock.paused) || wait > 0}
         onClick={requestAdvance}>Подтвердить следующий этап</button>}
     </>}
     {canControl && <dialog ref={dialog} className="room-stage-confirm" aria-labelledby={promptId}>
       <h2 id={promptId}>Разрушить корку?</h2>
-      <p>Минимальное время выдержки прошло. Подтвердите разрушение корки или продолжите ожидание.</p>
+      <p>Минимальная выдержка прошла. Можно разрушить корку или подождать.</p>
       <button type="button" className="btn secondary" autoFocus onClick={() => dialog.current?.close()}>Подождать</button>
       <button type="button" className="btn" disabled={!canPrompt} onClick={() => {
         dialog.current?.close()

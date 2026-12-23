@@ -46,7 +46,7 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
   return <section className="room-ballot" aria-label="Ваши оценки">
     <h2>Ваши оценки</h2>
     <p role="status">{stageOnly || descriptiveStageOnly ? 'Лоты с заполненными полями' : 'Заполнено лотов'}: {completed(lots)} из {lots.length}</p>
-    <div role="group" aria-label="Лоты">
+    <div className="room-lot-picker" role="group" aria-label="Лоты">
       {lots.map((lot, index) => <button key={lot.id} type="button"
         className={'chip' + (lot.id === selected.id ? ' on' : '')}
         aria-controls={panel} aria-pressed={lot.id === selected.id}
