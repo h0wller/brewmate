@@ -1,13 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
 import type { PairingStore } from './pairing.js'
+import { PairingQuotaError } from './pairing.js'
 
 /* PairingStore поверх существующего PostgreSQL/Supabase через SECURITY DEFINER RPC.
    Тот же протокол и тот же PairingService, что у файлового пилота: меняется только
    хранилище. CAS выполняет один UPDATE ... WHERE version = p_version в базе,
    поэтому он атомарен между независимыми процессами.
 
-   Клиент обязан работать с ключом service_role на сервере. В браузер этот модуль
-   не попадает: anon/authenticated не имеют доступа к таблице и функциям. */
+   Клиент создаётся только на сервере: публичный anon/publishable ключ и серверный
+   RPC-токен; service_role не нужен. В браузер этот модуль не попадает: прямой доступ
+   anon/authenticated к таблице закрыт, четыре SECURITY DEFINER RPC доступны роли anon
+   только с digest серверного токена. */
 
 export type PairingRpcResult = { data: unknown; error: { message: string; code?: string } | null }
 export type PairingRpcClient = {
@@ -26,7 +29,12 @@ export function createPairingRpcStore({ client, prefix = 'pairing_', token }: {
   const rpc = async (action: string, args: Record<string, unknown>): Promise<unknown> => {
     const name = prefix + action
     const { data, error } = await client.rpc(name, token === undefined ? args : { ...args, p_token: token })
-    if (error) throw new Error(name + ': ' + error.message)
+    if (error) {
+      if (error.code === '54000' && /limit reached/i.test(error.message)) {
+        throw new PairingQuotaError(name + ': ' + error.message)
+      }
+      throw new Error(name + ': ' + error.message)
+    }
     return data
   }
   const booleanReply = (name: string, data: unknown): boolean => {
@@ -65,7 +73,7 @@ export function createPairingRpcStore({ client, prefix = 'pairing_', token }: {
   }
 }
 
-/* Секрет читается только на сервере из окружения; в клиентский код он не попадает. */
+/* Клиент и ключ читаются только на сервере из окружения; в клиентский код они не попадают. */
 export function pairingRpcClientFromEnv(env: Record<string, string | undefined> = process.env): PairingRpcClient {
   const url = env.PAIRING_SUPABASE_URL
   const key = env.PAIRING_SUPABASE_KEY

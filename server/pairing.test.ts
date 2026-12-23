@@ -203,7 +203,7 @@ describe('pairing HTTP boundary', () => {
   function httpFixture(options: { maxBody?: number; maxSnapshotBytes?: number; rateLimit?: number; now?: () => number } = {}) {
     const f = fixture(options)
     const http = pairingHttp({
-      service: f.api, origin,
+      service: f.api, origin, trustProxyHeaders: true,
       ...(options.maxBody ? { maxBody: options.maxBody } : {}),
       ...(options.rateLimit ? { rateLimit: options.rateLimit } : {}),
       ...(options.now ? { now: options.now } : {}),
@@ -281,6 +281,37 @@ describe('pairing HTTP boundary', () => {
     expect(limited.headers.get('retry-after')).toBe('60')
     time += 60_000
     expect((await read()).status).toBe(200)
+  })
+
+  it('shares the limit across session ids and keeps active client buckets when the map fills', async () => {
+    const { call } = httpFixture({ rateLimit: 2, now: () => 1_000 })
+    const read = (sessionId: string, headers: Record<string, string> = {}) => call(`/api/pairing/sessions/${sessionId}`, {
+      method: 'GET', headers: { authorization: 'Bearer ' + hostKey, ...headers },
+    })
+
+    // Произвольные id сессий не создают отдельные корзины одному клиенту.
+    expect((await read('1'.repeat(32))).status).toBe(404)
+    expect((await read('2'.repeat(32))).status).toBe(404)
+    expect((await read('3'.repeat(32))).status).toBe(429)
+
+    // Разные адреса заполняют ограниченную карту, но активная корзина не вытесняется.
+    const active = { 'x-forwarded-for': '203.0.113.7' }
+    const churnIp = (index: number) => '10.' + [(index >> 16) & 255, (index >> 8) & 255, index & 255].join('.')
+    expect((await read(id, active)).status).toBe(404)
+    expect((await read(id, active)).status).toBe(404)
+    for (let index = 0; index < 1100; index++) await read(id, { 'x-forwarded-for': churnIp(index) })
+    expect((await read(id, active)).status).toBe(429)
+    expect((await read(id, { 'x-forwarded-for': '198.51.100.9' })).status).toBe(429)
+  })
+
+  it('ignores client-supplied IP headers unless the proxy is trusted', async () => {
+    const f = fixture()
+    const http = pairingHttp({ service: f.api, origin, rateLimit: 1, now: () => 1_000 })
+    const read = (ip: string) => http(new Request(origin + `/api/pairing/sessions/${id}`, {
+      headers: { authorization: 'Bearer ' + hostKey, 'x-real-ip': ip, 'x-forwarded-for': ip },
+    }))
+    expect((await read('203.0.113.1')).status).toBe(404)
+    expect((await read('203.0.113.2')).status).toBe(429)
   })
 
   it('bounds the done marker body and accepts it only from the claimed guest', async () => {

@@ -23,15 +23,15 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
-async function fixture() {
+async function fixture(options: { maxSessions?: number; maxBytes?: number } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'brewmate-pairing-'))
   dirs.push(dir)
   let clock = 1_000_000
   const now = () => clock
-  const store = createPairingFileStore({ dir, now })
+  const store = createPairingFileStore({ dir, now, ...options })
   const service = createPairingService({ store, now })
   /* Новый экземпляр сервиса и хранилища над тем же каталогом = перезапуск процесса. */
-  const restart = () => createPairingService({ store: createPairingFileStore({ dir, now }), now })
+  const restart = () => createPairingService({ store: createPairingFileStore({ dir, now, ...options }), now })
   const publish = (api = service) => api.publish(hostKey, { id, data: snapshot(), updated_at: iso(clock) })
   return { dir, store, service, restart, setTime: (value: number) => { clock = value }, publish }
 }
@@ -151,6 +151,38 @@ describe('pairing file store: durable relay sessions', () => {
     // Повтор отзыва после потери ответа идемпотентен и после перезапуска.
     expect((await restarted.revoke(id, guestKey, { target: 'guest' })).status).toBe(200)
     expect((await restarted.read(id, hostKey)).status).toBe(200)
+  })
+
+  it('enforces the total session quota atomically before writing another file', async () => {
+    const f = await fixture({ maxSessions: 1 })
+    const first = '1'.repeat(32)
+    const second = '2'.repeat(32)
+    const publish = (session: string) => f.service.publish(hostKey, { id: session, data: snapshot(), updated_at: iso(1_000_000) })
+    const results = await Promise.all([publish(first), publish(second)])
+    expect(results.map(result => result.status).sort()).toEqual([201, 429])
+    expect(results.find(result => result.status === 429)).toEqual({ status: 429, body: { code: 'quota-exceeded' } })
+    expect(await readdir(f.dir)).toEqual([results[0].status === 201 ? first + '.json' : second + '.json'])
+  })
+
+  it('enforces total bytes across creates and updates without replacing the old row', async () => {
+    const create = await fixture({ maxBytes: 1100 })
+    const first = '1'.repeat(32)
+    expect((await create.service.publish(hostKey, {
+      id: first, data: snapshot({ pad: 'x'.repeat(300) }), updated_at: iso(1_000_000),
+    })).status).toBe(201)
+    expect(await create.service.publish(hostKey, {
+      id: '2'.repeat(32), data: snapshot({ pad: 'x'.repeat(300) }), updated_at: iso(1_000_000),
+    })).toEqual({ status: 429, body: { code: 'quota-exceeded' } })
+    expect(await readdir(create.dir)).toEqual([first + '.json'])
+
+    const update = await fixture({ maxBytes: 1100 })
+    const second = '2'.repeat(32)
+    expect((await update.service.publish(hostKey, { id: first, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
+    expect((await update.service.publish(hostKey, { id: second, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
+    expect(await update.service.update(first, hostKey,
+      { data: snapshot({ pad: 'y'.repeat(600) }), updated_at: iso(1_000_001) }, iso(1_000_000)))
+      .toEqual({ status: 429, body: { code: 'quota-exceeded' } })
+    expect((await update.service.read(first, hostKey)).body).toMatchObject({ data: snapshot(), updatedAt: iso(1_000_000) })
   })
 
   it('keeps CAS on finish so a repeated completion does not duplicate records', async () => {

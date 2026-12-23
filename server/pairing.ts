@@ -27,6 +27,9 @@ export type PairingStore = {
 type Reply = { status: number; body: Record<string, unknown> }
 const fail = (status: number, code: string): Reply => ({ status, body: { code } })
 
+/** Общая квота хранилища исчерпана; HTTP-граница отвечает 429, а не 500. */
+export class PairingQuotaError extends Error {}
+
 const validToken = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s)
 const validDigest = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
 const validIso = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(s) && Number.isFinite(Date.parse(s))
@@ -92,7 +95,12 @@ export function createPairingService({
       if (state.expiresAt <= time) return fail(410, 'pair-expired')
       const outcome = fn(state, time)
       if (!outcome.state) return outcome.reply
-      if (await store.replace(id, row.version, outcome.state)) return outcome.reply
+      try {
+        if (await store.replace(id, row.version, outcome.state)) return outcome.reply
+      } catch (error) {
+        if (error instanceof PairingQuotaError) return fail(429, 'quota-exceeded')
+        throw error
+      }
     }
     return fail(503, 'pair-busy')
   }
@@ -113,7 +121,12 @@ export function createPairingService({
       createdAt: time,
       expiresAt: time + sessionTtlMs,
     }
-    if (!(await store.create(id, state))) return fail(409, 'session-exists')
+    try {
+      if (!(await store.create(id, state))) return fail(409, 'session-exists')
+    } catch (error) {
+      if (error instanceof PairingQuotaError) return fail(429, 'quota-exceeded')
+      throw error
+    }
     return { status: 201, body: { id } }
   }
 

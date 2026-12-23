@@ -6,10 +6,11 @@ import type { PairingRpcClient } from './pairingRpcStore.js'
 /* Production-совместимый вход relay. Выключен по умолчанию: без явных переменных
    окружения endpoint отвечает 503 и ничего не читает и не пишет.
 
-   Серверная авторизация: секрет базы (service role key) есть только здесь, в
-   серверном окружении; клиент доказывает доступ к сессии host/guest/QR-ключами,
-   которые сервер сверяет с digest'ами в базе. Прямой доступ anon/authenticated к
-   таблице и функциям запрещён в SQL. */
+   В серверном окружении живут публичный anon/publishable ключ и серверный
+   RPC-токен (digest в bm_pairing_v1.access); service_role не используется.
+   Клиент доказывает доступ к сессии host/guest/QR-ключами, а SQL закрывает
+   схему и таблицу для anon/authenticated/service_role и разрешает четыре RPC
+   только роли anon с проверкой серверного токена. */
 
 const supabaseUrl = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/
 // Явный denylist: даже без VITE_SUPABASE_URL в runtime основная production-база отклоняется.
@@ -56,6 +57,8 @@ export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
     service, origin, now,
     rateLimit: limit(env.PAIRING_RATE_LIMIT, 120, 600),
     maxBody: bodyLimit,
+    // Vercel перезаписывает X-Real-IP/X-Forwarded-For адресом клиента.
+    trustProxyHeaders: true,
   })
 
   /* TTL-очистка ленивая: не чаще раза в 10 минут на инстанс, ошибка базы не
@@ -73,11 +76,14 @@ export function pairingDeployment(env: NodeJS.ProcessEnv, options: {
     const url = new URL(request.url)
     if (url.origin !== origin) return OFF()
     let canonical = request
-    if (url.pathname === '/api/pairing' && url.searchParams.size === 1 && url.searchParams.has('path')) {
-      // Vercel rewrite: /api/pairing/<...> приходит как /api/pairing?path=/<...>.
+    if (url.searchParams.size === 1 && url.searchParams.has('path')) {
+      // Vercel rewrite: /api/pairing/<...> приходит как /api/pairing?path=/<...>,
+      // а при сохранении публичного пути — /api/pairing/<...>?path=/<...>.
       const path = url.searchParams.get('path') ?? ''
       if (!/^\/(?:sessions(?:\/[a-f0-9]{32}(?:\/(?:qr|preview|claim|revoke|status|done))?)?)?$/.test(path)) return OFF()
-      canonical = new Request(origin + '/api/pairing' + path, request)
+      const canonicalPath = '/api/pairing' + path
+      if (url.pathname !== '/api/pairing' && url.pathname !== canonicalPath) return OFF()
+      canonical = new Request(origin + canonicalPath, request)
     } else if (url.pathname !== '/api/pairing' && !url.pathname.startsWith('/api/pairing/')) {
       return OFF()
     }

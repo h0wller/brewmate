@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import type { createPairingService } from './pairing.js'
 
 type PairingService = ReturnType<typeof createPairingService>
@@ -51,10 +52,12 @@ const bodyError = (result: { ok: false; tooLarge?: boolean }, tooLargeCode = 'sn
 
 /** Not registered in production. The deployment supplies an explicit origin and transport. */
 const CONTROL_BODY = 16 * 1024
+const MAX_CLIENT_BUCKETS = 1024
+const OVERFLOW_CLIENT = '\0overflow'
 
 export function pairingHttp({
   service, origin, maxBody = 8 * 1024 * 1024, now = Date.now,
-  rateLimit = 120, rateWindowMs = 60_000,
+  rateLimit = 120, rateWindowMs = 60_000, trustProxyHeaders = false,
 }: {
   service: PairingService
   origin: string
@@ -63,20 +66,27 @@ export function pairingHttp({
   /** Запросов на клиента за окно; защита relay от флуда публикациями и чтениями. */
   rateLimit?: number
   rateWindowMs?: number
+  /** Доверять IP-заголовкам можно только за прокси, который их перезаписывает (Vercel). */
+  trustProxyHeaders?: boolean
 }) {
   const buckets = new Map<string, { start: number; count: number }>()
-  const rateLimited = (request: Request, scope: string): Response | null => {
-    // За обратным прокси адрес ставит deployment; в loopback-стенде ключ один.
-    // Ограничение по клиенту и сессии: занятая сессия не блокирует остальные.
-    const client = (request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local') + ':' + scope
+  // Vercel перезаписывает X-Real-IP/X-Forwarded-For адресом клиента; в loopback один 'local'.
+  const clientKey = (request: Request) => {
+    if (!trustProxyHeaders) return 'local'
+    const candidate = request.headers.get('x-real-ip')?.trim()
+      || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    return candidate && isIP(candidate) ? candidate : 'local'
+  }
+  const rateLimited = (request: Request): Response | null => {
     const time = now()
-    if (buckets.size > 1000) {
+    let client = clientKey(request)
+    // Лимит общий на клиента, а не на произвольный id сессии. Активные корзины не
+    // вытесняются: новые клиенты сверх предела делят одну overflow-корзину.
+    if (!buckets.has(client) && buckets.size >= MAX_CLIENT_BUCKETS - 1) {
       for (const [key, value] of buckets) {
-        if (buckets.size <= 1000) break
         if (time - value.start >= rateWindowMs) buckets.delete(key)
       }
-      // Заголовок клиента может порождать уникальные ключи: держим жёсткий предел карты.
-      while (buckets.size > 1000) buckets.delete(buckets.keys().next().value as string)
+      if (!buckets.has(client) && buckets.size >= MAX_CLIENT_BUCKETS - 1) client = OVERFLOW_CLIENT
     }
     const bucket = buckets.get(client)
     if (!bucket || time - bucket.start >= rateWindowMs) {
@@ -105,7 +115,7 @@ export function pairingHttp({
     if (url.origin !== origin || url.search) return reply(404, { code: 'not-found' })
 
     if (url.pathname === '/api/pairing/sessions') {
-      const limited = rateLimited(request, 'publish')
+      const limited = rateLimited(request)
       if (limited) return limited
       if (request.method !== 'POST') return reply(405, { code: 'method-not-allowed' })
       if (request.headers.get('origin') !== origin) return reply(403, { code: 'origin-rejected' })
@@ -120,7 +130,7 @@ export function pairingHttp({
     const match = url.pathname.match(/^\/api\/pairing\/sessions\/([a-f0-9]{32})(?:\/(qr|preview|claim|revoke|status|done))?$/)
     if (!match) return reply(404, { code: 'not-found' })
     const [, id, action] = match
-    const limited = rateLimited(request, id)
+    const limited = rateLimited(request)
     if (limited) return limited
 
     if (!action) {

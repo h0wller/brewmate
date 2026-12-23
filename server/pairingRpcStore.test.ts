@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PairingQuotaError } from './pairing'
 import { createPairingRpcStore } from './pairingRpcStore'
 import type { PairingRpcClient, PairingRpcResult } from './pairingRpcStore'
 import type { PairingRecord } from './pairing'
@@ -57,5 +58,12 @@ describe('pairing RPC store', () => {
     await expect(createPairingRpcStore(client(() => ({ data: 2, error: null }))).sweep()).resolves.toBe(2)
     await expect(createPairingRpcStore(client(() => ({ data: -1, error: null }))).sweep())
       .rejects.toThrow(/неожиданный ответ/)
+  })
+
+  it('maps a database quota denial to PairingQuotaError', async () => {
+    const fake = client(() => ({ data: null, error: { message: 'pairing session limit reached', code: '54000' } }))
+    await expect(createPairingRpcStore(fake).create('a'.repeat(32), state)).rejects.toBeInstanceOf(PairingQuotaError)
+    const tooLarge = client(() => ({ data: null, error: { message: 'pairing snapshot is too large', code: '54000' } }))
+    await expect(createPairingRpcStore(tooLarge).create('a'.repeat(32), state)).rejects.not.toBeInstanceOf(PairingQuotaError)
   })
 })

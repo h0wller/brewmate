@@ -138,13 +138,27 @@ describe('pairing deployment endpoint', () => {
     await publish(handler)
     // POST с телом через rewrite: method, заголовки и тело должны сохраниться.
     const rewriteId = 'f'.repeat(32)
+    const rewriteBody = { id: rewriteId, data: snapshot, updated_at: new Date().toISOString() }
     const rewritePublish = await handler(call('/api/pairing?path=/sessions', {
       method: 'POST',
       headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
-      body: json({ id: rewriteId, data: snapshot, updated_at: new Date().toISOString() }),
+      body: json(rewriteBody),
     }))
     expect(rewritePublish.status).toBe(201)
     expect(memory.rows.has(rewriteId)).toBe(true)
+    // Vercel может сохранить публичный путь rewrite вместе с query destination.
+    const publicRewriteId = '1'.repeat(32)
+    const publicRewrite = await handler(call('/api/pairing/sessions?path=/sessions', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      body: json({ ...rewriteBody, id: publicRewriteId }),
+    }))
+    expect(publicRewrite.status).toBe(201)
+    expect(memory.rows.has(publicRewriteId)).toBe(true)
+    const foreignPath = await handler(call('/api/pairing/other?path=/sessions', {
+      headers: { authorization: 'Bearer ' + hostKey },
+    }))
+    expect(foreignPath.status).toBe(503)
     const rewritten = await handler(call(`/api/pairing?path=/sessions/${sessionId}`, {
       headers: { authorization: 'Bearer ' + hostKey },
     }))
@@ -161,7 +175,7 @@ describe('pairing deployment endpoint', () => {
   it('sweeps lazily at most once per interval and applies the configured rate limit', async () => {
     let time = 1_000_000
     const memory = memoryClient()
-    const handler = pairingDeployment({ ...env, PAIRING_RATE_LIMIT: '2' }, { client: memory.client, now: () => time })
+    const handler = pairingDeployment({ ...env, PAIRING_RATE_LIMIT: '3' }, { client: memory.client, now: () => time })
     await publish(handler)
     await publish(handler)
     expect(memory.sweeps()).toBe(1)

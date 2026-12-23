@@ -1,3 +1,4 @@
+import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
@@ -11,19 +12,25 @@ const origin = 'http://127.0.0.1:' + port
 const SNAPSHOT_LIMIT = 8 * 1024 * 1024
 
 /* QA-стенд QR-обмена: тот же сервис, HTTP-граница и файловое хранилище, что в
-   тестах. Сессии лежат в каталоге временных файлов и переживают перезапуск Vite,
-   но остаются временными: TTL 24 часа, sweep при старте. */
+   тестах. Сессии лежат в отдельном временном каталоге запуска, удаляются при
+   остановке стенда и подчиняются тем же TTL 24 часа и квоте, что в проверках. */
 function loopbackPairingFixture(): Plugin {
   return {
     name: 'loopback-pairing-fixture',
     apply: 'serve',
     configureServer(server) {
       let clock = Date.now()
-      const store = createPairingFileStore({ dir: join(tmpdir(), 'brewmate-pairing-qa'), now: () => clock })
+      const dir = mkdtempSync(join(tmpdir(), 'brewmate-pairing-qa-'))
+      const store = createPairingFileStore({ dir, now: () => clock })
       const sweep = () => { void store.sweep().catch(() => undefined) }
       sweep()
       // Периодическая очистка: TTL 24 часа не должен зависеть от перезапуска стенда.
-      setInterval(sweep, 5 * 60_000).unref()
+      const timer = setInterval(sweep, 5 * 60_000)
+      timer.unref()
+      server.httpServer?.once('close', () => {
+        clearInterval(timer)
+        try { rmSync(dir, { recursive: true, force: true }) } catch { /* Windows может держать файл */ }
+      })
       const service = createPairingService({ now: () => clock, store })
       const route = pairingHttp({ service, origin, maxBody: SNAPSHOT_LIMIT })
       server.middlewares.use(async (req, res, next) => {
