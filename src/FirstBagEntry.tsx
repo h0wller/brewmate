@@ -14,8 +14,9 @@ import './firstBag.css'
 const labelTargetKeys = ['name', 'origin', 'variety'] as const
 type LabelTarget = typeof labelTargetKeys[number]
 
-export function FirstBagEntry({ onConfirm }: {
+export function FirstBagEntry({ onConfirm, onCancel }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
+  onCancel?: () => void
 }) {
   const locale = previewLocale(window.location.search)
   const m = firstBagMessages[locale]
@@ -95,6 +96,11 @@ export function FirstBagEntry({ onConfirm }: {
     setBusy(false)
     setStatus('')
     returnFocus.current = focus
+  }
+  const cancel = () => {
+    if (saving) return
+    reset(!onCancel)
+    onCancel?.()
   }
   const manual = () => {
     // Scan failures keep the original as a local reference, not as a new scan.
@@ -338,7 +344,7 @@ export function FirstBagEntry({ onConfirm }: {
       </button>
     </div>}
     {!form && <div className="first-bag-actions">
-      <button ref={cameraButton} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={Boolean(busy)}>
+      <button ref={cameraButton} autoFocus={!!onCancel} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={Boolean(busy)}>
         {file ? m.retake : m.takePhoto}
       </button>
       <button type="button" className="btn secondary" onClick={manual}>{m.manual}</button>
@@ -355,6 +361,7 @@ export function FirstBagEntry({ onConfirm }: {
       {scan && !label.name.trim() ? m.missingName : status}
     </p>}
     {!form && file && labelText}
+    {!form && onCancel && <button type="button" className="btn secondary" onClick={cancel}>{m.cancel}</button>}
     {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)
@@ -393,7 +400,7 @@ export function FirstBagEntry({ onConfirm }: {
       </details>}
       <div className="first-bag-actions">
         <button type="submit" className="btn" disabled={saving}>{m.confirm}</button>
-        <button type="button" className="btn secondary" disabled={saving} onClick={() => reset()}>{m.cancel}</button>
+        <button type="button" className="btn secondary" disabled={saving} onClick={cancel}>{m.cancel}</button>
       </div>
       <BeanGlossary facts={{ ...label, elevationM }} locale={locale} />
     </form>}
