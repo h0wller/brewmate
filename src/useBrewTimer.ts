@@ -5,8 +5,11 @@ import { downsample, flowRateAt, recordSample } from './brewlog/curve'
 import { appendLiveReading, beginLiveReceiptEpoch, breakLiveTrace, createLiveTrace, copyLiveTrace, liveTraceStatus, noLiveReading, LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import {
   beginActiveBrewSession,
+  brewPlanWitness,
+  inspectBrewPlan,
+  type BrewPlanInspection,
   clearActiveBrewSession,
-  restoreActiveBrewSession,
+  projectActiveBrewSession,
   saveActiveBrewSession,
 } from './brewlog/activeSession'
 import { needsWakeLock, type TimerStatus } from './wakeLock'
@@ -47,6 +50,10 @@ export function useBrewTimer(recipe: Recipe) {
   })
   const [lockState, setLockState] = useState<'pending' | 'acquired' | 'busy' | 'unsupported' | 'error'>('pending')
   const [restored, setRestored] = useState(false)
+  const currentWitness = brewPlanWitness(recipe)
+  const originalWitness = useRef<string | null>(null)
+  const [boundWitness, setBoundWitness] = useState<string | null>(null)
+  const [blockedDraft, setBlockedDraft] = useState<Extract<BrewPlanInspection, {kind:'blocked'}> | null>(null)
   const [status, setStatus] = useState<TimerStatus>('idle')
   const statusRef = useRef<TimerStatus>('idle')
   const [elapsed, setElapsed] = useState(0)
@@ -157,8 +164,12 @@ export function useBrewTimer(recipe: Recipe) {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
       return false
     }
+    if (originalWitness.current !== currentWitness) return false
+    const inspection = inspectBrewPlan(storage, recipe.id, currentWitness)
+    if (inspection.kind === 'blocked') { setBlockedDraft(inspection); return false }
     const saved = saveActiveBrewSession(storage, {
       recipeId: recipe.id,
+      planWitness: currentWitness,
       status: nextStatus,
       entryId,
       waterSnapshot: water.current,
@@ -168,7 +179,7 @@ export function useBrewTimer(recipe: Recipe) {
     })
     lastPersistAt.current = savedAt
     return saved
-  }, [recipe.id, storage])
+  }, [recipe.id, storage, currentWitness])
 
   const clearSession = useCallback(() => {
     if (!storage) {
@@ -181,8 +192,18 @@ export function useBrewTimer(recipe: Recipe) {
   /* A recipe draft is read only after this tab owns the recipe's cross-tab lock. */
   useEffect(() => {
     const restore = () => {
-      const session = storage ? restoreActiveBrewSession(storage, recipe.id, total, Date.now(), manualFinish) : null
+      if (!storage) return
+      const inspection = inspectBrewPlan(storage, recipe.id, currentWitness)
+      if (inspection.kind === 'blocked') {
+        setBlockedDraft(inspection)
+        transitionStatus('idle')
+        return
+      }
+      const session = inspection.kind === 'match' ? projectActiveBrewSession(inspection.session, total, Date.now(), manualFinish) : null
       if (!session) return
+      originalWitness.current = currentWitness
+      setBoundWitness(currentWitness)
+      setBlockedDraft(null)
       water.current = session.waterSnapshot
       samples.current = session.samples
       base.current = session.elapsed
@@ -214,19 +235,21 @@ export function useBrewTimer(recipe: Recipe) {
       },
       () => setLockState('error'),
     )
-  }, [manualFinish, persistSession, recipe.id, storage, total])
+  }, [manualFinish, persistSession, recipe.id, storage, total, currentWitness, transitionStatus])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
     [recipe],
   )
 
-  const canControl = lockState === 'acquired' || lockState === 'unsupported'
+  const lockAllowsControl = lockState === 'acquired' || lockState === 'unsupported'
+  const canControl = lockAllowsControl && !blockedDraft &&
+    (!boundWitness || boundWitness === currentWitness)
   const idx = bounds.findIndex(b => elapsed < b)
   const stepIndex = idx === -1 ? bounds.length - 1 : idx
 
   useEffect(() => {
-    if (status !== 'run') return
+    if (status !== 'run' || !canControl) return
     const id = setInterval(() => {
       if (pendingRecord.current) return
       const now = Date.now()
@@ -256,7 +279,7 @@ export function useBrewTimer(recipe: Recipe) {
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus, clearLive])
+  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus, clearLive, canControl])
 
   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
@@ -299,6 +322,15 @@ export function useBrewTimer(recipe: Recipe) {
 
   const start = (selectedWater?: WaterSnapshot) => {
     if (!canControl) return
+    if (storage) {
+      const inspection = inspectBrewPlan(storage, recipe.id, currentWitness)
+      if (inspection.kind !== 'none') {
+        setBlockedDraft(inspection.kind === 'blocked' ? inspection : {kind:'blocked',reason:'unreadable'})
+        return
+      }
+    }
+    originalWitness.current = currentWitness
+    setBoundWitness(currentWitness)
     base.current = 0
     samples.current = []
     liveTrace.current = createLiveTrace()
@@ -317,6 +349,7 @@ export function useBrewTimer(recipe: Recipe) {
       const savedAt = Date.now()
       const result = beginActiveBrewSession(storage, {
         recipeId: recipe.id,
+        planWitness: currentWitness,
         status: 'run',
         waterSnapshot: selectedWater,
         elapsed: 0,
@@ -372,9 +405,18 @@ export function useBrewTimer(recipe: Recipe) {
   }
 
   // The journal can only be written after its stable ID and elapsed time are durable.
-  const prepareV60Record = () => {
-    if (!canControl || recipe.method !== 'v60' || status === 'idle') return null
-    if (pendingRecord.current) return pendingRecord.current
+  const prepareRecord = () => {
+    if (!canControl || status === 'idle') return null
+    if (pendingRecord.current) {
+      // A retry must reuse the durable record witness, not a replaced or missing draft.
+      const inspection = storage ? inspectBrewPlan(storage, recipe.id, currentWitness) : null
+      if (inspection?.kind !== 'match' || inspection.session.entryId !== pendingRecord.current.entryId ||
+          inspection.session.elapsed !== pendingRecord.current.elapsed) {
+        if (inspection?.kind === 'blocked') setBlockedDraft(inspection)
+        return null
+      }
+      return pendingRecord.current
+    }
     const actualElapsed = status === 'run' ? elapsedAt(Date.now()) : base.current
     const record = { entryId: uid(), elapsed: actualElapsed }
     if (!persistSession('done', record.elapsed, record.entryId)) return null
@@ -387,8 +429,11 @@ export function useBrewTimer(recipe: Recipe) {
     return record
   }
 
-  const reset = () => {
-    if (!canControl || !clearSession()) return false
+  const reset = (discardUnproven = false) => {
+    if ((!canControl && !(discardUnproven && lockAllowsControl && blockedDraft)) || !clearSession()) return false
+    originalWitness.current = null
+    setBoundWitness(null)
+    setBlockedDraft(null)
     base.current = 0
     lastObservedElapsed.current = 0
     samples.current = []
@@ -408,10 +453,10 @@ export function useBrewTimer(recipe: Recipe) {
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, liveTrace: liveSnapshot.trace, liveStatus: liveSnapshot.current, restored, lockState, canControl,
+    liveG, setLiveReading, flow, liveTrace: liveSnapshot.trace, liveStatus: liveSnapshot.current, restored, lockState, canControl, blockedDraft, lockAllowsControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),
-    start, pause, resume, finish, reset, entryId, prepareV60Record,
+    start, pause, resume, finish, reset: () => reset(), discardBlockedDraft: () => reset(true), entryId, prepareRecord,
   }
 }

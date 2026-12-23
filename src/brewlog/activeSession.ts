@@ -1,5 +1,6 @@
 import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
-import type { WeightSample } from '../types'
+import type { Recipe, WeightSample } from '../types'
+import { stableJson } from '../sync/merge'
 import { downsample } from './curve'
 import { reportStorageError, safeWrite } from '../storageError'
 
@@ -13,6 +14,7 @@ export interface ActiveBrewSession {
   samples: WeightSample[]
   waterSnapshot?: WaterSnapshot
   entryId?: string
+  planWitness?: string
 }
 
 export interface RestoredActiveBrewSession {
@@ -35,6 +37,12 @@ const VERSION = 1
 const MAX_CURVE_POINTS = 240
 const ENTRY_ID = /^[a-f0-9]{20}$/
 const KEY_PREFIX = 'brewmate.active-brew.v1:'
+
+// Favorite and last-write metadata are not changes to the brewing plan.
+export function brewPlanWitness(recipe: Recipe): string {
+  const { favorite: _favorite, updatedAt: _updatedAt, ...plan } = recipe
+  return stableJson(plan)
+}
 
 export const activeBrewSessionKey = (recipeId: string): string =>
   KEY_PREFIX + encodeURIComponent(recipeId)
@@ -125,12 +133,14 @@ function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
       || typeof parsed.savedAt !== 'number'
       || !Number.isFinite(parsed.savedAt)
       || parsed.savedAt < 0
+      || (parsed.planWitness !== undefined && (typeof parsed.planWitness !== 'string' || !parsed.planWitness))
       || (parsed.entryId !== undefined && (parsed.status !== 'done' || typeof parsed.entryId !== 'string' || !ENTRY_ID.test(parsed.entryId)))) {
       return null
     }
 
     return {
       recipeId,
+      ...(typeof parsed.planWitness === 'string' ? { planWitness: parsed.planWitness } : {}),
       ...(typeof parsed.entryId === 'string' ? { entryId: parsed.entryId } : {}),
       status: parsed.status,
       elapsed: parsed.elapsed,
@@ -166,6 +176,7 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
     || !validStatus(session.status)
     || !Number.isFinite(session.elapsed) || session.elapsed < 0
     || !Number.isFinite(session.savedAt) || session.savedAt < 0
+    || (session.planWitness !== undefined && (typeof session.planWitness !== 'string' || !session.planWitness))
     || (session.entryId !== undefined && (session.status !== 'done' || !ENTRY_ID.test(session.entryId)))) {
     reportStorageError(activeBrewSessionKey(session.recipeId), new Error('Некорректная сессия заваривания'))
     return false
@@ -174,6 +185,7 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
   const stored: StoredActiveBrewSession = {
     version: VERSION,
     recipeId: session.recipeId,
+    ...(session.planWitness ? { planWitness: session.planWitness } : {}),
     status: session.status,
     ...(session.entryId ? { entryId: session.entryId } : {}),
     elapsed: session.elapsed,
@@ -197,8 +209,12 @@ export function restoreActiveBrewSession(
 ): RestoredActiveBrewSession | null {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0 || !Number.isFinite(now)) return null
   const saved = readSession(storage, recipeId)
-  if (!saved) return null
+  return saved ? projectActiveBrewSession(saved, totalSeconds, now, manualFinish) : null
+}
 
+/** Project the already-validated original read; do not re-read mutable bytes. */
+export function projectActiveBrewSession(saved: ActiveBrewSession, totalSeconds: number, now: number, manualFinish: boolean): RestoredActiveBrewSession | null {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0 || !Number.isFinite(now)) return null
   const projectedElapsed = saved.status === 'run'
     ? saved.elapsed + Math.max(0, now - saved.savedAt) / 1000
     : saved.elapsed
@@ -232,6 +248,24 @@ export function inspectActiveBrewSession(
   } catch {
     return { kind: 'unknown' }
   }
+}
+
+export type BrewPlanInspection =
+  | { kind: 'none' }
+  | { kind: 'match'; session: ActiveBrewSession }
+  | { kind: 'blocked'; raw?: string; reason: 'unbound' | 'changed' | 'unreadable' }
+
+/** No destructive cleanup or automatic upgrade: old drafts have no evidence
+ * tying their elapsed time and samples to today's recipe. */
+export function inspectBrewPlan(storage: Pick<Storage, 'getItem'>, recipeId: string, witness: string): BrewPlanInspection {
+  try {
+    const raw = storage.getItem(activeBrewSessionKey(recipeId))
+    if (raw === null) return { kind: 'none' }
+    const session = parseSession(raw, recipeId)
+    if (!session) return { kind: 'blocked', raw, reason: 'unreadable' }
+    if (!session.planWitness) return { kind: 'blocked', raw, reason: 'unbound' }
+    return session.planWitness === witness ? { kind: 'match', session } : { kind: 'blocked', raw, reason: 'changed' }
+  } catch { return { kind: 'blocked', reason: 'unreadable' } }
 }
 
 export function getActiveBrewSessionStatus(

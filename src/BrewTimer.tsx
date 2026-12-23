@@ -15,6 +15,7 @@ import { LiveBrewChart } from './LiveBrewChart'
 import { finalWeight } from './brewlog/curve'
 import { methodSteps } from './beans/engine'
 import { starter } from './recipeStart'
+import { downloadText } from './download'
 import { largestClosedPour } from './brewlog/switchCapacity'
 
 // Step notes are part of the persisted plan. Positive targets alone cannot
@@ -41,11 +42,11 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl,
-    start, pause, resume, finish, reset, entryId, prepareV60Record,
+    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl, blockedDraft, lockAllowsControl,
+    start, pause, resume, finish, reset, discardBlockedDraft, entryId, prepareRecord,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
-  const recordingV60 = useRef(false)
+  const recording = useRef(false)
   const isV60 = recipe.method === 'v60'
   const showLiveChart = isV60 || recipe.method === 'hario-switch'
   const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
@@ -67,7 +68,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const startCup = () => {
-    recordingV60.current = false
+    recording.current = false
     if (!waterChoice) return start()
     if (waterChoice === 'plan' || waterChoice === 'previous') {
       const explicit = waterChoice === 'plan' ? planned : previous
@@ -122,13 +123,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
-    if (isV60 && recordingV60.current) return
-    const record = isV60 ? prepareV60Record() : undefined
+    if (recording.current) return
+    const record = prepareRecord()
     if (record === null) {
       setActionError('Не удалось зафиксировать время в черновике. Чашка не записана.')
       return
     }
-    if (isV60) recordingV60.current = true
+    recording.current = true
     const curve = getCurve()
     const water = canRecordWater ? getWater() : undefined
     const waterTrialTarget = recipe.method === 'v60' ? waterSnapshot(recipe.waterTrialTarget) : undefined
@@ -154,18 +155,19 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
       tempC: recipe.tempC,
       grind,
       steps: recipe.steps,
-      durationS: Math.round(record?.elapsed ?? elapsed),
+      durationS: Math.round(record.elapsed),
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
-    }, record?.entryId)
+    }, record.entryId)
 
     if (!saved) {
-      recordingV60.current = false
+      recording.current = false
       setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
       return
     }
 
     if (!reset()) {
+      recording.current = false
       setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
       return
     }
@@ -238,7 +240,18 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             Браузер не поддерживает межвкладочную блокировку. Таймер работает, но не запускайте один рецепт в нескольких вкладках.
           </div>
         )}
-        {restored && (
+        {blockedDraft && <div role="alert" className="small">
+          <p>Не удалось подтвердить исходный план. Черновик заваривания сохранён без изменений: {blockedDraft.reason === 'changed'
+            ? 'рецепт изменился после начала.' : blockedDraft.reason === 'unbound'
+              ? 'старая версия не связывала черновик с планом.' : 'данные недоступны или несовместимы.'} Продолжение и запись заблокированы.</p>
+          {blockedDraft.raw && <button className="chip" onClick={() => downloadText('brewmate-brew-draft.json', blockedDraft.raw!)}>Скачать черновик</button>}
+          {lockAllowsControl && <button className="chip" onClick={() => {
+            if (window.confirm('Удалить исходный черновик? Это удалит сохранённое время и измерения.')) {
+              if (!discardBlockedDraft()) setActionError('Черновик не удалён. Проверьте хранилище.')
+            }
+          }}>Удалить черновик</button>}
+        </div>}
+        {restored && !blockedDraft && (
           <div className="small" role="status" aria-live="polite">
             {alreadyRecorded ? 'Чашка уже записана в журнал.' : status === 'done'
               ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'

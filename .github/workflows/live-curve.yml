@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/App.tsx'
       - 'src/BrewTimer*'
+      - 'src/RecipeEditor.tsx'
       - 'src/useBrewTimer.ts'
       - 'src/ScaleChip*'
       - 'src/LiveBrewChart.tsx'
@@ -13,6 +14,8 @@ on:
       - 'src/bt/**'
       - 'src/types.ts'
       - 'e2e/live-curve.pw.ts'
+      - 'e2e/all-method-timer-recovery.pw.ts'
+      - 'playwright.all-method-timer-recovery.config.ts'
       - 'playwright.live-curve.config.ts'
       - 'vite.config.ts'
       - 'package.json'
@@ -39,6 +42,8 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Verify live receipt curves and draft recovery
         run: npx playwright test --config playwright.live-curve.config.ts
+      - name: Verify all-method draft identity and journal retry
+        run: npx playwright test --config playwright.all-method-timer-recovery.config.ts
       - name: Upload live and saved curve screenshots
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4

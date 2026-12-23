@@ -306,7 +306,9 @@ export default function App() {
         if (!entries || Object.hasOwn(readStoredDeleted(), entryId)) return false
         const existing = entries.find(cup => cup?.id === entryId)
         if (existing) {
-          if (existing.recipeId !== d.recipeId || existing.method !== d.method || existing.durationS !== d.durationS) return false
+          if (existing.recipeId !== d.recipeId || existing.method !== d.method || existing.durationS !== d.durationS ||
+              existing.title !== d.title || existing.doseG !== d.doseG || existing.waterG !== d.waterG ||
+              existing.tempC !== d.tempC || stableJson(existing.steps) !== stableJson(d.steps)) return false
           navigate({ name: 'entry', id: entryId })
           return true
         }

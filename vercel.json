@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/466-all-method-timer-recovery": false,
       "dot/464-live-curve": false,
       "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,
