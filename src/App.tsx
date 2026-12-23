@@ -61,6 +61,7 @@ import { Companion } from './companion/Companion'
 import { buildContext } from './companion/context'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
+import { savedDraftMatches } from './brewlog/savedDraftMatch'
 import { carryLogGrindSource } from './brewlog/grindSource'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { hasHiddenGrindFields, recipeSaveFailure, type RecipeListSnapshot, type RecipeSaveIntent, type RecipeSaveFailure } from './recipeListStorage'
@@ -304,11 +305,9 @@ export default function App() {
       try {
         const { entries } = readJournalForBackup()
         if (!entries || Object.hasOwn(readStoredDeleted(), entryId)) return false
-        const existing = entries.find(cup => cup?.id === entryId)
-        if (existing) {
-          if (existing.recipeId !== d.recipeId || existing.method !== d.method || existing.durationS !== d.durationS ||
-              existing.title !== d.title || existing.doseG !== d.doseG || existing.waterG !== d.waterG ||
-              existing.tempC !== d.tempC || stableJson(existing.steps) !== stableJson(d.steps)) return false
+        const matches = entries.filter(cup => cup?.id === entryId)
+        if (matches.length) {
+          if (matches.length !== 1 || !savedDraftMatches(matches[0], d)) return false
           navigate({ name: 'entry', id: entryId })
           return true
         }

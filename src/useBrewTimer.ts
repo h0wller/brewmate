@@ -16,6 +16,7 @@ import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
 import { reportStorageError } from './storageError'
 import { uid } from './storage'
+import { stableJson } from './sync/merge'
 import { holdBrewSessionLock } from './brewlog/activeSessionLock'
 
 export const fmt = (s: number) =>
@@ -216,8 +217,9 @@ export function useBrewTimer(recipe: Recipe) {
         pendingRecord.current = { entryId: session.entryId, elapsed: session.elapsed }
         setEntryId(session.entryId)
       }
-      // A formerly running session has already been projected and paused.
-      persistSession(session.status, session.elapsed, session.entryId)
+      // An already durable completed record needs no rewrite on recovery:
+      // retain its original bytes while checking the competing journal row.
+      if (!session.entryId) persistSession(session.status, session.elapsed)
     }
 
     if (typeof navigator === 'undefined' || !('locks' in navigator) || !navigator.locks) {
@@ -411,7 +413,9 @@ export function useBrewTimer(recipe: Recipe) {
       // A retry must reuse the durable record witness, not a replaced or missing draft.
       const inspection = storage ? inspectBrewPlan(storage, recipe.id, currentWitness) : null
       if (inspection?.kind !== 'match' || inspection.session.entryId !== pendingRecord.current.entryId ||
-          inspection.session.elapsed !== pendingRecord.current.elapsed) {
+          inspection.session.elapsed !== pendingRecord.current.elapsed ||
+          stableJson(inspection.session.samples) !== stableJson(downsample(samples.current)) ||
+          stableJson(inspection.session.waterSnapshot) !== stableJson(water.current)) {
         if (inspection?.kind === 'blocked') setBlockedDraft(inspection)
         return null
       }

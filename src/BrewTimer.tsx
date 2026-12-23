@@ -16,6 +16,7 @@ import { finalWeight } from './brewlog/curve'
 import { methodSteps } from './beans/engine'
 import { starter } from './recipeStart'
 import { downloadText } from './download'
+import { activeBrewSessionKey } from './brewlog/activeSession'
 import { largestClosedPour } from './brewlog/switchCapacity'
 
 // Step notes are part of the persisted plan. Positive targets alone cannot
@@ -253,12 +254,20 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         </div>}
         {restored && !blockedDraft && (
           <div className="small" role="status" aria-live="polite">
-            {alreadyRecorded ? 'Чашка уже записана в журнал.' : status === 'done'
+            {alreadyRecorded ? 'Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.' : status === 'done'
               ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
               : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
           </div>
         )}
-        {actionError && <div className="small" role="alert">{actionError}</div>}
+        {actionError && <div className="small" role="alert">{actionError}
+          {entryId && !blockedDraft && <button className="chip" onClick={() => {
+            try {
+              const raw = window.localStorage.getItem(activeBrewSessionKey(recipe.id))
+              if (raw !== null) downloadText('brewmate-brew-draft.json', raw)
+              else setActionError('Черновик недоступен. Проверьте хранилище.')
+            } catch { setActionError('Не удалось прочитать черновик. Проверьте хранилище.') }
+          }}>Скачать черновик</button>}
+        </div>}
         <div className="clock-label">
           {status === 'idle' ? 'План заваривания' : status === 'done' ? 'Заваривание завершено'
             : status === 'pause' ? 'На паузе' : 'Заваривание'}

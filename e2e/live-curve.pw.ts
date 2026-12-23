@@ -334,3 +334,62 @@ test('zero negative flow and saved samples preserve original receipt evidence', 
   expect(points.every((p:any)=>p.evidence && p.evidence.deviceValueG === p.g)).toBe(true)
   expect(points.every((p:any,i:number)=>i===0 || p.evidence.receivedAtMs>points[i-1].evidence.receivedAtMs && p.t>points[i-1].t)).toBe(true)
 })
+
+for (const width of [320,390]) for (const change of ['lost-curve', 'receipt', 'provenance', 'water', 'bean', 'sensory'] as const) {
+  test(`retry preserves measured draft on journal identity conflict · ${change} · ${width}px`, async ({page}) => {
+    await setup(page,width,'v60',true)
+    const key='brewmate.active-brew.v1:scale-live'
+    const read=(k:string)=>page.evaluate(k=>localStorage.getItem(k),k)
+    await button(page,/Подключить весы/).click()
+    await button(page,/LFSmart Scale/).waitFor()
+    await button(page,'Старт').click()
+    await series(page,[0,5,10,15,20])
+    await button(page,'Пауза').click()
+    await page.evaluate(key=>{const remove=Storage.prototype.removeItem;Storage.prototype.removeItem=function(name){if(name===key)throw new DOMException('qa cleanup fault','QuotaExceededError');return remove.call(this,name)}},key)
+    await button(page,/Закончить и записать в журнал/).click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    const existing=JSON.parse((await read('brewmate.logs.v1'))!)[0]
+    const durableRaw=await read(key)
+    const before=JSON.parse(durableRaw!)
+    expect(existing.curve.length).toBeGreaterThanOrEqual(3)
+    expect(before.samples).toEqual(existing.curve)
+    expect(existing.id).toBe(before.entryId)
+    await page.evaluate(change=>{
+      const rows=JSON.parse(localStorage.getItem('brewmate.logs.v1')!)
+      const cup=rows[0]
+      if(change==='lost-curve'){delete cup.curve;delete cup.finalG}
+      if(change==='receipt')cup.curve[0].evidence.receivedAtMs += 1
+      if(change==='provenance')delete cup.provenance.fields.finalG
+      if(change==='water')cup.waterSnapshot={name:'Другой состав'}
+      if(change==='bean')cup.beanId='different-bean'
+      if(change==='sensory'){
+        cup.notes='Дополненная заметка';cup.rating=4
+        cup.provenance.fields.notes={kind:'user_reported',capturedAtMs:Date.now()}
+        cup.provenance.fields.rating={kind:'user_reported',capturedAtMs:Date.now()}
+      }
+      cup.updatedAt=Date.now()+1
+      localStorage.setItem('brewmate.logs.v1',JSON.stringify(rows))
+    },change)
+    const replaced=await read('brewmate.logs.v1')
+    await page.reload()
+    await page.goto('/#/brew/scale-live')
+    await expect(button(page,'Открыть чашку')).toBeVisible()
+    const originalRaw=await read(key)
+    expect(originalRaw).toBe(durableRaw)
+    await button(page,'Открыть чашку').click()
+    if(change==='sensory'){
+      await expect(page).toHaveURL(new RegExp('#/journal/'+existing.id+'$'))
+      expect(await read(key)).toBeNull()
+    }else{
+      await expect(page.getByText(/Не удалось сохранить чашку в журнал/)).toBeVisible({timeout:1500})
+      expect(await read(key)).toBe(originalRaw)
+      expect(JSON.parse((await read(key))!).samples).toEqual(before.samples)
+      const downloading=page.waitForEvent('download')
+      await button(page,'Скачать черновик').click()
+      const download=await downloading
+      expect(download.suggestedFilename()).toBe('brewmate-brew-draft.json')
+      expect(await (await import('node:fs/promises')).readFile(await download.path(),'utf8')).toBe(durableRaw)
+    }
+    expect(await read('brewmate.logs.v1')).toBe(replaced)
+  })
+}
