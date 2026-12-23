@@ -333,7 +333,7 @@ function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
  */
 export function hasUserReportedBrewLogField(
   log: BrewLog,
-  field: 'rating' | 'taste',
+  field: 'rating' | 'taste' | 'notes',
 ): boolean {
   const rawProvenance = (log as unknown as { provenance?: unknown }).provenance
   if (!isRecord(rawProvenance) || !isValidProvenanceV1(rawProvenance, log)) return false
@@ -349,6 +349,8 @@ export function hasUserReportedBrewLogField(
       log.rating >= 1 &&
       log.rating <= 5
   }
+
+  if (field === 'notes') return typeof log.notes === 'string' && log.notes.trim().length > 0
 
   return log.taste !== undefined &&
     (['sour', 'bitter', 'weak', 'balanced'] as readonly BrewTaste[]).includes(log.taste)

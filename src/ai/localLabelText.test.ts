@@ -48,7 +48,10 @@ describe('Cyrillic label chain from on-device OCR', () => {
   })
   it('reads a process by its root in any case instead of dropping it', () => {
     expect(localLabelFields('Обработка: НАТУРАЛЬНЫЙ ФАНКИ').process).toBe('natural')
-    expect(localLabelFields('Process: natural anaerobic').process).toBe('natural')
+    expect(localLabelFields('Process: natural anaerobic').process).toBe('natural-anaerobic')
+    expect(localLabelFields('Обработка: натуральная анаэробная').process).toBe('natural-anaerobic')
+    expect(localLabelFields('Обработка: мытая анаэробная').process).toBe('washed-anaerobic')
+    expect(localLabelFields('Process: anaerobic honey').process).toBe('honey-anaerobic')
     expect(localLabelFields('Обработка: хани 72 часа').process).toBe('honey')
   })
   it('keeps fields when unrelated rows sit between them', () => {
@@ -174,5 +177,28 @@ describe('local label field sources', () => {
     )
     expect(label.process).toBeUndefined()
     expect(sources.process).toBeUndefined()
+  })
+})
+
+describe('fragmented foil label: actual OCR text, not an inferred identity', () => {
+  const fragmented = 'ть.\n\nНО\n\nИЖЕ!\n\nal\n\nSon\n\n0\n\nbe\n\n5\n\nT\n\nC\n\nКОЛУМБ\n\nГЕЙ\n\nМОНТЕВЕРДЕ\n\n= НАТУРАЛЬНЫЙ\n\nОБЖАРЕН ПОД ФИЛЬТР\n\n= МАНГО, ЧЕРНИКА, МАЛИНА, ГИБИСКУС, БЕЛЫЕ =.\n\nЦВЕТЫ\n\nКОФЕ НАТУРАЛЬН\n\n,ГОСТ 32775-2014, ДАТА ИЗГОТО\n\nМИЯ/ОБЖАРКИ: 27.10.2026.'
+  it('recovers the explicit processing marker and valid roast date without inventing a name or country', () => {
+    const {label,sources}=localLabelFieldsWithSources(fragmented)
+    expect(label).toEqual({name:'',origin:'',notes:'',process:'natural',roastDate:'2026-10-27'})
+    expect(sources.process).toBe('= НАТУРАЛЬНЫЙ')
+    expect(sources.roastDate).toBe('МИЯ/ОБЖАРКИ: 27.10.2026.')
+  })
+  it('does not infer light roast from the word filter, dates from expiry, or processing from generic packaging text', () => {
+    const {label}=localLabelFieldsWithSources('КОФЕ НАТУРАЛЬНЫЙ\nОБЖАРЕН ПОД ФИЛЬТР\nГОДЕН ДО: 27.10.2026\nДата обжарки: 31.02.2026')
+    expect(label.roastLevel).toBeUndefined()
+    expect(label.roastDate).toBeUndefined()
+    expect(label.process).toBeUndefined()
+  })
+  it('leaves conflicting dates or processing claims unknown', () => {
+    const {label,sources}=localLabelFieldsWithSources('= НАТУРАЛЬНЫЙ\nProcess: washed\nДата обжарки: 20.10.2026\nДата обжарки: 27.10.2026')
+    expect(label.process).toBeUndefined()
+    expect(label.roastDate).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+    expect(sources.roastDate).toBeUndefined()
   })
 })

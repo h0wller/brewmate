@@ -31,8 +31,8 @@ h1 { font: 700 var(--bmux-heading) system-ui, sans-serif; margin: 8px 0 14px; }
 /* --- Cards --- */
 .card {
   background: var(--bmux-surface); border-radius: var(--bmux-radius-lg);
-  padding: 14px 16px; margin-bottom: 10px;
-  display: flex; align-items: center; gap: 12px; cursor: pointer;
+  padding: 12px 14px; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
 }
 .card .meta { color: var(--bmux-muted); font-size: 13px; margin-top: 2px; }
 /* кольцо фокуса видно только при навигации с клавиатуры */
@@ -43,7 +43,7 @@ h1 { font: 700 var(--bmux-heading) system-ui, sans-serif; margin: 8px 0 14px; }
 
 /* Shared rows for saved records; other surfaces keep the base card style. */
 .card.library-record {
-  padding: 12px 16px;
+  padding: 10px 14px;
   min-width: 0;
   overflow-wrap: anywhere;
   cursor: default;
@@ -86,7 +86,7 @@ h1 { font: 700 var(--bmux-heading) system-ui, sans-serif; margin: 8px 0 14px; }
 .btn {
   display: block; width: 100%; min-height: var(--bmux-primary-target); border: 0; border-radius: var(--bmux-radius-md);
   padding: 15px; background: var(--bmux-accent); color: var(--bmux-on-accent);
-  font-size: 17px; font-weight: 600; margin-top: 12px; cursor: pointer;
+  font-size: 17px; font-weight: 600; margin-top: 8px; cursor: pointer;
 }
 .btn.secondary { background: var(--bmux-panel); color: var(--bmux-text); }
 .btn.danger { background: #3a1d20; color: #ff6961; }
@@ -138,7 +138,7 @@ input, textarea, select { font-size: 16px; }
 .stepRow .note { flex: 1; }
 .x { border: 0; background: none; color: var(--bmux-muted); font-size: 18px; cursor: pointer; }
 
-.small { color: var(--bmux-muted); font-size: 13px; margin: 14px 0 6px; }
+.small { color: var(--bmux-muted); font-size: 13px; margin: 8px 0 4px; }
 .back { background: none; border: 0; color: var(--bmux-accent); font-size: 16px; padding: 4px 0; cursor: pointer; }
 /* ссылка внутри текста: настоящая кнопка (фокус, Enter/пробел), выглядит как текст */
 .linkBtn { background: none; border: 0; color: var(--bmux-accent); font: inherit; padding: 0; cursor: pointer; }
@@ -340,12 +340,12 @@ textarea {
 .tabs.bmux-live-tabs .bmux-live-brew:focus-visible { outline-color: var(--bmux-on-accent); }
 .bmux-recipes-heading { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 16px 0 10px; }
 .bmux-recipes-heading:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
-.bmux-lab-group { margin-block-end: 20px; }
+.bmux-lab-group { margin-block-end: 14px; }
 .bmux-lab-group h2 { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 14px 0 8px; }
 main:has(.bmux-lab-home) { max-width: 1080px; }
 .bmux-lab-home h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.035em; }
 .bmux-lab-home .bmux-lab-group { min-width: 0; }
-.bmux-lab-home .bmux-lab-group h2 { margin: 0 0 12px; color: #dec59f; }
+.bmux-lab-home .bmux-lab-group h2 { margin: 0 0 8px; color: #dec59f; }
 .bmux-lab-home details { overflow-wrap: anywhere; }
 .bmux-lab-home summary { font-weight: 650; }
 /* Сворачиваемые карточки-инструменты лаборатории: block вместо flex-строки .card,

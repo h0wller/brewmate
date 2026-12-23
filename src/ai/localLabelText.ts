@@ -39,9 +39,15 @@ const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
   const words = key.split(/[^\p{L}\p{N}]+/u)
-  if (key.includes('натураль') || words.includes('natural')) return 'natural'
-  if (key.includes('хани') || words.includes('honey')) return 'honey'
-  if (key.includes('мыт') || words.includes('washed')) return 'washed'
+  const anaerobic = key.includes('анаэроб') || words.includes('anaerobic')
+  const natural = key.includes('натураль') || words.includes('natural')
+  const honey = key.includes('хани') || words.includes('honey')
+  const washed = key.includes('мыт') || words.includes('washed')
+  if (Number(natural) + Number(honey) + Number(washed) > 1) return
+  if (natural) return anaerobic ? 'natural-anaerobic' : 'natural'
+  if (honey) return anaerobic ? 'honey-anaerobic' : 'honey'
+  if (washed) return anaerobic ? 'washed-anaerobic' : 'washed'
+  if (anaerobic) return 'anaerobic'
   return undefined
 }
 
@@ -51,6 +57,7 @@ export interface LabelFieldSources {
   variety?: string
   process?: string
   elevationM?: string
+  roastDate?: string
 }
 
 interface MatchWithLine {
@@ -100,6 +107,15 @@ export function localLabelFieldsWithSources(text: string): {
       processConflict = true // an unreadable claim must not be overridden by another line
     }
   }
+  // Some printed labels use an OCR-readable separator followed by the process
+  // on its own row. Do not treat generic "natural coffee" packaging as a fact.
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    const marker = line.match(/^[=•–—-]\s*(натуральн(?:ый|ая|ое)|мыт(?:ый|ая|ое)|natural|washed|honey|хани)$/iu)
+    if (!marker) continue
+    const process = processOf(marker[1])
+    if (process) { processes.add(process); processLines.push(line) }
+  }
   // Sparse OCR can put a numeric row between the heading and the translation pair.
   const rows = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n')
   const pairs = /^proceso *\/ *process *:\n(?:\d+\n)?([^/\n:]+\/[^/\n:]+)$/gim
@@ -122,8 +138,14 @@ export function localLabelFieldsWithSources(text: string): {
   const originMatch = fieldWithLine('country|origin|region|страна|происхождение|регион')
   const varietyMatch = fieldWithLine('variety|разновидность|сорт')
 
+  const roastDateMatch = fieldWithLine('дата\\s+(?:изготовления\\s*\\/\\s*)?обжарки|(?:\\p{L}{1,15}\\s*\\/\\s*)?обжарки|roast(?:ed)? date|roasted on')
+  const date = roastDateMatch?.value.trim().replace(/\.$/u, '')
+  const dmy = date?.match(/^(\d{2})\.(\d{2})\.(\d{4})$/u)
+  const roastDate = dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : date
+
   const label = readPackageLabel({
     name,
+    roastDate,
     origin: originMatch?.value,
     variety: varietyMatch?.value.replace(/:+$/u, '').trimEnd(),
     elevationM: metres ? parseBeanElevation(metres) : undefined,
@@ -136,6 +158,7 @@ export function localLabelFieldsWithSources(text: string): {
   if (!processConflict && processes.size === 1 && label.process && processLines.length > 0) {
     sources.process = processLines[0]
   }
+  if (roastDateMatch && label.roastDate) sources.roastDate = roastDateMatch.line
   if (heightMatch && label.elevationM) sources.elevationM = heightMatch.line
 
   return { label, sources }

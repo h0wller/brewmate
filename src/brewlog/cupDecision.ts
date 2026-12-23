@@ -212,7 +212,8 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
   return pending
 }
 
-export type TasteImprove = 'too-strong' | 'too-weak' | 'sour' | 'bitter'
+export const tasteImprovements = ['too-strong', 'too-weak', 'sour', 'bitter', 'astringent', 'low-sweetness'] as const
+export type TasteImprove = typeof tasteImprovements[number]
 export type TasteClarify = 'sharp' | 'soft' | 'harsh' | 'dry'
 export interface TasteAnswers {
   liked: string[]
@@ -241,7 +242,8 @@ export type TasteProposal =
       capacity?: string
     }
   | { kind: 'question'; question: string; options: { value: TasteClarify; label: string }[] }
-  | { kind: 'none'; title: string; reason: string }
+  | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string }
+  | { kind: 'none'; title: string; reason: string; needsGrinder?: boolean }
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
@@ -316,9 +318,26 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
     options: [{ value: 'sharp', label: 'Резкая' }, { value: 'soft', label: 'Мягкая' }],
   }
-  if (answers.improve === 'bitter' && !answers.clarify) return {
-    kind: 'question', question: 'Горечь жгучая, как у переваренного кофе, или сухая, вяжущая?',
-    options: [{ value: 'harsh', label: 'Жгучая' }, { value: 'dry', label: 'Сухая' }],
+  // Astringency is a tactile sensation, not a kind of bitterness. Legacy
+  // answers from the old guided question still lead to this separate hypothesis.
+  if (answers.improve === 'astringent' || (answers.improve === 'bitter' && answers.clarify === 'dry')) {
+    if (!plan.grind?.setting?.trim() || !canAdjustGrind(plan, grinder)) return {
+      kind: 'none', title: 'Сначала нужна новая базовая чашка',
+      reason: 'Проверить более крупный помол можно, когда известна исходная настройка той же кофемолки. Старое число не переношу на другую шкалу.',
+      needsGrinder: true,
+    }
+    return {
+      kind: 'manual-grind', field: 'grind', title: 'Проверить чуть более крупный помол',
+      was: plan.grind.setting, next: 'Небольшой шаг крупнее на той же кофемолке',
+      unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`,
+        plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'плановая вода', 'шаги пролива и клапан'],
+      compare: 'Сравни, меньше ли вяжет, сохранились ли сладость и фруктовость. Та же вода, похожая температура напитка.',
+      why: 'Сухость не доказывает переэкстракцию. Более крупный помол — гипотеза, не гарантия. Укажи число по своей шкале.',
+    }
+  }
+  if (answers.improve === 'low-sweetness') return {
+    kind: 'none', title: 'Проверить сладость при остывании',
+    reason: 'Сравни сладость тёплой и остывшей чашки. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную.',
   }
   if (answers.improve === 'sour') {
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',
@@ -328,9 +347,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   }
   if (answers.improve === 'bitter') {
     return { kind: 'none', title: 'Числовой совет по горечи не даю',
-      reason: answers.clarify === 'dry'
-        ? 'Сухая вяжущая горечь может быть от обжарки или заваривания. Не меняй несколько параметров сразу; настрой вручную.'
-        : 'Жгучая горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Выбери другую переменную или настрой вручную.' }
+      reason: 'Горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Если ощущение сушит рот, выбери «Сухо, вяжет». Иначе настрой одну переменную вручную.' }
   }
   return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }

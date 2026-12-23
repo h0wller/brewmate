@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AI_PROVIDERS, AIError, clearAIConfig, pingAI, saveAIConfig } from './ai/client'
 import type { AIConfig } from './ai/client'
 import './aiSettings.css'
@@ -31,11 +31,23 @@ export function AISettings({ initial, onDone, onCancel }: {
   const [msg, setMsg] = useState('')
   const [urlError, setUrlError] = useState('')
   const [busy, setBusy] = useState(false)
+  const activeCheck = useRef<AbortController | null>(null)
+  const invalidateCheck = () => {
+    const previous = activeCheck.current
+    activeCheck.current = null
+    if (previous) { previous.abort(); setBusy(false) }
+  }
+  useEffect(() => () => {
+    const previous = activeCheck.current
+    activeCheck.current = null
+    previous?.abort()
+  }, [])
 
   const pickProvider = (provider: string) => {
     if (provider === c.provider) return
     const p = AI_PROVIDERS.find(x => x.id === provider)
     if (!p) return
+    invalidateCheck()
     setC({ ...c, provider, baseUrl: p.baseUrl || c.baseUrl, model: p.model || c.model, apiKey: '' })
     setUrlError('')
     setMsg(c.apiKey ? 'Провайдер изменён — введи API-ключ заново.' : '')
@@ -43,6 +55,7 @@ export function AISettings({ initial, onDone, onCancel }: {
 
   const changeBaseUrl = (baseUrl: string) => {
     if (baseUrl === c.baseUrl) return
+    invalidateCheck()
     setC({ ...c, baseUrl, apiKey: '' })
     setUrlError('')
     setMsg(c.apiKey ? 'Адрес изменён — введи API-ключ заново.' : '')
@@ -55,6 +68,7 @@ export function AISettings({ initial, onDone, onCancel }: {
   }
 
   const changeField = (patch: Partial<AIConfig>) => {
+    invalidateCheck()
     setC({ ...c, ...patch })
     if (msg) setMsg('')
   }
@@ -62,17 +76,24 @@ export function AISettings({ initial, onDone, onCancel }: {
   const canSubmit = Boolean(c.apiKey.trim() && c.baseUrl.trim() && c.model.trim())
 
   const test = async () => {
-    if (!canSubmit || busy) return
+    if (!canSubmit || activeCheck.current) return
     if (!checkBaseUrl()) { setMsg(''); return }
+    const check = new AbortController()
+    activeCheck.current = check
     setBusy(true)
     setMsg('')
     try {
-      await pingAI({ ...c, apiKey: c.apiKey.trim(), baseUrl: c.baseUrl.trim(), model: c.model.trim() })
-      setMsg('✅ Подключение работает: тестовый текстовый запрос выполнен.')
+      await pingAI({ ...c, apiKey: c.apiKey.trim(), baseUrl: c.baseUrl.trim(), model: c.model.trim() }, check.signal)
+      if (activeCheck.current === check)
+        setMsg('✅ Подключение работает: тестовый текстовый запрос выполнен.')
     } catch (e) {
-      setMsg('❌ ' + (e instanceof AIError ? e.message : 'Не удалось проверить подключение. Проверь Base URL, модель и ключ.'))
+      if (activeCheck.current === check)
+        setMsg('❌ ' + (e instanceof AIError ? e.message : 'Не удалось проверить подключение. Проверь Base URL, модель и ключ.'))
     } finally {
-      setBusy(false)
+      if (activeCheck.current === check) {
+        activeCheck.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -108,7 +129,7 @@ export function AISettings({ initial, onDone, onCancel }: {
         <label className="ai-choice">
           <input type="radio" name={id + '-mode'} value="brewmate" checked={mode === 'brewmate'}
             aria-describedby={id + '-brewmate-note'}
-            onChange={() => { setMode('brewmate'); setUrlError(''); setMsg('') }} />
+            onChange={() => { invalidateCheck(); setMode('brewmate'); setUrlError(''); setMsg('') }} />
           <span>BrewMate, без своего ключа</span>
         </label>
         <p id={id + '-brewmate-note'} className="small">
@@ -117,7 +138,7 @@ export function AISettings({ initial, onDone, onCancel }: {
         <label className="ai-choice">
           <input type="radio" name={id + '-mode'} value="own" checked={mode === 'own'}
             aria-describedby={id + '-own-note'}
-            onChange={() => { setMode('own'); setUrlError(''); setMsg('') }} />
+            onChange={() => { invalidateCheck(); setMode('own'); setUrlError(''); setMsg('') }} />
           <span>Свой провайдер</span>
         </label>
         <p id={id + '-own-note'} className="small">

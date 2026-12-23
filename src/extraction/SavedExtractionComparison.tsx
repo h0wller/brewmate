@@ -6,6 +6,7 @@ import { readExtractionHistory } from './history'
 const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const signed = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const asPercent = (value: number | null) => value === null ? '—' : percent.format(value) + '%'
+const asGrams = (value: number | null) => value === null ? '—' : percent.format(value) + ' г'
 const sourceLabel = (source: 'manual' | 'ble') =>
   source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
 
@@ -43,6 +44,8 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
       tds: reading ? reading.tdsPercent : null,
       source: reading ? sourceLabel(reading.source) : null,
       ey: calculateCupExtraction(measurement)?.yieldPercent ?? null,
+      dose: measurement?.actualDryDose?.grams ?? null,
+      mass: measurement?.beverageMass?.grams ?? null,
       opaque: Boolean(record && !measurement),
       missingSaved: Boolean(wanted && (!matching || !measurement)),
     }
@@ -85,6 +88,8 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
       <tbody>
         <tr><th scope="row">Выбранный замер</th><td>{pair[0].number === null ? '—' : 'Замер ' + pair[0].number}</td><td>{pair[1].number === null ? '—' : 'Замер ' + pair[1].number}</td></tr>
         <tr><th scope="row">Источник замера</th><td>{pair[0].source ?? '—'}</td><td>{pair[1].source ?? '—'}</td></tr>
+        <tr><th scope="row">Фактическая доза</th><td>{asGrams(pair[0].dose)}</td><td>{asGrams(pair[1].dose)}</td></tr>
+        <tr><th scope="row">Масса напитка</th><td>{asGrams(pair[0].mass)}</td><td>{asGrams(pair[1].mass)}</td></tr>
         <tr><th scope="row">TDS напитка</th><td>{asPercent(pair[0].tds)}</td><td>{asPercent(pair[1].tds)}</td></tr>
         <tr><th scope="row">Расчётный EY</th><td>{asPercent(pair[0].ey)}</td><td>{asPercent(pair[1].ey)}</td></tr>
       </tbody>

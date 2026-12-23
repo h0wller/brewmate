@@ -15,7 +15,7 @@ export const isPromptWater = (x: unknown): x is PromptWater =>
   typeof x === 'string' && Object.prototype.hasOwnProperty.call(PROMPT_WATER, x)
 
 export interface PromptBeanContext {
-  process?: 'washed' | 'natural' | 'honey' | 'anaerobic'
+  process?: 'washed' | 'natural' | 'honey' | 'anaerobic' | 'natural-anaerobic' | 'washed-anaerobic' | 'honey-anaerobic'
   roastLevel?: 'light' | 'medium' | 'dark'
   roastDate?: string
 }
@@ -35,10 +35,10 @@ export function buildPackagePrompt(methodLabel: string, opts: PromptOptions = {}
 Все текстовые поля пиши на русском языке.
 Верни СТРОГО JSON без markdown и пояснений:
 {
-  "bean": { "name": "строка", "origin": "строка", "process": "washed|natural|honey|anaerobic|other", "roastLevel": "light|medium|dark", "roastDate": "YYYY-MM-DD или null", "notes": "дескрипторы с пачки" },
+  "bean": { "name": "строка", "origin": "строка", "process": "washed|natural|honey|anaerobic|natural-anaerobic|washed-anaerobic|honey-anaerobic|other", "roastLevel": "light|medium|dark", "roastDate": "YYYY-MM-DD или null", "notes": "дескрипторы с пачки" },
   "recipe": { "title": "короткое русское название рецепта" }
 }
-Не рассчитывай температуру, пропорцию, настройку кофемолки или этапы заваривания: приложение рассчитывает их отдельно по методу, устройству, дате и уровню обжарки, обработке и дозе. Не придумывай дату обжарки, если её нет на пачке. Определяй процесс и уровень обжарки только если это подтверждается надписью на пачке; если не уверен, не указывай их.`
+Не рассчитывай температуру, пропорцию, настройку кофемолки или этапы заваривания: приложение рассчитывает их отдельно по методу, устройству, дате и уровню обжарки и дозе. Обработка описывает лот, но сама по себе не задаёт численные поправки. Не придумывай дату обжарки, если её нет на пачке. Определяй процесс и уровень обжарки только если это подтверждается надписью на пачке; если не уверен, не указывай их.`
 }
 
 export function buildPackageLabelPrompt() {
@@ -48,7 +48,7 @@ export function buildPackageLabelPrompt() {
 Если текст не читается или это не этикетка кофе, оставь строки пустыми и значения null.
 variety: разновидность, указанная на пачке, не угадывай её по стране. Если перечислено несколько, сохрани список текстом.
 elevationM: {"min":1800,"max":2000} лишь при явно указанной высоте в метрах (м, m, masl). Для одного числа min и max равны. Не используй пример как значение. Если единица неясна или указаны футы, оставь null.
-process: washed, natural, honey, anaerobic, wet-hull, experimental, infused или other, только при явной маркировке.
+process: washed, natural, honey, anaerobic, natural-anaerobic, washed-anaerobic, honey-anaerobic, wet-hull, experimental, infused или other, только при явной маркировке.
 roastLevel: light, medium или dark при явной маркировке; roastDate: YYYY-MM-DD, только дата обжарки, не срок годности.`
 }
 

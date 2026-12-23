@@ -1,12 +1,12 @@
 import { Icon } from '../ui/shell/Icon'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { loadAIConfig } from '../ai/client'
 
 /* Плавающий «компаньон»: чат с AI по контексту. Работает со своим ключом;
    без ключа подсказывает, как его добавить. */
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from '../types'
 import { loadSkillLevel } from './level'
-import { buildCompanionMessages } from './chat'
+import { buildCompanionMessages, MAX_COMPANION_MESSAGE_CHARS } from './chat'
 import type { CompanionUiMessage } from './chat'
 import { askCompanionBYOK, askCompanionFree } from './chatClient'
 import { isValidBeanRecipeSelection } from './selection'
@@ -16,6 +16,25 @@ import { extractionAdvice } from './scenarios/extractionAdvice'
 import { explainTerm } from './scenarios/termExplain'
 import { waterAdvice } from './scenarios/waterSettings'
 import { grinderCalibrationAdvice } from './scenarios/grinderCalibration'
+import { isMeasurementContextStorageEvent, measurementContext } from './measurementContext'
+import { EXTRACTION_HISTORY_CHANGED } from '../extraction/history'
+
+const subscribeMeasurementContext = (refresh: () => void) => {
+  const storageChanged = (event: StorageEvent) => { if (isMeasurementContextStorageEvent(event)) refresh() }
+  window.addEventListener('storage', storageChanged)
+  window.addEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
+  return () => {
+    window.removeEventListener('storage', storageChanged)
+    window.removeEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
+  }
+}
+
+function combineContext(context: string, measurements: string) {
+  const text = [measurements, context].filter(Boolean).join('\n')
+  const marker = '\n[контекст сокращён]'
+  return text.length <= MAX_COMPANION_MESSAGE_CHARS
+    ? text : text.slice(0, MAX_COMPANION_MESSAGE_CHARS - marker.length) + marker
+}
 
 export function Companion({ context = '', bean, log, profile, recipe, recipeSelection, inlineLauncher = false }: {
   context?: string
@@ -30,7 +49,15 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   const [input, setInput] = useState('')
   const [msgs, setMsgs] = useState<CompanionUiMessage[]>([])
   const [busy, setBusy] = useState(false)
+  const activeRequest = useRef<AbortController | null>(null)
+  const activeCup = useRef<{ log: BrewLog; measurements: string } | null>(null)
   const [scenario, setScenario] = useState<'recipe' | 'extract' | 'term'>('term')
+  const savedMeasurements = useSyncExternalStore(
+    subscribeMeasurementContext,
+    () => open && log ? measurementContext(log) : '',
+    () => '',
+  )
+  const visibleContext = combineContext(context, savedMeasurements)
 
   // Returning focus to the recipe editor must not leave the focused control
   // hidden behind the fixed panel. Collapse only the panel, not its draft or
@@ -47,6 +74,40 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
   }, [open])
 
 
+  // The panel persists across routes, but a pending remote answer belongs to
+  // the context and provider at the moment it was sent.
+  useEffect(() => {
+    const cancelCurrent = () => {
+      const current = activeRequest.current
+      if (!current) return
+      activeRequest.current = null
+      activeCup.current = null
+      current.abort()
+      setBusy(false)
+      setMsgs(m => [...m, { role: 'assistant', text: 'Запрос отменён: контекст или настройки изменились. Вопрос сохранён выше.', localOnly: true }])
+    }
+    const onMeasurementsChanged = () => {
+      const cup = activeCup.current
+      if (cup && measurementContext(cup.log) !== cup.measurements) cancelCurrent()
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'brewmate.ai.v1' || event.key === null) cancelCurrent()
+      else if (isMeasurementContextStorageEvent(event)) onMeasurementsChanged()
+    }
+    window.addEventListener('hashchange', cancelCurrent)
+    window.addEventListener(EXTRACTION_HISTORY_CHANGED, onMeasurementsChanged)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('hashchange', cancelCurrent)
+      window.removeEventListener(EXTRACTION_HISTORY_CHANGED, onMeasurementsChanged)
+      window.removeEventListener('storage', onStorage)
+      const current = activeRequest.current
+      activeRequest.current = null
+      activeCup.current = null
+      current?.abort()
+    }
+  }, [])
+
   // Scenario replies can contain local journal notes or calibration. Keep them on-device.
   const sayLocal = (text: string) => setMsgs(m => [...m, { role: 'assistant', text, localOnly: true }])
   const runScenario = (sc: 'recipe' | 'extract' | 'term') => {
@@ -62,39 +123,50 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         return
       }
       sayLocal(
-        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode),
+        recipeAdvice(bean, selection.method, selection.dose, selection.water, loadSkillLevel(), selection.moccamasterMode, selection.waterPlan),
       )
     }
-    else if (sc === 'extract') sayLocal(log ? extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
+    else if (sc === 'extract') sayLocal(log ? measurementContext(log) + '\n' + extractionAdvice(log) : 'Откройте запись в журнале — разберу экстракцию.')
     else sayLocal(explainTerm('dose'))
   }
 
   const send = async () => {
     const q = input.trim()
-    if (!q || busy) return
+    if (!q || activeRequest.current) return
+    // Recheck at send time: an external write may precede the storage event.
+    // Never send an observation from a stale or re-created cup.
+    const currentMeasurements = log ? measurementContext(log) : ''
+    if (currentMeasurements !== savedMeasurements) {
+      sayLocal('Замеры изменились. Проверьте обновлённый контекст и отправьте вопрос ещё раз.')
+      return
+    }
+    const requestContext = combineContext(context, currentMeasurements)
+    const request = new AbortController()
+    activeRequest.current = request
+    activeCup.current = log ? { log, measurements: currentMeasurements } : null
+    setBusy(true)
     setInput('')
     setMsgs(m => [...m, { role: 'user', text: q }])
     const cfg = loadAIConfig()
-    if (!cfg?.apiKey || !cfg.baseUrl) {
-      setBusy(true)
-      try {
-        const reply = await askCompanionFree(q, context, msgs)
-        setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
-      } catch (e) {
-        setMsgs(m => [...m, { role: 'assistant', text: 'Бесплатный компаньон недоступен: ' + (e as Error).message }])
-      } finally {
+    const ownProvider = !!(cfg?.apiKey && cfg.baseUrl)
+    try {
+      const reply = ownProvider && cfg
+        ? await askCompanionBYOK(cfg, buildCompanionMessages(requestContext, msgs, q), request.signal)
+        : await askCompanionFree(q, requestContext, msgs, request.signal)
+      if (activeRequest.current === request) {
+        if (log && measurementContext(log) !== currentMeasurements) {
+          sayLocal('Ответ устарел: замеры изменились. Вопрос сохранён выше.')
+        } else setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
+      }
+    } catch (e) {
+      if (activeRequest.current === request)
+        setMsgs(m => [...m, { role: 'assistant', text: (ownProvider ? 'Ошибка: ' : 'Бесплатный компаньон недоступен: ') + (e as Error).message, localOnly: true }])
+    } finally {
+      if (activeRequest.current === request) {
+        activeRequest.current = null
+        activeCup.current = null
         setBusy(false)
       }
-      return
-    }
-    setBusy(true)
-    try {
-      const reply = await askCompanionBYOK(cfg, buildCompanionMessages(context, msgs, q))
-      setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
-    } catch (e) {
-      setMsgs(m => [...m, { role: 'assistant', text: 'Ошибка: ' + (e as Error).message }])
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -119,7 +191,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
             ))}
           </div>
           <div className="companion-msgs" role="log" aria-label="Сообщения компаньона" aria-live="polite" aria-relevant="additions text">
-            {context && <div className="companion-context">Я вижу: {context}</div>}
+            {visibleContext && <div className="companion-context">Я вижу: {visibleContext}</div>}
             {msgs.length === 0 && <div className="small">Спроси что-нибудь про кофе, рецепт или зерно.</div>}
             {msgs.map((m, i) => (
               <div key={i} className={'companion-msg ' + m.role}>{m.text}</div>
@@ -130,6 +202,7 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
             <button className="chip" onClick={() => sayLocal(waterAdvice('balanced') + '\n\n' + waterAdvice('soft') + '\n\n' + waterAdvice('hard'))}>Настройка воды</button>
             <button className="chip" onClick={() => sayLocal(grinderCalibrationAdvice(profile ?? { calibration: {} }, recipe))}>Калибровка кофемолки</button>
           </div>
+          {log && <p className="small">Совет — без сети. При отправке вопроса AI получит показанные данные чашки, включая замеры.</p>}
           <div className="companion-input">
             <input value={input} onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); void send() } }}

@@ -20,7 +20,7 @@
 }
 .cup-options button[aria-pressed=true] { background: #c3e6ab; color: #172b20; font-weight: 700; }
 .cup-decision :focus-visible { outline: 3px solid #ffe3af; outline-offset: 3px; }
-.cup-decision .small { margin-block: 10px; }
+.cup-decision .small { margin-block: 6px; }
 .cup-decision input { display: block; width: 100%; margin-top: 6px; }
 .cup-decision .journal-comparison { overflow-wrap: anywhere; padding: 0; border: 0; margin: 4px 0 0; background: transparent; }
 .cup-decision summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
@@ -39,3 +39,5 @@
 .taste-manual { margin-top: 12px; }
 .taste-grinder { margin-block: 8px; padding: 8px; border-left: 3px solid var(--bmux-border); }
 .taste-grinder .btn { margin-top: 8px; }
+
+.taste-grind-input, .taste-grind-submit { min-height: 48px; font-size: max(1rem, 1em); }

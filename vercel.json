@@ -16,6 +16,11 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/ocr-partial-label-recovery": false,
+      "dot/companion-extraction-context": false,
+      "dot/255-coffee-lab-loop": false,
+      "dot/backup-import-221": false,
+      "dot/first-cup-context": false,
       "dot/pwa-keep-measurement-draft": false,
       "feat/414-recipe-plan-origin": false,
       "feat/409-taste-one-trial": false,
@@ -174,7 +179,12 @@
       "dot/v60-series-report": false,
       "dot/ocr-field-sources": false,
       "dot/glossary-catalog": false,
-      "dot/data-integrity-science": false
+      "dot/data-integrity-science": false,
+      "dot/taste-experiment-cycle": false,
+      "dot/ai-request-reliability": false,
+      "dot/bean-async-protection": false,
+      "dot/unified-bean-entry": false,
+      "integrate/dot-438-439-440": false
     }
   }
 }

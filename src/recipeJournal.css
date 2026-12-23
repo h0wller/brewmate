@@ -4,16 +4,16 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
   letter-spacing: -.035em;
 }
 .recipeEditor .back { min-height: 44px; }
-.recipe-panels { display: grid; align-items: start; gap: 14px; }
+.recipe-panels { display: grid; align-items: start; gap: 10px; }
 .recipe-panel, .journal-comparison, .journal-empty {
   background: var(--bmux-surface);
   border: 1px solid color-mix(in srgb, var(--bmux-border) 28%, transparent);
   border-radius: 20px;
-  padding: clamp(14px, 3vw, 24px);
+  padding: clamp(12px, 3vw, 20px);
   min-width: 0;
 }
-.recipe-panel h2, .journal-empty h2 { font-size: 19px; margin: 0 0 16px; }
-.recipe-panel > .row { flex-wrap: wrap; margin-block: 12px; }
+.recipe-panel h2, .journal-empty h2 { font-size: 19px; margin: 0 0 10px; }
+.recipe-panel > .row { flex-wrap: wrap; margin-block: 8px; }
 .recipe-panel .lotChips { flex-wrap: wrap; }
 .recipe-panel .chip, .recipe-panel input, .recipe-panel .x { min-height: 44px; }
 .recipe-bean-panel { grid-column: 1 / -1; }
@@ -98,3 +98,5 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 
 .recipe-panel-water { display: grid; gap: 4px; min-width: 0; }
 .recipe-water-snapshot { overflow-wrap: anywhere; }
+
+.compact-origin > .linkBtn { display: inline-flex; align-items: center; min-height: 44px; }

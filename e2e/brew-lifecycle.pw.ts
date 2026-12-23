@@ -343,7 +343,10 @@ test.describe('Companion water context (#67)', () => {
 
     await page.goto('/#/beans')
     await page.getByRole('button', { name: 'Добавить зерно' }).click()
-    await page.getByPlaceholder('Эфиопия Иргачефф').fill('QA water context bean')
+    await page.getByRole('button', { name: 'Ввести вручную' }).click()
+    await page.getByLabel('Название зерна').fill('QA water context bean')
+    await page.getByRole('button', { name: 'Подтвердить зерно' }).click()
+    await page.getByRole('button', { name: 'Все настройки зерна' }).click()
     for (const chip of [
       page.getByRole('button', { name: 'V60', exact: true }),
       page.getByRole('button', { name: '15 г', exact: true }),

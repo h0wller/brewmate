@@ -69,3 +69,6 @@ main:has(.timer-page) { max-width: 1000px; }
   main:has(.storageWarn) .timer-page + .companion-fab { grid-row: 2; }
   .timer-links .chip { font-size: 13px; padding-inline: 8px; }
 }
+
+.timer-origin > summary { min-height: 44px; padding-block: 9px; cursor: pointer; }
+.timer-origin > p { margin-block: 2px 6px; }
