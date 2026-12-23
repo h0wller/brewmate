@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/449-curve-repeatability": false,
       "dot/backup-import-221": false,
       "dot/first-cup-context": false,
       "dot/pwa-keep-measurement-draft": false,
