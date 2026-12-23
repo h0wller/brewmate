@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import './beanEditor.css'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
@@ -40,6 +40,11 @@ import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 import { englishProcessLabels, previewLocale, type Locale } from './i18n/firstBagMessages'
 import { englishCoffeeGrams, englishGrindSizes, englishMethods, englishPlanFacts, englishWaterSources, starterReasonText } from './i18n/starterMessages'
 import { baseStarterOrigin } from './planOrigin'
+import { stableJson } from './sync/merge'
+
+// The edit queue adds updatedAt when confirming a write. That alone is not
+// a new recognition context.
+const beanFacts = (bean: BeanProfile) => stableJson({ ...bean, updatedAt: undefined })
 
 const DOSES = [15, 18, 30, 60]
 const WATER_SOURCE_KEY = 'brewmate.starter-water.v1'
@@ -99,8 +104,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const [elevationText, setElevationText] = useState(() => formatBeanElevation(bean.elevationM))
   const [elevationError, setElevationError] = useState(false)
   const [starterWater, setStarterWater] = useState(loadStarterWater)
-  const [busy, setBusy] = useState(false)
-  const [busyAI, setBusyAI] = useState(false)
+  const [recognition, setRecognition] = useState<'photo' | 'package' | null>(null)
+  const busy = recognition === 'photo'
+  const busyAI = recognition === 'package'
   const [err, setErr] = useState('')
   const [aiCfg] = useState<AIConfig | null>(loadAIConfig)
   const [errKind, setErrKind] = useState<AIError['kind'] | null>(null)
@@ -110,7 +116,46 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const fileRef = useRef<HTMLInputElement>(null)
   const pkgRef = useRef<HTMLInputElement>(null)
 
-  const set = (p: Partial<BeanProfile>) => onChange({ ...bean, ...p })
+  // One owner for both photo paths. Context changes release the controls
+  // immediately; a late completion can neither save nor clear a newer run.
+  const active = useRef<object | null>(null)
+  const ownWrite = useRef<string | null>(null)
+  const beanKey = beanFacts(bean)
+  const profileKey = stableJson(profile)
+  const previousContext = useRef({ beanKey, profileKey })
+  const invalidateRecognition = () => {
+    active.current = null
+    ownWrite.current = null
+    setRecognition(null)
+    setAiResult(null)
+    setErr('')
+    setErrKind(null)
+  }
+  useLayoutEffect(() => () => { active.current = null }, [])
+  useLayoutEffect(() => {
+    const previous = previousContext.current
+    previousContext.current = { beanKey, profileKey }
+    if (previous.profileKey !== profileKey ||
+        (previous.beanKey !== beanKey && ownWrite.current !== beanKey)) {
+      invalidateRecognition()
+    }
+  }, [beanKey, profileKey])
+  const beginRecognition = (kind: 'photo' | 'package') => {
+    invalidateRecognition()
+    const run = {}
+    active.current = run
+    setRecognition(kind)
+    return run
+  }
+  const finishRecognition = (run: object) => {
+    if (active.current !== run) return
+    active.current = null
+    setRecognition(null)
+  }
+  const set = (p: Partial<BeanProfile>) => {
+    invalidateRecognition()
+    return onChange({ ...bean, ...p })
+  }
   const doseOk = inRange(dose, 1, 500)
   const ready = method !== null && doseOk
   const rec = ready ? recommend(bean, method, water ?? 'balanced', dose, moccamasterMode) : null
@@ -187,52 +232,58 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   if (bean.roastDate) ownLotFacts.push({ label: 'Дата обжарки', value: bean.roastDate })
   if (bean.notes?.trim()) ownLotFacts.push({ label: 'Заметки', value: bean.notes.trim() })
   const chooseMethod = (value: MethodKey) => {
+    invalidateRecognition()
     const next = method === value ? null : value
     setMethod(next)
     const nextDose = next && dose === null ? 15 : dose
     setDose(nextDose)
-    setAiResult(null)
     onRecommendationChange?.({ beanId: bean.id, method: next, dose: nextDose, water, ...planContext, ...(next === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const chooseDose = (value: number | null) => {
+    invalidateRecognition()
     setDose(value)
-    setAiResult(null)
     onRecommendationChange?.({ beanId: bean.id, method, dose: value, water, ...planContext, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const chooseWater = (value: WaterKey) => {
+    invalidateRecognition()
     const next = water === value ? null : value
     setWater(next)
-    setAiResult(null)
     onRecommendationChange?.({ beanId: bean.id, method, dose, water: next, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const choosePlanWater = (value: string) => {
     if (value === 'saved') return
+    invalidateRecognition()
     const next = waterSnapshot(waterChoices?.find(item => 'profile:' + item.id === value))
     setPlanWater(next)
     setWater(null)
-    setAiResult(null)
     onRecommendationChange?.({ beanId: bean.id, method, dose, water: null, waterPlan: next, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
   }
   const chooseMoccamasterMode = (mode: MoccamasterMode) => {
+    invalidateRecognition()
     setMoccamasterMode(mode)
-    setAiResult(null)
     onRecommendationChange?.({ beanId: bean.id, method, dose, water, ...planContext, moccamasterMode: mode })
   }
 
   const onPhoto = async (f: File) => {
-    setBusy(true); setErr('')
+    if (recipeBlocked) return
+    const run = beginRecognition('photo')
     try {
       const res = await analyzeBeanPhoto(f)
-      set({ agtron: res.agtron, roastLevel: res.level, photoColor: res.color })
-    } catch (e) { setErr((e as Error).message) }
-    setBusy(false)
+      if (active.current !== run) return
+      const next = { ...bean, agtron: res.agtron, roastLevel: res.level, photoColor: res.color }
+      ownWrite.current = beanFacts(next)
+      await onChange(next)
+    } catch (e) {
+      if (active.current === run) setErr((e as Error).message)
+    } finally { finishRecognition(run) }
   }
 
   const onPackage = async (f: File) => {
     if (!ready || recipeBlocked) return
-    setBusyAI(true); setErr(''); setErrKind(null); setAiResult(null)
+    const run = beginRecognition('package')
     try {
       const img = await prepareImage(f)
+      if (active.current !== run) return
       const out = await recognizePackage(aiCfg, METHODS[method].label, img, {
         water: water ?? undefined, doseG: dose,
         bean: {
@@ -241,20 +292,22 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           ...(bean.roastDate ? { roastDate: bean.roastDate } : {}),
         },
       })
+      if (active.current !== run) return
       const res = buildAIResult(out, {
         bean, method, doseG: dose, water: water ?? 'balanced',
         waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
         profile,
         moccamasterMode,
       })
-      if (await onChange(res.bean) !== false) setAiResult({ ...res, recipe: { ...res.recipe, ...planContext,
+      ownWrite.current = beanFacts(res.bean)
+      if (await onChange(res.bean) !== false && active.current === run) setAiResult({ ...res, recipe: { ...res.recipe, ...planContext,
         ...(rec && ownGrind !== undefined && res.recipe.grind?.size === rec.size ? { grind: recipeGrind(rec) } : {}),
       } })
     } catch (e) {
+      if (active.current !== run) return
       setErr((e as Error).message)
       setErrKind(e instanceof AIError ? e.kind : null)
-    }
-    setBusyAI(false)
+    } finally { finishRecognition(run) }
   }
 
   const methodChips = (
@@ -315,7 +368,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       {profile.grinder ? <>
         <label htmlFor={fieldId + '-plan-grind'}>{english ? 'Grind setting' : 'Настройка помола'}</label>
         <input id={fieldId + '-plan-grind'} maxLength={80} value={ownGrind ?? calibratedSetting ?? ''}
-          onChange={event => { setManualGrind({ key: grindKey, setting: event.target.value }); setAiResult(null) }}
+          onChange={event => { invalidateRecognition(); setManualGrind({ key: grindKey, setting: event.target.value }) }}
           aria-describedby={fieldId + '-plan-grind-help'} placeholder={english ? 'e.g. 50 clicks' : 'например, 50 кликов'} />
         <p className="small" id={fieldId + '-plan-grind-help'}>
           {ownGrind !== undefined
@@ -476,7 +529,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           list={fieldId + "-variety-options"} onChange={e => set({ variety: e.target.value || undefined })} />
         <VarietalOptions id={fieldId + "-variety-options"} />
       </div>
-      <BeanElevationField value={elevationText} onChange={value => { setElevationText(value); setElevationError(false) }}
+      <BeanElevationField value={elevationText} onChange={value => { invalidateRecognition(); setElevationText(value); setElevationError(false) }}
         onBlur={() => {
           const elevation = parseBeanElevation(elevationText)
           if (elevationText.trim() && !elevation) { setElevationError(true); return }
@@ -735,7 +788,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
             ? `Рецепт будет под: ${METHODS[method].label}, ${dose} г кофе${water ? `, вода: ${WATER_PROFILES[water].label.replace(/^\S+\s/, '').toLowerCase()}` : ''}.`
             : 'Сначала выбери метод и дозу — рецепт по фото пачки собирается именно под них.'}
         </div>
-        <button className="btn secondary" onClick={() => fileRef.current?.click()}>
+        <button className="btn secondary" disabled={recipeBlocked} onClick={() => fileRef.current?.click()}>
           {busy ? 'Анализирую…' : '📷 Оценить обжарку по фото'}
         </button>
         {bean.agtron !== undefined && (

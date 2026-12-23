@@ -185,7 +185,8 @@
       "dot/glossary-catalog": false,
       "dot/data-integrity-science": false,
       "dot/taste-experiment-cycle": false,
-      "dot/ai-request-reliability": false
+      "dot/ai-request-reliability": false,
+      "dot/bean-async-protection": false
     }
   }
 }
