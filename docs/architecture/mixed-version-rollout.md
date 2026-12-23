@@ -1,0 +1,31 @@
+# Mixed-version release boundary — proposal (#146)
+
+Status: PROPOSAL, not approved for production. Candidate 0a2093f90f0ba4a380b34bf5c9a2a613dac233c9; currently deployed pre-extraction client 05f81275a119e00857dc8df48ca9d9c1629dc189. Related #131 (local concurrency), #130 (backup recovery), #134 (measurement), #142/#143 (integration). No API/storage format or production changes in this evidence slice.
+
+## Observed contracts
+
+- Current `journalMutation.ts` serializes cooperating tabs with one origin-wide Web Lock. `storage.ts` requires it for recipes, logs, deletion markers and extraction records; current recipes use target identity, revision and canonical-content guards. Critical sections are synchronous, not crash-atomic transactions across keys. Sessions/beans/grind/profile storage has its own existing limits.
+- Deployed App.tsx (05f8127) writes the complete stale recipe array from a React effect; the old favorite stamps a new timestamp. Old storage.ts has no journal lock assertion. Its code remains executable in a running tab even if a new service worker activates. Existing J-05 already observes lock bypass, missing sidecar in legacy backup, orphaned measurement after deletion and ambiguous parent after legacy import. MV-01 adds a real-UI stale favorite after new delete and create; expected legacy behavior is destructive and a green characterization is evidence of the hazard, not a release pass.
+- Current `sync/sync.ts` reads, merges and conditionally PATCHes; the local lock is not held over network I/O. `applyLocal.ts` re-reads current protected collections on apply; staged observations preserve source witnesses. The server CAS trigger (20261201120000) owns the row version, checks expected timestamp for PATCH and rejects old upsert POST on UPDATE. It does NOT validate the semantic payload or client schema/version. 05f8127 already sends the CAS token. A fresh CAS token does not establish a fresh user intent. Direct Supabase endpoints may also be user-supplied; a first-party trigger change would not fence those projects automatically.
+- RLS is bound to the sync code, not to the app origin or version. Do not treat a different origin as cloud isolation if the same sync code is configured there. A client version header is a compatibility signal for cooperative clients, not authentication or tamper resistance.
+- PWAUpdatePrompt/deferredReload preserve active brews; offline/paused documents can survive. They do not enforce a writer version. Backups lack a global atomic snapshot; old exports do not contain the new sidecar; raw recovery exports are not full backups.
+
+## Proposed release options
+
+A. **Controlled experiment now (recommended):** keep production unchanged for extraction; run the candidate on an isolated preview origin with disposable local data and no production sync code or imported production backup. Finish active brew before update; use only the current build; save current backup and raw recovery files when offered. This is an operational rule, not a technical sync block. A future experimental build can enforce local-only mode at the actual sync boundary, not just hide the button. No new cloud service needed. Do not claim physical compatibility until the real R2 and installed PWA acceptance.
+
+B. **Public rollout on existing origin:** cannot guarantee local-write compatibility by adding a flag, header or lock to new code; old offline JS can still write old keys. A separate local namespace (or origin) for protected data, explicit one-way import/copy with verification and retained originals, and explicit handling of old-device changes are required if isolation is the selected guarantee. Never silently merge legacy data back into the authoritative new state. This is a storage-contract proposal, not an approved migration.
+
+C. **Cloud rollout:** if shared cloud data is enabled, propose a per-dataset compatibility epoch with a server-side write barrier for both INSERT and UPDATE (including alternate API paths), while preserving authorized reads/recovery. Must be deployed before enabling current writes on that dataset, tested using real PostgREST, and have a clear unsupported custom-server path. Do not revoke old clients globally without a migration/communication decision. No user-data reset, no paid service. A header alone cannot establish trust; validate the write invariants or explicitly limit the claim to cooperative released clients.
+
+## Minimum acceptance matrix before public rollout
+
+1. Current/current tabs: existing R3, recovery, extraction, repeat and full-cycle tests remain green; confirm marker-first, exact IDs, partial failure, opaque bytes, reload, no implicit repeat.
+2. Actual old/current same-origin: stale edit/favorite, new create, marker loss/resurrection, old deletion and backup/import, interrupted brew and offline old reconnect. MV-01 documents the present boundary; a future safe release test must require fresh protected data and confirmed markers survive, not require legacy loss.
+3. Two independent origins/devices: old cloud read/update after current commit, CAS retry, lost acknowledgement, missing/unknown sidecar, wrong epoch, new dataset creation; reject unsupported writes without changing local protected bytes or reporting cloud success. Real disposable database tests if a server barrier is selected.
+4. Backups/rollback: export verified complete current copy and separate raw recovery when required; prove restore in a fresh compatible profile and prevent downgrade from writing authoritative state. Rollback of code must not imply rollback of protected data; freeze writes/recover rather than reset or delete.
+5. Actual supported browser/PWA and physical R2 comparison, including manual mode, offline, disconnect/error. Independent focused review and exact-base CI. Synthetic tests alone cannot certify this.
+
+## Decision needed
+
+Approve A for controlled experimental use, or select B+C as a separately specified public-release design. A technical barrier for A would be a small next implementation slice, after approval of its sync contract. No production migration or production configuration change is authorized by this proposal. Production-safe independent fixes can continue separately. Keep #146 and #134 open until their acceptance gates are met.
