@@ -15,7 +15,7 @@ node experiments/verify-v0/verify.mjs \
   --expected-head 1f6cd041c9def96f5dd995e23ef31d37031f74fc \
   --expected-tree 4bd72ef0f798de017a2c4cb87e6a2ff2f52d5728 \
   --evidence %USERPROFILE%\.brewmate-verify-evidence\example \
-  -- node --test experiments/verify-v0/verify.test.mjs
+  -- node --test experiments/verify-v0/verify.test-node.mjs
 ```
 
 `--evidence` обязателен, должен быть вне репозитория и не под системным temp по умолчанию.
@@ -54,7 +54,7 @@ Preflight и postflight проверяют точные HEAD/tree. Untracked-ф�
 ## Тесты
 
 ```sh
-node --test experiments/verify-v0/verify.test.mjs
+node --test experiments/verify-v0/verify.test-node.mjs
 ```
 
 17 тестов (тест symlink явно пропускается, если система не разрешает создание ссылки): непарсируемый успех, PASS, skips, `--require-no-skips`, FAIL, грязное
