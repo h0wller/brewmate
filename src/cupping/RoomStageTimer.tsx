@@ -6,8 +6,8 @@ type Clock = NonNullable<LobbyView['clock']>
 
 const format = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':')
 
-export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,onAdvance,onPause}: {
-  clock: Clock; receivedAt: number; stopped: boolean; canControl: boolean; busy: boolean
+export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlocked = false,onAdvance,onPause}: {
+  clock: Clock; receivedAt: number; stopped: boolean; canControl: boolean; busy: boolean; nextBlocked?:boolean
   onAdvance: () => void; onPause: () => void
 }) {
   const [now,setNow] = useState(receivedAt)
@@ -71,7 +71,7 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,onAdvan
       <button type="button" className="btn secondary" disabled={busy} onClick={onPause}>
         {clock.paused ? 'Продолжить таймер' : 'Пауза'}
       </button>
-      {clock.next && <button type="button" className="btn" disabled={busy || Boolean(clock.paused) || wait > 0}
+      {clock.next && <button type="button" className="btn" disabled={busy || nextBlocked || Boolean(clock.paused) || wait > 0}
         onClick={requestAdvance}>Подтвердить следующий этап</button>}
     </>}
     {canControl && <dialog ref={dialog} className="room-stage-confirm" aria-labelledby={promptId}>

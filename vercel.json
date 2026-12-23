@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/cupping-stage-readiness": false,
       "dot/cupping-wet-aroma-prompt": false,
       "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,

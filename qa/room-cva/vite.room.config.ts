@@ -56,7 +56,7 @@ function loopbackRoomFixture(): Plugin {
             chunks.push(chunk)
           }
           const path = requested.searchParams.get('path') ?? ''
-          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal))?)?$/.test(path)) {
+          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal|ready))?)?$/.test(path)) {
             res.writeHead(404);res.end();return
           }
           const response = await route(new Request(origin+'/api/cupping'+path,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))

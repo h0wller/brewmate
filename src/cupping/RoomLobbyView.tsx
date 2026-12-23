@@ -132,6 +132,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const [openPanel,setPanel] = useState<'stages'|'results'>()
   const [earlier,setEarlier] = useState<0|2>()
   const stage = view?.clock?.stageIndex
+  const readiness = view?.stageReadiness
+  const waitingForParticipants = readiness?.ready !== undefined && readiness.ready !== view?.target
   const canSubmit = view?.canSubmit ?? (stage === undefined)
   const reviewAffective = view?.method === 'sca-104-2024' && stage === 6 && canSubmit
   const correction = view?.method === 'sca-103-2024' && canSubmit && stage !== undefined ? earlier : undefined
@@ -187,14 +189,14 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     try { sessionStorage.setItem(selectedLotKey,lotId) } catch { /* The lot still opens if storage is unavailable. */ }
   }
 
-  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', partialConfirmed = false, expectedParticipants?:number) {
+  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready', partialConfirmed = false, expectedParticipants?:number, expectedReady?:number) {
     if (working.current) return
     working.current = true
     generation.current++
     setBusy(true)
     setNotice('')
     try {
-      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants))
+      acceptSnapshot(await roomCommand(id,roomCredential(id).key,action,action === 'submit' ? draft : undefined,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants,expectedReady))
       setConnectionNotice('')
       if (action === 'reveal') setPanel('results')
     }
@@ -203,7 +205,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   }
 
   function update(lotId:string,patch:Partial<RoomCvaDraft>) {
-    if (!draft || working.current) return
+    if (!draft || working.current || readiness?.ownReady) return
     const next = draft.map(card => card.id === lotId ? {...card,...patch} : card)
     try { localStorage.setItem('bm-room-draft:' + id,JSON.stringify(next)); setDraft(next) }
     catch { setNotice('Не удалось сохранить черновик. Предыдущий вариант не изменён.') }
@@ -245,7 +247,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         {closed && !hasResults && view.joinedAsParticipant && <p>Ваша карточка не была отправлена до завершения.</p>}
         <h2>{view.clock.current.label}</h2>
         <RoomStageTimer clock={view.clock} receivedAt={snapshot!.receivedAt} stopped={closed}
-          canControl={Boolean(view.progress)} busy={busy} onAdvance={() => void act('advance')}
+          canControl={Boolean(view.progress)} busy={busy} nextBlocked={waitingForParticipants} onAdvance={() => void act('advance')}
           onPause={() => void act(view.clock?.paused ? 'resume' : 'pause')} />
         {view.clock.current.hint && <p>{view.clock.current.hint}</p>}
         {view.clock.next && !closed && <p>Далее: {view.clock.next.label}</p>}
@@ -256,7 +258,16 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             .map(label => <li key={label}>{label}</li>)}</ol>
         </details>}
       </section>}
-      {view.progress && view.phase === 'running' && !closed && <>
+      {readiness?.people && !closed && <section aria-label="Готовность участников">
+        <p role="status">Готовы к следующему проходу: {readiness.ready} из {view.target}</p>
+        <ul>{readiness.people.map(person => <li key={person.number}>Участник {person.number}: {person.ready ? 'готов' : 'ещё оценивает'}</li>)}</ul>
+        {waitingForParticipants && <button type="button" className="btn secondary" disabled={busy || Boolean(view.clock?.paused)}
+          onClick={() => {
+            if (window.confirm(`Продолжить без готовности всех участников? Готовы ${readiness.ready} из ${view.target}.`))
+              void act('advance',true,undefined,readiness.ready)
+          }}>Продолжить без всех</button>}
+      </section>}
+      {view.progress && view.phase === 'running' && !closed && !readiness && <>
         <p>Финальные карточки: {view.progress.submitted} из {view.target}</p>
         <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'отправил' : 'ещё не отправил'}</li>)}</ul>
         <button type="button" className="btn" disabled={busy || view.progress.submitted !== view.target} onClick={() => void act('reveal')}>Открыть результаты</button>
@@ -286,7 +297,13 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         </div>}
         <RoomCvaBallot method={view.method} lots={draft} selectedId={selectedLot} onSelect={selectLot} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? affectiveFields : undefined}
           descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
-          descriptiveFinal={fields?.showReview} disabled={busy || Boolean(view.submitted || closed)} onChange={update} />
+          descriptiveFinal={fields?.showReview} disabled={busy || Boolean(view.submitted || closed || readiness?.ownReady)} onChange={update} />
+        {readiness && !view.submitted && !closed && <>
+          {readiness.ownReady && <p role="status">Вы готовы. Ожидаем следующий проход.</p>}
+          <button type="button" className="btn" disabled={busy} onClick={() => void act('ready',!readiness.ownReady)}>
+            {readiness.ownReady ? 'Вернуться к оценке' : 'Готов к следующему проходу'}
+          </button>
+        </>}
         {!view.submitted && !closed && canSubmit && correction === undefined &&
           <button type="button" className="btn" disabled={busy || draft.some(card => view.method === 'sca-103-2024' ? card.intensity.some(value => value === null) : affectiveScore(card) === null)}
             onClick={() => void act('submit')}>Отправить оценки</button>}

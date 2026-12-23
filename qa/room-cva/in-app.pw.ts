@@ -50,7 +50,13 @@ async function reachFinal(host:Page) {
   const prompt = host.getByRole('dialog',{name:'Разрушить корку?'})
   await expect(prompt).toBeVisible()
   await prompt.getByRole('button',{name:'Разрушить корку'}).click()
-  for (let i=0;i<4;i++) await nextStage(host).click()
+  for (let i=0;i<2;i++) await nextStage(host).click()
+  for (const stage of ['Дегустация · первый проход','Дегустация · второй проход']) {
+    await expect(host.getByRole('heading',{name:stage})).toBeVisible()
+    await expect(nextStage(host)).toBeDisabled()
+    host.once('dialog', dialog => dialog.accept())
+    await host.getByRole('button',{name:'Продолжить без всех'}).click()
+  }
   await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
 }
 
@@ -248,7 +254,8 @@ test('host in an existing lobby can take the second seat and taste with one gues
 })
 
 test('group SCA-103 reveals descriptor counts and intensities without a quality score',async ({page:host,browser}) => {
-  const guestContext = await browser.newContext()
+  await host.setViewportSize({width:320,height:740})
+  const guestContext = await browser.newContext({viewport:{width:390,height:844},hasTouch:true})
   try {
     await host.goto('/#/cupping')
     const entry = host.getByRole('region',{name:'Начать каппинг'})
@@ -313,7 +320,32 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(guest.getByRole('heading',{name:'Разрушение корки и снятие остатков'})).toBeVisible()
     await expect(guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true})).toHaveValue('8')
     await expect(guest.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true})).toBeChecked()
-    for (let i=0;i<4;i++) await nextStage(host).click()
+    for (let i=0;i<2;i++) await nextStage(host).click()
+    await expect(guest.getByRole('heading',{name:'Дегустация · первый проход'})).toBeVisible()
+    await expect(nextStage(host)).toBeDisabled()
+    await guest.getByRole('button',{name:'Готов к следующему проходу'}).click()
+    await expect(guest.getByText('Вы готовы. Ожидаем следующий проход.')).toBeVisible()
+    await expect(host.getByText('Готовы к следующему проходу: 1 из 2')).toBeVisible()
+    await expect(host.getByText('Финальные карточки:',{exact:false})).toHaveCount(0)
+    await expect(host.getByRole('button',{name:'Открыть результаты'})).toHaveCount(0)
+    await expect(guest.getByRole('region',{name:'Готовность участников'})).toHaveCount(0)
+    await guest.reload()
+    await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
+    await expect(guest.getByRole('button',{name:'Вернуться к оценке'})).toBeVisible()
+    await guest.getByRole('button',{name:'Вернуться к оценке'}).click()
+    await expect(host.getByText('Готовы к следующему проходу: 0 из 2')).toBeVisible()
+    await guest.getByRole('button',{name:'Готов к следующему проходу'}).click()
+    await host.getByRole('button',{name:'Готов к следующему проходу'}).click()
+    await expect(host.getByText('Готовы к следующему проходу: 2 из 2')).toBeVisible()
+    await nextStage(host).click()
+    await expect(host.getByRole('heading',{name:'Дегустация · второй проход'})).toBeVisible()
+    await expect(host.getByText('Готовы к следующему проходу: 0 из 2')).toBeVisible()
+    await expect(nextStage(host)).toBeDisabled()
+    host.once('dialog',dialog => dialog.dismiss())
+    await host.getByRole('button',{name:'Продолжить без всех'}).click()
+    await expect(host.getByRole('heading',{name:'Дегустация · второй проход'})).toBeVisible()
+    host.once('dialog',dialog => dialog.accept())
+    await host.getByRole('button',{name:'Продолжить без всех'}).click()
     await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
     for (const [page,intensity] of [[host,'0'],[guest,'8']] as const) {
       await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()

@@ -11,6 +11,7 @@ export type LobbyView = {
   joinedAsParticipant?:boolean
   submitted?:boolean
   canSubmit?:boolean
+  stageReadiness?:{stageIndex:number;ownReady:boolean;ready?:number;people?:{number:number;ready:boolean}[]}
   revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
   results?:{name:string;count:number;mean:number|null;spread:number|null}[]
@@ -29,7 +30,10 @@ export class RoomCreationError extends Error {}
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
   const headers: Record<string,string> = {}
   if (organizerCode) headers['x-cupping-organizer'] = organizerCode
-  if (method === 'POST' && path.endsWith('/join')) headers['x-bm-room-client'] = 'cva-103-v1'
+  if (method === 'POST' && path.endsWith('/join')) {
+    headers['x-bm-room-client'] = 'cva-103-v1'
+    headers['x-bm-stage-ready'] = '1'
+  }
   if (key) headers.authorization = 'Bearer ' + key
   if (data !== undefined) headers['content-type'] = 'application/json'
   const response = await fetch(transport(path), {
@@ -46,6 +50,9 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     if (response.status === 409) {
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
+      if (problem?.code === 'stage-readiness-client-required') throw new Error('В этой комнате нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
+      if (problem?.code === 'stage-not-ready') throw new Error('Не все готовы или готовность изменилась. Проверьте участников.')
+      if (problem?.code === 'stale-stage') throw new Error('Этап уже изменился. Дождитесь обновления комнаты.')
       if (problem?.code === 'submission-not-open') throw new Error('Оценки можно отправить на последнем проходе.')
       if (problem?.code === 'roster-changed') throw new Error('Состав комнаты изменился. Проверьте число участников и начните снова.')
       if (problem?.code === 'started') throw new Error('Каппинг уже начался. Новые участники больше не могут войти.')
@@ -88,7 +95,7 @@ export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, org
     validToken(pending.id) && validToken(pending.key) ? {id:pending.id,key:pending.key} : {id:randomToken(),key:randomToken()}
   localStorage.setItem(pendingSlot,JSON.stringify({...creation,setup,until:Date.now()+4*60*60_000}))
   localStorage.setItem(slot(creation.id),JSON.stringify({kind:'host',key:creation.key}))
-  const {id,hostKey} = await request(base,'POST',undefined,{...roster,creation},undefined,organizerCode)
+  const {id,hostKey} = await request(base,'POST',undefined,{...roster,creation,stageReadiness:true},undefined,organizerCode)
   if (id !== creation.id || hostKey !== creation.key) throw new Error('Сервер не подтвердил создание комнаты.')
   localStorage.setItem('bm-room-active-host', JSON.stringify({id,until:Date.now()+4*60*60_000}))
   localStorage.removeItem(pendingSlot)
@@ -115,8 +122,8 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number): Promise<LobbyView> {
-  return request(base + '/' + id + '/' + action, 'POST', key, action === 'advance' ? {stageIndex} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number): Promise<LobbyView> {
+  return request(base + '/' + id + '/' + action, 'POST', key, action === 'ready' ? {stageIndex,ready:partialConfirmed} : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
     intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
   } : ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,

@@ -12,6 +12,8 @@ export type LobbyRecord = {
   workflow: RoomWorkflow
   scores?: Record<string, RoomAffectiveCard[]>
   descriptions?: Record<string, DescriptiveBallot[]>
+  // Present only in rooms created with explicit stage-readiness support.
+  stageReady?: readonly string[]
   revealed?: boolean
   revealedAt?: number
 }
@@ -32,6 +34,7 @@ function asLobby(state: unknown): LobbyRecord | null {
   if (!('hostDigest' in state) || typeof state.hostDigest !== 'string' || !/^[a-f0-9]{64}$/.test(state.hostDigest) ||
       !('expiresAt' in state) || !Number.isSafeInteger(state.expiresAt) ||
       !('workflow' in state) || !state.workflow || typeof state.workflow !== 'object') return null
+  if ('stageReady' in state && (!Array.isArray(state.stageReady) || !state.stageReady.every(id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)))) return null
   return state as LobbyRecord
 }
 
@@ -73,9 +76,13 @@ export function createCuppingLobbyService({
     const joined = hostTastes ? joinRoom(result.room,digest(id,hostKey,'host-taster')) : result
     if (!joined.ok) return fail(422,'invalid-setup')
     const expected = joined.room.setup
+    const stageReadiness = data && typeof data === 'object' && 'stageReadiness' in data ? data.stageReadiness : undefined
+    if (stageReadiness !== undefined && typeof stageReadiness !== 'boolean') return fail(422,'invalid-setup')
+    const supportsReadiness = stageReadiness === true && expected.manualSteps?.length === 7
     const saved = await store.create(id, {
       kind:'brewmate-lobby-v1', hostDigest, hostTastesAtCreation:hostTastes === true,
       expiresAt:now() + ttl, workflow:joined.room,
+      ...(supportsReadiness ? {stageReady:[]} : {}),
     }, typeof hostAuthorized === 'string' ? hostAuthorized : undefined)
     if (saved) return { status:201, body:{ id, hostKey } }
     // A previous response may have been lost. Only the same private key and
@@ -92,7 +99,7 @@ export function createCuppingLobbyService({
     return fail(503, 'room-unavailable')
   }
 
-  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal', data?: unknown, descriptiveClient = false) {
+  async function room(id: string, key: unknown, action: 'read' | 'join' | 'join-host' | 'start' | 'advance' | 'pause' | 'resume' | 'submit' | 'reveal' | 'ready', data?: unknown, descriptiveClient = false, readinessClient = false) {
     if (!validToken(id)) return fail(404, 'room-not-found')
     if (!validToken(key)) return fail(403, 'key-required')
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -109,9 +116,17 @@ export function createCuppingLobbyService({
       const view = (current: LobbyRecord) => {
         const own = current.workflow.members.find(member => member.id === scoringId)
         const accepted = host || Boolean(own?.submitted)
+        const stage = current.workflow.manualStage?.index
+        const ready = current.stageReady
+        const stageReadiness = !current.revealed && ready && (stage === 4 || stage === 5) ? {
+          stageIndex:stage, ownReady: Boolean(own && ready.includes(own.id)),
+          ...(host ? {ready:current.workflow.members.filter(member => ready.includes(member.id)).length,
+            people:current.workflow.members.map((member,index) => ({number:index+1,ready:ready.includes(member.id)}))} : {}),
+        } : undefined
         return {
           ...lobbyView(current.workflow, actor, current.revealedAt ?? time),
           ...(current.revealed ? {revealed:true} : {}),
+          ...(stageReadiness ? {stageReadiness} : {}),
           canSubmit:!current.revealed && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted
@@ -127,6 +142,7 @@ export function createCuppingLobbyService({
 
       // An older installed PWA must not consume a descriptive seat it cannot complete.
       if (action === 'join' && descriptive && !descriptiveClient) return fail(409,'descriptive-client-required')
+      if (action === 'join' && state.stageReady && !readinessClient) return fail(409,'stage-readiness-client-required')
       let next: LobbyRecord
       if (action === 'join-host') {
         if (!host) return fail(403,'host-required')
@@ -134,6 +150,17 @@ export function createCuppingLobbyService({
         if (!result.ok) return fail(409,result.reason)
         if (result.room === state.workflow) return {status:200,body:view(state)}
         next = {...state,workflow:result.room}
+      } else if (action === 'ready') {
+        if (state.revealed) return fail(409,'room-closed')
+        const member = state.workflow.members.find(entry => entry.id === scoringId)
+        if (!member || member.submitted) return fail(403,'participant-required')
+        const stage = state.workflow.manualStage?.index
+        if (!state.stageReady || (stage !== 4 && stage !== 5) ||
+            !data || typeof data !== 'object' || !('stageIndex' in data) || data.stageIndex !== stage)
+          return fail(409,'stale-stage')
+        if (!('ready' in data) || typeof data.ready !== 'boolean') return fail(422,'invalid-readiness')
+        if (data.ready === state.stageReady.includes(scoringId)) return {status:200,body:view(state)}
+        next = {...state,stageReady:data.ready ? [...state.stageReady,scoringId] : state.stageReady.filter(memberId => memberId !== scoringId)}
       } else if (action === 'submit') {
         if (host && !state.workflow.members.some(member => member.id === scoringId)) return fail(403,'participant-required')
         if (!descriptive && state.workflow.setup.method !== 'sca-104-2024') return fail(422, 'method-not-supported')
@@ -170,7 +197,14 @@ export function createCuppingLobbyService({
         const expected = data && typeof data === 'object' && 'stageIndex' in data ? data.stageIndex : null
         const result = advanceRoomStage(state.workflow,expected,time)
         if (!result.ok) return fail(409,result.reason)
-        next = {...state,workflow:result.room}
+        const stageReady = state.stageReady
+        if (stageReady && (expected === 4 || expected === 5)) {
+          const ready = state.workflow.members.filter(member => stageReady.includes(member.id)).length
+          const confirmed = data && typeof data === 'object' && 'partialConfirmed' in data && data.partialConfirmed === true &&
+            'expectedReady' in data && data.expectedReady === ready
+          if (ready !== state.workflow.members.length && !confirmed) return fail(409,'stage-not-ready')
+        }
+        next = {...state,workflow:result.room,...(state.stageReady ? {stageReady:[]} : {})}
       } else if (action === 'reveal') {
         if (!host) return fail(403, 'host-required')
         if (state.revealed) return {status:200,body:view(state)}
