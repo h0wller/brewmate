@@ -37,7 +37,15 @@ export function hasHiddenGrindFieldsInObject(value: unknown): boolean {
   const raw = value as Record<string, unknown>
   const known = normalizeGrind(raw)
   const hidden = (object: object, projection?: object) =>
-    Object.entries(object).some(([key, child]) => child !== undefined && (!projection || !Object.hasOwn(projection, key)))
+    Object.entries(object).some(([key, child]) => {
+      if (child === undefined) return false
+      if (!projection || !Object.hasOwn(projection, key)) return true
+      // normalizeGrind creates an own label: undefined even for an incompatible
+      // object-valued label. JSON would omit it, so ownership is not retention.
+      // An existing blank string label is intentionally normalized away.
+      return (projection as Record<string, unknown>)[key] === undefined &&
+        !(typeof child === 'string' && !child.trim())
+    })
   return hidden(raw, known) || (!!raw.grinder && typeof raw.grinder === 'object' && hidden(raw.grinder, known?.grinder))
 }
 

@@ -4,18 +4,30 @@ import { emptyData, sanitizeData } from './sync/merge'
 import { syncWithStore, type SyncSnapshot, type SyncStore } from './sync/sync'
 import { canRepeatStoredPlan, loadLogs, prependRepeatedRecipe } from './storage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { hasHiddenGrindFields } from './recipeListStorage'
 import type { Recipe } from './types'
 
 const recipe = { id: 'source-recipe', title: 'V60', method: 'v60', doseG: 15, waterG: 240, tempC: 92, steps: [{duration: 30, pourTo: 240}], createdAt: 1, updatedAt: 2 } satisfies Recipe
 const known = { setting: '48 кликов', grinder: { id: 'timemore-c3-esp', label: 'My grinder', profileId: '01234567-89ab-4cde-8f01-23456789abcd' } }
 const hidden = { ...known, grinder: { ...known.grinder, futureCalibration: { zero: 3 } } }
+const futureLabel = { ...known, grinder: { ...known.grinder, label: { name: 'My grinder', locale: 'ru' } } }
 const data = (grind: unknown) => ({...emptyData(), recipes: [{...recipe, grind}]})
 afterEach(() => vi.unstubAllGlobals())
 
 describe('#137: incompatible recipe grind at backup boundary', () => {
-  it.each([hidden, {...known, futureSetting: [1,2]}, {...known, size: 'future'}, {...known, grinder: {...known.grinder, profileId: 'future'}}])('refuses a grind that would lose fields on import (%j)', grind => {
+  it.each([hidden, futureLabel, {...known, futureSetting: [1,2]}, {...known, size: 'future'}, {...known, grinder: {...known.grinder, profileId: 'future'}}])('refuses a grind that would lose fields on import (%j)', grind => {
     const raw = JSON.stringify(data(grind)); expect(() => parseBackupJson(raw)).toThrow(/помол/)
     expect(() => parseBackupJson(JSON.stringify({app: 'brewmate-measurements-backup', version:1, data:JSON.parse(raw)}))).toThrow(/помол/)
+  })
+  it('does not mistake an own undefined projected label for retained future data', () => {
+    const raw = JSON.stringify([{...recipe, grind:futureLabel}])
+    expect(hasHiddenGrindFields(raw, recipe.id)).toBe(true)
+  })
+  it('accepts omitted and empty legacy label (intentional string normalization)', () => {
+    for (const label of [undefined, '', '  ']) {
+      const grind = {...known, grinder:{...known.grinder,label}}
+      expect(() => parseBackupJson(JSON.stringify(data(grind)))).not.toThrow()
+    }
   })
   it('accepts a round trip of ordinary data and old string settings', () => {
     const backup = makeBackup({...emptyData(), recipes: [{...recipe, grind:known}]}, {calibration:{}})
@@ -54,8 +66,8 @@ describe('#137: raw stored cup repeat boundary', () => {
 
 describe('#137: reject before incompatible server write', () => {
   const version='2026-12-01T00:00:00.000Z'
-  it('first read: no insert or update and remote is unchanged', async () => {
-    const remote:SyncSnapshot={data:data(hidden),updatedAt:version};const before=JSON.stringify(remote)
+  it.each([hidden, futureLabel])('first read: no insert/update for %j', async (grind) => {
+    const remote:SyncSnapshot={data:data(grind),updatedAt:version};const before=JSON.stringify(remote)
     const store:SyncStore={read:vi.fn(async()=>remote),insert:vi.fn(async()=>({inserted:true})),update:vi.fn(async()=>({updated:true}))}
     await expect(syncWithStore('test',emptyData(),store)).rejects.toThrow(/помол/)
     expect(store.insert).not.toHaveBeenCalled();expect(store.update).not.toHaveBeenCalled();expect(JSON.stringify(remote)).toBe(before)

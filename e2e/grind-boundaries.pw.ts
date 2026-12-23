@@ -3,6 +3,7 @@ import { expect,test } from '@playwright/test'
 const recipe = {id:'existing',title:'V60',method:'v60',doseG:15,waterG:240,tempC:92,steps:[{duration:30,pourTo:240}],createdAt:1,updatedAt:2}
 const known = {setting:'48 кликов',grinder:{id:'timemore-c3-esp',label:'My grinder',profileId:'01234567-89ab-4cde-8f01-23456789abcd'}}
 const future = {...known,grinder:{...known.grinder,futureCalibration:{zero:3}}}
+const futureLabel = {...known,grinder:{...known.grinder,label:{name:'My grinder',locale:'ru'}}}
 const journal = {...recipe,id:'cup',title:'Сохранённая чашка',recipeId:recipe.id,startedAt:1,durationS:120,grind:future}
 const keys = ['brewmate.recipes.v1','brewmate.logs.v1','brewmate.deleted.v1']
 test.use({serviceWorkers:'block'})
@@ -38,10 +39,15 @@ for(const width of [320,390]){
     await expect(section.getByRole('status')).toContainText('несовместимые данные помола')
     expect(await snapshot()).toEqual(notesBefore)
     expect(await page.evaluate(()=>(window as unknown as {qaGrindWrites:string[]}).qaGrindWrites)).toEqual([])
+    await upload({recipes:[{...recipe,id:'future-label',grind:futureLabel}]})
+    await expect(section.getByRole('status')).toContainText('несовместимые данные помола')
+    expect(await snapshot()).toEqual(notesBefore)
+    expect(await page.evaluate(()=>(window as unknown as {qaGrindWrites:string[]}).qaGrindWrites)).toEqual([])
     await upload({recipes:[{...recipe,id:'legacy-recipe',grind:'48 кликов'}]})
     await expect(section.getByRole('status')).toContainText('Импорт завершён')
     const after=await snapshot()
     expect(JSON.parse(after[0]!)).toEqual(expect.arrayContaining([recipe,expect.objectContaining({id:'legacy-recipe',grind:{setting:'48 кликов'}})]))
+    expect(JSON.parse(after[0]!).map((row: {id:string}) => row.id).sort()).toEqual(['existing','legacy-recipe'])
     expect(JSON.parse(after[1]!)).toEqual([journal])
   })
 }
@@ -55,7 +61,7 @@ test('remote incompatible grind never reaches POST or PATCH',async({page})=>{
   await page.route('**/rest/v1/sync*',route=>{
     const method=route.request().method();const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-headers':route.request().headers()['access-control-request-headers']??'*'}
     if(method==='OPTIONS')return route.fulfill({status:204,headers})
-    if(method==='GET'){reads++;return route.fulfill({json:[{data:{recipes:[{...recipe,id:'remote',grind:future}]},updated_at:'2026-01-01T00:00:00.000Z'}],headers})}
+    if(method==='GET'){reads++;return route.fulfill({json:[{data:{recipes:[{...recipe,id:'remote',grind:futureLabel}]},updated_at:'2026-01-01T00:00:00.000Z'}],headers})}
     writes.push(method);return route.fulfill({json:[{id:'BM-TEST-TEST-TEST'}],headers})
   })
   await page.goto('/#/settings')
