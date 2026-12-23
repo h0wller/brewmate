@@ -1,0 +1,54 @@
+.room-ballot > .cva-editor {
+  border: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+}
+.room-ballot > .cva-editor > legend {
+  font-weight: 600;
+}
+.room-cva-reviewed {
+  min-inline-size: 0;
+  margin: .5rem 0;
+  padding: .5rem;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+}
+.room-cva-reviewed .cva-cup-toggle {
+  justify-content: flex-start;
+  line-height: 1.35;
+}
+.room-cva-reviewed .cva-cup-toggle > input[type=checkbox] {
+  flex: none;
+  inline-size: 18px;
+  min-inline-size: 18px;
+  block-size: 18px;
+  min-block-size: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bmux-accent);
+}
+.room-ballot .cva-intensity-fields > label {
+  margin-block: 4px;
+}
+.room-ballot .cva-descriptor-group > summary {
+  padding-block: .5rem;
+}
+.room-stage-confirm {
+  max-inline-size: min(88vw, 24rem);
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  padding: 1rem;
+}
+.room-stage-confirm[open] {
+  display: grid;
+  gap: .75rem;
+}
+.room-stage-confirm:modal {
+  overscroll-behavior: contain;
+}
+.room-stage-confirm::backdrop {
+  background: rgb(0 0 0 / 60%);
+  overscroll-behavior: contain;
+}

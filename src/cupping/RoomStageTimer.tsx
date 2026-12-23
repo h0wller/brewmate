@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import './roomStage.css'
 import type { LobbyView } from './roomClient'
 
 type Clock = NonNullable<LobbyView['clock']>
@@ -32,6 +33,37 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,onAdvan
   const seconds = Math.floor((serverMs+localMs) / 1000)
   const waitUntil = (clock.stageSeconds ?? 0)+(clock.nextInSeconds ?? 0)
   const wait = clock.nextInSeconds ? Math.max(0,waitUntil-seconds) : 0
+  const dialog = useRef<HTMLDialogElement>(null)
+  const promptId = useId()
+  const prompted = useRef(false)
+  const isInfusion = clock.stageIndex === 1
+  const canPrompt = isInfusion && canControl && !frozen && !busy && Boolean(clock.next) && wait === 0
+  useEffect(() => {
+    if (!isInfusion) prompted.current = false
+    const node = dialog.current
+    if (!node) return
+    if (!canPrompt) {
+      if (node.open) node.close()
+      return
+    }
+    const show = () => {
+      if (!prompted.current && document.visibilityState === 'visible' && !node.open) {
+        prompted.current = true
+        node.showModal()
+      }
+    }
+    show()
+    document.addEventListener('visibilitychange',show)
+    return () => document.removeEventListener('visibilitychange',show)
+  },[isInfusion,canPrompt])
+  const requestAdvance = () => {
+    if (isInfusion) {
+      if (canPrompt && dialog.current && !dialog.current.open) {
+        prompted.current = true
+        dialog.current.showModal()
+      }
+    } else onAdvance()
+  }
   return <>
     <p role="timer" aria-label="Время этапа">{format(seconds)}</p>
     {!stopped && clock.paused && <p>Таймер на паузе</p>}
@@ -40,7 +72,16 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,onAdvan
         {clock.paused ? 'Продолжить таймер' : 'Пауза'}
       </button>
       {clock.next && <button type="button" className="btn" disabled={busy || Boolean(clock.paused) || wait > 0}
-        onClick={onAdvance}>Подтвердить следующий этап</button>}
+        onClick={requestAdvance}>Подтвердить следующий этап</button>}
     </>}
+    {canControl && <dialog ref={dialog} className="room-stage-confirm" aria-labelledby={promptId}>
+      <h2 id={promptId}>Разрушить корку?</h2>
+      <p>Минимальное время выдержки прошло. Подтвердите разрушение корки или продолжите ожидание.</p>
+      <button type="button" className="btn secondary" autoFocus onClick={() => dialog.current?.close()}>Подождать</button>
+      <button type="button" className="btn" disabled={!canPrompt} onClick={() => {
+        dialog.current?.close()
+        if (canPrompt) onAdvance()
+      }}>Разрушить корку</button>
+    </dialog>}
   </>
 }

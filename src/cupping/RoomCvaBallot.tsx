@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import './roomStage.css'
 import { CVA_DESCRIPTOR_GROUPS } from './cvaDescriptors'
 import { CvaAssessmentFields } from './CvaAssessmentFields'
 import { affectiveScore, validScale, type CvaRecord } from './cva'
@@ -42,7 +43,7 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
     descriptiveIndices.some(i => i === 0 || i === 1), descriptiveIndices.includes(2),
     descriptiveIndices.includes(2), descriptiveIndices.includes(6),
   ] : [true,true,true,true]
-  return <section aria-label="Ваши оценки">
+  return <section className="room-ballot" aria-label="Ваши оценки">
     <h2>Ваши оценки</h2>
     <p role="status">{stageOnly || descriptiveStageOnly ? 'Оценено на этом этапе' : 'Заполнено лотов'}: {completed(lots)} из {lots.length}</p>
     <div role="group" aria-label="Лоты">
@@ -61,9 +62,9 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
         onChange={patch => onChange(selected.id, patch.tags ? {
           ...patch, tagGroupsReviewed:patch.tags.map((tags,index) => tags.length > 0 || reviewed[index]),
         } : patch)} />
-      {method === 'sca-103-2024' && <fieldset>
+      {method === 'sca-103-2024' && <fieldset className="room-cva-reviewed">
         <legend>Какие группы вы проверили</legend>
-        <p className="small">Отметьте группу, даже если ни один дескриптор не подходит. Непроверенные группы не учитываются в частотах. Текстовые заметки остаются на этом устройстве.</p>
+        <p className="small">Отметьте проверенные группы, даже без дескрипторов. Непроверенные не учитываются. Текстовые заметки остаются на этом устройстве.</p>
         {CVA_DESCRIPTOR_GROUPS.map(({title},i) => relevantGroups[i] && <label key={title} className="cva-cup-toggle">
           <input type="checkbox" checked={reviewed[i]} disabled={selected.tags[i].length > 0}
             onChange={event => onChange(selected.id,{tagGroupsReviewed:reviewed.map((value,index) => index === i ? event.target.checked : value)})} /> {title}

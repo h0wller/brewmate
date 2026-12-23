@@ -28,6 +28,7 @@ export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFi
   const panels = descriptiveIndices ? descriptivePanels
     .map(panel => ({...panel, sections:panel.sections.filter(i => descriptiveIndices.includes(i))}))
     .filter(panel => panel.sections.length > 0) : descriptivePanels
+  const stageAroma = descriptiveIndices?.length === 1 && (descriptiveIndices[0] === 0 || descriptiveIndices[0] === 1)
   return mode === 'descriptive' ? <div className="cva-descriptive">
     <h3>Описание чашки</h3>
     <p className="small">Интенсивность: от 0 до 15. Ноль означает, что признак не ощущается.</p>
@@ -35,7 +36,7 @@ export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFi
     <p className="small">Отмечайте категории там, где они есть. Кислотность и сладость опишите своими словами.</p>
     {panels.map(panel => <details className="cva-descriptor-group" key={panel.title} open={descriptiveIndices && panels.length === 1 ? true : undefined}>
       <summary>
-        <span>{panel.title}{panel.tagGroups.length > 0 && <span className="cva-tag-counts">
+        <span>{stageAroma ? (descriptiveIndices[0] === 0 ? 'Сухой аромат' : 'Аромат настоя') : panel.title}{!stageAroma && panel.tagGroups.length > 0 && <span className="cva-tag-counts">
             {panel.tagGroups.map(i => ' · ' + draft.tags[i].length + '/' + groups[i].max).join('')}
           </span>}</span>
         {panel.sections.map(index => draft.intensity[index] === null ? null : (
@@ -63,7 +64,7 @@ export function CvaAssessmentFields({ mode, draft, onChange: update, affectiveFi
       {panel.tagGroups.map(i => {
         const group = groups[i]
         return <fieldset className="cva-descriptor-fieldset" key={i}>
-        <legend>{groupLegends[i]}</legend>
+        <legend>{stageAroma ? 'Общие категории сухого кофе и настоя' : groupLegends[i]}</legend>
         <p className="cva-descriptor-progress" aria-live="polite">
           {draft.tags[i].length >= group.max
             ? `Выбрано ${draft.tags[i].length} из ${group.max}. Чтобы отметить другое, снимите одну отметку.`

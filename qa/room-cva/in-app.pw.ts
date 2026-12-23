@@ -46,7 +46,11 @@ const scoreScales = (page:Page) => page.getByRole('combobox',{name:/^Качес�
 const timer = (page:Page) => page.getByRole('timer',{name:'Время этапа'})
 
 async function reachFinal(host:Page) {
-  for (let i=0;i<6;i++) await nextStage(host).click()
+  await nextStage(host).click()
+  const prompt = host.getByRole('dialog',{name:'Разрушить корку?'})
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button',{name:'Разрушить корку'}).click()
+  for (let i=0;i<4;i++) await nextStage(host).click()
   await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
 }
 
@@ -113,7 +117,7 @@ test('group room guides stages, synchronizes pause and closes unsubmitted guest 
       return response.status
     })
     expect(rejected).toBe(409)
-    await expect(host.getByText('Сдали оценки: 0 из 3')).toBeVisible()
+    await expect(host.getByText('Финальные карточки: 0 из 3')).toBeVisible()
     await scoreScales(guestA).first().selectOption('5')
     await expect(timer(host)).not.toHaveText('00:00')
     await host.getByRole('button',{name:'Пауза',exact:true}).click()
@@ -135,7 +139,7 @@ test('group room guides stages, synchronizes pause and closes unsubmitted guest 
     } finally { await host.context().setOffline(false) }
     await expect(host.getByText('Таймер на паузе')).toBeVisible({timeout:12_000})
     await expect(timer(host)).toHaveText(pausedAt!)
-    await expect(host.getByText('Сдали оценки: 0 из 3')).toBeVisible()
+    await expect(host.getByText('Финальные карточки: 0 из 3')).toBeVisible()
     await host.getByRole('button',{name:'Продолжить таймер'}).click()
     await expect(timer(host)).not.toHaveText(pausedAt!)
     await reachFinal(host)
@@ -284,7 +288,33 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await guest.reload()
     await guest.getByRole('button',{name:'Открыть мою карточку'}).click()
     await expect(guest.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true})).toBeChecked()
-    await reachFinal(host)
+    // Actual staged workflow: aroma is available immediately at infusion, not
+    // only after breaking the crust. QA room uses 2s instead of 180s.
+    await nextStage(host).click()
+    await expect(guest.getByRole('heading',{name:'Заливка и аромат настоя'})).toBeVisible()
+    await expect(guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true})).toBeVisible()
+    await guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true}).selectOption('8')
+    await expect(guest.locator('.cva-descriptor-group > summary')).toContainText('Аромат настоя')
+    await expect(guest.locator('.cva-descriptor-group > summary')).not.toContainText('/5')
+    const reviewed = guest.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true})
+    const bounds = await reviewed.boundingBox()
+    expect(bounds?.width).toBeLessThanOrEqual(24)
+
+    const prompt = host.getByRole('dialog',{name:'Разрушить корку?'})
+    await expect(prompt).toBeVisible()
+    await expect(guest.getByRole('dialog',{name:'Разрушить корку?'})).toHaveCount(0)
+    await expect(host.getByRole('heading',{name:'Заливка и аромат настоя',includeHidden:true})).toBeVisible()
+    await prompt.getByRole('button',{name:'Подождать'}).click()
+    await expect(prompt).not.toBeVisible()
+    await expect(host.getByRole('heading',{name:'Заливка и аромат настоя'})).toBeVisible()
+    await nextStage(host).click()
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button',{name:'Разрушить корку'}).click()
+    await expect(guest.getByRole('heading',{name:'Разрушение корки и снятие остатков'})).toBeVisible()
+    await expect(guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true})).toHaveValue('8')
+    await expect(guest.getByRole('checkbox',{name:'Аромат сухой и заваренной пробы',exact:true})).toBeChecked()
+    for (let i=0;i<4;i++) await nextStage(host).click()
+    await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
     for (const [page,intensity] of [[host,'0'],[guest,'8']] as const) {
       await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
       const earlier = page.getByRole('button',{name:'Аромат напитка',exact:true})
@@ -605,7 +635,7 @@ for (const width of [320,390]) {
       await expect(guest.getByRole('button',{name:'Отправить оценки'})).toBeDisabled()
       await guest.screenshot({path:info.outputPath('final-review-missing-aroma.png')})
       await ballot(guest,'5')
-      await expect(host.getByText('Сдали оценки: 1 из 2')).toBeVisible()
+      await expect(host.getByText('Финальные карточки: 1 из 2')).toBeVisible()
       const results = host.getByRole('region',{name:'Итоги сессии'})
       const close = host.getByRole('button',{name:'Завершить без оставшихся оценок'})
       let warning = ''

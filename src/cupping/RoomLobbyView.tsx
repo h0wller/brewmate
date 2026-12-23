@@ -39,7 +39,7 @@ function readDraft(id:string, lots:string[], descriptive:boolean) {
 // Only the third pass opens final submission. Earlier dry/wet marks can
 // be corrected separately on that pass if the group moved ahead.
 const stageFields = [
-  {indices:[0],showReview:false}, undefined,
+  {indices:[0],showReview:false}, {indices:[1],showReview:false},
   {indices:[1],showReview:false}, undefined,
   {indices:[2,3,4,5,6],showReview:false},
   {indices:[2,3,4,5,6],showReview:false},
@@ -257,8 +257,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         </details>}
       </section>}
       {view.progress && view.phase === 'running' && !closed && <>
-        <p>Сдали оценки: {view.progress.submitted} из {view.target}</p>
-        <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'сдал' : 'в процессе'}</li>)}</ul>
+        <p>Финальные карточки: {view.progress.submitted} из {view.target}</p>
+        <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'отправил' : 'ещё не отправил'}</li>)}</ul>
         <button type="button" className="btn" disabled={busy || view.progress.submitted !== view.target} onClick={() => void act('reveal')}>Открыть результаты</button>
         {view.progress.submitted >= (view.method === 'sca-104-2024' ? 1 : 2) && view.progress.submitted < view.target &&
           <button type="button" className="btn secondary" disabled={busy} onClick={() => {
@@ -268,6 +268,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
               void act('reveal',true)
           }}>Завершить без оставшихся оценок</button>}
       </>}
+      {view.joinedAsParticipant && !closed && !view.submitted && (stage === 1 || stage === 2) &&
+        <p className="small">Оцените аромат после заливки и уточните при разрушении корки. Это одна оценка настоя.</p>}
       {view.joinedAsParticipant && view.phase === 'running' && !showResults && !draft && (hasFields || view.submitted) &&
         <button type="button" className="btn" onClick={() => startDraft(view)}>Открыть мою карточку</button>}
       {view.joinedAsParticipant && view.phase === 'running' && !showResults && !view.submitted && !closed && !hasFields &&
