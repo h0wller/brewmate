@@ -2,6 +2,7 @@ import type { BrewLog, GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { readJournalForBackup, readStoredDeleted } from './storage'
+import { hasHiddenRecipeGrindFields } from './grinders/grind'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
@@ -211,6 +212,9 @@ export function parseBackupJson(text: string): unknown {
     raw = parsed.data
   }
   assertImportMergeFieldsValid(raw)
+  if (hasHiddenRecipeGrindFields(raw)) {
+    throw new Error('В копии есть несовместимые данные помола рецепта. Импорт остановлен до записи. Сохраните исходный файл и обновите приложение на совместимую версию.')
+  }
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
