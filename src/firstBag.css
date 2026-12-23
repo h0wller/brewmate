@@ -76,6 +76,8 @@
 .first-bag-label-text > summary { cursor: pointer; padding-block: 10px; }
 .first-bag-label-text:not([open]) > :not(summary) { display: none; }
 .first-bag-label-lines {
+  max-block-size: 12rem;
+  overflow: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -83,12 +85,20 @@
   gap: 4px;
 }
 .first-bag-label-lines .btn {
+  min-block-size: 48px;
+  padding: 6px 10px;
+  font-size: 1rem;
+  line-height: 1.3;
   inline-size: 100%;
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .first-bag-label-raw {
+  max-block-size: 12rem;
+  overflow: auto;
+  font-size: 0.875rem;
+  line-height: 1.35;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -112,3 +122,13 @@
   gap: 8px;
 }
 .first-bag-plan-actions .btn { padding: 8px; }
+
+.first-bag-photo-reference img { max-block-size: 5rem; }
+.first-bag-label-text .first-bag-actions .btn {
+  flex: 1 1 8rem;
+  inline-size: auto;
+  min-inline-size: 0;
+  font-size: 0.875rem;
+  padding: 6px 8px;
+}
+html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
