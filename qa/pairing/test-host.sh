@@ -60,6 +60,20 @@ RPC_TOKEN='qa-only-pairing-rpc-token'
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   -c "INSERT INTO bm_pairing_v1.access(token_digest) VALUES (encode(sha256(convert_to('$RPC_TOKEN','UTF8')),'hex')) ON CONFLICT DO NOTHING"
 
+# Одноразовые допуски к созданию сессий: только digest в базе.
+# Токены — 32 hex-символа (сервис валидирует формат); 1..40 — для pg-тестов,
+# 41..45 — для race-скриптов.
+for n in $(seq 1 45); do
+  ADM=$(printf '%032x' "$n")
+  docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
+    -c "INSERT INTO bm_pairing_v1.admissions(token_digest) VALUES (encode(sha256(convert_to('$ADM','UTF8')),'hex')) ON CONFLICT DO NOTHING"
+done
+ADM_CAS=$(printf '%032x' 41)
+ADM_Q1=$(printf '%032x' 42)
+ADM_Q2=$(printf '%032x' 43)
+ADM_Q3=$(printf '%032x' 44)
+ADM_RACE=$(printf '%032x' 45)
+
 docker run --detach --name "$api_container" --network "$network" -p 127.0.0.1:3000:3000 \
   --env "PGRST_DB_URI=postgres://authenticator:ci-only-authenticator-password@$db_container:5432/brewmate" \
   --env PGRST_DB_SCHEMAS=public \
@@ -80,11 +94,14 @@ export PAIRING_QA_RPC_TOKEN="$RPC_TOKEN"
 npx vitest run server/pairingRpcStore.pg.test.ts
 
 # CAS между независимыми OS-процессами: ровно один победитель, версия 1.
-node qa/pairing/cas-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN"
+node qa/pairing/cas-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN" "$ADM_CAS"
+
+# Одноразовый допуск: два процесса с ОДНИМ допуском — ровно один победитель.
+node qa/pairing/admission-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN" "$ADM_RACE"
 
 # Общая квота БД: при max_sessions=1 два процесса создают одновременно.
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   -c 'DELETE FROM bm_pairing_v1.sessions'
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   -c 'UPDATE bm_pairing_v1.limits SET max_sessions = 1 WHERE id = 1'
-node qa/pairing/quota-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN"
+node qa/pairing/quota-race.mjs "$PAIRING_QA_SUPABASE_URL" "$PAIRING_QA_ANON_KEY" "$PAIRING_QA_RPC_TOKEN" "$ADM_Q1" "$ADM_Q2" "$ADM_Q3"

@@ -36,6 +36,16 @@ CREATE TABLE IF NOT EXISTS bm_pairing_v1.access (
   CONSTRAINT pairing_token_digest_format CHECK (token_digest ~ '^[a-f0-9]{64}$')
 );
 
+-- Одноразовые допуски к созданию сессий. Хранятся только digest; сам токен
+-- получает только ведущий (хост) внеполосно, гость получает только QR.
+-- Отдельной публичной admit RPC нет: расход допуска выполняется внутри
+-- существующей create RPC в одной транзакции под тем же advisory lock.
+CREATE TABLE IF NOT EXISTS bm_pairing_v1.admissions (
+  token_digest text PRIMARY KEY,
+  used_at timestamptz,
+  CONSTRAINT pairing_admission_digest_format CHECK (token_digest ~ '^[a-f0-9]{64}$')
+);
+
 CREATE TABLE IF NOT EXISTS bm_pairing_v1.limits (
   id integer PRIMARY KEY CHECK (id = 1),
   max_sessions integer NOT NULL CHECK (max_sessions > 0),
@@ -48,9 +58,10 @@ ON CONFLICT (id) DO NOTHING;
 ALTER TABLE bm_pairing_v1.sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bm_pairing_v1.access ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bm_pairing_v1.limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bm_pairing_v1.admissions ENABLE ROW LEVEL SECURITY;
 -- Политик намеренно нет: при случайной выдаче грантов строки всё равно не видны.
-REVOKE ALL ON TABLE bm_pairing_v1.sessions, bm_pairing_v1.access, bm_pairing_v1.limits
-  FROM anon, authenticated, service_role;
+REVOKE ALL ON TABLE bm_pairing_v1.sessions, bm_pairing_v1.access, bm_pairing_v1.limits,
+  bm_pairing_v1.admissions FROM anon, authenticated, service_role;
 
 -- Проверка серверного токена. Вызывается только внутри SECURITY DEFINER функций.
 CREATE OR REPLACE FUNCTION public.bm_pairing_v1_authorized(p_token text)
@@ -111,7 +122,14 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.bm_pairing_v1_create(p_token text, p_id text, p_state jsonb)
+-- Создание сессии требует одноразовый серверный допуск (p_admission). Расход
+-- допуска и вставка строки — ОДНА транзакция под тем же advisory lock: отдельной
+-- публичной admit RPC нет. Повтор после потерянного ответа разрешён только той же
+-- сессии с совпадающими host-credentials и исходным payload; чужая сессия не
+-- раскрывается (общий конфликт 23505 без деталей). Отказ квоты или валидации
+-- происходит ДО расхода допуска, поэтому допуск не сгорает.
+DROP FUNCTION IF EXISTS public.bm_pairing_v1_create(text, text, jsonb);
+CREATE OR REPLACE FUNCTION public.bm_pairing_v1_create(p_token text, p_admission text, p_id text, p_state jsonb)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -122,16 +140,43 @@ DECLARE
   now_ms bigint := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
   active integer;
   used bigint;
+  existing bm_pairing_v1.sessions%ROWTYPE;
+  admission_digest text;
 BEGIN
   PERFORM public.bm_pairing_v1_authorized(p_token);
-  IF p_id !~ '^[a-f0-9]{32}$' THEN
+  IF p_id IS NULL OR p_id !~ '^[a-f0-9]{32}$' THEN
     RAISE EXCEPTION 'invalid pairing id' USING ERRCODE = '22023';
   END IF;
   PERFORM public.bm_pairing_v1_valid_state(p_state);
-  -- Одна точка сериализации квоты для всех инстансов.
+  -- Одна точка сериализации квоты и расхода допуска для всех инстансов.
   PERFORM pg_advisory_xact_lock(734005427);
-  -- Повтор после потери ответа не должен упираться в квоту: id уже существует.
-  IF EXISTS (SELECT 1 FROM bm_pairing_v1.sessions s WHERE s.id = p_id) THEN RETURN false; END IF;
+  SELECT * INTO existing FROM bm_pairing_v1.sessions s WHERE s.id = p_id;
+  IF FOUND THEN
+    -- Повтор той же сессии с теми же host-credentials и исходным payload:
+    -- идемпотентно, допуск повторно не расходуется и не проверяется.
+    IF existing.version = 0
+       AND (CASE WHEN (existing.state->>'expiresAt') ~ '^[0-9]{1,18}$'
+                THEN (existing.state->>'expiresAt')::bigint > now_ms
+                ELSE false END)
+       AND existing.state->>'hostDigest' = p_state->>'hostDigest'
+       AND existing.state->'snapshot' = p_state->'snapshot'
+       AND existing.state->>'updatedAt' = p_state->>'updatedAt' THEN
+      RETURN true;
+    END IF;
+    -- Чужая или изменённая сессия: общий конфликт, без раскрытия деталей.
+    RAISE EXCEPTION 'pairing session conflict' USING ERRCODE = '23505';
+  END IF;
+  IF p_admission IS NULL THEN
+    RAISE EXCEPTION 'pairing admission required' USING ERRCODE = '42501';
+  END IF;
+  admission_digest := encode(sha256(convert_to(p_admission, 'UTF8')), 'hex');
+  IF NOT EXISTS (SELECT 1 FROM bm_pairing_v1.admissions a WHERE a.token_digest = admission_digest) THEN
+    RAISE EXCEPTION 'pairing admission required' USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM bm_pairing_v1.admissions a
+             WHERE a.token_digest = admission_digest AND a.used_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'pairing admission already used' USING ERRCODE = '42501';
+  END IF;
   DELETE FROM bm_pairing_v1.sessions s
   WHERE (
       jsonb_typeof(s.state) = 'object'
@@ -153,9 +198,18 @@ BEGIN
   IF used + pg_column_size(p_state) > limits.max_bytes THEN
     RAISE EXCEPTION 'pairing storage limit reached' USING ERRCODE = '54000';
   END IF;
-  INSERT INTO bm_pairing_v1.sessions (id, version, state) VALUES (p_id, 0, p_state)
-  ON CONFLICT (id) DO NOTHING;
-  RETURN FOUND;
+  -- Расход допуска и создание сессии — в одной транзакции под lock.
+  UPDATE bm_pairing_v1.admissions a SET used_at = clock_timestamp()
+  WHERE a.token_digest = admission_digest AND a.used_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'pairing admission already used' USING ERRCODE = '42501';
+  END IF;
+  -- A uniqueness conflict must abort the transaction and roll back consumption.
+  INSERT INTO bm_pairing_v1.sessions (id, version, state) VALUES (p_id, 0, p_state);
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'pairing session conflict' USING ERRCODE = '23505';
+  END IF;
+  RETURN true;
 END;
 $function$;
 
@@ -225,13 +279,13 @@ $function$;
 REVOKE ALL ON FUNCTION public.bm_pairing_v1_authorized(text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.bm_pairing_v1_valid_state(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.bm_pairing_v1_read(text, text) FROM PUBLIC, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.bm_pairing_v1_create(text, text, jsonb) FROM PUBLIC, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.bm_pairing_v1_create(text, text, text, jsonb) FROM PUBLIC, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.bm_pairing_v1_replace(text, text, bigint, jsonb) FROM PUBLIC, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.bm_pairing_v1_sweep(text) FROM PUBLIC, authenticated, service_role;
 
 -- Единственная роль, которой разрешён вход, — anon с серверным токеном.
 GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_read(text, text) TO anon;
-GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_create(text, text, jsonb) TO anon;
+GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_create(text, text, text, jsonb) TO anon;
 GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_replace(text, text, bigint, jsonb) TO anon;
 GRANT EXECUTE ON FUNCTION public.bm_pairing_v1_sweep(text) TO anon;
 

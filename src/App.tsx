@@ -143,13 +143,14 @@ export default function App() {
   const beans = beanQueue.confirmedRecords()
   const beanWritesPending = beanState.pending > 0 || beanState.saving
   const [firstBagBeanId, setFirstBagBeanId] = useState<string | null>(null)
+  const [firstBagOrigin, setFirstBagOrigin] = useState<'brew' | 'beans'>('brew')
   const [starterDraft, setStarterDraft] = useState<{ bean: BeanProfile; plan: Recipe }>()
   useEffect(() => {
     // Discard the seed on every exit, including browser Back and tab navigation.
     if (route.name === 'edit' && starterDraft) return () => setStarterDraft(undefined)
   }, [route, starterDraft])
   const inFirstBag = route.name === 'bean' && route.id === firstBagBeanId
-  const section = inFirstBag ? 'today' : shellSectionOf(route)
+  const section = inFirstBag && firstBagOrigin === 'brew' ? 'today' : shellSectionOf(route)
   const [beanCommandError, setBeanCommandError] = useState('')
   const beanRecipeWritePending = useRef(false)
   const [beanRecipeSelection, setBeanRecipeSelection] = useState<BeanRecipeSelection | null>(null)
@@ -381,17 +382,17 @@ export default function App() {
     }
   }
 
-  const createBean = async (label?: PackageLabel): Promise<boolean> => {
+  const createBean = async (label: PackageLabel): Promise<boolean> => {
     setBeanCommandError('')
     const originHash = window.location.hash
     try {
-      const input = label && readPackageLabel(label)
-      if (label && !input?.name) return false
+      const input = readPackageLabel(label)
+      if (!input?.name) return false
       const id = await withJournalMutation(() => {
         if (window.location.hash !== originHash) return null
         if (beanQueue.state().pending || beanQueue.state().saving) throw new Error('Сначала сохрани или отмени правку зерна.')
         const bean: BeanProfile = {
-          id: uid(), name: input?.name ?? '', createdAt: Date.now(),
+          id: uid(), name: input.name, createdAt: Date.now(),
           ...(input?.origin ? { origin: input.origin } : {}),
           ...(input?.variety ? { variety: input.variety } : {}),
           ...(input?.elevationM ? { elevationM: input.elevationM } : {}),
@@ -406,7 +407,8 @@ export default function App() {
         return bean.id
       })
       if (id && window.location.hash === originHash) {
-        if (input) setFirstBagBeanId(id)
+        setFirstBagOrigin(route.name === 'beans' ? 'beans' : 'brew')
+        setFirstBagBeanId(id)
         navigate({ name: 'bean', id })
         return true
       }
@@ -552,14 +554,7 @@ export default function App() {
           onProfile={profileStore.adopt}
           onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}
           assertBeansIdle={assertBeansIdle}
-          onMerged={d => {
-            // Sync/import have already persisted these sections. Publish only verified bytes.
-            sessionStore.adopt(d.sessions)
-            grindStore.adopt(d.grindChecks)
-            setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
-            beanQueue.replace(d.beans)
-            setLogs(d.logs); publishSavedDeleted(d.deleted)
-          }}
+          onMerged={applyMergedData}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
           onOpenAI={() => navigate({ name: 'ai' })}
@@ -690,8 +685,8 @@ export default function App() {
       case 'beans': return (
         <BeansList
           beans={beans}
-          onOpen={id => navigate({ name: 'bean', id })}
-          onCreate={() => void createBean()}
+          onOpen={id => { setFirstBagBeanId(null); navigate({ name: 'bean', id }) }}
+          onCreate={createBean}
           onDelete={id => void deleteBean(id)}
         />
       )
@@ -712,7 +707,8 @@ export default function App() {
             onOpenGrindHelp={() => navigate({ name: 'grind' })}
             onOpenAI={() => navigate({ name: 'ai' })}
             onChange={nb => { setBeanCommandError(''); return beanQueue.edit(b, nb) }}
-            onBack={() => navigate({ name: inFirstBag ? 'brew' : 'beans' })}
+            onBack={() => navigate({ name: inFirstBag ? firstBagOrigin : 'beans' })}
+            starterFromLibrary={inFirstBag && firstBagOrigin === 'beans'}
             onStarterBrew={inFirstBag ? r => void makeRecipeFromBean(b, r, 'timer') : undefined}
             onOpenFull={() => setFirstBagBeanId(null)}
             onRecommendationChange={setBeanRecipeSelection}

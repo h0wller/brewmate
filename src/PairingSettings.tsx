@@ -3,7 +3,7 @@ import { exchangePairJournal } from './pairingSession'
 import type { AppData } from './sync/merge'
 import { dataChangesSummary } from './sync/summary'
 import {
-  countData, issueQrPair, loadPairHost, newPairKey, pairInviteUrl, pairStatus, revokePair, savePairHost,
+  countData, issueQrPair, loadPairHost, newPairKey, pairInviteUrl, pairStatus, revokePair, savePairHost, validPairToken,
 } from './sync/pairing'
 import { PairRejectedError } from './sync/pairing'
 import type { PairCounts, PairHost } from './sync/pairing'
@@ -17,6 +17,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
 }) {
   const id = useId()
   const [host, setHost] = useState<PairHost | null>(() => loadPairHost())
+  const [admissionInput, setAdmissionInput] = useState('')
   const [busy, setBusy] = useState<'' | 'publish' | 'finish' | 'cancel' | 'revoke'>('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -71,13 +72,19 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       const reusable = !forceNew && host && !host.paired && !host.revoked ? host : null
       const sessionId = reusable?.id ?? newPairKey()
       const hostKey = reusable?.hostKey ?? newPairKey()
+      // Одноразовый серверный допуск получает только ведущий (хост).
+      const admissionKey = admissionInput.trim()
+      // A pending host may already have published despite a lost response.
+      // Read that session first; a code is required only for a new insert.
+      if ((!reusable || admissionKey) && !validPairToken(admissionKey)) throw new Error('Введите одноразовый код допуска (32 hex-символа).')
+      setAdmissionInput('')
       // Тот же qrKey для незавершённой публикации — idempotent повтор issueQr.
       const qrKey = reusable?.qrKey && !reusable.qrExpiresAt ? reusable.qrKey : newPairKey()
       const pending: PairHost = { id: sessionId, hostKey, qrKey }
       attempted = pending
       if (!savePairHost(pending)) throw new Error('Не удалось сохранить доступ на этом устройстве. QR не показан.')
       setHost(pending); setCounts(null); setRemoteClaimed(false)
-      const result = await exchangePairJournal({ role: 'host', id: sessionId, key: hostKey, assertBeansIdle, onMerged })
+      const result = await exchangePairJournal({ role: 'host', id: sessionId, key: hostKey, admission: admissionKey || undefined, assertBeansIdle, onMerged })
       if (!result.apply) throw new Error(result.message || 'Снимок не подтверждён локальной записью. QR не показан.')
       if (!result.failed.length) {
         setCounts(countData(result.merged ?? result.snapshot))
@@ -218,6 +225,15 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
         Вода, концентраты, CVA и личные оценки в QR-обмен не входят.
       </p>
 
+      {(!host || host.revoked || pendingPublish) && (
+        <>
+          <label className="field-label" htmlFor={id + '-admission'}>Одноразовый код допуска (выдаётся владельцем стенда)</label>
+          <input id={id + '-admission'} className="file-input" type="password" inputMode="text"
+            maxLength={32} autoComplete="off" disabled={busy !== ''} value={admissionInput}
+            onChange={event => setAdmissionInput(event.target.value)}
+            placeholder="32 hex-символа" />
+        </>
+      )}
       {!host && (
         <button type="button" className="btn" aria-describedby={id + '-pair-help'} disabled={busy !== ''}
           onClick={() => void startPublish(false)}>

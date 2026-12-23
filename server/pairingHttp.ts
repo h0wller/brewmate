@@ -123,7 +123,10 @@ export function pairingHttp({
       if (!key) return reply(403, { code: 'key-required' })
       const body = await readJson(request, maxBody)
       if (!body.ok) return bodyError(body)
-      const result = await service.publish(key, body.value)
+      // Одноразовый серверный допуск выдаётся только ведущему (хосту); гость получает только QR.
+      const admission = request.headers.get('x-pairing-admission')?.trim() ?? ''
+      if (!/^[a-f0-9]{32}$/.test(admission)) return reply(403, { code: 'admission-required' })
+      const result = await service.publish(key, admission, body.value)
       return reply(result.status, result.body)
     }
 

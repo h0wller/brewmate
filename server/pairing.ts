@@ -20,7 +20,8 @@ export type PairingRecord = {
 type PairingRow = { version: number; state: unknown }
 export type PairingStore = {
   read(id: string): Promise<PairingRow | null>
-  create(id: string, state: PairingRecord): Promise<boolean>
+  /** Создание сессии атомарно с расходом одноразового допуска (токен в открытом виде не хранится). */
+  create(id: string, state: PairingRecord, admission: string): Promise<boolean>
   replace(id: string, version: number, state: PairingRecord): Promise<boolean>
 }
 
@@ -29,6 +30,15 @@ const fail = (status: number, code: string): Reply => ({ status, body: { code } 
 
 /** Общая квота хранилища исчерпана; HTTP-граница отвечает 429, а не 500. */
 export class PairingQuotaError extends Error {}
+
+/** Создание сессии требует одноразовый серверный допуск; отказ до расхода не сжигает его. */
+export class PairingAdmissionError extends Error {
+  readonly code: 'admission-required' | 'admission-used'
+  constructor(code: 'admission-required' | 'admission-used') {
+    super('pairing ' + code)
+    this.code = code
+  }
+}
 
 const validToken = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s)
 const validDigest = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -105,8 +115,9 @@ export function createPairingService({
     return fail(503, 'pair-busy')
   }
 
-  async function publish(hostKey: unknown, data: unknown): Promise<Reply> {
+  async function publish(hostKey: unknown, admissionKey: unknown, data: unknown): Promise<Reply> {
     if (!validToken(hostKey)) return fail(403, 'key-required')
+    if (!validToken(admissionKey)) return fail(403, 'admission-required')
     if (!validObject(data)) return fail(422, 'invalid-snapshot')
     const id = data.id
     if (!validToken(id)) return fail(422, 'invalid-session')
@@ -122,9 +133,10 @@ export function createPairingService({
       expiresAt: time + sessionTtlMs,
     }
     try {
-      if (!(await store.create(id, state))) return fail(409, 'session-exists')
+      if (!(await store.create(id, state, admissionKey))) return fail(409, 'session-exists')
     } catch (error) {
       if (error instanceof PairingQuotaError) return fail(429, 'quota-exceeded')
+      if (error instanceof PairingAdmissionError) return fail(403, error.code)
       throw error
     }
     return { status: 201, body: { id } }

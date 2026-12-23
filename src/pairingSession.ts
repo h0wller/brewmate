@@ -29,16 +29,18 @@ function guardedStore(base: SyncStore, local: AppData): SyncStore {
   }
 }
 
-export async function exchangePairJournal({ role, id, key, assertBeansIdle, onMerged }: {
+export async function exchangePairJournal({ role, id, key, admission, assertBeansIdle, onMerged }: {
   role: 'host' | 'guest'
   id: string
   key: string
+  /** Одноразовый серверный допуск — только для ведущего (хоста). */
+  admission?: string
   assertBeansIdle: () => void
   onMerged: (d: AppData) => void
 }): Promise<PairExchangeResult> {
   // Общая с #432 защита: свежий снимок и сырой baseline всех применяемых ключей.
   const snapshot = await withJournalMutation(() => captureJournalSnapshot(assertBeansIdle))
-  const base = role === 'host' ? hostPairStore(id, key) : guestPairStore(id, key)
+  const base = role === 'host' ? hostPairStore(id, key, admission) : guestPairStore(id, key)
   const store = guardedStore(base, snapshot.data)
   let failed: string[] = []
   let mergedData: AppData | null = null

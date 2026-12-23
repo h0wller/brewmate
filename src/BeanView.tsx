@@ -67,7 +67,7 @@ function v60Reason(bean: BeanProfile, rec: Recommendation, locale: Locale) {
   return changes.length ? wording.adjusted(changes) : wording.ratio(rec.ratio)
 }
 
-export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
+export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, starterFromLibrary = false, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
@@ -83,6 +83,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   recipeBlocked?: boolean
   onStarterBrew?: (r: Recipe) => void
   onOpenFull?: () => void
+  starterFromLibrary?: boolean
   onRepeatSameLot: (context: SameLotContext, selected: SameLotPlan) => void
   recipes?: readonly Recipe[]
   deleted?: Readonly<Record<string, number>>
@@ -449,7 +450,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         </section>
     )
     return <div className="beanEditor starter-recipe" lang={locale}>
-      <button type="button" className="back" onClick={onBack}>{english ? '← Today' : '← Сегодня'}</button>
+      <button type="button" className="back" onClick={onBack}>{starterFromLibrary ? (english ? '← Beans' : '← Зерно') : (english ? '← Today' : '← Сегодня')}</button>
       <h1 tabIndex={-1} ref={heading => { if (heading && document.activeElement === document.body) heading.focus() }}>{bean.name}</h1>
       {lotFacts && <p className="small">{lotFacts}</p>}
       <label>{english ? 'Brew method' : 'Способ заваривания'}<select value={method ?? ''} onChange={e => {

@@ -19,6 +19,11 @@ const authenticatedKey = process.env.PAIRING_QA_AUTHENTICATED_KEY
 const rpcToken = process.env.PAIRING_QA_RPC_TOKEN
 const enabled = Boolean(url && anonKey && authenticatedKey && rpcToken)
 
+/* Допуски сеются в QA-базу вне теста (test-host.sh) как 32 hex-символа;
+   каждый publish расходует свой. */
+let admissionCounter = 6
+const nextAdmission = () => (++admissionCounter).toString(16).padStart(32, '0')
+
 const newId = () => randomBytes(16).toString('hex')
 const newKey = () => randomBytes(16).toString('hex')
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -60,7 +65,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     const id = newId()
     const hostKey = newKey()
     const first = service()
-    expect(await first.api.publish(hostKey, { id, data: snapshot(), updated_at: iso(Date.now()) }))
+    expect(await first.api.publish(hostKey, nextAdmission(), { id, data: snapshot(), updated_at: iso(Date.now()) }))
       .toEqual({ status: 201, body: { id } })
     const restarted = service()
     expect(await restarted.api.read(id, hostKey)).toMatchObject({
@@ -75,7 +80,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     const guestA = newKey()
     const guestB = newKey()
     const first = service()
-    await first.api.publish(hostKey, { id, data: snapshot(), updated_at: iso(Date.now()) })
+    await first.api.publish(hostKey, nextAdmission(), { id, data: snapshot(), updated_at: iso(Date.now()) })
     await first.api.issueQr(id, hostKey, { qrKey })
     const second = service()
     const results = await Promise.all([
@@ -99,7 +104,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
       createdAt: now - 3_000,
       expiresAt: now - 1_000,
     }
-    await store.create(id, expired)
+    await store.create(id, expired, nextAdmission())
     expect((await api.read(id, hostKey)).status).toBe(410)
     expect(await store.sweep()).toBeGreaterThanOrEqual(1)
     expect((await api.read(id, hostKey)).status).toBe(404)
@@ -111,7 +116,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     const qrKey = newKey()
     const guestKey = newKey()
     const first = service()
-    await first.api.publish(hostKey, { id, data: snapshot(), updated_at: iso(Date.now()) })
+    await first.api.publish(hostKey, nextAdmission(), { id, data: snapshot(), updated_at: iso(Date.now()) })
     await first.api.issueQr(id, hostKey, { qrKey })
     await first.api.claim(id, { qrKey, guestKey })
     expect((await first.api.revoke(id, guestKey, { target: 'guest' })).status).toBe(200)
@@ -129,7 +134,7 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
       hostDigest: createHash('sha256').update('host:' + id + ':' + hostKey).digest('hex'),
       snapshot: snapshot(),
       updatedAt: iso(now), createdAt: now, expiresAt: now + 60_000,
-    })
+    }, nextAdmission())
     expect((await store.read(id))?.state).toBeTruthy()
 
     const denied = (error: { code?: string; message: string } | null, message = /pairing access denied/i) => {
@@ -152,11 +157,28 @@ describe.skipIf(!enabled)('pairing RPC store on a migrated QA database', () => {
     // У роли нет EXECUTE: сообщение именно об отказе прав на функцию.
     const noExecute = /permission denied for function/i
     denied((await authenticated.rpc('bm_pairing_v1_read', { p_token: rpcToken, p_id: id })).error, noExecute)
-    denied((await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_id: newId(), p_state: {
+    denied((await authenticated.rpc('bm_pairing_v1_create', { p_token: rpcToken, p_admission: nextAdmission(), p_id: newId(), p_state: {
       kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: now + 60_000,
     } })).error, noExecute)
     // Прямой доступ к хранилищу запрещён.
     const table = await anon.schema('bm_pairing_v1').from('sessions').select('id').limit(1)
     expect(table.error).toBeTruthy()
+  })
+
+  it('enforces the single-use admission through the RPC adapter', async () => {
+    const id = newId()
+    const hostKey = newKey()
+    const admission = nextAdmission()
+    const { api } = service()
+    const body = { id, data: snapshot(), updated_at: iso(Date.now()) }
+    expect(await api.publish(hostKey, admission, body)).toEqual({ status: 201, body: { id } })
+    // Идемпотентный повтор той же сессии с теми же host-credentials и payload.
+    expect(await api.publish(hostKey, admission, body)).toEqual({ status: 201, body: { id } })
+    // Тот же допуск не принимает другую сессию.
+    expect(await api.publish(hostKey, admission, { ...body, id: newId() })).toEqual({ status: 403, body: { code: 'admission-used' } })
+    // Неведомый допуск отклоняется.
+    expect(await api.publish(hostKey, 'f'.repeat(32), { ...body, id: newId() })).toEqual({ status: 403, body: { code: 'admission-required' } })
+    // Чужой host той же сессии — общий конфликт без раскрытия.
+    expect((await api.publish(newKey(), admission, body)).status).toBe(409)
   })
 })

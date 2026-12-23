@@ -4,6 +4,7 @@ import { createPairingRpcStore } from './pairingRpcStore'
 import type { PairingRpcClient, PairingRpcResult } from './pairingRpcStore'
 import type { PairingRecord } from './pairing'
 
+const admission = '9'.repeat(32)
 const state: PairingRecord = {
   kind: 'brewmate-pairing-v1', hostDigest: 'a'.repeat(64), snapshot: {}, updatedAt: '2026-01-01T00:00:00.000Z',
   createdAt: 1, expiresAt: 2,
@@ -42,13 +43,13 @@ describe('pairing RPC store', () => {
   it('passes CAS version through and requires a boolean reply', async () => {
     const fake = client(() => ({ data: true, error: null }))
     const store = createPairingRpcStore(fake)
-    await expect(store.create('a'.repeat(32), state)).resolves.toBe(true)
+    await expect(store.create('a'.repeat(32), state, admission)).resolves.toBe(true)
     await expect(store.replace('a'.repeat(32), 7, state)).resolves.toBe(true)
     expect(fake.calls).toEqual([
-      { name: 'pairing_create', args: { p_id: 'a'.repeat(32), p_state: state } },
+      { name: 'pairing_create', args: { p_id: 'a'.repeat(32), p_state: state, p_admission: admission } },
       { name: 'pairing_replace', args: { p_id: 'a'.repeat(32), p_version: 7, p_state: state } },
     ])
-    await expect(createPairingRpcStore(client(() => ({ data: 'yes', error: null }))).create('a'.repeat(32), state))
+    await expect(createPairingRpcStore(client(() => ({ data: 'yes', error: null }))).create('a'.repeat(32), state, admission))
       .rejects.toThrow(/неожиданный ответ/)
   })
 
@@ -62,8 +63,8 @@ describe('pairing RPC store', () => {
 
   it('maps a database quota denial to PairingQuotaError', async () => {
     const fake = client(() => ({ data: null, error: { message: 'pairing session limit reached', code: '54000' } }))
-    await expect(createPairingRpcStore(fake).create('a'.repeat(32), state)).rejects.toBeInstanceOf(PairingQuotaError)
+    await expect(createPairingRpcStore(fake).create('a'.repeat(32), state, admission)).rejects.toBeInstanceOf(PairingQuotaError)
     const tooLarge = client(() => ({ data: null, error: { message: 'pairing snapshot is too large', code: '54000' } }))
-    await expect(createPairingRpcStore(tooLarge).create('a'.repeat(32), state)).rejects.not.toBeInstanceOf(PairingQuotaError)
+    await expect(createPairingRpcStore(tooLarge).create('a'.repeat(32), state, admission)).rejects.not.toBeInstanceOf(PairingQuotaError)
   })
 })

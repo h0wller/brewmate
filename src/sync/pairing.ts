@@ -101,9 +101,11 @@ export function loadPairHost(): PairHost | null {
 }
 
 export function savePairHost(host: PairHost | null): boolean {
-  return host
-    ? safeWrite(localStorage, PAIR_HOST_KEY, host)
-    : safeRemove(localStorage, PAIR_HOST_KEY)
+  if (!host) return safeRemove(localStorage, PAIR_HOST_KEY)
+  // Only session credentials belong in durable client state. In particular,
+  // never preserve a legacy/raw admission code supplied by a wider object.
+  const { id, hostKey, qrKey, qrExpiresAt, paired, revoked, revokedGuest } = host
+  return safeWrite(localStorage, PAIR_HOST_KEY, { id, hostKey, qrKey, qrExpiresAt, paired, revoked, revokedGuest })
 }
 
 export function loadPairGuestKey(id: string): string | null {
@@ -134,10 +136,11 @@ export class PairRejectedError extends Error {
 
 type ApiResult = { status: number; body: Record<string, unknown> }
 
-async function api(path: string, init: { method: 'GET' | 'POST' | 'PATCH'; key?: string; expected?: string; body?: unknown }): Promise<ApiResult> {
+async function api(path: string, init: { method: 'GET' | 'POST' | 'PATCH'; key?: string; expected?: string; admission?: string; body?: unknown }): Promise<ApiResult> {
   const headers: Record<string, string> = {}
   if (init.key) headers.authorization = 'Bearer ' + init.key
   if (init.expected) headers['x-pair-expected-updated-at'] = init.expected
+  if (init.admission) headers['x-pairing-admission'] = init.admission
   if (init.body !== undefined) headers['content-type'] = 'application/json'
   let response: Response
   try {
@@ -178,6 +181,7 @@ function markerFor(code: unknown): string {
   if (code === 'key-rejected' || code === 'access-revoked' || code === 'key-required' || code === 'host-required' || code === 'origin-rejected') {
     return 'SYNC_PAIR_REVOKED'
   }
+  if (code === 'admission-required' || code === 'admission-used') return 'SYNC_PAIR_ADMISSION'
   return 'SYNC_PAIR_UNAVAILABLE'
 }
 
@@ -188,7 +192,7 @@ function storeError(result: ApiResult): SyncStoreError {
   return { message: markerFor(result.body.code) }
 }
 
-export function hostPairStore(id: string, key: string): SyncStore {
+export function hostPairStore(id: string, key: string, admission?: string): SyncStore {
   return {
     async read() {
       const result = await api('/sessions/' + id, { method: 'GET', key })
@@ -200,7 +204,7 @@ export function hostPairStore(id: string, key: string): SyncStore {
     },
     async insert(row) {
       const result = await api('/sessions', {
-        method: 'POST', key, body: { id: row.id, data: row.data, updated_at: row.updated_at },
+        method: 'POST', key, admission, body: { id: row.id, data: row.data, updated_at: row.updated_at },
       })
       if (result.status === 201) return { inserted: true }
       if (result.status === 409 && result.body.code === 'session-exists') {

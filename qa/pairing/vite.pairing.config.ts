@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
@@ -21,6 +22,13 @@ function loopbackPairingFixture(): Plugin {
     configureServer(server) {
       let clock = Date.now()
       const dir = mkdtempSync(join(tmpdir(), 'brewmate-pairing-qa-'))
+      // Deterministic codes only for the loopback browser fixture. They are
+      // neither production defaults nor issued to guests.
+      const admissions = Object.fromEntries(Array.from({ length: 1024 }, (_, n) => [
+        createHash('sha256').update((n + 1).toString(16).padStart(32, '0')).digest('hex'),
+        { usedAt: null },
+      ]))
+      writeFileSync(join(dir, '.admissions.json'), JSON.stringify(admissions), { mode: 0o600 })
       const store = createPairingFileStore({ dir, now: () => clock })
       const sweep = () => { void store.sweep().catch(() => undefined) }
       sweep()

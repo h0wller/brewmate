@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import type { PairingStore } from './pairing.js'
-import { PairingQuotaError } from './pairing.js'
+import { PairingAdmissionError, PairingQuotaError } from './pairing.js'
 
 /* PairingStore поверх существующего PostgreSQL/Supabase через SECURITY DEFINER RPC.
    Тот же протокол и тот же PairingService, что у файлового пилота: меняется только
@@ -15,6 +15,15 @@ import { PairingQuotaError } from './pairing.js'
 export type PairingRpcResult = { data: unknown; error: { message: string; code?: string } | null }
 export type PairingRpcClient = {
   rpc(name: string, args: Record<string, unknown>): PromiseLike<PairingRpcResult>
+}
+
+/** Неизвестная ошибка RPC с сохранённым SQLSTATE для mappings на уровне store. */
+export class PairingRpcError extends Error {
+  readonly pgCode?: string
+  constructor(message: string, pgCode?: string) {
+    super(message)
+    this.pgCode = pgCode
+  }
 }
 
 export type PairingRpcStore = PairingStore & { sweep(): Promise<number> }
@@ -33,7 +42,13 @@ export function createPairingRpcStore({ client, prefix = 'pairing_', token }: {
       if (error.code === '54000' && /limit reached/i.test(error.message)) {
         throw new PairingQuotaError(name + ': ' + error.message)
       }
-      throw new Error(name + ': ' + error.message)
+      if (error.code === '42501' && /admission required/i.test(error.message)) {
+        throw new PairingAdmissionError('admission-required')
+      }
+      if (error.code === '42501' && /admission already used/i.test(error.message)) {
+        throw new PairingAdmissionError('admission-used')
+      }
+      throw new PairingRpcError(name + ': ' + error.message, error.code)
     }
     return data
   }
@@ -57,8 +72,15 @@ export function createPairingRpcStore({ client, prefix = 'pairing_', token }: {
       }
       return { version, state: row.state }
     },
-    async create(id, state) {
-      return booleanReply('pairing_create', await rpc('create', { p_id: id, p_state: state }))
+    async create(id, state, admission) {
+      try {
+        return booleanReply('pairing_create', await rpc('create', { p_id: id, p_state: state, p_admission: admission }))
+      } catch (error) {
+        if (error instanceof PairingQuotaError || error instanceof PairingAdmissionError) throw error
+        // Чужая или изменённая сессия не раскрывается: общий конфликт без деталей.
+        if (error instanceof PairingRpcError && error.pgCode === '23505') return false
+        throw error
+      }
     },
     async replace(id, version, state) {
       return booleanReply('pairing_replace', await rpc('replace', { p_id: id, p_version: version, p_state: state }))

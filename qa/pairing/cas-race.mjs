@@ -8,14 +8,15 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rpc } from './postgrest.mjs'
 
-const [url, token, rpcToken] = process.argv.slice(2)
-if (!url || !token || !rpcToken) throw new Error('usage: cas-race.mjs <postgrest-url> <anon-token> <rpc-token>')
+const [url, token, rpcToken, admission] = process.argv.slice(2)
+if (!url || !token || !rpcToken || !admission) throw new Error('usage: cas-race.mjs <postgrest-url> <anon-token> <rpc-token> <admission>')
 
 const id = randomBytes(16).toString('hex')
 const barrier = await mkdtemp(join(tmpdir(), 'brewmate-cas-'))
 try {
   const created = await rpc(url, token, 'bm_pairing_v1_create', {
     p_token: rpcToken,
+    p_admission: admission,
     p_id: id,
     p_state: {
       kind: 'brewmate-pairing-v1', snapshot: {}, expiresAt: Date.now() + 60_000,

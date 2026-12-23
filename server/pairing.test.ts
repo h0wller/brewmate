@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { createPairingService, snapshotCounts } from './pairing'
+import { createPairingService, PairingAdmissionError, PairingQuotaError, snapshotCounts } from './pairing'
 import type { PairingRecord } from './pairing'
 import { pairingHttp } from './pairingHttp'
 
@@ -9,6 +10,7 @@ const qrKey = 'c'.repeat(32)
 const guestKey = 'd'.repeat(32)
 const otherGuest = 'e'.repeat(32)
 const otherQr = 'f'.repeat(32)
+const admissionKey = '1'.repeat(32)
 const iso = (ms: number) => new Date(ms).toISOString()
 const snapshot = (extra: Record<string, unknown> = {}) => ({
   recipes: [{ id: 'r1', title: 'V60', updatedAt: 1 }],
@@ -22,16 +24,33 @@ const snapshot = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
-function fixture(options: { maxSnapshotBytes?: number } = {}) {
+function fixture(options: { maxSnapshotBytes?: number; failQuotaOnce?: boolean } = {}) {
   let time = 1_000_000
   const rows = new Map<string, { version: number; state: unknown }>()
+  const admissions = new Map<string, { usedAt: number | null }>([
+    [createHash('sha256').update(admissionKey).digest('hex'), { usedAt: null }],
+  ])
   const store = {
     async read(key: string) {
       const row = rows.get(key)
       return row ? structuredClone(row) : null
     },
-    async create(key: string, state: PairingRecord) {
-      if (rows.has(key)) return false
+    async create(key: string, state: PairingRecord, admission: string) {
+      if (rows.has(key)) {
+        const existing = rows.get(key)!.state as PairingRecord
+        return existing.hostDigest === state.hostDigest &&
+          JSON.stringify(existing.snapshot) === JSON.stringify(state.snapshot) &&
+          existing.updatedAt === state.updatedAt
+      }
+      const digest = createHash('sha256').update(admission).digest('hex')
+      const entry = admissions.get(digest)
+      if (!entry) throw new PairingAdmissionError('admission-required')
+      if (entry.usedAt !== null) throw new PairingAdmissionError('admission-used')
+      if (options.failQuotaOnce) {
+        options.failQuotaOnce = false
+        throw new PairingQuotaError('pairing session limit reached')
+      }
+      entry.usedAt = time
       rows.set(key, { version: 0, state: structuredClone(state) })
       return true
     },
@@ -45,9 +64,9 @@ function fixture(options: { maxSnapshotBytes?: number } = {}) {
     store, now: () => time, ...(options.maxSnapshotBytes ? { maxSnapshotBytes: options.maxSnapshotBytes } : {}),
   })
   const publish = (updatedAt = iso(time), data: object = snapshot(), key = hostKey) =>
-    api.publish(key, { id, data, updated_at: updatedAt })
+    api.publish(key, admissionKey, { id, data, updated_at: updatedAt })
   return {
-    api, rows, publish,
+    api, rows, admissions, publish,
     setTime: (value: number) => { time = value },
     rowJson: () => JSON.stringify(rows.get(id)?.state ?? null),
   }
@@ -136,6 +155,57 @@ describe('pairing service: publish, QR and one-time claim', () => {
     const result = await f.publish(iso(1), { recipes: [{ id: 'x', title: 'y'.repeat(300) }] })
     expect(result).toEqual({ status: 413, body: { code: 'snapshot-too-large' } })
     expect(f.rows.has(id)).toBe(false)
+  })
+})
+
+describe('pairing service: single-use admission at session creation', () => {
+  it('requires the admission and refuses unknown or already used admissions', async () => {
+    const f = fixture()
+    expect((await f.api.publish(hostKey, '2'.repeat(32), { id, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(403)
+    await f.publish()
+    // Тот же допуск не принимает вторую сессию.
+    expect((await f.api.publish(hostKey, admissionKey, { id: 'b'.repeat(32), data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(403)
+    expect((await f.api.publish(hostKey, admissionKey, { id: 'b'.repeat(32), data: snapshot(), updated_at: iso(1_000_000) })).body).toEqual({ code: 'admission-used' })
+  })
+
+  it('does not burn the admission on a quota refusal', async () => {
+    const f = fixture({ failQuotaOnce: true })
+    expect((await f.publish()).status).toBe(429)
+    expect(f.rows.has(id)).toBe(false)
+    // Тот же допуск ещё не расходован и создаёт сессию после снятия отказа.
+    expect((await f.publish()).status).toBe(201)
+  })
+
+  it('does not burn the admission on a validation refusal', async () => {
+    const f = fixture({ maxSnapshotBytes: 200 })
+    expect((await f.publish(iso(1), { recipes: [{ id: 'x', title: 'y'.repeat(300) }] })).status).toBe(413)
+    expect(f.rows.has(id)).toBe(false)
+    expect((await f.publish()).status).toBe(201)
+  })
+
+  it('lets exactly one of two concurrent creates with the same admission win', async () => {
+    const f = fixture()
+    const body = (sessionId: string) => ({ id: sessionId, data: snapshot(), updated_at: iso(1_000_000) })
+    const results = await Promise.all([
+      f.api.publish(hostKey, admissionKey, body('c'.repeat(32))),
+      f.api.publish(hostKey, admissionKey, body('d'.repeat(32))),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual([201, 403])
+    expect(results.find(result => result.status === 403)?.body).toEqual({ code: 'admission-used' })
+  })
+
+  it('allows an idempotent replay of the same session but not a foreign host or payload', async () => {
+    const f = fixture()
+    const body = (data: object = snapshot()) => ({ id, data, updated_at: iso(1_000_000) })
+    expect((await f.api.publish(hostKey, admissionKey, body())).status).toBe(201)
+    // Повтор после потерянного ответа — та же сессия, те же host-credentials и payload.
+    expect((await f.api.publish(hostKey, admissionKey, body())).status).toBe(201)
+    // Другой host-ключ той же сессии — общий конфликт без раскрытия.
+    expect((await f.api.publish(otherQr, admissionKey, body())).status).toBe(409)
+    // Тот же host, но изменённый payload — тот же общий конфликт.
+    expect((await f.api.publish(hostKey, admissionKey, body({ recipes: [] }))).status).toBe(409)
+    // Исходная сессия не изменилась.
+    expect((await f.api.read(id, hostKey)).body).toMatchObject({ data: snapshot() })
   })
 })
 
@@ -232,9 +302,13 @@ describe('pairing HTTP boundary', () => {
 
     expect((await publish({})).status).toBe(403)
     expect((await publish({ origin, 'content-type': 'text/plain' })).status).toBe(400)
-    expect((await publish({ origin })).status).toBe(201)
+    // Без заголовка допуска создание отклоняется до разбора тела.
+    expect((await publish({ origin })).status).toBe(403)
+    expect(await (await publish({ origin })).json()).toEqual({ code: 'admission-required' })
+    expect((await publish({ origin, 'x-pairing-admission': admissionKey })).status).toBe(201)
     expect((await call('/api/pairing/sessions?x=1', {
-      method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey }, body: publishBody,
+      method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey,
+        'x-pairing-admission': admissionKey }, body: publishBody,
     })).status).toBe(404)
 
     const previewUrl = `/api/pairing/sessions/${id}/qr`
@@ -269,7 +343,7 @@ describe('pairing HTTP boundary', () => {
   it('limits request frequency per client and reports retry-after', async () => {
     let time = 1_000
     const { call, api } = httpFixture({ rateLimit: 2, now: () => time })
-    await api.publish(hostKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
+    await api.publish(hostKey, admissionKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
     const read = () => call(`/api/pairing/sessions/${id}`, {
       method: 'GET', headers: { authorization: 'Bearer ' + hostKey },
     })
@@ -316,7 +390,7 @@ describe('pairing HTTP boundary', () => {
 
   it('bounds the done marker body and accepts it only from the claimed guest', async () => {
     const { call, api } = httpFixture()
-    await api.publish(hostKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
+    await api.publish(hostKey, admissionKey, { id, data: snapshot(), updated_at: iso(1_000_000) })
     await api.issueQr(id, hostKey, { qrKey })
     await api.claim(id, { qrKey, guestKey })
     const done = (key: string, body?: string) => call(`/api/pairing/sessions/${id}/done`, {
@@ -335,7 +409,7 @@ describe('pairing HTTP boundary', () => {
     const { call, api } = httpFixture()
     const response = await call('/api/pairing/sessions', {
       method: 'POST',
-      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey, 'x-pairing-admission': admissionKey },
       body: JSON.stringify({ id, data: snapshot(), updated_at: iso(1_000_000) }),
     })
     expect(response.status).toBe(201)

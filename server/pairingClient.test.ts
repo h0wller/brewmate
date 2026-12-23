@@ -15,6 +15,7 @@ import { DIAL_IN_PROFILES_KEY } from '../src/beans/dialInProfile'
 
 let id = '1'.repeat(32)
 const hostKey = '2'.repeat(32)
+const admissionKey = '9'.repeat(32)
 const qrKey = '3'.repeat(32)
 const origin = 'http://127.0.0.1:4191'
 
@@ -59,7 +60,7 @@ function fixture(options: { qrTtlMs?: number; sessionTtlMs?: number } = {}) {
   const service = createPairingService({
     store: {
       async read(key) { return structuredClone(rows.get(key) ?? null) },
-      async create(key, state: PairingRecord) {
+      async create(key, state: PairingRecord, _admission: string) {
         if (rows.has(key)) return false
         rows.set(key, { version: 0, state: structuredClone(state) })
         return true
@@ -122,7 +123,7 @@ const noBeans = () => undefined
 async function hostPublish(host: FakeStorage, data: AppData, key = hostKey, qr = qrKey) {
   host.install()
   applyLocalData(data)
-  const result = await exchangePairJournal({ role: 'host', id, key, assertBeansIdle: noBeans, onMerged: () => undefined })
+  const result = await exchangePairJournal({ role: 'host', id, key, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined })
   expect(result.apply).toBe(true)
   const expiresAt = await issueQrPair(id, key, qr)
   return { result, expiresAt }
@@ -145,6 +146,11 @@ describe('pairing client storage and URL helpers', () => {
     expect(loadPairHost()).toBeNull()
     const host = { id, hostKey, qrKey, qrExpiresAt: 123, paired: true }
     expect(savePairHost(host)).toBe(true)
+    expect(loadPairHost()).toEqual(host)
+    // Reject incidental/legacy admission properties at the write boundary too.
+    const widerHost = { ...host, admissionKey }
+    expect(savePairHost(widerHost)).toBe(true)
+    expect(s.map.get(PAIR_HOST_KEY)).not.toContain(admissionKey)
     expect(loadPairHost()).toEqual(host)
     s.map.set(PAIR_HOST_KEY, JSON.stringify({ id, hostKey, revoked: true }))
     expect(loadPairHost()).toEqual({ id, hostKey, revoked: true })
@@ -244,7 +250,7 @@ describe('one-time QR exchange across two devices', () => {
     await expect(pairDone(id, hostKey)).rejects.toMatchObject({ status: 403 })
     const status = await pairStatus(id, hostKey)
     expect(status).toMatchObject({ claimed: true, guestDone: true, hasQr: false, counts: { recipes: 3, logs: 2, deleted: 1 } })
-    const later = await exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined })
+    const later = await exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined })
     expect(later.apply).toBe(true)
     expect(later.merged!.recipes.map(r => r.id).sort()).toEqual(['guest-only', 'host-only', 'shared'])
     expect(later.merged!.logs.map(l => l.id).sort()).toEqual(['guest-log', 'keep'])
@@ -257,11 +263,11 @@ describe('one-time QR exchange across two devices', () => {
     host.install()
     applyLocalData(appData({ recipes: [recipe('h1', 'Host', 10)] }))
     server.dropOnce((url, method) => method === 'POST' && url.endsWith('/api/pairing/sessions'))
-    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined }))
+    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined }))
       .rejects.toThrow(/Нет связи с сервером/)
     expect(server.rows.has(id)).toBe(true) // сервер уже создал строку, ответ потерян
 
-    const retried = await exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined })
+    const retried = await exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined })
     expect(retried.apply).toBe(true)
     const expiresAt = await issueQrPair(id, hostKey, qrKey)
     expect(Number.isFinite(expiresAt)).toBe(true)
@@ -389,7 +395,7 @@ describe('one-time QR exchange across two devices', () => {
     await expect(claimPair(id, qrKey, 'e'.repeat(32))).rejects.toMatchObject({ status: 410, code: 'qr-expired' })
     await expect(pairStatus(id, hostKey)).resolves.toMatchObject({ hasQr: false, qrExpiresAt: null })
     server.advance(10_000)
-    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined }))
+    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined }))
       .rejects.toBeInstanceOf(PairRejectedError)
   })
 })

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,6 +12,25 @@ const qrKey = 'c'.repeat(32)
 const guestKey = 'd'.repeat(32)
 const otherGuest = 'e'.repeat(32)
 const iso = (ms: number) => new Date(ms).toISOString()
+
+/** Свежий одноразовый допуск на каждую публикацию (токены — только в тесте). */
+const nextAdmission = (() => {
+  let counter = 0
+  return () => (++counter).toString(16).padStart(32, '0')
+})()
+
+/** Заполняет admissions-файл каталога digest'ами токенов 1..50. */
+async function seedAdmissions(dir: string) {
+  const admissions: Record<string, { usedAt: number | null }> = {}
+  for (let n = 1; n <= 50; n++) {
+    const token = n.toString(16).padStart(32, '0')
+    admissions[createHash('sha256').update(token).digest('hex')] = { usedAt: null }
+  }
+  await writeFile(join(dir, '.admissions.json'), JSON.stringify(admissions), { mode: 0o600 })
+}
+
+/** Только файлы сессий, без служебных dot-файлов (admissions, temp). */
+const sessionFiles = async (dir: string) => (await readdir(dir)).filter(name => !name.startsWith('.'))
 const snapshot = (extra: Record<string, unknown> = {}) => ({
   recipes: [{ id: 'r1', title: 'V60', updatedAt: 1 }],
   sessions: [], beans: [], logs: [], grindChecks: [], dialInProfiles: [], photoProfiles: [],
@@ -26,14 +46,16 @@ afterEach(async () => {
 async function fixture(options: { maxSessions?: number; maxBytes?: number } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'brewmate-pairing-'))
   dirs.push(dir)
+  await seedAdmissions(dir)
   let clock = 1_000_000
   const now = () => clock
   const store = createPairingFileStore({ dir, now, ...options })
   const service = createPairingService({ store, now })
   /* Новый экземпляр сервиса и хранилища над тем же каталогом = перезапуск процесса. */
   const restart = () => createPairingService({ store: createPairingFileStore({ dir, now, ...options }), now })
-  const publish = (api = service) => api.publish(hostKey, { id, data: snapshot(), updated_at: iso(clock) })
-  return { dir, store, service, restart, setTime: (value: number) => { clock = value }, publish }
+  const publish = (api = service, sessionId = id) =>
+    api.publish(hostKey, nextAdmission(), { id: sessionId, data: snapshot(), updated_at: iso(clock) })
+  return { dir, store, service, restart, setTime: (value: number) => { clock = value }, publish, nextAdmission }
 }
 
 describe('pairing file store: durable relay sessions', () => {
@@ -68,9 +90,13 @@ describe('pairing file store: durable relay sessions', () => {
   it('never overwrites an existing session file', async () => {
     const f = await fixture()
     expect((await f.publish()).status).toBe(201)
-    expect((await f.publish()).status).toBe(409)
-    const rows = (await readdir(f.dir)).filter(name => name.endsWith('.json'))
-    expect(rows).toEqual([id + '.json'])
+    // Идемпотентный повтор той же сессии не перезаписывает файл.
+    expect((await f.publish()).status).toBe(201)
+    // Изменённый payload той же сессии — конфликт без перезаписи.
+    expect((await f.service.publish(hostKey, f.nextAdmission(), {
+      id, data: snapshot({ recipes: [] }), updated_at: iso(1_000_000),
+    })).status).toBe(409)
+    expect(await sessionFiles(f.dir)).toEqual([id + '.json'])
   })
 
   it('keeps test directories isolated from each other', async () => {
@@ -78,8 +104,8 @@ describe('pairing file store: durable relay sessions', () => {
     const b = await fixture()
     expect(a.dir).not.toBe(b.dir)
     await a.publish()
-    expect(await readdir(a.dir)).toEqual([id + '.json'])
-    expect(await readdir(b.dir)).toEqual([])
+    expect(await sessionFiles(a.dir)).toEqual([id + '.json'])
+    expect(await sessionFiles(b.dir)).toEqual([])
   })
 
   it('removes a corrupt or unfinished file once it is older than the retention window', async () => {
@@ -89,11 +115,11 @@ describe('pairing file store: durable relay sessions', () => {
     // Свежий повреждённый файл не трогаем: возможно, его ещё пишут.
     f.setTime(100_000_000)
     expect(await f.store.sweep()).toBe(0)
-    expect(await readdir(f.dir)).toContain('f'.repeat(32) + '.json')
+    expect(await sessionFiles(f.dir)).toContain('f'.repeat(32) + '.json')
     // Старше 24 часов — удаляем, иначе он лежал бы бессрочно.
     await utimes(corrupt, new Date(0), new Date(0))
     expect(await f.store.sweep()).toBe(1)
-    expect(await readdir(f.dir)).toEqual([])
+    expect(await sessionFiles(f.dir)).toEqual([])
   })
 
   it('sweeps temp leftovers but skips a corrupt session file without crashing', async () => {
@@ -107,7 +133,7 @@ describe('pairing file store: durable relay sessions', () => {
     f.setTime(100_000_000)
     // Истёкшая сессия и старый temp удалены; повреждённый файл оставлен и не бросил исключение.
     expect(await f.store.sweep()).toBe(2)
-    expect((await readdir(f.dir)).sort()).toEqual(['f'.repeat(32) + '.json'])
+    expect((await sessionFiles(f.dir)).sort()).toEqual(['f'.repeat(32) + '.json'])
   })
 
   it('allows exactly one of two simultaneous claims with different keys', async () => {
@@ -136,7 +162,7 @@ describe('pairing file store: durable relay sessions', () => {
     expect((await f.service.read(id, hostKey)).status).toBe(410)
     expect((await f.service.status(id, hostKey)).status).toBe(410)
     expect(await f.store.sweep()).toBe(1)
-    expect(await readdir(f.dir)).toEqual([])
+    expect(await sessionFiles(f.dir)).toEqual([])
   })
 
   it('persists guest and QR revocation across a restart', async () => {
@@ -157,28 +183,28 @@ describe('pairing file store: durable relay sessions', () => {
     const f = await fixture({ maxSessions: 1 })
     const first = '1'.repeat(32)
     const second = '2'.repeat(32)
-    const publish = (session: string) => f.service.publish(hostKey, { id: session, data: snapshot(), updated_at: iso(1_000_000) })
+    const publish = (session: string) => f.service.publish(hostKey, f.nextAdmission(), { id: session, data: snapshot(), updated_at: iso(1_000_000) })
     const results = await Promise.all([publish(first), publish(second)])
     expect(results.map(result => result.status).sort()).toEqual([201, 429])
     expect(results.find(result => result.status === 429)).toEqual({ status: 429, body: { code: 'quota-exceeded' } })
-    expect(await readdir(f.dir)).toEqual([results[0].status === 201 ? first + '.json' : second + '.json'])
+    expect(await sessionFiles(f.dir)).toEqual([results[0].status === 201 ? first + '.json' : second + '.json'])
   })
 
   it('enforces total bytes across creates and updates without replacing the old row', async () => {
     const create = await fixture({ maxBytes: 1100 })
     const first = '1'.repeat(32)
-    expect((await create.service.publish(hostKey, {
+    expect((await create.service.publish(hostKey, create.nextAdmission(), {
       id: first, data: snapshot({ pad: 'x'.repeat(300) }), updated_at: iso(1_000_000),
     })).status).toBe(201)
-    expect(await create.service.publish(hostKey, {
+    expect(await create.service.publish(hostKey, create.nextAdmission(), {
       id: '2'.repeat(32), data: snapshot({ pad: 'x'.repeat(300) }), updated_at: iso(1_000_000),
     })).toEqual({ status: 429, body: { code: 'quota-exceeded' } })
-    expect(await readdir(create.dir)).toEqual([first + '.json'])
+    expect(await sessionFiles(create.dir)).toEqual([first + '.json'])
 
     const update = await fixture({ maxBytes: 1100 })
     const second = '2'.repeat(32)
-    expect((await update.service.publish(hostKey, { id: first, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
-    expect((await update.service.publish(hostKey, { id: second, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
+    expect((await update.service.publish(hostKey, update.nextAdmission(), { id: first, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
+    expect((await update.service.publish(hostKey, update.nextAdmission(), { id: second, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
     expect(await update.service.update(first, hostKey,
       { data: snapshot({ pad: 'y'.repeat(600) }), updated_at: iso(1_000_001) }, iso(1_000_000)))
       .toEqual({ status: 429, body: { code: 'quota-exceeded' } })
@@ -204,5 +230,49 @@ describe('pairing file store: durable relay sessions', () => {
     const recipes = (final.body as { data: { recipes: Array<{ id: string }> } }).data.recipes
     expect(recipes.map(item => item.id)).toEqual(['r1', 'r2'])
     expect(new Set(recipes.map(item => item.id)).size).toBe(2)
+  })
+})
+
+describe('pairing file store: single-use admission at session creation', () => {
+  it('refuses an unknown admission and does not burn it on a quota refusal', async () => {
+    const f = await fixture({ maxSessions: 1 })
+    const unknown = 'f'.repeat(32)
+    expect((await f.service.publish(hostKey, unknown, { id, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(403)
+    // Квота исчерпана первой сессией; второй допуск не сгорает при отказе.
+    await f.publish()
+    const second = '2'.repeat(32)
+    const admission = f.nextAdmission()
+    expect((await f.service.publish(hostKey, admission, { id: second, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(429)
+    // После снятия лимита тот же допуск создаёт сессию.
+    const store = createPairingFileStore({ dir: f.dir, now: () => 1_000_000, maxSessions: 32 })
+    const service = createPairingService({ store, now: () => 1_000_000 })
+    expect((await service.publish(hostKey, admission, { id: second, data: snapshot(), updated_at: iso(1_000_000) })).status).toBe(201)
+  })
+
+  it('lets exactly one of two concurrent creates with the same admission win', async () => {
+    const f = await fixture()
+    const admission = f.nextAdmission()
+    const body = (sessionId: string) => ({ id: sessionId, data: snapshot(), updated_at: iso(1_000_000) })
+    const results = await Promise.all([
+      f.service.publish(hostKey, admission, body('c'.repeat(32))),
+      f.service.publish(hostKey, admission, body('d'.repeat(32))),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual([201, 403])
+    expect(results.find(result => result.status === 403)?.body).toEqual({ code: 'admission-used' })
+    expect(await sessionFiles(f.dir)).toHaveLength(1)
+  })
+
+  it('allows an idempotent replay of the same session but not a foreign host or payload', async () => {
+    const f = await fixture()
+    const admission = f.nextAdmission()
+    const body = (data: object = snapshot()) => ({ id, data, updated_at: iso(1_000_000) })
+    expect((await f.service.publish(hostKey, admission, body())).status).toBe(201)
+    // Повтор после потерянного ответа — та же сессия, те же host-credentials и payload.
+    expect((await f.service.publish(hostKey, admission, body())).status).toBe(201)
+    // Другой host-ключ — общий конфликт; исходная сессия не изменилась.
+    expect((await f.service.publish('f'.repeat(32), admission, body())).status).toBe(409)
+    expect((await f.service.publish(hostKey, admission, body({ recipes: [] }))).status).toBe(409)
+    expect((await f.service.read(id, hostKey)).body).toMatchObject({ data: snapshot() })
+    expect(await sessionFiles(f.dir)).toEqual([id + '.json'])
   })
 })

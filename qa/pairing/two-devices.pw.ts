@@ -31,12 +31,23 @@ const stored = <T,>(page: Page, key: string): Promise<T> =>
 const noOverflow = async (page: Page) => expect(await page.evaluate(() =>
   document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
+let admissionIndex = 0
+function nextAdmission() {
+  const index = test.info().workerIndex * 32 + ++admissionIndex
+  if (index > 1024) throw new Error('QA admission pool exhausted')
+  return index.toString(16).padStart(32, '0')
+}
+const admissionField = (host: Page) => host.getByLabel('Одноразовый код допуска (выдаётся владельцем стенда)')
 async function createQr(host: Page): Promise<string> {
+  const admission = nextAdmission()
+  await admissionField(host).fill(admission)
   await host.getByRole('button', { name: 'Создать QR для подключения' }).click()
   const link = host.locator('.pairing-link')
   await expect(link).toBeVisible({ timeout: 30_000 })
   const href = await link.getAttribute('href')
   expect(href).toMatch(/#\/pair\/[a-f0-9]{32}\/[a-f0-9]{32}$/)
+  expect(href).not.toContain(admission)
+  expect(await host.evaluate(() => localStorage.getItem('brewmate.pairing.host.v1'))).not.toContain(admission)
   return href!
 }
 
@@ -248,4 +259,59 @@ test('a partial local write is reported as failure and a retry converges', async
     await host.context.close()
     await guest.context.close()
   }
+})
+
+test('host retries a rejected admission and recovers a lost create response without storing the code', async ({ browser }, info) => {
+  const make = devices(browser, info.project.use.viewport ?? null)
+  const host = await make()
+  const key = 'brewmate.pairing.host.v1'
+  const readPending = () => stored<{ id: string; hostKey: string }>(host.page, key)
+  try {
+    await seed(host.page, { [RECIPES_KEY]: JSON.stringify([recipe('h', 'Хост')]) })
+    const unknown = 'f'.repeat(32)
+    await admissionField(host.page).fill(unknown)
+    await host.page.getByRole('button', { name: 'Создать QR для подключения' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Сервер не принял одноразовый допуск')
+    await expect(host.page.locator('.pairing-link')).toHaveCount(0)
+    const pending = await readPending()
+    expect(pending).toBeTruthy()
+    expect(JSON.stringify(pending)).not.toContain(unknown)
+    await expect(admissionField(host.page)).toHaveValue('')
+
+    const code = nextAdmission()
+    let posts = 0
+    await host.page.route('**/api/pairing/sessions', async route => {
+      if (route.request().method() === 'POST' && posts++ === 0) {
+        const response = await route.fetch()
+        expect(response.status()).toBe(201)
+        await route.abort()
+      } else await route.continue()
+    })
+    await admissionField(host.page).fill(code)
+    await host.page.getByRole('button', { name: 'Повторить публикацию' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Нет связи с сервером')
+    expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
+    expect(JSON.stringify(await readPending())).not.toContain(code)
+    await host.page.reload()
+    await expect(admissionField(host.page)).toHaveValue('')
+    await host.page.getByRole('button', { name: 'Повторить публикацию' }).click()
+    const link = host.page.locator('.pairing-link')
+    await expect(link).toBeVisible()
+    expect(posts).toBe(1)
+    expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
+    expect((await link.getAttribute('href'))).not.toContain(code)
+    expect(await stored(host.page, RECIPES_KEY)).toMatchObject([{ id: 'h' }])
+
+    // Revocation and new session require new code (not the consumed prior one).
+    await host.page.getByRole('button', { name: 'Отозвать доступ' }).first().click()
+    await host.page.getByRole('button', { name: 'Да, отозвать' }).click()
+    await expect(admissionField(host.page)).toBeVisible()
+    const freshCode = nextAdmission()
+    await admissionField(host.page).fill(freshCode)
+    await host.page.getByRole('button', { name: 'Создать новый QR' }).click()
+    await expect(link).toBeVisible()
+    expect((await readPending()).id).not.toBe(pending.id)
+    expect(JSON.stringify(await readPending())).not.toContain(freshCode)
+    await noOverflow(host.page)
+  } finally { await host.context.close() }
 })

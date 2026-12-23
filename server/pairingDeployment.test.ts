@@ -51,9 +51,10 @@ function memoryClient() {
 const json = (body: unknown) => JSON.stringify(body)
 const call = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
   new Request(origin + path, init)
+const admissionKey = '1'.repeat(32)
 const publish = (handler: ReturnType<typeof pairingDeployment>, id = sessionId) => handler(call('/api/pairing/sessions', {
   method: 'POST',
-  headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+  headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey, 'x-pairing-admission': admissionKey },
   body: json({ id, data: snapshot, updated_at: new Date().toISOString() }),
 }))
 
@@ -141,7 +142,7 @@ describe('pairing deployment endpoint', () => {
     const rewriteBody = { id: rewriteId, data: snapshot, updated_at: new Date().toISOString() }
     const rewritePublish = await handler(call('/api/pairing?path=/sessions', {
       method: 'POST',
-      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey, 'x-pairing-admission': admissionKey },
       body: json(rewriteBody),
     }))
     expect(rewritePublish.status).toBe(201)
@@ -150,7 +151,7 @@ describe('pairing deployment endpoint', () => {
     const publicRewriteId = '1'.repeat(32)
     const publicRewrite = await handler(call('/api/pairing/sessions?path=/sessions', {
       method: 'POST',
-      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey },
+      headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + hostKey, 'x-pairing-admission': admissionKey },
       body: json({ ...rewriteBody, id: publicRewriteId }),
     }))
     expect(publicRewrite.status).toBe(201)

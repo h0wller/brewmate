@@ -23,8 +23,9 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 async function createY(page: Page) {
   await page.getByRole('button', { name: 'Добавить зерно' }).click()
-  await expect(name(page)).toBeVisible()
-  await name(page).fill('Synthetic Y')
+  await page.getByRole('button', { name: 'Ввести вручную' }).click()
+  await page.getByLabel('Название зерна').fill('Synthetic Y')
+  await page.getByRole('button', { name: 'Подтвердить зерно' }).click()
   await expect.poll(async () => (await rows(page)).find(r => r.name === 'Synthetic Y')?.id).toBeTruthy()
   return (await rows(page)).find(r => r.name === 'Synthetic Y')!
 }
