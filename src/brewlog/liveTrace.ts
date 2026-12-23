@@ -30,6 +30,13 @@ export function breakLiveTrace(trace: LiveTrace) {
   trace.open = false
 }
 
+/** Only an independently observed host clock correction starts a receipt epoch.
+ *  Disconnect/tare merely break the segment and retain replay protection. */
+export function beginLiveReceiptEpoch(trace: LiveTrace) {
+  breakLiveTrace(trace)
+  trace.lastReceipt = null
+}
+
 export function appendLiveReading(trace: LiveTrace, reading: WeightSampleReading | null, t: number, now: number): boolean {
   const e = reading?.evidence
   if (!reading || !e || e.version !== 1 || e.kind !== 'instrument_reading' ||

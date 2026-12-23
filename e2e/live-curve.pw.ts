@@ -273,3 +273,64 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     await page.screenshot({ path: info.outputPath('live-plan-only.png'), fullPage: true })
   })
 }
+
+// Real receipt clocks may be corrected backwards; elapsed time must still advance,
+// and the receipt epoch must split, never fabricate a monotonic wall timestamp.
+for (const method of ['v60', 'hario-switch'] as const) {
+  for (const boundary of ['timer tick', 'first receipt'] as const) {
+    test(`fresh real receipts continue after backward clock correction · ${method} · ${boundary}`, async ({ page }) => {
+      await setup(page, 390, method, true)
+      await button(page, /Подключить весы/).click()
+      await expect(button(page, /LFSmart Scale/)).toBeVisible()
+      await button(page, 'Старт').click()
+      await series(page, [0, 5, 10, 15])
+      await expect(chart(page)).toContainText('Масса: 15.0 г')
+      const before = await factPath(mass(page))
+      const readDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.active-brew.v1:scale-live')!))
+      const beforeDraft = await readDraft()
+      const wall = await page.evaluate(() => Date.now())
+      await page.clock.setSystemTime(wall - 7000)
+      if (boundary === 'timer tick') {
+        await page.clock.runFor(250)
+        await series(page, [20, 30, 40])
+      } else {
+        // Notification comes before polling observes the clock correction.
+        await notify(page, 20)
+        await series(page, [30, 40])
+      }
+      await expect(page.locator('.scaleWeight')).toContainText('40.0')
+      await expect(chart(page)).toContainText('Масса: 40.0 г', { timeout: 1000 })
+      const after = await factPath(mass(page))
+      expect(after).not.toEqual(before)
+      expect(segments(after)).toBe(segments(before) + 1)
+      await expect(chart(page)).toContainText(/Изменение массы: [\d.]+ г\/с/)
+      // Wait for the next local persistence tick, then prove both receipt epochs were saved.
+      await page.clock.runFor(1000)
+      const afterDraft = await readDraft()
+      const points: {t: number; g: number; evidence: {receivedAtMs: number}}[] = afterDraft.samples
+      expect(points.slice(0, beforeDraft.samples.length)).toEqual(beforeDraft.samples)
+      expect(points.some(point => point.g === 40)).toBe(true)
+      expect(points.every((point, index) => index === 0 || point.t > points[index - 1].t)).toBe(true)
+      expect(points.some((point, index) => index > 0 && point.evidence.receivedAtMs < points[index - 1].evidence.receivedAtMs)).toBe(true)
+    })
+  }
+}
+
+test('zero negative flow and saved samples preserve original receipt evidence', async ({page}) => {
+  await setup(page,320,'v60',true)
+  await button(page,/Подключить весы/).click()
+  await expect(button(page,/LFSmart Scale/)).toBeVisible()
+  await button(page,'Старт').click()
+  await series(page,[20,10,0,-10])
+  await expect(chart(page)).toContainText('Масса: -10.0 г')
+  await expect(chart(page)).toContainText(/Изменение массы: -/)
+  expect(await factPath(mass(page))).not.toMatch(/NaN|Infinity/)
+  expect(await factPath(flow(page))).not.toMatch(/NaN|Infinity/)
+  await button(page,'Пауза').click()
+  await button(page,/Закончить и записать в журнал/).click()
+  const logs=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+  const points=logs[0].curve
+  expect(points.map((p:{g:number})=>p.g)).toEqual([20,10,0,-10])
+  expect(points.every((p:any)=>p.evidence && p.evidence.deviceValueG === p.g)).toBe(true)
+  expect(points.every((p:any,i:number)=>i===0 || p.evidence.receivedAtMs>points[i-1].evidence.receivedAtMs && p.t>points[i-1].t)).toBe(true)
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendLiveReading, breakLiveTrace, createLiveTrace, liveTraceStatus } from './liveTrace'
+import { appendLiveReading, beginLiveReceiptEpoch, breakLiveTrace, createLiveTrace, liveTraceStatus } from './liveTrace'
 import type { WeightSampleReading } from '../types'
 
 const reading = (g: number, ms: number, tare = 0, driver = 'futula'): WeightSampleReading => ({
@@ -51,4 +51,22 @@ describe('live trace uses actual receipt timing', () => {
     expect(trace.segments.flat()).toHaveLength(1)
     expect(liveTraceStatus(trace, 5000).fresh).toBe(false)
   })
+
+  it('only a new observed clock epoch permits lower wall receipts, preserving prior segments and replay rejection', () => {
+    const trace = createLiveTrace()
+    appendLiveReading(trace, reading(5, 8000), 1, 8000)
+    appendLiveReading(trace, reading(10, 9000), 2, 9000)
+    breakLiveTrace(trace) // ordinary disconnect/tare does not reset monotonic protection
+    expect(appendLiveReading(trace, reading(20, 2000), 2.5, 2000)).toBe(false)
+    beginLiveReceiptEpoch(trace)
+    expect(liveTraceStatus(trace, 2000)).toEqual({ fresh: false, g: null, rate: null })
+    expect(appendLiveReading(trace, reading(20, 2000), 2.5, 2000)).toBe(true)
+    expect(liveTraceStatus(trace, 2000).rate).toBeNull()
+    expect(appendLiveReading(trace, reading(25, 3000), 3.5, 3000)).toBe(true)
+    expect(liveTraceStatus(trace, 3000)).toEqual({ fresh: true, g: 25, rate: 5 })
+    expect(appendLiveReading(trace, reading(999, 3000), 4, 3100)).toBe(false)
+    expect(trace.segments.map(segment => segment.map(point => point.receivedAtMs))).toEqual([[8000, 9000], [2000, 3000]])
+    expect(liveTraceStatus(trace, 3100).fresh).toBe(false)
+  })
+
 })

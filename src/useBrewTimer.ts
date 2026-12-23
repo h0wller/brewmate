@@ -2,7 +2,7 @@ import type { WaterSnapshot } from './water/profiles'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample, WeightSampleReading } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
-import { appendLiveReading, breakLiveTrace, createLiveTrace, copyLiveTrace, liveTraceStatus, noLiveReading, LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
+import { appendLiveReading, beginLiveReceiptEpoch, breakLiveTrace, createLiveTrace, copyLiveTrace, liveTraceStatus, noLiveReading, LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import {
   beginActiveBrewSession,
   clearActiveBrewSession,
@@ -76,6 +76,9 @@ export function useBrewTimer(recipe: Recipe) {
   const startAt = useRef(0)
   const lastPersistAt = useRef(0)
   const lastObservedWall = useRef(0)
+  // Notice clock correction at the receipt boundary as well as polling; a
+  // notification can arrive before the next 200ms timer observation.
+  const lastLiveWall = useRef(0)
   const lastObservedElapsed = useRef(0)
   const prevStep = useRef(-1)
   const clearLive = useCallback(() => {
@@ -87,6 +90,22 @@ export function useBrewTimer(recipe: Recipe) {
     setFlow(null)
   }, [])
 
+  const reconcileLiveClock = useCallback((now: number, receipt?: number) => {
+    const previous = Math.max(lastObservedWall.current, lastLiveWall.current)
+    lastLiveWall.current = now
+    if (now >= previous) return
+    // Keep elapsed time and earlier actual samples intact, even if a
+    // notification arrived between the last two timer ticks. A fresh epoch
+    // retains the true (possibly lower) wall receipt timestamp, with no join.
+    base.current = Math.max(lastObservedElapsed.current,
+      liveTrace.current.segments.at(-1)?.at(-1)?.t ?? 0,
+      samples.current.at(-1)?.t ?? 0)
+    startAt.current = receipt ?? now
+    lastObservedWall.current = now
+    beginLiveReceiptEpoch(liveTrace.current)
+    clearLive()
+  }, [clearLive])
+
   const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
     if (!manualFinish) {
       liveRef.current = reading
@@ -96,7 +115,9 @@ export function useBrewTimer(recipe: Recipe) {
     if (!reading) { clearLive(); return }
     const now = Date.now()
     const receipt = reading.evidence?.receivedAtMs
-    if (receipt === undefined || receipt > now || now - receipt > LIVE_MAX_GAP_MS) { clearLive(); return }
+    const freshReceipt = receipt !== undefined && Number.isSafeInteger(receipt) && receipt <= now && now - receipt <= LIVE_MAX_GAP_MS
+    if (statusRef.current === 'run') reconcileLiveClock(now, freshReceipt ? receipt : undefined)
+    if (!freshReceipt) { clearLive(); return }
     if (statusRef.current === 'run') {
       // Only the receipt time advances the fact chart, never timer polling.
       const t = receipt < startAt.current ? -1 : base.current + (receipt - startAt.current) / 1000
@@ -111,14 +132,15 @@ export function useBrewTimer(recipe: Recipe) {
     }
     liveRef.current = reading
     setLiveGState(reading.g)
-  }, [clearLive, manualFinish])
+  }, [clearLive, manualFinish, reconcileLiveClock])
 
 
   // A backwards wall-clock jump must not erase already observed brew time.
   // Re-anchor the live run at the last observation; unobserved time during
   // the correction is unknown. Keep existing forward/cold-start semantics.
   const elapsedAt = useCallback((now: number) => {
-    if (now < lastObservedWall.current) {
+    if (manualFinish) reconcileLiveClock(now)
+    else if (now < lastObservedWall.current) {
       base.current = lastObservedElapsed.current
       startAt.current = now
     }
@@ -127,7 +149,7 @@ export function useBrewTimer(recipe: Recipe) {
     lastObservedWall.current = now
     lastObservedElapsed.current = next
     return next
-  }, [manualFinish, total])
+  }, [manualFinish, total, reconcileLiveClock])
 
   const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number, entryId?: string) => {
     const savedAt = Date.now()
@@ -208,7 +230,7 @@ export function useBrewTimer(recipe: Recipe) {
     const id = setInterval(() => {
       if (pendingRecord.current) return
       const now = Date.now()
-      const clockRolledBack = now < lastObservedWall.current
+      const clockRolledBack = now < (manualFinish ? Math.max(lastObservedWall.current, lastLiveWall.current) : lastObservedWall.current)
       const wasBeforePlanEnd = lastObservedElapsed.current < total
       const e = elapsedAt(now)
       const reading = liveRef.current
@@ -289,6 +311,7 @@ export function useBrewTimer(recipe: Recipe) {
     prevStep.current = -1
     startAt.current = Date.now()
     lastObservedWall.current = startAt.current
+    lastLiveWall.current = startAt.current
     lastObservedElapsed.current = 0
     if (storage) {
       const savedAt = Date.now()
@@ -326,9 +349,13 @@ export function useBrewTimer(recipe: Recipe) {
 
   const resume = () => {
     if (!canControl) return
-    if (manualFinish) clearLive()
-    startAt.current = Date.now()
-    lastObservedWall.current = startAt.current
+    const resumedAt = Date.now()
+    if (manualFinish) {
+      reconcileLiveClock(resumedAt)
+      clearLive()
+    }
+    startAt.current = resumedAt
+    lastObservedWall.current = resumedAt
     lastObservedElapsed.current = base.current
     persistSession('run', base.current)
     transitionStatus('run')
