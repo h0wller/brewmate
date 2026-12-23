@@ -30,29 +30,33 @@ function shortText(value: string, limit = 140): string {
   return single.length > limit ? single.slice(0, limit - 1) + '…' : single
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Не удалось открыть изображение. Выберите фото в формате, который поддерживает браузер.'))
-    image.src = url
-  })
-}
+const RASTER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/heic', 'image/heif'])
 
-function imageToPixels(image: HTMLImageElement, maxSide: number): ImageData {
-  const naturalWidth = image.naturalWidth
-  const naturalHeight = image.naturalHeight
-  if (!naturalWidth || !naturalHeight || naturalWidth * naturalHeight > 50_000_000) throw new Error('Не удалось определить размер изображения.')
-  const scale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight))
-  const width = Math.max(1, Math.round(naturalWidth * scale))
-  const height = Math.max(1, Math.round(naturalHeight * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('Браузер не смог подготовить изображение.')
-  context.drawImage(image, 0, 0, width, height)
-  return context.getImageData(0, 0, width, height)
+async function imageToPixels(file: File, maxSide: number): Promise<ImageData> {
+  // Never attach an untrusted file/blob URL to the live DOM. The browser
+  // image decoder returns pixels only; unsupported images fail closed.
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new Error('Не удалось открыть изображение. Выберите фото в формате, который поддерживает браузер.')
+  }
+  try {
+    const { width: naturalWidth, height: naturalHeight } = bitmap
+    if (!naturalWidth || !naturalHeight || naturalWidth * naturalHeight > 50_000_000) {
+      throw new Error('Изображение слишком большое или не удалось определить его размер.')
+    }
+    const scale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight))
+    const width = Math.max(1, Math.round(naturalWidth * scale))
+    const height = Math.max(1, Math.round(naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('Браузер не смог подготовить изображение.')
+    context.drawImage(bitmap, 0, 0, width, height)
+    return context.getImageData(0, 0, width, height)
+  } finally { bitmap.close() }
 }
 
 function previewFacts(classification: QrClassification): HTMLElement | undefined {
@@ -180,18 +184,17 @@ function renderResults(
 
 function init() {
   const input = document.querySelector<HTMLInputElement>('#photo')
-  const preview = document.querySelector<HTMLImageElement>('#preview')
+  const preview = document.querySelector<HTMLCanvasElement>('#preview')
   const status = document.querySelector<HTMLElement>('#status')
   const list = document.querySelector<HTMLElement>('#results')
   const detail = document.querySelector<HTMLElement>('#selected')
   if (!input || !preview || !status || !list || !detail) return
 
   let runId = 0
-  let previewUrl: string | undefined
-  const revokePreview = () => {
-    if (!previewUrl) return
-    URL.revokeObjectURL(previewUrl)
-    previewUrl = undefined
+  const clearPreview = () => {
+    preview.hidden = true
+    preview.width = 0
+    preview.height = 0
   }
 
   input.addEventListener('change', async () => {
@@ -199,33 +202,30 @@ function init() {
     const run = ++runId
     list.replaceChildren()
     detail.replaceChildren()
+    clearPreview()
     if (!file) {
-      revokePreview()
-      preview.hidden = true
-      preview.removeAttribute('src')
       status.dataset.kind = 'idle'
       status.textContent = 'Фото ещё не выбрано.'
       return
     }
 
-    revokePreview()
-    if (file.size > MAX_FILE_BYTES || (file.type && !file.type.startsWith('image/'))) {
-      preview.hidden = true
-      preview.removeAttribute('src')
+    if (file.size > MAX_FILE_BYTES || !RASTER_TYPES.has(file.type)) {
       status.dataset.kind = 'error'
-      status.textContent = 'Выберите изображение размером до 20 МиБ.'
+      status.textContent = 'Выберите растровое фото размером до 20 МиБ (например JPEG или PNG).'
       return
     }
-    previewUrl = URL.createObjectURL(file)
-    preview.src = previewUrl
-    preview.hidden = false
     status.dataset.kind = 'loading'
     status.textContent = 'Ищу QR-коды на фото…'
 
     try {
-      const image = await loadImage(previewUrl)
+      const pixels = await imageToPixels(file, MAX_SIDE)
       if (run !== runId) return
-      const pixels = imageToPixels(image, MAX_SIDE)
+      preview.width = pixels.width
+      preview.height = pixels.height
+      const context = preview.getContext('2d')
+      if (!context) throw new Error('Браузер не смог показать изображение.')
+      context.putImageData(pixels, 0, 0)
+      preview.hidden = false
       const found = decodeAllQr(pixels, withTileFallback(getDecoder()))
       if (run !== runId) return
       if (!found.length) {
@@ -249,7 +249,7 @@ function init() {
     }
   })
 
-  window.addEventListener('pagehide', revokePreview)
+  window.addEventListener('pagehide', () => { runId++ })
 }
 
 init()

@@ -19,7 +19,7 @@
         <label class="field-label" for="photo">Выбрать или снять фото</label>
         <input id="photo" class="file-input" type="file" accept="image/*" capture="environment">
         <p class="hint">Изображение не отправляется в сеть. Поддерживаются форматы, которые умеет открыть браузер.</p>
-        <img id="preview" class="preview" alt="Выбранное фото" hidden>
+        <canvas id="preview" class="preview" role="img" aria-label="Выбранное фото" hidden></canvas>
       </section>
 
       <section class="panel" aria-labelledby="results-title">

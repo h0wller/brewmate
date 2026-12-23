@@ -183,6 +183,14 @@ for (const width of [320, 390]) {
       await uploadPng(page, Buffer.from('not an image'))
       await expect(page.getByRole('status')).toContainText('Не удалось открыть изображение')
       await expect(page.locator('#selected')).toBeEmpty()
+      await expect(page.getByRole('img', {name:'Выбранное фото'})).not.toBeVisible()
+      await page.locator('#photo').setInputFiles({
+        name: 'not-raster.svg', mimeType:'image/svg+xml',
+        buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/track"/></svg>'),
+      })
+      await expect(page.getByRole('status')).toContainText('Выберите растровое фото')
+      await expect(page.locator('#selected')).toBeEmpty()
+      await expect(page.getByRole('img', {name:'Выбранное фото'})).not.toBeVisible()
       expect(network.external).toEqual([])
       expect(await network.networkCalls()).toBe(0)
     })

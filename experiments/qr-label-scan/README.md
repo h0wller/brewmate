@@ -61,3 +61,7 @@ trust), security ("Prefer textContent or innerText over innerHTML"),
 content-first-noise-reduction ("Put long or rarely needed content ... in a
 details element"). Raw compressed payloads remain accessible without dominating
 the main selection screen.
+
+CodeQL #6 follow-up: decode with createImageBitmap, render canvas pixels only,
+reject non-raster types (SVG test), never attach untrusted blob URL to DOM.
+WebKit/Chromium compiled test still 24/24 before refreshed main merge.
