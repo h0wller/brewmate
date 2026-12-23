@@ -1,0 +1,922 @@
+[
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.80175027680923deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "128.80175027680923deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 197
+    }
+  },
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.80175027680923deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.80175027680923deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 0
+    }
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "129.75399074302686deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.88863756744968deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "130.88863756744968deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874518deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "137.33026886874518deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.75399074302686deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 197
+    }
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.88863756744968deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.88863756744968deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874518deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874518deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.75399074302686deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.75399074302686deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 0
+    }
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.81146545519528deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "128.81146545519528deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 98
+    }
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.81146545519528deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "128.81146545519528deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.5deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "142.3856568552992deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.0191209311845deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 0
+    }
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "129.75399074302686deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.89649046506526deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "130.89649046506526deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874512deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "travel",
+          "animations": 1,
+          "same": true,
+          "angle": "137.33026886874512deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.7539907430268deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 120
+    }
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "steps": [
+      {
+        "action": "confirm",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.89649046506526deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "130.89649046506526deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "brew",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "pause",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "126.50000000000006deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "finish",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874512deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "137.33026886874512deg",
+          "overflow": false
+        }
+      },
+      {
+        "action": "repeat",
+        "moving": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.7539907430268deg",
+          "overflow": false
+        },
+        "settled": {
+          "mode": "rest",
+          "animations": 0,
+          "same": true,
+          "angle": "129.7539907430268deg",
+          "overflow": false
+        }
+      }
+    ],
+    "network": [],
+    "errors": [],
+    "trace": {
+      "collisions": [],
+      "frames": 0
+    }
+  }
+]
