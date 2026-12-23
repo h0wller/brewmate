@@ -137,7 +137,7 @@ SET search_path = pg_catalog
 AS $function$
 DECLARE
   limits bm_pairing_v1.limits%ROWTYPE;
-  now_ms bigint := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
+  now_ms bigint;
   active integer;
   used bigint;
   existing bm_pairing_v1.sessions%ROWTYPE;
@@ -150,6 +150,8 @@ BEGIN
   PERFORM public.bm_pairing_v1_valid_state(p_state);
   -- Одна точка сериализации квоты и расхода допуска для всех инстансов.
   PERFORM pg_advisory_xact_lock(734005427);
+  -- The lock wait may cross expiry; evaluate TTL at the serialized operation.
+  now_ms := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
   SELECT * INTO existing FROM bm_pairing_v1.sessions s WHERE s.id = p_id;
   IF FOUND THEN
     -- Повтор той же сессии с теми же host-credentials и исходным payload:
@@ -254,10 +256,11 @@ SET search_path = pg_catalog
 AS $function$
 DECLARE
   removed integer;
-  now_ms bigint := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
+  now_ms bigint;
 BEGIN
   PERFORM public.bm_pairing_v1_authorized(p_token);
   PERFORM pg_advisory_xact_lock(734005427);
+  now_ms := (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint;
   DELETE FROM bm_pairing_v1.sessions s
   WHERE (
       jsonb_typeof(s.state) = 'object'

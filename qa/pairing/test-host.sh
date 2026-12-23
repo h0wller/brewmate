@@ -55,6 +55,9 @@ docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
   < qa/pairing/pairing_relay.test.sql
 
+# Replay starts before TTL but acquires the database lock after TTL.
+bash qa/pairing/ttl-race.sh docker exec -i "$db_container" psql -U postgres -d brewmate
+
 # Серверный RPC-токен: digest в базе, сам токен только в окружении.
 RPC_TOKEN='qa-only-pairing-rpc-token'
 docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U postgres -d brewmate \
