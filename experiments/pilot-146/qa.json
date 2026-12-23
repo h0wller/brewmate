@@ -1,146 +1,250 @@
-[
-  {
-    "name": "chromium activation/raw fidelity",
-    "pass": true
-  },
-  {
-    "name": "chromium snapshot change before activation",
-    "pass": true
-  },
-  {
-    "name": "chromium raw write after commit",
-    "pass": true
-  },
-  {
-    "name": "chromium live old tab writes after activation",
-    "pass": true
-  },
-  {
-    "name": "chromium two-tab same revision",
-    "pass": true
-  },
-  {
-    "name": "chromium delete + marker atomic",
-    "pass": true
-  },
-  {
-    "name": "chromium anchored append and duplicate",
-    "pass": true
-  },
-  {
-    "name": "chromium transaction abort",
-    "pass": true
-  },
-  {
-    "name": "chromium opaque raw rejected before writes",
-    "pass": true
-  },
-  {
-    "name": "chromium duplicate identity",
-    "pass": true
-  },
-  {
-    "name": "chromium foreign domain and active session refused",
-    "pass": true
-  },
-  {
-    "name": "chromium missing IDB after marker",
-    "pass": true
-  },
-  {
-    "name": "chromium injected quota abort (not real hardware exhaustion)",
-    "pass": true
-  },
-  {
-    "name": "chromium unknown legacy marker domain",
-    "pass": true
-  },
-  {
-    "name": "chromium mismatched marker refuses without fallback",
-    "pass": true
-  },
-  {
-    "name": "chromium missing row despite marker -> recovery",
-    "pass": true
-  },
-  {
-    "name": "chromium actual blocked version upgrade, no blind downgrade",
-    "pass": true
-  },
-  {
-    "name": "chromium precision guard and production key refusal",
-    "pass": true
-  },
-  {
-    "name": "webkit activation/raw fidelity",
-    "pass": true
-  },
-  {
-    "name": "webkit snapshot change before activation",
-    "pass": true
-  },
-  {
-    "name": "webkit raw write after commit",
-    "pass": true
-  },
-  {
-    "name": "webkit live old tab writes after activation",
-    "pass": true
-  },
-  {
-    "name": "webkit two-tab same revision",
-    "pass": true
-  },
-  {
-    "name": "webkit delete + marker atomic",
-    "pass": true
-  },
-  {
-    "name": "webkit anchored append and duplicate",
-    "pass": true
-  },
-  {
-    "name": "webkit transaction abort",
-    "pass": true
-  },
-  {
-    "name": "webkit opaque raw rejected before writes",
-    "pass": true
-  },
-  {
-    "name": "webkit duplicate identity",
-    "pass": true
-  },
-  {
-    "name": "webkit foreign domain and active session refused",
-    "pass": true
-  },
-  {
-    "name": "webkit missing IDB after marker",
-    "pass": true
-  },
-  {
-    "name": "webkit injected quota abort (not real hardware exhaustion)",
-    "pass": true
-  },
-  {
-    "name": "webkit unknown legacy marker domain",
-    "pass": true
-  },
-  {
-    "name": "webkit mismatched marker refuses without fallback",
-    "pass": true
-  },
-  {
-    "name": "webkit missing row despite marker -> recovery",
-    "pass": true
-  },
-  {
-    "name": "webkit actual blocked version upgrade, no blind downgrade",
-    "pass": true
-  },
-  {
-    "name": "webkit precision guard and production key refusal",
-    "pass": true
-  }
-]
+{
+  "expected": 60,
+  "executed": 60,
+  "passed": 60,
+  "failed": 0,
+  "complete": true,
+  "success": true,
+  "results": [
+    {
+      "name": "chromium activation/raw fidelity",
+      "pass": true
+    },
+    {
+      "name": "chromium snapshot change before activation",
+      "pass": true
+    },
+    {
+      "name": "chromium raw write after commit",
+      "pass": true
+    },
+    {
+      "name": "chromium live old tab writes after activation",
+      "pass": true
+    },
+    {
+      "name": "chromium two-tab same revision",
+      "pass": true
+    },
+    {
+      "name": "chromium delete + marker atomic",
+      "pass": true
+    },
+    {
+      "name": "chromium anchored append and duplicate",
+      "pass": true
+    },
+    {
+      "name": "chromium transaction abort",
+      "pass": true
+    },
+    {
+      "name": "chromium opaque raw rejected before writes",
+      "pass": true
+    },
+    {
+      "name": "chromium duplicate identity",
+      "pass": true
+    },
+    {
+      "name": "chromium foreign domain and active session refused",
+      "pass": true
+    },
+    {
+      "name": "chromium missing IDB after marker",
+      "pass": true
+    },
+    {
+      "name": "chromium injected quota abort (not real hardware exhaustion)",
+      "pass": true
+    },
+    {
+      "name": "chromium unknown legacy marker domain",
+      "pass": true
+    },
+    {
+      "name": "chromium mismatched marker refuses without fallback",
+      "pass": true
+    },
+    {
+      "name": "chromium missing row despite marker -> recovery",
+      "pass": true
+    },
+    {
+      "name": "chromium actual blocked version upgrade, no blind downgrade",
+      "pass": true
+    },
+    {
+      "name": "chromium precision guard and production key refusal",
+      "pass": true
+    },
+    {
+      "name": "chromium recovery export ignores foreign values",
+      "pass": true
+    },
+    {
+      "name": "chromium evidence envelope cannot masquerade as backup",
+      "pass": true
+    },
+    {
+      "name": "chromium every distinct observed legacy snapshot retained",
+      "pass": true
+    },
+    {
+      "name": "chromium non-json measurement refuses before mutation",
+      "pass": true
+    },
+    {
+      "name": "chromium late witness before readwrite rejects",
+      "pass": true
+    },
+    {
+      "name": "chromium absent IDB cannot be recreated with marker",
+      "pass": true
+    },
+    {
+      "name": "chromium nonempty store refuses initial activation",
+      "pass": true
+    },
+    {
+      "name": "chromium witness hash tamper rejected",
+      "pass": true
+    },
+    {
+      "name": "chromium authority dbId changes before write transaction",
+      "pass": true
+    },
+    {
+      "name": "chromium injected blocked request has explicit reason",
+      "pass": true
+    },
+    {
+      "name": "chromium injected versionchange closes live connection",
+      "pass": true
+    },
+    {
+      "name": "chromium injected controller allows only untrusted evidence",
+      "pass": true
+    },
+    {
+      "name": "webkit activation/raw fidelity",
+      "pass": true
+    },
+    {
+      "name": "webkit snapshot change before activation",
+      "pass": true
+    },
+    {
+      "name": "webkit raw write after commit",
+      "pass": true
+    },
+    {
+      "name": "webkit live old tab writes after activation",
+      "pass": true
+    },
+    {
+      "name": "webkit two-tab same revision",
+      "pass": true
+    },
+    {
+      "name": "webkit delete + marker atomic",
+      "pass": true
+    },
+    {
+      "name": "webkit anchored append and duplicate",
+      "pass": true
+    },
+    {
+      "name": "webkit transaction abort",
+      "pass": true
+    },
+    {
+      "name": "webkit opaque raw rejected before writes",
+      "pass": true
+    },
+    {
+      "name": "webkit duplicate identity",
+      "pass": true
+    },
+    {
+      "name": "webkit foreign domain and active session refused",
+      "pass": true
+    },
+    {
+      "name": "webkit missing IDB after marker",
+      "pass": true
+    },
+    {
+      "name": "webkit injected quota abort (not real hardware exhaustion)",
+      "pass": true
+    },
+    {
+      "name": "webkit unknown legacy marker domain",
+      "pass": true
+    },
+    {
+      "name": "webkit mismatched marker refuses without fallback",
+      "pass": true
+    },
+    {
+      "name": "webkit missing row despite marker -> recovery",
+      "pass": true
+    },
+    {
+      "name": "webkit actual blocked version upgrade, no blind downgrade",
+      "pass": true
+    },
+    {
+      "name": "webkit precision guard and production key refusal",
+      "pass": true
+    },
+    {
+      "name": "webkit recovery export ignores foreign values",
+      "pass": true
+    },
+    {
+      "name": "webkit evidence envelope cannot masquerade as backup",
+      "pass": true
+    },
+    {
+      "name": "webkit every distinct observed legacy snapshot retained",
+      "pass": true
+    },
+    {
+      "name": "webkit non-json measurement refuses before mutation",
+      "pass": true
+    },
+    {
+      "name": "webkit late witness before readwrite rejects",
+      "pass": true
+    },
+    {
+      "name": "webkit absent IDB cannot be recreated with marker",
+      "pass": true
+    },
+    {
+      "name": "webkit nonempty store refuses initial activation",
+      "pass": true
+    },
+    {
+      "name": "webkit witness hash tamper rejected",
+      "pass": true
+    },
+    {
+      "name": "webkit authority dbId changes before write transaction",
+      "pass": true
+    },
+    {
+      "name": "webkit injected blocked request has explicit reason",
+      "pass": true
+    },
+    {
+      "name": "webkit injected versionchange closes live connection",
+      "pass": true
+    },
+    {
+      "name": "webkit injected controller allows only untrusted evidence",
+      "pass": true
+    }
+  ]
+}

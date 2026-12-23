@@ -16,6 +16,18 @@ chromium mismatched marker refuses without fallback PASS
 chromium missing row despite marker -> recovery PASS
 chromium actual blocked version upgrade, no blind downgrade PASS
 chromium precision guard and production key refusal PASS
+chromium recovery export ignores foreign values PASS
+chromium evidence envelope cannot masquerade as backup PASS
+chromium every distinct observed legacy snapshot retained PASS
+chromium non-json measurement refuses before mutation PASS
+chromium late witness before readwrite rejects PASS
+chromium absent IDB cannot be recreated with marker PASS
+chromium nonempty store refuses initial activation PASS
+chromium witness hash tamper rejected PASS
+chromium authority dbId changes before write transaction PASS
+chromium injected blocked request has explicit reason PASS
+chromium injected versionchange closes live connection PASS
+chromium injected controller allows only untrusted evidence PASS
 webkit activation/raw fidelity PASS
 webkit snapshot change before activation PASS
 webkit raw write after commit PASS
@@ -34,3 +46,15 @@ webkit mismatched marker refuses without fallback PASS
 webkit missing row despite marker -> recovery PASS
 webkit actual blocked version upgrade, no blind downgrade PASS
 webkit precision guard and production key refusal PASS
+webkit recovery export ignores foreign values PASS
+webkit evidence envelope cannot masquerade as backup PASS
+webkit every distinct observed legacy snapshot retained PASS
+webkit non-json measurement refuses before mutation PASS
+webkit late witness before readwrite rejects PASS
+webkit absent IDB cannot be recreated with marker PASS
+webkit nonempty store refuses initial activation PASS
+webkit witness hash tamper rejected PASS
+webkit authority dbId changes before write transaction PASS
+webkit injected blocked request has explicit reason PASS
+webkit injected versionchange closes live connection PASS
+webkit injected controller allows only untrusted evidence PASS

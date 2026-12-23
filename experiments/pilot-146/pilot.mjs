@@ -9,11 +9,13 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const safeId=x=>typeof x==='string'&&x.length>0&&x.length<=200;
 const time=x=>Number.isSafeInteger(x)&&x>=0;
+function guardOrigin(){if(location.origin!=='http://127.0.0.1:43146')fail('UNSAFE_ORIGIN')}
 function guard(){
- if(location.origin!=='http://127.0.0.1:43146'||navigator.serviceWorker?.controller)fail('UNSAFE_ORIGIN');
+ guardOrigin();if(navigator.serviceWorker?.controller)fail('UNSAFE_ORIGIN');
  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!Object.values(KEYS).includes(k))fail('FOREIGN_KEY')}
 }
-function witness(){guard();return Object.fromEntries(WITNESS.map(k=>[k,localStorage.getItem(KEYS[k])]))}
+function captureKnown(){guardOrigin();return Object.fromEntries(WITNESS.map(k=>[k,localStorage.getItem(KEYS[k])]))}
+function witness(){guard();return captureKnown()}
 function getMarker(){const raw=localStorage.getItem(KEYS.marker);if(raw===null)return null;try{if(inspectRawJsonFidelity(raw)!=='ok')fail('RECOVERY');const m=JSON.parse(raw);if(!object(m)||!safeId(m.dbId)||m.schema!==1)fail('RECOVERY');return m}catch{fail('RECOVERY')}}
 function putMarker(meta){const raw=JSON.stringify({dbId:meta.dbId,schema:1});try{localStorage.setItem(KEYS.marker,raw);if(localStorage.getItem(KEYS.marker)!==raw)fail('MARKER_UNVERIFIED')}catch{fail('MARKER_UNVERIFIED')}}
 export function seedSynthetic(raw){guard();if(localStorage.getItem(KEYS.marker)!==null||WITNESS.some(k=>localStorage.getItem(KEYS[k])!==null))fail('ALREADY_SEEDED');for(const k of WITNESS)if(raw[k]!==null)localStorage.setItem(KEYS[k],raw[k]);return witness()}
@@ -29,8 +31,8 @@ function validate(w,manifest){
  return {logs,extraction,tombstones:keys.map(id=>({id,at:deleted[id],origin:'legacy-manifest'}))};
 }
 async function hashes(w){const result={};for(const k of WITNESS){const bytes=new TextEncoder().encode(JSON.stringify(w[k]));result[k]=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(v=>v.toString(16).padStart(2,'0')).join('')}return result}
-function open(marker=getMarker()){
- guard();return new Promise((resolve,reject)=>{
+function open(marker=getMarker(),recoveryRead=false){
+ if(recoveryRead){guardOrigin();if(!marker)fail('RECOVERY')}else guard();return new Promise((resolve,reject)=>{
   let abandoned=false,reason=null;const req=indexedDB.open(DB_NAME,1);const timeout=setTimeout(()=>{abandoned=true;reject(new PilotError('OPEN_TIMEOUT'))},3500);
   req.onupgradeneeded=()=>{if(marker){reason='RECOVERY';req.transaction.abort();return}if(abandoned){req.transaction.abort();return}for(const s of STORES)req.result.createObjectStore(s,{keyPath:'id',...(s==='divergence'?{autoIncrement:true}:{})})};
   req.onblocked=()=>{clearTimeout(timeout);abandoned=true;reject(new PilotError('UPGRADE_BLOCKED'))};
@@ -52,17 +54,25 @@ function checkAuthority(data,marker){
  if(data.logs.some(x=>!safeId(x.id)||!Number.isSafeInteger(x.rev)||x.rev<1||!object(x.body)||x.id!==x.body.id||!time(x.body.createdAt)||!time(x.body.startedAt))||data.extraction.some(x=>!safeId(x.id)||!object(x.body)||x.id!==x.body.id)||data.tombstones.some(x=>!safeId(x.id)||!time(x.at)||!['legacy-manifest','pilot'].includes(x.origin))||data.logs.some(x=>data.tombstones.some(t=>t.id===x.id)))fail('RECOVERY');
  return a;
 }
+function preserveDrift(tx,a,raw,done,abort){
+ const store=tx.objectStore('divergence'),last=store.openCursor(null,'prev');
+ last.onsuccess=()=>{try{
+  if(!last.result||!same(last.result.value.raw,raw))store.add({observedAt:Date.now(),raw});
+  if(a.state!=='DIVERGED')tx.objectStore('meta').put({...a,state:'DIVERGED'});
+  done();
+ }catch(e){abort(e)}};
+}
 async function recordDrift(dbId,raw){
  const db=await open();return transact(db,'readwrite',(tx,get,done,abort)=>get('meta','authority',a=>{
   if(!a||a.dbId!==dbId)return abort(new PilotError('RECOVERY'));
-  if(a.state==='ACTIVE'){tx.objectStore('divergence').add({observedAt:Date.now(),raw});tx.objectStore('meta').put({...a,state:'DIVERGED'})}done('DIVERGED');
+  preserveDrift(tx,a,raw,()=>done('DIVERGED'),abort);
  }))
 }
 export async function status(){
  try{guard();const marker=getMarker(),data=await readAll(await open(marker));const a=checkAuthority(data,marker);
  if(!a)return {state:'EMPTY'};
  if(!same(await hashes(a.witness),a.hashes))fail('RECOVERY');if(!marker){putMarker(a)}
- const observed=witness();if(a.state==='ACTIVE'&&!same(observed,a.witness)){await recordDrift(a.dbId,observed);return {state:'DIVERGED',dbId:a.dbId}}
+ const observed=witness();if(a.state==='DIVERGED'||!same(observed,a.witness)){await recordDrift(a.dbId,observed);return {state:'DIVERGED',dbId:a.dbId,commit:a.commit}}
  return {state:a.state,dbId:a.dbId,commit:a.commit}
  }catch(e){return {state:e.code==='RECOVERY'?'RECOVERY':'UNAVAILABLE',reason:e.code||'UNAVAILABLE'}}
 }
@@ -91,7 +101,7 @@ async function mutate(fn){
  const marker=getMarker();if(!marker||marker.dbId!==st.dbId)fail('RECOVERY');
  const db=await open(marker);const result=await transact(db,'readwrite',(tx,get,done,abort)=>get('meta','authority',a=>{
   if(!a||a.dbId!==marker.dbId)return abort(new PilotError('RECOVERY'));
-  const current=witness();if(a.state!=='ACTIVE'||!same(current,a.witness)){if(a.state==='ACTIVE'){tx.objectStore('divergence').add({observedAt:Date.now(),raw:current});tx.objectStore('meta').put({...a,state:'DIVERGED'})}done({error:'LEGACY_DIVERGED'});return}
+  const current=witness();if(a.state!=='ACTIVE'||!same(current,a.witness)){preserveDrift(tx,a,current,()=>done({error:'LEGACY_DIVERGED'}),abort);return}
   const finish=(newCounts,value)=>{tx.objectStore('meta').put({...a,commit:a.commit+1,counts:newCounts});done(value)};
   fn(tx,get,a,finish,abort)
  }));
@@ -102,12 +112,43 @@ async function mutate(fn){
 }
 export function changeNote(id,expectedRev,notes){if(!safeId(id)||!Number.isSafeInteger(expectedRev)||typeof notes!=='string')fail('BAD_INTENT');return mutate((tx,get,a,finish,abort)=>get('logs',id,row=>{if(!row||row.rev!==expectedRev)return abort(new PilotError('REV_CONFLICT'));const next={...row,rev:row.rev+1,body:{...row.body,notes}};tx.objectStore('logs').put(next);finish(a.counts,{rev:next.rev})}))}
 export function deleteCup(id,expectedRev,at,hooks={}){if(!safeId(id)||!Number.isSafeInteger(expectedRev)||!time(at))fail('BAD_INTENT');return mutate((tx,get,a,finish,abort)=>get('logs',id,row=>{if(!row||row.rev!==expectedRev)return abort(new PilotError('REV_CONFLICT'));if(at<row.body.createdAt)return abort(new PilotError('STALE_TOMBSTONE'));get('tombstones',id,old=>{if(old)return abort(new PilotError('AMBIGUOUS_TOMBSTONES'));tx.objectStore('logs').delete(id);tx.objectStore('tombstones').add({id,at,origin:'pilot'});if(hooks.abortAfterWrite)return abort(new PilotError('TRANSACTION_ABORT'));finish({...a.counts,logs:a.counts.logs-1,tombstones:a.counts.tombstones+1},{deleted:id})})}))}
-export function appendExtraction(body){if(!object(body)||!safeId(body.id)||!safeId(body.logId)||!object(body.cupAnchor))fail('BAD_INTENT');const raw=JSON.stringify(body);if(inspectRawJsonFidelity(raw)!=='ok')fail('RAW_FIDELITY');return mutate((tx,get,a,finish,abort)=>get('logs',body.logId,cup=>{if(!cup||cup.body.createdAt!==body.cupAnchor.createdAt||cup.body.startedAt!==body.cupAnchor.startedAt)return abort(new PilotError('ANCHOR_MISMATCH'));get('extraction',body.id,existing=>{if(existing)return abort(new PilotError('DUPLICATE_ID'));tx.objectStore('extraction').add({id:body.id,body:JSON.parse(raw)});finish({...a.counts,extraction:a.counts.extraction+1},{id:body.id})})}))}
-export async function exportEvidence(){
- const st=await status(),current=witness();if(st.state==='RECOVERY'||st.state==='UNAVAILABLE'){
- const evidence={state:st.state,reason:st.reason,legacyCurrent:current,marker:localStorage.getItem(KEYS.marker),recoveryOnly:true};
- try{evidence.idbUntrusted=await readAll(await open({dbId:'recovery-no-create',schema:1}))}catch(e){evidence.idbReadError=e.code||'UNAVAILABLE'}
- return evidence;
+function faithfulJsonValue(value,seen=new Set()){
+ if(value===null||typeof value==='boolean'||typeof value==='string')return;
+ if(typeof value==='number'){if(!Number.isFinite(value)||Object.is(value,-0)||(Number.isInteger(value)&&!Number.isSafeInteger(value)))fail('RAW_FIDELITY');return}
+ if(!value||typeof value!=='object'||seen.has(value))fail('RAW_FIDELITY');
+ seen.add(value);
+ const proto=Object.getPrototypeOf(value),array=Array.isArray(value);
+ if(array?proto!==Array.prototype:proto!==Object.prototype&&proto!==null)fail('RAW_FIDELITY');
+ const keys=Reflect.ownKeys(value);
+ if(array&&(keys.length!==value.length+1||keys.some(k=>k!=='length'&&(typeof k!=='string'||!/^([0-9]|[1-9][0-9]+)$/.test(k)||Number(k)>=value.length))))fail('RAW_FIDELITY');
+ for(const k of keys){if(array&&k==='length')continue;const d=Object.getOwnPropertyDescriptor(value,k);if(typeof k!=='string'||!d||!d.enumerable||!Object.hasOwn(d,'value'))fail('RAW_FIDELITY');faithfulJsonValue(d.value,seen)}
+ seen.delete(value)
+}
+export async function appendExtraction(body){if(!object(body)||!safeId(body.id)||!safeId(body.logId)||!object(body.cupAnchor))fail('BAD_INTENT');faithfulJsonValue(body);const raw=JSON.stringify(body);if(inspectRawJsonFidelity(raw)!=='ok')fail('RAW_FIDELITY');body=JSON.parse(raw);return mutate((tx,get,a,finish,abort)=>get('logs',body.logId,cup=>{if(!cup||cup.body.createdAt!==body.cupAnchor.createdAt||cup.body.startedAt!==body.cupAnchor.startedAt)return abort(new PilotError('ANCHOR_MISMATCH'));get('extraction',body.id,existing=>{if(existing)return abort(new PilotError('DUPLICATE_ID'));tx.objectStore('extraction').add({id:body.id,body:JSON.parse(raw)});finish({...a.counts,extraction:a.counts.extraction+1},{id:body.id})})}))}
+async function captureEvidence(){
+ // Read only the pilot's known synthetic keys, even when a foreign key or
+ // controlling worker makes the environment untrusted. Never read arbitrary keys.
+ guardOrigin();
+ const st=await status();let current=null,marker=null,captureError;
+ try{current=captureKnown();marker=localStorage.getItem(KEYS.marker)}catch(e){captureError=e.code||'LEGACY_READ_UNAVAILABLE'}
+ if(st.state==='RECOVERY'||st.state==='UNAVAILABLE'||captureError){
+  const evidence={state:st.state==='RECOVERY'?'RECOVERY':'UNAVAILABLE',reason:st.reason||captureError,legacyCurrent:current,marker,recoveryOnly:true,legacyCaptureAtomicWithIdb:false};
+  try{evidence.idbUntrusted=await readAll(await open({dbId:'recovery-no-create',schema:1},true))}catch(e){evidence.idbReadError=e.code||'UNAVAILABLE'}
+  return evidence;
  }
- const data=await readAll(await open());const a=checkAuthority(data,getMarker());const matches=a?same(a.witness,current):null;return {state:a?(matches?a.state:'DIVERGED'):'EMPTY',authority:a,logs:data.logs,extraction:data.extraction,tombstones:data.tombstones,divergence:data.divergence,legacyCurrent:current,legacyMatchesWitness:matches,legacyCaptureAtomicWithIdb:false};
+ try{
+  const data=await readAll(await open(getMarker())),a=checkAuthority(data,getMarker());const matches=a?same(a.witness,current):null;
+  return {state:a?(matches?a.state:'DIVERGED'):'EMPTY',authority:a,logs:data.logs,extraction:data.extraction,tombstones:data.tombstones,divergence:data.divergence,legacyCurrent:current,legacyMatchesWitness:matches,legacyCaptureAtomicWithIdb:false};
+ }catch(e){
+  const evidence={state:'RECOVERY',reason:e.code||'UNAVAILABLE',legacyCurrent:current,marker,recoveryOnly:true,legacyCaptureAtomicWithIdb:false};
+  try{evidence.idbUntrusted=await readAll(await open({dbId:'recovery-no-create',schema:1},true))}catch(err){evidence.idbReadError=err.code||'UNAVAILABLE'}
+  return evidence;
+ }
+}
+export async function exportEvidence(){
+ const evidence=await captureEvidence();
+ // Distinct envelope; no ordinary backup collections at the root. The null
+ // deleted field deliberately fails the current production backup parser's
+ // validation before sanitization. Older permissive readers see no cups.
+ return {app:'brewmate-pilot146-evidence',version:1,deleted:null,evidence};
 }
