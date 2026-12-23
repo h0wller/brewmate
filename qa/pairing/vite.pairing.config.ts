@@ -32,7 +32,7 @@ function loopbackPairingFixture(): Plugin {
         try { rmSync(dir, { recursive: true, force: true }) } catch { /* Windows может держать файл */ }
       })
       const service = createPairingService({ now: () => clock, store })
-      const route = pairingHttp({ service, origin, maxBody: SNAPSHOT_LIMIT })
+      const route = pairingHttp({ service, origin, maxBody: SNAPSHOT_LIMIT, rateLimit: 600 })
       server.middlewares.use(async (req, res, next) => {
         const requested = new URL(req.url ?? '/', origin)
         const pairing = requested.pathname.startsWith('/api/pairing/')
