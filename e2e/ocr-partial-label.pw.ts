@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
 
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64')
-const fragment = 'ть.\n\nНО\n\nИЖЕ!\n\nal\n\nSon\n\n0\n\nbe\n\n5\n\nT\n\nC\n\nКОЛУМБ\n\nГЕЙ\n\nМОНТЕВЕРДЕ\n\n= НАТУРАЛЬНЫЙ\n\nОБЖАРЕН ПОД ФИЛЬТР\n\n= МАНГО, ЧЕРНИКА, МАЛИНА, ГИБИСКУС, БЕЛЫЕ =.\n\nЦВЕТЫ\n\nКОФЕ НАТУРАЛЬН\n\n,ГОСТ 32775-2014, ДАТА ИЗГОТО\n\nМИЯ/ОБЖАРКИ: 27.10.2026.'
 test.use({ serviceWorkers: 'block' })
 
 for (const width of [320,390]) {
@@ -12,7 +12,7 @@ for (const width of [320,390]) {
     // the engine can read this photo. Real Tesseract remains covered separately.
     await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route=>{
       localReads++
-      return route.fulfill({ contentType:'application/javascript',body:`export const readLabelOnDevice = async () => ${JSON.stringify(fragment)};` })
+      return route.fulfill({ contentType:'application/javascript',path: fileURLToPath(new URL('./fixtures/partial-label-ocr.js', import.meta.url)) })
     })
     await page.route('**/api/vision',route=>{cloudReads++;return route.abort()})
     await page.goto('/#/')
