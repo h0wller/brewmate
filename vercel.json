@@ -178,7 +178,8 @@
       "dot/data-integrity-science": false,
       "dot/taste-experiment-cycle": false,
       "dot/ai-request-reliability": false,
-      "dot/bean-async-protection": false
+      "dot/bean-async-protection": false,
+      "dot/444-ble-gatt-boundary": false
     }
   }
 }

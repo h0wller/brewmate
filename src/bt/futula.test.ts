@@ -35,6 +35,10 @@ describe('parseFutula', () => {
     const header = packet(100)
     header[0] = 0xcb
     expect(parseFutula(header)).toBeNull()
+    const otherKind = packet(100)
+    otherKind[1] = 0x03
+    otherKind[10] ^= 0x02 ^ 0x03 // valid checksum but wrong header
+    expect(parseFutula(otherKind)).toBeNull()
   })
 })
 

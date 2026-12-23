@@ -7,6 +7,7 @@ const harness = vi.hoisted(() => ({
   refs: [] as any[],
   onData: undefined as ((uuid: string, bytes: Uint8Array) => void) | undefined,
   onDisconnect: undefined as (() => void) | undefined,
+  onConnect: undefined as (() => void) | undefined,
   driver: {
     id: 'futula-test',
     label: 'FUTULA test scale',
@@ -19,6 +20,7 @@ const harness = vi.hoisted(() => ({
     this.refs = []
     this.onData = undefined
     this.onDisconnect = undefined
+    this.onConnect = undefined
   },
 }))
 
@@ -51,12 +53,13 @@ vi.mock('./bt/bt', () => ({
   connectScale: async (
     onData: (uuid: string, bytes: Uint8Array) => void,
     _onInfo: (line: string) => void,
-    onConnect: (deviceName: string) => void,
+    onConnect: (deviceName: string, driver: typeof harness.driver) => void,
     onDisconnect?: () => void,
   ) => {
     harness.onData = onData
     harness.onDisconnect = onDisconnect
-    onConnect('FUTULA test scale')
+    harness.onConnect = () => onConnect('FUTULA test scale', harness.driver)
+    harness.onConnect()
     return {
       name: 'FUTULA test scale',
       write: async () => {},
@@ -132,6 +135,7 @@ describe('ScaleChip BLE disconnect integration', () => {
     expect(onWeight).toHaveBeenCalledTimes(2)
 
     // A fresh notification after reconnection becomes the new current reading.
+    harness.onConnect?.()
     harness.onData?.('0000', new Uint8Array())
     tree = render(onWeight)
     const siteTareAfterFreshReading = findButton(tree, 'Tare (сайт)')
