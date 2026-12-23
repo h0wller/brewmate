@@ -597,7 +597,7 @@ export default function App() {
         const r = recipes.find(x => x.id === route.id)
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
-        const grind = r && grindView ? formatGrind(r.grind, { withGrinder: true }) : ''
+        const grind = r && (grindView || r.method === 'moccamaster') ? formatGrind(r.grind, { withGrinder: true }) : ''
         const savedGrindUnconfirmed = !!grindView?.saved && grindView.match !== 'same'
         const canSetGrind = r && grindView && (!grindView.saved || savedGrindUnconfirmed) && !hasHiddenGrindFields(rawRecipes, r.id)
         const grindCaveat = r && grindView && (grindView.saved || grindView.savedApprox || r.grind?.grinder)
