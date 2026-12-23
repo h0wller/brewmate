@@ -1,4 +1,6 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { FirstBagEntry } from './FirstBagEntry'
+import type { PackageLabel } from './ai/packageLabel'
 import type { BeanProfile } from './types'
 import { LEVEL_LABEL, localDay, recordedRoastDate } from './beans/engine'
 import { beanProcessLabel } from './beans/processLabel'
@@ -8,9 +10,18 @@ type BeanOrder = 'default' | 'newest' | 'oldest'
 export function BeansList({ beans, onOpen, onCreate, onDelete }: {
   beans: BeanProfile[]
   onOpen: (id: string) => void
-  onCreate: () => void
+  onCreate: (label: PackageLabel) => Promise<boolean>
   onDelete: (id: string) => void
 }) {
+  const [adding, setAdding] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+  useEffect(() => {
+    if (!adding && returnFocus.current) {
+      returnFocus.current = false
+      addButton.current?.focus()
+    }
+  }, [adding])
   const [query, setQuery] = useState('')
   const [order, setOrder] = useState<BeanOrder>('default')
   const searchId = useId()
@@ -31,12 +42,17 @@ export function BeansList({ beans, onOpen, onCreate, onDelete }: {
     })
   }
 
+  if (adding) return <div>
+    <div className="header"><h1>Зерно 🫘</h1></div>
+    <FirstBagEntry onConfirm={onCreate} onCancel={() => { returnFocus.current = true; setAdding(false) }} />
+  </div>
+
   return (
     <div>
       <div className="header">
         <h1>Зерно 🫘</h1>
-        <button className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
-          aria-label="Добавить зерно" onClick={onCreate}>+</button>
+        <button ref={addButton} type="button" className="btn" style={{ width: 'auto', marginTop: 0, padding: '10px 18px' }}
+          aria-label="Добавить зерно" onClick={() => setAdding(true)}>+</button>
       </div>
 
       {beans.length > 0 && (

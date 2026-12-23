@@ -58,7 +58,8 @@ test('empty library offers the existing add action rather than a no-match state'
   await expect(page.getByText('Ничего не найдено')).toHaveCount(0)
   await expect(page.getByRole('searchbox', { name: 'Поиск зерна' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Добавить зерно' }).press('Enter')
-  await expect(page).toHaveURL(/#\/beans\/[^/]+$/)
+  await expect(page.getByRole('region', { name: 'Новая пачка кофе' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') ?? '[]'))).toEqual([])
 })
 
 test('sorts filtered beans by recorded roast date without changing the saved library', async ({ context, page, request }) => {
