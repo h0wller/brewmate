@@ -277,7 +277,11 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(guest.getByRole('heading',{name:'Заливка и аромат настоя'})).toBeVisible()
     await expect(guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true})).toBeVisible()
     await expect(guest.getByText('Этап 2 из 7')).toBeVisible()
-    await guest.screenshot({path:info.outputPath('room-infusion-guest-390.png')})
+    for (const colorScheme of ['light','dark'] as const) {
+      await guest.emulateMedia({colorScheme})
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+      await guest.screenshot({path:info.outputPath('room-infusion-' + colorScheme + '-390.png')})
+    }
     await guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true}).selectOption('8')
     await expect(guest.locator('.cva-descriptor-group > summary')).toContainText('Аромат настоя')
     await expect(guest.locator('.cva-descriptor-group > summary')).not.toContainText('/5')
@@ -306,7 +310,11 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(guest.getByText('Вы готовы. Ожидаем следующий проход.')).toBeVisible()
     await expect(host.getByText('Готовы к следующему проходу: 1 из 2')).toBeVisible()
     await host.getByRole('region',{name:'Готовность участников'}).scrollIntoViewIfNeeded()
-    await host.screenshot({path:info.outputPath('room-ready-host-320.png')})
+    for (const colorScheme of ['light','dark'] as const) {
+      await host.emulateMedia({colorScheme})
+      expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+      await host.screenshot({path:info.outputPath('room-ready-' + colorScheme + '-320.png')})
+    }
     await expect(host.getByText('Финальные карточки:',{exact:false})).toHaveCount(0)
     await expect(host.getByRole('button',{name:'Открыть результаты'})).toHaveCount(0)
     await expect(guest.getByRole('region',{name:'Готовность участников'})).toHaveCount(0)
@@ -651,13 +659,14 @@ for (const width of [320,390]) {
       }
       await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
       await host.getByRole('button',{name:'Начать каппинг'}).click()
-      const open = guest.getByRole('button',{name:'Открыть мою карточку'})
-      await open.click()
+      await expect(guest.getByRole('region',{name:'Ваши оценки'})).toBeVisible()
       await guest.getByRole('button',{name:'2. Руанда',exact:true}).click()
       await scoreScales(guest).first().selectOption('7')
       await expect(guest.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+      const key = 'bm-room-draft:' + guest.url().split('/').at(-1)!
+      await expect.poll(() => guest.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.[1].quality[0],key)).toBe(7)
       await guest.reload()
-      await open.click()
+      await expect(guest.getByRole('region',{name:'Ваши оценки'})).toBeVisible()
       await expect(guest.getByRole('button',{name:/^2\. Руанда/})).toHaveAttribute('aria-pressed','true')
       await expect(scoreScales(guest).first()).toHaveValue('7')
       await guest.screenshot({path:info.outputPath('restored-second-lot.png')})
