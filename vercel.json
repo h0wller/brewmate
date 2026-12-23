@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,
       "dot/255-coffee-lab-loop": false,
       "dot/backup-import-221": false,

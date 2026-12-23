@@ -11,7 +11,7 @@ import { localLabelFieldsWithSources, type LabelFieldSources } from './ai/localL
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import './firstBag.css'
 
-const labelTargetKeys = ['name', 'origin', 'variety'] as const
+const labelTargetKeys = ['name', 'origin', 'variety', 'notes'] as const
 type LabelTarget = typeof labelTargetKeys[number]
 
 export function FirstBagEntry({ onConfirm, onCancel }: {
@@ -24,6 +24,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     name: { title: m.name, maxLength: 120 },
     origin: { title: m.origin, maxLength: 160 },
     variety: { title: m.variety, maxLength: 140 },
+    notes: { title: m.notes, maxLength: 400 },
   }
   const scanErrors = {
     limit_user: m.userLimit, limit_global: m.globalLimit, busy: m.busy,
@@ -60,20 +61,24 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const [lastInsertion, setLastInsertion] = useState<{ target: LabelTarget; previous: string } | null>(null)
   const [labelFeedback, setLabelFeedback] = useState('')
   const [showRawText, setShowRawText] = useState(false)
+  const [showAllLabelLines, setShowAllLabelLines] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   useEffect(() => () => { generation.current++; localRun.current?.abort() }, [])
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) {
-      (labelSummary.current ?? nameInput.current)?.focus()
-      if (scan) nameInput.current?.closest('section')?.scrollIntoView({ block: 'start' })
+      if (!scan || (localOnly && !scan.name.trim())) nameInput.current?.focus()
+      else {
+        (labelSummary.current ?? nameInput.current)?.focus()
+        nameInput.current?.closest('section')?.scrollIntoView({ block: 'start' })
+      }
     } else if (file) photoCaption.current?.focus()
     else if (returnFocus.current) {
       returnFocus.current = false
       cameraButton.current?.focus()
     }
-  }, [form, file, scan])
+  }, [form, file, scan, localOnly])
 
   const reset = (focus = true, keepPhotoForReference = false) => {
     generation.current++
@@ -88,6 +93,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     setLastInsertion(null)
     setLabelFeedback('')
     setShowRawText(false)
+    setShowAllLabelLines(false)
     setForm(false)
     setLabel(EMPTY_PACKAGE_LABEL)
     setSources({})
@@ -174,7 +180,8 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       setSources(fieldSources)
       setElevationText(formatBeanElevation(fields.elevationM))
       setStatus(m.localDone)
-      setPhoto(null)
+      // A partial scan needs the original as a local visual reference.
+      if (fields.name.trim()) setPhoto(null)
       setForm(fields)
     } catch {
       if (request !== generation.current) return
@@ -208,23 +215,25 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     const previous = label[target] ?? ''
     const trimmed = previous.trimEnd()
     const { title, maxLength } = labelTargets[target]
-    if (trimmed === line || (target === 'name' && trimmed.endsWith(' ' + line))) {
+    const append = target === 'name' || target === 'notes'
+    if (trimmed === line || (append && trimmed.endsWith(' ' + line))) {
       setLabelFeedback(m.alreadyInserted(title))
       return
     }
-    const next = target === 'name' && trimmed ? `${trimmed} ${line}` : line
+    const next = append && trimmed ? `${trimmed} ${line}` : line
     if (next.length > maxLength) {
       setLabelFeedback(m.lineTooLong(title))
       return
     }
     if (target === 'name') nameInput.current?.setCustomValidity('')
     if (target !== 'name') {
-      const fieldGroup = !scan ? manualFacts.current : !scan[target] ? extra.current : null
+      const fieldGroup = target === 'notes' ? (!scan || !scan.notes ? extra.current : null)
+        : !scan ? manualFacts.current : !scan[target] ? extra.current : null
       if (fieldGroup) fieldGroup.open = true
     }
     update({ [target]: next })
     setLastInsertion({ target, previous })
-    setLabelFeedback(m.inserted(line, title, target !== 'name' && Boolean(previous)))
+    setLabelFeedback(m.inserted(line, title, !append && Boolean(previous)))
   }
   const undoLabelInsertion = () => {
     if (!lastInsertion) return
@@ -242,6 +251,14 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       setLabelFeedback(m.copyUnavailable)
     }
   }
+  const labelLines = [...new Set(localText.split(/\r?\n/).map(line => line.trim()).filter(Boolean))]
+  // Filter only low-information fragments in the default view; all original
+  // rows and the exact clipboard text remain available. No words are invented.
+  const usefulLabelLines = labelLines.filter(line => {
+    const letters = line.match(/\p{L}/gu)?.length ?? 0
+    return letters >= 4 || (letters >= 2 && /\p{N}/u.test(line))
+  })
+  const displayedLabelLines = showAllLabelLines || !usefulLabelLines.length ? labelLines : usefulLabelLines
   const labelText = localText && <details className="first-bag-label-text">
     <summary ref={form ? labelSummary : undefined}>{m.labelText}</summary>
     {form && <div className="first-bag-fields">
@@ -249,21 +266,24 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       <select id={titleId + '-label-target'} ref={targetSelect} value={target} onChange={e => setTarget(e.target.value as LabelTarget)}>
         {labelTargetKeys.map(key => <option key={key} value={key}>{labelTargets[key].title}</option>)}
       </select>
-      <p className="small">{target === 'name' ? m.buildName : m.replaceField}</p>
+      <p className="small">{target === 'name' || target === 'notes' ? m.buildName : m.replaceField}</p>
       <div className="first-bag-actions">
         <button type="button" className="btn secondary" onClick={() => void copyLabelText()}>{m.copyText}</button>
         {lastInsertion && <button type="button" className="btn secondary" onClick={undoLabelInsertion}>{m.undo}</button>}
+        {usefulLabelLines.length > 0 && usefulLabelLines.length < labelLines.length &&
+          <button type="button" className="btn secondary" aria-pressed={showAllLabelLines}
+            onClick={() => setShowAllLabelLines(v => !v)}>{m.allLines}</button>}
       </div>
       <p className="small" role="status">{labelFeedback}</p>
-      <ul className="first-bag-label-lines" role="list">
-        {[...new Set(localText.split(/\r?\n/).map(line => line.trim()).filter(Boolean))].map(line => <li key={line}>
+      <ul className="first-bag-label-lines" role="list" aria-label={m.labelText} tabIndex={0}>
+        {displayedLabelLines.map(line => <li key={line}>
           <button type="button" className="btn secondary"
-            aria-label={m.insertLine(line, labelTargets[target].title, target === 'name')}
+            aria-label={m.insertLine(line, labelTargets[target].title, target === 'name' || target === 'notes')}
             onClick={() => insertLabelLine(line)}>{line}</button>
         </li>)}
       </ul>
     </div>}
-    {(!form || showRawText) && <p className="first-bag-label-raw">{localText}</p>}
+    {(!form || showRawText) && <div className="first-bag-label-raw" role="region" aria-label={m.labelText} tabIndex={0}>{localText.split(/\r?\n/).filter(line => line.trim()).join("\n")}</div>}
   </details>
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
@@ -309,8 +329,11 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     roastLevel: <label>{m.roast}<select value={label.roastLevel ?? ''} onChange={e => update({ roastLevel: e.target.value as PackageLabel['roastLevel'] || undefined })}>
       <option value="">{m.unspecified}</option><option value="light">{m.light}</option><option value="medium">{m.medium}</option><option value="dark">{m.dark}</option>
     </select></label>,
-    roastDate: <label>{m.roastDate}<input type="date" value={label.roastDate ?? ''} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>,
-    notes: <label>{m.notes}<textarea value={label.notes} maxLength={400} rows={2} onChange={e => update({ notes: e.target.value })} /></label>,
+    roastDate: <>
+      <label>{m.roastDate}<input type="date" value={label.roastDate ?? ''} aria-describedby={sourceId('roastDate')} onChange={e => update({ roastDate: e.target.value || undefined })} /></label>
+      {sourceHint('roastDate')}
+    </>,
+    notes: <label>{m.notes}<textarea value={label.notes} maxLength={400} rows={2} onChange={e => editLabelField('notes', e.target.value)} /></label>,
   }
   const NameField = scan ? 'textarea' : 'input'
   const visible: ReactNode[] = []
@@ -329,7 +352,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     <input type="file" accept="image/*" hidden ref={gallery}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     {!form && !photo && <p className="small">{m.photoHint}</p>}
-    {photo && <figure className="first-bag-photo">
+    {photo && <figure className={form ? "first-bag-photo first-bag-photo-reference" : "first-bag-photo"}>
       <figcaption tabIndex={-1} ref={photoCaption} className="small">
         {form ? m.photoForReference : m.photoSelected}
       </figcaption>
@@ -339,7 +362,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     </figure>}
     {!form && file && !localOnly && <div className="first-bag-fields">
       <p className="small">{m.uploadNotice}</p>
-      <button type="button" className="btn" aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
+      <button type="button" className={status ? "btn secondary" : "btn"} aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
         {busy === 'cloud' ? m.scanning : status ? m.retry : m.scan}
       </button>
     </div>}
@@ -347,7 +370,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       <button ref={cameraButton} autoFocus={!!onCancel} type="button" className={file ? "btn secondary" : "btn"} onClick={() => capture.current?.click()} disabled={Boolean(busy)}>
         {file ? m.retake : m.takePhoto}
       </button>
-      <button type="button" className="btn secondary" onClick={manual}>{m.manual}</button>
+      <button type="button" className={file && status ? "btn" : "btn secondary"} onClick={manual}>{m.manual}</button>
       <button type="button" className="linkBtn first-bag-gallery" onClick={() => gallery.current?.click()} disabled={Boolean(busy)}>{m.gallery}</button>
     </div>}
     {!form && file && <details>
