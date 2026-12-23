@@ -19,7 +19,7 @@ node experiments/verify-v0/verify.mjs \
 ```
 
 `--evidence` обязателен, должен быть вне репозитория и не под системным temp по умолчанию.
-`--allow-untracked` разрешает запуск при untracked-файлах, записывая их число и хэш путей.
+`--allow-untracked` разрешает запуск при untracked-файлах, записывая их число и хэш путей и доступного содержимого.
 `--timeout-ms` ограничивает время команды. `--require-no-skips` делает skip-прогон exit 1;
 manifest в этом случае содержит `result.blockedBySkips: true`, а `requiresReview` остаётся true.
 
@@ -31,6 +31,7 @@ manifest в этом случае содержит `result.blockedBySkips: true`
 | `PASS_WITH_SKIPS` | как PASS, но skipped > 0; всегда `requiresReview` | 0 или 1 с `--require-no-skips` |
 | `COMMAND_OK` | exit 0, но число тестов не распознано | 0 |
 | `UNTRACKED_CHANGED` | untracked-файлы изменились во время команды; не подтверждённый PASS | 0, `requiresReview` |
+| `UNTRACKED_UNVERIFIABLE` | oversized, symbolic link или иной неподтверждённый untracked-вход; requiresReview | 2 |
 | `FAIL` | exit команды ≠ 0 или failed > 0 | 1 |
 | `TREE_CHANGED` | HEAD/tree или tracked-файлы изменились за время команды | 2 |
 | `PREFLIGHT` | грязное дерево, неверные SHA/tree/base, плохой evidence-каталог | 2 |
@@ -48,8 +49,7 @@ manifest в этом случае содержит `result.blockedBySkips: true`
 Preflight и postflight проверяют точные HEAD/tree. Untracked-файлы до запуска требуют
 `--allow-untracked`; хэшируются их пути **и содержимое** (до 8 МиБ на файл). Изменение
 содержимого разрешённого untracked-файла даёт `UNTRACKED_CHANGED` и `requiresReview`,
-а не подтверждённый PASS. Более крупные/non-regular entries хэшируются по метаданным
-и всегда требуют ревью. Это учёт, а не утверждение, что дерево не изменилось.
+а не подтверждённый PASS. Более крупные/non-regular entries хэшируются по метаданным; символические ссылки не разыменовываются. Неподтверждённые входы дают `UNTRACKED_UNVERIFIABLE` (exit 2) и всегда требуют ревью. Это учёт, а не утверждение, что дерево не изменилось.
 
 ## Тесты
 
@@ -57,9 +57,9 @@ Preflight и postflight проверяют точные HEAD/tree. Untracked-ф�
 node --test experiments/verify-v0/verify.test.mjs
 ```
 
-15 тестов: непарсируемый успех, PASS, skips, `--require-no-skips`, FAIL, грязное
+17 тестов (тест symlink явно пропускается, если система не разрешает создание ссылки): непарсируемый успех, PASS, skips, `--require-no-skips`, FAIL, грязное
 tracked-дерево, untracked до/после, изменение содержимого разрешённого untracked-файла,
-смена tree во время команды, таймаут, отсутствующая команда, запрет temp evidence,
+символическая ссылка/слишком большой вход, смена tree во время команды, таймаут, отсутствующая команда, запрет temp evidence,
 неверный expected HEAD, атомарность manifest и хэши логов.
 
 ## A/B замер

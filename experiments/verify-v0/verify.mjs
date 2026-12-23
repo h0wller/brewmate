@@ -75,9 +75,12 @@ function untrackedEvidence(cwd, paths) {
   for (const path of sorted) {
     const absolute = join(cwd, path)
     let stat
-    try { stat = lstatSync(absolute) } catch { hash.update('missing\0' + path + '\0'); continue }
+    try { stat = lstatSync(absolute) } catch { hash.update('missing\0' + path + '\0'); oversized = true; continue }
     if (stat.isSymbolicLink()) {
       hash.update('link\0' + path + '\0' + readlinkSync(absolute) + '\0')
+      // A stable link path cannot establish that its target stayed unchanged.
+      // Do not follow links outside the checkout; require review instead.
+      oversized = true
     } else if (stat.isFile() && stat.size <= MAX_UNTRACKED_HASH_BYTES) {
       hash.update('file\0' + path + '\0' + stat.size + '\0')
       hash.update(readFileSync(absolute))
@@ -220,7 +223,7 @@ async function main() {
       : treeChanged ? { outcome: 'TREE_CHANGED', requiresReview: true }
         : signal ? { outcome: 'INCOMPLETE', requiresReview: true }
           : outcomeFor(code ?? 1, counts, opts.requireNoSkips)
-  const exitCode = baseOutcome.outcome === 'BLOCKED' ? 3
+  const baseExitCode = baseOutcome.outcome === 'BLOCKED' ? 3
     : baseOutcome.outcome === 'TREE_CHANGED' ? 2
       : baseOutcome.outcome === 'INCOMPLETE' ? 4
         : baseOutcome.outcome === 'FAIL' ? 1
@@ -230,7 +233,9 @@ async function main() {
     after.status.untrackedEvidence.digest !== before.status.untrackedEvidence.digest
   const untrackedOversized = before.status.untrackedEvidence.oversized || after.status.untrackedEvidence.oversized
   const downgradeable = ['PASS', 'PASS_WITH_SKIPS', 'COMMAND_OK'].includes(baseOutcome.outcome)
-  const finalOutcome = downgradeable && untrackedChanged ? 'UNTRACKED_CHANGED' : baseOutcome.outcome
+  const finalOutcome = downgradeable && untrackedOversized ? 'UNTRACKED_UNVERIFIABLE'
+    : downgradeable && untrackedChanged ? 'UNTRACKED_CHANGED' : baseOutcome.outcome
+  const exitCode = finalOutcome === 'UNTRACKED_UNVERIFIABLE' ? 2 : baseExitCode
   const requiresReview = baseOutcome.requiresReview || untrackedOversized ||
     (opts.allowUntracked ? untrackedChanged : after.status.untracked.length > 0)
   const manifest = {

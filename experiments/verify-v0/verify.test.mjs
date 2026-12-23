@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -168,6 +168,43 @@ test('changing content of an allowed untracked file cannot be a confirmed PASS',
     assert.equal(m.requiresReview, true)
     assert.equal(m.git.untrackedChanged, true)
     assert.notEqual(m.git.untrackedBefore.contentSha256, m.git.untrackedAfter.contentSha256)
+  } finally { await cleanup(f) }
+})
+
+test('allowed symlink target is not treated as verified input', async (t) => {
+  const f = await fixture()
+  const outside = await mkdtemp(join(tmpdir(), 'verify-v0-link-'))
+  try {
+    const target = join(outside, 'input.txt')
+    await writeFile(target, 'one')
+    try { await symlink(target, join(f.repo, 'allowed-link.txt'), 'file') }
+    catch (error) {
+      if (['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error?.code)) {
+        t.skip('symbolic link creation is not supported or permitted here')
+        return
+      }
+      throw error
+    }
+    const result = run(f.repo, ['--task', 'allowed-symlink', '--allow-untracked', '--evidence', f.evidence, '--', process.execPath, '-e', "require('fs').writeFileSync('allowed-link.txt','two'); console.log('Tests  1 passed (1)')"])
+    const m = await manifest(f.evidence)
+    assert.equal((await readFile(target, 'utf8')), 'two')
+    assert.equal(result.status, 2)
+    assert.equal(m.outcome, 'UNTRACKED_UNVERIFIABLE')
+    assert.equal(m.requiresReview, true)
+    assert.equal(m.git.untrackedAfter.oversized, true)
+  } finally { await cleanup(f); await rm(outside, { recursive: true, force: true }) }
+})
+
+test('oversized allowed input cannot be reported as a verified PASS', async () => {
+  const f = await fixture()
+  try {
+    await writeFile(join(f.repo, 'large.bin'), Buffer.alloc(8 * 1024 * 1024 + 1))
+    const result = run(f.repo, ['--task', 'oversized', '--allow-untracked', '--evidence', f.evidence, '--', process.execPath, '-e', "console.log('Tests  1 passed (1)')"])
+    const m = await manifest(f.evidence)
+    assert.equal(result.status, 2)
+    assert.equal(m.outcome, 'UNTRACKED_UNVERIFIABLE')
+    assert.equal(m.requiresReview, true)
+    assert.equal(m.git.untrackedBefore.oversized, true)
   } finally { await cleanup(f) }
 })
 
