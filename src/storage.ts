@@ -1,6 +1,6 @@
 import type { BeanProfile, BrewLog, CuppingSession, Recipe } from './types'
 import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
-import { migrateGrind } from './grinders/grind'
+import { hasHiddenGrindFieldsInObject, migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -195,6 +195,7 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
     if (matches.length !== 1) return false
     // Validate raw data, not a projection that could hide damaged plan fields.
     const current = matches[0] as BrewLog
+    if (hasHiddenGrindFieldsInObject(current.grind)) return false
     if (current.updatedAt !== undefined && !Number.isFinite(current.updatedAt)) return false
     const deleted = confirmedDeleted ?? readStoredDeleted()
     if (Object.hasOwn(deleted, current.id) && deleted[current.id] >= (current.updatedAt ?? 0)) return false

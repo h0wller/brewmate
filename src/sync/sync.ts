@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { hasHiddenRecipeGrindFields } from '../grinders/grind'
 import { buildPayload, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
@@ -67,10 +68,12 @@ export async function syncWithStore(
   store: SyncStore,
   now: () => number = Date.now,
 ): Promise<SyncData> {
+  if (hasHiddenRecipeGrindFields(local)) throw new Error('В локальных рецептах есть несовместимые данные помола. Обмен остановлен до записи.')
   let firstInsertConflict = false
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
+    if (remote && hasHiddenRecipeGrindFields(remote.data)) throw new Error('На сервере есть несовместимые данные помола рецепта. Обмен остановлен до записи. Обновите приложение на совместимую версию.')
     const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
     const write: SyncWrite = {
       id: code,

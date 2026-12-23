@@ -182,7 +182,11 @@
       "dot/ai-request-reliability": false,
       "dot/bean-async-protection": false,
       "dot/unified-bean-entry": false,
-      "integrate/dot-438-439-440": false
+      "integrate/dot-438-439-440": false,
+      "dot/137-grind-boundaries": false,
+      "dot/integrate-441-447-448": false,
+      "dot/444-ble-gatt-boundary": false,
+      "dot/445-bookoo-mini-decoder": false
     }
   }
 }
