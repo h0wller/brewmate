@@ -117,4 +117,18 @@ describe('isolated curve observation comparison', () => {
     expect(result.windows[0].massChangesG[0]).toBeNull()
     expect(result.windows[0].differenceG).toBeNull()
   })
+  it('refuses a single-observation trace with an explicit reason and no quantitative result', () => {
+    const single = { ...a(), samples: [sample(0, 0)] }
+    const result = compareTraces(single, b(), steps, 1)
+    expect(result.reason).toBe('insufficient-observations')
+    expect(result.traces[0].observationSpanS).toBeNull()
+    expect(result.traces[0].raw).toHaveLength(1)
+    for (const w of result.windows) {
+      expect(w.massChangesG).toEqual([null, null])
+      expect(w.meanMassChangesGPerS).toEqual([null, null])
+      expect(w.differenceG).toBeNull()
+      expect(w.rangeG).toBeNull()
+      expect(w.comparableCups).toBe(0)
+    }
+  })
 })

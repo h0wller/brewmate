@@ -59,7 +59,11 @@ function observations(trace: Trace): Observations {
     points.push({ t: sample.t, g: sample.g })
     previous = sample
   }
-  return { points, repeated, reason: points.length ? null : 'no-observations' }
+  // Fewer than two distinct observations can never cover a window: refuse
+  // explicitly instead of returning a null reason with only null results.
+  const reason = points.length === 0 ? 'no-observations'
+    : points.length < 2 ? 'insufficient-observations' : null
+  return { points, repeated, reason }
 }
 
 const knownKey = (key?: string) => typeof key === 'string' && key.trim().length > 0
