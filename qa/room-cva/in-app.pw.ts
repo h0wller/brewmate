@@ -922,6 +922,7 @@ test('stale tab cannot send a complete older card or clobber a card being submit
     expect(await a.evaluate(key=>JSON.parse(localStorage.getItem(key)!).at(0).quality[0],key)).toBe(7)
     releaseRequest?.()
     await expect(b.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+    await expect(a.getByText('Локальная копия карточки.',{exact:false})).toBeVisible()
     await expect(host.getByText('Финальные карточки: 1 из 2')).toBeVisible()
     await host.getByText('Управление комнатой',{exact:true}).click()
     host.once('dialog',dialog=>dialog.accept())

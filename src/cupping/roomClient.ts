@@ -1,6 +1,7 @@
 import type { HostAuth } from './hostAuth'
 import type { RoomRoster, RoomStep } from './roomWorkflow'
 import type { RoomCvaDraft } from './RoomCvaBallot'
+import { readRoomReport } from './roomReportArchive'
 
 export type LobbyView = {
   phase:'waiting'|'running'
@@ -143,8 +144,10 @@ export function activeHostedRooms():HostedRoom[] {
         if (!value || !validToken(value.id) || (expectedId !== undefined && expectedId !== value.id) ||
             typeof value.until !== 'number' || value.until <= Date.now()) return
         const saved = JSON.parse(localStorage.getItem(slot(value.id)) ?? 'null')
+        const ended = localStorage.getItem(endedSlot(value.id))
         if (saved?.kind !== 'host' || !validToken(saved.key) ||
-            ['cancelled','expired','archived'].includes(localStorage.getItem(endedSlot(value.id)) ?? '')) return
+            ended === 'cancelled' || ended === 'expired' ||
+            (ended === 'archived' && readRoomReport(value.id))) return
         const lots = Array.isArray(value.lots) && value.lots.every((lot:unknown) => typeof lot === 'string') ? value.lots : undefined
         rooms.set(value.id,{id:value.id,until:value.until,lots})
       } catch { /* Corrupt archived metadata never replaces preserved keys. */ }

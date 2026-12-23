@@ -56,5 +56,7 @@ it('an imported report with the same room ID does not imply the hosted room was 
     expect(activeHostedRooms().map(room => room.id)).toEqual([id])
     markRoomEnded(id,'archived')
     expect(activeHostedRooms()).toEqual([])
+    storage.setItem(roomReportKey(id),'damaged report')
+    expect(activeHostedRooms().map(room => room.id)).toEqual([id])
   } finally { vi.unstubAllGlobals() }
 })
