@@ -278,7 +278,10 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(guest.getByRole('combobox',{name:'Интенсивность: Аромат напитка',exact:true})).toBeVisible()
     await expect(guest.getByText('Этап 2 из 7')).toBeVisible()
     for (const colorScheme of ['light','dark'] as const) {
+      // Production starts with explicit dark tokens; emulateMedia alone does not change them.
       await guest.emulateMedia({colorScheme})
+      await guest.evaluate(theme => document.documentElement.dataset.theme = theme,colorScheme)
+      expect(await guest.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
       expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
       await guest.screenshot({path:info.outputPath('room-infusion-' + colorScheme + '-390.png')})
     }
@@ -311,7 +314,10 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(host.getByText('Готовы к следующему проходу: 1 из 2')).toBeVisible()
     await host.getByRole('region',{name:'Готовность участников'}).scrollIntoViewIfNeeded()
     for (const colorScheme of ['light','dark'] as const) {
+      // Production starts with explicit dark tokens; emulateMedia alone does not change them.
       await host.emulateMedia({colorScheme})
+      await host.evaluate(theme => document.documentElement.dataset.theme = theme,colorScheme)
+      expect(await host.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
       expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
       await host.screenshot({path:info.outputPath('room-ready-' + colorScheme + '-320.png')})
     }
@@ -356,8 +362,24 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
         set.call(this,key,value)
       }
     })
+    // A held journal lock makes the actual archive write pending.
+    await host.evaluate(() => new Promise<void>(started => {
+      void navigator.locks.request('brewmate:journal-mutation:v1',async () => {
+        started()
+        await new Promise<void>(resolve => window.addEventListener('qa-release-archive',()=>resolve(),{once:true}))
+      })
+    }))
     await host.getByRole('button',{name:'Открыть результаты'}).click()
+    await expect(host.getByText('Сохраняем итоги…')).toBeVisible()
+    const activeUrl = host.url()
+    await host.getByRole('navigation',{name:'Основная навигация'}).getByRole('button',{name:'Журнал'}).click()
+    await expect(host).toHaveURL(activeUrl)
+    await expect(host.getByText('Дождитесь окончания операции',{exact:false})).toBeVisible()
+    await host.evaluate(() => window.dispatchEvent(new Event('qa-release-archive')))
     await expect(host.getByText('Итоги не удалось сохранить.',{exact:false})).toBeVisible()
+    host.once('dialog',dialog=>dialog.dismiss())
+    await host.getByRole('navigation',{name:'Основная навигация'}).getByRole('button',{name:'Журнал'}).click()
+    await expect(host).toHaveURL(activeUrl)
     await host.getByRole('button',{name:'Завершить и выйти'}).click()
     await expect(host.getByRole('region',{name:'Итоги сессии'})).toBeVisible()
     await expect(host.getByText('Итоги не удалось сохранить.',{exact:false})).toBeVisible()
@@ -805,6 +827,7 @@ test('automatic room card opens and refuses to replace a newer draft from anothe
     await host.getByRole('button',{name:'Начать каппинг'}).click()
     await expect(a.getByRole('region',{name:'Ваши оценки'})).toBeVisible()
     const b = await context.newPage()
+    await b.goto('/#/cupping')
     await b.goto(invite)
     await expect(b.getByRole('region',{name:'Ваши оценки'})).toBeVisible()
     const id = a.url().split('/').at(-1)!
@@ -815,6 +838,22 @@ test('automatic room card opens and refuses to replace a newer draft from anothe
     await expect(b.getByText('Черновик не сохранён:',{exact:false})).toBeVisible()
     expect(await a.evaluate(key => JSON.parse(localStorage.getItem(key)!).at(0).quality[0],key)).toBe(6)
     await expect(b.getByRole('button',{name:'Скачать мой черновик'})).toBeVisible()
+    // Refusing a write must not lose the newer onscreen draft via app navigation.
+    const roomUrl = b.url()
+    b.once('dialog',dialog=>dialog.dismiss())
+    await b.getByRole('navigation',{name:'Основная навигация'}).getByRole('button',{name:'Журнал'}).click()
+    await expect(b).toHaveURL(roomUrl)
+    await expect(b.getByRole('button',{name:'Скачать мой черновик'})).toBeVisible()
+    await expect(scoreScales(b).first()).toHaveValue('8')
+    // Browser history and direct hash navigation have the same guard.
+    b.once('dialog',dialog=>dialog.dismiss())
+    await b.goBack()
+    await expect(b).toHaveURL(roomUrl)
+    await expect(scoreScales(b).first()).toHaveValue('8')
+    b.once('dialog',dialog=>dialog.dismiss())
+    await b.evaluate(() => { location.hash = '#/' })
+    await expect(b).toHaveURL(roomUrl)
+    await expect(scoreScales(b).first()).toHaveValue('8')
     b.once('dialog',dialog=>dialog.accept())
     await b.getByRole('button',{name:'Открыть сохранённые оценки'}).click()
     await expect(scoreScales(b).first()).toHaveValue('6')
@@ -824,4 +863,70 @@ test('automatic room card opens and refuses to replace a newer draft from anothe
     await expect(b.getByRole('region',{name:'Ваши оценки'})).toHaveCount(0)
     expect(await b.evaluate(key => localStorage.getItem(key),key)).toBe('[]')
   } finally { await context.close() }
+})
+
+test('stale tab cannot send a complete older card or clobber a card being submitted',async ({page:host,browser}) => {
+  const context = await browser.newContext({viewport:{width:390,height:844},hasTouch:true})
+  let releaseRequest: (()=>void)|undefined
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const a = await context.newPage()
+    await a.goto(invite)
+    await a.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    await expect(a.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+    for (const scale of await scoreScales(a).all()) await scale.selectOption('5')
+    await a.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
+    await expect(a.getByRole('button',{name:'Отправить оценки'})).toBeEnabled()
+    const b = await context.newPage()
+    await b.goto(invite)
+    await expect(b.getByRole('button',{name:'Отправить оценки'})).toBeEnabled()
+    const key = 'bm-room-draft:' + a.url().split('/').at(-1)!
+    await scoreScales(a).first().selectOption('7')
+    await expect.poll(() => a.evaluate(key => JSON.parse(localStorage.getItem(key)!).at(0).quality[0],key)).toBe(7)
+    let posts = 0
+    await b.route(/\/api\/cupping-room\?/,async route => {
+      if (new URL(route.request().url()).searchParams.get('path')?.endsWith('/submit')) posts++
+      await route.continue()
+    })
+    await b.getByRole('button',{name:'Отправить оценки'}).click()
+    await expect(b.getByRole('button',{name:'Скачать мой черновик'})).toBeVisible()
+    expect(posts).toBe(0)
+    await expect(host.getByText('Финальные карточки: 0 из 2')).toBeVisible()
+    b.once('dialog',dialog=>dialog.accept())
+    await b.getByRole('button',{name:'Открыть сохранённые оценки'}).click()
+    await expect(scoreScales(b).first()).toHaveValue('7')
+    await b.unroute(/\/api\/cupping-room\?/)
+    let requestStarted = false
+    const delay = new Promise<void>(resolve => { releaseRequest = resolve })
+    await b.route(/\/api\/cupping-room\?/,async route => {
+      if (new URL(route.request().url()).searchParams.get('path')?.endsWith('/submit')) {
+        requestStarted = true
+        await delay
+      }
+      await route.continue()
+    })
+    await b.getByRole('button',{name:'Отправить оценки'}).click()
+    await expect.poll(()=>requestStarted).toBe(true)
+    await scoreScales(a).first().selectOption('9')
+    await expect(a.getByRole('button',{name:'Скачать мой черновик'})).toBeVisible()
+    expect(await a.evaluate(key=>JSON.parse(localStorage.getItem(key)!).at(0).quality[0],key)).toBe(7)
+    releaseRequest?.()
+    await expect(b.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
+    await expect(host.getByText('Финальные карточки: 1 из 2')).toBeVisible()
+    await host.getByText('Управление комнатой',{exact:true}).click()
+    host.once('dialog',dialog=>dialog.accept())
+    await host.getByRole('button',{name:'Отменить каппинг'}).click()
+    await expect(a.getByText('Каппинг отменён ведущим. Оценки не раскрыты.')).toBeVisible()
+    await expect(a.getByRole('button',{name:'Скачать мой черновик'})).toBeVisible()
+  } finally { releaseRequest?.(); await context.close() }
 })

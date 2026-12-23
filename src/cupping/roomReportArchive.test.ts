@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import type { LobbyView } from './roomClient'
+import { expect, it, vi } from 'vitest'
+import { activeHostedRooms, markRoomEnded, type LobbyView } from './roomClient'
 import { collectRoomReports, roomReportKey, saveRoomReport } from './roomReportArchive'
 
 const id = 'a'.repeat(32)
@@ -42,4 +42,19 @@ it('refuses to overwrite malformed or conflicting reports, and propagates write 
   const before = storage.getItem(roomReportKey(other))
   expect(() => saveRoomReport(other,{...view,results:[{name:'Кения',mean:90,count:2,spread:2}]},storage,200)).toThrow()
   expect(storage.getItem(roomReportKey(other))).toBe(before)
+})
+
+it('an imported report with the same room ID does not imply the hosted room was archived', () => {
+  const {storage} = fixture()
+  vi.stubGlobal('localStorage',storage)
+  try {
+    storage.setItem('bm-room-active-host',JSON.stringify({id,until:Date.now()+60_000,lots:['Кения']}))
+    storage.setItem('bm-room-session:'+id,JSON.stringify({kind:'host',key:'b'.repeat(32)}))
+    saveRoomReport(id,view,storage,100)
+    expect(activeHostedRooms().map(room => room.id)).toEqual([id])
+    expect(() => saveRoomReport(id,{...view,results:[{name:'Кения',mean:90,count:2,spread:2}]},storage,200)).toThrow()
+    expect(activeHostedRooms().map(room => room.id)).toEqual([id])
+    markRoomEnded(id,'archived')
+    expect(activeHostedRooms()).toEqual([])
+  } finally { vi.unstubAllGlobals() }
 })

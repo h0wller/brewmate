@@ -1,14 +1,26 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { formatRoute, parseRoute } from './route'
 import type { Route } from './route'
+import { canLeaveRoom } from './cupping/roomActivity'
+
+// The URL may change before its hashchange event. Render only an accepted route.
+let acceptedHash = typeof location === 'undefined' ? '' : location.hash
 
 const subscribe = (cb: () => void) => {
-  window.addEventListener('hashchange', cb)
-  return () => window.removeEventListener('hashchange', cb)
+  const sync = () => {
+    if (location.hash !== acceptedHash) {
+      if (!canLeaveRoom()) history.replaceState(history.state, '', acceptedHash || location.pathname + location.search)
+      else acceptedHash = location.hash
+    }
+    cb()
+  }
+  window.addEventListener('hashchange', sync)
+  sync()
+  return () => window.removeEventListener('hashchange', sync)
 }
 
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => location.hash, () => '')
+  const hash = useSyncExternalStore(subscribe, () => acceptedHash, () => '')
   return useMemo(() => parseRoute(hash), [hash])
 }
 
@@ -23,7 +35,8 @@ export function goBack(fallback: Route) {
    чтобы «Назад» не возвращал на уже недействительный экран */
 export function navigate(r: Route, opts: { replace?: boolean } = {}) {
   const h = formatRoute(r)
-  if (location.hash === h) return
+  if (location.hash === h || !canLeaveRoom()) return
+  acceptedHash = h
   if (opts.replace) {
     history.replaceState(null, '', h)
     window.dispatchEvent(new HashChangeEvent('hashchange'))
