@@ -145,3 +145,24 @@ export function encodePng(image: GrayImage): Buffer {
     pngChunk('IEND', new Uint8Array()),
   ])
 }
+
+// A small PNG with an intentionally dishonest declared size. No pixel allocation
+// follows that size here: tests use it to prove preflight rejects before decoding.
+export function declaredPng(width: number, height: number): Buffer {
+  const png = encodePng(blank(1, 1))
+  png.writeUInt32BE(width, 16)
+  png.writeUInt32BE(height, 20)
+  png.writeUInt32BE(crc32(png.subarray(12, 29)), 29)
+  return png
+}
+
+export function withPngChunk(png: Buffer, type: string, data: Uint8Array): Buffer {
+  return Buffer.concat([png.subarray(0, 33), pngChunk(type, data), png.subarray(33)])
+}
+
+// Original synthetic 32x24 flat-colour images encoded by Pillow 13.0.0, not photos.
+// JPEG baseline RGB; WebP extended VP8 + ALPH; WebP simple VP8L. Real file bytes
+// let both browser engines test createImageBitmap, not just invented headers.
+export const realJpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAYACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3CiiigAooooAKKKKACiiigD//2Q==', 'base64')
+export const realWebpExtended = Buffer.from('UklGRlYAAABXRUJQVlA4WAoAAAAQAAAAHwAAFwAAQUxQSAoAAAABB9C/iAhERP8DVlA4ICYAAADQAgCdASogABgAPpFEnUqlo6KhqAgAsBIJaQAAPaOgAP72fAAAAA==', 'base64')
+export const realWebpLossless = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvH8AFAAdQ+MIXvv+BiOh/AAA=', 'base64')

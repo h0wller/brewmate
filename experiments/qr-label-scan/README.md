@@ -20,10 +20,23 @@ Playwright builds and serves the isolated experiment, not the root application.
 The real local jsQR decoder is exercised at 320 and 390 CSS px in Chromium
 and WebKit. Network is blocked for external origins; a test takes the loaded
 page offline, reads two different photos, then handles an invalid image.
-Synthetic fixtures cover multiple codes, rotation and simulated glare.
+Synthetic fixtures cover multiple codes, rotation, simulated glare, preflight
+rejection and stale header reads; real encoded flat-colour JPEG/WebP fixtures
+exercise native decode. The path-scoped QR label scan workflow runs both
+browser projects on a compiled prototype.
 There is no cold-offline PWA installation in this prototype; not tested on
 physical phones or the actual coffee package. Limits: 20 MiB input, 50 MP
-decoded image, max side 1600 px, 8 distinct payloads and bounded attempts.
+of declared and decoded dimensions, max side 1600 px, 8 distinct payloads
+and bounded attempts. The prototype accepts static 8-bit JPEG (SOF0/1/2),
+PNG and WebP; other formats (including HEIC/HEIF, AVIF, GIF, BMP) and known
+animation markers are refused before pixel decoding. JPEG SOF/SOS lengths
+and component references through the first scan, PNG IHDR/CRC and chunk
+bounds, WebP RIFF/chunk bounds and canvas/frame dimensions are validated; malformed headers or
+MIME mismatches fail closed. PNG/WebP scan at most 10,000 chunks. This is
+declared-dimension preflight, not a full compressed-data validator or
+general decompression bomb guarantee. The browser may still allocate
+memory while decoding compressed data; check the resulting bitmap too,
+including EXIF orientation (a width/height swap is allowed).
 When the full image decoder misses adjacent codes, overlapping tiles are tried
 and their positions translated before masking. Dense, occluded or tiny codes
 can still fail; no claim of general multi-QR completeness.

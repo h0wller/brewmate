@@ -17,8 +17,8 @@
       <section class="panel" aria-labelledby="photo-title">
         <h2 id="photo-title">Фото упаковки</h2>
         <label class="field-label" for="photo">Выбрать или снять фото</label>
-        <input id="photo" class="file-input" type="file" accept="image/*" capture="environment">
-        <p class="hint">Изображение не отправляется в сеть. Поддерживаются форматы, которые умеет открыть браузер.</p>
+        <input id="photo" class="file-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+        <p class="hint">Изображение не отправляется в сеть. Обычные JPEG, PNG и WebP, до 20 МиБ и 50 МП. HEIC/AVIF, GIF/BMP и анимация не поддерживаются.</p>
         <canvas id="preview" class="preview" role="img" aria-label="Выбранное фото" hidden></canvas>
       </section>
 

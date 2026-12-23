@@ -2,11 +2,11 @@ import './style.css'
 import { brewTime } from '../../src/coffeejson/sharePreview'
 import { classifyQrText, type QrClassification } from './classify'
 import { decodeAllQr, withTileFallback, type QrDecoderHit } from './decode'
+import { inspectImageFile, MAX_IMAGE_PIXELS, type ImageHeaderInfo } from './imageHeader'
 
 type JsQr = (data: Uint8ClampedArray, width: number, height: number) => QrDecoderHit | null
 
 const MAX_SIDE = 1600
-const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 function getDecoder(): JsQr {
   const decoder = (globalThis as { jsQR?: JsQr }).jsQR
@@ -30,9 +30,7 @@ function shortText(value: string, limit = 140): string {
   return single.length > limit ? single.slice(0, limit - 1) + '…' : single
 }
 
-const RASTER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/heic', 'image/heif'])
-
-async function imageToPixels(file: File, maxSide: number): Promise<ImageData> {
+async function imageToPixels(file: File, maxSide: number, header: ImageHeaderInfo): Promise<ImageData> {
   // Never attach an untrusted file/blob URL to the live DOM. The browser
   // image decoder returns pixels only; unsupported images fail closed.
   let bitmap: ImageBitmap
@@ -43,8 +41,13 @@ async function imageToPixels(file: File, maxSide: number): Promise<ImageData> {
   }
   try {
     const { width: naturalWidth, height: naturalHeight } = bitmap
-    if (!naturalWidth || !naturalHeight || naturalWidth * naturalHeight > 50_000_000) {
+    if (!naturalWidth || !naturalHeight || naturalWidth * naturalHeight > MAX_IMAGE_PIXELS) {
       throw new Error('Изображение слишком большое или не удалось определить его размер.')
+    }
+    // EXIF orientation can swap width/height, but must not change the declared area.
+    if (!((naturalWidth === header.width && naturalHeight === header.height) ||
+          (naturalWidth === header.height && naturalHeight === header.width))) {
+      throw new Error('Размер изображения не совпадает с заголовком файла.')
     }
     const scale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight))
     const width = Math.max(1, Math.round(naturalWidth * scale))
@@ -209,16 +212,13 @@ function init() {
       return
     }
 
-    if (file.size > MAX_FILE_BYTES || !RASTER_TYPES.has(file.type)) {
-      status.dataset.kind = 'error'
-      status.textContent = 'Выберите растровое фото размером до 20 МиБ (например JPEG или PNG).'
-      return
-    }
     status.dataset.kind = 'loading'
     status.textContent = 'Ищу QR-коды на фото…'
 
     try {
-      const pixels = await imageToPixels(file, MAX_SIDE)
+      const header = await inspectImageFile(file)
+      if (run !== runId) return
+      const pixels = await imageToPixels(file, MAX_SIDE, header)
       if (run !== runId) return
       preview.width = pixels.width
       preview.height = pixels.height
@@ -244,6 +244,7 @@ function init() {
       if (run !== runId) return
       list.replaceChildren()
       detail.replaceChildren()
+      clearPreview()
       status.dataset.kind = 'error'
       status.textContent = error instanceof Error ? error.message : 'Не удалось обработать фото.'
     }

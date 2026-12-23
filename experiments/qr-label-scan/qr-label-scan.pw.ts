@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { makeCoffeeJsonQr } from '../../scripts/coffeejson-qr.mjs'
-import { addGlare, blank, composeRow, encodePng, fillRect, renderQr, rotate } from './testImages'
+import { addGlare, blank, composeRow, encodePng, fillRect, renderQr, rotate, declaredPng, realJpeg, realWebpExtended, realWebpLossless } from './testImages'
 
 const coffeeDocument = {
   coffeejson: '1.0',
@@ -193,6 +193,108 @@ for (const width of [320, 390]) {
       await expect(page.getByRole('img', {name:'Выбранное фото'})).not.toBeVisible()
       expect(network.external).toEqual([])
       expect(await network.networkCalls()).toBe(0)
+    })
+
+    test('проверка размеров и MIME до декодирования не оставляет прежнего фото', async ({ page }) => {
+      const network = await prepare(page)
+      await page.evaluate(() => {
+        const original = window.createImageBitmap
+        const calls: string[] = []
+        Object.assign(window, { qrDecodeCalls: calls })
+        window.createImageBitmap = (async (input: ImageBitmapSource, ...args: unknown[]) => {
+          const name = input instanceof File ? input.name : ''
+          calls.push(name)
+          // Never let an intentionally corrupt/oversize witness reach the native decoder,
+          // even when testing the pre-fix version. A call itself is a failure.
+          if (name.startsWith('bad-')) throw new Error('test: unsafe input reached native bitmap')
+          return (original as (...input: unknown[]) => Promise<ImageBitmap>)(input, ...args)
+        }) as typeof window.createImageBitmap
+      })
+      const input = page.locator('#photo')
+      const decodeCalls = () => page.evaluate(() => (window as unknown as { qrDecodeCalls: string[] }).qrDecodeCalls)
+      await uploadPng(page, encodePng(renderQr('https://roaster.example/old')))
+      await expect(page.locator('#selected')).toContainText('https://roaster.example/old')
+      expect(await decodeCalls()).toEqual(['synthetic.png'])
+
+      const invalid = [
+        { name: 'bad-huge.png', mimeType:'image/png', buffer:declaredPng(30000,30000).subarray(0,33), error:'50 миллионов' },
+        { name:'bad-mime.jpg', mimeType:'image/jpeg', buffer:encodePng(blank(32,24)), error:'не совпадает' },
+        { name:'bad-svg.jpg', mimeType:'image/jpeg', buffer:Buffer.from('<svg/>'), error:'заголовок' },
+        { name:'bad-truncated.png', mimeType:'image/png', buffer:encodePng(blank(32,24)).subarray(0,24), error:'заголовок' },
+      ]
+      for (const {error,...file} of invalid) {
+        await input.setInputFiles(file)
+        await expect(page.locator('#status')).toContainText(error)
+        await expect(page.locator('#status')).toHaveAttribute('data-kind','error')
+        await expect(page.locator('#selected')).toBeEmpty()
+        await expect(page.getByRole('img',{name:'Выбранное фото'})).not.toBeVisible()
+        expect(await decodeCalls()).toEqual(['synthetic.png'])
+      }
+      expect(network.external).toEqual([])
+      expect(await network.networkCalls()).toBe(0)
+      await expectNoOverflow(page)
+    })
+
+    test('медленное чтение прошлого заголовка не запускает его декодирование после смены фото', async ({page}) => {
+      const network = await prepare(page)
+      await page.evaluate(() => {
+        const originalRead = Blob.prototype.arrayBuffer
+        const originalBitmap = window.createImageBitmap
+        const calls: string[] = []
+        let completed!: () => void
+        const done = new Promise<void>(resolve => { completed=resolve })
+        const state = { started:false, release:() => {}, calls, done }
+        Object.assign(window, { qrOldHeader:state })
+        Blob.prototype.arrayBuffer = async function () {
+          if (this instanceof File && this.name === 'slow-old.png') {
+            state.started = true
+            await new Promise<void>(resolve => { state.release=resolve })
+            try { return await originalRead.call(this) } finally { completed() }
+          }
+          return originalRead.call(this)
+        }
+        window.createImageBitmap = (async (input: ImageBitmapSource, ...args: unknown[]) => {
+          if (input instanceof File) calls.push(input.name)
+          return (originalBitmap as (...input: unknown[]) => Promise<ImageBitmap>)(input, ...args)
+        }) as typeof window.createImageBitmap
+      })
+      const input = page.locator('#photo')
+      await input.setInputFiles({name:'slow-old.png',mimeType:'image/png',buffer:encodePng(renderQr('https://roaster.example/old'))})
+      await expect.poll(() => page.evaluate(() => (window as unknown as { qrOldHeader:{started:boolean} }).qrOldHeader.started)).toBe(true)
+      await input.setInputFiles({name:'new.png',mimeType:'image/png',buffer:encodePng(renderQr('https://roaster.example/new'))})
+      await expect(page.locator('#selected')).toContainText('https://roaster.example/new')
+      await page.evaluate(async () => {
+        const state = (window as unknown as { qrOldHeader:{release:() => void; done:Promise<void>; calls:string[]} }).qrOldHeader
+        state.release()
+        // Blob.arrayBuffer resolves asynchronously; drain the released read and continuations.
+        await state.done
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      expect(await page.evaluate(() => (window as unknown as { qrOldHeader:{calls:string[]} }).qrOldHeader.calls)).toEqual(['new.png'])
+      await expect(page.locator('#selected')).toContainText('https://roaster.example/new')
+      await expect(page.locator('#selected')).not.toContainText('https://roaster.example/old')
+      await expect(page.getByRole('img',{name:'Выбранное фото'})).toBeVisible()
+      expect(network.external).toEqual([])
+      expect(await network.networkCalls()).toBe(0)
+    })
+
+    test('реальное статичное JPEG и WebP: браузер декодирует и показывает фото', async ({page}) => {
+      const network = await prepare(page)
+      for (const file of [
+        {name:'fixture.jpg',mimeType:'image/jpeg',buffer:realJpeg},
+        {name:'fixture-alpha.webp',mimeType:'image/webp',buffer:realWebpExtended},
+        {name:'fixture-lossless.webp',mimeType:'image/webp',buffer:realWebpLossless},
+      ]) {
+        await page.locator('#photo').setInputFiles(file)
+        await expect(page.locator('#status')).toContainText('QR-код не найден')
+        const preview = page.getByRole('img',{name:'Выбранное фото'})
+        await expect(preview).toBeVisible()
+        await expect(preview).toHaveAttribute('width','32')
+        await expect(preview).toHaveAttribute('height','24')
+      }
+      expect(network.external).toEqual([])
+      expect(await network.networkCalls()).toBe(0)
+      await expectNoOverflow(page)
     })
 
     test('опасные URL: показываются данные, но нет активных ссылок', async ({ page }) => {
