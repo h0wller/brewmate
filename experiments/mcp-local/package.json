@@ -1,0 +1,21 @@
+{
+  "name": "@brewmate/mcp-local-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --import tsx server.ts",
+    "test": "node --import tsx --test pilot.test-node.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "tsx": "4.23.16",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
+  }
+}
