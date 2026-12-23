@@ -1001,7 +1001,11 @@ test.describe('V60 actual brew duration and recovery', () => {
     await page.goto(route)
     await page.reload()
     await dismissOfflineReadyPrompt(page)
-    await expect(page.getByText('Чашка уже записана в журнал.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Таймер заваривания' }).getByRole('status'))
+      .toHaveText('Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.')
+    // The label alone is not evidence that the pending draft may be deleted.
+    expect(await read(page, logsKey)).toEqual(stored)
+    expect(await read(page, draftKey)).toEqual(draft)
     await page.evaluate(() => sessionStorage.removeItem('deny-v60-cleanup'))
     await page.getByRole('button', { name: 'Открыть чашку', exact: true }).click()
     await expect(page).toHaveURL(cupUrl)
