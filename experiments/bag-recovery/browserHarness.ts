@@ -92,11 +92,11 @@ export async function runScenarios(): Promise<Check[]> {
   })))
 
   checks.push(await check('two-tab reconcile conflict keeps the first measured value', () => withDb('bm-f6', async db => {
-    const first = reconcileOperationId(bagId, 100_000, 90_000)
-    const second = reconcileOperationId(bagId, 100_000, 80_000)
-    await beginReconcile(db, { operationId: first, bagId, expectedRemainingMg: 100_000, measuredMg: 90_000 })
+    const first = reconcileOperationId(bagId, 100_000, 90_000, 0)
+    const second = reconcileOperationId(bagId, 100_000, 80_000, 0)
+    await beginReconcile(db, { operationId: first, bagId, expectedRevision: 0, expectedRemainingMg: 100_000, measuredMg: 90_000 })
     const firstOutcome = await recoverIntent(db, first)
-    await beginReconcile(db, { operationId: second, bagId, expectedRemainingMg: 100_000, measuredMg: 80_000 })
+    await beginReconcile(db, { operationId: second, bagId, expectedRevision: 0, expectedRemainingMg: 100_000, measuredMg: 80_000 })
     const secondOutcome = await recoverIntent(db, second)
     const ledger = await readLedger(db, bagId)
     return { pass: firstOutcome.status === 'committed' && secondOutcome.status === 'conflict' &&
@@ -175,7 +175,7 @@ export async function runScenarios(): Promise<Check[]> {
   })))
   checks.push(await check('unknown dose after weighed reconciliation changes history not stock', () => withDb('bm-f14', async db => {
     await saveCupWithFault(db, input(anchor, null))
-    await beginReconcile(db, {operationId:'measure', bagId, expectedRemainingMg:null, measuredMg:80_000})
+    await beginReconcile(db, {operationId:'measure', bagId, expectedRevision:1, expectedRemainingMg:null, measuredMg:80_000})
     await recoverIntent(db, 'measure')
     await updateCupDose(db, cupAnchorKey(anchor), 12_000, 'user-confirmed')
     const result = await recoverIntent(db, input().operationId)
@@ -198,15 +198,15 @@ export async function runScenarios(): Promise<Check[]> {
     await saveCupWithFault(db,input())
     let refused = false
     try { await putConfirmedCup(db,confirmedCup({...input(),doseMg:9000})) } catch { refused=true }
-    await beginReconcile(db,{operationId:'stale',bagId,expectedRemainingMg:88_000,measuredMg:87_000})
-    await beginReconcile(db,{operationId:'fresh',bagId,expectedRemainingMg:88_000,measuredMg:88_000})
+    await beginReconcile(db,{operationId:'stale',bagId,expectedRevision:1,expectedRemainingMg:88_000,measuredMg:87_000})
+    await beginReconcile(db,{operationId:'fresh',bagId,expectedRevision:1,expectedRemainingMg:88_000,measuredMg:88_000})
     await recoverIntent(db,'fresh')
     const stale = await recoverIntent(db,'stale')
     return {pass:refused && stale.status==='conflict' && stale.reason==='stale-reconcile' && stale.remainingMg===88_000, detail:JSON.stringify({refused,stale})}
   })))
   checks.push(await check('cup first recorded after measurement is an explicit ambiguous-order conflict', () => withDb('bm-f17', async db => {
     await beginSavedCup(db,input())
-    await beginReconcile(db,{operationId:'measure',bagId,expectedRemainingMg:100_000,measuredMg:88_000})
+    await beginReconcile(db,{operationId:'measure',bagId,expectedRevision:0,expectedRemainingMg:100_000,measuredMg:88_000})
     await recoverIntent(db,'measure')
     await putConfirmedCup(db,confirmedCup(input()))
     const outcome=await recoverIntent(db,input().operationId)

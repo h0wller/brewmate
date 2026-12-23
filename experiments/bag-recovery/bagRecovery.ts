@@ -22,6 +22,8 @@ export interface ConfirmedCupRecord {
   doseMg: number | null
   doseSource: DoseSource
   savedAt: number
+  /** Captured atomically when the cup is first written, not supplied by caller. */
+  confirmedReconcileCount?: number
   deletedAt?: number
 }
 
@@ -34,7 +36,7 @@ export interface PendingIntent {
   anchor?: CupAnchor
   doseMg?: number | null
   doseSource?: DoseSource
-  ledgerRevision?: number
+  observedRevision?: number
   reconcileCount?: number
   expectedRemainingMg?: number | null
   measuredMg?: number
@@ -104,8 +106,21 @@ export const cupAnchorKey = (anchor: CupAnchor): string => {
 export const savedCupOperationId = (bagId: string, anchor: CupAnchor): string =>
   'cup:' + bagId + ':' + cupAnchorKey(anchor)
 
-export const reconcileOperationId = (bagId: string, expectedRemainingMg: number | null, measuredMg: number): string =>
-  'reconcile:' + bagId + ':' + String(expectedRemainingMg) + ':' + measuredMg
+export const reconcileOperationId = (bagId: string, expectedRemainingMg: number | null, measuredMg: number, expectedRevision: number): string =>
+  'reconcile:' + bagId + ':' + String(expectedRemainingMg) + ':' + measuredMg + ':' + expectedRevision
+
+/** Stable global identity in the event stream; independent of operation/bag ID. */
+export const savedCupEventId = (anchor: CupAnchor): string => 'cup-anchor:' + cupAnchorKey(anchor)
+
+export function cupAnchorFromEventId(id: string): CupAnchor | null {
+  if (!id.startsWith('cup-anchor:')) return null
+  try {
+    const parsed: unknown = JSON.parse(id.slice('cup-anchor:'.length))
+    if (!Array.isArray(parsed) || parsed.length !== 3) return null
+    const anchor = { cupId: parsed[0], createdAt: parsed[1], startedAt: parsed[2] }
+    return isValidCupAnchor(anchor) && savedCupEventId(anchor) === id ? anchor : null
+  } catch { return null }
+}
 
 function assertDose(doseMg: number | null, source: DoseSource) {
   if (!['actual-dry-dose', 'user-confirmed', 'unknown'].includes(source)) throw new Error('Invalid dose source')
@@ -244,9 +259,10 @@ export async function beginSavedCup(db: IDBDatabase, input: SaveCupInput, now = 
 
 /** Atomic within IndexedDB: reconcile intent + pending ledger entry in one transaction. */
 export async function beginReconcile(db: IDBDatabase, input: {
-  operationId: string; bagId: string; expectedRemainingMg: number | null; measuredMg: number
+  operationId: string; bagId: string; expectedRemainingMg: number | null; measuredMg: number; expectedRevision: number
 }, now = Date.now()): Promise<{ status: IntentStatus; reason?: string; duplicate?: boolean }> {
   if (!input.operationId.trim() || !input.bagId.trim() || !Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid intent')
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) throw new Error('Invalid observed revision')
   if (!Number.isSafeInteger(input.measuredMg) || input.measuredMg < 0) throw new Error('Invalid measured mass')
   if (input.expectedRemainingMg !== null && !Number.isSafeInteger(input.expectedRemainingMg)) throw new Error('Invalid expected mass')
   const tx = db.transaction(['intents', 'ledgers'], 'readwrite')
@@ -256,22 +272,21 @@ export async function beginReconcile(db: IDBDatabase, input: {
   const existing = await requestResult(intents.get(input.operationId)) as PendingIntent | undefined
   if (existing) {
     const same = existing.kind === 'reconcile' && existing.bagId === input.bagId &&
-      existing.expectedRemainingMg === input.expectedRemainingMg && existing.measuredMg === input.measuredMg
+      existing.expectedRemainingMg === input.expectedRemainingMg && existing.measuredMg === input.measuredMg &&
+      existing.observedRevision === input.expectedRevision
     if (same) { await completed; return { status: existing.status, reason: existing.reason, duplicate: true } }
     await completed
     return { status: 'conflict', reason: 'payload-mismatch' }
   }
   const intent: PendingIntent = {
     operationId: input.operationId, kind: 'reconcile', bagId: input.bagId,
-    expectedRemainingMg: input.expectedRemainingMg, measuredMg: input.measuredMg,
+    expectedRemainingMg: input.expectedRemainingMg, measuredMg: input.measuredMg, observedRevision: input.expectedRevision,
     status: 'pending', createdAt: now,
   }
   intents.put(intent)
   const ledger = await requestResult(ledgers.get(input.bagId)) as LedgerRecord | undefined
   if (!ledger) intent.reason = 'history-unavailable'
   else if (!ledger.entries.some(entry => entry.operationId === input.operationId)) {
-    intent.ledgerRevision = ledger.events.length
-    intents.put(intent)
     ledger.entries.push({ operationId: input.operationId, kind: 'reconcile', status: 'pending', measuredMg: input.measuredMg })
     ledgers.put(ledger)
   }
@@ -283,7 +298,7 @@ export async function beginReconcile(db: IDBDatabase, input: {
 export async function putConfirmedCup(db: IDBDatabase, record: ConfirmedCupRecord): Promise<void> {
   if (record.key !== cupAnchorKey(record.anchor)) throw new Error('Cup key does not match anchor')
   confirmedCup(record)
-  const tx = db.transaction('cups', 'readwrite')
+  const tx = db.transaction(['cups', 'ledgers'], 'readwrite')
   const completed = transactionDone(tx)
   const cups = tx.objectStore('cups')
   const existing = await requestResult(cups.get(record.key)) as ConfirmedCupRecord | undefined
@@ -293,7 +308,11 @@ export async function putConfirmedCup(db: IDBDatabase, record: ConfirmedCupRecor
     if (!same) throw new Error('Confirmed cup payload conflict')
     return
   }
-  cups.add(record)
+  const ledger = await requestResult(tx.objectStore('ledgers').get(record.bagId)) as LedgerRecord | undefined
+  // Reconciliation can only run before or after this transaction, never between
+  // the witness read and cup write. Do not trust caller-provided witness fields.
+  const { confirmedReconcileCount: _ignored, ...validatedRecord } = record
+  cups.add({ ...validatedRecord, ...(ledger ? { confirmedReconcileCount: ledger.events.filter(event => event.kind === 'reconcile').length } : {}) })
   await completed
 }
 
@@ -402,13 +421,20 @@ export async function recoverIntent(
     if (cup.bagId !== intent.bagId) return finish('conflict', 'bag-mismatch')
     if (cup.doseMg !== null && intent.doseMg != null && cup.doseMg !== intent.doseMg) return finish('conflict', 'dose-mismatch')
     const anchorKey = cupAnchorKey(cup.anchor)
-    const eventId = 'cup:' + JSON.stringify(operationId)
+    // Existing prototype databases may hold pre-anchor event IDs. Preserve
+    // their committed history locally rather than appending another movement.
+    const legacyEventId = 'cup:' + JSON.stringify(operationId)
+    const anchorEventId = savedCupEventId(cup.anchor)
+    const legacyEvent = ledger.events.find(event => event.id === legacyEventId)
+    if (legacyEvent && ledger.events.some(event => event.id === anchorEventId)) return finish('conflict', 'event-id-conflict')
+    const eventId = legacyEvent ? legacyEventId : anchorEventId
     const previous = ledger.events.find(event => event.id === eventId)
     if (previous && previous.kind !== 'saved-cup') return finish('conflict', 'event-id-conflict')
     if (!previous) {
       // If the measured stock changed after this intent began, the ordering of
       // physical consumption relative to weighing is unknown. Refuse inference.
-      if (intent.reconcileCount !== ledger.events.filter(event => event.kind === 'reconcile').length)
+      const reconcileCount = ledger.events.filter(event => event.kind === 'reconcile').length
+      if (intent.reconcileCount !== reconcileCount || cup.confirmedReconcileCount !== reconcileCount)
         return finish('conflict', 'reconcile-order-unknown')
       append({ id: eventId, kind: 'saved-cup', portionId: null, doseMg: cup.doseMg })
     } else if (previous.kind === 'saved-cup' && previous.doseMg === null && cup.doseMg !== null) {
@@ -420,7 +446,7 @@ export async function recoverIntent(
     return finish('committed', undefined, ledger.remainingMg !== originalRemaining)
   }
   const expected = intent.expectedRemainingMg ?? null
-  if (ledger.remainingMg !== expected || ledger.events.length !== intent.ledgerRevision) return finish('conflict', 'stale-reconcile')
+  if (ledger.remainingMg !== expected || ledger.events.length !== intent.observedRevision) return finish('conflict', 'stale-reconcile')
   append({ id: 'reconcile:' + JSON.stringify(operationId), kind: 'reconcile', portionId: null, expectedRemainingMg: expected, measuredMg: intent.measuredMg!, reason: 'weighed stock' })
   return finish('committed')
 

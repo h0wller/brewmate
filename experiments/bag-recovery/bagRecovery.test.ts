@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  confirmedCup, cupAnchorKey, isValidCupAnchor, reconcileOperationId, savedCupOperationId,
+  confirmedCup, cupAnchorKey, savedCupEventId, cupAnchorFromEventId, isValidCupAnchor, reconcileOperationId, savedCupOperationId,
 } from './bagRecovery'
 import type { CupAnchor } from './bagRecovery'
 import { legacyBackupAction, readBagLedgersFromBackup } from './oldBackup'
@@ -21,8 +21,15 @@ describe('bag recovery domain contract', () => {
     expect(savedCupOperationId('bag-a', anchor)).toBe(savedCupOperationId('bag-a', { ...anchor }))
     expect(savedCupOperationId('bag-a', anchor)).not.toBe(savedCupOperationId('bag-b', anchor))
     expect(savedCupOperationId('bag-a', anchor)).not.toBe(savedCupOperationId('bag-a', other))
-    expect(reconcileOperationId('bag-a', 88_000, 87_000)).toBe(reconcileOperationId('bag-a', 88_000, 87_000))
-    expect(reconcileOperationId('bag-a', 88_000, 87_000)).not.toBe(reconcileOperationId('bag-a', 88_000, 86_000))
+    expect(reconcileOperationId('bag-a', 88_000, 87_000, 1)).toBe(reconcileOperationId('bag-a', 88_000, 87_000, 1))
+    expect(reconcileOperationId('bag-a', 88_000, 87_000, 1)).not.toBe(reconcileOperationId('bag-a', 88_000, 86_000, 1))
+  })
+
+  it('changes reconcile identity with the observed revision and encodes exact global cup identity', () => {
+    expect(reconcileOperationId('bag-a', 88_000, 87_000, 1)).not.toBe(reconcileOperationId('bag-a', 88_000, 87_000, 2))
+    expect(cupAnchorFromEventId(savedCupEventId(anchor))).toEqual(anchor)
+    expect(cupAnchorFromEventId('cup-anchor:'+JSON.stringify(['a',0,1]))).toBeNull()
+    expect(cupAnchorFromEventId('cup:legacy')).toBeNull()
   })
 
   it('does not turn a plan dose into a known cup dose', () => {
@@ -64,6 +71,14 @@ describe('old backup contract', () => {
     expect(readBagLedgersFromBackup({bagLedgers:[ledger,{...ledger,bagId:'b'}]})).toMatchObject({action:'refuse'})
     expect(readBagLedgersFromBackup({bagLedgers:[{...ledger,events:[{kind:'unknown'}]}]})).toMatchObject({action:'refuse'})
     expect(readBagLedgersFromBackup({bagLedgers:[{...ledger,initialMg:-1}]})).toMatchObject({action:'refuse'})
+  })
+  it('accepts distinct anchored cups but refuses a legacy unproven cup even alone', () => {
+    const ledger = {version:1, bagId:'a', beanId:'x', initialMg:100_000, events:[{id:savedCupEventId(anchor), kind:'saved-cup', portionId:null,doseMg:10_000}]}
+    expect(readBagLedgersFromBackup({bagLedgers:[ledger]}).action).toBe('merge')
+    expect(readBagLedgersFromBackup({bagLedgers:[ledger,{...ledger,bagId:'b'}]}).action).toBe('refuse')
+    expect(readBagLedgersFromBackup({bagLedgers:[ledger,{...ledger,bagId:'b',events:[{...ledger.events[0],id:savedCupEventId(other)}]}]}).action).toBe('refuse')
+    expect(readBagLedgersFromBackup({bagLedgers:[ledger,{...ledger,bagId:'b',events:[{...ledger.events[0],id:savedCupEventId({...other,cupId:'cup-2'})}]}]}).action).toBe('merge')
+    expect(readBagLedgersFromBackup({bagLedgers:[{...ledger,events:[{...ledger.events[0],id:'legacy'}]}]}).action).toBe('refuse')
   })
   it('refuses a malformed bag section instead of dropping it', () => {
     expect(readBagLedgersFromBackup({ bagLedgers: {} }))
