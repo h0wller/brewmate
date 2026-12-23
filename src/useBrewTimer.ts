@@ -2,6 +2,7 @@ import type { WaterSnapshot } from './water/profiles'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Recipe, WeightSample, WeightSampleReading } from './types'
 import { downsample, flowRateAt, recordSample } from './brewlog/curve'
+import { appendLiveReading, breakLiveTrace, createLiveTrace, copyLiveTrace, liveTraceStatus, noLiveReading, LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import {
   beginActiveBrewSession,
   clearActiveBrewSession,
@@ -47,11 +48,13 @@ export function useBrewTimer(recipe: Recipe) {
   const [lockState, setLockState] = useState<'pending' | 'acquired' | 'busy' | 'unsupported' | 'error'>('pending')
   const [restored, setRestored] = useState(false)
   const [status, setStatus] = useState<TimerStatus>('idle')
+  const statusRef = useRef<TimerStatus>('idle')
   const [elapsed, setElapsed] = useState(0)
   const [entryId, setEntryId] = useState<string>()
   const pendingRecord = useRef<{ entryId: string; elapsed: number } | null>(null)
   const timerActivityOwner = useRef<object>({})
   const transitionStatus = useCallback((next: TimerStatus) => {
+    statusRef.current = next
     setStatus(next)
     setBrewTimerActivity(timerActivityOwner.current, protectsBrewTimerSession(next))
   }, [])
@@ -67,16 +70,49 @@ export function useBrewTimer(recipe: Recipe) {
   const liveRef = useRef<WeightSampleReading | null>(null)
   const water = useRef<WaterSnapshot | undefined>(undefined)
   const samples = useRef<WeightSample[]>([])
-  const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
-    liveRef.current = reading
-    setLiveGState(reading?.g ?? null)
-  }, [])
+  const liveTrace = useRef(createLiveTrace())
+  const [liveSnapshot, setLiveSnapshot] = useState(() => ({ trace: createLiveTrace(), current: noLiveReading }))
   const base = useRef(0)
   const startAt = useRef(0)
   const lastPersistAt = useRef(0)
   const lastObservedWall = useRef(0)
   const lastObservedElapsed = useRef(0)
   const prevStep = useRef(-1)
+  const clearLive = useCallback(() => {
+    breakLiveTrace(liveTrace.current)
+    setLiveSnapshot(previous => previous.current.fresh || previous.trace.open
+      ? { trace: { ...previous.trace, open: false }, current: noLiveReading } : previous)
+    liveRef.current = null
+    setLiveGState(null)
+    setFlow(null)
+  }, [])
+
+  const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
+    if (!manualFinish) {
+      liveRef.current = reading
+      setLiveGState(reading?.g ?? null)
+      return
+    }
+    if (!reading) { clearLive(); return }
+    const now = Date.now()
+    const receipt = reading.evidence?.receivedAtMs
+    if (receipt === undefined || receipt > now || now - receipt > LIVE_MAX_GAP_MS) { clearLive(); return }
+    if (statusRef.current === 'run') {
+      // Only the receipt time advances the fact chart, never timer polling.
+      const t = receipt < startAt.current ? -1 : base.current + (receipt - startAt.current) / 1000
+      const accepted = appendLiveReading(liveTrace.current, reading, t, now)
+      // Preserve the saved curve's cadence and evidence without recording the same
+      // receipt repeatedly at unrelated timer ticks.
+      if (accepted) recordSample(samples.current, t, reading)
+      const observed = liveTraceStatus(liveTrace.current, now)
+      if (!observed.fresh) { clearLive(); return }
+      if (accepted) setLiveSnapshot({ trace: copyLiveTrace(liveTrace.current), current: observed })
+      setFlow(observed.rate)
+    }
+    liveRef.current = reading
+    setLiveGState(reading.g)
+  }, [clearLive, manualFinish])
+
 
   // A backwards wall-clock jump must not erase already observed brew time.
   // Re-anchor the live run at the last observation; unobserved time during
@@ -130,6 +166,7 @@ export function useBrewTimer(recipe: Recipe) {
       base.current = session.elapsed
       lastObservedElapsed.current = session.elapsed
       setRestored(true)
+      statusRef.current = session.status
       setStatus(session.status)
       setElapsed(session.elapsed)
       if (session.entryId) {
@@ -175,7 +212,10 @@ export function useBrewTimer(recipe: Recipe) {
       const wasBeforePlanEnd = lastObservedElapsed.current < total
       const e = elapsedAt(now)
       const reading = liveRef.current
-      if (reading !== null) {
+      const receipt = reading?.evidence?.receivedAtMs
+      if (manualFinish) {
+        if (clockRolledBack || receipt === undefined || receipt > now || now - receipt > LIVE_MAX_GAP_MS) clearLive()
+      } else if (reading !== null) {
         recordSample(samples.current, e, reading)
         setFlow(flowRateAt(samples.current, e))
       } else {
@@ -194,7 +234,7 @@ export function useBrewTimer(recipe: Recipe) {
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus])
+  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus, clearLive])
 
   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */
@@ -239,6 +279,11 @@ export function useBrewTimer(recipe: Recipe) {
     if (!canControl) return
     base.current = 0
     samples.current = []
+    liveTrace.current = createLiveTrace()
+    if (manualFinish) {
+      clearLive()
+      setLiveSnapshot({ trace: createLiveTrace(), current: noLiveReading })
+    }
     setElapsed(0)
     setRestored(false)
     prevStep.current = -1
@@ -275,11 +320,13 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = pausedElapsed
     setElapsed(pausedElapsed)
     persistSession('pause', pausedElapsed)
+    if (manualFinish) clearLive()
     transitionStatus('pause')
   }
 
   const resume = () => {
     if (!canControl) return
+    if (manualFinish) clearLive()
     startAt.current = Date.now()
     lastObservedWall.current = startAt.current
     lastObservedElapsed.current = base.current
@@ -293,6 +340,7 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = actualElapsed
     setElapsed(actualElapsed)
     persistSession('done', actualElapsed)
+    clearLive()
     transitionStatus('done')
   }
 
@@ -307,6 +355,7 @@ export function useBrewTimer(recipe: Recipe) {
     setEntryId(record.entryId)
     base.current = record.elapsed
     setElapsed(record.elapsed)
+    clearLive()
     transitionStatus('done')
     return record
   }
@@ -316,6 +365,11 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = 0
     lastObservedElapsed.current = 0
     samples.current = []
+    liveTrace.current = createLiveTrace()
+    if (manualFinish) {
+      clearLive()
+      setLiveSnapshot({ trace: createLiveTrace(), current: noLiveReading })
+    }
     setElapsed(0)
     setRestored(false)
     water.current = undefined
@@ -327,7 +381,7 @@ export function useBrewTimer(recipe: Recipe) {
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, restored, lockState, canControl,
+    liveG, setLiveReading, flow, liveTrace: liveSnapshot.trace, liveStatus: liveSnapshot.current, restored, lockState, canControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),

@@ -4,6 +4,7 @@ import type { ScaleHandle } from './bt/bt'
 import { normalizeScaleReading, toWeightSampleReading } from './bt/driver'
 import type { ScaleDriver, ScaleReading } from './bt/driver'
 import type { WeightSampleReading } from './types'
+import { LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import { downloadText } from './download'
 
 const BLUEFY_APP_STORE = 'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055'
@@ -36,7 +37,11 @@ function ScaleBluetoothHelp() {
 }
 
 /* onWeight получает структурированное граммовое чтение или null, если оно непригодно. */
-export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReading | null) => void }) {
+export function ScaleChip({ onWeight, receiptTrace = false }: {
+  onWeight?: (reading: WeightSampleReading | null) => void
+  /** V60/Switch live trace needs interpretation boundaries, not replayed readings. */
+  receiptTrace?: boolean
+}) {
   const [on, setOn] = useState(false)
   const [name, setName] = useState('')
   const [driver, setDriver] = useState<ScaleDriver | null>(null)
@@ -48,22 +53,21 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const [offset, setOffset] = useState(0)
   const offsetRef = useRef(0)
   const unitRef = useRef('г')
-  const latestReading = useRef<{
-    reading: ScaleReading
-    driver: ScaleDriver
-    receivedAtMs: number
-  } | null>(null)
+  const latestReading = useRef<{ reading: ScaleReading; driver: ScaleDriver; receivedAtMs: number } | null>(null)
   const [debug, setDebug] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [selectionStatus, setSelectionStatus] = useState('')
   const handle = useRef<ScaleHandle | null>(null)
   const session = useRef<AbortController | null>(null)
+  const changingReading = useRef<{ owner: ScaleHandle; pending: number } | null>(null)
+  const readingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cbRef = useRef(onWeight)
   useEffect(() => { cbRef.current = onWeight }, [onWeight])
 
   /* Уход с экрана отменяет даже ещё открытый chooser и позднее подключение. */
   useEffect(() => () => {
+    if (readingTimeout.current) clearTimeout(readingTimeout.current)
     session.current?.abort()
     session.current = null
     handle.current?.disconnect()
@@ -75,6 +79,14 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const send = async (bytes: number[], label: string) => {
     const active = handle.current
     if (!active) return
+    const change = receiptTrace
+      ? changingReading.current?.owner === active ? changingReading.current : { owner: active, pending: 0 }
+      : null
+    if (change) {
+      changingReading.current = change
+      change.pending++
+      cbRef.current?.(null)
+    }
     try {
       await active.write(new Uint8Array(bytes))
       if (handle.current !== active) return
@@ -83,6 +95,13 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       if (handle.current !== active) return
       push(`✖ ${label}: ${(e as Error).message}`)
       setSelectionStatus('Команда не подтверждена весами.')
+    } finally {
+      // Do not join packets buffered during a tare/unit change to old readings.
+      if (change) {
+        change.pending--
+        if (changingReading.current === change && change.pending === 0) changingReading.current = null
+        if (handle.current === active) cbRef.current?.(null)
+      }
     }
   }
 
@@ -119,11 +138,20 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
             setRawG(p.rawG)
             setStable(p.stable)
             setUnit(p.unit)
+            if (receiptTrace) {
+              if (readingTimeout.current) clearTimeout(readingTimeout.current)
+              readingTimeout.current = setTimeout(() => {
+                if (!current()) return
+                latestReading.current = null
+                setRawG(null)
+                setStable(false)
+                cbRef.current?.(null)
+              }, LIVE_MAX_GAP_MS + 1)
+            }
             // Evidence is created only for an accepted, explicitly gram-based reading.
-            cbRef.current?.(
-              toWeightSampleReading(p, drv, normalized.siteTareOffset, receivedAtMs),
-            )
-          }
+            cbRef.current?.(changingReading.current?.owner === handle.current ? null :
+              toWeightSampleReading(p, drv, normalized.siteTareOffset, receivedAtMs))
+          } else if (receiptTrace) cbRef.current?.(null)
           push(`${short} | ${hex(bytes)}`)
         },
         line => { if (current()) {
@@ -143,6 +171,13 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
           setConnected(false)
           setSelectionStatus('Связь с весами потеряна. Переподключение…')
           latestReading.current = null
+          changingReading.current = null
+          if (receiptTrace) {
+            if (readingTimeout.current) clearTimeout(readingTimeout.current)
+            offsetRef.current = 0
+            unitRef.current = 'г'
+            setOffset(0)
+          }
           setRawG(null)
           setStable(false)
           cbRef.current?.(null)
@@ -172,6 +207,8 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
     setError(null)
     session.current?.abort(); session.current = null
     handle.current?.disconnect(); handle.current = null
+    changingReading.current = null
+    if (readingTimeout.current) clearTimeout(readingTimeout.current)
     setConnecting(false); setConnected(false); setDriver(null); setSelectionStatus('')
     setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
     latestReading.current = null
@@ -182,13 +219,15 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const net = raw === null ? null : raw - offset
 
   const setSiteTare = (value: number) => {
+    if (!connected || raw === null) return
     offsetRef.current = value
     setOffset(value)
-    const latest = latestReading.current
-    if (latest) {
-      cbRef.current?.(
-        toWeightSampleReading(latest.reading, latest.driver, value, latest.receivedAtMs),
-      )
+    if (receiptTrace) {
+      // Changing the site offset is not a new BLE notification.
+      cbRef.current?.(null)
+    } else {
+      const latest = latestReading.current
+      if (latest) cbRef.current?.(toWeightSampleReading(latest.reading, latest.driver, value, latest.receivedAtMs))
     }
   }
 

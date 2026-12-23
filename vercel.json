@@ -16,6 +16,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/464-live-curve": false,
       "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,
       "dot/255-coffee-lab-loop": false,

@@ -11,6 +11,7 @@ import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
+import { LiveBrewChart } from './LiveBrewChart'
 import { finalWeight } from './brewlog/curve'
 import { methodSteps } from './beans/engine'
 import { starter } from './recipeStart'
@@ -40,12 +41,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, getCurve, getWater, restored, lockState, canControl,
+    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl,
     start, pause, resume, finish, reset, entryId, prepareV60Record,
   } = useBrewTimer(recipe)
   const [actionError, setActionError] = useState('')
   const recordingV60 = useRef(false)
   const isV60 = recipe.method === 'v60'
+  const showLiveChart = isV60 || recipe.method === 'hario-switch'
   const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
   // The journal writer rechecks persisted storage; this only chooses the label.
   const alreadyRecorded = !!entryId && !!history?.some(cup => cup.id === entryId
@@ -267,7 +269,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}
               осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
             </div>
-            {cur.pour && flow !== null && (
+            {!showLiveChart && cur.pour && flow !== null && (
               <div className="sub">
                 скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
               </div>
@@ -371,7 +373,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && status === 'done' && onLog && (
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
-        {canControl && <ScaleChip onWeight={setLiveReading} />}
+        {canControl && showLiveChart && inProgress && <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />}
+        {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
       <section className="pour-plan" aria-label="План рецепта">
         <div className="timer-facts">

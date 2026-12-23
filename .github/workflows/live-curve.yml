@@ -1,0 +1,49 @@
+name: Live brew curve
+
+on:
+  pull_request:
+    paths:
+      - 'src/App.tsx'
+      - 'src/BrewTimer*'
+      - 'src/useBrewTimer.ts'
+      - 'src/ScaleChip*'
+      - 'src/LiveBrewChart.tsx'
+      - 'src/brewTimer.css'
+      - 'src/brewlog/**'
+      - 'src/bt/**'
+      - 'src/types.ts'
+      - 'e2e/live-curve.pw.ts'
+      - 'playwright.live-curve.config.ts'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/live-curve.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  live-curve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Verify live receipt curves and draft recovery
+        run: npx playwright test --config playwright.live-curve.config.ts
+      - name: Upload live and saved curve screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-brew-curve-walkthrough
+          path: test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
