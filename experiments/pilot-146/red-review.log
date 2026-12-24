@@ -1,0 +1,122 @@
+chromium activation/raw fidelity PASS
+chromium snapshot change before activation PASS
+chromium raw write after commit PASS
+chromium live old tab writes after activation PASS
+chromium two-tab same revision PASS
+chromium delete + marker atomic PASS
+chromium anchored append and duplicate PASS
+chromium transaction abort PASS
+chromium opaque raw rejected before writes PASS
+chromium duplicate identity PASS
+chromium foreign domain and active session refused PASS
+chromium missing IDB after marker PASS
+chromium injected quota abort (not real hardware exhaustion) PASS
+chromium unknown legacy marker domain PASS
+chromium mismatched marker refuses without fallback PASS
+chromium missing row despite marker -> recovery PASS
+chromium actual blocked version upgrade, no blind downgrade PASS
+chromium precision guard and production key refusal PASS
+chromium recovery export ignores foreign values FAIL Error: page.evaluate: PilotError: FOREIGN_KEY
+    at fail (http://127.0.0.1:43146/pilot.mjs:7:25)
+    at guard (http://127.0.0.1:43146/pilot.mjs:14:105)
+    at witness (http://127.0.0.1:43146/pilot.mjs:16:20)
+    at Module.exportEvidence (http://127.0.0.1:43146/pilot.mjs:107:34)
+    at async eval (eval at evaluate (:370:30), <anonymous>:1:19)
+    at async <anonymous>:381:23
+chromium evidence envelope cannot masquerade as backup FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ undefined
+- 'brewmate-pilot146-evidence'
+
+chromium every distinct observed legacy snapshot retained FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    '[1]',
+-   '[2]'
+  ]
+
+chromium non-json measurement refuses before mutation FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   null,
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID'
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY'
+  ]
+
+chromium late witness before readwrite rejects PASS
+chromium absent IDB cannot be recreated with marker PASS
+chromium nonempty store refuses initial activation PASS
+chromium witness hash tamper rejected PASS
+chromium authority dbId changes before write transaction PASS
+chromium injected blocked request has explicit reason PASS
+chromium injected versionchange closes live connection PASS
+webkit activation/raw fidelity PASS
+webkit snapshot change before activation PASS
+webkit raw write after commit PASS
+webkit live old tab writes after activation PASS
+webkit two-tab same revision PASS
+webkit delete + marker atomic PASS
+webkit anchored append and duplicate PASS
+webkit transaction abort PASS
+webkit opaque raw rejected before writes PASS
+webkit duplicate identity PASS
+webkit foreign domain and active session refused PASS
+webkit missing IDB after marker PASS
+webkit injected quota abort (not real hardware exhaustion) PASS
+webkit unknown legacy marker domain PASS
+webkit mismatched marker refuses without fallback PASS
+webkit missing row despite marker -> recovery PASS
+webkit actual blocked version upgrade, no blind downgrade PASS
+webkit precision guard and production key refusal PASS
+webkit recovery export ignores foreign values FAIL Error: page.evaluate: Error: FOREIGN_KEY
+webkit evidence envelope cannot masquerade as backup FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ undefined
+- 'brewmate-pilot146-evidence'
+
+webkit every distinct observed legacy snapshot retained FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    '[1]',
+-   '[2]'
+  ]
+
+webkit non-json measurement refuses before mutation FAIL AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   null,
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID',
++   'DUPLICATE_ID'
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY',
+-   'RAW_FIDELITY'
+  ]
+
+webkit late witness before readwrite rejects PASS
+webkit absent IDB cannot be recreated with marker PASS
+webkit nonempty store refuses initial activation PASS
+webkit witness hash tamper rejected PASS
+webkit authority dbId changes before write transaction PASS
+webkit injected blocked request has explicit reason PASS
+webkit injected versionchange closes live connection PASS

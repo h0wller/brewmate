@@ -1,0 +1,177 @@
+[
+  {
+    "name": "late witness before readwrite rejects",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium late witness before readwrite rejects",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ null\n- 'LEGACY_DIVERGED'\n"
+        },
+        {
+          "name": "webkit late witness before readwrite rejects",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ null\n- 'LEGACY_DIVERGED'\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "absent IDB cannot be recreated with marker",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium absent IDB cannot be recreated with marker",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert(!r.databases.some(db=>db.name==='bm146-synthetic-authority'))\n"
+        },
+        {
+          "name": "webkit absent IDB cannot be recreated with marker",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert(!r.databases.some(db=>db.name==='bm146-synthetic-authority'))\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "nonempty store refuses initial activation",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium nonempty store refuses initial activation",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ null\n- 'ALREADY_ACTIVATED'\n"
+        },
+        {
+          "name": "webkit nonempty store refuses initial activation",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ null\n- 'ALREADY_ACTIVATED'\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "witness hash tamper rejected",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium witness hash tamper rejected",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'ACTIVE'\n- 'RECOVERY'\n"
+        },
+        {
+          "name": "webkit witness hash tamper rejected",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'ACTIVE'\n- 'RECOVERY'\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "authority dbId changes before write transaction",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium authority dbId changes before write transaction",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\nnull !== 'RECOVERY'\n"
+        },
+        {
+          "name": "webkit authority dbId changes before write transaction",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\nnull !== 'RECOVERY'\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "injected blocked request has explicit reason",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium injected blocked request has explicit reason",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'OPEN_TIMEOUT'\n- 'UPGRADE_BLOCKED'\n"
+        },
+        {
+          "name": "webkit injected blocked request has explicit reason",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'OPEN_TIMEOUT'\n- 'UPGRADE_BLOCKED'\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "injected versionchange closes live connection",
+    "caught": true,
+    "exit": 1,
+    "qa": {
+      "expected": 2,
+      "executed": 2,
+      "passed": 0,
+      "failed": 2,
+      "complete": true,
+      "success": false,
+      "results": [
+        {
+          "name": "chromium injected versionchange closes live connection",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'ACTIVE'\n- 'UNAVAILABLE'\n"
+        },
+        {
+          "name": "webkit injected versionchange closes live connection",
+          "pass": false,
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'ACTIVE'\n- 'UNAVAILABLE'\n"
+        }
+      ]
+    }
+  }
+]

@@ -196,7 +196,8 @@
       "dot/cupping-stage-readiness": false,
       "dot/cupping-wet-aroma-prompt": false,
       "dot/cupping-room-history": false,
-      "feat/pilot-room-host": false
+      "feat/pilot-room-host": false,
+      "dot/pilot-146-synthetic-idb": false
     }
   }
 }
