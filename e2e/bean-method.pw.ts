@@ -442,7 +442,7 @@ for (const { width, setting } of [{ width: 320, setting: '24 клика' }, { wi
   })
 }
 
-for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-before-apply', 'profile-changed-before-save'] as const) {
+for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-before-apply', 'profile-changed-before-save', 'invalid-mass-then-stale'] as const) {
   test(`new recipe history respects evidence and grinder: ${scenario}`, async ({ page, context }) => {
     const bean = { id: 'history-lot', name: 'Тестовый лот', roastDate: '2026-05-01', createdAt: 1 }
     const home = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
@@ -488,9 +488,20 @@ for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-be
     }
     await expect(setting).toHaveValue(offeredHistory ? '23 клика' : '')
     await page.getByLabel('Название', { exact: true }).fill('Новый план')
+    if (scenario === 'invalid-mass-then-stale') {
+      const dose = page.getByRole('textbox', { name: 'Кофе, г', exact: true })
+      await dose.fill('')
+      await button('Сохранить').press('Enter')
+      await expect(dose).toBeFocused()
+      await expect(dose).toHaveAttribute('aria-invalid', 'true')
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+      await changeProfileElsewhere()
+      await dose.fill('17')
+      await expect(dose).not.toHaveAttribute('aria-invalid', 'true')
+    }
     if (scenario === 'profile-changed-before-save') await changeProfileElsewhere()
     await button('Сохранить').click()
-    if (scenario === 'profile-changed-before-save') {
+    if (scenario === 'profile-changed-before-save' || scenario === 'invalid-mass-then-stale') {
       await expect(page.getByRole('alert')).toContainText('Профиль кофемолки изменился')
       await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Новый план')
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])

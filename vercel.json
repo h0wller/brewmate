@@ -213,7 +213,12 @@
       "dot/saved-ey-report-consistency": false,
       "dot/pwa-offline-ready-nonblocking": false,
       "dot/saved-trial-heading-visible": false,
-      "integration/release-20261224-qa-augmented": false
+      "integration/release-20261224-qa-augmented": false,
+      "dot/water-concentrate-guards": false,
+      "dot/ocr-negated-process": false,
+      "dot/cupping-expired-guest-draft": false,
+      "dot/recipe-positive-mass-guard": false,
+      "integration/release-20261225-481-484": false
     }
   }
 }

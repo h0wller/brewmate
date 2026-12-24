@@ -50,6 +50,91 @@ async function ballot(page: Page, score: string, beforeComplete?: () => Promise<
   await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
 }
 
+for (const sourceRole of ['guest','host'] as const) test(`revealed group report survives native full backup from ${sourceRole} into a clean profile without drafts or credentials`,async ({page:host,browser,baseURL},info)=>{
+  const guestContext=await browser.newContext({baseURL,viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true})
+  const freshContext=await browser.newContext({baseURL,viewport:{width:320,height:740},hasTouch:true,acceptDownloads:true})
+  try {
+    await host.goto('/#/cupping')
+    const entry=host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite=await readInvite(host)
+    const guest=await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    const privateHostNote='HOST-PRIVATE-SYNTHETIC-NOTE'
+    const privateGuestNote='GUEST-PRIVATE-SYNTHETIC-NOTE'
+    await ballot(host,'6',()=>host.getByRole('textbox',{name:'Заметки к качеству'}).fill(privateHostNote),['Кения'])
+    await ballot(guest,'7',()=>guest.getByRole('textbox',{name:'Заметки к качеству'}).fill(privateGuestNote),['Кения'])
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 2 из 2 карточек.')
+    const sourcePage=sourceRole==='host' ? host : guest
+    await expect(sourcePage.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 2 из 2 карточек.')
+    const result=await downloadResults(sourcePage)
+    const id=sourcePage.url().split('/').at(-1)!
+    const reportKey='brewmate.room-report.v1.'+id
+    const sessionKey='bm-room-session:'+id
+    const draftKey='bm-room-draft:'+id
+    await sourcePage.getByRole('button',{name:'Завершить и выйти'}).click()
+    const history=sourcePage.getByRole('region',{name:'История групповых каппингов'})
+    await expect(history.getByText('CVA-104 · Кения',{exact:false})).toBeVisible()
+    const source=await sourcePage.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey)}),{reportKey,sessionKey,draftKey})
+    expect(JSON.parse(source.report!).report).toBe(result)
+    expect(source.draft).toContain(sourceRole==='host' ? privateHostNote : privateGuestNote)
+    expect(JSON.parse(source.session!).kind).toBe(sourceRole)
+    await sourcePage.goto('/#/settings')
+    const backup=sourcePage.getByRole('region',{name:'Резервная копия'})
+    await expect(backup.getByRole('button',{name:'Скачать копию',exact:true})).toBeVisible()
+    const [backupFile]=await Promise.all([sourcePage.waitForEvent('download'),backup.getByRole('button',{name:'Скачать копию',exact:true}).click()])
+    const bytes=await readFile(await backupFile.path())
+    const text=bytes.toString('utf8')
+    const parsed=JSON.parse(text)
+    expect(parsed.personal.roomReports).toEqual([JSON.parse(source.report!)])
+    expect(text.includes(JSON.parse(source.session!).key)).toBe(false)
+    expect(text).not.toContain(privateGuestNote)
+    expect(text).not.toContain(privateHostNote)
+    expect(text).not.toContain('bm-room-session:')
+    expect(text).not.toContain('bm-room-draft:')
+    const fresh=await freshContext.newPage()
+    await fresh.goto('/#/settings')
+    const freshBackup=fresh.getByRole('region',{name:'Резервная копия'})
+    const readFresh=()=>fresh.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey),reportKeys:Object.keys(localStorage).filter(key=>key.startsWith('brewmate.room-report.v1.')),sessionKeys:Object.keys(localStorage).filter(key=>key.startsWith('bm-room-'))}),{reportKey,sessionKey,draftKey})
+    expect(await readFresh()).toEqual({report:null,session:null,draft:null,reportKeys:[],sessionKeys:[]})
+    const restore=async()=>{
+      const [chooser]=await Promise.all([fresh.waitForEvent('filechooser'),freshBackup.getByRole('button',{name:'Загрузить из файла',exact:true}).click()])
+      await chooser.setFiles({name:'group-full-backup.json',mimeType:'application/json',buffer:bytes})
+      await expect(freshBackup.getByText(/Импорт завершён/)).toBeVisible()
+    }
+    await restore()
+    const restored=await readFresh()
+    expect(JSON.parse(restored.report!)).toEqual(JSON.parse(source.report!))
+    expect(restored).toMatchObject({session:null,draft:null,reportKeys:[reportKey],sessionKeys:[]})
+    await fresh.goto('/#/cupping')
+    const imported=fresh.getByRole('region',{name:'История групповых каппингов'})
+    await imported.getByText('CVA-104 · Кения',{exact:false}).click()
+    await expect(imported.getByText(result,{exact:true})).toBeVisible()
+    await freshContext.setOffline(true)
+    try {
+      const [report]=await Promise.all([fresh.waitForEvent('download'),imported.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
+      expect(await readFile(await report.path(),'utf8')).toBe(result)
+      await fresh.screenshot({path:info.outputPath('restored-group-report.png')})
+    } finally { await freshContext.setOffline(false) }
+    await fresh.goto('/#/settings')
+    await restore()
+    expect(await readFresh()).toEqual(restored)
+    await fresh.goto('/#/cupping')
+    await expect(imported.getByText('CVA-104 · Кения',{exact:false})).toHaveCount(1)
+    expect(await sourcePage.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey)}),{reportKey,sessionKey,draftKey})).toEqual(source)
+  } finally { await Promise.all([guestContext.close(),freshContext.close()]) }
+})
+
 test('group room guides stages, synchronizes pause and closes unsubmitted guest on partial reveal', async ({page:host,browser},info) => {
   await host.setViewportSize({width:320,height:740})
   const lots = ['Кения','Руанда','Колумбия']
@@ -1028,4 +1113,151 @@ test('stage clock is not physical cup rest, waiting preserves two lots and final
       } finally { await page.context().setOffline(false) }
     }
   } finally { await guestContext.close() }
+})
+
+test('expired SCA-104 guest can download exact saved own draft and recover from history offline',async ({page:host,browser},info) => {
+  const context = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true})
+  // Deterministic stale UI: hold only the delivered session-key storage event,
+  // never the underlying storage write. This models click before list refresh.
+  type EventGate = {key:string;held:number}
+  await context.addInitScript(() => {
+    const gate:EventGate = {key:'',held:0}
+    Object.defineProperty(window,'__qaRoomSessionEventGate',{value:gate})
+    window.addEventListener('storage',event=>{
+      if (gate.key && event.key === gate.key && event.storageArea === localStorage) {
+        gate.held++
+        event.stopImmediatePropagation()
+      }
+    },true)
+  })
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await context.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    await expect(guest.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+    for (const scale of await scoreScales(guest).all()) await scale.selectOption('7')
+    await guest.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
+    const note = 'Сладкое яблоко · мой локальный черновик'
+    await guest.getByRole('textbox',{name:'Заметки к качеству'}).fill(note)
+    const id = guest.url().split('/').at(-1)!
+    const key = 'bm-room-draft:'+id
+    const readRaw = () => guest.evaluate(key=>localStorage.getItem(key),key)
+    await expect.poll(async()=>JSON.parse(await readRaw() ?? 'null')?.[0]?.affectiveNotes).toBe(note)
+    await expect(guest.getByRole('button',{name:'Отправить оценки'})).toBeEnabled()
+    const saved = (await readRaw())!
+    expect(JSON.parse(saved)[0].quality).toEqual(Array(8).fill(7))
+    expect(JSON.parse(saved)[0].reviewed).toBe(true)
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    const noOwn = '1'.repeat(32)
+    const another = '2'.repeat(32)
+    const hostLocal = '4'.repeat(32)
+    await guest.evaluate(({another,noOwn,hostLocal,raw})=>{
+      localStorage.setItem('bm-room-session:'+another,JSON.stringify({kind:'guest',key:'3'.repeat(32)}))
+      localStorage.setItem('bm-room-draft:'+another,raw.replace('Кения','Другой лот').replace('мой локальный черновик','ЧУЖАЯ КОМНАТА'))
+      localStorage.setItem('bm-room-draft:'+noOwn,raw.replace('мой локальный черновик','БЕЗ СЕССИИ'))
+      localStorage.setItem('bm-room-session:'+hostLocal,JSON.stringify({kind:'host',key:'5'.repeat(32)}))
+      localStorage.setItem('bm-room-ended:'+hostLocal,'expired')
+      localStorage.setItem('bm-room-draft:'+hostLocal,raw.replace('Кения','Другой аккаунт'))
+    },{another,noOwn,hostLocal,raw:saved})
+    let reads=0, posts=0
+    await context.route(/\/api\/cupping-room\?/,async route=>{
+      const path=new URL(route.request().url()).searchParams.get('path')
+      if (path === '/rooms/'+id || path === '/rooms/'+noOwn) {
+        if (route.request().method()==='GET') { reads++; return route.fulfill({status:404,json:{code:'room-not-found'}}) }
+        posts++
+      }
+      await route.continue()
+    })
+    await expect(guest.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible({timeout:12_000})
+    await guest.screenshot({path:info.outputPath('expired-before-download.png')})
+    expect(await readRaw()).toBe(saved)
+    const downloadOwn = async()=>{
+      const btn=guest.getByRole('button',{name:'Скачать сохранённый черновик'})
+      await expect(btn).toBeVisible()
+      const [download]=await Promise.all([guest.waitForEvent('download'),btn.click()])
+      expect(download.suggestedFilename()).toBe('brewmate-cupping-my-draft.json')
+      expect(await readFile(await download.path(),'utf8')).toBe(saved)
+      expect(await readRaw()).toBe(saved)
+      await expect(guest.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+      await expect(guest.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    }
+    await downloadOwn()
+    expect(reads).toBe(1)
+    const sessionKey='bm-room-session:'+id
+    const originalSession=await guest.evaluate(key=>localStorage.getItem(key),sessionKey)
+    expect(originalSession).not.toBeNull()
+    const otherTab=await context.newPage()
+    await otherTab.goto(new URL('/#/cupping',invite).href)
+    await expect(otherTab.getByRole('heading',{name:'Каппинг 🧪'})).toBeVisible()
+    const rejectedStaleDownload=async (replacement:string|null)=>{
+      const button=guest.getByRole('button',{name:'Скачать сохранённый черновик'})
+      await expect(button).toBeVisible()
+      await guest.bringToFront()
+      await guest.evaluate(key=>{
+        const gate=(window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate
+        Object.assign(gate,{key,held:0})
+      },sessionKey)
+      await otherTab.evaluate(({key,replacement})=>{
+        if (replacement===null) localStorage.removeItem(key)
+        else localStorage.setItem(key,replacement)
+      },{key:sessionKey,replacement})
+      const held=()=>guest.evaluate(()=> (window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate.held)
+      await expect.poll(held).toBe(1)
+      expect(await guest.evaluate(key=>localStorage.getItem(key),sessionKey)).toBe(replacement)
+      await expect(button).toBeVisible() // event cannot refresh this stale DOM before click
+      const noDownload=guest.waitForEvent('download',{timeout:1000}).then(()=>false,()=>true)
+      await button.click()
+      expect(await noDownload).toBe(true) // false means stale bytes actually downloaded
+      await expect(guest.getByRole('status').filter({hasText:'Не удалось прочитать сохранённый черновик.'})).toBeVisible()
+      expect(await readRaw()).toBe(saved)
+      expect(await guest.evaluate(key=>localStorage.getItem(key),sessionKey)).toBe(replacement)
+      await otherTab.evaluate(({key,original})=>localStorage.setItem(key,original!),{key:sessionKey,original:originalSession})
+      await expect.poll(held).toBe(2)
+      await guest.evaluate(()=> { (window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate.key='' })
+      await downloadOwn() // positive control: restored original session permits exact same bytes
+    }
+    await rejectedStaleDownload(null)
+    await guest.reload()
+    await expect(guest.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible()
+    await downloadOwn()
+    expect(reads).toBe(1) // confirmed expiry remains terminal across reload
+    const strangerContext=await browser.newContext()
+    try {
+      const stranger=await strangerContext.newPage()
+      await stranger.route(/\/api\/cupping-room\?/,route=>new URL(route.request().url()).searchParams.get('path')==='/rooms/'+id ? route.fulfill({status:404,json:{code:'room-not-found'}}) : route.continue())
+      await stranger.goto(invite)
+      await expect(stranger.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible()
+      await expect(stranger.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    } finally { await strangerContext.close() }
+    await guest.getByRole('button',{name:'Вернуться к каппингам'}).click()
+    const recovery=guest.getByRole('region',{name:'Черновики просроченных комнат'})
+    await expect(recovery).toContainText('Кения')
+    await expect(recovery).not.toContainText('Другой лот')
+    await expect(recovery).not.toContainText('Другой аккаунт')
+    await recovery.locator('summary').click()
+    await context.setOffline(true)
+    try { await downloadOwn() } finally { await context.setOffline(false) }
+    await rejectedStaleDownload(JSON.stringify({kind:'host',key:'6'.repeat(32)}))
+    await otherTab.close()
+    await guest.goto(invite.replace(id,noOwn))
+    await expect(guest.getByText('Не удалось восстановить участие в комнате.',{exact:false})).toBeVisible()
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    await guest.reload()
+    await expect(guest.getByText('Не удалось восстановить участие в комнате.',{exact:false})).toBeVisible()
+    expect(await guest.evaluate(id=>localStorage.getItem('bm-room-session:'+id),noOwn)).toBeNull()
+    expect(await guest.evaluate(id=>localStorage.getItem('bm-room-draft:'+id),noOwn)).toContain('БЕЗ СЕССИИ')
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    expect(posts).toBe(0)
+  } finally { await context.close() }
 })
