@@ -423,6 +423,8 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
   const requests:{method:string;code:string}[]=[]
   let failNext: string|undefined
   let conflictNext=false
+  let vanishNext=false
+  let postGate:Promise<void>|undefined
   const origin=new URL(baseURL!).origin
   const createProfile=async()=>{
     const context=await browser.newContext({baseURL,viewport:{width:390,height:844},serviceWorkers:'block'})
@@ -445,6 +447,9 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
       if (method==='POST') {
         const body=request.postDataJSON()
         expect(body.id).toBe(code)
+        // Hold the first app-level POST before publishing the row: a duplicate
+        // handler's GET still sees no row and cannot hide behind an early insert.
+        if(postGate)await postGate
         if (rows.has(code)) return response({code:'23505',message:'duplicate'},409)
         rows.set(code,{data:body.data,updated_at:body.updated_at})
         return response({id:code},201)
@@ -453,6 +458,11 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
         const previous=rows.get(code)
         expect(url.searchParams.get('id')).toBe('eq.'+code)
         if (!previous || requestHeaders['x-sync-expected-updated-at']!==previous.updated_at) return response({code:'PGRST',message:'SYNC_CAS_CONFLICT'},409)
+        if(vanishNext){
+          vanishNext=false
+          rows.delete(code)
+          return response({code:'P0001',message:'SYNC_CAS_CONFLICT: synthetic row vanished'},409)
+        }
         if(conflictNext){
           conflictNext=false
           const concurrent={...previous.data,logs:[...(Array.isArray(previous.data.logs)?previous.data.logs:[]),cup('race','Чашка третьей записи',30)]}
@@ -493,6 +503,34 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
   }
   const update=(page:typeof a.page)=>cloud(page).getByRole('button',{name:'Обновить журнал'})
   const read=(page:typeof a.page,key:string)=>page.evaluate(k=>localStorage.getItem(k),key)
+  const doubleCreate=async (page:typeof a.page,mode:'native'|'same-tick')=>{
+    const button=cloud(page).getByRole('button',{name:'Создать новый журнал на сервере'})
+    const start=requests.length
+    const beforeSyncAt=JSON.parse((await read(page,'brewmate.sync.v1'))!).lastSyncAt
+    const beforeUrl=page.url()
+    let release!:()=>void
+    postGate=new Promise<void>(resolve=>{release=resolve})
+    try {
+      if(mode==='native')await button.dblclick({delay:0})
+      else await button.evaluate(el=>{
+        el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+        el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+      })
+      await expect.poll(()=>requests.slice(start).filter(x=>x.method==='POST').length).toBeGreaterThan(0)
+      await expect(button).toBeVisible()
+      await expect(button).toBeDisabled()
+      // Let both dispatched events run while the first POST is still uncommitted.
+      // The short observation window is a test harness, not a production lock guarantee.
+      await page.waitForTimeout(200)
+    } finally {release();postGate=undefined}
+    await expect.poll(async()=>JSON.parse((await read(page,'brewmate.sync.v1'))!).lastSyncAt).not.toBe(beforeSyncAt)
+    await page.waitForTimeout(200)
+    expect(requests.slice(start).filter(x=>x.method==='POST')).toHaveLength(1)
+    expect(requests.slice(start).map(x=>x.method)).toEqual(['GET','POST'])
+    await expect(page).toHaveURL(beforeUrl) // no native click fall-through to another control/route
+    await expect(cloud(page).getByText(/Последний успешный обмен:/)).toBeVisible()
+    await expect(update(page)).toBeEnabled()
+  }
   try {
     await seed(a.page,[cup('a','Чашка A',10),cup('shared','Старая версия',10)],{gone:100})
     await seed(b.page,[cup('b','Чашка B',20),cup('shared','Новая версия',20),cup('gone','Удалённая чашка',5)],{})
@@ -552,7 +590,7 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
     await update(a.page).click()
     await expect(create).toBeVisible()
     expect(rows.size).toBe(0)
-    await create.click()
+    await doubleCreate(a.page,'same-tick')
     await expect(cloud(a.page).getByRole('status')).toContainText('данные синхронизированы')
     expect(rows.size).toBe(1)
     const typo=code.slice(0,-1)+(code.endsWith('A')?'B':'A')
@@ -598,6 +636,23 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
       expect(JSON.parse((await read(page,deleted))!)).toEqual({gone:100})
       await expect(cloud(page).getByText(/Последний успешный обмен:/)).toBeVisible()
     }
+    // If an observed row disappears during CAS retry, ordinary Update cannot
+    // recreate it. The next POST requires a new explicit Create action.
+    const beforeVanishing={logs:await read(a.page,logs),deleted:await read(a.page,deleted),config:await read(a.page,'brewmate.sync.v1')}
+    const disappearStart=requests.length
+    vanishNext=true
+    await update(a.page).click()
+    await expect(cloud(a.page).getByRole('status')).toContainText('Сервер не вернул журнал по этому коду')
+    await expect(create).toBeVisible()
+    expect(requests.slice(disappearStart).map(x=>x.method)).toEqual(['GET','PATCH','GET'])
+    expect(rows.size).toBe(0)
+    expect(await read(a.page,logs)).toBe(beforeVanishing.logs)
+    expect(await read(a.page,deleted)).toBe(beforeVanishing.deleted)
+    expect(await read(a.page,'brewmate.sync.v1')).toBe(beforeVanishing.config)
+    await doubleCreate(a.page,'native')
+    expect(rows.size).toBe(1)
+    expect(rows.get(code)?.data.logs).toEqual(JSON.parse(beforeVanishing.logs!))
+    expect(rows.get(code)?.data.deleted).toEqual(JSON.parse(beforeVanishing.deleted!))
     const count=requests.length
     await b.page.reload()
     await expect(cloud(b.page).getByRole('button',{name:'Обновить журнал'})).toBeEnabled()

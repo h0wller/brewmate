@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { exchangePairJournal } from './pairingSession'
 import type { AppData } from './sync/merge'
 import { dataChangesSummary } from './sync/summary'
 import {
   countData, issueQrPair, loadPairHost, newPairKey, pairInviteUrl, pairStatus, revokePair, savePairHost, validPairToken,
 } from './sync/pairing'
+import { SyncJournalUnavailableError } from './sync/sync'
 import { PairRejectedError } from './sync/pairing'
 import type { PairCounts, PairHost } from './sync/pairing'
 import { PairCountsList, PairQr } from './PairingCounts'
@@ -18,6 +19,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
   const id = useId()
   const [host, setHost] = useState<PairHost | null>(() => loadPairHost())
   const [admissionInput, setAdmissionInput] = useState('')
+  const publishing = useRef(false)
   const [busy, setBusy] = useState<'' | 'publish' | 'finish' | 'cancel' | 'revoke'>('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -65,7 +67,8 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
   const failMessage = (e: unknown): string => e instanceof Error ? e.message : String(e)
 
   const startPublish = async (forceNew = false) => {
-    if (busy) return
+    if (busy || publishing.current) return
+    publishing.current = true
     setBusy('publish'); setError(''); setStatus(''); setConfirmRevoke(false)
     let attempted: PairHost | null = null
     try {
@@ -80,11 +83,18 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       setAdmissionInput('')
       // Тот же qrKey для незавершённой публикации — idempotent повтор issueQr.
       const qrKey = reusable?.qrKey && !reusable.qrExpiresAt ? reusable.qrKey : newPairKey()
+      const initialPublish = !reusable || pendingPublish
       const pending: PairHost = { id: sessionId, hostKey, qrKey }
       attempted = pending
-      if (!savePairHost(pending)) throw new Error('Не удалось сохранить доступ на этом устройстве. QR не показан.')
-      setHost(pending); setCounts(null); setRemoteClaimed(false)
-      const result = await exchangePairJournal({ role: 'host', id: sessionId, key: hostKey, admission: admissionKey || undefined, assertBeansIdle, onMerged })
+      // Keep known published credentials on renewal failure; do not make an
+      // existing session look like a new initial publication after reload.
+      if (initialPublish) {
+        if (!savePairHost(pending)) throw new Error('Не удалось сохранить доступ на этом устройстве. QR не показан.')
+        setHost(pending)
+      }
+      setCounts(null); setRemoteClaimed(false)
+      const result = await exchangePairJournal({ role: 'host', id: sessionId, key: hostKey,
+        admission: admissionKey || undefined, allowCreate: initialPublish && validPairToken(admissionKey), assertBeansIdle, onMerged })
       if (!result.apply) throw new Error(result.message || 'Снимок не подтверждён локальной записью. QR не показан.')
       if (!result.failed.length) {
         setCounts(countData(result.merged ?? result.snapshot))
@@ -97,7 +107,9 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
       setCounts(countData(result.merged ?? result.snapshot))
       setStatus('Снимок журнала сохранён на сервере. Покажите QR новому телефону и подтвердите обмен на нём.')
     } catch (e) {
-      if (e instanceof PairRejectedError && (e.code === 'pair-expired' || e.code === 'pair-not-found')) {
+      if (e instanceof SyncJournalUnavailableError && pendingPublish) {
+        setError('Снимок не найден или недоступен. Введите новый одноразовый код допуска и явно повторите публикацию.')
+      } else if (e instanceof SyncJournalUnavailableError || (e instanceof PairRejectedError && (e.code === 'pair-expired' || e.code === 'pair-not-found'))) {
         savePairHost(null); setHost(null); setCounts(null)
         setError(sessionExpiredText)
       } else if (e instanceof PairRejectedError && e.code === 'already-claimed' && attempted) {
@@ -108,6 +120,7 @@ export function PairingSettings({ assertBeansIdle, onMerged }: {
         setError(failMessage(e))
       }
     } finally {
+      publishing.current = false
       setBusy('')
     }
   }
