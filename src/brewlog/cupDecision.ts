@@ -15,9 +15,9 @@ export const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + rec
 /* Явное снятие хранится в том же ключе отдельным значением: одна запись, без отдельного маркера. */
 export const DECISION_CLEARED_VALUE = '__brewmate_cleared__'
 
-export function readDecision(log: BrewLog): Decision | null | undefined {
+export function readDecision(log: BrewLog, read = (key: string) => localStorage.getItem(key)): Decision | null | undefined {
   try {
-    const raw = localStorage.getItem(decisionKey(log))
+    const raw = read(decisionKey(log))
     if (raw === null || raw === DECISION_CLEARED_VALUE) return null
     return decisions.find(option => option === raw)
   } catch { return undefined }
@@ -144,10 +144,11 @@ export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
 }
 
 // A series follows many links. An index avoids scanning the whole journal for every cup.
-export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[] | ReadonlyMap<string, BrewLog | undefined>) {
+export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[] | ReadonlyMap<string, BrewLog | undefined>,
+  read = (key: string) => localStorage.getItem(key)) {
   if (!log.recipeId) return
   try {
-    const raw = localStorage.getItem(sourceKey(log.recipeId))
+    const raw = read(sourceKey(log.recipeId))
     if (!raw) return
     if (!Array.isArray(history)) {
       const link: unknown = JSON.parse(raw)

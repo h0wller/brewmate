@@ -12,13 +12,13 @@ import { calculateCupExtraction, readExtractionMeasurement } from './measurement
 import type { ExtractionRecord } from './records'
 import { setMeasurementDraftActive } from './measurementDraftActivity'
 import { useR2LabCapture } from './readonlyLab/useR2LabCapture'
+import { formatMeasurementNumber } from './measurementFormat'
 
 const fields = [
   ['dryDose', 'Фактическая доза, г (необязательно)'],
   ['beverageMass', 'Масса напитка без тары, г (необязательно)'],
 ] as const
 const empty = { tds: '', beverageMass: '' }
-const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
 export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void
@@ -139,7 +139,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   }
   return <section aria-labelledby={title} className="extraction-entry log-view-section">
     <h2 id={title}>Экстракция</h2>
-    <p id={title + '-help'} className="small">Сохраните TDS или добавьте данные для расчёта EY.</p>
+    <p id={title + '-help'} className="small">Сохраните TDS или добавьте фактическую дозу и массу напитка для расчёта EY собранного напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     <form aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
@@ -211,7 +211,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
               {r2State.kind === 'failed' && <p role="status">Измерение не завершилось. Подключите прибор заново.</p>}
               {r2State.kind === 'disconnected' && <p role="status">Соединение потеряно. Показания сброшены.</p>}
               {r2Result && <>
-                <p role="status">TDS напитка: {format.format(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
+                <p role="status">TDS напитка: {formatMeasurementNumber(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
               </>}
@@ -229,7 +229,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
         const reading = measurement.readings[measurement.selectedReadingIndex]
         const yieldPercent = calculateCupExtraction(measurement)?.yieldPercent
         const source = reading.source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
-        return <li key={r.id}>Замер {i + 1}: TDS {format.format(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + format.format(yieldPercent) + '%'}</li>
+        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}</li>
       })}
     </ul>}
   </section>

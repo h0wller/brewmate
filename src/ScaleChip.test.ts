@@ -7,6 +7,7 @@ const harness = vi.hoisted(() => ({
   refs: [] as any[],
   onData: undefined as ((uuid: string, bytes: Uint8Array) => void) | undefined,
   onDisconnect: undefined as (() => void) | undefined,
+  onConnect: undefined as (() => void) | undefined,
   driver: {
     id: 'futula-test',
     label: 'FUTULA test scale',
@@ -19,6 +20,7 @@ const harness = vi.hoisted(() => ({
     this.refs = []
     this.onData = undefined
     this.onDisconnect = undefined
+    this.onConnect = undefined
   },
 }))
 
@@ -51,12 +53,13 @@ vi.mock('./bt/bt', () => ({
   connectScale: async (
     onData: (uuid: string, bytes: Uint8Array) => void,
     _onInfo: (line: string) => void,
-    onConnect: (deviceName: string) => void,
+    onConnect: (deviceName: string, driver: typeof harness.driver) => void,
     onDisconnect?: () => void,
   ) => {
     harness.onData = onData
     harness.onDisconnect = onDisconnect
-    onConnect('FUTULA test scale')
+    harness.onConnect = () => onConnect('FUTULA test scale', harness.driver)
+    harness.onConnect()
     return {
       name: 'FUTULA test scale',
       write: async () => {},
@@ -94,25 +97,25 @@ function findButton(node: any, text: string): any | undefined {
   return findButton(node.props?.children, text)
 }
 
-function render(onWeight: (reading: unknown) => void) {
+function render(onWeight: (reading: unknown) => void, receiptTrace = false) {
   harness.stateIndex = 0
   harness.refIndex = 0
-  return ScaleChip({ onWeight })
+  return ScaleChip({ onWeight, receiptTrace })
 }
 
 describe('ScaleChip BLE disconnect integration', () => {
   afterEach(() => harness.reset())
 
-  it('does not replay the pre-disconnect reading when site tare is used before a fresh notification', async () => {
+  it.each([false, true])('does not replay the pre-disconnect reading with receiptTrace=%s', async receiptTrace => {
     harness.reset()
     const onWeight = vi.fn()
-    let tree = render(onWeight)
+    let tree = render(onWeight, receiptTrace)
 
     const connect = findButton(tree, 'Подключить весы')
     expect(connect).toBeDefined()
     await connect.props.onClick()
 
-    tree = render(onWeight)
+    tree = render(onWeight, receiptTrace)
     expect(findButton(tree, 'Tare (сайт)')).toBeDefined()
 
     harness.onData?.('0000', new Uint8Array())
@@ -125,22 +128,29 @@ describe('ScaleChip BLE disconnect integration', () => {
     harness.onDisconnect?.()
     expect(onWeight).toHaveBeenLastCalledWith(null)
 
-    tree = render(onWeight)
+    tree = render(onWeight, receiptTrace)
     const siteTareAfterDisconnect = findButton(tree, 'Tare (сайт)')
     expect(siteTareAfterDisconnect).toBeDefined()
     siteTareAfterDisconnect.props.onClick()
     expect(onWeight).toHaveBeenCalledTimes(2)
 
     // A fresh notification after reconnection becomes the new current reading.
+    harness.onConnect?.()
     harness.onData?.('0000', new Uint8Array())
-    tree = render(onWeight)
+    tree = render(onWeight, receiptTrace)
     const siteTareAfterFreshReading = findButton(tree, 'Tare (сайт)')
     expect(siteTareAfterFreshReading).toBeDefined()
     siteTareAfterFreshReading.props.onClick()
 
     expect(onWeight).toHaveBeenCalledTimes(4)
     expect(onWeight.mock.calls[2][0]).toMatchObject({ g: 25.4 })
-    expect(onWeight.mock.calls[3][0]).toMatchObject({
+    if (receiptTrace) {
+      expect(onWeight.mock.calls[3][0]).toBeNull()
+      // Site tare changes interpretation; only the next notification is evidence.
+      harness.onData?.('0000', new Uint8Array())
+      expect(onWeight).toHaveBeenCalledTimes(5)
+    }
+    expect(onWeight.mock.calls[receiptTrace ? 4 : 3][0]).toMatchObject({
       g: 0,
       evidence: { deviceValueG: 25.4, siteTareOffsetG: 25.4 },
     })

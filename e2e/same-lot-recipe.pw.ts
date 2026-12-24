@@ -44,3 +44,80 @@ for (const stale of [false, true]) {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([wrong, cup])
   })
 }
+
+for (const scenario of ['bean','grinder','verdict','cancel-and-confirm','matched','lock-busy'] as const) {
+  test(`same-lot water repeat verifies context after delayed choice: ${scenario}`, async ({page,context}) => {
+    const home = { id:'comandante-c40', label:'Дом', profileId:'01234567-1234-4321-8123-456789abcdef' }
+    const waterA = {name:'План A',gh:0}
+    const waterB = {name:'Чашка B',gh:20}
+    const source = {...cup,id:'water-cup',grind:{size:'medium',setting:'23 клика',grinder:home},waterPlan:waterA,
+      waterSnapshot:scenario==='matched'?waterA:waterB}
+    await context.addInitScript(({bean,source,home})=>{
+      if(localStorage.getItem('brewmate.beans.v1')) return
+      localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+      localStorage.setItem('brewmate.logs.v1',JSON.stringify([source]))
+      localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:home,calibration:{}}))
+      localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([source.id,source.createdAt]),'Повторить')
+    },{bean,source,home})
+    await page.setViewportSize({width:320,height:844})
+    await page.goto('/#/beans/lot-a')
+    await page.getByRole('button',{name:'V60',exact:true}).click()
+    await page.getByRole('button',{name:'15 г',exact:true}).click()
+    const card=page.getByRole('region',{name:'Рецепт из журнала для этой партии'})
+    await card.getByRole('button',{name:'Заварить по плану из журнала'}).click()
+    const dialog=page.getByRole('dialog',{name:'Какую воду взять для повтора?'})
+    const recipes=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))
+    if(scenario==='matched') {
+      await expect(dialog).toHaveCount(0)
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      expect(await recipes()).toMatchObject([{waterPlan:waterA}])
+      return
+    }
+    await expect(dialog).toBeVisible()
+    expect(await recipes()).toEqual([])
+    if(scenario==='cancel-and-confirm') {
+      await dialog.getByRole('button',{name:'Отмена',exact:true}).click()
+      await expect(dialog).toHaveCount(0)
+      expect(await recipes()).toEqual([])
+      await card.getByRole('button',{name:'Заварить по плану из журнала'}).click()
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      expect(await recipes()).toMatchObject([{waterPlan:waterB}])
+      expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([source])
+      return
+    }
+    const other=await context.newPage()
+    await other.goto('/')
+    if(scenario==='lock-busy') {
+      await other.evaluate(async()=>{
+        let entered!:()=>void
+        const ready=new Promise<void>(resolve=>{entered=resolve})
+        void navigator.locks.request('brewmate:bean-recipe-create:v1',()=>new Promise<void>(resolve=>{
+          Object.assign(window,{releaseWaterFixtureLock:resolve})
+          entered()
+        }))
+        await ready
+      })
+      await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+      await expect(dialog.getByRole('alert')).toContainText('В другой вкладке уже сохраняется рецепт')
+      expect(await recipes()).toEqual([])
+      await other.evaluate(()=>(window as unknown as {releaseWaterFixtureLock:()=>void}).releaseWaterFixtureLock())
+      await other.close()
+      await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      expect(await recipes()).toMatchObject([{waterPlan:waterB}])
+      return
+    }
+    await other.evaluate(({scenario,bean,source,home})=>{
+      if(scenario==='bean')localStorage.setItem('brewmate.beans.v1',JSON.stringify([{...bean,roastDate:'2026-12-02'}]))
+      if(scenario==='grinder')localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:{...home,label:'Работа',profileId:'01234567-1234-4321-8123-456789abcdee'},calibration:{}}))
+      if(scenario==='verdict')localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([source.id,source.createdAt]),'Не повторять')
+    },{scenario,bean,source,home})
+    await other.close()
+    await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+    await expect(dialog.getByRole('alert')).toContainText(scenario==='bean'?'Партия изменилась':'Чашка или настройки изменились')
+    expect(await recipes()).toEqual([])
+    await expect(dialog).toBeVisible()
+  })
+}

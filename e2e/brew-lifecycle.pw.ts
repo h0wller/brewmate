@@ -267,6 +267,19 @@ test('opening a saved profile trial offline focuses its visible heading without 
           await page.keyboard.type(' о пробе')
           await expect(notes).toHaveValue('Заметка о пробе')
           await expect(notes).toBeFocused()
+
+          // Returning to the bean leaves the previous route's history intact.
+          // Re-open by the actual keyboard-operable link after returning.
+          await page.goBack()
+          await expect(page).toHaveURL(/#\/beans\/trial-bean$/)
+          await expect(link).toBeVisible()
+          await link.focus()
+          await expect(link).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page).toHaveURL(/#\/journal\/trial%2F3$/)
+          await expect(heading).toBeInViewport({ ratio: 1 })
+          await expect(heading).toBeFocused()
+          await expect(notes).toHaveValue('Заметка о пробе')
         } finally {
           await context.close()
         }
@@ -1001,7 +1014,14 @@ test.describe('V60 actual brew duration and recovery', () => {
     await page.goto(route)
     await page.reload()
     await dismissOfflineReadyPrompt(page)
-    await expect(page.getByText('Чашка уже записана в журнал.')).toBeVisible()
+    // The timer region also contains an always-mounted (usually empty) scale
+    // status, so select the persisted-recovery status by its visible text.
+    await expect(page.getByRole('region', { name: 'Таймер заваривания' }).getByRole('status')
+      .filter({ hasText: 'Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.' }))
+      .toHaveText('Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.')
+    // The label alone is not evidence that the pending draft may be deleted.
+    expect(await read(page, logsKey)).toEqual(stored)
+    expect(await read(page, draftKey)).toEqual(draft)
     await page.evaluate(() => sessionStorage.removeItem('deny-v60-cleanup'))
     await page.getByRole('button', { name: 'Открыть чашку', exact: true }).click()
     await expect(page).toHaveURL(cupUrl)

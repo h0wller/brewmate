@@ -2,9 +2,8 @@ import type { BrewLog } from '../types'
 import { readExtractionHistory } from '../extraction/history'
 import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
 import { EXTRACTION_RECORDS_KEY } from '../extraction/storedHistoryReader'
+import { formatMeasurementNumber as number } from '../extraction/measurementFormat'
 
-const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
-const number = (value: number) => value > 0 && value < 0.005 ? '<0,01' : format.format(value)
 const visibleLimit = 3
 
 /** Only confirmed, cup-anchored observations; no raw identifiers, instrument
