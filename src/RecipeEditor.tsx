@@ -13,7 +13,8 @@ import type { GrindSize } from './grinders/size'
 import { METHODS, SWITCH_STARTER_NOTES } from './beans/engine'
 import { brewingMethods, recipeBeanLabel, recipeSuggestion, starter, type BrewMethod } from './recipeStart'
 import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grind'
-import { grindFor } from './grinders/profile'
+import { assertProfileWritable, grindFor, GRINDER_KEY, loadProfile } from './grinders/profile'
+import { readConfirmedSection } from './useConfirmedSection'
 import { recipeGrindView } from './grinders/recipeSetting'
 import { fromDose, fromWater, ratioOf } from './recipeScale'
 import type { Base } from './recipeScale'
@@ -28,6 +29,7 @@ import { PLAN_ORIGIN_LABEL, editedSource } from './planOrigin'
 
 type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 interface AppliedPlan {
+  fromCup: boolean
   kind: 'history' | 'roaster' | 'base'
   source: string
   reason: string
@@ -40,6 +42,15 @@ interface AppliedPlan {
 const samePlanFields = (a: PlanFields, b: PlanFields) =>
   a.doseG === b.doseG && a.waterG === b.waterG && a.tempC === b.tempC && a.waterTdsBand === b.waterTdsBand &&
   JSON.stringify(a.steps) === JSON.stringify(b.steps) && JSON.stringify(a.grind) === JSON.stringify(b.grind)
+
+const historyGrindChanged = 'Профиль кофемолки изменился или не подтверждён. Обновите редактор и выберите настройки заново.'
+
+// Read only: a stale editor must not copy a cup's old setting after another tab changes the grinder.
+function cupGrindStillCurrent(grind: Grind | undefined) {
+  if (!grind?.setting && !grind?.grinder) return true
+  const confirmed = readConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable)
+  return confirmed.raw !== undefined && sameGrinderProfile(grind.grinder, confirmed.value.grinder)
+}
 
 export function RecipeEditor({
   initial,
@@ -89,7 +100,7 @@ export function RecipeEditor({
   const { beanId: selectedBean, beanRoastDate } = r
   const selectedLot = findLotReference(beans.find(bean => bean.id === selectedBean)?.name ?? '')
   const suggestion = useMemo(() => recipeSuggestion(method, { beanId: selectedBean, beanRoastDate },
-    recipes, logs, deleted, selectedLot), [method, selectedBean, beanRoastDate, recipes, logs, deleted, selectedLot])
+    recipes, logs, deleted, selectedLot, { grinder: profile.grinder }), [method, selectedBean, beanRoastDate, recipes, logs, deleted, selectedLot, profile.grinder])
   const { historical, source, plan } = suggestion
   // The method template supplies a size, not a setting on a particular dial.
   // Never replace a setting from a saved plan or journal with today's grinder.
@@ -110,6 +121,7 @@ export function RecipeEditor({
   const [roasterEdited, setRoasterEdited] = useState(false)
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
+  const [offerError, setOfferError] = useState('')
   const [saveFailure,setSaveFailure] = useState<RecipeSaveFailure>()
   const [baseline] = useState(editSnapshot)
   const [showConverter, setShowConverter] = useState(false)
@@ -138,6 +150,11 @@ export function RecipeEditor({
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
 
   const takeSettings = () => {
+    if (suggestion.logId && !cupGrindStillCurrent(plan.grind)) {
+      setOfferError(historyGrindChanged)
+      return
+    }
+    setOfferError('')
     const { doseG, waterG, tempC, steps, waterTdsBand } = plan
     update({ ...r, method, doseG, waterG, tempC, steps, grind: offeredGrind,
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
@@ -145,6 +162,7 @@ export function RecipeEditor({
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
     setBorrowedGrind(historical)
     setAppliedPlan({
+      fromCup: suggestion.logId !== undefined,
       kind: suggestion.kind, source: suggestion.source, reason: suggestion.reason,
       considered: suggestion.considered,
       ...(suggestion.lot ? { lotSourceUrl: suggestion.lot.source.url } : {}),
@@ -221,6 +239,11 @@ export function RecipeEditor({
         return
       }
     }
+    if (appliedPlan?.fromCup && JSON.stringify(r.grind) === JSON.stringify(appliedPlan.plan.grind) &&
+        !cupGrindStillCurrent(r.grind)) {
+      setErrorMsg(historyGrindChanged)
+      return
+    }
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
@@ -290,6 +313,7 @@ export function RecipeEditor({
               onChange={event => {
                 const bean = beans.find(item => item.id === event.target.value)
                 setAppliedPlan(null)
+                setOfferError('')
                 set({ beanId: bean?.id, beanRoastDate: typeof bean?.roastDate === 'string' ? bean.roastDate || undefined : undefined })
               }}>
               <option value="">Без привязки к зерну</option>
@@ -315,7 +339,7 @@ export function RecipeEditor({
           <h2>Зерно и метод</h2>
           {beanChooser}
           <label className="recipe-method">Метод
-            <select className="select" value={method} onChange={e => { setMethod(e.target.value as BrewMethod); setAppliedPlan(null) }}>
+            <select className="select" value={method} onChange={e => { setMethod(e.target.value as BrewMethod); setAppliedPlan(null); setOfferError('') }}>
               {brewingMethods.map(key => <option key={key} value={key}>{METHODS[key].label}</option>)}
             </select>
           </label>
@@ -343,6 +367,7 @@ export function RecipeEditor({
               <ol>{plan.steps.map((step, i) => <li key={i}>{step.duration} с · до {step.pourTo} г · {step.note}</li>)}</ol>
             </details>
             <p className="small">Заменит дозу, воду, температуру, помол и шаги.{!plan.grind && ' Помол будет очищен.'}</p>
+            {offerError && <p className="small" role="alert">{offerError}</p>}
             <button type="button" className="btn" onClick={takeSettings}>Взять настройки</button>
             {switching && <button type="button" className="btn secondary" onClick={() => setMethod(r.method as BrewMethod)}>
               Оставить {METHODS[r.method as BrewMethod].label}

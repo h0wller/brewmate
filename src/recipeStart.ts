@@ -1,4 +1,4 @@
-import type { BeanProfile, BrewLog, Recipe } from './types'
+import type { BeanProfile, BrewLog, Grind, Recipe } from './types'
 import { METHODS, methodSteps } from './beans/engine'
 import type { LotReference } from './beans/lotReference'
 import { confirmedRoasterSource } from './beans/roasterPlan'
@@ -7,6 +7,7 @@ import { hasUserReportedBrewLogField } from './brewlog/provenance'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { firstBrewPlan } from './firstBrew'
 import { canRepeatStoredPlan } from './storage'
+import { sameGrinderProfile } from './grinders/grind'
 
 export const brewingMethods = ['v60', 'hario-switch', 'french', 'aero', 'drip', 'moccamaster'] as const
 export type BrewMethod = typeof brewingMethods[number]
@@ -45,7 +46,7 @@ export function starter(method: BrewMethod): Settings {
 
 export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId' | 'beanRoastDate'>,
   recipes: readonly Recipe[], logs: readonly BrewLog[], deleted: Record<string, number>,
-  lot?: LotReference): RecipeSuggestion {
+  lot?: LotReference, newPlan?: { grinder?: Grind['grinder'] }): RecipeSuggestion {
   const match = (item: Recipe | BrewLog) => bean.beanId && item.beanId === bean.beanId &&
     item.beanRoastDate === bean.beanRoastDate && item.method === method &&
     !(Object.hasOwn(deleted, item.id) && deleted[item.id] >= (item.updatedAt ?? 0))
@@ -63,23 +64,33 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
       considered: [...considered, `Источник · «${recipe.title}»`],
     })
   }
+  let balancedHistory: RecipeSuggestion | undefined
   for (const log of logs) {
     if (!match(log)) continue
     const decision = readDecision(log)
-    if (decision !== 'Повторить' && !(decision === null && hasUserReportedBrewLogField(log, 'rating') &&
+    if (decision !== 'Повторить' && !(decision === null && !balancedHistory && log.taste === 'balanced' &&
+      hasUserReportedBrewLogField(log, 'taste') && hasUserReportedBrewLogField(log, 'rating') &&
       (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
     const plan = repeatPlanFromLog(log)
     if (plan && canRepeatStoredPlan(log)) {
+      // A new plan must not copy a setting from a different/unconfirmed physical grinder.
+      // The bean card, without newPlan context, only links to the original cup.
+      if (newPlan && (plan.grind?.setting || plan.grind?.grinder) &&
+          !sameGrinderProfile(plan.grind?.grinder, newPlan.grinder)) continue
       const rating = hasUserReportedBrewLogField(log, 'rating') ? log.rating + '/5' : undefined
       const source = ['Чашка', log.title, decision, rating].filter(Boolean).join(' · ')
-      return withLot({
+      const suggestion = withLot({
         historical: true, logId: log.id, startedAt: log.startedAt, source, plan,
         kind: 'history',
-        reason: decision === 'Повторить' ? 'В прошлой чашке ты отметил «Повторить».' : `Оценка прошлой чашки ${log.rating}/5.`,
+        reason: decision === 'Повторить' ? 'В прошлой чашке ты отметил «Повторить».' : `В прошлой чашке ты отметил баланс и оценку ${log.rating}/5.`,
         considered: [...considered, `Источник · «${log.title}»`],
       })
+      // Preserve list order within each evidence level; an explicit choice wins.
+      if (decision === 'Повторить') return suggestion
+      balancedHistory = suggestion
     }
   }
+  if (balancedHistory) return balancedHistory
   for (const recipe of recipes) {
     if (!match(recipe)) continue
     const confirmed = confirmedRoasterSource(recipe)
