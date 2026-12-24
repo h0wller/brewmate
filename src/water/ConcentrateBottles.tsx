@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { uid } from '../storage'
+import { downloadText } from '../download'
 import { concentrateSalts, saltAxis, type ConcentrateSalt } from './concentrates'
 import {
-  bottleUnit, describeBottle, loadBottles, saltLabels, saveBottles,
+  BOTTLES_KEY, bottleUnit, describeBottle, loadBottles, saltLabels, saveBottles,
   type ConcentrateAxis, type ConcentrateBottle,
 } from './bottles'
 import { parseAmount } from './profiles'
@@ -52,7 +53,20 @@ export function ConcentrateBottles({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
-  if (!bottles) return <p role="alert">Не удалось прочитать концентраты. Данные не изменены.</p>
+  function downloadRawBottles() {
+    try {
+      const raw = localStorage.getItem(BOTTLES_KEY)
+      if (raw === null) throw new Error()
+      downloadText('brewmate-concentrates-recovery.txt', raw, 'text/plain;charset=utf-8')
+      setNotice('Создан файл восстановления без изменений. Это не полная резервная копия и не файл для обычного импорта.')
+    } catch { setNotice('Не удалось прочитать исходные концентраты. Данные не изменены.') }
+  }
+
+  if (!bottles) return <div>
+    <p role="alert">Не удалось прочитать концентраты. Данные не изменены.</p>
+    <button type="button" className="btn secondary" onClick={downloadRawBottles}>Скачать исходные данные концентратов</button>
+    <p role="status">{notice}</p>
+  </div>
 
   const mass = basis === 'mass'
   const concUnit = mass ? 'мг/кг' : 'мг/л'

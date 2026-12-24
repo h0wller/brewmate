@@ -533,3 +533,36 @@ test('scientific audit: volume mixer does not offer contrary hydrate and retains
   await expect(form.getByText('Ион (Ca/Mg) не подтверждён; указана только GH.', {exact:true})).toHaveCount(0)
   await noOverflow(page)
 })
+
+const legacyMassRaw = JSON.stringify([{id:'legacy',name:'Legacy invalid',axis:'gh',basis:'mass',salt:'CaCl2-2H2O',massG:10,finalG:10}],null,2)+'\n'
+test('scientific recovery: refused legacy bottle has exact raw download and separate incomplete backup',async({page,context},info)=>{
+  await page.setViewportSize({width:320,height:740})
+  await page.goto('/#/lab/water');await dismissPrompt(page)
+  await page.evaluate(({key,raw})=>{localStorage.setItem(key,raw);localStorage.setItem('brewmate.sync.v1','SECRET_SENTINEL')},{key:BOTTLES_KEY,raw:legacyMassRaw})
+  await page.reload();await dismissPrompt(page)
+  await expect(page.getByText('Не удалось прочитать концентраты. Данные не изменены.',{exact:true}).first()).toBeVisible()
+  await expect(record(page,'Legacy invalid')).toHaveCount(0)
+  await context.setOffline(true)
+  // Another tab can have written new raw since the warning appeared: download the current value at click time.
+  const late=legacyMassRaw+' '
+  await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key:BOTTLES_KEY,raw:late})
+  const rawDownload=page.waitForEvent('download');await button(page,'Скачать исходные данные концентратов').click()
+  const rawFile=await rawDownload;const rawPath=info.outputPath('raw-bottles.txt');await rawFile.saveAs(rawPath)
+  expect(await readFile(rawPath,'utf8')).toBe(late)
+  await expect(page.getByRole('status').filter({hasText:'не полная резервная копия'})).toBeVisible()
+  await noOverflow(page)
+  await page.goto('/#/settings');await dismissPrompt(page)
+  const fullDownload=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+  const fullFile=await fullDownload;expect(fullFile.suggestedFilename()).toMatch(/concentrates-recovery.*\.txt$/)
+  const fullPath=info.outputPath('settings-recovery.txt');await fullFile.saveAs(fullPath);expect(await readFile(fullPath,'utf8')).toBe(late)
+  await expect(backup(page).getByRole('status')).toContainText('не полная резервная копия')
+  const otherDownload=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать отдельную копию из памяти'}).click()
+  const otherFile=await otherDownload;const otherPath=info.outputPath('remaining.json');await otherFile.saveAs(otherPath)
+  const other=await readFile(otherPath,'utf8');expect(JSON.parse(other)).not.toHaveProperty('waterConcentrates');expect(other).not.toContain('SECRET_SENTINEL')
+  await expect(backup(page).getByRole('status')).toContainText('концентраты')
+  expect(await page.evaluate(key=>localStorage.getItem(key),BOTTLES_KEY)).toBe(late)
+  // An import of invalid values must fail before any write, even after raw recovery.
+  const upload=backup(page).locator('input[type=file]');await upload.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({app:'brewmate',version:1,waterConcentrates:JSON.parse(late)}))})
+  await expect(backup(page).getByRole('status')).toContainText('Проверь данные концентратов')
+  expect(await page.evaluate(key=>localStorage.getItem(key),BOTTLES_KEY)).toBe(late)
+})

@@ -9,7 +9,7 @@ import type { DialInProfile } from './beans/dialInProfile'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import { loadWaterProfiles } from './water/profiles'
-import { loadBottles } from './water/bottles'
+import { BOTTLES_KEY, loadBottles } from './water/bottles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { collectPersonalBackup, unreadableCva } from './backupPersonal'
@@ -307,12 +307,33 @@ export function prepareLocalBackupDownload(
     notices.push('Копия неполная. Не удалось прочитать профили воды.')
   }
   let waterConcentrates: ReturnType<typeof loadBottles> = []
+  let bottleRaw: string | null | undefined
+  const assertBottlesUnchanged = () => {
+    if (bottleRaw !== undefined && localStorage.getItem(BOTTLES_KEY) !== bottleRaw) {
+      throw new Error('Концентраты изменились во время создания копии. Повторите действие.')
+    }
+  }
   try {
-    waterConcentrates = loadBottles()
+    const raw = localStorage.getItem(BOTTLES_KEY)
+    bottleRaw = raw
+    waterConcentrates = loadBottles({ getItem: () => raw })
   } catch {
-    notices.push('Копия неполная. Не удалось прочитать концентраты.')
+    if (!memoryOnly && typeof bottleRaw === 'string') {
+      assertBottlesUnchanged()
+      return {
+        filename: `brewmate-concentrates-recovery-${exportedAt.slice(0, 10)}.txt`,
+        text: bottleRaw,
+        notice: 'Создан файл восстановления концентратов без изменений. Это не полная резервная копия и не файл для обычного импорта. Для остальных данных скачайте отдельную копию из памяти.',
+        recovery: true,
+      }
+    }
+    // Preserve the existing explicitly labelled emergency memory fallback if
+    // the journal/storage was already unavailable, but never call it complete.
+    if (!memoryOnly && !fromMemory) throw new Error('Не удалось прочитать исходные концентраты. Полная копия не создана.')
+    notices.push('Копия неполная: концентраты не включены. Скачайте исходные данные в разделе воды отдельно.')
   }
   const content = { ...backup, ...personalSection(notices), ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
+  assertBottlesUnchanged()
   const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
