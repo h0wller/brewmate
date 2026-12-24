@@ -14,6 +14,15 @@
   box-shadow: 0 8px 32px rgb(0 0 0 / 35%);
 }
 
+/* Passive offline readiness lives after the main content, never on top of it. */
+.pwa-update-ready {
+  position: static;
+  z-index: auto;
+  width: min(100%, 532px);
+  margin: 16px auto 0;
+  box-shadow: none;
+}
+
 .pwa-update p {
   margin: 7px 0 0;
   color: #c4c4cc;
@@ -63,15 +72,15 @@
 
 @media (min-width: 900px) {
   /* A pending reload must not scroll the desktop navigation out of reach. */
-  #root:has(.timer-page):has(.pwa-update) .masthead {
+  #root:has(.timer-page):has(.pwa-update:not(.pwa-update-ready)) .masthead {
     position: sticky;
     top: 0;
     z-index: 20;
     background: var(--bmux-bg);
     padding-block: 6px;
   }
-  html:has(.timer-page):has(.pwa-update) { scroll-padding-top: 76px; }
-  #root:has(.timer-page) .pwa-update {
+  html:has(.timer-page):has(.pwa-update:not(.pwa-update-ready)) { scroll-padding-top: 76px; }
+  #root:has(.timer-page) .pwa-update:not(.pwa-update-ready) {
     inset-inline: auto 24px;
     bottom: 90px;
     width: min(38vw, 460px);
