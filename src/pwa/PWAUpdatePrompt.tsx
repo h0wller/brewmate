@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { createDeferredReloadController } from './deferredReload'
 import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
+import { hasRoomActivity, subscribeRoomActivity } from '../cupping/roomActivity'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
 import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/measurementDraftActivity'
 import './updatePrompt.css'
@@ -123,12 +124,13 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
     isBrewTimerActive,
   )
   const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
+  const roomBusy = useSyncExternalStore(subscribeRoomActivity, hasRoomActivity, hasRoomActivity)
   const measurementBusy = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasPendingCvaDraft() || hasMeasurementDraft() || isBrewTimerActive()
+      return pending > 0 || saving || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
@@ -155,7 +157,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, cvaBusy, measurementBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
 
   if (!reloadPending && (!offlineReady || !showOfflineReady)) return null
 
@@ -170,6 +172,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
         <>
           <strong>Обновление ожидает сохранения пробы</strong>
           <p>Открой «Каппинг» и сохрани пробу CVA. После этого BrewMate обновится сам.</p>
+        </>
+      ) : reloadPending && roomBusy ? (
+        <>
+          <strong>Обновление ожидает завершения каппинга</strong>
+          <p>Сохраните оценки и выйдите из комнаты. BrewMate обновится после этого.</p>
         </>
       ) : reloadPending && measurementBusy ? (
         <>

@@ -191,7 +191,12 @@
       "dot/ai-request-reliability": false,
       "dot/bean-async-protection": false,
       "dot/unified-bean-entry": false,
-      "integrate/dot-438-439-440": false
+      "integrate/dot-438-439-440": false,
+      "dot/cupping-complete": false,
+      "dot/cupping-stage-readiness": false,
+      "dot/cupping-wet-aroma-prompt": false,
+      "dot/cupping-room-history": false,
+      "feat/pilot-room-host": false
     }
   }
 }

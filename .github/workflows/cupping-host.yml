@@ -1,0 +1,46 @@
+name: Cupping host accounts
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cupping-host.yml'
+      - 'experiments/cupping-room/deployment-storage.sql'
+      - 'experiments/cupping-room/host-accounts.sql'
+      - 'experiments/cupping-room/issue-organizer-code.sql'
+      - 'qa/room-cva/host*'
+      - 'qa/room-cva/provision-host.mjs'
+      - 'qa/room-cva/readInvite.ts'
+      - 'qa/room-cva/test-host.sh'
+      - 'qa/room-cva/vite.host.config.ts'
+      - 'playwright.room-host.config.ts'
+      - 'src/cupping/**'
+      - 'src/CuppingList.tsx'
+      - 'server/cupping*'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  host-auth-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Install pinned QR decoder for local QA
+        run: npm install --prefix "$RUNNER_TEMP/host-qa" --no-audit --no-fund jsqr@1.4.0
+      - name: Verify isolated PostgreSQL, GoTrue, PostgREST and both browsers
+        run: BM_QA_JSQR="$RUNNER_TEMP/host-qa/node_modules/jsqr/dist/jsQR.js" bash qa/room-cva/test-host.sh --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cupping-host-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
