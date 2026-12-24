@@ -1,0 +1,70 @@
+[
+  {
+    "id": "explicit-en",
+    "kind": "synthetic",
+    "url": "/fixtures/explicit-en.png",
+    "text": "Name: Sample Lot A\nCountry: Rwanda\nVariety: Bourbon\nProcess: washed\nRoast date: 2026-12-01",
+    "expected": {
+      "name": "Sample Lot A",
+      "origin": "Rwanda",
+      "variety": "Bourbon",
+      "process": "washed",
+      "roastDate": "2026-12-01"
+    }
+  },
+  {
+    "id": "explicit-ru",
+    "kind": "synthetic",
+    "url": "/fixtures/explicit-ru.png",
+    "text": "Название: Лот Бета\nСтрана: Эфиопия\nСорт: Гейша\nОбработка: натуральная\nДата обжарки: 14.12.2026",
+    "expected": {
+      "name": "Лот Бета",
+      "origin": "Эфиопия",
+      "variety": "Гейша",
+      "process": "natural",
+      "roastDate": "2026-12-14"
+    }
+  },
+  {
+    "id": "mixed",
+    "kind": "synthetic",
+    "url": "/fixtures/mixed.png",
+    "text": "Название: Luna 12\nOrigin: Колумбия\nVariety: Castillo\nОбработка: honey\nRoast date: 2026-12-14",
+    "expected": {
+      "name": "Luna 12",
+      "origin": "Колумбия",
+      "variety": "Castillo",
+      "process": "honey",
+      "roastDate": "2026-12-14"
+    }
+  },
+  {
+    "id": "unknown",
+    "kind": "synthetic",
+    "url": "/fixtures/unknown.png",
+    "text": "Country: Kenya\nProcess: mystery\nPacked: 250 g\nBest before: 2027-01-01",
+    "expected": {
+      "origin": "Kenya"
+    }
+  },
+  {
+    "id": "conflict",
+    "kind": "synthetic",
+    "url": "/fixtures/conflict.png",
+    "text": "Name: Alpha\nName: Beta\nCountry: Rwanda\nCountry: Burundi\nProcess: washed\nProcess: honey",
+    "expected": {}
+  },
+  {
+    "id": "glare-small",
+    "kind": "synthetic",
+    "url": "/fixtures/glare-small.png",
+    "text": "Name: Mist\nCountry: Peru\nVariety: Typica\nProcess: washed\nRoast date: 2026-12-14",
+    "expected": {
+      "name": "Mist",
+      "origin": "Peru",
+      "variety": "Typica",
+      "process": "washed",
+      "roastDate": "2026-12-14"
+    }
+  }
+]

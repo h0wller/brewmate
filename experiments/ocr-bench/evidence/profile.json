@@ -1,0 +1,74 @@
+[
+  {
+    "impl": "chromium",
+    "phase": "cold",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 1000.1999999999534,
+    "recognizeMs": 259.69999999995343,
+    "cleanupMs": 0.19999999995343387,
+    "prepMs": 35.300000000046566,
+    "parserMs": 3.2000000001862645,
+    "totalMs": 1299.1000000000931,
+    "productionTextEqual": true
+  },
+  {
+    "impl": "chromium",
+    "phase": "warm",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 178.80000000004657,
+    "recognizeMs": 224.5999999998603,
+    "cleanupMs": 0.19999999995343387,
+    "prepMs": 23.199999999953434,
+    "parserMs": 0.10000000009313226,
+    "totalMs": 427.10000000009313,
+    "productionTextEqual": true
+  },
+  {
+    "impl": "chromium",
+    "phase": "warm",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 176.30000000004657,
+    "recognizeMs": 284.69999999995343,
+    "cleanupMs": 0.09999999986030161,
+    "prepMs": 21.600000000093132,
+    "parserMs": 0.20000000018626451,
+    "totalMs": 483.10000000009313,
+    "productionTextEqual": true
+  },
+  {
+    "impl": "webkit",
+    "phase": "cold",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 865,
+    "recognizeMs": 303,
+    "cleanupMs": 1,
+    "prepMs": 65,
+    "parserMs": 3,
+    "totalMs": 1238,
+    "productionTextEqual": true
+  },
+  {
+    "impl": "webkit",
+    "phase": "warm",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 172,
+    "recognizeMs": 201,
+    "cleanupMs": 0,
+    "prepMs": 15,
+    "parserMs": 0,
+    "totalMs": 388,
+    "productionTextEqual": true
+  },
+  {
+    "impl": "webkit",
+    "phase": "warm",
+    "text": "Name: Sample Lot A\n\nCountry: Rwanda\n\nVariety: Bourbon\n\nProcess: washed\n\nRoast date: 2026-12-01",
+    "initMs": 458,
+    "recognizeMs": 205,
+    "cleanupMs": 0,
+    "prepMs": 14,
+    "parserMs": 0,
+    "totalMs": 677,
+    "productionTextEqual": true
+  }
+]

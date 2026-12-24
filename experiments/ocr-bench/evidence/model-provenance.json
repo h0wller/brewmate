@@ -1,0 +1,54 @@
+{
+  "models": [
+    {
+      "id": "PaddlePaddle/PP-OCRv5_mobile_det_onnx",
+      "sha": "e6f4fa85f00e168c862bc462aebca69eef9b3d3d",
+      "license": "apache-2.0",
+      "siblings": [
+        {
+          "rfilename": "inference.onnx",
+          "blobId": "5d6d41e10487b71630ee7dc4964c53b226ac022f",
+          "size": 4826518,
+          "lfs": {
+            "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+            "size": 4826518,
+            "pointerSize": 132
+          }
+        },
+        {
+          "rfilename": "inference.yml",
+          "blobId": "579d10695d2dd6e85c5ecba02d151ae5c077aa49",
+          "size": 903
+        }
+      ]
+    },
+    {
+      "id": "PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx",
+      "sha": "9a32171fc5718746875e1a261818884517975013",
+      "license": "apache-2.0",
+      "siblings": [
+        {
+          "rfilename": "inference.onnx",
+          "blobId": "77b7bb162a2bcf9be4415f91b4b6397ba632b76d",
+          "size": 7887627,
+          "lfs": {
+            "sha256": "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd",
+            "size": 7887627,
+            "pointerSize": 132
+          }
+        },
+        {
+          "rfilename": "inference.yml",
+          "blobId": "0015bad9206cf19af608e629518a3bbb581772c1",
+          "size": 4538
+        }
+      ]
+    }
+  ],
+  "ort": {
+    "version": "1.31.1",
+    "license": "MIT",
+    "integrity": "sha512-5GeH+bWQ+HxM10z7erGlsWqryrwMbSvm/1tkIsKTT48g0fI19VXVVC435t4t7VsPdSQeS7NmuZPXrQ73k82URw==",
+    "shasum": "309e196c733e90a038e0380867dde308a994de92"
+  }
+}

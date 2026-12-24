@@ -1,0 +1,6 @@
+public/
+dist/
+.downloads/
+evidence.json
+profile-dist/
+profile-evidence.json

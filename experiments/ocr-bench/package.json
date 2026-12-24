@@ -1,0 +1,11 @@
+{
+  "name":"brewmate-ocr446-isolated",
+  "private":true,
+  "type":"module",
+  "scripts":{
+    "prepare-assets":"node prepare-assets.mjs",
+    "test":"node --test tests.mjs",
+    "build":"node ../../node_modules/vite/bin/vite.js build --config vite.config.mjs",
+    "bench":"node run-browser.cjs"
+  }
+}
