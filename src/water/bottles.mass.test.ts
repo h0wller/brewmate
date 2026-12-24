@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bottleStock, bottleUnit, describeBottle, bottlesFrom } from './bottles'
+import { bottleStock, bottleUnit, describeBottle, bottlesFrom, saveBottles, BOTTLES_KEY } from './bottles'
 import { stockFromSaltByMass } from './concentrates'
 
 const mg = { id: 'mg', name: 'Магний', axis: 'gh', basis: 'mass', salt: 'MgSO4-7H2O', massG: 6.15, finalG: 502.6 } as const
@@ -29,4 +29,19 @@ describe('mass bottles · g / mg-per-kg, never relabeled as mL / mg-per-L', () =
     expect(() => bottlesFrom({ waterConcentrates: [{ ...known, concentration: 5269.7 }] })).toThrow()
     expect(() => bottlesFrom({ waterConcentrates: [{ ...volume, finalG: 1 }] })).toThrow()
   })
+})
+
+it('rejects impossible aqueous mass before writing or reading an imported bottle', () => {
+  const valid = { ...mg, massG: 1, finalG: 1000 }
+  let raw = JSON.stringify([valid])
+  const storage = { getItem: (key: string) => key === BOTTLES_KEY ? raw : null,
+    setItem: (key: string, value: string) => { if (key === BOTTLES_KEY) raw = value } }
+  const before = raw
+  for (const massG of [1000, 1001, 0, NaN, -1]) {
+    const invalid = { ...valid, massG }
+    expect(() => bottlesFrom({ waterConcentrates: [invalid] })).toThrow()
+    expect(() => saveBottles([valid], [invalid], storage)).toThrow()
+    expect(raw).toBe(before)
+  }
+  expect(bottlesFrom({ waterConcentrates: [valid] })).toEqual([valid])
 })

@@ -160,8 +160,12 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     setBusy('local')
     setStatus('')
     try {
-      const jpeg = await prepareLabelImage(file)
+      const jpeg = await prepareLabelImage(file).catch(() => null)
       if (request !== generation.current) return
+      if (!jpeg) {
+        setStatus(m.photoFailed)
+        return
+      }
       const { readLabelOnDevice } = await import('./ai/localLabelOcr')
       const text = await readLabelOnDevice(jpeg, controller.signal)
       if (request !== generation.current) return

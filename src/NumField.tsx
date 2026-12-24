@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, Ref } from 'react'
 import { fmtNum, parseNum } from './numFieldFormat'
 
 /* Числовое поле, которое можно стереть целиком. Текст живёт в поле сам, наружу уходит число или null;
    снаружи значение подтягивается, только если оно изменилось не из этого поля (пересчёт, сброс). */
 export function NumField({
-  value, onValue, decimal = false, className = 'num', placeholder, label, style,
+  value, onValue, decimal = false, className = 'num', placeholder, label, style, inputRef, required, invalid, describedBy,
 }: {
   value: number | null | undefined
   onValue: (n: number | null) => void
@@ -14,6 +14,10 @@ export function NumField({
   placeholder?: string
   label?: string
   style?: CSSProperties
+  inputRef?: Ref<HTMLInputElement>
+  required?: boolean
+  invalid?: boolean
+  describedBy?: string
 }) {
   const [draft, setDraft] = useState(() => ({ value: value ?? null, text: fmtNum(value) }))
   const currentValue = value ?? null
@@ -23,6 +27,10 @@ export function NumField({
     <input
       className={className}
       style={style}
+      ref={inputRef}
+      required={required}
+      aria-invalid={invalid}
+      aria-describedby={describedBy}
       type="text"
       inputMode={decimal ? 'decimal' : 'numeric'}
       autoComplete="off"
