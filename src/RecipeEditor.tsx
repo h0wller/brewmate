@@ -2,7 +2,7 @@ import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRo
 import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
-import { useMemo, useId, useRef, useState } from 'react'
+import { useMemo, useId, useRef, useState, useLayoutEffect } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
 import type { RecipeListSnapshot, RecipeSaveIntent, RecipeSaveFailure } from './recipeListStorage'
@@ -66,7 +66,7 @@ export function RecipeEditor({
   onDelete?: (id: string, baseline?: RecipeListSnapshot) => boolean | void
 }) {
   /* ленивая инициализация: новый id и время считаются один раз, а не на каждый рендер */
-  const [r, setR] = useState<Recipe>(
+  const [r, setRecipe] = useState<Recipe>(
     () => initial ?? {
       id: uid(),
       ...(preset === 'v60-starter' ? firstBrewPlan() : {
@@ -116,6 +116,28 @@ export function RecipeEditor({
   const titleId = useId()
   const beanId = useId()
   const settingId = useId()
+  // The actual V60/Switch repeat contract requires positive finite masses.
+  // Empty temperature remains the existing unknown sentinel, not a required amount.
+  const requiresAmounts = r.method === 'v60' || r.method === 'hario-switch'
+  const [amountError, setAmountError] = useState<{ field: 'doseG' | 'waterG' }>()
+  const amountErrorId = useId()
+  const doseInput = useRef<HTMLInputElement>(null)
+  const waterInput = useRef<HTMLInputElement>(null)
+  const validAmount = (value: number) => Number.isFinite(value) && value > 0
+  const invalidAmount = amountError && requiresAmounts && !validAmount(r[amountError.field])
+    ? amountError.field : undefined
+  const setR = (next: Recipe) => {
+    if (amountError && (validAmount(next[amountError.field]) ||
+        (next.method !== 'v60' && next.method !== 'hario-switch'))) setAmountError(undefined)
+    setRecipe(next)
+  }
+  useLayoutEffect(() => {
+    if (!invalidAmount) return
+    const input = invalidAmount === 'doseG' ? doseInput.current : waterInput.current
+    input?.focus({ preventScroll: true })
+    input?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [amountError, invalidAmount])
+
   const converterToggle = useRef<HTMLButtonElement>(null)
   const closeConverter = () => {
     setShowConverter(false)
@@ -224,6 +246,11 @@ export function RecipeEditor({
     const steps = r.steps.filter((s) => s.duration > 0)
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
+      return
+    }
+    if (requiresAmounts && (!validAmount(r.doseG) || !validAmount(r.waterG))) {
+      setErrorMsg('')
+      setAmountError({ field: !validAmount(r.doseG) ? 'doseG' : 'waterG' })
       return
     }
     // A display-only projection cannot replace the original grind or adopt today's grinder.
@@ -365,18 +392,27 @@ export function RecipeEditor({
 
         <div className="numGrid">
           <label>
-            <span>Кофе, г <HelpTip termId="dose" /></span>
-            <NumField value={r.doseG} decimal onValue={n => setDose(n ?? 0)} label="Кофе, г" />
+            <span>Кофе, г{requiresAmounts && <span aria-hidden="true">*</span>} <HelpTip termId="dose" /></span>
+            <NumField value={r.doseG} decimal onValue={n => setDose(n ?? 0)} label="Кофе, г"
+              inputRef={doseInput} required={requiresAmounts} invalid={requiresAmounts ? invalidAmount === 'doseG' : undefined}
+              describedBy={invalidAmount === 'doseG' ? amountErrorId : undefined} />
           </label>
           <label>
-            <span>Вода, г <HelpTip termId="water" /></span>
-            <NumField value={r.waterG} decimal onValue={n => setWater(n ?? 0)} label="Вода, г" />
+            <span>Вода, г{requiresAmounts && <span aria-hidden="true">*</span>} <HelpTip termId="water" /></span>
+            <NumField value={r.waterG} decimal onValue={n => setWater(n ?? 0)} label="Вода, г"
+              inputRef={waterInput} required={requiresAmounts} invalid={requiresAmounts ? invalidAmount === 'waterG' : undefined}
+              describedBy={invalidAmount === 'waterG' ? amountErrorId : undefined} />
           </label>
           <label>
             <span>Темп., °C <HelpTip termId="temp" /></span>
             <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
           </label>
         </div>
+
+        {requiresAmounts && <p className="small">* Обязательные поля</p>}
+        {invalidAmount && <p className="small recipe-amount-error" id={amountErrorId}>
+          {invalidAmount === 'doseG' ? 'Укажи массу кофе больше нуля.' : 'Укажи массу воды больше нуля.'}
+        </p>}
 
         <div className="row">
           <label>Пропорция 1: <HelpTip termId="ratio" /></label>
