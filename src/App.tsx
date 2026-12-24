@@ -41,6 +41,8 @@ import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
+import { PairPage } from './PairPage'
+import type { AppData } from './sync/merge'
 import { JournalList } from './JournalList'
 import { LogView } from './LogView'
 import { loadSyncConfig } from './sync/sync'
@@ -193,6 +195,19 @@ export default function App() {
     acknowledgeDeletionIntents(pendingUnrelatedDeletes.current, next)
     savedDeleted.current = next
     setDeleted(next)
+  }
+  /* Общий вход после объединения журналов (ручная синхронизация, импорт, QR-обмен) */
+  const applyMergedData = (d: AppData) => {
+    // Разделы уже сохранены до onMerged: публикуем только подтверждённые байты.
+    sessionStore.adopt(d.sessions)
+    grindStore.adopt(d.grindChecks)
+    setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
+    beanQueue.replace(d.beans)
+    setLogs(d.logs); publishSavedDeleted(d.deleted)
+  }
+  const assertBeansIdle = () => {
+    const state = beanQueue.state()
+    if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
   }
   const markDeleted = (id: string) => {
     const timestamp = Math.max(Date.now(), pendingUnrelatedDeletes.current.get(id) ?? 0)
@@ -539,22 +554,18 @@ export default function App() {
           profile={profile}
           onProfile={profileStore.adopt}
           onRecipesImported={imported => setRecipeSnapshot({ recipes: imported, raw: JSON.stringify(imported) })}
-          assertBeansIdle={() => {
-            const state = beanQueue.state()
-            if (state.pending || state.saving) throw new Error('Сначала сохрани или отмени правку зерна.')
-          }}
-          onMerged={d => {
-            // Sync/import have already persisted these sections. Publish only verified bytes.
-            sessionStore.adopt(d.sessions)
-            grindStore.adopt(d.grindChecks)
-            setRecipeSnapshot({ recipes: d.recipes, raw: JSON.stringify(d.recipes) })
-            beanQueue.replace(d.beans)
-            setLogs(d.logs); publishSavedDeleted(d.deleted)
-          }}
+          assertBeansIdle={assertBeansIdle}
+          onMerged={applyMergedData}
           onClose={() => goBack({ name: 'brew' })}
           onOpenGrinder={() => navigate({ name: 'grinder' })}
           onOpenAI={() => navigate({ name: 'ai' })}
         />
+      )
+
+      case 'pair': return (
+        /* key: новая ссылка не должна унаследовать ключ и сообщения прошлой сессии */
+        <PairPage key={route.id + route.token} id={route.id} token={route.token}
+          assertBeansIdle={assertBeansIdle} onMerged={applyMergedData} />
       )
 
       case 'grinder': return (
@@ -598,7 +609,7 @@ export default function App() {
         const r = recipes.find(x => x.id === route.id)
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
-        const grind = r && grindView ? formatGrind(r.grind, { withGrinder: true }) : ''
+        const grind = r && (grindView || r.method === 'moccamaster') ? formatGrind(r.grind, { withGrinder: true }) : ''
         const savedGrindUnconfirmed = !!grindView?.saved && grindView.match !== 'same'
         const canSetGrind = r && grindView && (!grindView.saved || savedGrindUnconfirmed) && !hasHiddenGrindFields(rawRecipes, r.id)
         const grindCaveat = r && grindView && (grindView.saved || grindView.savedApprox || r.grind?.grinder)

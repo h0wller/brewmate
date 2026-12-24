@@ -1,0 +1,33 @@
+
+ RUN  v5.0.5 <isolated exact-main checkout>
+
+ ❯ src/pilot146-export-review.test.ts (1 test | 1 failed) 13ms
+   × synthetic pilot evidence is refused by the actual production backup parser before sanitization 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pilot146-export-review.test.ts > synthetic pilot evidence is refused by the actual production backup parser before sanitization
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ src/pilot146-export-review.test.ts:8:49
+      6|  const path=process.env.PILOT_EVIDENCE!
+      7|  const raw=readFileSync(path,'utf8')
+      8|  expect(()=>sanitizeData(parseBackupJson(raw))).toThrow(/Импорт остано…
+       |                                                 ^
+      9| })
+     10|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  00:10:29
+   Duration  732ms (transform 80%, import 17%, tests 2%, worker 1%)
+
