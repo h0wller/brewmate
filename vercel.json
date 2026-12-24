@@ -197,7 +197,9 @@
       "dot/cupping-wet-aroma-prompt": false,
       "dot/cupping-room-history": false,
       "feat/pilot-room-host": false,
-      "dot/cupping-historical-regression": false
+      "dot/pilot-146-synthetic-idb": false,
+      "dot/cupping-historical-regression": false,
+      "dot/146-mixed-version-qa": false
     }
   }
 }
