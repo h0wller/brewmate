@@ -54,7 +54,10 @@ objects cannot be passed to observe.
   anchor-mismatched extraction, contradictory live row and marker quarantine.
   Never attach, prune, invent, delete or resurrect; null/empty/absence not a
   deletion. Same ID plus competing row evidence is conflict regardless of
-  timestamp; no LWW, no max timestamp causality. Exact confirmed same marker
+  timestamp; no LWW, no max timestamp causality. Object-member reordering alone
+  is raw divergence (exact bytes retained), not competing row evidence; array
+  order and changed values remain semantic differences. Unknown-schema
+  quarantine remains unchanged. Exact confirmed same marker
   is SAME_OBSERVED only.
 - Valid observed marker-map entries accumulate each distinct (id, timestamp)
   fact with source raw version indices and hashes, including opposing values.

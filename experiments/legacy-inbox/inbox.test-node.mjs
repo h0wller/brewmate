@@ -291,3 +291,28 @@ test('quarantine remains sticky after repeated identical invalid or later matchi
   assert.equal(last(s).observedStatus,'SAME_OBSERVED')
   assert.deepEqual(rawValues(s,LOGS),[bad,good])
 })
+
+test('real 44c1735 order-only grinder rewrite is raw divergence, not competing cup versions',()=>{
+  // Synthetic, exact raw witness from actual 44c1735 browser mount (both Chromium and WebKit).
+  const a="[{\"method\":\"v60\",\"doseG\":15,\"waterG\":250,\"tempC\":93,\"steps\":[{\"targetG\":250,\"durationS\":180}],\"startedAt\":1700000000000,\"createdAt\":1700000180000,\"updatedAt\":1700000180000,\"durationS\":180,\"notes\":\"synthetic only\",\"id\":\"order-cup\",\"title\":\"Order only\",\"grind\":{\"size\":\"medium\",\"setting\":\"24 клика\",\"grinder\":{\"label\":\"Synthetic profile\",\"id\":\"comandante-c40\"}}}]"
+  const b="[{\"method\":\"v60\",\"doseG\":15,\"waterG\":250,\"tempC\":93,\"steps\":[{\"targetG\":250,\"durationS\":180}],\"startedAt\":1700000000000,\"createdAt\":1700000180000,\"updatedAt\":1700000180000,\"durationS\":180,\"notes\":\"synthetic only\",\"id\":\"order-cup\",\"title\":\"Order only\",\"grind\":{\"grinder\":{\"id\":\"comandante-c40\",\"label\":\"Synthetic profile\"},\"setting\":\"24 клика\",\"size\":\"medium\"}}]"
+  assert.notEqual(a,b)
+  assert.deepEqual(JSON.parse(a),JSON.parse(b))
+  const s=run(oneRaw(a),[oneRaw(b),oneRaw(a),oneRaw(b)])
+  assert.equal(s.status,'QUARANTINED') // real production schema still deliberately unreviewed
+  assert.deepEqual(rawValues(s,LOGS),[b,a])
+  assert(last(s).reasons.includes('RAW_DIFF:'+LOGS))
+  assert(!s.observations.some(o=>o.reasons.includes('COMPETING_CUP_VERSIONS')))
+  assert.equal(last(s).isRepeat,true)
+  const prior=run(oneRaw('[]'),[oneRaw(a),oneRaw(b)])
+  assert(!last(prior).reasons.includes('COMPETING_LEGACY_VERSIONS'))
+  const rewritten=JSON.parse(b)
+  rewritten[0].grind.setting='25 клика'
+  const changed=run(oneRaw(a),[oneRaw(JSON.stringify(rewritten))])
+  assert(last(changed).reasons.includes('COMPETING_CUP_VERSIONS'))
+  const arrayChange=JSON.parse(b)
+  arrayChange[0].steps=[{targetG:150,durationS:60},{targetG:250,durationS:120}]
+  const c=JSON.stringify(arrayChange)
+  arrayChange[0].steps.reverse()
+  assert(last(run(oneRaw(c),[oneRaw(JSON.stringify(arrayChange))])).reasons.includes('COMPETING_CUP_VERSIONS'))
+})

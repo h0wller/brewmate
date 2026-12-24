@@ -9,7 +9,8 @@ const original=readFileSync(join(here,'inbox.mjs'),'utf8')
 const variants=[
   ['unsticky-conflict','F02','status:stronger(state.status,observedStatus)','status:observedStatus'],
   ['repeat-masks-conflict','F02','snapshotId,isRepeat,observedStatus,reasons,disposition','snapshotId,isRepeat,observedStatus:isRepeat?"SAME_OBSERVED":observedStatus,reasons,disposition'],
-  ['equal-timestamp-drops-conflict','F03','if (previous && !equal(previous,row))','if (previous && previous.updatedAt!==row.updatedAt)'],
+  ['equal-timestamp-drops-conflict','F03','if (previous && !isDeepStrictEqual(previous,row))','if (previous && previous.updatedAt!==row.updatedAt)'],
+  ['property-order-false-conflict','real 44c1735 order-only','if (previous && !isDeepStrictEqual(previous,row))','if (previous && !equal(previous,row))'],
   ['discard-raw-versions','F12','v.domain===entry.domain && v.raw===entry.raw','v.domain===entry.domain'],
   ['utf8-replacement-collision','UTF-16 raw fidelity',"Buffer.from(raw,'utf16le')","Buffer.from(raw,'utf8')"],
   ['tombstone-last-value-only','observed tombstone facts','fact.id===cupId&&fact.at===at','fact.id===cupId'],

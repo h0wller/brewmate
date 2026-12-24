@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { isProxy } from 'node:util/types'
 import { inspectRawJsonFidelity } from '../pilot-146/raw-fidelity.mjs'
 
@@ -171,7 +172,7 @@ function classify(state,current,previousVersions) {
   }
   for (const [cupId,row] of legacy.logs) {
     const previous=authority.logs.get(cupId)
-    if (previous && !equal(previous,row)) flag('CONFLICT','COMPETING_CUP_VERSIONS')
+    if (previous && !isDeepStrictEqual(previous,row)) flag('CONFLICT','COMPETING_CUP_VERSIONS')
     // A tombstone is only evidence. Its timestamp does not order edits.
     if (authority.tombstones.has(cupId)) flag('CONFLICT','LEGACY_LIVE_AUTHORITY_TOMBSTONE')
     if (state.observedTombstones.some(fact=>fact.id===cupId)) flag('CONFLICT','LEGACY_LIVE_OBSERVED_TOMBSTONE')
@@ -186,7 +187,7 @@ function classify(state,current,previousVersions) {
       flag('CONFLICT','OBSERVED_LIVE_LEGACY_TOMBSTONE')
     for (const [cupId,row] of legacy.logs) {
       if (authority.logs.has(cupId)||!projected.logs.has(cupId)) continue
-      if (!equal(projected.logs.get(cupId),row)) flag('CONFLICT','COMPETING_LEGACY_VERSIONS')
+      if (!isDeepStrictEqual(projected.logs.get(cupId),row)) flag('CONFLICT','COMPETING_LEGACY_VERSIONS')
     }
   }
   return {observedStatus,reasons:[...reasons].sort(),legacy}
