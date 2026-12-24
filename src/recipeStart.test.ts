@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { recipeBeanLabel, brewingMethods, recipeSuggestion, starter } from './recipeStart'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
+import { createBrewLogProvenance, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { firstBrewPlan } from './firstBrew'
 import { findLotReference } from './beans/lotReference'
 import { makeRoasterSource } from './beans/roasterPlan'
@@ -99,4 +100,70 @@ it('identifies a unique linked bean and keeps the recipe roast date', () => {
   for (const beans of [[], [lot, lot]]) {
     expect(recipeBeanLabel(favorite, beans)).toBe('Связанное зерно не найдено · 2025-02-01')
   }
+})
+
+describe('successful cup context for a new plan', () => {
+  const home = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  const away = { ...home, label: 'Работа', profileId: '01234567-1234-4321-8123-456789abcdee' }
+  const makeCup = (id: string, taste?: BrewLog['taste'], rating = 4): BrewLog => {
+    const cup: BrewLog = { ...bean, id, title: id, method: 'v60', doseG: 17, waterG: 270, tempC: 94,
+      steps: [{ duration: 90, pourTo: 270 }], grind: { grinder: home, setting: '23 клика' },
+      startedAt: 1000, createdAt: 91000, durationS: 90 }
+    return updateBrewLogWithProvenance({ ...cup, provenance: createBrewLogProvenance(cup, cup.createdAt) },
+      { taste, rating }, cup.createdAt + 1)
+  }
+  const seed = (cups: BrewLog[], decisions: string[] = []) => {
+    const store = new Map<string, string>([['brewmate.logs.v1', JSON.stringify(cups)]])
+    cups.forEach((cup, i) => { if (decisions[i]) store.set('brewmate.decision.v1.' + JSON.stringify([cup.id, cup.createdAt]), decisions[i]) })
+    vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['sour', undefined] as const)('does not imply success from a high rating with taste %s', taste => {
+    const cup = makeCup('rated', taste)
+    seed([cup])
+    expect(recipeSuggestion('v60', bean, [], [cup], {}, undefined, { grinder: home }).kind).toBe('base')
+    expect(recipeSuggestion('v60', bean, [], [cup], {}).kind).toBe('base')
+  })
+  it('accepts high rating and user-reported balance with confirmed same grinder', () => {
+    const cup = makeCup('balanced', 'balanced')
+    seed([cup])
+    expect(recipeSuggestion('v60', bean, [], [cup], {}, undefined, { grinder: home })).toMatchObject({
+      kind: 'history', logId: cup.id, plan: { grind: cup.grind },
+    })
+  })
+  it('cannot substitute a different or unknown physical grinder in a new plan', () => {
+    const cup = makeCup('balanced', 'balanced')
+    seed([cup])
+    for (const grinder of [away, undefined, { id: home.id, label: home.label }]) {
+      expect(recipeSuggestion('v60', bean, [], [cup], {}, undefined, { grinder }).kind).toBe('base')
+    }
+    // Listing the original cup is not applying its plan: direct navigation remains available.
+    expect(recipeSuggestion('v60', bean, [], [cup], {}).logId).toBe(cup.id)
+  })
+  it('keeps explicit Repeat above rating-based fallback, without demanding balance', () => {
+    const rated = makeCup('balanced', 'balanced')
+    const repeat = makeCup('explicit', 'sour')
+    seed([rated, repeat], ['', 'Повторить'])
+    expect(recipeSuggestion('v60', bean, [], [rated, repeat], {}, undefined, { grinder: home }).logId).toBe(repeat.id)
+    expect(recipeSuggestion('v60', bean, [], [repeat], {}, undefined, { grinder: away }).kind).toBe('base')
+    expect(recipeSuggestion('v60', bean, [], [repeat], {}).logId).toBe(repeat.id)
+  })
+  it('does not infer reported balance from a raw value without provenance, or override a negative decision', () => {
+    const cup = makeCup('balanced', 'balanced')
+    const noTasteEvidence = { ...cup, provenance: { ...cup.provenance!, fields: { rating: cup.provenance!.fields!.rating } } }
+    seed([noTasteEvidence])
+    expect(recipeSuggestion('v60', bean, [], [noTasteEvidence], {}, undefined, { grinder: home }).kind).toBe('base')
+    for (const decision of ['Не повторять', 'Доработать', 'malformed']) {
+      seed([cup], [decision])
+      expect(recipeSuggestion('v60', bean, [], [cup], {}, undefined, { grinder: home }).kind).toBe('base')
+    }
+  })
+  it('allows portable unknown setting as unknown, even when a profile is selected', () => {
+    const cup = { ...makeCup('portable', 'balanced'), grind: { size: 'medium' as const } }
+    seed([cup])
+    expect(recipeSuggestion('v60', bean, [], [cup], {}, undefined, { grinder: away })).toMatchObject({
+      kind: 'history', plan: { grind: { size: 'medium' } },
+    })
+  })
 })
