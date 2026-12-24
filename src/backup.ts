@@ -318,7 +318,9 @@ export function prepareLocalBackupDownload(
     bottleRaw = raw
     waterConcentrates = loadBottles({ getItem: () => raw })
   } catch {
-    if (!memoryOnly && typeof bottleRaw === 'string') {
+    // Do not replace an already-required emergency journal backup with a
+    // bottle-only recovery file; the bottle has its own recovery action.
+    if (!fromMemory && typeof bottleRaw === 'string') {
       assertBottlesUnchanged()
       return {
         filename: `brewmate-concentrates-recovery-${exportedAt.slice(0, 10)}.txt`,
@@ -329,7 +331,10 @@ export function prepareLocalBackupDownload(
     }
     // Preserve the existing explicitly labelled emergency memory fallback if
     // the journal/storage was already unavailable, but never call it complete.
-    if (!memoryOnly && !fromMemory) throw new Error('Не удалось прочитать исходные концентраты. Полная копия не создана.')
+    if (!fromMemory) throw new Error('Не удалось прочитать исходные концентраты. Полная копия не создана.')
+    // The failed section is not in this emergency copy. Its late changes
+    // cannot invalidate the healthy data that we are actually exporting.
+    bottleRaw = undefined
     notices.push('Копия неполная: концентраты не включены. Скачайте исходные данные в разделе воды отдельно.')
   }
   const content = { ...backup, ...personalSection(notices), ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }

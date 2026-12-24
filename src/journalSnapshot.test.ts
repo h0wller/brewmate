@@ -46,3 +46,38 @@ it('rejects late change to valid bottle raw before returning a full backup',()=>
   expect(()=>prepareFreshBackup(emptyData(),{calibration:{}})).toThrow(/изменил/)
   expect(store.get(bottleKey)).toBe(legacyRaw)
 })
+it.each([logKey,'brewmate.extraction-records.v1'])('preserves the already-labelled emergency backup when %s is unreadable alongside a refused concentrate',key=>{
+  const persisted=JSON.stringify([cup]);const storedDeleted=JSON.stringify({deletedCup:20})
+  const store=seeded({[logKey]:persisted,[bottleKey]:legacyRaw,'brewmate.deleted.v1':storedDeleted,'brewmate.sync.v1':'SECRET_SENTINEL'})
+  const get=localStorage.getItem;let failures=0
+  localStorage.getItem=(k:string)=>{if(k===key){failures++;throw new Error('inaccessible')}return get(k)}
+  const file=prepareFreshBackup({...emptyData(),logs:[cup],deleted:{uncommitted:30}},{calibration:{}})
+  expect(file.recovery).toBe(false);expect(file.filename).toMatch(/brewmate-memory-.*\.json$/)
+  expect(file.notice).toContain(key===logKey?'полнота копии не подтверждена':'хранилище измерений недоступно для чтения')
+  expect(file.notice).toContain('концентраты не включены');expect(file.notice).toContain('в разделе воды отдельно')
+  const payload=JSON.parse(file.text);expect(payload.logs).toEqual([expect.objectContaining({id:cup.id,title:cup.title})]);expect(payload.deleted).toEqual({deletedCup:20});expect(payload).not.toHaveProperty('waterConcentrates');expect(file.text).not.toContain('SECRET_SENTINEL')
+  expect(failures).toBe(key===logKey?2:1);expect(store.get(logKey)).toBe(persisted);expect(store.get(bottleKey)).toBe(legacyRaw);expect(store.get('brewmate.deleted.v1')).toBe(storedDeleted)
+})
+it.each([false,true])('omitted invalid concentrate must not block emergency copy on late read failure (explicit memory=%s)',memoryOnly=>{
+  const store=seeded({[logKey]:JSON.stringify([cup]),[bottleKey]:legacyRaw});const get=localStorage.getItem;let bottleReads=0
+  localStorage.getItem=(k:string)=>{if(!memoryOnly&&k===logKey)throw new Error('journal inaccessible');if(k===bottleKey&&++bottleReads===2)throw new Error('late bottle read inaccessible');return get(k)}
+  const file=prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}},memoryOnly)
+  expect(file.recovery).toBe(false);expect(file.notice).toContain('концентраты не включены');expect(JSON.parse(file.text).logs).toHaveLength(1);expect(JSON.parse(file.text)).not.toHaveProperty('waterConcentrates');expect(bottleReads).toBe(1);expect(store.get(bottleKey)).toBe(legacyRaw)
+})
+it.each([false,true])('late write after omitted invalid concentrate does not block emergency copy (explicit memory=%s)',memoryOnly=>{
+  const store=seeded({[logKey]:JSON.stringify([cup]),[bottleKey]:legacyRaw});const get=localStorage.getItem;const late=legacyRaw+' ';let bottleReads=0
+  localStorage.getItem=(k:string)=>{if(!memoryOnly&&k===logKey)throw new Error('journal inaccessible');if(k===bottleKey)bottleReads++;if(k==='brewmate.cva.103-104.v1'&&bottleReads)store.set(bottleKey,late);return get(k)}
+  const file=prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}},memoryOnly)
+  expect(file.recovery).toBe(false);expect(file.notice).toContain('концентраты не включены');expect(JSON.parse(file.text).logs).toHaveLength(1);expect(JSON.parse(file.text)).not.toHaveProperty('waterConcentrates');expect(bottleReads).toBe(1);expect(store.get(bottleKey)).toBe(late)
+})
+it.each([false,true])('retains the witness when a valid concentrate is included in emergency copy (explicit memory=%s)',memoryOnly=>{
+  const raw=JSON.stringify([{...legacyBottle,massG:1,finalG:1000}]);const store=seeded({[logKey]:JSON.stringify([cup]),[bottleKey]:raw});const get=localStorage.getItem;let reads=0
+  localStorage.getItem=(k:string)=>{if(!memoryOnly&&k===logKey)throw new Error('journal inaccessible');if(k===bottleKey&&++reads===2)store.set(bottleKey,legacyRaw);return get(k)}
+  expect(()=>prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}},memoryOnly)).toThrow(/изменил/);expect(store.get(bottleKey)).toBe(legacyRaw)
+})
+it('emergency export retains any non-applied extraction recovery evidence alongside the healthy memory cup',()=>{
+  const extractionKey='brewmate.extraction-records.v1';const extractionRaw='{unreadable extraction';const store=seeded({[logKey]:JSON.stringify([cup]),[bottleKey]:legacyRaw,[extractionKey]:extractionRaw});const get=localStorage.getItem
+  localStorage.getItem=(k:string)=>{if(k===logKey)throw new Error('journal inaccessible');return get(k)}
+  const file=prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}})
+  const payload=JSON.parse(file.text);expect(file.recovery).toBe(false);expect(file.filename).toMatch(/brewmate-measurements-.*\.json$/);expect(file.notice).toContain('полнота копии не подтверждена');expect(file.notice).toContain('Обычный импорт этой копии недоступен');expect(file.notice).toContain('концентраты не включены');expect(payload.data.logs).toHaveLength(1);expect(payload.data.rawExtractionRecordsRecovery).toBe(extractionRaw);expect(payload.data).not.toHaveProperty('waterConcentrates');expect(store.get(extractionKey)).toBe(extractionRaw);expect(store.get(bottleKey)).toBe(legacyRaw)
+})

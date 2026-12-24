@@ -566,3 +566,31 @@ test('scientific recovery: refused legacy bottle has exact raw download and sepa
   await expect(backup(page).getByRole('status')).toContainText('Проверь данные концентратов')
   expect(await page.evaluate(key=>localStorage.getItem(key),BOTTLES_KEY)).toBe(late)
 })
+
+test('scientific recovery: emergency journal memory backup is not replaced by invalid bottle recovery',async({page,context},info)=>{
+  const logKey='brewmate.logs.v1'
+  const cup={id:'priority-cup',title:'Synthetic priority cup',method:'v60',doseG:15,waterG:250,tempC:93,steps:[],startedAt:100,durationS:120,createdAt:220,updatedAt:220}
+  const logRaw=JSON.stringify([cup])
+  await page.addInitScript(({logKey,logRaw,bottleKey,bottleRaw})=>{localStorage.setItem(logKey,logRaw);localStorage.setItem(bottleKey,bottleRaw)},{logKey,logRaw,bottleKey:BOTTLES_KEY,bottleRaw:legacyMassRaw})
+  await page.goto('/#/journal');await dismissPrompt(page)
+  await expect(page.getByText(cup.title,{exact:true}).first()).toBeVisible()
+  await page.goto('/#/settings');await dismissPrompt(page)
+  await expect(backup(page)).toBeVisible()
+  // Inject only journal-read failures after the App has loaded its healthy in-memory cup.
+  await page.evaluate(key=>{
+    const original=Storage.prototype.getItem
+    Storage.prototype.getItem=function(k:string){if(k===key)throw new DOMException('synthetic journal read failure','SecurityError');return original.call(this,k)}
+  },logKey)
+  await context.setOffline(true)
+  const downloading=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+  const file=await downloading;expect(file.suggestedFilename()).toMatch(/brewmate-memory-.*\.json$/)
+  const path=info.outputPath('priority-memory.json');await file.saveAs(path)
+  const payload=JSON.parse(await readFile(path,'utf8'));expect(payload.logs).toEqual([expect.objectContaining({id:cup.id,title:cup.title})]);expect(payload).not.toHaveProperty('waterConcentrates')
+  await expect(backup(page).getByRole('status')).toContainText('полнота копии не подтверждена')
+  await expect(backup(page).getByRole('status')).toContainText('концентраты не включены')
+  // The bottle remains independently recoverable, without first resolving the journal fault.
+  await page.goto('/#/lab/water');await dismissPrompt(page)
+  const rawDownloading=page.waitForEvent('download');await button(page,'Скачать исходные данные концентратов').click()
+  const rawFile=await rawDownloading;const rawPath=info.outputPath('priority-bottles.txt');await rawFile.saveAs(rawPath);expect(await readFile(rawPath,'utf8')).toBe(legacyMassRaw)
+  expect(await page.evaluate(({logKey,bottleKey})=>({log:localStorage[logKey],bottle:localStorage.getItem(bottleKey)}),{logKey,bottleKey:BOTTLES_KEY})).toEqual({log:logRaw,bottle:legacyMassRaw})
+})
