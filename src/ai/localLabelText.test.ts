@@ -202,3 +202,36 @@ describe('fragmented foil label: actual OCR text, not an inferred identity', () 
     expect(sources.roastDate).toBeUndefined()
   })
 })
+
+describe('explicitly negated processing claims',()=>{
+  it.each([
+    'Обработка: немытая',
+    'Обработка: не мытая',
+    'Process: not washed',
+    'Process: not natural',
+    'Process: non-washed',
+    'Process: not fully washed',
+    'Обработка: не натуральная',
+    'Обработка: натуральная, не анаэробная',
+    'Process: washed\nОбработка: немытая',
+  ])('does not turn negation into a positive process or source: %s',text=>{
+    const {label,sources}=localLabelFieldsWithSources(text)
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+  })
+})
+
+it.each(['немытая','не мытая','not washed','unwashed','not fully washed'])('a negated process row is not a bean heading: %s',row=>{
+  expect(localLabelFields(row+'\nCountry: Rwanda').name).toBe('')
+})
+
+it.each([
+  ['Process: washed','washed'], ['Process: natural','natural'],
+  ['Process: semi-washed','washed'], ['Обработка: полумытая','washed'],
+  ['Process: washed without added sugar','washed'],
+  ['Обработка: натуральная анаэробная','natural-anaerobic'],
+  ['Process: honey anaerobic','honey-anaerobic'],
+])('keeps existing explicit process handling: %s',(text,process)=>{
+  const {label,sources}=localLabelFieldsWithSources(text)
+  expect(label.process).toBe(process);expect(sources.process).toBe(text)
+})

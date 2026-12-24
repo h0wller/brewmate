@@ -34,11 +34,22 @@ const SERVICE_WORDS = new Set([
   'packed', 'упаковано', 'best', 'before', 'до',
 ])
 
+// An explicit negative processing claim is not evidence for the positive
+// process, nor does it establish another method. Keep the original OCR line.
+const processTerm = /^(?:washed|natural|honey|anaerobic|(?:полу)?мыт\p{L}*|натураль\p{L}*|хани|анаэроб\p{L}*)$/u
+const negations = new Set(['not', 'non', 'no', 'without', 'не', 'без'])
+const modifiers = new Set(['fully', 'completely', 'semi', 'полностью', 'совсем'])
+const hasNegatedProcess = (words: string[]) => words.some((word, i) =>
+  /^(?:не(?:полумыт|мыт|натураль|хани|анаэроб)\p{L}*|unwashed|nonwashed|unnatural|nonanaerobic)$/u.test(word) ||
+  (negations.has(word) && (processTerm.test(words[i + 1] ?? '') ||
+    (modifiers.has(words[i + 1] ?? '') && processTerm.test(words[i + 2] ?? '')))))
+
 /* OCR often keeps only the root of a process word, so map the root to the enum value. */
 const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
-  const words = key.split(/[^\p{L}\p{N}]+/u)
+  const words = key.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  if (hasNegatedProcess(words)) return undefined
   const anaerobic = key.includes('анаэроб') || words.includes('anaerobic')
   const natural = key.includes('натураль') || words.includes('natural')
   const honey = key.includes('хани') || words.includes('honey')
@@ -182,7 +193,7 @@ const isHeading = (line: string): boolean => {
   if (/[:：]/u.test(line) || /\p{L}[^\S\r\n]+[-–—]|[-–—][^\S\r\n]+\p{L}/u.test(line)) return false
   if (letters(line) / line.replace(/\s+/gu, '').length < 0.5) return false
   if (/^\d[\d\s.,–—-]*(?:m|м|masl|ft|фут[а-я]*)$/iu.test(line) || parseBeanElevation(line)) return false
-  return !processOf(line) && !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
+  return !processOf(line) && !hasNegatedProcess(wordsOf(line)) && !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
 }
 
 const headingName = (text: string): string | undefined => {
