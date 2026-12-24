@@ -2,12 +2,18 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
-import { activeHostedRoom, createRoom, roomAvailability } from './cupping/roomClient'
+import { activeHostedRooms, createRoom, roomAvailability } from './cupping/roomClient'
+import { collectRoomReports } from './cupping/roomReportArchive'
+import { downloadText } from './download'
 import type { RoomRoster } from './cupping/roomWorkflow'
 import { CuppingStart } from './cupping/CuppingStart'
 import { CvaForms } from './cupping/CvaForms'
 import { emptyLot, q, scoreFor } from './cupping/sca'
 import { uid } from './storage'
+
+function readRoomHistory() {
+  try { return collectRoomReports() } catch { return {reports:[],invalid:1} }
+}
 
 export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   sessions: CuppingSession[]
@@ -27,7 +33,14 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   }, [form])
   const [availability,setAvailability] = useState<Awaited<ReturnType<typeof roomAvailability>> | null>(null)
   const [attempt,setAttempt] = useState(0)
-  const [hosted] = useState(activeHostedRoom)
+  const [hosted,setHosted] = useState(activeHostedRooms)
+  const [history,setHistory] = useState(readRoomHistory)
+  useEffect(() => {
+    const refresh = () => { setHosted(activeHostedRooms()); setHistory(readRoomHistory()) }
+    window.addEventListener('storage',refresh)
+    window.addEventListener('brewmate-room-report',refresh)
+    return () => { window.removeEventListener('storage',refresh); window.removeEventListener('brewmate-room-report',refresh) }
+  },[])
   useEffect(() => {
     const controller = new AbortController()
     void roomAvailability(AbortSignal.any([controller.signal,AbortSignal.timeout(3500)])).then(result => {
@@ -36,8 +49,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
     return () => controller.abort()
   },[attempt])
   const retryRooms = () => { setAvailability(null); setAttempt(value => value + 1) }
-  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string) => {
-    navigate({name:'cupping-room',id:await createRoom(roster,code)})
+  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string, accessToken?:string) => {
+    navigate({name:'cupping-room',id:await createRoom(roster,code,accessToken)})
   }
 
   const create = () => {
@@ -57,10 +70,16 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   return (
     <div>
       <h1>Каппинг 🧪</h1>
-      {hosted && <button type="button" className="chip"
-        onClick={() => navigate({name:'cupping-room',id:hosted})}>Вернуться в мою комнату</button>}
+      {hosted.length > 0 && <section aria-label="Незавершённые комнаты">
+        {hosted.length > 1 && <h2>Незавершённые комнаты</h2>}
+        {hosted.map(room => <div key={room.id}>
+          {hosted.length > 1 && <p className="small">{room.lots?.join(', ') || 'Комната без названия'}</p>}
+          <button type="button" className="chip"
+            onClick={() => navigate({name:'cupping-room',id:room.id})}>Вернуться в мою комнату</button>
+        </div>)}
+      </section>}
       <CvaForms entry={openCva => <>
-        <CuppingStart onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={(method, action) => {
+        <CuppingStart hostAuth={availability?.hostAuth} onCreateRoom={availability?.enabled ? createShared : undefined} requiresOrganizerCode={availability?.organizerCode} groupMethods={availability?.groupMethods} checkingRooms={availability === null} onRetryRooms={retryRooms} onSolo={(method, action) => {
           if (method === 'sca-2004' || method === 'coe') {
             startAction.current = action
             setForm(method === 'coe' ? 'coe' : 'sca')
@@ -92,6 +111,16 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
           </form>
         )}
       </>} />
+      <section aria-label="История групповых каппингов">
+        <h2>История групповых каппингов</h2>
+        {!history.reports.length && <p className="small">Завершённых групповых каппингов пока нет.</p>}
+        {history.invalid > 0 && <p role="status">Не удалось прочитать некоторые сохранённые отчёты. Исходные данные не изменены.</p>}
+        {history.reports.map(item => <details className="card" key={item.id} style={{display:'block',cursor:'default'}}>
+          <summary>{item.method === 'sca-103-2024' ? 'CVA-103' : 'CVA-104'} · {item.lots.join(', ')} · {new Date(item.savedAt).toLocaleDateString('ru-RU')}</summary>
+          <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.report}</pre>
+          <button type="button" className="btn secondary" onClick={() => downloadText('brewmate-cupping-results.txt',item.report,'text/plain;charset=utf-8')}>Скачать итоги</button>
+        </details>)}
+      </section>
       <h2>Классические сессии</h2>
 
       {sessions.map(s => {

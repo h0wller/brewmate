@@ -34,7 +34,12 @@ BEGIN
  PERFORM pg_catalog.pg_advisory_xact_lock(284, 138);
  DELETE FROM bm_cupping_v1.rooms WHERE expires_at <= statement_timestamp();
  DELETE FROM bm_cupping_v1.organizers WHERE expires_at <= statement_timestamp();
- IF (SELECT count(*) FROM bm_cupping_v1.rooms) >= 6 THEN RETURN false; END IF;
+ -- At most six unfinished rooms; completed/cancelled reports remain readable
+  -- until their existing TTL, with an independent absolute ceiling.
+  IF (SELECT count(*) FROM bm_cupping_v1.rooms) >= 24 OR
+     (SELECT count(*) FROM bm_cupping_v1.rooms
+       WHERE state->'revealed' IS DISTINCT FROM 'true'::jsonb
+         AND state->'cancelled' IS DISTINCT FROM 'true'::jsonb) >= 6 THEN RETURN false; END IF;
  IF EXISTS (SELECT 1 FROM bm_cupping_v1.rooms WHERE id=p_id) THEN RETURN false; END IF;
  DELETE FROM bm_cupping_v1.organizers WHERE digest=p_grant_digest AND expires_at > statement_timestamp();
  IF NOT FOUND THEN RETURN false; END IF;

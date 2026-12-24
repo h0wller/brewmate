@@ -1,4 +1,4 @@
-import type { LobbyView } from './roomClient'
+import type { LobbyView } from './roomViewTypes'
 
 const number = (value:number|null) =>
   value === null ? 'нет данных' : value.toLocaleString('ru-RU',{maximumFractionDigits:2})

@@ -1,3 +1,5 @@
+import { PAIR_ERROR_MESSAGES } from './pairingMessages'
+
 export function syncConfigSaveWarning(saved: boolean): string {
   return saved ? '' : ' Настройки подключения на устройстве не сохранились.'
 }
@@ -17,6 +19,7 @@ export function syncCompletion(failed: string[], configSaved: boolean): { apply:
   }
 }
 
+
 export interface SyncFailureLike {
   code?: string
   message: string
@@ -25,6 +28,7 @@ export interface SyncFailureLike {
 /* Map raw Data API errors to user-facing Russian text. The server message is
    never shown: it can contain SQLSTATE, table names and trigger internals. */
 const SYNC_ERROR_MESSAGES: Record<string, string> = {
+  ...PAIR_ERROR_MESSAGES,
   SYNC_CLIENT_UPGRADE_REQUIRED: 'Это устройство использует устаревшую версию BrewMate. Обновите страницу и повторите синхронизацию.',
   SYNC_CAS_CONFLICT: 'Данные синхронизации изменились на другом устройстве. Синхронизация повторится с новыми данными.',
   SYNC_CAS_TOKEN_REQUIRED: 'Не удалось подтвердить версию данных. Обновите страницу и повторите синхронизацию.',
