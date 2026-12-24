@@ -16,6 +16,10 @@
   },
   "git": {
     "deploymentEnabled": {
+      "dot/cupping-complete": false,
+      "dot/cupping-stage-readiness": false,
+      "dot/cupping-wet-aroma-prompt": false,
+      "dot/cupping-room-history": false,
       "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,
       "dot/255-coffee-lab-loop": false,
@@ -57,6 +61,7 @@
       "feat/first-bag-local-ocr": false,
       "fix/first-bag-scan-recovery": false,
       "test/primary-entry-guard": false,
+      "feat/pilot-room-host": false,
       "local/v60-grind-before-start": false,
       "local/barista-grind-pilot": false,
       "feat/barista-v60": false,

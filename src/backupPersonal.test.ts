@@ -390,3 +390,31 @@ describe('B2 · «Добавлено» считается по успешным 
     expect(JSON.parse(storage.getItem(CVA_STORAGE)!)).toEqual([cva('x')])
   })
 })
+
+it('round trips completed group reports without credentials, local conflicts win and late storage writes are protected', () => {
+  const storage = new MemoryStorage()
+  const id = 'a'.repeat(32)
+  const key = 'brewmate.room-report.v1.'+id
+  const report = {id,method:'sca-103-2024' as const,savedAt:100,lots:['Кения'],report:'BrewMate · CVA-103\nЯгоды: 1 из 2'}
+  storage.setItem(key,JSON.stringify(report))
+  storage.setItem('bm-room-session:'+id,JSON.stringify({kind:'host',key:'secret'}))
+  const exported = collectPersonalBackup(storage)
+  expect(exported.roomReports).toEqual([report])
+  expect(JSON.stringify(exported)).not.toContain('secret')
+  const parsed = readPersonalBackup(JSON.parse(JSON.stringify(exported)))!
+  const target = new MemoryStorage()
+  const plan = planPersonalRestore(parsed,local(),records())
+  expect(applyPersonalRestore(plan,target)).toEqual({written:[key],failed:[]})
+  expect(collectPersonalBackup(target).roomReports).toEqual([report])
+  const same = planPersonalRestore(parsed,localPersonalState(collectPersonalBackup(target)),records())
+  expect(same.roomReports.kept).toEqual([key])
+  expect(same.roomReports.write).toEqual({})
+  const conflict = planPersonalRestore(backup({roomReports:[{...report,report:'other'}]}),localPersonalState(collectPersonalBackup(target)),records())
+  expect(conflict.roomReports.conflicts).toHaveLength(1)
+  expect(conflict.roomReports.write).toEqual({})
+  const invalid = new MemoryStorage()
+  invalid.setItem(key,'unreadable original')
+  expect(applyPersonalRestore(plan,invalid)).toEqual({written:[],failed:[key]})
+  expect(invalid.getItem(key)).toBe('unreadable original')
+  expect(() => readPersonalBackup(backup({roomReports:[report,{...report,report:'other'}]}))).toThrow()
+})
