@@ -212,7 +212,7 @@ export function RecipeEditor({
     if (switching) return
     if (preset && presetSaved.current) return
     // A resumed timer reads its plan by recipe ID, including edits from another tab.
-    if (intent !== 'copy' && (initial?.method === 'v60' || initial?.method === 'hario-switch')) {
+    if (intent !== 'copy' && initial) {
       const session = inspectActiveBrewSession(window.localStorage, initial.id)
       if (session.kind !== 'none') {
         setErrorMsg(session.kind === 'present'

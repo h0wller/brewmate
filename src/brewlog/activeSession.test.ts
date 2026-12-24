@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeBrewSessionKey,
+  brewPlanWitness,
+  inspectBrewPlan,
   beginActiveBrewSession,
   clearActiveBrewSession,
   getActiveBrewSessionStatus,
@@ -9,7 +11,7 @@ import {
   restoreActiveBrewSession,
   saveActiveBrewSession,
 } from './activeSession'
-import type { WeightSample } from '../types'
+import type { Recipe, WeightSample } from '../types'
 import { subscribeStorageError } from '../storageError'
 import type { StorageErrorInfo } from '../storageError'
 
@@ -373,4 +375,29 @@ it('freezes just the chosen water at start and retains it on pause without inven
   expect(JSON.parse(storage.raw(activeBrewSessionKey('v60'))!).waterSnapshot).toEqual(restored?.waterSnapshot)
   beginActiveBrewSession(storage, { ...session, waterSnapshot: undefined })
   expect(restoreActiveBrewSession(storage, 'v60', 90, 1001)?.waterSnapshot).toBeUndefined()
+})
+
+describe('draft plan binding',()=>{
+  const recipe:Recipe={id:recipeId,title:'Moccamaster',method:'moccamaster',doseG:60,waterG:1000,tempC:94,createdAt:1,steps:[{duration:15,pourTo:1000}]}
+  it('binds immutable brew fields and ignores favorite, updatedAt and key order',()=>{
+    const witness=brewPlanWitness(recipe)
+    expect(brewPlanWitness({...recipe,favorite:true,updatedAt:2})).toBe(witness)
+    expect(brewPlanWitness({...recipe,doseG:75})).not.toBe(witness)
+    expect(brewPlanWitness({...recipe,steps:[{duration:15,pourTo:1250}]})).not.toBe(witness)
+    expect(brewPlanWitness({...recipe,createdAt:2})).not.toBe(witness)
+  })
+  it('blocks changed or unbound drafts without writing or deleting original bytes',()=>{
+    const storage=memoryStorage();const key=activeBrewSessionKey(recipeId);const witness=brewPlanWitness(recipe)
+    const draft={recipeId,status:'pause' as const,elapsed:12,savedAt:1000,samples:curve}
+    expect(inspectBrewPlan(storage,recipeId,witness)).toEqual({kind:'none'})
+    saveActiveBrewSession(storage,draft)
+    const legacy=storage.getItem(key)
+    expect(inspectBrewPlan(storage,recipeId,witness)).toEqual({kind:'blocked',reason:'unbound',raw:legacy})
+    expect(storage.getItem(key)).toBe(legacy)
+    saveActiveBrewSession(storage,{...draft,planWitness:witness})
+    const encoded=storage.getItem(key)
+    expect(inspectBrewPlan(storage,recipeId,witness)).toMatchObject({kind:'match',session:{planWitness:witness}})
+    expect(inspectBrewPlan(storage,recipeId,brewPlanWitness({...recipe,doseG:75}))).toEqual({kind:'blocked',reason:'changed',raw:encoded})
+    expect(storage.getItem(key)).toBe(encoded)
+  })
 })

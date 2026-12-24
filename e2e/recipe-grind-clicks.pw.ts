@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { methodSteps } from '../src/beans/engine'
 import type { BrewLog, Grind, GrinderProfile, Recipe } from '../src/types'
 
 const GRINDER = { id: 'comandante-c40', label: 'Comandante C40' }
@@ -495,3 +496,68 @@ test('repeat with another grinder profile records actual V60 time after reload',
   expect(recorded.grind).toEqual(cup.grind)
   expect(await recipes()).toEqual([saved])
 })
+
+
+for (const width of [320, 390]) {
+  for (const [mode, waterG, doseG] of [
+    ['manual-prewet', 1000, 60], ['standard', 1250, 75],
+  ] as const) {
+    test(`Moccamaster saved grind survives actual journal repeat offline (${mode}, ${width}px)`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: width === 320 ? 640 : 844 })
+      const grind: Grind = { grinder: HOME, size: 'medium', setting: '24 клика' }
+      const initial: Recipe = {
+        id: 'mocc-plan', title: 'План Moccamaster', method: 'moccamaster',
+        doseG, waterG, tempC: 94, grind, createdAt: 1,
+        steps: methodSteps('moccamaster', doseG, waterG, { bloom: 35, moccamasterMode: mode }),
+      }
+      const withoutGrind: Recipe = { ...initial, id: 'mocc-no-grind', title: 'Moccamaster без помола', grind: undefined }
+      await seed(context, { profile: profile(OTHER, { medium: '18 кликов' }), recipes: [initial, withoutGrind] })
+      let current = await coldOffline(context, page, '/#/brew/' + initial.id)
+      await expect(current.getByRole('timer')).toHaveText('0:00')
+      await expect(button(current, 'Старт')).toBeEnabled()
+      expect(await current.evaluate(() => navigator.onLine)).toBe(false)
+      await current.clock.install()
+      await button(current, 'Старт').click()
+      await current.clock.fastForward((initial.steps.reduce((sum, step) => sum + step.duration, 0) + 1) * 1000)
+      await button(current, '📓 Записать в журнал').click()
+      await expect(current).toHaveURL(/#\/journal\/[^/]+$/)
+      const records = () => current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
+      const [cup] = await records()
+      expect(cup).toMatchObject({ method: initial.method, doseG, waterG, steps: initial.steps, grind })
+      await button(current, 'Повторить').click()
+      const before = await current.evaluate(() => localStorage.getItem('brewmate.logs.v1'))
+      await button(current, 'Сохранить удачный план').click()
+      const [saved] = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+      expect(saved.id).not.toBe(initial.id)
+      expect(saved).toMatchObject({ method: initial.method, doseG, waterG, steps: initial.steps, grind })
+
+      const assertSaved = async () => {
+        await expect(current.getByRole('timer')).toHaveText('0:00')
+        await expect(button(current, 'Старт')).toBeEnabled()
+        const summary = current.locator('.timer-summary')
+        await expect(summary.locator('.meta').filter({ hasText: 'Помол ·' })).toHaveCount(1)
+        await expect(summary).toContainText('Помол · Comandante C40 · 24 клика · средний')
+        await expect(summary).not.toContainText('18 кликов')
+        await expect(summary).not.toContainText('Timemore C3')
+        await expect(button(current, 'Указать настройку')).toHaveCount(0)
+        expect(await current.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(before)
+        const stored = await current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!) as Recipe[])
+        expect(stored.find(entry => entry.id === saved.id)?.grind).toEqual(grind)
+        expect(stored.find(entry => entry.id === initial.id)).toMatchObject(initial)
+        await expectNoHorizontalOverflow(current, width)
+      }
+      await assertSaved()
+      current = await openColdPage(context, current, saved.id)
+      expect(await current.evaluate(() => navigator.onLine)).toBe(false)
+      await assertSaved()
+
+      // An absent saved grind must not be manufactured from the active profile.
+      await current.goto('/#/brew/' + withoutGrind.id)
+      await expect(current.getByRole('timer')).toHaveText('0:00')
+      await expect(button(current, 'Старт')).toBeEnabled()
+      await expect(current.locator('.timer-summary .meta').filter({ hasText: 'Помол ·' })).toHaveCount(0)
+      expect(await current.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(before)
+      await current.close()
+    })
+  }
+}

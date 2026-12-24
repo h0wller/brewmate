@@ -72,3 +72,21 @@ main:has(.timer-page) { max-width: 1000px; }
 
 .timer-origin > summary { min-height: 44px; padding-block: 9px; cursor: pointer; }
 .timer-origin > p { margin-block: 2px 6px; }
+
+.live-brew-chart {
+  min-inline-size: 0;
+  margin-block-start: 16px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--bmux-muted);
+  text-align: start;
+}
+.live-brew-chart h2 { font-size: 1rem; margin-block: 0 8px; }
+.live-chart-caption { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: .9rem; }
+.live-legend { color: var(--bmux-muted); font-size: .78rem; margin-block: 4px 0; line-height: 1.4; }
+.live-plot { display: block; inline-size: 100%; block-size: auto; margin-block: 4px 8px; }
+.live-plot text { fill: var(--bmux-muted); font-size: 12px; }
+.live-axis, .live-plan, .live-fact { fill: none; vector-effect: non-scaling-stroke; }
+.live-axis { stroke: var(--bmux-muted); stroke-width: 1; }
+.live-plan { stroke: var(--bmux-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.live-fact { stroke: var(--bmux-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.live-dot { fill: var(--bmux-accent); }
