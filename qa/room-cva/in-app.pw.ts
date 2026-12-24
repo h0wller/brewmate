@@ -1029,3 +1029,101 @@ test('stage clock is not physical cup rest, waiting preserves two lots and final
     }
   } finally { await guestContext.close() }
 })
+
+test('expired SCA-104 guest can download exact saved own draft and recover from history offline',async ({page:host,browser},info) => {
+  const context = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true})
+  try {
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    const guest = await context.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    await expect(guest.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
+    for (const scale of await scoreScales(guest).all()) await scale.selectOption('7')
+    await guest.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
+    const note = 'Сладкое яблоко · мой локальный черновик'
+    await guest.getByRole('textbox',{name:'Заметки к качеству'}).fill(note)
+    const id = guest.url().split('/').at(-1)!
+    const key = 'bm-room-draft:'+id
+    const readRaw = () => guest.evaluate(key=>localStorage.getItem(key),key)
+    await expect.poll(async()=>JSON.parse(await readRaw() ?? 'null')?.[0]?.affectiveNotes).toBe(note)
+    await expect(guest.getByRole('button',{name:'Отправить оценки'})).toBeEnabled()
+    const saved = (await readRaw())!
+    expect(JSON.parse(saved)[0].quality).toEqual(Array(8).fill(7))
+    expect(JSON.parse(saved)[0].reviewed).toBe(true)
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    const noOwn = '1'.repeat(32)
+    const another = '2'.repeat(32)
+    const hostLocal = '4'.repeat(32)
+    await guest.evaluate(({another,noOwn,hostLocal,raw})=>{
+      localStorage.setItem('bm-room-session:'+another,JSON.stringify({kind:'guest',key:'3'.repeat(32)}))
+      localStorage.setItem('bm-room-draft:'+another,raw.replace('Кения','Другой лот').replace('мой локальный черновик','ЧУЖАЯ КОМНАТА'))
+      localStorage.setItem('bm-room-draft:'+noOwn,raw.replace('мой локальный черновик','БЕЗ СЕССИИ'))
+      localStorage.setItem('bm-room-session:'+hostLocal,JSON.stringify({kind:'host',key:'5'.repeat(32)}))
+      localStorage.setItem('bm-room-ended:'+hostLocal,'expired')
+      localStorage.setItem('bm-room-draft:'+hostLocal,raw.replace('Кения','Другой аккаунт'))
+    },{another,noOwn,hostLocal,raw:saved})
+    let reads=0, posts=0
+    await context.route(/\/api\/cupping-room\?/,async route=>{
+      const path=new URL(route.request().url()).searchParams.get('path')
+      if (path === '/rooms/'+id || path === '/rooms/'+noOwn) {
+        if (route.request().method()==='GET') { reads++; return route.fulfill({status:404,json:{code:'room-not-found'}}) }
+        posts++
+      }
+      await route.continue()
+    })
+    await expect(guest.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible({timeout:12_000})
+    await guest.screenshot({path:info.outputPath('expired-before-download.png')})
+    expect(await readRaw()).toBe(saved)
+    const downloadOwn = async()=>{
+      const btn=guest.getByRole('button',{name:'Скачать сохранённый черновик'})
+      await expect(btn).toBeVisible()
+      const [download]=await Promise.all([guest.waitForEvent('download'),btn.click()])
+      expect(download.suggestedFilename()).toBe('brewmate-cupping-my-draft.json')
+      expect(await readFile(await download.path(),'utf8')).toBe(saved)
+      expect(await readRaw()).toBe(saved)
+      await expect(guest.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+      await expect(guest.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    }
+    await downloadOwn()
+    expect(reads).toBe(1)
+    await guest.reload()
+    await expect(guest.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible()
+    await downloadOwn()
+    expect(reads).toBe(1) // confirmed expiry remains terminal across reload
+    const strangerContext=await browser.newContext()
+    try {
+      const stranger=await strangerContext.newPage()
+      await stranger.route(/\/api\/cupping-room\?/,route=>new URL(route.request().url()).searchParams.get('path')==='/rooms/'+id ? route.fulfill({status:404,json:{code:'room-not-found'}}) : route.continue())
+      await stranger.goto(invite)
+      await expect(stranger.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible()
+      await expect(stranger.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    } finally { await strangerContext.close() }
+    await guest.getByRole('button',{name:'Вернуться к каппингам'}).click()
+    const recovery=guest.getByRole('region',{name:'Черновики просроченных комнат'})
+    await expect(recovery).toContainText('Кения')
+    await expect(recovery).not.toContainText('Другой лот')
+    await expect(recovery).not.toContainText('Другой аккаунт')
+    await recovery.locator('summary').click()
+    await context.setOffline(true)
+    try { await downloadOwn() } finally { await context.setOffline(false) }
+    await guest.goto(invite.replace(id,noOwn))
+    await expect(guest.getByText('Не удалось восстановить участие в комнате.',{exact:false})).toBeVisible()
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    await guest.reload()
+    await expect(guest.getByText('Не удалось восстановить участие в комнате.',{exact:false})).toBeVisible()
+    expect(await guest.evaluate(id=>localStorage.getItem('bm-room-session:'+id),noOwn)).toBeNull()
+    expect(await guest.evaluate(id=>localStorage.getItem('bm-room-draft:'+id),noOwn)).toContain('БЕЗ СЕССИИ')
+    await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
+    expect(posts).toBe(0)
+  } finally { await context.close() }
+})
