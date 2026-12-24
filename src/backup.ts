@@ -1,3 +1,4 @@
+import { collectRoomReports } from './cupping/roomReportArchive'
 import type { BrewLog, GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
@@ -225,8 +226,9 @@ export function parseBackupJson(text: string): unknown {
 function personalSection(notices: string[]) {
   try {
     if (unreadableCva()) notices.push('Копия неполная. Личная CVA повреждена и не вошла в файл.')
+    if (collectRoomReports().invalid) notices.push('Копия неполная. Некоторые итоги каппинга не удалось прочитать.')
     const personal = collectPersonalBackup()
-    return personal.decisions.length || personal.trialSources.length || personal.cva.length || (personal.clearedDecisions?.length ?? 0) ? { personal } : {}
+    return personal.decisions.length || personal.trialSources.length || personal.cva.length || personal.roomReports?.length || (personal.clearedDecisions?.length ?? 0) ? { personal } : {}
   } catch {
     notices.push('Копия неполная. Не удалось прочитать личные решения, связи проб и CVA.')
     return {}

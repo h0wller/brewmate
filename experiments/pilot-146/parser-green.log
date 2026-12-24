@@ -1,0 +1,9 @@
+
+ RUN  v5.0.5 <isolated exact-main checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  00:11:06
+   Duration  188ms (import 47%, transform 44%, tests 6%, worker 3%)
+
