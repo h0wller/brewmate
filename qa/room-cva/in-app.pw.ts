@@ -1117,6 +1117,19 @@ test('stage clock is not physical cup rest, waiting preserves two lots and final
 
 test('expired SCA-104 guest can download exact saved own draft and recover from history offline',async ({page:host,browser},info) => {
   const context = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true})
+  // Deterministic stale UI: hold only the delivered session-key storage event,
+  // never the underlying storage write. This models click before list refresh.
+  type EventGate = {key:string;held:number}
+  await context.addInitScript(() => {
+    const gate:EventGate = {key:'',held:0}
+    Object.defineProperty(window,'__qaRoomSessionEventGate',{value:gate})
+    window.addEventListener('storage',event=>{
+      if (gate.key && event.key === gate.key && event.storageArea === localStorage) {
+        gate.held++
+        event.stopImmediatePropagation()
+      }
+    },true)
+  })
   try {
     await host.goto('/#/cupping')
     const entry = host.getByRole('region',{name:'Начать каппинг'})
@@ -1181,6 +1194,40 @@ test('expired SCA-104 guest can download exact saved own draft and recover from 
     }
     await downloadOwn()
     expect(reads).toBe(1)
+    const sessionKey='bm-room-session:'+id
+    const originalSession=await guest.evaluate(key=>localStorage.getItem(key),sessionKey)
+    expect(originalSession).not.toBeNull()
+    const otherTab=await context.newPage()
+    await otherTab.goto(new URL('/#/cupping',invite).href)
+    await expect(otherTab.getByRole('heading',{name:'Каппинг 🧪'})).toBeVisible()
+    const rejectedStaleDownload=async (replacement:string|null)=>{
+      const button=guest.getByRole('button',{name:'Скачать сохранённый черновик'})
+      await expect(button).toBeVisible()
+      await guest.bringToFront()
+      await guest.evaluate(key=>{
+        const gate=(window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate
+        Object.assign(gate,{key,held:0})
+      },sessionKey)
+      await otherTab.evaluate(({key,replacement})=>{
+        if (replacement===null) localStorage.removeItem(key)
+        else localStorage.setItem(key,replacement)
+      },{key:sessionKey,replacement})
+      const held=()=>guest.evaluate(()=> (window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate.held)
+      await expect.poll(held).toBe(1)
+      expect(await guest.evaluate(key=>localStorage.getItem(key),sessionKey)).toBe(replacement)
+      await expect(button).toBeVisible() // event cannot refresh this stale DOM before click
+      const noDownload=guest.waitForEvent('download',{timeout:1000}).then(()=>false,()=>true)
+      await button.click()
+      expect(await noDownload).toBe(true) // false means stale bytes actually downloaded
+      await expect(guest.getByRole('status').filter({hasText:'Не удалось прочитать сохранённый черновик.'})).toBeVisible()
+      expect(await readRaw()).toBe(saved)
+      expect(await guest.evaluate(key=>localStorage.getItem(key),sessionKey)).toBe(replacement)
+      await otherTab.evaluate(({key,original})=>localStorage.setItem(key,original!),{key:sessionKey,original:originalSession})
+      await expect.poll(held).toBe(2)
+      await guest.evaluate(()=> { (window as unknown as {__qaRoomSessionEventGate:EventGate}).__qaRoomSessionEventGate.key='' })
+      await downloadOwn() // positive control: restored original session permits exact same bytes
+    }
+    await rejectedStaleDownload(null)
     await guest.reload()
     await expect(guest.getByRole('heading',{name:'Комната больше недоступна'})).toBeVisible()
     await downloadOwn()
@@ -1201,6 +1248,8 @@ test('expired SCA-104 guest can download exact saved own draft and recover from 
     await recovery.locator('summary').click()
     await context.setOffline(true)
     try { await downloadOwn() } finally { await context.setOffline(false) }
+    await rejectedStaleDownload(JSON.stringify({kind:'host',key:'6'.repeat(32)}))
+    await otherTab.close()
     await guest.goto(invite.replace(id,noOwn))
     await expect(guest.getByText('Не удалось восстановить участие в комнате.',{exact:false})).toBeVisible()
     await expect(guest.getByRole('button',{name:'Скачать сохранённый черновик'})).toHaveCount(0)
