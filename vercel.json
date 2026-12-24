@@ -212,7 +212,8 @@
       "dot/repeat-water-choice": false,
       "dot/saved-ey-report-consistency": false,
       "dot/pwa-offline-ready-nonblocking": false,
-      "dot/saved-trial-heading-visible": false
+      "dot/saved-trial-heading-visible": false,
+      "integration/release-20261224-qa-augmented": false
     }
   }
 }
