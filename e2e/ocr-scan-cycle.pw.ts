@@ -209,3 +209,120 @@ test.describe('actual OCR negated process',()=>{
     expect(forbidden).toEqual([])
   })
 })
+
+test.describe('local OCR photo preparation failure',()=>{
+  test.use({serviceWorkers:'block'})
+  const corrupt={name:'synthetic-corrupt.jpg',mimeType:'image/jpeg',buffer:Buffer.from('synthetic invalid JPEG bytes')}
+  for(const width of [320,390])test(`corrupt photo reports image error and valid retake works at ${width}px`,async({page,context,baseURL},info)=>{
+    test.setTimeout(90_000)
+    await page.setViewportSize({width,height:width===320?568:844})
+    const forbidden=await preventOutbound(context,baseURL!)
+    let workerAssets=0
+    context.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/local-ocr/'))workerAssets++})
+    await page.goto('/#/')
+    const section=bag(page)
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),section.getByRole('button',{name:'Сфотографировать пачку',exact:true}).click()])
+    await chooser.setFiles(corrupt)
+    await expect(section.getByText('Не удалось показать фото.',{exact:false})).toBeVisible()
+    expect(await page.evaluate(()=>navigator.onLine)).toBe(true)
+    await startLocal(page)
+    await expect(section.getByText('Не удалось открыть это фото.',{exact:false})).toBeVisible()
+    await expect(section.getByText('Для первой загрузки нужен интернет',{exact:false})).toHaveCount(0)
+    expect(workerAssets).toBe(0)
+    expect(await stored(page)).toEqual([])
+    await expect(section.getByRole('button',{name:'Переснять',exact:true})).toBeEnabled()
+    await expect(section.getByRole('button',{name:'Ввести вручную',exact:true})).toBeEnabled()
+    await page.screenshot({path:info.outputPath('photo-error.png'),fullPage:true})
+    await photo(page,await labelImage(page,EN,'valid-retake.png'),'Переснять')
+    await startLocal(page)
+    await checkLabel(page,'en',width)
+    expect(workerAssets).toBeGreaterThan(0)
+    expect(await stored(page)).toEqual([])
+    await page.screenshot({path:info.outputPath('valid-retake-confirmation.png'),fullPage:true})
+    await section.getByRole('button',{name:'Отмена',exact:true}).click()
+    expect(await stored(page)).toEqual([])
+    expect(forbidden).toEqual([])
+  })
+
+  test('cancelled image preparation cannot publish an error over manual input',async({page,context,baseURL})=>{
+    await page.setViewportSize({width:320,height:568})
+    const forbidden=await preventOutbound(context,baseURL!)
+    let workerAssets=0
+    context.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/local-ocr/'))workerAssets++})
+    await page.addInitScript(()=>{
+      const native=window.createImageBitmap.bind(window)
+      const decode=HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode=function(){
+        const promise=decode.call(this)
+        return Reflect.get(window,'__observeOldDecode')
+          ? promise.finally(()=>Reflect.set(window,'__oldDecodeSettled',true))
+          : promise
+      }
+      window.createImageBitmap=((...args:Parameters<typeof createImageBitmap>)=>{
+        if(args[0] instanceof File&&args[0].name==='synthetic-corrupt.jpg'){
+          return new Promise<ImageBitmap>((_,reject)=>{Reflect.set(window,'__rejectOldBitmap',()=>reject(new DOMException('Invalid image','EncodingError')))})
+        }
+        return Reflect.apply(native,window,args)
+      }) as typeof createImageBitmap
+    })
+    await page.goto('/#/')
+    const section=bag(page)
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),section.getByRole('button',{name:'Сфотографировать пачку',exact:true}).click()])
+    await chooser.setFiles(corrupt)
+    await expect(section.getByText('Не удалось показать фото.',{exact:false})).toBeVisible()
+    await startLocal(page)
+    await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'__rejectOldBitmap'))).toBe('function')
+    await section.getByRole('button',{name:'Ввести вручную',exact:true}).click()
+    const name=section.getByRole('textbox',{name:'Название зерна',exact:true})
+    await name.fill('Ручной ввод QA')
+    await page.evaluate(()=>{
+      Reflect.set(window,'__observeOldDecode',true)
+      Reflect.get(window,'__rejectOldBitmap')()
+    })
+    // Observe the actual fallback decoder settling, not a fixed delay.
+    await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__oldDecodeSettled')===true)).toBe(true)
+    await expect(name).toHaveValue('Ручной ввод QA')
+    await expect(section.getByText('Не удалось открыть это фото.',{exact:false})).toHaveCount(0)
+    await expect(section.getByText('Локальное чтение недоступно.',{exact:false})).toHaveCount(0)
+    expect(workerAssets).toBe(0)
+    await section.getByRole('button',{name:'Отмена',exact:true}).click()
+    expect(await stored(page)).toEqual([])
+    expect(forbidden).toEqual([])
+  })
+})
+
+test.describe('actual OCR scoped process claims',()=>{
+  test.use({serviceWorkers:'block'})
+  for(const example of [
+    {name:'en repeated negation',width:320,rows:['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: not at all washed','Process: washed','Altitude: 1850 m','Roast date: 2026-12-20'],claim:'Process: not at all washed',expectedName:'Amber Hill',process:''},
+    {name:'ru repeated negation',width:390,rows:['Название: Солнечный','Страна: Колумбия','Сорт: Бурбон','Обработка: не вполне мытая','Обработка: мытая','Высота: 1800 м','Дата обжарки: 20.12.2026'],claim:'Обработка: не вполне мытая',expectedName:'Солнечный',process:''},
+    {name:'natural with flavor noun phrase',width:390,rows:['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: natural without natural flavors','Altitude: 1850 m','Roast date: 2026-12-20'],claim:'Process: natural without natural flavors',expectedName:'Amber Hill',process:'natural'},
+    {name:'postposed incomplete conjunction',width:320,rows:['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: washed and not fully'],claim:'Process: washed and not fully',expectedName:'Amber Hill',process:''},
+    {name:'incomplete experimental heading',width:390,rows:['experimental and not','Country: Rwanda','Variety: Bourbon'],claim:'experimental and not',expectedName:'',process:''},
+    {name:'incomplete flavor phrase',width:390,rows:['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: natural; flavors'],claim:'Process: natural; flavors',expectedName:'Amber Hill',process:''},
+    {name:'explicit separate flavors clause',width:320,rows:['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: natural; Flavors: chocolate'],claim:'Process: natural; Flavors: chocolate',expectedName:'Amber Hill',process:'natural'},
+    {name:'negated experimental heading',width:320,rows:['not experimental','Country: Rwanda','Variety: Bourbon'],claim:'not experimental',expectedName:'',process:''},
+  ])test(`scope-aware actual OCR ${example.name}`,async({page,context,baseURL},info)=>{
+    test.setTimeout(90_000)
+    await page.setViewportSize({width:example.width,height:example.width===320?568:844})
+    const forbidden=await preventOutbound(context,baseURL!)
+    await page.goto('/#/')
+    await photo(page,await labelImage(page,example.rows,'scoped-process.png'),'Сфотографировать пачку')
+    await startLocal(page)
+    const section=bag(page),name=section.getByRole('textbox',{name:'Название зерна',exact:true})
+    await expect(name).toBeVisible({timeout:60_000})
+    await section.getByText('Текст с этикетки',{exact:true}).click()
+    await expect(section.getByRole('button',{name:new RegExp(example.claim,'i')})).toBeVisible()
+    await expect(name).toHaveValue(example.expectedName)
+    const process=section.getByRole('combobox',{name:'Обработка',exact:true})
+    if(!await process.isVisible())await section.getByText('Дополнить данные о зерне',{exact:true}).click()
+    await page.screenshot({path:info.outputPath('scope-read.png'),fullPage:true})
+    await expect(process).toHaveValue(example.process)
+    if(example.process)await expect(process).toHaveAccessibleDescription('Из текста этикетки: «'+example.claim+'»')
+    else await expect(process).not.toHaveAttribute('aria-describedby',/ocr/)
+    expect(await stored(page)).toEqual([])
+    await section.getByRole('button',{name:'Отмена',exact:true}).click()
+    expect(await stored(page)).toEqual([])
+    expect(forbidden).toEqual([])
+  })
+})
