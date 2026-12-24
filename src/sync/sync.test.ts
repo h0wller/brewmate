@@ -1,13 +1,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, sanitizeData } from './merge'
-import { syncAll, syncWithStore } from './sync'
+import { syncAll, syncWithStore, SyncJournalUnavailableError } from './sync'
 import type { BrewLog, Recipe } from '../types'
 
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('syncAll request authorization header', () => {
-  it('sends x-sync-code on both pull and upsert', async () => {
+  it.each(['', ' \t '])('rejects a blank code %j before any network request, even with create authorization',async code=>{
+    const fetch=vi.fn(async()=>new Response('[]',{status:200}))
+    vi.stubGlobal('fetch',fetch)
+    await expect(syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code},emptyData(),true)).rejects.toThrow('Введите код подключения')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('does not insert or report completion when SELECT returns no row without explicit create', async () => {
+    const methods:string[]=[]
+    vi.stubGlobal('fetch', vi.fn(async (_input:RequestInfo|URL,init?:RequestInit)=>{
+      methods.push(init?.method ?? 'GET')
+      return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}})
+    }))
+    await expect(syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code:'legacy arbitrary code'},emptyData())).rejects.toBeInstanceOf(SyncJournalUnavailableError)
+    expect(methods).toEqual(['GET'])
+  })
+  it('still updates an existing journal using a non-BM legacy code',async()=>{
+    const code='legacy-code-2024'
+    const version='2026-01-01T00:00:00.000Z'
+    const methods:string[]=[]
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      methods.push(init?.method??'GET')
+      expect(new Headers(init?.headers).get('x-sync-code')).toBe(code)
+      expect(new URL(String(input)).searchParams.get('id')).toBe('eq.'+code)
+      return new Response(JSON.stringify(init?.method==='GET'?[{data:emptyData(),updated_at:version}]:[{id:code}]),{status:200,headers:{'Content-Type':'application/json'}})
+    }))
+    await syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code},emptyData())
+    expect(methods).toEqual(['GET','PATCH'])
+  })
+  it('sends x-sync-code on pull and explicitly authorized first insert', async () => {
     const requests: { url: string; method: string; headers: Headers; body: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       requests.push({
@@ -34,7 +62,7 @@ describe('syncAll request authorization header', () => {
       code: 'BM-ABCD-EFGH-JKLM',
     }
 
-    await syncAll(cfg, emptyData())
+    await syncAll(cfg, emptyData(), true)
 
     expect(requests).toHaveLength(2)
     expect(requests[0].method).toBe('GET')
@@ -110,11 +138,50 @@ describe('syncWithStore optimistic concurrency', () => {
       },
     }
 
-    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime)
+    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime, true)
 
     expect(result.recipes.map(item => item.id).sort()).toEqual(['other-device', 'this-device'])
     expect(inserts).toBe(1)
     expect(updates).toBe(1)
+  })
+
+  it.each([false,true])('does not recreate an observed row that disappears during CAS (initial create consent %s)', async allowCreate => {
+    let current: {data:unknown;updatedAt:string}|null={data:syncDataWith('remote'),updatedAt:new Date(baseTime).toISOString()}
+    const insert=vi.fn(async()=>({inserted:true}))
+    const update=vi.fn(async()=>{current=null;return {updated:false}})
+    const store={read:async()=>current,insert,update}
+    await expect(syncWithStore('legacy arbitrary code',syncDataWith('local'),store,()=>baseTime,allowCreate)).rejects.toBeInstanceOf(SyncJournalUnavailableError)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('consumes create consent after one duplicate INSERT, even if the winner remains hidden',async()=>{
+    const read=vi.fn(async()=>null)
+    const insert=vi.fn(async()=>({inserted:false,error:{code:'23505',message:'duplicate key'}}))
+    const update=vi.fn(async()=>({updated:true}))
+    await expect(syncWithStore('code',syncDataWith('local'),{read,insert,update},()=>baseTime,true)).rejects.toThrow(/права SELECT/)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('retries a lost create response by ordinary read/PATCH, not a second INSERT',async()=>{
+    let current:{data:unknown;updatedAt:string}|null=null
+    const insert=vi.fn(async(next:{data:Record<string,unknown>;updated_at:string})=>{
+      current={data:next.data,updatedAt:next.updated_at}
+      throw new Error('synthetic response lost after commit')
+    })
+    const update=vi.fn(async(next:{data:Record<string,unknown>;updated_at:string},version:string|null)=>{
+      if(current?.updatedAt!==version)return {updated:false}
+      current={data:next.data,updatedAt:next.updated_at}
+      return {updated:true}
+    })
+    const store={read:async()=>current,insert,update}
+    await expect(syncWithStore('code',syncDataWith('first-device'),store,()=>baseTime,true)).rejects.toThrow('synthetic response lost')
+    const retry=await syncWithStore('code',syncDataWith('first-device','new-local'),store,()=>baseTime)
+    expect(retry.recipes.map(row=>row.id).sort()).toEqual(['first-device','new-local'])
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledTimes(1)
   })
 
   it('stops after bounded conflicts instead of claiming a successful sync', async () => {
@@ -290,7 +357,7 @@ describe('syncWithStore server error handling', () => {
       update: async () => ({ updated: false }),
     }
 
-    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime, true)
       .catch((e: unknown) => e)
     expect(caught).toBeInstanceOf(Error)
     const error = caught as Error

@@ -10,6 +10,14 @@ export type SyncData = AppData
 const KEY = 'brewmate.sync.v1'
 const MAX_SYNC_ATTEMPTS = 5
 
+/** An empty SELECT also covers rows hidden by access rules; do not infer absence. */
+export class SyncJournalUnavailableError extends Error {
+  constructor() {
+    super('Сервер не вернул журнал по этому коду. Он не найден или недоступен. Проверьте код, адрес сервера и права доступа.')
+    this.name = 'SyncJournalUnavailableError'
+  }
+}
+
 export const loadSyncConfig = (): SyncConfig | null => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
@@ -66,11 +74,18 @@ export async function syncWithStore(
   local: SyncData,
   store: SyncStore,
   now: () => number = Date.now,
+  allowCreate = false,
 ): Promise<SyncData> {
   let firstInsertConflict = false
+  let canInsert = allowCreate
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
+    if (remote) canInsert = false // an existing row must never be recreated by this operation
+    if (!remote && !canInsert) {
+      if (firstInsertConflict) throw new Error('Создание журнала отклонено: сервер не подтвердил доступ к строке по этому коду. Проверьте код и права SELECT, затем повторите обмен.')
+      throw new SyncJournalUnavailableError()
+    }
     const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
     const write: SyncWrite = {
       id: code,
@@ -79,6 +94,9 @@ export async function syncWithStore(
     }
 
     if (!remote) {
+      // A single explicit user decision permits at most one INSERT attempt.
+      // A racing 23505 re-reads the winner and proceeds only via CAS update.
+      canInsert = false
       const result = await store.insert(write)
       if (result.error) {
         if (result.error.code === '23505') {
@@ -119,7 +137,8 @@ export async function syncWithStore(
   throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
 }
 
-export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncData> {
+export async function syncAll(cfg: SyncConfig, local: SyncData, allowCreate = false): Promise<SyncData> {
+  if (typeof cfg.code !== 'string' || !cfg.code.trim()) throw new Error('Введите код подключения.')
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
@@ -174,5 +193,5 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
     },
   }
 
-  return syncWithStore(cfg.code, local, store)
+  return syncWithStore(cfg.code, local, store, Date.now, allowCreate)
 }
