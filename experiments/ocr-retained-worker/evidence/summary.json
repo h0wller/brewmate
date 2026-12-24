@@ -1,0 +1,654 @@
+{
+  "aggregates": [
+    {
+      "impl": "chromium",
+      "engine": "fresh",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 1614.9,
+      "p95Ms": 1614.9,
+      "prepMedianMs": 18.6,
+      "ocrMedianMs": 1584.5,
+      "parserMedianMs": 11.8,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "chromium",
+      "engine": "fresh",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 501.5,
+      "p95Ms": 895.6,
+      "prepMedianMs": 9.5,
+      "ocrMedianMs": 494.3,
+      "parserMedianMs": 0.3,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "chromium",
+      "engine": "fresh",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 404.3,
+      "p95Ms": 597.8,
+      "prepMedianMs": 8.4,
+      "ocrMedianMs": 395.2,
+      "parserMedianMs": 0.1,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "chromium",
+      "engine": "retained",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 659.5,
+      "p95Ms": 659.5,
+      "prepMedianMs": 10.9,
+      "ocrMedianMs": 646.6,
+      "parserMedianMs": 2,
+      "retainedInitMedianMs": 448.2,
+      "retainedRecognizeMedianMs": 198.1,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "chromium",
+      "engine": "retained",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 141.1,
+      "p95Ms": 236.7,
+      "prepMedianMs": 6.4,
+      "ocrMedianMs": 133.5,
+      "parserMedianMs": 0.2,
+      "retainedInitMedianMs": 0,
+      "retainedRecognizeMedianMs": 133.5,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "chromium",
+      "engine": "retained",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 133.3,
+      "p95Ms": 278,
+      "prepMedianMs": 6.3,
+      "ocrMedianMs": 126.6,
+      "parserMedianMs": 0.1,
+      "retainedInitMedianMs": 0,
+      "retainedRecognizeMedianMs": 126.5,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "fresh",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 1184,
+      "p95Ms": 1184,
+      "prepMedianMs": 63,
+      "ocrMedianMs": 1119,
+      "parserMedianMs": 2,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "webkit",
+      "engine": "fresh",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 508.5,
+      "p95Ms": 843,
+      "prepMedianMs": 20,
+      "ocrMedianMs": 472.5,
+      "parserMedianMs": 0.5,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "fresh",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 421.5,
+      "p95Ms": 732,
+      "prepMedianMs": 21.5,
+      "ocrMedianMs": 393,
+      "parserMedianMs": 1,
+      "retainedInitMedianMs": null,
+      "retainedRecognizeMedianMs": null,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "retained",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 940,
+      "p95Ms": 940,
+      "prepMedianMs": 52,
+      "ocrMedianMs": 886,
+      "parserMedianMs": 2,
+      "retainedInitMedianMs": 703,
+      "retainedRecognizeMedianMs": 182,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "webkit",
+      "engine": "retained",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 181,
+      "p95Ms": 311,
+      "prepMedianMs": 14.5,
+      "ocrMedianMs": 153.5,
+      "parserMedianMs": 0,
+      "retainedInitMedianMs": 0,
+      "retainedRecognizeMedianMs": 153.5,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "retained",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 127,
+      "p95Ms": 212,
+      "prepMedianMs": 12,
+      "ocrMedianMs": 116,
+      "parserMedianMs": 0,
+      "retainedInitMedianMs": 0,
+      "retainedRecognizeMedianMs": 116,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    }
+  ],
+  "savings": [
+    {
+      "impl": "chromium",
+      "medianReductionPercent": 71.9,
+      "p95ReductionPercent": 73.6
+    },
+    {
+      "impl": "webkit",
+      "medianReductionPercent": 64.4,
+      "p95ReductionPercent": 63.1
+    }
+  ],
+  "negative": [
+    {
+      "impl": "chromium",
+      "name": "cancel-init-and-late-real-worker",
+      "pass": true,
+      "rejection": "AbortError:signal is aborted without reason",
+      "nextGeneration": 2,
+      "terminatedBeforeDispose": [
+        1
+      ],
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "chromium",
+      "name": "cancel-real-recognition-and-repeat",
+      "pass": true,
+      "rejection": "AbortError:signal is aborted without reason",
+      "nextGeneration": 2,
+      "terminatedBeforeDispose": [
+        1
+      ],
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "chromium",
+      "name": "concurrent-read-BUSY-no-cross-request",
+      "pass": true,
+      "rejection": "Error:OCR_BUSY",
+      "status": {
+        "created": 1,
+        "loaded": 1,
+        "terminateCalled": 0,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 1,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "chromium",
+      "name": "real-recognition-timeout-and-recreate",
+      "pass": true,
+      "rejection": "TimeoutError:signal timed out",
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "chromium",
+      "name": "real-bad-image-action-error-recreate",
+      "pass": true,
+      "rejection": "Error:Error: Error attempting to read image.",
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "chromium",
+      "name": "injected-native-error-event-idle-recreates",
+      "pass": true,
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      },
+      "injectedEvent": true
+    },
+    {
+      "impl": "webkit",
+      "name": "cancel-init-and-late-real-worker",
+      "pass": true,
+      "rejection": "AbortError:The operation was aborted.",
+      "nextGeneration": 2,
+      "terminatedBeforeDispose": [
+        1
+      ],
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "name": "cancel-real-recognition-and-repeat",
+      "pass": true,
+      "rejection": "AbortError:The operation was aborted.",
+      "nextGeneration": 2,
+      "terminatedBeforeDispose": [
+        1
+      ],
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "name": "concurrent-read-BUSY-no-cross-request",
+      "pass": true,
+      "rejection": "Error:OCR_BUSY",
+      "status": {
+        "created": 1,
+        "loaded": 1,
+        "terminateCalled": 0,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 1,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "name": "real-recognition-timeout-and-recreate",
+      "pass": true,
+      "rejection": "TimeoutError:The operation timed out.",
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "name": "real-bad-image-action-error-recreate",
+      "pass": true,
+      "rejection": "Error:Error: Error attempting to read image.",
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "name": "injected-native-error-event-idle-recreates",
+      "pass": true,
+      "nextGeneration": 2,
+      "status": {
+        "created": 2,
+        "loaded": 2,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": 2,
+        "busy": false,
+        "closed": false,
+        "pendingRetired": []
+      },
+      "injectedEvent": true
+    }
+  ],
+  "runnerError": null,
+  "outside": [],
+  "browser": [
+    {
+      "impl": "chromium",
+      "version": "159.0.8154.6",
+      "model": "fresh",
+      "runtime": {
+        "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+        "secure": true,
+        "isolated": false,
+        "hardwareConcurrency": 9,
+        "sw": true,
+        "wasm": "object"
+      },
+      "offlineServerRequests": [],
+      "pageErrors": []
+    },
+    {
+      "impl": "chromium",
+      "version": "159.0.8154.6",
+      "model": "retained",
+      "runtime": {
+        "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+        "secure": true,
+        "isolated": false,
+        "hardwareConcurrency": 9,
+        "sw": true,
+        "wasm": "object"
+      },
+      "offlineServerRequests": [],
+      "pageErrors": [],
+      "disposed": {
+        "created": 1,
+        "loaded": 1,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": null,
+        "busy": false,
+        "closed": true,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "version": "27.2",
+      "model": "retained",
+      "runtime": {
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+        "secure": true,
+        "isolated": false,
+        "hardwareConcurrency": 8,
+        "sw": true,
+        "wasm": "object"
+      },
+      "offlineServerRequests": [],
+      "pageErrors": [],
+      "disposed": {
+        "created": 1,
+        "loaded": 1,
+        "terminateCalled": 1,
+        "terminateFailed": 0,
+        "opaqueInitFailures": 0,
+        "current": null,
+        "busy": false,
+        "closed": true,
+        "pendingRetired": []
+      }
+    },
+    {
+      "impl": "webkit",
+      "version": "27.2",
+      "model": "fresh",
+      "runtime": {
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+        "secure": true,
+        "isolated": false,
+        "hardwareConcurrency": 8,
+        "sw": true,
+        "wasm": "object"
+      },
+      "offlineServerRequests": [],
+      "pageErrors": []
+    }
+  ]
+}
