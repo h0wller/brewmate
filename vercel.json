@@ -211,7 +211,8 @@
       "dot/history-evidence-grinder": false,
       "dot/repeat-water-choice": false,
       "dot/saved-ey-report-consistency": false,
-      "dot/pwa-offline-ready-nonblocking": false
+      "dot/pwa-offline-ready-nonblocking": false,
+      "dot/saved-trial-heading-visible": false
     }
   }
 }
