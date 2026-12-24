@@ -1,5 +1,7 @@
 import type { createCuppingLobbyService } from './cuppingLobby.js'
 
+export class HostAccessDenied extends Error {}
+
 type LobbyService = ReturnType<typeof createCuppingLobbyService>
 
 const reply = (status: number, body: unknown) => Response.json(body, {
@@ -38,7 +40,7 @@ export function cuppingLobbyHttp({
     const url = new URL(request.url)
     if (url.origin !== origin || url.search) return reply(404, {code:'not-found'})
     const creating = url.pathname === '/api/cupping/rooms'
-    const match = url.pathname.match(/^\/api\/cupping\/rooms\/([a-f0-9]{32})(?:\/(join|join-host|start|advance|pause|resume|submit|reveal))?$/)
+    const match = url.pathname.match(/^\/api\/cupping\/rooms\/([a-f0-9]{32})(?:\/(join|join-host|start|advance|pause|resume|submit|reveal|ready|cancel))?$/)
     if (!creating && !match) return reply(404, {code:'not-found'})
     const command = creating || match?.[2] !== undefined
     if (request.method !== (command ? 'POST' : 'GET')) return reply(405, {code:'method-not-allowed'})
@@ -46,7 +48,8 @@ export function cuppingLobbyHttp({
     try {
       if (creating) {
         const authority = await authorizeHost(request)
-        if (!authority) return reply(403, {code:'host-required'})
+        if (!authority) return request.headers.has('authorization')
+          ? reply(401, {code:'host-session-required'}) : reply(403, {code:'host-required'})
         let setup: unknown
         try { setup = await readJson(request) }
         catch { return reply(400, {code:'invalid-json'}) }
@@ -56,15 +59,18 @@ export function cuppingLobbyHttp({
       if (!match) return reply(404, {code:'not-found'})
       const key = request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{32})$/)?.[1]
       const [, id, commandName] = match
-      const action = commandName === 'join' || commandName === 'join-host' || commandName === 'start' || commandName === 'advance' || commandName === 'pause' || commandName === 'resume' || commandName === 'submit' || commandName === 'reveal'
+      const action = commandName === 'join' || commandName === 'join-host' || commandName === 'start' || commandName === 'advance' || commandName === 'pause' || commandName === 'resume' || commandName === 'submit' || commandName === 'reveal' || commandName === 'ready' || commandName === 'cancel'
         ? commandName : 'read'
       let data: unknown
-      if (action === 'submit' || action === 'advance' || ((action === 'reveal' || action === 'start') && request.body)) {
+      if (action === 'submit' || action === 'advance' || action === 'ready' || ((action === 'reveal' || action === 'start') && request.body)) {
         try { data = await readJson(request) }
         catch { return reply(400, {code:'invalid-json'}) }
       }
-      const result = await service.room(id, key, action, data, request.headers.get('x-bm-room-client') === 'cva-103-v1')
+      const result = await service.room(id, key, action, data, request.headers.get('x-bm-room-client') === 'cva-103-v1', request.headers.get('x-bm-stage-ready') === '1')
       return reply(result.status, result.body)
-    } catch { return reply(503, {code:'room-unavailable'}) }
+    } catch (error) {
+      if (error instanceof HostAccessDenied) return reply(403, {code:'host-not-allowed'})
+      return reply(503, {code:'room-unavailable'})
+    }
   }
 }

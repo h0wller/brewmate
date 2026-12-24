@@ -1,0 +1,84 @@
+name: Pairing QR exchange
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pairing.yml'
+      - 'qa/pairing/**'
+      - 'playwright.pairing.config.ts'
+      - 'playwright.pairing-off.config.ts'
+      - 'server/pairing*'
+      - 'src/PairPage.tsx'
+      - 'src/PairingCounts.tsx'
+      - 'src/PairingSettings.tsx'
+      - 'src/pairingSession.ts'
+      - 'src/sync/pairing*'
+      - 'src/sync/summary.ts'
+      - 'src/sync/merge.ts'
+      - 'src/sync/sync.ts'
+      - 'src/sync/applyLocal.ts'
+      - 'src/sync/runSync.ts'
+      - 'src/storage.ts'
+      - 'src/journalMutation.ts'
+      - 'vite.config.ts'
+      - 'src/sync/uiMessages.ts'
+      - 'src/route.ts'
+      - 'src/App.tsx'
+      - 'src/SyncSettings.tsx'
+      - 'src/settings.css'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  pairing-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
+      - name: Check the one-time QR exchange between two browser contexts
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright test --config playwright.pairing.config.ts --project="$BROWSER-320" --project="$BROWSER-390" --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pairing-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  pairing-flag-off:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Prove the relay is hidden and silent without VITE_BM_PAIRING
+        run: npx playwright test --config playwright.pairing-off.config.ts --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pairing-flag-off
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import './cuppingStart.css'
-import { RoomCreationError } from './roomClient'
+import type { HostAuth } from './hostAuth'
+import { HostSessionExpired, RoomCreationError } from './roomClient'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
 
 type CuppingMethod = RoomMethod | 'coe'
@@ -12,10 +13,15 @@ const methods: ReadonlyArray<{id: CuppingMethod; label: string}> = [
   { id: 'coe', label: 'CoE' },
 ]
 
-export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = false, groupMethods = ['sca-104-2024'], checkingRooms = false, onRetryRooms }: {
+async function authFor(config: HostAuth) {
+  return (await import('./hostAuth')).roomAuth(config)
+}
+
+export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizerCode = false, groupMethods = ['sca-104-2024'], checkingRooms = false, onRetryRooms }: {
+  hostAuth?: HostAuth
   onSolo: (method: CuppingMethod, action: HTMLButtonElement) => void
   /** Optional until an authenticated room transport is available. */
-  onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string) => Promise<void>
+  onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string, accessToken?:string) => Promise<void>
   requiresOrganizerCode?:boolean
   groupMethods?:readonly RoomMethod[]
   checkingRooms?:boolean
@@ -36,15 +42,78 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
   const roomMethod = method === 'sca-103-2024' || method === 'sca-104-2024' ? method : null
   const canCreate = Boolean(roomMethod && onCreateRoom && groupMethods.includes(roomMethod))
 
+  const [useCode, setUseCode] = useState(false)
+  const [account, setAccount] = useState('')
+  const [signing, setSigning] = useState(false)
+  const [showLogin, setShowLogin] = useState(false)
+  const withAccount = hostAuth && !useCode
+  const needsCode = requiresOrganizerCode && !withAccount
+
+  useEffect(() => {
+    if (!hostAuth || !together) return
+    let disposed = false
+    let unsubscribe: (() => void) | undefined
+    void authFor(hostAuth).then(auth => {
+      if (disposed) return
+      const { data } = auth.onAuthStateChange((_event, session) => {
+        setAccount(session?.user.email ?? '')
+      })
+      unsubscribe = () => data.subscription.unsubscribe()
+    }).catch(() => { if (!disposed) setError('Вход недоступен. Можно использовать код ведущего.') })
+    return () => { disposed = true; unsubscribe?.() }
+  }, [hostAuth, together])
+
+  async function login(form: HTMLFormElement) {
+    if (!hostAuth || signing) return
+    const data = new FormData(form)
+    setSigning(true)
+    setError('')
+    try {
+      const auth = await authFor(hostAuth)
+      const result = await auth.signInWithPassword({
+        email: String(data.get('email')).trim(), password: String(data.get('password')),
+      })
+      if (result.error || !result.data.session) {
+        setError('Не удалось войти. Проверьте почту и пароль участника пилота.')
+        return
+      }
+      setAccount(result.data.session.user.email ?? '')
+      setShowLogin(false)
+    } catch { setError('Вход недоступен. Проверьте соединение и попробуйте снова.') }
+    finally { setSigning(false) }
+  }
+
+  async function logout() {
+    if (!hostAuth) return
+    setSigning(true)
+    setError('')
+    try {
+      const auth = await authFor(hostAuth)
+      if ((await auth.signOut({scope:'local'})).error) throw new Error()
+      setAccount('')
+    } catch { setError('Не удалось выйти. Проверьте соединение.') }
+    finally { setSigning(false) }
+  }
+
   async function create() {
     if (!roomMethod || !onCreateRoom || !canCreate || creating) return
     const setup = normalizeRoomRoster({ method: roomMethod, lots, target: Number(target) })
     if (!setup) { setError('Введите разные названия лотов и число дегустаторов от 2 до 24.'); return }
-    if (requiresOrganizerCode && !/^[a-f0-9]{64}$/.test(code.trim())) { setError('Введите одноразовый код ведущего.'); return }
+    if (needsCode && !/^[a-f0-9]{64}$/.test(code.trim())) { setError('Введите одноразовый код ведущего.'); return }
     setCreating(true)
     setError('')
-    try { await onCreateRoom({...setup,hostTastes},requiresOrganizerCode ? code.trim() : undefined); setCode('') }
-    catch (failure) {
+    try {
+      let token: string | undefined
+      if (hostAuth && withAccount) {
+        const auth = await authFor(hostAuth)
+        const { data, error } = await auth.getSession()
+        if (error || !data.session || data.session.user.email !== account) throw new HostSessionExpired()
+        token = data.session.access_token
+      }
+      await onCreateRoom({...setup,hostTastes}, needsCode ? code.trim() : undefined, token)
+      setCode('')
+    } catch (failure) {
+      if (failure instanceof HostSessionExpired) { setAccount(''); setShowLogin(true) }
       setError(failure instanceof RoomCreationError ? failure.message :
         'Не удалось создать комнату. Проверьте соединение и попробуйте снова. Введённые данные сохранены на экране.')
     }
@@ -53,14 +122,14 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
 
   return <section className="bmux-lab-group cupping-start" aria-labelledby={title}>
     <h2 id={title}>Начать каппинг</h2>
-    <fieldset disabled={creating}>
+    <fieldset disabled={creating || signing}>
       <legend>1. Формат каппинга</legend>
       {methods.map(option => <div key={option.id}>
         <label className="cupping-start-method"><input type="radio" name={title} value={option.id} checked={method === option.id}
           onChange={() => { selectMethod(option.id); setTogether(false); setError('') }} /> {option.label}</label>
       </div>)}
     </fieldset>
-    {method && <fieldset className="cupping-start-mode" disabled={creating}>
+    {method && <fieldset className="cupping-start-mode" disabled={creating || signing}>
       <legend>2. Как провести</legend>
       <button type="button" className="chip" onClick={event => { setError(''); setTogether(false); onSolo(method, event.currentTarget) }}>Самостоятельно</button>
       {canCreate && <button type="button" className="chip" aria-expanded={together} aria-controls={together ? roomForm : undefined}
@@ -73,8 +142,8 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
           {!checkingRooms && onRetryRooms && <button type="button" className="chip" onClick={onRetryRooms}>Проверить ещё раз</button>}
         </div>}
     </fieldset>}
-    {method && together && canCreate && <form id={roomForm} onSubmit={event => { event.preventDefault(); void create() }}>
-      <fieldset disabled={creating}>
+    {method && together && canCreate && <div id={roomForm}><form id={roomForm + '-setup'} onSubmit={event => { event.preventDefault(); void create() }}>
+      <fieldset disabled={creating || signing}>
         <legend>3. Лоты и участники</legend>
         <div className="cupping-room-counts">
           <label>Число дегустаторов <input required name="scorers" type="number" min={2} max={24} value={target}
@@ -102,7 +171,7 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
           ? 'Вы займёте одно место из указанного числа дегустаторов.'
           : 'Вы ведёте сессию, но не занимаете место дегустатора.'}</p>
       </fieldset>
-      {requiresOrganizerCode && <fieldset disabled={creating}>
+      {needsCode && <fieldset disabled={creating || signing}>
         <legend>Доступ ведущего</legend>
         <label>Одноразовый код ведущего
           <input required name="organizer-code" type="password" autoComplete="off" maxLength={70}
@@ -111,8 +180,27 @@ export function CuppingStart({ onSolo, onCreateRoom, requiresOrganizerCode = fal
         </label>
         <p id={organizerHelp} className="small">Код выдаёт администратор закрытого пилота. В приложении его пока не получить. Гостям этот код не нужен: после создания комнаты появится QR для входа.</p>
       </fieldset>}
-      <button type="submit" className="btn" disabled={creating}>{creating ? 'Создаём комнату…' : 'Создать комнату'}</button>
+    </form>
+    {hostAuth && <fieldset disabled={creating || signing}>
+      <legend>Доступ ведущего</legend>
+      {withAccount && <>
+        <p className="small">Только для ведущих пилота. Вход не включает синхронизацию журнала. Гости входят по QR без аккаунта.</p>
+        {account ? <>
+          <p>Вход выполнен · {account}</p>
+          <button type="button" className="chip" onClick={() => void logout()}>Выйти</button>
+        </> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
+          <label>Почта ведущего<input name="email" type="email" autoComplete="username" required /></label>
+          <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
+          <button className="btn" type="submit">{signing ? 'Входим…' : 'Войти'}</button>
+          <button type="button" className="chip" onClick={() => { setShowLogin(false); setError('') }}>Отмена</button>
+        </form> : <button type="button" className="btn" onClick={() => setShowLogin(true)}>Войти как ведущий</button>}
+      </>}
+      {requiresOrganizerCode && <button type="button" className="chip" onClick={() => {
+        setUseCode(!useCode); setCode(''); setError(''); setShowLogin(false)
+      }}>{useCode ? 'Использовать аккаунт' : 'Использовать одноразовый код'}</button>}
+    </fieldset>}
+      <button form={roomForm + '-setup'} type="submit" className="btn" disabled={creating || signing || (!!withAccount && !account)}>{creating ? 'Создаём комнату…' : 'Создать комнату'}</button>
       {error && <p role="alert">{error}</p>}
-    </form>}
+    </div>}
   </section>
 }
