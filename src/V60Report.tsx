@@ -12,7 +12,23 @@ import { fmt } from './useBrewTimer'
 import { planValue, repeatPlanFromLog } from './brewlog/repeatPlan'
 import { waterSnapshot } from './water/profiles'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
+import { EXTRACTION_HISTORY_CHANGED } from './extraction/history'
+import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import './v60Report.css'
+
+// Exact raw witness for the visible report and the print-button boundary.
+const reportWitness = () => {
+  try {
+    return {
+      journal: localStorage.getItem('brewmate.logs.v1'),
+      deleted: localStorage.getItem('brewmate.deleted.v1'),
+      measurements: localStorage.getItem(EXTRACTION_RECORDS_KEY),
+    }
+  } catch { return null }
+}
+type ReportWitness = ReturnType<typeof reportWitness>
+const sameJournal = (a: ReportWitness, b: ReportWitness) =>
+  !!a && !!b && a.journal === b.journal && a.deleted === b.deleted
 
 function Facts({ rows }: { rows: [string, string | undefined][] }) {
   return <dl>{rows.map(([label, value]) =>
@@ -42,6 +58,31 @@ function CupRecord({ cup, title, status }: { cup: BrewLog; title: string; status
 export function V60Report({ series, beans, onClose }: { series: CupSeries; beans: BeanProfile[]; onClose: () => void }) {
   const { root, field, groups, excluded } = series
   const [created] = useState(Date.now)
+  const [initialWitness] = useState(reportWitness)
+  const [journalChanged, setJournalChanged] = useState(false)
+  const [reviewMeasurements, setReviewMeasurements] = useState(false)
+  const [, refreshMeasurements] = useState(0)
+  const renderedWitness = reportWitness()
+  const journalStale = journalChanged || !sameJournal(initialWitness, renderedWitness)
+  const print = () => {
+    const current = reportWitness()
+    // A write can precede its storage notification. Never use a stale
+    // rendered measurement as the basis for this app-triggered print.
+    if (!sameJournal(initialWitness, current)) {
+      setJournalChanged(true)
+      refreshMeasurements(value => value + 1)
+      return
+    }
+    if (current?.measurements !== renderedWitness?.measurements) {
+      setReviewMeasurements(true)
+      refreshMeasurements(value => value + 1)
+      return
+    }
+    if (!journalStale) {
+      setReviewMeasurements(false)
+      window.print()
+    }
+  }
   const heading = useRef<HTMLHeadingElement>(null)
 
   const bean = beans.find(item => item.id === root.beanId)
@@ -97,13 +138,34 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
     return () => document.removeEventListener('keydown', escape)
   }, [onClose])
 
+  // The series/plan is the snapshot opened by the user. Sidecar-only updates
+  // can refresh its per-cup measurements. Journal changes can invalidate
+  // membership and conclusions, so require a fresh report before printing.
+  useEffect(() => {
+    const refresh = () => refreshMeasurements(value => value + 1)
+    const storage = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1') {
+        setJournalChanged(true)
+        refresh()
+      } else if (event.key === EXTRACTION_RECORDS_KEY) refresh()
+    }
+    window.addEventListener('storage', storage)
+    window.addEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
+    return () => {
+      window.removeEventListener('storage', storage)
+      window.removeEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
+    }
+  }, [])
+
   return createPortal(
     <main className="v60-report" data-bmux="" data-theme="system" lang="ru">
       <style>{'@page { size: A4; margin: 14mm; @bottom-right { content: counter(page) " / " counter(pages); font: 8pt sans-serif; } }'}</style>
       <nav className="v60-report-bar" aria-label="Отчёт">
         <button type="button" className="btn secondary" onClick={onClose}>← К чашке</button>
-        <button type="button" className="btn" onClick={() => window.print()}>Печать / PDF</button>
+        <button type="button" className="btn" disabled={journalStale} onClick={print}>Печать / PDF</button>
       </nav>
+      {journalStale && <p role="alert" className="v60-report-note">Журнал изменился. Чашки и вывод отчёта могли измениться. Закройте отчёт и откройте заново перед печатью.</p>}
+      {!journalStale && reviewMeasurements && <p role="status" className="v60-report-note">Замеры обновились. Проверьте отчёт перед печатью.</p>}
 
       <header>
         <p className="v60-report-kicker">BrewMate · Протокол серии V60</p>

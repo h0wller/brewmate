@@ -154,3 +154,70 @@ test('many comparable variants stay readable at 320px and on paper', async ({ pa
   await report.getByRole('button', { name: '← К чашке' }).click()
   await expect(page).toHaveURL(/#\/journal\/cup-1$/)
 })
+
+test('open V60 report follows another tab saving or invalidating the cup measurement', async ({page,context,request})=>{
+  test.setTimeout(45_000)
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1),cup(2,{doseG:15.8,...rated}),cup(3),cup(4,{doseG:15.8})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report=page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  await expect(report).toContainText('4 из 4')
+  await page.evaluate(()=>{
+    const seen:string[]=[]
+    Object.assign(window,{__qaEyEvents:seen,__qaEyPrints:0})
+    window.addEventListener('storage',e=>{if(e.key)seen.push(e.key)})
+    window.print=()=>{(window as Window&{__qaEyPrints:number}).__qaEyPrints++}
+  })
+  const logKey='brewmate.logs.v1',measureKey='brewmate.extraction-records.v1'
+  const original=await page.evaluate(key=>localStorage.getItem(key),logKey)
+  const writer=await context.newPage()
+  try{
+    await writer.goto('/#/journal/cup-1')
+    const notice=writer.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible())await notice.click()
+    const disclosure=writer.locator('summary').filter({hasText:/^Измерения TDS и EY$/})
+    if(!await disclosure.evaluate(el=>el.parentElement?.hasAttribute('open')))await disclosure.click()
+    const panel=writer.getByRole('region',{name:'Экстракция',exact:true})
+    await context.setOffline(true)
+    await panel.getByLabel('TDS напитка, %',{exact:true}).fill('1,2')
+    await panel.getByText(/^Рассчитать EY/).click()
+    await panel.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true}).fill('250')
+    await panel.getByRole('checkbox',{name:'Я использовал 15 г кофе'}).check()
+    await panel.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+    await expect(panel.getByText('Замер сохранён на устройстве.',{exact:true})).toBeVisible()
+    await expect.poll(()=>page.evaluate(key=>(window as Window&{__qaEyEvents:string[]}).__qaEyEvents.includes(key),measureKey)).toBe(true)
+    expect(await page.evaluate(key=>localStorage.getItem(key),logKey)).toBe(original)
+    await expect(report).toContainText('1,2 % · введено вручную')
+    await expect(report).toContainText('20 % · расчёт')
+    const saved=await page.evaluate(key=>localStorage.getItem(key),measureKey)
+    // Synthetic invalidation of sidecar in another tab, then exact restore:
+    // no stale numeric result while malformed or absent.
+    await writer.evaluate(key=>localStorage.setItem(key,'{broken'),measureKey)
+    await expect(report).not.toContainText('20 % · расчёт')
+    await expect(report).toContainText('не прочитано')
+    await writer.evaluate(({key,saved})=>localStorage.setItem(key,saved!),{key:measureKey,saved})
+    await expect(report).toContainText('20 % · расчёт')
+    await writer.evaluate(key=>localStorage.removeItem(key),measureKey)
+    await expect(report).not.toContainText('20 % · расчёт')
+    await writer.evaluate(({key,saved})=>localStorage.setItem(key,saved!),{key:measureKey,saved})
+    await expect(report).toContainText('20 % · расчёт')
+    expect(await page.evaluate(key=>localStorage.getItem(key),logKey)).toBe(original)
+    // Same-document synthetic raw update cannot emit a native storage event.
+    // The print control must still recheck its rendered measurement witness.
+    await page.evaluate(key=>localStorage.setItem(key,'{broken'),measureKey)
+    await report.getByRole('button',{name:'Печать / PDF',exact:true}).click()
+    expect(await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints)).toBe(0)
+    await expect(report).not.toContainText('20 % · расчёт')
+    await expect(report).toContainText('не прочитано')
+    await writer.evaluate(({key,saved})=>localStorage.setItem(key,saved!),{key:measureKey,saved})
+    await expect(report).toContainText('20 % · расчёт')
+    await writer.getByRole('button',{name:'Удалить запись',exact:true}).click()
+    await expect(writer).toHaveURL(/#\/journal$/)
+    await expect(report).not.toContainText('20 % · расчёт')
+    await expect(report).toContainText('Сохранённая чашка изменилась или удалена')
+    await expect(report.getByRole('alert')).toContainText('Журнал изменился')
+    await expect(report.getByRole('button',{name:'Печать / PDF',exact:true})).toBeDisabled()
+    expect(await page.evaluate(key=>localStorage.getItem(key),measureKey)).toBe(saved)
+  }finally{await writer.close()}
+})
