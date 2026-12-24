@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/pairing/(.*)",
+      "destination": "/api/pairing?path=/$1"
+    },
+    {
       "source": "/r",
       "destination": "/index.html"
     },
@@ -12,6 +16,9 @@
   "functions": {
     "api/vision.ts": {
       "maxDuration": 60
+    },
+    "api/pairing.ts": {
+      "maxDuration": 30
     }
   },
   "git": {
@@ -39,6 +46,7 @@
       "feat/grind-lab-offline-cycle": false,
       "feat/mukera-switch-recipe": false,
       "dot/cupping-room-share": false,
+      "feat/one-journal-two-devices": false,
       "feat/glossary-sl28": false,
       "dot/switch-cup-water": false,
       "dot/mix-to-water-profile": false,
@@ -185,7 +193,13 @@
       "dot/ai-request-reliability": false,
       "dot/bean-async-protection": false,
       "dot/unified-bean-entry": false,
-      "integrate/dot-438-439-440": false
+      "integrate/dot-438-439-440": false,
+      "dot/cupping-complete": false,
+      "dot/cupping-stage-readiness": false,
+      "dot/cupping-wet-aroma-prompt": false,
+      "dot/cupping-room-history": false,
+      "feat/pilot-room-host": false,
+      "dot/pilot-146-synthetic-idb": false
     }
   }
 }

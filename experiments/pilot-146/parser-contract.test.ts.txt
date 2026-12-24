@@ -1,0 +1,9 @@
+import {test,expect} from 'vitest'
+import {readFileSync} from 'node:fs'
+import {parseBackupJson} from './backup'
+import {sanitizeData} from './sync/merge'
+test('synthetic pilot evidence is refused by the actual production backup parser before sanitization',()=>{
+ const path=process.env.PILOT_EVIDENCE!
+ const raw=readFileSync(path,'utf8')
+ expect(()=>sanitizeData(parseBackupJson(raw))).toThrow(/Импорт остановлен/)
+})

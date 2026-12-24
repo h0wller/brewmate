@@ -759,6 +759,14 @@ describe('личные данные в копии', () => {
         trialSources: [{ recipeId: 'recipe-1', logId: 'cup-1', logCreatedAt: 100, repeat: true }],
       })
       expect(saved.personal.cva).toMatchObject([{ id: 'cva-1', name: 'Мукера' }])
+      fake.clear()
+      const id = 'a'.repeat(32)
+      const report = {id,method:'sca-103-2024',savedAt:100,lots:['Кения'],report:'CVA-103'}
+      fake.setItem('brewmate.room-report.v1.'+id,JSON.stringify(report))
+      fake.setItem('bm-room-session:'+id,JSON.stringify({kind:'host',key:'private-secret'}))
+      const reportOnly = prepareLocalBackupDownload(emptyData(),emptyProfile(),'2026-12-21T00:00:00.000Z')
+      expect(JSON.parse(reportOnly.text).personal.roomReports).toEqual([report])
+      expect(reportOnly.text).not.toContain('private-secret')
     } finally { vi.unstubAllGlobals() }
   })
 })
