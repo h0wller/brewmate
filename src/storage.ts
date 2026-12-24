@@ -4,7 +4,6 @@ import { migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
-import { sameWaterRecord } from './brewlog/waterTrial'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import type { Tombstones } from './sync/merge'
@@ -13,7 +12,7 @@ import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } fr
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
 import { BOTTLES_KEY } from './water/bottles'
-import { WATER_KEY } from './water/profiles'
+import { supportsCupWater, WATER_KEY } from './water/profiles'
 
 const RKEY = 'brewmate.recipes.v1'
 export const CKEY = 'brewmate.cupping.v1'
@@ -201,9 +200,11 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
     const actual = repeatPlanFromLog(current)
     // Both plans have a fixed allowlist and canonical grind/step field order.
     // Notes, ratings, measurements and timestamps are not plan fields.
+    const waterWitness = (cup: BrewLog) => stableJson({
+      waterPlan: cup.waterPlan, waterSnapshot: cup.waterSnapshot, waterTrialTarget: cup.waterTrialTarget,
+    })
     return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
-      (log.method !== 'v60' || (sameWaterRecord(current.waterSnapshot, log.waterSnapshot) &&
-        sameWaterRecord(current.waterTrialTarget, log.waterTrialTarget)))
+      (!supportsCupWater(log.method) || (current.createdAt === log.createdAt && waterWitness(current) === waterWitness(log)))
   } catch { return false }
 }
 

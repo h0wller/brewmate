@@ -3,7 +3,8 @@ import { MixInstruction } from './water/MixInstruction'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { switchPlanSummary } from './brewlog/compare'
-import { trialSource } from './brewlog/cupDecision'
+import { isRepeatOf, trialSource } from './brewlog/cupDecision'
+import { repeatWaterContext } from './brewlog/repeatWater'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
@@ -64,6 +65,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
   const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
+  const sourceRepeatWater = (() => {
+    try { return sourceCup && isRepeatOf(recipe.id, sourceCup) ? repeatWaterContext(sourceCup) : undefined }
+    catch { return undefined }
+  })()
   const startCup = () => {
     recordingV60.current = false
     if (!waterChoice) return start()
@@ -293,6 +298,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           </p>}
           {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+          {sourceRepeatWater?.kind === 'planned-only' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Фактическая вода исходной чашки неизвестна. Повтор использует плановую воду.</p>}
+          {sourceRepeatWater?.kind === 'unconfirmed' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Недостаточно данных, чтобы сопоставить плановую воду и воду исходной чашки. Для повтора сохранена плановая вода.</p>}
           {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
           <label>Вода для этой чашки (необязательно)
             <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}

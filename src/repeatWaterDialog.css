@@ -1,0 +1,17 @@
+.repeat-water-dialog {
+  box-sizing: border-box;
+  inline-size: min(calc(100% - 2rem), 24rem);
+  max-block-size: calc(100% - 2rem);
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  padding: 1rem;
+  overflow: auto;
+}
+.repeat-water-dialog[open] { display: grid; gap: .75rem; }
+.repeat-water-dialog h1 { font-size: 1.15rem; margin: 0; }
+.repeat-water-dialog p { margin: 0; overflow-wrap: anywhere; }
+.repeat-water-dialog .btn { margin: 0; min-height: 44px; overflow-wrap: anywhere; white-space: normal; }
+.repeat-water-dialog:modal { overscroll-behavior: contain; }
+.repeat-water-dialog::backdrop { background: rgb(0 0 0 / 60%); overflow: hidden; overscroll-behavior: contain; }
