@@ -208,7 +208,8 @@
       "dot/444-ble-gatt-boundary": false,
       "dot/445-bookoo-mini-decoder": false,
       "dot/255-moccamaster-saved-grind": false,
-      "dot/history-evidence-grinder": false
+      "dot/history-evidence-grinder": false,
+      "dot/repeat-water-choice": false
     }
   }
 }
