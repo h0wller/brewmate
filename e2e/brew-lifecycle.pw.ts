@@ -267,6 +267,19 @@ test('opening a saved profile trial offline focuses its visible heading without 
           await page.keyboard.type(' о пробе')
           await expect(notes).toHaveValue('Заметка о пробе')
           await expect(notes).toBeFocused()
+
+          // Returning to the bean leaves the previous route's history intact.
+          // Re-open by the actual keyboard-operable link after returning.
+          await page.goBack()
+          await expect(page).toHaveURL(/#\/beans\/trial-bean$/)
+          await expect(link).toBeVisible()
+          await link.focus()
+          await expect(link).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page).toHaveURL(/#\/journal\/trial%2F3$/)
+          await expect(heading).toBeInViewport({ ratio: 1 })
+          await expect(heading).toBeFocused()
+          await expect(notes).toHaveValue('Заметка о пробе')
         } finally {
           await context.close()
         }
