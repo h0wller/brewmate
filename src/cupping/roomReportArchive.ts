@@ -1,4 +1,4 @@
-import type { LobbyView } from './roomClient'
+import type { LobbyView } from './roomViewTypes'
 import { roomResultsCoverage, roomResultsText } from './roomResultsText'
 
 // Per-room immutable reports: no read-modify-write on a shared history array.

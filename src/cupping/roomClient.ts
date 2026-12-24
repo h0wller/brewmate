@@ -1,27 +1,11 @@
 import type { HostAuth } from './hostAuth'
-import type { RoomRoster, RoomStep } from './roomWorkflow'
+import type { RoomRoster } from './roomWorkflow'
+import type { LobbyView } from './roomViewTypes'
 import type { RoomCvaDraft } from './RoomCvaBallot'
 import { readRoomReport } from './roomReportArchive'
 
-export type LobbyView = {
-  phase:'waiting'|'running'
-  method:'sca-103-2024'|'sca-104-2024'
-  lots:string[]
-  target:number
-  joined:number
-  clock:null | { elapsedSeconds:number; current:RoomStep & {hint?:string}; next:RoomStep|null; stageIndex?:number; stageSeconds?:number; nextInSeconds?:number; paused?:boolean; elapsedMs?:number; stageElapsedMs?:number }
-  joinedAsParticipant?:boolean
-  submitted?:boolean
-  canSubmit?:boolean
-  stageReadiness?:{stageIndex:number;ownReady:boolean;ready?:number;people?:{number:number;ready:boolean}[]}
-  cancelled?:boolean
-  revealed?:boolean
-  progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}
-  results?:{name:string;count:number;mean:number|null;spread:number|null}[]
-  descriptiveResults?:{name:string;count:number;intensity:{section:string;count:number;mean:number|null;range?:{min:number;max:number}|null}[];
-    tags:{title:string;denominator:number;frequencies:{label:string;count:number}[]}[]}[]
-  participantResults?:{number:number;count:number;mean:number|null}[]
-}
+export type { LobbyView } from './roomViewTypes'
+
 type Credential = { kind:'host'|'guest'; key:string }
 const validToken = (key: unknown): key is string => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key)
 const base = '/rooms'
