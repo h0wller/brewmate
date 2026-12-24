@@ -1,0 +1,121 @@
+.room-ballot > .cva-editor {
+  border: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+}
+.room-ballot > .cva-editor > legend {
+  font-weight: 600;
+}
+.room-cva-reviewed {
+  min-inline-size: 0;
+  margin: .5rem 0;
+  padding: .5rem;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+}
+.room-cva-reviewed .cva-cup-toggle {
+  justify-content: flex-start;
+  line-height: 1.35;
+}
+.room-cva-reviewed .cva-cup-toggle > input[type=checkbox] {
+  flex: none;
+  inline-size: 18px;
+  min-inline-size: 18px;
+  block-size: 18px;
+  min-block-size: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bmux-accent);
+}
+.room-ballot .cva-intensity-fields > label {
+  margin-block: 4px;
+}
+.room-ballot .cva-descriptor-group > summary {
+  padding-block: .5rem;
+}
+.room-stage-confirm {
+  max-inline-size: min(88vw, 24rem);
+  color: var(--bmux-text);
+  background: var(--bmux-surface);
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  padding: 1rem;
+}
+.room-stage-confirm[open] {
+  display: grid;
+  gap: .75rem;
+}
+.room-stage-confirm:modal {
+  overscroll-behavior: contain;
+}
+.room-stage-confirm::backdrop {
+  background: rgb(0 0 0 / 60%);
+  overscroll-behavior: contain;
+}
+
+/* The group room is a linear workflow, not a long settings screen. */
+.room-lobby {
+  container: cupping / inline-size;
+  min-inline-size: 0;
+}
+.room-lobby :is(h1,h2,h3) { text-wrap: balance; }
+.room-lobby .room-roster { margin-block: .4rem; font-weight: 600; }
+.room-lots {
+  margin-block: .5rem;
+  padding-inline-start: 1.5rem;
+  line-height: 1.35;
+}
+.room-stage,.room-progress,.room-result-lot {
+  padding: .8rem;
+  margin-block: .65rem;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+  min-inline-size: 0;
+}
+.room-stage :is(h2,p), .room-progress p { margin-block: .35rem; }
+.room-stage h2 { font-size: 1.2rem; scroll-margin-block-start: 1rem; }
+.room-step-count { color: var(--bmux-muted); }
+.room-stage-clock {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+.room-stage-clock [role=timer] {
+  font-size:1.75rem;
+  font-variant-numeric:tabular-nums;
+  font-weight:650;
+}
+.room-stage-clock .btn { inline-size:auto; min-block-size:44px; margin:0; }
+.room-progress ul,.room-result-lot ul { padding-inline-start:1.25rem; margin-block:.5rem; }
+.room-result-lot h4 { margin-block:.7rem .35rem; }
+.room-result-lot > section { margin-block:.6rem; padding-block-start:.35rem; border-block-start:1px solid var(--bmux-border); }
+.room-ballot .cva-descriptor-grid {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+  gap:.4rem;
+}
+.room-lobby :is(button,input:not([type=checkbox]),select,summary) {
+  scroll-margin-block-end: 6rem;
+}
+@container cupping (inline-size > 28rem) {
+  .room-lots { display:flex; flex-wrap:wrap; gap:.3rem 1.8rem; }
+}
+.room-lobby .room-title-compact { font-size:1.15rem; margin-block:.3rem; }
+.room-lobby .room-method { margin-block:.2rem; }
+.room-lobby .room-roster { font-size:.875rem; }
+.room-lobby > details { margin-block:.2rem; }
+.room-lobby > details > summary { min-block-size:44px; padding-block:.55rem; }
+.room-lobby > .room-roster-details > summary { color:var(--bmux-muted); }
+.room-lobby .room-stage,.room-lobby .room-progress { padding:.55rem .65rem; margin-block:.45rem; }
+.room-lobby .room-stage h2 { font-size:1.125rem; }
+.room-lobby .room-stage > p { font-size:.875rem; }
+.room-lobby .room-aroma-hint { margin-block:.35rem; }
+.room-lobby .room-ballot > h2 { font-size:1.1rem; margin-block:.35rem; }
+.room-lobby .room-ballot > p { font-size:.875rem; margin-block:.3rem; }
+.room-lot-picker { display:flex; flex-wrap:wrap; gap:.35rem; }
+.room-lot-picker > .chip { min-block-size:44px; max-inline-size:100%; overflow-wrap:anywhere; white-space:normal; }
+.room-lobby .room-ballot .cva-intensity-fields select,
+.room-lobby .room-ballot .cva-quality-fields select { min-block-size:48px; }
+.room-stage-confirm h2,.room-stage-confirm p { margin-block:.3rem; }
