@@ -50,6 +50,91 @@ async function ballot(page: Page, score: string, beforeComplete?: () => Promise<
   await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
 }
 
+for (const sourceRole of ['guest','host'] as const) test(`revealed group report survives native full backup from ${sourceRole} into a clean profile without drafts or credentials`,async ({page:host,browser,baseURL},info)=>{
+  const guestContext=await browser.newContext({baseURL,viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true})
+  const freshContext=await browser.newContext({baseURL,viewport:{width:320,height:740},hasTouch:true,acceptDownloads:true})
+  try {
+    await host.goto('/#/cupping')
+    const entry=host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite=await readInvite(host)
+    const guest=await guestContext.newPage()
+    await guest.goto(invite)
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await reachFinal(host)
+    const privateHostNote='HOST-PRIVATE-SYNTHETIC-NOTE'
+    const privateGuestNote='GUEST-PRIVATE-SYNTHETIC-NOTE'
+    await ballot(host,'6',()=>host.getByRole('textbox',{name:'Заметки к качеству'}).fill(privateHostNote),['Кения'])
+    await ballot(guest,'7',()=>guest.getByRole('textbox',{name:'Заметки к качеству'}).fill(privateGuestNote),['Кения'])
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 2 из 2 карточек.')
+    const sourcePage=sourceRole==='host' ? host : guest
+    await expect(sourcePage.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 2 из 2 карточек.')
+    const result=await downloadResults(sourcePage)
+    const id=sourcePage.url().split('/').at(-1)!
+    const reportKey='brewmate.room-report.v1.'+id
+    const sessionKey='bm-room-session:'+id
+    const draftKey='bm-room-draft:'+id
+    await sourcePage.getByRole('button',{name:'Завершить и выйти'}).click()
+    const history=sourcePage.getByRole('region',{name:'История групповых каппингов'})
+    await expect(history.getByText('CVA-104 · Кения',{exact:false})).toBeVisible()
+    const source=await sourcePage.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey)}),{reportKey,sessionKey,draftKey})
+    expect(JSON.parse(source.report!).report).toBe(result)
+    expect(source.draft).toContain(sourceRole==='host' ? privateHostNote : privateGuestNote)
+    expect(JSON.parse(source.session!).kind).toBe(sourceRole)
+    await sourcePage.goto('/#/settings')
+    const backup=sourcePage.getByRole('region',{name:'Резервная копия'})
+    await expect(backup.getByRole('button',{name:'Скачать копию',exact:true})).toBeVisible()
+    const [backupFile]=await Promise.all([sourcePage.waitForEvent('download'),backup.getByRole('button',{name:'Скачать копию',exact:true}).click()])
+    const bytes=await readFile(await backupFile.path())
+    const text=bytes.toString('utf8')
+    const parsed=JSON.parse(text)
+    expect(parsed.personal.roomReports).toEqual([JSON.parse(source.report!)])
+    expect(text.includes(JSON.parse(source.session!).key)).toBe(false)
+    expect(text).not.toContain(privateGuestNote)
+    expect(text).not.toContain(privateHostNote)
+    expect(text).not.toContain('bm-room-session:')
+    expect(text).not.toContain('bm-room-draft:')
+    const fresh=await freshContext.newPage()
+    await fresh.goto('/#/settings')
+    const freshBackup=fresh.getByRole('region',{name:'Резервная копия'})
+    const readFresh=()=>fresh.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey),reportKeys:Object.keys(localStorage).filter(key=>key.startsWith('brewmate.room-report.v1.')),sessionKeys:Object.keys(localStorage).filter(key=>key.startsWith('bm-room-'))}),{reportKey,sessionKey,draftKey})
+    expect(await readFresh()).toEqual({report:null,session:null,draft:null,reportKeys:[],sessionKeys:[]})
+    const restore=async()=>{
+      const [chooser]=await Promise.all([fresh.waitForEvent('filechooser'),freshBackup.getByRole('button',{name:'Загрузить из файла',exact:true}).click()])
+      await chooser.setFiles({name:'group-full-backup.json',mimeType:'application/json',buffer:bytes})
+      await expect(freshBackup.getByText(/Импорт завершён/)).toBeVisible()
+    }
+    await restore()
+    const restored=await readFresh()
+    expect(JSON.parse(restored.report!)).toEqual(JSON.parse(source.report!))
+    expect(restored).toMatchObject({session:null,draft:null,reportKeys:[reportKey],sessionKeys:[]})
+    await fresh.goto('/#/cupping')
+    const imported=fresh.getByRole('region',{name:'История групповых каппингов'})
+    await imported.getByText('CVA-104 · Кения',{exact:false}).click()
+    await expect(imported.getByText(result,{exact:true})).toBeVisible()
+    await freshContext.setOffline(true)
+    try {
+      const [report]=await Promise.all([fresh.waitForEvent('download'),imported.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
+      expect(await readFile(await report.path(),'utf8')).toBe(result)
+      await fresh.screenshot({path:info.outputPath('restored-group-report.png')})
+    } finally { await freshContext.setOffline(false) }
+    await fresh.goto('/#/settings')
+    await restore()
+    expect(await readFresh()).toEqual(restored)
+    await fresh.goto('/#/cupping')
+    await expect(imported.getByText('CVA-104 · Кения',{exact:false})).toHaveCount(1)
+    expect(await sourcePage.evaluate(({reportKey,sessionKey,draftKey})=>({report:localStorage.getItem(reportKey),session:localStorage.getItem(sessionKey),draft:localStorage.getItem(draftKey)}),{reportKey,sessionKey,draftKey})).toEqual(source)
+  } finally { await Promise.all([guestContext.close(),freshContext.close()]) }
+})
+
 test('group room guides stages, synchronizes pause and closes unsubmitted guest on partial reveal', async ({page:host,browser},info) => {
   await host.setViewportSize({width:320,height:740})
   const lots = ['Кения','Руанда','Колумбия']
