@@ -250,7 +250,19 @@ function init() {
     }
   })
 
-  window.addEventListener('pagehide', () => { runId++ })
+  window.addEventListener('pagehide', () => {
+    runId++
+    // A cached document can return after its in-flight scan was invalidated.
+    // Do not leave a loading status with no active scan, or block reselecting
+    // the same file. Completed results remain readable on back navigation.
+    if (status.dataset.kind !== 'loading') return
+    input.value = ''
+    list.replaceChildren()
+    detail.replaceChildren()
+    clearPreview()
+    status.dataset.kind = 'idle'
+    status.textContent = 'Обработка фото прервана. Выберите фото снова.'
+  })
 }
 
 init()

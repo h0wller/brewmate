@@ -1,0 +1,7 @@
+late witness before readwrite rejects CAUGHT
+absent IDB cannot be recreated with marker CAUGHT
+nonempty store refuses initial activation CAUGHT
+witness hash tamper rejected CAUGHT
+authority dbId changes before write transaction CAUGHT
+injected blocked request has explicit reason CAUGHT
+injected versionchange closes live connection CAUGHT
