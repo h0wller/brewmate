@@ -4,6 +4,7 @@ import { repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { selectSeries } from './brewlog/series'
 import type { BeanProfile, BrewLog } from './types'
 import { V60Report } from './V60Report'
+import { openReportSnapshot, type ReportSnapshot } from './brewlog/reportSnapshot'
 
 const parameter = { doseG: 'Доза', tempC: 'Температура', grind: 'Помол' }
 
@@ -21,7 +22,16 @@ export const V60Series = memo(function V60Series({ log, history, beans, onRepeat
   onRepeat: (cup: BrewLog, plan: RepeatPlan, seriesFrom: BrewLog) => string | undefined
 }) {
   const [error, setError] = useState<string>()
-  const [report, setReport] = useState(false)
+  const [report, setReport] = useState<ReportSnapshot>()
+  const openReport = () => {
+    const snapshot = openReportSnapshot(log)
+    if (!snapshot) {
+      setError('Не удалось подтвердить актуальную серию. Обновите журнал перед открытием отчёта.')
+      return
+    }
+    setError(undefined)
+    setReport(snapshot)
+  }
   const series = selectSeries(log, history)
   if (!series) return null
 
@@ -80,8 +90,8 @@ export const V60Series = memo(function V60Series({ log, history, beans, onRepeat
           </ul>
         </div>}
         {count > 1 && <div className="small">Совпадают записи о воде. Одинаковый химический состав не подтверждён.</div>}
-        <button type="button" className="btn secondary" onClick={() => setReport(true)}>Отчёт для печати · PDF</button>
-        {report && <V60Report series={series} beans={beans} onClose={() => setReport(false)} />}
+        <button type="button" className="btn secondary" onClick={openReport}>Отчёт для печати · PDF</button>
+        {report && <V60Report snapshot={report} beans={beans} onClose={() => setReport(undefined)} />}
       </div>
     </details>
   )

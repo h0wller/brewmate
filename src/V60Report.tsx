@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { formatBeanElevation } from './beans/beanFacts'
 import { beanProcessLabel } from './beans/processLabel'
 import { decisions } from './brewlog/cupDecision'
-import type { CupSeries } from './brewlog/series'
+import { reportWitness, sameSeriesEvidence, type ReportSnapshot } from './brewlog/reportSnapshot'
 import { cupFacts, FIELD_LABEL, NOT_RECORDED, num, reportDate, seriesConclusion, validTime } from './brewlog/seriesReport'
 import { grinderLabel } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
@@ -16,59 +16,46 @@ import { EXTRACTION_HISTORY_CHANGED } from './extraction/history'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import './v60Report.css'
 
-// Exact raw witness for the visible report and the print-button boundary.
-const reportWitness = () => {
-  try {
-    return {
-      journal: localStorage.getItem('brewmate.logs.v1'),
-      deleted: localStorage.getItem('brewmate.deleted.v1'),
-      measurements: localStorage.getItem(EXTRACTION_RECORDS_KEY),
-    }
-  } catch { return null }
-}
-type ReportWitness = ReturnType<typeof reportWitness>
-const sameJournal = (a: ReportWitness, b: ReportWitness) =>
-  !!a && !!b && a.journal === b.journal && a.deleted === b.deleted
-
 function Facts({ rows }: { rows: [string, string | undefined][] }) {
   return <dl>{rows.map(([label, value]) =>
     <div key={label}><dt>{label}</dt><dd>{typeof value === 'string' && value.trim() ? value : NOT_RECORDED}</dd></div>)}</dl>
 }
 
-function CupRecord({ cup, title, status }: { cup: BrewLog; title: string; status: [string, string] }) {
+function CupRecord({ cup, title, status, decision, stale }: { cup: BrewLog; title: string; status: [string, string]; decision: string | undefined; stale: boolean }) {
   const facts = cupFacts(cup)
   return <article className="v60-report-cup">
     <h3>{title}<span>{reportDate(cup.startedAt)}</span></h3>
     <Facts rows={[status]} />
     <h4>Измерения</h4>
     <Facts rows={[['Время по таймеру', facts.time], ['Последнее показание весов', facts.mass]]} />
-    {!facts.measurements.length && <p className="v60-report-note">TDS и фактические массы не записаны; EY не рассчитан.</p>}
-    {facts.measurements.map((measurement, i) => <div className="v60-report-measurement" key={i}>
+    {stale ? <p className="v60-report-note">Сохранённая чашка изменилась или удалена, либо изменились вердикты или связи серии. Обновите журнал.</p>
+      : !facts.measurements.length && <p className="v60-report-note">TDS и фактические массы не записаны; EY не рассчитан.</p>}
+    {!stale && facts.measurements.map((measurement, i) => <div className="v60-report-measurement" key={i}>
       {facts.measurements.length > 1 && <h4>Замер {i + 1}</h4>}
       <Facts rows={[['TDS напитка', measurement.tds], ['Фактическая сухая доза', measurement.dryDose],
         ['Масса напитка', measurement.beverageMass], ['Экстракция (EY)', measurement.ey]]} />
     </div>)}
-    {facts.note && <p className="v60-report-note">{facts.note}</p>}
+    {!stale && facts.note && <p className="v60-report-note">{facts.note}</p>}
     <h4>Вкус · по отметкам пользователя</h4>
-    <Facts rows={[['Оценка', facts.rating], ['Вкус', facts.taste], ['Решение', facts.decision]]} />
+    <Facts rows={[['Оценка', facts.rating], ['Вкус', facts.taste], ['Решение', decision]]} />
     {facts.notes && <p className="v60-report-quote">{facts.notes}</p>}
   </article>
 }
 
-export function V60Report({ series, beans, onClose }: { series: CupSeries; beans: BeanProfile[]; onClose: () => void }) {
+export function V60Report({ snapshot, beans, onClose }: { snapshot: ReportSnapshot; beans: BeanProfile[]; onClose: () => void }) {
+  const { series, keys, witness: initialWitness, decisions: frozenDecisions } = snapshot
   const { root, field, groups, excluded } = series
   const [created] = useState(Date.now)
-  const [initialWitness] = useState(reportWitness)
   const [journalChanged, setJournalChanged] = useState(false)
   const [reviewMeasurements, setReviewMeasurements] = useState(false)
   const [, refreshMeasurements] = useState(0)
-  const renderedWitness = reportWitness()
-  const journalStale = journalChanged || !sameJournal(initialWitness, renderedWitness)
+  const renderedWitness = reportWitness(keys)
+  const journalStale = journalChanged || !sameSeriesEvidence(initialWitness, renderedWitness)
   const print = () => {
-    const current = reportWitness()
+    const current = reportWitness(keys)
     // A write can precede its storage notification. Never use a stale
     // rendered measurement as the basis for this app-triggered print.
-    if (!sameJournal(initialWitness, current)) {
+    if (!sameSeriesEvidence(initialWitness, current)) {
       setJournalChanged(true)
       refreshMeasurements(value => value + 1)
       return
@@ -144,7 +131,7 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
   useEffect(() => {
     const refresh = () => refreshMeasurements(value => value + 1)
     const storage = (event: StorageEvent) => {
-      if (event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1') {
+      if (event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1' || keys.includes(event.key)) {
         setJournalChanged(true)
         refresh()
       } else if (event.key === EXTRACTION_RECORDS_KEY) refresh()
@@ -155,7 +142,7 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
       window.removeEventListener('storage', storage)
       window.removeEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
     }
-  }, [])
+  }, [keys])
 
   return createPortal(
     <main className="v60-report" data-bmux="" data-theme="system" lang="ru">
@@ -164,7 +151,7 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
         <button type="button" className="btn secondary" onClick={onClose}>← К чашке</button>
         <button type="button" className="btn" disabled={journalStale} onClick={print}>Печать / PDF</button>
       </nav>
-      {journalStale && <p role="alert" className="v60-report-note">Журнал изменился. Чашки и вывод отчёта могли измениться. Закройте отчёт и откройте заново перед печатью.</p>}
+      {journalStale && <p role="alert" className="v60-report-note">Журнал изменился: записи, вердикты или связи серии. Вывод отчёта мог измениться. Закройте отчёт и откройте заново перед печатью.</p>}
       {!journalStale && reviewMeasurements && <p role="status" className="v60-report-note">Замеры обновились. Проверьте отчёт перед печатью.</p>}
 
       <header>
@@ -228,14 +215,14 @@ export function V60Report({ series, beans, onClose }: { series: CupSeries; beans
         {groups.flatMap(group => group.cups.map(cup => ({ ...cup, value: group.value })))
           .sort((a, b) => a.log.startedAt - b.log.startedAt)
           .map(({ log, value }, i) => <CupRecord key={log.id} cup={log} title={`Чашка ${i + 1}`}
-            status={field ? [FIELD_LABEL[field], value] : ['Вариант', value]} />)}
+            status={field ? [FIELD_LABEL[field], value] : ['Вариант', value]} decision={frozenDecisions.get(log)} stale={journalStale} />)}
       </section>}
 
       <section>
         <h2>Исключения · {excluded.length}</h2>
         {excluded.length === 0 && <p>Исключённых чашек нет.</p>}
         {excluded.map(({ log, reason }, i) => <CupRecord key={log.id} cup={log} title={`Исключение ${i + 1}: ${reason}`}
-          status={['План чашки', cupValue(log)]} />)}
+          status={['План чашки', cupValue(log)]} decision={frozenDecisions.get(log)} stale={journalStale} />)}
       </section>
 
       <footer>

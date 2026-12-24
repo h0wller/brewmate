@@ -190,6 +190,11 @@ test('open V60 report follows another tab saving or invalidating the cup measure
     expect(await page.evaluate(key=>localStorage.getItem(key),logKey)).toBe(original)
     await expect(report).toContainText('1,2 % · введено вручную')
     await expect(report).toContainText('20 % · расчёт')
+    await expect(report).toContainText('Предпочтение по отметкам: 15,8 г')
+    await expect(report.locator('.v60-report-cup').nth(0).locator('dl').filter({hasText:'Решение'})).toHaveText(/РешениеДоработать/)
+    await report.getByRole('button',{name:'Печать / PDF',exact:true}).click()
+    expect(await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints)).toBe(1)
+    await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints=0)
     const saved=await page.evaluate(key=>localStorage.getItem(key),measureKey)
     // Synthetic invalidation of sidecar in another tab, then exact restore:
     // no stale numeric result while malformed or absent.
@@ -220,4 +225,141 @@ test('open V60 report follows another tab saving or invalidating the cup measure
     await expect(report.getByRole('button',{name:'Печать / PDF',exact:true})).toBeDisabled()
     expect(await page.evaluate(key=>localStorage.getItem(key),measureKey)).toBe(saved)
   }finally{await writer.close()}
+})
+
+test('open V60 report blocks inconsistent decision-only changes and reopens with new conclusion', async ({page,context,request}) => {
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups = [cup(1),cup(2,{doseG:15.8}),cup(3),cup(4,{doseG:15.8})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report = page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  const print = report.getByRole('button',{name:'Печать / PDF',exact:true})
+  await expect(report).toContainText('Предпочтение по отметкам: 15,8 г')
+  const writer = await context.newPage()
+  try {
+    const original = await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))
+    await writer.goto('/#/journal/cup-2')
+    const notice = writer.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible()) await notice.click()
+    await writer.getByRole('region',{name:'Быстрая оценка'}).getByRole('button',{name:'Не повторять',exact:true}).click()
+    await expect(writer.getByRole('region',{name:'Быстрая оценка'}).getByRole('button',{name:'Не повторять',exact:true})).toHaveAttribute('aria-pressed','true')
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(original)
+    // Decision-only change must invalidate without relying on another storage event.
+    await expect(print).toBeDisabled({timeout:4000})
+    await expect(report.getByRole('alert')).toContainText('Журнал изменился')
+    // Sidecar refresh must not mix a new verdict with the old conclusion.
+    await writer.evaluate(() => localStorage.setItem('brewmate.extraction-records.v1','[]'))
+    await expect(report).toContainText('Предпочтение по отметкам: 15,8 г')
+    await expect(report.locator('.v60-report-cup').nth(1).locator('dl').filter({hasText:'Решение'})).toHaveText(/РешениеПовторить/)
+    await report.getByRole('button',{name:'← К чашке'}).click()
+    await page.getByRole('button',{name:'Отчёт для печати · PDF'}).click()
+    await expect(print).toBeEnabled()
+    await expect(report).toContainText('Победитель не определён')
+    await expect(report.locator('.v60-report-cup').nth(1).locator('dl').filter({hasText:'Решение'})).toHaveText(/РешениеНе повторять/)
+  } finally {await writer.close()}
+})
+
+test('reopened V60 report reads current journal rather than stale App history',async ({page,context,request}) => {
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1),cup(2,{doseG:15.8}),cup(3),cup(4,{doseG:15.8,notes:'Старая отметка'})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report=page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  const print=report.getByRole('button',{name:'Печать / PDF',exact:true})
+  await expect(report).toContainText('4 из 4')
+  const writer=await context.newPage()
+  try {
+    await writer.goto('/#/journal/cup-4')
+    const notice=writer.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible())await notice.click()
+    await writer.getByRole('button',{name:'Удалить запись',exact:true}).click()
+    await expect(writer).toHaveURL(/#\/journal$/)
+    await expect(print).toBeDisabled()
+    await report.getByRole('button',{name:'← К чашке'}).click()
+    await page.getByRole('button',{name:'Отчёт для печати · PDF'}).click()
+    await expect(print).toBeEnabled()
+    await expect(report).toContainText('3 из 3',{timeout:4000})
+    await expect(report).not.toContainText('Старая отметка')
+    await expect(report).toContainText('Победитель не определён')
+  } finally {await writer.close()}
+})
+
+test('V60 report print rechecks same-document cleared decision without storage notification',async({page,request})=>{
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1),cup(2,{doseG:15.8}),cup(3),cup(4,{doseG:15.8})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report=page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  const print=report.getByRole('button',{name:'Печать / PDF',exact:true})
+  await expect(report).toContainText('Предпочтение по отметкам: 15,8 г')
+  await page.evaluate(row=>{
+    const win=window as Window&{__qaEyPrints:number}
+    win.__qaEyPrints=0
+    window.print=()=>{win.__qaEyPrints++}
+    localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([row.id,row.createdAt]),'__brewmate_cleared__')
+  },cups[1])
+  await expect(print).toBeEnabled()
+  await print.click()
+  expect(await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints)).toBe(0)
+  await expect(print).toBeDisabled()
+  await expect(report).toContainText('Предпочтение по отметкам: 15,8 г')
+  await report.getByRole('button',{name:'← К чашке'}).click()
+  await page.getByRole('button',{name:'Отчёт для печати · PDF'}).click()
+  await expect(print).toBeEnabled()
+  await expect(report).toContainText('Исключение 1: Нет вердикта')
+  await expect(report.locator('.v60-report-cup').filter({hasText:'Исключение 1'})).toContainText('нет вердикта')
+  await expect(report).toContainText('Победитель не определён')
+  await print.click()
+  expect(await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints)).toBe(1)
+})
+
+test('V60 report invalidates changed trial-source link and rebuilds membership without reload',async({page,context,request})=>{
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1),cup(2,{doseG:15.8}),cup(3),cup(4,{doseG:15.8})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report=page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  const print=report.getByRole('button',{name:'Печать / PDF',exact:true})
+  const writer=await context.newPage()
+  try {
+    await writer.goto('/#/journal/cup-4')
+    await writer.evaluate(recipeId=>localStorage.removeItem('brewmate.trial-source.v1.'+recipeId),cups[3].recipeId)
+    await expect(print).toBeDisabled()
+    await report.getByRole('button',{name:'← К чашке'}).click()
+    await page.getByRole('button',{name:'Отчёт для печати · PDF'}).click()
+    await expect(print).toBeEnabled()
+    await expect(report).toContainText('3 из 3')
+    await expect(report).toContainText('Победитель не определён')
+  } finally {await writer.close()}
+})
+
+test('V60 report reopened after another tab changes stored dose shows the fresh groups',async({page,context,request})=>{
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  const cups=[cup(1,{notes:'Старая доза'}),cup(2,{doseG:15.8}),cup(3),cup(4,{doseG:15.8})]
+  await seed(page,cups,['Доработать','Повторить','Доработать','Повторить'])
+  await openReport(page)
+  const report=page.getByRole('main').filter({hasText:'Протокол серии V60'})
+  const print=report.getByRole('button',{name:'Печать / PDF',exact:true})
+  await expect(report.getByRole('columnheader',{name:'15 г',exact:true})).toBeVisible()
+  const writer=await context.newPage()
+  try {
+    await writer.goto('/#/journal/cup-1')
+    // Synthetic raw external edit: saved plan dose is not editable in LogView.
+    await writer.evaluate(()=>{
+      const key='brewmate.logs.v1'
+      const rows=JSON.parse(localStorage.getItem(key)!)
+      rows.filter((row:BrewLog)=>row.id==='cup-1'||row.id==='cup-3').forEach((row:BrewLog)=>{
+        row.doseG=16;row.notes='Новая доза'
+      })
+      localStorage.setItem(key,JSON.stringify(rows))
+    })
+    await expect(print).toBeDisabled()
+    await report.getByRole('button',{name:'← К чашке'}).click()
+    await page.getByRole('button',{name:'Отчёт для печати · PDF'}).click()
+    await expect(print).toBeEnabled()
+    await expect(report.getByRole('columnheader',{name:'16 г',exact:true})).toBeVisible()
+    await expect(report.getByRole('columnheader',{name:'15 г',exact:true})).toHaveCount(0)
+    await expect(report).not.toContainText('Старая доза')
+    await expect(report.locator('.v60-report-cup').filter({hasText:'Новая доза'})).toHaveCount(2)
+  } finally {await writer.close()}
 })
