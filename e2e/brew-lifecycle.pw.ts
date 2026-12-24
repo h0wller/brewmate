@@ -1001,7 +1001,10 @@ test.describe('V60 actual brew duration and recovery', () => {
     await page.goto(route)
     await page.reload()
     await dismissOfflineReadyPrompt(page)
-    await expect(page.getByRole('region', { name: 'Таймер заваривания' }).getByRole('status'))
+    // The timer region also contains an always-mounted (usually empty) scale
+    // status, so select the persisted-recovery status by its visible text.
+    await expect(page.getByRole('region', { name: 'Таймер заваривания' }).getByRole('status')
+      .filter({ hasText: 'Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.' }))
       .toHaveText('Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.')
     // The label alone is not evidence that the pending draft may be deleted.
     expect(await read(page, logsKey)).toEqual(stored)
