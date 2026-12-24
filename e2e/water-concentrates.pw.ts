@@ -475,3 +475,61 @@ test('switching between saved bottles of one axis keeps the new selection at 320
   await noOverflow(page)
 })
 
+
+test('scientific audit: impossible mass stock cannot be saved', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/lab/water')
+  await dismissPrompt(page)
+  await page.getByText('Мои концентраты', { exact: true }).click()
+  await button(page, 'Добавить концентрат').click()
+  const form = page.getByRole('form', { name: 'Мои концентраты' })
+  await form.getByLabel('Название концентрата').fill('Синтетический контроль')
+  await form.getByLabel('Считать по').selectOption('mass')
+  await form.getByLabel('Точная форма соли').selectOption('CaCl2-2H2O')
+  await form.getByLabel('Масса соли, г').fill('10')
+  await form.getByLabel('Масса готового раствора, г').fill('10')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(form.getByRole('alert')).toContainText('меньше массы готового раствора')
+  expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
+  await form.getByLabel('Масса соли, г').fill('11')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(form.getByRole('alert')).toContainText('меньше массы готового раствора')
+  expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
+  await form.getByLabel('Масса соли, г').fill('1')
+  await form.getByLabel('Масса готового раствора, г').fill('1000')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Синтетический контроль')).toBeVisible()
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), BOTTLES_KEY)).toMatchObject([
+    { name: 'Синтетический контроль', basis: 'mass', massG: 1, finalG: 1000, salt: 'CaCl2-2H2O' },
+  ])
+  await noOverflow(page)
+})
+
+test('scientific audit: volume mixer does not offer contrary hydrate and retains unverified GH', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 })
+  await page.addInitScript(({key,bottles})=>localStorage.setItem(key,JSON.stringify(bottles)), { key:BOTTLES_KEY,bottles:[
+    { id:'ca',name:'Синтетический Ca',axis:'gh',salt:'CaCl2-2H2O',massG:1,finalMl:1000 },
+    { id:'mg',name:'Синтетический Mg',axis:'gh',salt:'MgSO4-7H2O',massG:1,finalMl:1000 },
+    { id:'unknown',name:'Известная GH',axis:'gh',concentration:500 },
+    { id:'alk',name:'Синтетический буфер',axis:'alkalinity',salt:'NaHCO3',massG:1,finalMl:1000 },
+  ] })
+  await page.goto('/#/lab/water')
+  await dismissPrompt(page)
+  await page.getByText('Рассчитать воду из концентратов', {exact:true}).click()
+  const form=page.getByRole('form',{name:'Рассчитать воду из концентратов'})
+  const ca=form.getByLabel('Кальций: сохранённая бутылка'),mg=form.getByLabel('Магний: сохранённая бутылка')
+  const ids=(locator:typeof ca)=>locator.locator('option').evaluateAll(options=>options.map(o=>(o as HTMLOptionElement).value))
+  expect(await ids(ca)).toEqual(['','ca','unknown'])
+  expect(await ids(mg)).toEqual(['','mg','unknown'])
+  expect(await ids(form.getByLabel('Буфер: сохранённая бутылка'))).toEqual(['','alk'])
+  await ca.selectOption('unknown')
+  await expect(form.getByText('Ион (Ca/Mg) не подтверждён; указана только GH.', {exact:true})).toBeVisible()
+  await form.getByLabel('Кальций: доза концентрата, мл').fill('20')
+  await form.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+  await form.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+  await form.getByRole('button',{name:'Рассчитать смесь'}).click()
+  await expect(page.getByRole('status').filter({hasText:'Расчётный итог'})).toContainText('GH 10 мг/л CaCO₃')
+  await ca.selectOption('ca')
+  await expect(form.getByText('Ион (Ca/Mg) не подтверждён; указана только GH.', {exact:true})).toHaveCount(0)
+  await noOverflow(page)
+})

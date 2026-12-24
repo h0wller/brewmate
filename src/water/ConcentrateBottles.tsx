@@ -80,6 +80,7 @@ export function ConcentrateBottles({ onChanged }: { onChanged?: () => void }) {
           if (mass) {
             const finalG = amount(form, 'final-mass', 'Масса готового раствора')
             if (!finalG) throw new Error('Масса готового раствора должна быть больше нуля.')
+            if (massG >= finalG) throw new Error('Масса соли должна быть меньше массы готового раствора.')
             bottle = { ...base, basis: 'mass', salt, massG, finalG }
           } else {
             const finalMl = amount(form, 'final-volume', 'Объём готового концентрата')
