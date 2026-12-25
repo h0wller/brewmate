@@ -316,7 +316,7 @@ test.describe('Companion water context (#67)', () => {
     await page.addInitScript(() => {
       if (localStorage.getItem('__water_context_equipment')) return
       localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
-        grinder: { id: 'comandante-c40' }, calibration: {},
+        grinder: { id: 'comandante-c40', label: 'Comandante C40' }, calibration: {},
       }))
       localStorage.setItem('__water_context_equipment', 'yes')
     })
@@ -374,9 +374,21 @@ test.describe('Companion water context (#67)', () => {
     await expect(visibleContext).toContainText('Низкий TDS')
     await close()
 
+    const recipesBefore = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
     await page.getByRole('button', { name: 'Создать рецепт' }).click()
-    await expect(page).toHaveURL(/#\/brew\/[^/]+\/edit$/)
-    const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
+    await expect(page).toHaveURL(/#\/brew\/new$/)
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipesBefore)
+    await open()
+    await expect(visibleContext).toContainText('Исходный несохранённый план')
+    await close()
+    await page.getByRole('button', { name: '← Назад', exact: true }).click()
+    await expect(page).toHaveURL(/#\/beans\/[^/]+$/)
+    await open()
+    await expect(visibleContext).not.toContainText('Исходный несохранённый план')
+    await close()
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipesBefore)
+    await page.getByRole('button', { name: 'Создать рецепт' }).click()
+    await expect(page).toHaveURL(/#\/brew\/new$/)
     await ask('QA edit context', /Выбранная категория TDS: Низкий TDS/, 'Активный рецепт (план)')
     await page.getByPlaceholder('V60 15 г').fill('QA water context cup')
     const durations = page.getByLabel(/^Шаг \d+: секунды$/)
@@ -387,6 +399,7 @@ test.describe('Companion water context (#67)', () => {
     await expect(page).toHaveURL(/#\/recipes$/)
     await page.getByText('QA water context cup', { exact: true }).click()
     await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
     await ask('QA timer context', /Выбранная категория TDS: Низкий TDS/, 'QA water context cup')
     const start = page.getByRole('button', { name: 'Старт', exact: true })
     await expect(start).toBeEnabled()
@@ -418,6 +431,51 @@ test.describe('Companion water context (#67)', () => {
     expect(requests).toHaveLength(4)
     expect(external).toEqual([])
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toEqual(logs)
+  })
+
+  test('stale transient seed loses context and cannot send stale plan', async ({ context, page, baseURL }) => {
+    const localOrigin = new URL(baseURL!).origin
+    let requests = 0
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url())
+      if (url.origin !== localOrigin) return route.abort()
+      if (url.pathname === '/api/vision') {
+        requests++
+        return route.fulfill({ json: { result: { reply: 'Synthetic QA reply' } } })
+      }
+      return route.continue()
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    const bean = { id: 'seed-context', name: 'Synthetic seed', createdAt: 1 }
+    await page.addInitScript(bean => {
+      if (!localStorage.getItem('brewmate.beans.v1')) localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+    }, bean)
+    await page.goto('/#/beans/seed-context')
+    for (const name of ['V60', '15 г']) {
+      const choice = page.getByRole('button', { name, exact: true })
+      if (await choice.getAttribute('aria-pressed') !== 'true') await choice.click()
+    }
+    await page.getByRole('button', { name: /Низкий TDS/ }).click()
+    const before = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+    await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
+    await expect(page).toHaveURL(/#\/brew\/new$/)
+    await page.getByRole('button', { name: 'Открыть компаньона' }).click()
+    const companion = page.locator('.companion-panel')
+    await expect(companion.locator('.companion-context')).toContainText('Исходный несохранённый план')
+    const other = await context.newPage()
+    await other.goto('/#/recipes')
+    await other.evaluate(bean => localStorage.setItem('brewmate.beans.v1', JSON.stringify([{ ...bean, createdAt: 2 }])), bean)
+    await expect(companion.locator('.companion-context')).toHaveCount(0)
+    const field = companion.getByRole('textbox', { name: 'Вопрос компаньону' })
+    await field.fill('QA stale seed')
+    await field.press('Enter')
+    await expect(companion.getByText(/Исходный план изменился/)).toBeVisible()
+    expect(requests).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
+    await companion.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await page.getByRole('button', { name: '← Назад', exact: true }).click()
+    await expect(page).toHaveURL(/#\/beans\/seed-context$/)
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
   })
 })
 
@@ -750,8 +808,18 @@ test('first brew is an explicit editable example; cancel writes nothing; offline
   }
   expect(await snapshot()).toEqual(before)
   await page.getByLabel('Название', { exact: true }).fill('Несохранённый черновик')
-  await page.getByRole('button', { name: /Назад/ }).click()
+  const back = page.getByRole('button', { name: /Назад/ })
+  const confirmations: string[] = []
+  page.once('dialog', async dialog => { confirmations.push(dialog.message()); await dialog.dismiss() })
+  await back.click()
+  await expect(page).toHaveURL(/#\/first-brew$/)
+  await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Несохранённый черновик')
+  expect(confirmations).toEqual(['Есть несохранённые изменения рецепта. Выйти без сохранения?'])
+  expect(await snapshot()).toEqual(before)
+  page.once('dialog', async dialog => { confirmations.push(dialog.message()); await dialog.accept() })
+  await back.click()
   await expect(card).toBeVisible()
+  expect(confirmations).toHaveLength(2)
   expect(await snapshot()).toEqual(before)
   await card.getByRole('button', { name: 'Создать свой рецепт' }).click()
   await expect(page).toHaveURL(/#\/brew\/new$/)

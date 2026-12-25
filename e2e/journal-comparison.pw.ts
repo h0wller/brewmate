@@ -359,8 +359,35 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   await button('Сохранить').click()
   await expect(page.getByRole('alert')).toContainText('незавершённое заваривание')
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)).toEqual(recipes)
+  // Explicitly discard the refused edit without rewriting the earlier paused trial.
+  const pausedKey = 'brewmate.active-brew.v1:' + encodeURIComponent(recipes[0].id)
+  const preservedRaw = () => page.evaluate(({ recipeKey, pausedKey }) => ({
+    recipes: localStorage.getItem(recipeKey),
+    journal: localStorage.getItem('brewmate.logs.v1'),
+    paused: localStorage.getItem(pausedKey),
+  }), { recipeKey, pausedKey })
+  const beforeDiscard = await preservedRaw()
+  expect(beforeDiscard.journal).toBe(journal)
+  expect(beforeDiscard.paused).not.toBeNull()
+  expect(JSON.parse(beforeDiscard.paused!).status).toBe('pause')
+  const dialogMessage = 'Есть несохранённые изменения рецепта. Выйти без сохранения?'
+  const stay = page.waitForEvent('dialog')
+  const firstNavigation = page.goto('/#/journal/base%2Fb/dose-trial')
+  const stayDialog = await stay
+  expect(stayDialog.message()).toBe(dialogMessage)
+  await stayDialog.dismiss()
+  await firstNavigation
+  await expect(page.getByLabel('Температура, °C')).toHaveValue('90')
+  expect(await preservedRaw()).toEqual(beforeDiscard)
+  const leave = page.waitForEvent('dialog')
+  const secondNavigation = page.goto('/#/journal/base%2Fb/dose-trial')
+  const leaveDialog = await leave
+  expect(leaveDialog.message()).toBe(dialogMessage)
+  await leaveDialog.accept()
+  await secondNavigation
+  await expect(title).toBeVisible()
+  expect(await preservedRaw()).toEqual(beforeDiscard)
   // A different plan must not hide the earlier paused trial.
-  await page.goto('/#/journal/base%2Fb/dose-trial')
   await parameter.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('17')
   await button('Создать пробу с новой дозой').click()

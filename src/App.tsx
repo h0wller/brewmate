@@ -1053,6 +1053,16 @@ export default function App() {
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
+  const seedContext = route.name === 'edit' && !route.id && !route.preset && starterDraft
+    ? () => {
+      if (starterDraftRef.current !== starterDraft || window.location.hash !== formatRoute(route)) return ''
+      try {
+        if (checkBeanRecipeSource(starterDraft.bean) !== 'current') return ''
+        checkBeanRecipeProfile(starterDraft.profile)
+        return buildContext(route, recipes, beans, logs, undefined, starterDraft.plan)
+      } catch { return '' }
+    }
+    : undefined
   const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)
   const companionRecipe = route.name === 'timer'
     ? recipes.find(x => x.id === route.id)
@@ -1077,7 +1087,7 @@ export default function App() {
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}
           onChoose={water => chooseRepeatWater(repeatWaterChoice, water)} />}
-        <Companion context={companionContext} inlineLauncher={route.name === 'settings'}
+        <Companion context={companionContext} readTransientContext={seedContext} inlineLauncher={route.name === 'settings'}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}
           bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}

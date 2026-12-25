@@ -601,9 +601,31 @@ for (const width of [320, 390]) test(`custom V60 from the first bag survives a c
       await customize.click()
       await expect(temperature).toHaveValue('93')
       await temperature.fill('89')
-      if (exit === 'button') await button('← Назад').click()
-      else await page.goBack()
+      const editor = page.url()
+      const raw = () => page.evaluate(() => [
+        'brewmate.beans.v1', 'brewmate.recipes.v1', 'brewmate.logs.v1', 'brewmate.extraction-records.v1',
+        ...Object.keys(localStorage).filter(key => key.startsWith('brewmate.active-brew.v1:')).sort(),
+      ].map(key => [key,localStorage.getItem(key)]))
+      const beforeExit = await raw()
+      const leave = async (discard: boolean) => {
+        const opened = page.waitForEvent('dialog')
+        const navigation = exit === 'button' ? button('← Назад').click() : page.goBack()
+        const dialog = await opened
+        expect(dialog.type()).toBe('confirm')
+        expect(dialog.message()).toBe('Есть несохранённые изменения рецепта. Выйти без сохранения?')
+        if (discard) await dialog.accept()
+        else await dialog.dismiss()
+        await navigation
+      }
+      await leave(false)
+      await expect(page).toHaveURL(editor)
+      await expect(temperature).toHaveValue('89')
+      expect(await raw()).toEqual(beforeExit)
+      await expect(customize).toBeHidden()
+      await leave(true)
+      await expect(page).toHaveURL(lot)
       await expect(customize).toBeVisible()
+      expect(await raw()).toEqual(beforeExit)
       await button('Рецепты').click()
       await expect(page).toHaveURL(/#\/recipes$/)
       await expect(page.locator('.recipe-card')).toHaveCount(0)

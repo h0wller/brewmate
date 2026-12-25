@@ -77,6 +77,11 @@ test.describe('Mukera Switch new recipe', () => {
     test(`manual Mukera lot names the Switch base plan at ${width}px`, async ({ page }, info) => {
       await seed(page, { beans: [MUKERA] })
       await openNewRecipe(page, width)
+      const rawData = () => page.evaluate(() => ({
+        beans: localStorage.getItem('brewmate.beans.v1'),
+        recipes: localStorage.getItem('brewmate.recipes.v1'),
+      }))
+      const beforeDraft = await rawData()
       // Keyboard only for the bean and the method select.
       await beanSelect(page).focus()
       await page.keyboard.press('ArrowDown')
@@ -116,8 +121,28 @@ test.describe('Mukera Switch new recipe', () => {
       await page.screenshot({ path: info.outputPath('mukera-new-recipe-4.png') })
       await expectNoOverflow(page)
 
+      // This is an unsaved plan. Reject leaving first, then explicitly discard
+      // it before inspecting the lot card; neither action may persist the plan.
+      const lotPath = '/#/beans/' + MUKERA.id
+      const leave = async (discard: boolean) => {
+        const prompt = page.waitForEvent('dialog')
+        const navigation = page.goto(lotPath)
+        const dialog = await prompt
+        expect(dialog.type()).toBe('confirm')
+        expect(dialog.message()).toBe('Есть несохранённые изменения рецепта. Выйти без сохранения?')
+        if (discard) await dialog.accept()
+        else await dialog.dismiss()
+        await navigation
+      }
+      await leave(false)
+      await expect(page).toHaveURL(/#\/brew\/new$/)
+      await expect(methodSelect(page)).toHaveValue('hario-switch')
+      await expect(page.getByLabel('Кофе, г', { exact: true })).toHaveValue('12')
+      expect(await rawData()).toEqual(beforeDraft)
+      await leave(true)
+      await expect(page).toHaveURL(/#\/beans\/mukera$/)
+      expect(await rawData()).toEqual(beforeDraft)
       // The lot card repeats the roaster facts and the source link.
-      await page.goto('/#/beans/' + MUKERA.id)
       const lot = page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
       await expect(lot).toHaveCount(1)
       await lot.locator('summary').click()
