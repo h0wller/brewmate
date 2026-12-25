@@ -1,0 +1,50 @@
+name: ⚖️ Оборудование / Device compatibility
+description: Сообщить о совместимости весов или измерительного прибора
+title: '[Device] '
+labels:
+- question
+body:
+- type: markdown
+  attributes:
+    value: 'Публичная форма: не добавляйте ключи, коды синхронизации и комнат, резервные копии или личные данные.
+      Возможные уязвимости отправляйте [приватно](https://github.com/h0wller/brewmate/security/advisories/new).'
+- type: input
+  id: device
+  attributes:
+    label: Модель / Device model
+    description: Производитель и точная модель без серийного номера.
+  validations:
+    required: true
+- type: input
+  id: firmware
+  attributes:
+    label: Версия прошивки / Firmware
+    description: Если известна, без идентификаторов устройства.
+- type: input
+  id: environment
+  attributes:
+    label: Устройство, ОС, браузер / Environment
+    description: Например, Android Chrome или iPhone Bluefy; укажите режим.
+  validations:
+    required: true
+- type: textarea
+  id: result
+  attributes:
+    label: Наблюдение / Observed result
+    description: Что именно работает или не работает в обычном пользовательском сценарии? Не заявляйте общую совместимость
+      по одному тесту.
+  validations:
+    required: true
+- type: textarea
+  id: source
+  attributes:
+    label: Ссылка на документацию / Source
+    description: Необязательная публичная документация производителя или открытая спецификация. Не прикрепляйте
+      чужие защищённые материалы.
+- type: checkboxes
+  id: privacy
+  attributes:
+    label: Перед отправкой / Before submitting
+    options:
+    - label: Я проверил, что в сообщении и вложениях нет персональных данных и секретов.
+      required: true
