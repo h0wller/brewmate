@@ -241,7 +241,16 @@ for (const width of [320, 390]) {
       expect(historyText).toMatch(/по фото · оптическая оценка/)
       expect(historyText).toMatch(/D50 по фото ≈ \d+ мкм \(оценка, не измерение\)/)
       expect(historyText).not.toMatch(/идеальн/i)
-      expect(historyText).not.toMatch(/точн/i)
+      // «Уточнить» is advice to gather evidence, not an exactness claim.
+      // Exclude only the expected advice sentence; retain the original
+      // negative guard everywhere else and verify each measurement row.
+      const advice = 'Чтобы уточнить совет по настройке, сделай замеры на двух разных настройках.'
+      expect(historyText).toContain(advice)
+      expect(historyText.replace(advice, '')).not.toMatch(/точн/i)
+      for (const row of await rows.all()) {
+        await expect(row).toContainText(/D50 по фото ≈ \d+ мкм \(оценка, не измерение\)/)
+        await expect(row).toContainText('Справочно · физический профиль не подтверждён')
+      }
       await noOverflow(page)
       await page.screenshot({ path: info.outputPath(`grind-history-${width}-${browserName}.png`), fullPage: true })
 
@@ -269,6 +278,7 @@ for (const width of [320, 390]) {
       expect(compareText).toMatch(/по фото · оптическая оценка/)
       expect(compareText).toMatch(/D50 по фото ≈ \d+ мкм \(оценка, не измерение\)/)
       expect(compareText).toMatch(/Настройка: 20 → 24 \(\+4\)/)
+      expect(compareText).toContain('Физический профиль не подтверждён: разница записанных настроек только справочная.')
       expect(compareText).toMatch(/Оценка D50: ≈ \d+ → ≈ \d+ мкм \(Δ ≈ [+-]?\d+ мкм\)/)
       expect(compareText).toMatch(/Вкус не отмечен \(необязательно\)/)
       expect(compareText).not.toMatch(/идеальн/i)
@@ -302,6 +312,7 @@ for (const width of [320, 390]) {
         expect(check.n).toBeGreaterThanOrEqual(150)
         expect(Array.isArray(check.flags)).toBe(true)
         expect(check).not.toHaveProperty('photo')
+        expect(check).not.toHaveProperty('grinderProfile') // model-only is not a physical witness
       }
       // Existing backup fields are still there.
       expect(file.grinderProfile.grinder.id).toBe('comandante-c40')
@@ -346,6 +357,11 @@ for (const width of [320, 390]) {
       const compareText = await compare.innerText()
       expect(compareText).toMatch(/Настройка: 20 → 24/)
       expect(compareText).toMatch(/Δ ≈ [+-]?\d+ мкм/)
+      expect(compareText).toContain('Физический профиль не подтверждён: разница записанных настроек только справочная.')
+      for (const row of await rows.all()) {
+        await expect(row).toContainText(/D50 по фото ≈ \d+ мкм \(оценка, не измерение\)/)
+        await expect(row).toContainText('Справочно · физический профиль не подтверждён')
+      }
       expect(compareText).not.toMatch(/идеальн/i)
       await noOverflow(page)
       await page.screenshot({ path: info.outputPath(`grind-restored-${width}-${browserName}.png`), fullPage: true })
