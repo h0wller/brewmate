@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { registerDraftExitGuard } from '../useRoute'
 import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
-import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, type WaterProfile } from './profiles'
+import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, volumeMixDiffers, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
 import { DosePicker } from './DosePicker'
@@ -100,6 +100,10 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         if (profile.unit === 'mass' && (profile.ghMgKg !== draft.ghMgKg || profile.alkalinityMgKg !== draft.alkalinityMgKg)) {
           delete profile.massMix
         }
+        if (draft.mix && (profile.gh !== draft.gh || profile.alkalinity !== draft.alkalinity)) {
+          if (!window.confirm('Состав воды изменился. Сохранить без рецепта смеси? Исходные данные чашек останутся без изменений.')) return
+          delete profile.mix
+        }
         commit(draft.id ? profiles.map(p => p.id === draft.id ? profile : p) : [profile, ...profiles], 'Профиль сохранён')
       }}>
         {!draft.id && draft.source === calculatedSource &&
@@ -117,7 +121,10 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         {draft.mix && <section aria-label="Рецепт смеси">
           <h3>Рецепт смеси</h3>
           <p>Это исходная инструкция на момент расчёта, а не текущие значения бутылок. Изменение или удаление бутылки её не переписывает.</p>
-          <MixSteps mix={draft.mix} />
+          {volumeMixDiffers(draft) ? <>
+            <p role="status">Рецепт смеси не соответствует указанному составу. Он сохранён справочно: не используй его для приготовления текущей воды.</p>
+            <details><summary>Исходная инструкция (справочно)</summary><MixSteps mix={draft.mix} /></details>
+          </> : <MixSteps mix={draft.mix} />}
         </section>}
         {draft.massMix && <section aria-label="Рецепт смеси по массе">
           <h3>Рецепт смеси по массе</h3>
@@ -164,7 +171,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
           <p>Когда данных недостаточно: базовая вода неизвестна, вторая чашка изменила не только буфер или пробы не повторялись. Тогда это только наблюдение за добавленным вкладом, а не вывод о воде для этого зерна.</p>
         </details>
         <ConcentrateBottles onChanged={() => setBottleVersion(version => version + 1)} />
-        <DosePicker key={bottleVersion}
+        <DosePicker bottlesVersion={bottleVersion}
           onUseMix={({ gh, alkalinity }, mix) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource, mix })}
           onUseMassMix={({ ghMgKg, alkalinityMgKg }, massMix) => open({ id: '', name: '', unit: 'mass', ghMgKg, alkalinityMgKg, source: calculatedSource, massMix })} />
         <ConcentrateMixer bottlesVersion={bottleVersion} onUseMix={({ gh, alkalinity }, mix) => open({ id: '', name: '', gh, alkalinity, source: calculatedSource, mix })} />

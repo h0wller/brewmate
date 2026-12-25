@@ -1,10 +1,12 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { bottleConcentration, bottleUnit, describeBottle, loadBottles, type ConcentrateBottle } from './bottles'
+import { stableJson } from '../sync/merge'
 import { parseAmount, type MixRecipe } from './profiles'
 import type { MassMixRecipe } from './massMix'
 import { baseFractionWithoutHardness, planConcentrateDoses, dosePlanReasonText, type DosePlan } from './planDoses'
 
 type Slot = 'ca' | 'mg' | 'buffer'
+const slots: Slot[] = ['ca', 'mg', 'buffer']
 const slotTitle: Record<Slot, string> = { ca: 'Кальций', mg: 'Магний', buffer: 'Буфер' }
 const missingShare = 'Выбери вклад кальция и магния в добавленную жёсткость.'
 const doseKey: Record<Slot, 'ca' | 'mg' | 'buffer'> = { ca: 'ca', mg: 'mg', buffer: 'buffer' }
@@ -14,12 +16,15 @@ function slotBottles(bottles: ConcentrateBottle[], slot: Slot) {
     : b.axis === 'gh' && (!('salt' in b) || (slot === 'ca' ? b.salt === 'CaCl2-2H2O' : b.salt === 'MgSO4-7H2O')))
 }
 
-export function DosePicker({ onUseMix, onUseMassMix }: {
+export function DosePicker({ onUseMix, onUseMassMix, bottlesVersion = 0 }: {
+  bottlesVersion?: number
   onUseMix: (composition: { gh?: number; alkalinity?: number }, mix: MixRecipe | undefined) => void
   onUseMassMix: (composition: { ghMgKg?: number; alkalinityMgKg?: number }, mix: MassMixRecipe | undefined) => void
 }) {
-  const [bottles] = useState<ConcentrateBottle[] | null>(() => { try { return loadBottles() } catch { return null } })
+  const [bottles, setBottles] = useState<ConcentrateBottle[] | null>(() => { try { return loadBottles() } catch { return null } })
   const [picked, setPicked] = useState<Record<Slot, string>>({ ca: '', mg: '', buffer: '' })
+  // Keep the draft's measurement basis if the last selected bottle disappears.
+  const [unit, setUnit] = useState<'volume' | 'mass'>('volume')
   const [finalText, setFinalText] = useState('1000')
   const [ghText, setGhText] = useState('60')
   const [alkText, setAlkText] = useState('25')
@@ -34,12 +39,12 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
   const [result, setResult] = useState<{ plan: Extract<DosePlan, { ok: true }>; unit: 'volume' | 'mass'; final: number; base: { gh?: number; alkalinity?: number }; sel: Record<Slot, ConcentrateBottle | undefined> } | null>(null)
 
   const sel: Record<Slot, ConcentrateBottle | undefined> = {
-    ca: bottles?.find(b => b.id === picked.ca), mg: bottles?.find(b => b.id === picked.mg), buffer: bottles?.find(b => b.id === picked.buffer),
+    ca: slotBottles(bottles ?? [], 'ca').find(b => b.id === picked.ca),
+    mg: slotBottles(bottles ?? [], 'mg').find(b => b.id === picked.mg),
+    buffer: slotBottles(bottles ?? [], 'buffer').find(b => b.id === picked.buffer),
   }
-  const chosen = (['ca', 'mg', 'buffer'] as Slot[]).map(s => sel[s]).filter((b): b is ConcentrateBottle => !!b)
-  const units = new Set(chosen.map(bottleUnit))
-  const unit: 'volume' | 'mass' = units.has('mass') ? 'mass' : 'volume'
-  const mixed = units.size > 1
+  const chosen = slots.map(s => sel[s]).filter((b): b is ConcentrateBottle => !!b)
+  const mixed = chosen.some(b => bottleUnit(b) !== unit)
   const amountUnit = unit === 'mass' ? 'г' : 'мл'
   const concUnit = unit === 'mass' ? 'мг/кг' : 'мг/л'
 
@@ -48,6 +53,49 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
     mg: sel.mg ? bottleConcentration(sel.mg) : 0,
     buffer: sel.buffer ? bottleConcentration(sel.buffer) : 0,
   }
+
+  // Refresh choices without remounting the form. Unrelated saves must not
+  // change the user's draft or a valid result. A selected bottle is a witness
+  // of its own identity and basis, not just its mutable ID.
+  function refreshBottles(): boolean {
+    let next: ConcentrateBottle[]
+    try { next = loadBottles() } catch {
+      setBottles(null)
+      setResult(null)
+      return false
+    }
+    const nextPicked = { ...picked }
+    let cleared = false
+    let changed = false
+    let hardnessCleared = false
+    for (const slot of slots) {
+      if (!picked[slot]) continue
+      const before = sel[slot]
+      const after = slotBottles(next, slot).find(b => b.id === picked[slot])
+      if (!before || !after || bottleUnit(before) !== bottleUnit(after)) {
+        nextPicked[slot] = ''
+        cleared = true
+        if (slot !== 'buffer') hardnessCleared = true
+      } else if (stableJson(before) !== stableJson(after)) changed = true
+    }
+    setBottles(next)
+    if (cleared) setPicked(nextPicked)
+    if (hardnessCleared) setShare('')
+    if (cleared || changed) {
+      setResult(null)
+      setError(cleared
+        ? 'Концентрат недоступен или изменил тип. Проверь выбор бутылок и рассчитай дозы заново.'
+        : 'Выбранный концентрат изменился. Рассчитай дозы заново.')
+      return false
+    }
+    return true
+  }
+
+  useLayoutEffect(() => {
+    if (bottlesVersion) refreshBottles()
+    // Read the current selection when a successful bottle write increments the version.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bottlesVersion])
 
   function readComposition() {
     const base = baseKind === 'distillate' ? { gh: 0, alkalinity: 0 }
@@ -69,6 +117,7 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
   function calculate() {
     setError(''); setResult(null)
     if (!bottles) { setError('Не удалось прочитать концентраты.'); return }
+    if (!refreshBottles()) return
     if (mixed) { setError('Нельзя смешивать бутылки по массе и по объёму без измеренной плотности. Выбери бутылки одного типа.'); return }
     try {
       const final = parseAmount(finalText); const step = parseAmount(stepText)
@@ -87,7 +136,7 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
   }
 
   function save() {
-    if (!result) return
+    if (!result || !refreshBottles()) return
     const { plan, unit, final, base, sel } = result
     const parts = (['ca', 'mg', 'buffer'] as Slot[]).filter(s => sel[s] && plan.doses[doseKey[s]] > 0)
     if (unit === 'mass') {
@@ -113,7 +162,12 @@ export function DosePicker({ onUseMix, onUseMassMix }: {
       {(['ca', 'mg', 'buffer'] as Slot[]).map(slot => <label key={slot}>{slotTitle[slot]}: бутылка
         <select value={picked[slot]} onChange={e => {
           if (slot !== 'buffer') setShare('')
-          setPicked({ ...picked, [slot]: e.currentTarget.value })
+          const nextPicked = { ...picked, [slot]: e.currentTarget.value }
+          setPicked(nextPicked)
+          const nextUnits = new Set(slots.map(s => slotBottles(bottles, s).find(b => b.id === nextPicked[s]))
+            .filter((b): b is ConcentrateBottle => !!b).map(bottleUnit))
+          // A user choosing a bottle explicitly may change the basis. A background refresh may not.
+          if (nextUnits.size) setUnit(nextUnits.has('mass') ? 'mass' : 'volume')
         }}>
           <option value="">Не использовать</option>
           {slotBottles(bottles, slot).map(b => <option key={b.id} value={b.id}>{describeBottle(b)}</option>)}

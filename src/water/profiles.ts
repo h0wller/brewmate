@@ -180,6 +180,23 @@ export function saveWaterProfiles(previous: WaterProfile[], next: WaterProfile[]
   storage.setItem(WATER_KEY, JSON.stringify(validate(next)))
 }
 
+/** Evaluate the frozen volume instructions using the same existing calculation as snapshots. */
+function volumeMixFinal(mix: MixRecipe) {
+  return mixWater(mix.finalMl, mix.base, mix.parts.map(({ ml, axis, concentration }) => ({
+    ml, stock: { gh: 0, alkalinity: 0, [axis]: concentration },
+  }))).final
+}
+
+/** Only a jointly known, different axis proves a discrepancy. Unknown is not zero or a mismatch. */
+export function volumeMixDiffers(profile: Pick<WaterProfile, 'gh' | 'alkalinity' | 'mix'>): boolean {
+  if (!profile.mix) return false
+  try {
+    const final = volumeMixFinal(profile.mix)
+    return (['gh', 'alkalinity'] as const).some(axis =>
+      profile[axis] !== undefined && final[axis] !== undefined && profile[axis] !== final[axis])
+  } catch { return false }
+}
+
 // A cup records what was selected, without the mutable profile ID or private source note.
 export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds' | 'mix' | 'unit' | 'ghMgKg' | 'alkalinityMgKg' | 'massMix'>
 
@@ -204,9 +221,7 @@ export function waterSnapshot(value: unknown): WaterSnapshot | undefined {
     try {
       const mix = mixRecipe(row.mix)
       if (mix) {
-        const { final } = mixWater(mix.finalMl, mix.base, mix.parts.map(({ ml, axis, concentration }) => ({
-          ml, stock: { gh: 0, alkalinity: 0, [axis]: concentration },
-        })))
+        const final = volumeMixFinal(mix)
         if ((final.gh !== undefined || final.alkalinity !== undefined) &&
             final.gh === row.gh && final.alkalinity === row.alkalinity) result.mix = mix
       }

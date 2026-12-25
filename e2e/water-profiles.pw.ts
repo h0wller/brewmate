@@ -604,3 +604,70 @@ for (const width of [320, 390, 1280]) for (const action of ['open profile', 'can
     await noOverflow(page)
   })
 }
+
+const editedVolumeMix = {finalMl:1000,base:{gh:0,alkalinity:0},parts:[
+  {name:'Магний A',axis:'gh',concentration:1000,ml:60},
+  {name:'Буфер A',axis:'alkalinity',concentration:1000,ml:25},
+]}
+for(const width of [320,390]) {
+  test(`volume mix edit requires explicit removal and keeps history at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:844})
+    const profile={id:'volume',name:'Расчётная вода',gh:60,alkalinity:25,tds:80,mix:editedVolumeMix}
+    const cup={id:'prior',title:'Историческая чашка',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:90,pourTo:250}],startedAt:1,createdAt:2,durationS:90,waterSnapshot:{name:profile.name,gh:60,alkalinity:25,tds:80,mix:editedVolumeMix}}
+    const rawProfile=JSON.stringify([profile],null,2),rawLog=JSON.stringify([cup],null,2)
+    await page.addInitScript(({key,rawProfile,rawLog})=>{
+      if(!localStorage.getItem(key))localStorage.setItem(key,rawProfile)
+      if(!localStorage.getItem('brewmate.logs.v1'))localStorage.setItem('brewmate.logs.v1',rawLog)
+    },{key:WATER_KEY,rawProfile,rawLog})
+    await page.goto('/#/lab/water')
+    await record(page,profile.name).click()
+    const gh=page.getByLabel(/^Общая жёсткость GH/),alk=page.getByLabel(/^Щёлочность, мг\/л/)
+    const raw=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem('brewmate.logs.v1')],WATER_KEY)
+    const dialogs:string[]=[];let accept=false
+    page.on('dialog',async d=>{dialogs.push(d.message());if(accept)await d.accept();else await d.dismiss()})
+    await gh.fill('060,0');await page.getByLabel(/^TDS/).fill('85');await button(page,'Сохранить').click()
+    await expect(record(page,profile.name)).toBeVisible()
+    expect(dialogs).toEqual([])
+    const before=await raw();expect(JSON.parse(before[0]!)).toEqual([{...profile,tds:85}]);expect(before[1]).toBe(rawLog)
+    await record(page,profile.name).click();await gh.fill('80');await button(page,'Сохранить').click()
+    expect(await raw()).toEqual(before) // RED: old build writes changed GH without any confirmation, retains obsolete mix.
+    expect(dialogs).toEqual([expect.stringContaining('Сохранить без рецепта смеси')])
+    await expect(gh).toHaveValue('80');await expect(alk).toHaveValue('25')
+    await expect(page.getByRole('region',{name:'Рецепт смеси'})).toBeVisible()
+    accept=true
+    await page.evaluate(key=>{
+      const original=Storage.prototype.setItem
+      Storage.prototype.setItem=function(k,v){if(k===key)throw new Error('synthetic water write failure');original.call(this,k,v)}
+      Object.assign(window,{restoreWaterWrite:()=>{Storage.prototype.setItem=original}})
+    },WATER_KEY)
+    await button(page,'Сохранить').click()
+    await expect(page.getByRole('alert')).toContainText('synthetic water write failure')
+    await expect(gh).toHaveValue('80');await expect(page.getByRole('region',{name:'Рецепт смеси'})).toBeVisible()
+    expect(await raw()).toEqual(before)
+    await page.evaluate(()=>(window as unknown as {restoreWaterWrite:()=>void}).restoreWaterWrite())
+    await button(page,'Сохранить').click()
+    await expect(record(page,profile.name)).toBeVisible()
+    expect(dialogs).toHaveLength(3)
+    const [next,log]=await raw()
+    expect(JSON.parse(next!)).toEqual([{id:profile.id,name:profile.name,gh:80,alkalinity:25,tds:85}]);expect(log).toBe(rawLog)
+    await page.reload();await record(page,profile.name).click()
+    await expect(gh).toHaveValue('80');await expect(page.getByRole('region',{name:'Рецепт смеси'})).toHaveCount(0)
+  })
+  test(`stale imported volume mix stays historical and unknown is not mismatch at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:844})
+    const stale={id:'stale',name:'Старый состав',gh:80,alkalinity:25,mix:editedVolumeMix}
+    const unknown={id:'unknown',name:'Неизвестный GH',alkalinity:25,mix:editedVolumeMix}
+    const before=JSON.stringify([stale,unknown],null,2)
+    await page.addInitScript(({key,before})=>{if(!localStorage.getItem(key))localStorage.setItem(key,before)},{key:WATER_KEY,before})
+    await page.goto('/#/lab/water');await record(page,stale.name).click()
+    const region=page.getByRole('region',{name:'Рецепт смеси'})
+    await expect(region.getByText(/не соответствует указанному составу/i)).toBeVisible()
+    await expect(region.getByText(/отмерить/).first()).toBeHidden()
+    await region.getByText('Исходная инструкция (справочно)',{exact:true}).click()
+    await expect(region.getByText(/отмерить/).first()).toBeVisible()
+    await button(page,'Отмена').click();await record(page,unknown.name).click()
+    await expect(region.getByText(/не соответствует указанному составу/i)).toHaveCount(0)
+    await expect(page.getByLabel(/^Общая жёсткость GH/)).toHaveValue('')
+    expect(await page.evaluate(key=>localStorage.getItem(key),WATER_KEY)).toBe(before)
+  })
+}
