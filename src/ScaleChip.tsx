@@ -46,6 +46,7 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
   const [name, setName] = useState('')
   const [driver, setDriver] = useState<ScaleDriver | null>(null)
   const [connecting, setConnecting] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
   const [connected, setConnected] = useState(false)
   const [raw, setRawG] = useState<number | null>(null)
   const [unit, setUnit] = useState('г')
@@ -156,19 +157,24 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
         },
         line => { if (current()) {
           push(line)
-          if (line.startsWith('✖')) setSelectionStatus('Ошибка связи с весами. Отключите и выберите весы снова.')
+          if (line === '✖ переподключение не удалось') {
+            setReconnecting(false)
+            setSelectionStatus('Переподключение не удалось. Подключите заново или продолжайте без весов.')
+          } else if (line.startsWith('✖')) setSelectionStatus('Ошибка связи с весами. Отключите и выберите весы снова.')
         } },
         (_deviceName, confirmedDriver) => {
           if (!current()) return
           drv = confirmedDriver
           setDriver(drv)
           setConnected(true)
+          setReconnecting(false)
           setSelectionStatus('')
         },
         () => {
           if (!current()) return
           drv = null
           setConnected(false)
+          setReconnecting(true)
           setSelectionStatus('Связь с весами потеряна. Переподключение…')
           latestReading.current = null
           changingReading.current = null
@@ -193,6 +199,7 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
       if (!current()) return
       session.current = null
       setConnecting(false)
+      setReconnecting(false)
       setConnected(false)
       setDriver(null)
       if (e instanceof ScaleNotSelected) {
@@ -209,7 +216,7 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
     handle.current?.disconnect(); handle.current = null
     changingReading.current = null
     if (readingTimeout.current) clearTimeout(readingTimeout.current)
-    setConnecting(false); setConnected(false); setDriver(null); setSelectionStatus('')
+    setConnecting(false); setReconnecting(false); setConnected(false); setDriver(null); setSelectionStatus('')
     setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
     latestReading.current = null
     setOffset(0); setLog([])
@@ -245,10 +252,17 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
     <div className="scaleBox">
       <div className="scaleRow">
         <button className={'chip' + (on ? ' on' : '')}
-          disabled={connecting}
-          onClick={() => (on ? disconnect() : connect())}>
-          {connecting ? 'Подключение…' : on ? `⚖️ ${name}${connected ? '' : ' · нет связи'}` : '⚖️ Подключить весы'}
+          disabled={connecting || reconnecting}
+          onClick={() => {
+            if (connecting || reconnecting) return
+            if (on && connected) return disconnect()
+            if (on) disconnect()
+            return connect()
+          }}>
+          {connecting ? 'Подключение…' : reconnecting ? `⚖️ ${name} · переподключение…`
+            : on && !connected ? 'Подключить заново' : on ? `⚖️ ${name}` : '⚖️ Подключить весы'}
         </button>
+        {on && !connected && <button type="button" className="chip" onClick={disconnect}>Отключить весы</button>}
         {on && (
           <>
             {tare && <button className="chip" disabled={!connected} onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}

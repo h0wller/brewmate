@@ -44,7 +44,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl, blockedDraft, lockAllowsControl,
+    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, draftUnsaved, lockState, canControl, blockedDraft, lockAllowsControl,
     start, pause, resume, finish, reset, discardBlockedDraft, entryId, prepareRecord, gapS, confirmDuration,
   } = useBrewTimer(recipe)
   const gapEstimate = gapS === null ? '' : `≈${Math.round(gapS)} с`
@@ -53,6 +53,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const isV60 = recipe.method === 'v60'
   const showLiveChart = isV60 || recipe.method === 'hario-switch'
   const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
+  const finishAfterPlan = showLiveChart && status === 'run' && elapsed >= total && !saveAfterPlan
   // The journal writer rechecks persisted storage; this only chooses the label.
   const alreadyRecorded = !!entryId && !!history?.some(cup => cup.id === entryId
     && cup.recipeId === recipe.id && cup.method === recipe.method && cup.durationS === Math.round(elapsed))
@@ -109,7 +110,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   // A held keyboard gesture belongs to the action visible at keydown, not
   // a new action displayed when the same native button is reused.
-  const primaryAction = saveAfterPlan ? 'finish-and-save' : status === 'done' ? (onLog ? 'save' : 'reset') : status
+  const primaryAction = saveAfterPlan ? 'finish-and-save' : finishAfterPlan ? 'finish' : status === 'done' ? (onLog ? 'save' : 'reset') : status
   const spacePress = useRef<{ action: typeof primaryAction; button: HTMLButtonElement } | null>(null)
   const primaryButton = useRef<HTMLButtonElement>(null)
 
@@ -184,6 +185,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   }
 
   const resetTimer = () => {
+    if (status !== 'idle' && !window.confirm('Сбросить заваривание? Черновик, время и кривая весов будут удалены. Записи журнала не изменятся.')) return
     if (!reset()) {
       setActionError('Не удалось удалить черновик заваривания. Таймер не сброшен, чтобы не потерять данные.')
       return
@@ -273,6 +275,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             : 'Не удалось оценить дополнительное время. Подтвердите отсчитанную длительность перед записью.'}</p>
           <button className="chip" onClick={() => { setActionError(''); confirmDuration(false) }}>{gapS > 0 ? `Не добавлять ${gapEstimate}` : 'Оставить время без изменений'}</button>
           {gapS > 0 && <button className="chip" onClick={() => { setActionError(''); confirmDuration(true) }}>Добавить {gapEstimate}</button>}
+        </div>}
+        {draftUnsaved && !blockedDraft && status !== 'idle' && <div className="small" role="alert">
+          Черновик заваривания не сохранён полностью. Последние данные остаются в памяти страницы. Не закрывайте и не обновляйте её, пока сохранение не восстановится.
         </div>}
         {actionError && <div className="small" role="alert">{actionError}
           {entryId && !blockedDraft && <button className="chip" onClick={() => {
@@ -368,7 +373,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && (
           <button
             ref={primaryButton}
-            className={(status === 'run' && !saveAfterPlan) || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+            className={(status === 'run' && !saveAfterPlan && !finishAfterPlan) || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
             onKeyDown={event => {
               if (event.key === 'Enter' && event.repeat) event.preventDefault()
               if (event.key === ' ') {
@@ -393,18 +398,15 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
                 return
               }
               setActionError('')
-              const act = saveAfterPlan ? logBrew : status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+              const act = saveAfterPlan ? logBrew : finishAfterPlan ? finish : status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
               act()
             }}
           >
-            {saveAfterPlan ? '📓 Записать в журнал' : status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза'
+            {saveAfterPlan ? '📓 Записать в журнал' : finishAfterPlan ? 'Завершить заваривание' : status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза'
               : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
           </button>
         )}
-        {canControl && saveAfterPlan && <button type="button" className="btn secondary" onClick={pause}>Пауза</button>}
-        {canControl && status === 'run' && beyondPlan && !saveAfterPlan && (
-          <button type="button" className="btn" onClick={finish}>Завершить заваривание</button>
-        )}
+        {canControl && (saveAfterPlan || finishAfterPlan) && <button type="button" className="btn secondary" onClick={pause}>Пауза</button>}
         {canControl && status === 'pause' && <>
           {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
           <button className="btn secondary" onClick={resetTimer}>Сброс</button>
@@ -429,7 +431,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               className={
                 inProgress && !beyondPlan && r.i === stepIndex ? 'active'
                 : status === 'done' || beyondPlan || r.i < stepIndex ? 'past'
-                : (r.pour && liveG !== null && r.pourTo <= liveG) ? 'done' : ''
+                : ''
               }>
               <span className="t">{fmt(r.end)}</span>
               <span className="w">{r.pour ? `${r.pourTo} г` : r.tankG > 0 ? `${r.tankG} г` : '—'}</span>

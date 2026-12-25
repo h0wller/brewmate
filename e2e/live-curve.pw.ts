@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
 type Method = 'v60' | 'hario-switch'
-type ScaleWitness = { notify(g: number, unit?: number, source?: 'other' | 'previous'): void; lost(): void }
+type ScaleWitness = { notify(g: number, unit?: number, source?: 'other' | 'previous'): void; lost(): void; connectionCount(): number; failNextConnect(): void }
 const chart = (page: Page) => page.getByRole('region', { name: 'Живая кривая' })
 const mass = (page: Page) => chart(page).getByTestId('live-mass-fact')
 const flow = (page: Page) => chart(page).getByTestId('live-flow-fact')
@@ -36,10 +36,16 @@ async function setup(page: Page, width: number, method: Method, bluetooth: boole
     let previous = reader
     let other = characteristic('fff5', true, true)
     const writer = characteristic('fff1', true, false)
+    let connectionCount = 0
+    let failNextConnect = false
     const device = Object.assign(new EventTarget(), {
       name: 'LFSmart Scale',
       gatt: {
-        connect: async () => { previous = reader; reader = characteristic('fff4', false, true); other = characteristic('fff5', true, true) },
+        connect: async () => {
+          connectionCount++
+          if (failNextConnect) { failNextConnect = false; throw new Error('synthetic reconnect failure') }
+          previous = reader; reader = characteristic('fff4', false, true); other = characteristic('fff5', true, true)
+        },
         disconnect: () => {},
         getPrimaryServices: async () => [{ uuid: canonical('fff0'), getCharacteristics: async () => [reader, writer, other] }],
       },
@@ -55,6 +61,8 @@ async function setup(page: Page, width: number, method: Method, bluetooth: boole
         target.dispatchEvent(new Event('characteristicvaluechanged'))
       },
       lost: () => device.dispatchEvent(new Event('gattserverdisconnected')),
+      connectionCount: () => connectionCount,
+      failNextConnect: () => { failNextConnect = true },
     } })
   }, { method, bluetooth })
   await page.goto('/#/brew/scale-live', { waitUntil: 'domcontentloaded' })
@@ -162,7 +170,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     await expect(chart(page)).toContainText('Нет свежих данных')
     await notify(page, 999)
     expect(await factPath(mass(page))).toBe(beforeDisconnect)
-    await button(page, /LFSmart Scale/).click()
+    await button(page, 'Отключить весы').click()
     await button(page, /Подключить весы/).click()
     await expect(button(page, /LFSmart Scale/)).toBeVisible()
     await notify(page, 999, 0x04, 'previous')
@@ -176,6 +184,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     await chart(page).scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('live-offline-reconnected.png'), fullPage: true })
     await button(page, 'Пауза').click()
+    page.once('dialog', dialog => dialog.accept())
     await button(page, 'Сброс').click()
     await expect(button(page, 'Старт')).toBeEnabled()
     await button(page, 'Старт').click()
@@ -886,3 +895,143 @@ test('ten immediate gaps keep live receipt attribution separate from saved caden
   expect(cup.curve.map(p => p.t)).toEqual([5.4, 36006.1])
   expect(facts(cup.curve as Curve)).toEqual([[10, before], [30, after]])
 })
+
+const timerDraftKey = 'brewmate.active-brew.v1:scale-live'
+const timerDraft = (page:Page) => page.evaluate(key=>localStorage.getItem(key),timerDraftKey)
+const timerWitness = async (page:Page, action:'lost'|'connectionCount'|'failNextConnect') =>
+  page.evaluate(action=>(window as unknown as {liveScaleWitness:ScaleWitness}).liveScaleWitness[action](),action)
+
+for(const width of [320,390]) {
+  test(`timer control Switch completion owns primary focus at ${width}px`,async({page})=>{
+    await setup(page,width,'hario-switch',false)
+    await button(page,'Старт').focus()
+    await page.keyboard.press('Enter')
+    await expect(button(page,'Пауза')).toBeFocused()
+    await page.keyboard.down(' ')
+    await page.clock.fastForward(181000)
+    const finish=button(page,'Завершить заваривание')
+    await expect(finish).toBeFocused() // RED old primary node is still Pause.
+    await expect(button(page,'Пауза')).toBeEnabled()
+    await page.keyboard.up(' ')
+    // Held Space from Pause must not finish the brew under the new label.
+    await expect(finish).toBeFocused()
+    await expect(finish).toBeEnabled()
+    expect(JSON.parse((await timerDraft(page))!).status).toBe('run')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Заваривание завершено',{exact:true})).toBeVisible()
+    await expect(button(page,/Записать в журнал/)).toBeFocused()
+    const saved=JSON.parse((await timerDraft(page))!)
+    expect(saved.status).toBe('done')
+    expect(saved.elapsed).toBeGreaterThanOrEqual(180)
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBeNull()
+  })
+  test(`timer control reset requires explicit discard at ${width}px`,async({page})=>{
+    await setup(page,width,'v60',true)
+    await button(page,/Подключить весы/).click()
+    await button(page,'Старт').click()
+    await series(page,[5,10,15])
+    await button(page,'Пауза').click()
+    const before=await timerDraft(page)
+    expect(JSON.parse(before!).samples.length).toBeGreaterThan(0)
+    const elapsed=await page.getByRole('timer').innerText()
+    const messages:string[]=[];let discard=false
+    page.on('dialog',async d=>{messages.push(d.message());if(discard)await d.accept();else await d.dismiss()})
+    await button(page,'Сброс').click()
+    expect(await timerDraft(page)).toBe(before) // RED old reset deletes immediately.
+    expect(messages).toEqual([expect.stringMatching(/Черновик.*кривая/i)])
+    await expect(page.getByRole('timer')).toHaveText(elapsed)
+    await expect(button(page,'Продолжить')).toBeVisible()
+    discard=true
+    await button(page,'Сброс').click()
+    await expect(button(page,'Старт')).toBeEnabled()
+    expect(await timerDraft(page)).toBeNull()
+    expect(messages).toHaveLength(2)
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBeNull()
+  })
+  test(`timer control storage fallback stays truthful after dismissing global warning at ${width}px`,async({page})=>{
+    await setup(page,width,'v60',false)
+    await page.evaluate(key=>{
+      const native=Storage.prototype.setItem
+      Storage.prototype.setItem=function(k,v){if(k===key)throw new DOMException('synthetic quota','QuotaExceededError');native.call(this,k,v)}
+      Object.assign(window,{restoreTimerStorage:()=>{Storage.prototype.setItem=native}})
+    },timerDraftKey)
+    await button(page,'Старт').click()
+    await expect(button(page,'Пауза')).toBeVisible()
+    expect(await timerDraft(page)).toBeNull()
+    const global=page.locator('.storageWarn')
+    await expect(global).toBeVisible() // Existing warning does exist; manual timer intentionally continues.
+    await global.getByRole('button',{name:'Закрыть'}).click()
+    await expect(page.locator('.brew-clock').getByText(/Черновик заваривания не сохранён/i)).toBeVisible()
+    await page.clock.runFor(1200)
+    await expect(page.locator('.brew-clock').getByText(/Черновик заваривания не сохранён/i)).toBeVisible()
+    await expect(button(page,'Пауза')).toBeEnabled()
+    await page.evaluate(()=>(window as unknown as {restoreTimerStorage:()=>void}).restoreTimerStorage())
+    await page.clock.runFor(1300)
+    const recovered=JSON.parse((await timerDraft(page))!)
+    expect(recovered.status).toBe('run');expect(recovered.elapsed).toBeGreaterThan(1)
+    await expect(page.locator('.brew-clock').getByText(/Черновик заваривания не сохранён/i)).toHaveCount(0)
+    await button(page,'Пауза').click()
+    await button(page,/Закончить и записать в журнал/).click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    const cups=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')??'[]'))
+    expect(cups).toHaveLength(1);expect(cups[0].durationS).toBeGreaterThan(1)
+  })
+  test(`timer control reconnect cannot be accidentally cancelled at ${width}px`,async({page})=>{
+    await setup(page,width,'v60',true)
+    await button(page,/Подключить весы/).click()
+    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    await button(page,'Старт').click()
+    await series(page,[5,10])
+    expect(await timerWitness(page,'connectionCount')).toBe(1)
+    await timerWitness(page,'lost')
+    const waiting=button(page,/LFSmart Scale/)
+    await expect(waiting).toBeDisabled() // RED: tapping old lost-connection chip disconnects.
+    await expect(waiting).toContainText(/переподключение/i)
+    await waiting.scrollIntoViewIfNeeded()
+    const box=(await waiting.boundingBox())!
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
+    await page.clock.runFor(2200)
+    expect(await timerWitness(page,'connectionCount')).toBe(2)
+    await expect(waiting).toBeEnabled()
+    await notify(page,25);await expect(page.locator('.scaleWeight')).toContainText('25.0')
+    await timerWitness(page,'lost')
+    await button(page,'Отключить весы').click()
+    await page.clock.runFor(2200)
+    expect(await timerWitness(page,'connectionCount')).toBe(2)
+    await button(page,/Подключить весы/).click()
+    await expect(waiting).toBeEnabled()
+    expect(await timerWitness(page,'connectionCount')).toBe(3)
+    await timerWitness(page,'failNextConnect')
+    await timerWitness(page,'lost')
+    await page.clock.runFor(2200)
+    await expect(button(page,'Подключить заново')).toBeEnabled()
+    await button(page,'Подключить заново').click()
+    await expect(waiting).toBeEnabled()
+    expect(await timerWitness(page,'connectionCount')).toBe(5)
+    await notify(page,35);await expect(page.locator('.scaleWeight')).toContainText('35.0')
+    await expect(button(page,'Пауза')).toBeEnabled()
+  })
+  test(`timer control future mass target is not a past timed step at ${width}px`,async({page})=>{
+    await setup(page,width,'v60',true)
+    await button(page,/Подключить весы/).click()
+    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    await button(page,'Старт').click()
+    await series(page,[235,240])
+    await expect(page.locator('.brew-clock .now')).toContainText('сейчас 240.0 г')
+    const steps=page.getByRole('region',{name:'План рецепта'}).getByRole('listitem')
+    // Inspect weight and classes atomically: polling a negative class assertion
+    // could pass only after the live reading expires.
+    const snapshot = await page.evaluate(() => ({
+      now:document.querySelector('.brew-clock .now')?.textContent,
+      rows:[...document.querySelectorAll('.pour-plan .steps li')].map(el=>({className:el.className,current:el.getAttribute('aria-current')})),
+    }))
+    expect(snapshot.now).toContain('сейчас 240.0 г')
+    expect(snapshot.rows[0].current).toBe('step')
+    expect(snapshot.rows[1].className).not.toMatch(/\b(?:done|past)\b/) // RED while weight is actually fresh.
+    expect(snapshot.rows[2].className).not.toMatch(/\b(?:done|past)\b/)
+    await page.clock.fastForward(46000)
+    await expect(steps.nth(0)).toHaveClass(/\bpast\b/)
+    await expect(steps.nth(1)).toHaveAttribute('aria-current','step')
+    await expect(steps.nth(2)).not.toHaveClass(/\b(?:done|past)\b/)
+  })
+}
