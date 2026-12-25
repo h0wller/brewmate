@@ -9,6 +9,7 @@ import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { EMPTY_PACKAGE_LABEL, hasPackageLabel, type PackageLabel } from './ai/packageLabel'
 import { localLabelFieldsWithSources, type LabelFieldSources } from './ai/localLabelText'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
+import { setFirstBagActivity } from './pwa/firstBagActivity'
 import './firstBag.css'
 
 const labelTargetKeys = ['name', 'origin', 'variety', 'notes'] as const
@@ -40,6 +41,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const cameraButton = useRef<HTMLButtonElement>(null)
   const photoCaption = useRef<HTMLElement>(null)
   const generation = useRef(0)
+  const activityOwner = useRef<object>({})
   const localRun = useRef<AbortController | null>(null)
   const returnFocus = useRef(false)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
@@ -64,7 +66,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const [showAllLabelLines, setShowAllLabelLines] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
-  useEffect(() => () => { generation.current++; localRun.current?.abort() }, [])
+  useEffect(() => () => { generation.current++; localRun.current?.abort(); setFirstBagActivity(activityOwner.current, false) }, [])
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) {
@@ -106,9 +108,11 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const cancel = () => {
     if (saving) return
     reset(!onCancel)
+    setFirstBagActivity(activityOwner.current, false)
     onCancel?.()
   }
   const manual = () => {
+    setFirstBagActivity(activityOwner.current, true)
     // Scan failures keep the original as a local reference, not as a new scan.
     reset(false, Boolean(photo && status && !previewFailed))
     setLocalText(localText)
@@ -116,6 +120,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   }
   const select = (next?: File) => {
     if (!next) return
+    setFirstBagActivity(activityOwner.current, true)
     reset(false)
     setPhoto({ file: next, url: URL.createObjectURL(next) })
   }
@@ -388,7 +393,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       {scan && !label.name.trim() ? m.missingName : status}
     </p>}
     {!form && file && labelText}
-    {!form && onCancel && <button type="button" className="btn secondary" onClick={cancel}>{m.cancel}</button>}
+    {!form && (onCancel || file) && <button type="button" className="btn secondary" onClick={cancel}>{m.cancel}</button>}
     {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
       e.preventDefault()
       setHeightTouched(true)
@@ -405,7 +410,9 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
         return
       }
       setSaving(true)
-      if (!await onConfirm({ ...label, elevationM, name: label.name.trim(), origin: label.origin.trim(), notes: label.notes.trim() })) setSaving(false)
+      if (await onConfirm({ ...label, elevationM, name: label.name.trim(), origin: label.origin.trim(), notes: label.notes.trim() })) {
+        setFirstBagActivity(activityOwner.current, false)
+      } else setSaving(false)
     }}>
       <label>{m.name}
         <NameField ref={(node: HTMLInputElement | HTMLTextAreaElement | null) => { nameInput.current = node }} rows={scan ? 1 : undefined}
