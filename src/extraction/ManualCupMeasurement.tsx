@@ -6,13 +6,13 @@ import { r2BluetoothSupported } from '../bt/difluidR2Connection'
 import { appendBleMeasurement, appendManualMeasurement } from './appendManualMeasurement'
 import { measurementFromR2 } from './bleMeasurement'
 import { notifyExtractionHistoryChanged, readExtractionHistory } from './history'
-import { measurementFromDraft, emptyManualDraft } from './manualDraft'
+import { measurementFromDraft, emptyManualDraft, parseDecimal } from './manualDraft'
 import type { Instrument } from './manualDraft'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
 import type { ExtractionRecord } from './records'
 import { setMeasurementDraftActive } from './measurementDraftActivity'
 import { useR2LabCapture } from './readonlyLab/useR2LabCapture'
-import { formatMeasurementNumber } from './measurementFormat'
+import { formatMeasurementNumber, formatMeasurementSource } from './measurementFormat'
 
 const fields = [
   ['dryDose', 'Фактическая доза, г (необязательно)'],
@@ -27,12 +27,23 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   const safeSaveAvailable = canUseJournalMutation()
   const suggestedDose = Number.isFinite(cup.doseG) && cup.doseG > 0 ? String(cup.doseG) : ''
   const [values, setValues] = useState(empty)
-  // null means the visible value still comes from the saved brew plan.
+  // null means no actual dose has been entered; the plan is only a suggestion until confirmed.
   const [doseOverride, setDoseOverride] = useState<string | null>(null)
   const [doseConfirmedFor, setDoseConfirmedFor] = useState('')
-  const visibleDose = doseOverride ?? suggestedDose
   const doseConfirmed = suggestedDose !== '' && doseConfirmedFor === suggestedDose
   const dryDose = doseOverride ?? (doseConfirmed ? suggestedDose : '')
+  const planUnconfirmed = !!suggestedDose && doseOverride === null && !doseConfirmed
+  const validDryDose = (parseDecimal(dryDose) ?? 0) > 0
+  const massesDetails = useRef<HTMLDetailsElement>(null)
+  const doseInput = useRef<HTMLInputElement>(null)
+  const massInput = useRef<HTMLInputElement>(null)
+  const showMasses = () => {
+    if (!massesDetails.current) return
+    massesDetails.current.open = true
+    const input = validDryDose ? massInput.current : doseInput.current
+    input?.focus({ preventScroll: true })
+    input?.scrollIntoView({ block: 'center' })
+  }
   const [instrument, setInstrument] = useState<Instrument>('other-refractometer')
   const [history, setHistory] = useState(() => readExtractionHistory(cup))
   const [busy, setBusy] = useState(false)
@@ -109,7 +120,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
       dryDose, beverageMass: values.beverageMass,
     })
     if (!measurement) {
-      setError('Проверьте фактические массы: с ними расчёт EY невозможен. Можно использовать точку или запятую.')
+      setError('Проверьте фактические массы в разделе «Рассчитать EY» выше. Можно использовать точку или запятую либо оставить массы пустыми для записи только TDS.')
       return
     }
     // A retry after a failed write reuses this record ID, so the same live
@@ -139,7 +150,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   }
   return <section aria-labelledby={title} className="extraction-entry log-view-section">
     <h2 id={title}>Экстракция</h2>
-    <p id={title + '-help'} className="small">Сохраните TDS или добавьте фактическую дозу и массу напитка для расчёта EY собранного напитка.</p>
+    <p id={title + '-help'} className="small">TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     <form aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
@@ -155,20 +166,24 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
               }} />
           </label>
           <label>Рефрактометр
-            <select className="select" name="instrument"
+            <select className="select" name="instrument" aria-label="Рефрактометр"
               value={instrument} onChange={event => { change(); setInstrument(event.currentTarget.value === 'difluid-r2' ? 'difluid-r2' : 'other-refractometer') }}>
               <option value="other-refractometer">Другой</option><option value="difluid-r2">DiFluid R2</option>
             </select>
           </label>
         </div>
-        <details className="extraction-masses">
-          <summary>Рассчитать EY{visibleDose && Number.isFinite(Number(visibleDose.replace(',', '.'))) && ` · ${doseOverride === null && !doseConfirmed ? 'доза по плану' : 'фактическая доза'} ${visibleDose.replace('.', ',')} г`}</summary>
+        <details ref={massesDetails} className="extraction-masses">
+          <summary>Рассчитать EY{planUnconfirmed
+            ? ` · доза по плану ${suggestedDose.replace('.', ',')} г, не подтверждена`
+            : validDryDose ? ` · фактическая доза ${dryDose.replace('.', ',')} г` : ' · указать массы'}</summary>
           <div className="extraction-fields">
             {fields.map(([name, label]) => <div key={name}>
               <label>{label}
                 <input className="select" name={name} type="text" inputMode="decimal" maxLength={24}
+                  ref={name === 'dryDose' ? doseInput : massInput}
                   aria-describedby={name === 'dryDose' && suggestedDose && doseOverride === null ? title + '-dose' : undefined}
-                  value={name === 'dryDose' ? visibleDose : values[name]}
+                  placeholder={name === 'dryDose' && planUnconfirmed ? `По плану: ${suggestedDose.replace('.', ',')} г` : undefined}
+                  value={name === 'dryDose' ? dryDose : values[name]}
                   onChange={event => {
                     change()
                     const value = event.currentTarget.value
@@ -176,10 +191,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
                     else setValues(v => ({ ...v, [name]: value }))
                   }} />
               </label>
-              {name === 'dryDose' && suggestedDose && doseOverride === null &&
-                <p className="small" id={title + '-dose'}>Доза по плану, не измеренная. Исправьте или подтвердите фактическую дозу.</p>}
             </div>)}
           </div>
+          {suggestedDose && doseOverride === null &&
+            <p className="small extraction-dose-note" id={title + '-dose'}>{planUnconfirmed
+              ? 'Доза по плану, не измеренная. Введите фактическую дозу или подтвердите плановую после ввода массы.'
+              : 'Доза подтверждена вами.'}</p>}
           {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
             style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
             <input type="checkbox" checked={doseConfirmed} onChange={event => {
@@ -194,7 +211,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
           <summary>DiFluid R2 по Bluetooth</summary>
           <fieldset style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }} aria-label="Замер с DiFluid R2">
             {!r2Supported ? <p className="small">Здесь Bluetooth недоступен. Введите TDS вручную. На iPhone для подключения можно открыть BrewMate в Bluefy.</p> : <>
-              <p className="small">Используются те же поля дозы и веса напитка.</p>
+              <p className="small">Можно прикрепить только TDS. Для EY используются те же поля фактической дозы и массы напитка.</p>
               {canConnectR2 && <>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }}
                   onClick={() => connectR2('standard')}>Подключить R2</button>
@@ -213,6 +230,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
               {r2Result && <>
                 <p role="status">TDS напитка: {formatMeasurementNumber(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={showMasses}>Указать массы для EY</button>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
               </>}
             </>}
@@ -228,8 +246,15 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
         if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>
         const reading = measurement.readings[measurement.selectedReadingIndex]
         const yieldPercent = calculateCupExtraction(measurement)?.yieldPercent
-        const source = reading.source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
-        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}</li>
+        const source = formatMeasurementSource(reading)
+        const missingMasses = !measurement.actualDryDose || !measurement.beverageMass
+        const missingInput = !measurement.actualDryDose && !measurement.beverageMass
+          ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
+        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
+          {yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
+            ? `Для нового замера с EY укажите ${missingInput}.`
+            : 'Для нового замера с EY проверьте фактические массы.'}</span>}
+        </li>
       })}
     </ul>}
   </section>

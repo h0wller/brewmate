@@ -64,19 +64,19 @@ test('saved comparison names selected measurements and sources, and computes EY 
   const row = (name: RegExp) => table.getByRole('row', { name }).getByRole('cell')
 
   await expect(row(/Выбранный замер/)).toHaveText(['—', 'Замер 1'])
-  await expect(row(/Источник замера/)).toHaveText(['—', 'вручную'])
+  await expect(row(/Источник замера/)).toHaveText(['—', 'Другой рефрактометр, вручную'])
   await expect(row(/TDS напитка/)).toHaveText(['—', '1,4%'])
   await expect(row(/Расчётный EY/)).toHaveText(['—', '21%'])
   await expect(deltaLine).toHaveText('Вторая минус первая: TDS нет данных; EY нет данных')
   await expect(firstSelect.getByRole('option')).toHaveText([
     'Выбери замер',
-    'Замер 1 · 1,2% · вручную',
+    'Замер 1 · 1,2% · Другой рефрактометр, вручную',
     'Замер 2 · 8,11% · DiFluid R2, Bluetooth',
   ])
 
-  await firstSelect.selectOption({ label: 'Замер 1 · 1,2% · вручную' })
+  await firstSelect.selectOption({ label: 'Замер 1 · 1,2% · Другой рефрактометр, вручную' })
   await expect(row(/Выбранный замер/)).toHaveText(['Замер 1', 'Замер 1'])
-  await expect(row(/Источник замера/)).toHaveText(['вручную', 'вручную'])
+  await expect(row(/Источник замера/)).toHaveText(['Другой рефрактометр, вручную', 'Другой рефрактометр, вручную'])
   await expect(row(/TDS напитка/)).toHaveText(['1,2%', '1,4%'])
   await expect(row(/Расчётный EY/)).toHaveText(['—', '21%'])
   await expect(deltaLine).toHaveText(/Вторая минус первая: TDS \+0,2 п\. п\.; EY не рассчитано/)
@@ -84,7 +84,7 @@ test('saved comparison names selected measurements and sources, and computes EY 
 
   await firstSelect.selectOption({ label: 'Замер 2 · 8,11% · DiFluid R2, Bluetooth' })
   await expect(row(/Выбранный замер/)).toHaveText(['Замер 2', 'Замер 1'])
-  await expect(row(/Источник замера/)).toHaveText(['DiFluid R2, Bluetooth', 'вручную'])
+  await expect(row(/Источник замера/)).toHaveText(['DiFluid R2, Bluetooth', 'Другой рефрактометр, вручную'])
   await expect(row(/TDS напитка/)).toHaveText(['8,11%', '1,4%'])
   await expect(row(/Расчётный EY/)).toHaveText(['32,44%', '21%'])
   await expect(deltaLine).toHaveText(/Вторая минус первая: TDS [−-]6,71 п\. п\.; EY [−-]11,44 п\. п\./)
@@ -104,7 +104,7 @@ test('saved comparison names selected measurements and sources, and computes EY 
   const reloadedTable = reloaded.getByRole('table', { name: 'Сохранённые измерения чашек' })
   const reloadedRow = (name: RegExp) => reloadedTable.getByRole('row', { name }).getByRole('cell')
   await expect(reloadedRow(/Выбранный замер/)).toHaveText(['Замер 2', 'Замер 1'])
-  await expect(reloadedRow(/Источник замера/)).toHaveText(['DiFluid R2, Bluetooth', 'вручную'])
+  await expect(reloadedRow(/Источник замера/)).toHaveText(['DiFluid R2, Bluetooth', 'Другой рефрактометр, вручную'])
   await expect(reloadedRow(/TDS напитка/)).toHaveText(['8,11%', '1,4%'])
   await expect(reloadedRow(/Расчётный EY/)).toHaveText(['32,44%', '21%'])
   expect(await bytes()).toEqual(before)
