@@ -38,3 +38,8 @@
 The local cupping-room prototype uses Kazuhiko Arase's MIT-licensed QR Code Generator,
 also used in the separate pilot, from `src/cupping/vendor/qrcode.js`.
 The accompanying `LICENSE.qrcode-generator` contains its copyright notice and license.
+
+
+## Локальное OCR — языковые модели Tessdata
+
+См. [точное происхождение двух gzip-файлов, SHA и исходную Apache-2.0 лицензию](docs/architecture/local-label-ocr.md#проверенная-идентичность-языковых-данных-25122026). Оригинальная лицензия [naptha/tessdata на 806cd9a](https://github.com/naptha/tessdata/blob/806cd9adc8c6e8abc11c782db1818c990576bebc/LICENSE) включена в `docs/licenses/tessdata/LICENSE.txt` и в PWA `/local-ocr/v7/tessdata-LICENSE.txt`. Оставшиеся вопросы о полном наборе сторонних notice и происхождении иных ассетов — #462, PENDING.
