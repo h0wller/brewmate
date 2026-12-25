@@ -713,3 +713,77 @@ test('CVA five cups keep separate flags, explicit review and original score afte
   await expect(page.getByText('Итог SCA-104: 71', { exact: true })).toBeVisible()
   expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '[]'), key)).toEqual(saved)
 })
+
+for (const width of [320, 390]) {
+  for (const method of ['sca', 'coe'] as const) {
+    test(`legacy cupping ${method} fits and retains controls at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 })
+      await openSoloCupping(page, method)
+      await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Синтетическая проба')
+      await page.getByRole('button', { name: 'Создать', exact: true }).click()
+      const fit = async () => {
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      }
+      const states = method === 'sca' ? ['Сладость', 'Однородность', 'Чистота чашки'] : ['Однородность']
+      await fit()
+      // Leave three distinct states on each active cup row, proving the compact layout is not achieved by hiding cups.
+      for (const name of states) {
+        await page.getByRole('button', { name: `${name}: чашка 1, не оценена`, exact: true }).click()
+        await page.getByRole('button', { name: `${name}: чашка 2, не оценена`, exact: true }).click()
+        await page.getByRole('button', { name: `${name}: чашка 2, зачёт`, exact: true }).click()
+        await expect(page.getByRole('button', { name: `${name}: чашка 3, не оценена`, exact: true })).toBeVisible()
+      }
+      await page.getByRole('button', { name: 'Аромат: больше', exact: true }).click()
+      await page.getByRole('button', { name: '+ Дефект', exact: true }).click()
+      const row = page.locator('.attrRow').filter({ has: page.getByRole('button', { name: 'Удалить дефект' }) })
+      await expect(row).toHaveCount(1)
+      await fit()
+      for (const name of ['Taint', 'Интенсивность: меньше', 'Интенсивность: больше', 'Чашек с дефектом: меньше', 'Чашек с дефектом: больше', 'Удалить дефект']) {
+        const button = row.getByRole('button', { name, exact: true })
+        await expect(button).toBeVisible()
+        const rect = await button.boundingBox()
+        expect.soft(rect!.x).toBeGreaterThanOrEqual(0)
+        expect.soft(rect!.x + rect!.width).toBeLessThanOrEqual(width)
+      }
+      await row.getByRole('button', { name: 'Taint', exact: true }).click()
+      await row.getByRole('button', { name: 'Интенсивность: меньше' }).click()
+      await row.getByRole('button', { name: 'Интенсивность: больше' }).click()
+      await row.getByRole('button', { name: 'Интенсивность: больше' }).click()
+      await row.getByRole('button', { name: 'Чашек с дефектом: больше' }).click()
+      await row.getByRole('button', { name: 'Чашек с дефектом: меньше' }).click()
+      await row.getByRole('button', { name: 'Чашек с дефектом: больше' }).click()
+      await expect(row.getByRole('button', { name: 'Fault', exact: true })).toBeVisible()
+      await expect(row.getByText('−12', { exact: true })).toBeVisible()
+      await fit()
+      await page.getByPlaceholder('Заметки по лоту…').fill('Синтетическая заметка')
+      const persisted = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.cupping.v1') ?? '[]')[0])
+      const before = await persisted()
+      expect(before.lots[0].defects).toEqual([{ id: expect.any(String), type: 'fault', intensity: 3, cups: 2 }])
+      expect(before.lots[0].quality.aroma).toBe(method === 'sca' ? 6.25 : 0.5)
+      expect(before.lots[0].notes).toBe('Синтетическая заметка')
+      for (const key of method === 'sca' ? ['sweetness', 'uniformity', 'clean'] : ['uniformity']) {
+        expect(before.lots[0].cups[key]).toEqual([true, false, null, null, null])
+      }
+      await row.screenshot({ path: info.outputPath('defect-controls.png') })
+      await page.reload()
+      await expect(page.getByPlaceholder('Заметки по лоту…')).toHaveValue('Синтетическая заметка')
+      await expect(row.getByRole('button', { name: 'Fault', exact: true })).toBeVisible()
+      await expect(row.getByText('−12', { exact: true })).toBeVisible()
+      await fit()
+      for (const name of states) {
+        await expect(page.getByRole('button', { name: `${name}: чашка 1, зачёт`, exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: `${name}: чашка 2, не зачёт`, exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: `${name}: чашка 3, не оценена`, exact: true })).toBeVisible()
+      }
+      expect(await persisted()).toEqual(before)
+      await row.getByRole('button', { name: 'Удалить дефект', exact: true }).click()
+      await expect(row).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Подтвердить: дефектов нет' })).toBeVisible()
+      const after = await persisted()
+      expect(after.lots[0].defects).toEqual([])
+      expect(after.lots[0].quality).toEqual(before.lots[0].quality)
+      expect(after.lots[0].cups).toEqual(before.lots[0].cups)
+      await fit()
+    })
+  }
+}

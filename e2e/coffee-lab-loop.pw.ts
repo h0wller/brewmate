@@ -182,6 +182,7 @@ for (const width of [320, 390]) {
     await page.getByText('Измерения TDS и EY', { exact: true }).click()
     await page.getByLabel('TDS напитка, %').first().fill('1.55')
     await other.goto(cupUrl)
+    other.once('dialog', dialog => dialog.accept())
     await button(other, 'Удалить запись').click()
     await expect.poll(() => cups(other)).toEqual([])
     await button(page, 'Сохранить замер').click()

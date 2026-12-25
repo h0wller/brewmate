@@ -18,7 +18,7 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -52,13 +52,17 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const deleteInFlight = useRef(false)
   const safeDeletionAvailable = canUseJournalMutation() || hasNoStoredExtractionRecords()
   const deleteEntry = async () => {
-    if (deleting || !safeDeletionAvailable) return
+    if (deleteInFlight.current || !safeDeletionAvailable) return
+    const name = typeof log.title === 'string' && log.title.trim() ? log.title.trim() : 'Без названия'
+    if (!window.confirm(`Удалить чашку «${name}» из журнала? Это действие нельзя отменить.`)) return
+    deleteInFlight.current = true
     setDeleting(true)
     setDeleteWarning(false)
     try { if (!await onDelete(log.id)) setDeleteWarning(true) }
-    finally { setDeleting(false) }
+    finally { deleteInFlight.current = false; setDeleting(false) }
   }
   const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()

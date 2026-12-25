@@ -36,6 +36,27 @@ async function seedProtected(context: BrowserContext, raw = rawJournal, deleted 
 
 const readJournal = (page: Page) => page.evaluate(key => localStorage.getItem(key), logsKey)
 const readDeleted = (page: Page) => page.evaluate(key => localStorage.getItem(key), deletedKey)
+
+// These recovery scenarios exercise the confirmed deletion write path. The
+// product requires native confirmation; a bare Playwright click dismisses it.
+async function confirmJournalDeletion(page: Page) {
+  const confirmation = page.waitForEvent('dialog').then(async dialog => {
+    const type = dialog.type()
+    const message = dialog.message()
+    // Dismiss anything unexpected instead of approving an unrelated dialog.
+    if (type !== 'confirm' || !message.includes(log.title)) {
+      await dialog.dismiss()
+    } else {
+      await dialog.accept()
+    }
+    expect(type).toBe('confirm')
+    expect(message).toContain(log.title)
+  })
+  await Promise.all([
+    confirmation,
+    page.getByRole('button', { name: 'Удалить запись', exact: true }).click(),
+  ])
+}
 const warning = (page: Page) => page.locator('.storageWarn')
 const expectProtected = async (page: Page) => {
   await expect(warning(page)).toContainText('Исходный журнал содержит повреждённые или несовместимые данные')
@@ -268,7 +289,7 @@ test('protected deletion stays on entry and cannot create an optimistic tombston
   await page.goto(entry)
   await expectProtected(page)
   await warning(page).getByRole('button', { name: 'Закрыть' }).click()
-  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await confirmJournalDeletion(page)
   await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
   await expect(page.getByRole('heading', { name: log.title })).toBeVisible()
   await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
@@ -311,14 +332,14 @@ test('journal deletion distinguishes marker failure and partial persistence, the
   await expect(notes(page)).toHaveValue('saved note')
   const before = await readJournal(page)
   await failWrites(page, deletedKey)
-  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await confirmJournalDeletion(page)
   await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
   await expect(page.getByText('Удаление не выполнено. Запись оставлена в журнале.')).toBeVisible()
   expect(await readJournal(page)).toBe(before)
   expect(JSON.parse((await readDeleted(page))!)).toEqual(markers)
 
   await failWrites(page, logsKey)
-  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await confirmJournalDeletion(page)
   await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
   await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
   expect(await readJournal(page)).toBe(before)
@@ -329,7 +350,7 @@ test('journal deletion distinguishes marker failure and partial persistence, the
   await page.reload()
   await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()
   await allowWrites(page)
-  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await confirmJournalDeletion(page)
   await expect(page).toHaveURL(/#\/journal$/)
   expect(JSON.parse((await readJournal(page))!)).toEqual([])
   expect(JSON.parse((await readDeleted(page))!).historical).toBe(50)
@@ -339,7 +360,7 @@ test('healthy journal deletion commits both keys before navigating', async ({ co
   await seedProtected(context, JSON.stringify([healthyLog]))
   await page.goto(entry)
   await expect(notes(page)).toHaveValue('saved note')
-  await page.getByRole('button', { name: 'Удалить запись' }).click()
+  await confirmJournalDeletion(page)
   await expect(page).toHaveURL(/#\/journal$/)
   expect(JSON.parse((await readJournal(page))!)).toEqual([])
   expect(JSON.parse((await readDeleted(page))!)[log.id]).toBeGreaterThanOrEqual(log.updatedAt)
@@ -366,7 +387,7 @@ for (const partial of [false, true]) {
     await page.getByText(log.title, { exact: true }).click()
     await expect(notes(page)).toHaveValue('saved note')
     if (partial) await failWrites(page, logsKey)
-    await page.getByRole('button', { name: 'Удалить запись' }).click()
+    await confirmJournalDeletion(page)
     if (partial) {
       await expect(page).toHaveURL(/#\/journal\/opaque-recovery-e2e$/)
       await expect(page.getByText(/Метка удаления сохранена, но запись ещё осталась/)).toBeVisible()

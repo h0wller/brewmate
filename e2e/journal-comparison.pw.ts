@@ -123,7 +123,9 @@ test('compares two saved journal cups offline without writing their data', async
   // Personal choices stay local, independent of both evidence and the trial plan.
   const backToPair = async () => {
     await page.getByRole('button', { name: '← Журнал', exact: true }).click()
-    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    await expect(panel).toBeVisible()
+    await expect(left).toHaveValue(legacy.id)
+    await expect(right).toHaveValue(first.id)
   }
   await decision.getByRole('button', { name: 'Повторить', exact: true }).click()
   await backToPair()

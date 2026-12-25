@@ -144,6 +144,7 @@ test('deleting a measured cup does not block unrelated import or resurrect the o
   await page.goto('/#/journal/A')
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await consent.isVisible()) await consent.click()
+  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Удалить запись', exact: true }).click()
   await expect(page).toHaveURL(/#\/journal$/)
   await page.goto('/#/settings')
@@ -274,6 +275,7 @@ test('old cup form cannot save after another tab deletes the cup', async ({ page
   await second.goto('/#/journal/A')
   const otherNotice = second.getByRole('button', { name: 'Понятно', exact: true })
   if (await otherNotice.isVisible()) await otherNotice.click()
+  second.once('dialog', dialog => dialog.accept())
   await second.getByRole('button', { name: 'Удалить запись', exact: true }).click()
   await expect(second).toHaveURL(/#\/journal$/)
   await panel.getByRole('button', { name: 'Сохранить замер', exact: true }).click()
@@ -316,6 +318,7 @@ for (const deleteFirst of [true, false]) {
     try {
       await expect.poll(lockState).toEqual({ held: 1, pending: 0 })
       const before = await disk()
+      deleting.once('dialog', dialog => dialog.accept())
       await (deleteFirst ? remove : submit).click()
       await expect.poll(lockState, { timeout: 3000 }).toEqual({ held: 1, pending: 1 })
       await (deleteFirst ? submit : remove).click()
@@ -491,6 +494,7 @@ test('without Web Locks an ordinary journal still allows deletion if there are n
   if (await consent.isVisible()) await consent.click()
   const remove = page.getByRole('button', { name: 'Удалить запись', exact: true })
   await expect(remove).toBeEnabled({ timeout: 3500 })
+  page.once('dialog', dialog => dialog.accept())
   await remove.click()
   await expect(page).toHaveURL(/#\/journal$/)
   const snapshot = await page.evaluate(({ journal, measurements }) => ({
