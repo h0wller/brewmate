@@ -8,3 +8,14 @@
 
 - [Tesseract.js](https://github.com/naptha/tesseract.js) и [Tesseract.js Core](https://github.com/naptha/tesseract.js-core), 7.0.0, Apache-2.0. При сборке копируются лицензии npm-пакетов и уведомление worker.
 - [Tessdata](https://github.com/naptha/tessdata), Apache-2.0 для моделей. Источник языков eng и rus: npm-обёртки @tesseract.js-data версии 1.0.0 с 4.0.0_best_int, согласно lockfile; обёртки используют MIT, их исполняемый код не доставляется. Пути загрузки зафиксированы на origin BrewMate и не используют CDN.
+
+## Проверенная идентичность языковых данных (25.12.2026)
+
+`@tesseract.js-data/eng` и `rus` версии 1.0.0 содержат точные gzip-файлы, идентичные blobs репозитория [naptha/tessdata](https://github.com/naptha/tessdata/tree/806cd9adc8c6e8abc11c782db1818c990576bebc/4.0.0_best_int) на коммите `806cd9adc8c6e8abc11c782db1818c990576bebc` (11.05.2024):
+
+| Файл | Git blob | SHA-256 |
+|---|---|---|
+| eng.traineddata.gz | `730a6a59010b9440e38dd85f9fe6b6bf0637e6eb` | `45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91` |
+| rus.traineddata.gz | `4d59d01e7731f97a1de1605ec1a212b67a9c9ce4` | `f51f5edc992249ff9b70a227b22f242dfa47b2b1bbc7ae0ea74908640c101f6a` |
+
+[Лицензия этого же коммита](https://github.com/naptha/tessdata/blob/806cd9adc8c6e8abc11c782db1818c990576bebc/LICENSE), Git blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`, сохранена в `docs/licenses/tessdata/LICENSE.txt` и копируется в `/local-ocr/v7/tessdata-LICENSE.txt`. Файл NOTICE в проверенном дереве не обнаружен, поэтому не утверждается, что он обязателен или отсутствует во всех иных источниках. Исходный commit модели до integerization и точные условия лицензий всей WASM dependency graph остаются PENDING (#462). Проверка хеша не является юридическим заключением и не доказывает полноту всех notices. При изменении весов подготовка сборки отказывается до подтверждения нового набора и его immutable URL.

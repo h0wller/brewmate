@@ -215,3 +215,66 @@ describe('ошибки разбора', () => {
     expect(kind('{"coffeejson":"1.0","beans":[{"name":"x"}]}')).toBe('empty_document')
   })
 })
+
+describe('явные предупреждения при импорте только рецептов', () => {
+  it('сохраняет проекцию рецепта, но сообщает о зерне и дегустациях', () => {
+    const source = BLOOM_STEP.recipes[0]
+    const result = parseCoffeeJSON(JSON.stringify({
+      coffeejson: '1.3',
+      beans: [{ id: 'lot-a', name: 'Лот из файла' }],
+      tastings: [{ recipe_ref: 'external-recipe', note: 'Дегустация из файла' }],
+      recipes: [{ ...source, id: 'external-recipe', bean_ref: 'lot-a' }],
+    }))
+    expect(result.skipped).toEqual([])
+    expect(result.notes).toEqual([
+      'Зерно из CoffeeJSON не импортируется; связи рецептов с зерном не переносятся.',
+      'Дегустации из CoffeeJSON не импортируются в журнал.',
+    ])
+    expect(result.recipes).toHaveLength(1)
+    expect(result.recipes[0]).toMatchObject({
+      title: source.title, method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+      steps: [{ duration: 35, pourTo: 45 }, { duration: 45, pourTo: 150 }, { duration: 70, pourTo: 250 }],
+    })
+    expect(result.recipes[0].beanId).toBeUndefined()
+  })
+
+  it('сообщает отдельно о зерне, даже если рецепт не содержит явной ссылки', () => {
+    const result = parseCoffeeJSON(JSON.stringify({ ...BLOOM_STEP, beans: [{ name: 'Лот' }] }))
+    expect(result.notes).toEqual(['Зерно из CoffeeJSON не импортируется; связи рецептов с зерном не переносятся.'])
+    expect(result.recipes[0].beanId).toBeUndefined()
+  })
+
+  it('сообщает о дегустации, даже когда зерно не вложено', () => {
+    const result = parseCoffeeJSON(JSON.stringify({ ...BLOOM_STEP, coffeejson: '1.3', tastings: [{ note: 'Чашка' }] }))
+    expect(result.notes).toEqual(['Дегустации из CoffeeJSON не импортируются в журнал.'])
+    expect(result.recipes).toHaveLength(1)
+  })
+
+  it('предупреждает об утраченной ссылке bean_ref даже без коллекции зерна', () => {
+    const doc = { ...BLOOM_STEP, recipes: [
+      { ...BLOOM_STEP.recipes[0], bean_ref: 'local-lot' },
+      { ...BLOOM_STEP.recipes[0], title: 'Другой рецепт', bean_ref: 'another-lot' },
+    ] }
+    const result = parseCoffeeJSON(JSON.stringify(doc))
+    expect(result.notes).toEqual(['Связи рецептов с зерном из CoffeeJSON не переносятся.'])
+    expect(result.recipes).toHaveLength(2)
+    expect(result.recipes.every(recipe => recipe.beanId === undefined)).toBe(true)
+  })
+
+  it('не добавляет предупреждений для пустых коллекций', () => {
+    const result = parseCoffeeJSON(JSON.stringify({ ...BLOOM_STEP, beans: [], tastings: [] }))
+    expect(result.notes).toEqual([])
+    expect(result.recipes).toHaveLength(1)
+  })
+
+  it('объясняет, что документ без рецептов с дегустациями не импортируется', () => {
+    expect(() => parseCoffeeJSON(JSON.stringify({ coffeejson: '1.3', tastings: [{ note: 'Чашка' }] })))
+      .toThrow('в документе только дегустации — без зерна или рецептов CoffeeJSON неполон; BrewMate импортирует только рецепты')
+    expect(() => parseCoffeeJSON(JSON.stringify({ coffeejson: '1.3', beans: [{ name: 'Зерно' }], tastings: [{ note: 'Чашка' }] })))
+      .toThrow('в документе зерно и дегустации, но нет рецептов — BrewMate пока импортирует только рецепты')
+    expect(() => parseCoffeeJSON(JSON.stringify({ coffeejson: '1.3', beans: [{ name: 'Зерно' }] })))
+      .toThrow('в документе только зерно — BrewMate пока импортирует рецепты')
+    expect(() => parseCoffeeJSON(JSON.stringify({ coffeejson: '1.3', beans: [], tastings: [] })))
+      .toThrow('в документе нет рецептов')
+  })
+})

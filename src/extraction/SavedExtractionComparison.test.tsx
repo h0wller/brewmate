@@ -40,4 +40,17 @@ describe('SavedExtractionComparison', () => {
     expect(html).toMatch(/<th scope="row">Выбранный замер<\/th><td>—<\/td><td>Замер 1<\/td>/)
     expect(html).toMatch(/<th scope="row">Источник замера<\/th><td>—<\/td><td>вручную<\/td>/)
   })
+  it('does not render a positive but sub-display-resolution beverage TDS as zero', () => {
+    const first=cup('first',10),second=cup('second',20)
+    const make=(log:BrewLog,tdsPercent:number)=>({
+      version:1,id:'measure-'+log.id,logId:log.id,
+      cupAnchor:{createdAt:log.createdAt,startedAt:log.startedAt},
+      measurement:{version:1,selectedReadingIndex:0,readings:[{source:'manual',instrument:'other-refractometer',tdsPercent,recordedAtMs:99}]},
+    })
+    stubStorage([first,second],[make(first,0.001),make(second,0.002)])
+    const html=renderToStaticMarkup(<SavedExtractionComparison first={first} second={second} picked={['','']} onPick={()=>undefined} />)
+    expect(html).toMatch(/TDS напитка<\/th><td>&lt;0,01%<\/td><td>&lt;0,01%<\/td>/)
+    expect(html).toContain('+&lt;0,01 п. п.')
+  })
+
 })

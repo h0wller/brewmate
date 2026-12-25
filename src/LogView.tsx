@@ -140,7 +140,18 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   /* если зерно удалили, запись всё равно показывает сохранённое имя */
   const beanKnown = !log.beanId || beans.some(b => b.id === log.beanId)
   // Keep the ref stable so edits do not move focus back to the heading.
-  const [focusHeading] = useState(() => (heading: HTMLHeadingElement | null) => heading?.focus())
+  const [focusHeading] = useState(() => (heading: HTMLHeadingElement | null) => {
+    if (!heading) return
+    heading.focus()
+    // WebKit can leave the prior page's scroll offset after a hash navigation.
+    // Reveal a newly opened trial heading without resetting scroll on edits.
+    if (log.trial && document.activeElement === heading) {
+      const { top, bottom } = heading.getBoundingClientRect()
+      if (top < 0 || bottom > window.innerHeight) {
+        heading.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      }
+    }
+  })
 
   return (
     <div className="log-view">

@@ -1,3 +1,4 @@
+import { hasPrototypeRecordId } from './sync/merge'
 import type { AppData } from './sync/merge'
 import type { Recipe } from './types'
 import { assertCuppingWritable, CKEY, LOCAL_JOURNAL_PROTECTED, loadRecipeListSnapshot, loadSessions, readStoredBeans, readStoredDeleted, readJournalForBackup } from './storage'
@@ -39,6 +40,10 @@ export function captureJournalSnapshot(assertBeansIdle: () => void, backup = fal
   const data: AppData = {
     recipes: strictRecipes(backup), sessions: loadSessions(), beans: readStoredBeans(), logs: journal.entries,
     grindChecks: loadChecks(), photoProfiles: loadPhotoProfiles(), dialInProfiles: sanitizeDialInProfiles(dialRaw), deleted: readStoredDeleted(),
+  }
+  // data.deleted is already sanitized, which silently drops a "__proto__" marker: check the raw bytes.
+  if (!backup && hasPrototypeRecordId({ deleted: JSON.parse(localStorage.getItem('brewmate.deleted.v1') ?? '{}') })) {
+    throw new Error('В локальных метках удаления есть несовместимый идентификатор. Обмен остановлен до записи.')
   }
   if (appliedBaselineChanged(baseline)) throw new Error('Данные изменились во время чтения. Повторите действие.')
   return { data, baseline }

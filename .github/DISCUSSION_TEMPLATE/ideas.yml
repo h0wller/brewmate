@@ -1,0 +1,19 @@
+body:
+- type: markdown
+  attributes:
+    value: 'Публичная форма: не добавляйте ключи, коды синхронизации и комнат, резервные копии или личные данные.
+      Возможные уязвимости отправляйте [приватно](https://github.com/h0wller/brewmate/security/advisories/new).'
+- type: textarea
+  id: problem
+  attributes:
+    label: Проблема / Problem
+    description: Что мешает в ежедневной работе с кофе?
+  validations:
+    required: true
+- type: textarea
+  id: outcome
+  attributes:
+    label: Желаемый результат / Outcome
+    description: Как изменится ваш сценарий?
+  validations:
+    required: true

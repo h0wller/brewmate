@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mixWater, planBufferDose, stockFromSalt } from './concentrates'
+import { mixWater, planBufferDose, stockFromSalt, stockFromSaltByMass } from './concentrates'
 
 const calcium = stockFromSalt('CaCl2-2H2O', 1.469, 1000)
 const magnesium = stockFromSalt('MgSO4-7H2O', 2.463, 1000)
@@ -111,5 +111,31 @@ describe('a new buffer dose', () => {
     expect(() => planBufferDose({ ...request, buffer: calcium })).toThrow('buffer-not-isolated')
     expect(() => planBufferDose({ ...request, targetAlkalinity: 2000 })).toThrow('target-unreachable')
     expect(() => planBufferDose({ ...request, stepMl: 0 })).toThrow('dose-step')
+  })
+})
+
+describe('scientific unit witnesses (synthetic 1g per final L or kg)', () => {
+  it('hydrates, calcium-specific hardness and total GH are not confused', () => {
+    const mg = stockFromSalt('MgSO4-7H2O', 1, 1000)
+    const ca = stockFromSaltByMass('CaCl2-2H2O', 1, 1000)
+    const alk = stockFromSalt('NaHCO3', 1, 1000)
+    // USGS conversion factors, rounded independently of implementation.
+    expect(mg.gh).toBeCloseTo(mg.ions.mg * 4.118, 1)
+    expect(mg.ions.ca).toBe(0) // Mg hardness does not become calcium hardness
+    expect(ca.gh).toBeCloseTo(ca.ions.ca * 2.497, 0) // published factor is rounded
+    expect(ca.ions.mg).toBe(0)
+    expect(alk.alkalinity).toBeCloseTo(595.7, 1)
+    expect(alk.gh).toBe(0)
+    expect(mg.gh).toBeCloseTo(406.06, 1)
+    expect(ca.gh).toBeCloseTo(680.82, 1)
+  })
+  it('requires dry salt to be strictly less than finished aqueous mass', () => {
+    for (const mass of [10, 11]) expect(() => stockFromSaltByMass('CaCl2-2H2O', mass, 10)).toThrow('stock-mass')
+    for (const mass of [0, NaN, -1]) expect(() => stockFromSaltByMass('CaCl2-2H2O', mass, 10)).toThrow()
+    for (const final of [0, NaN, -1]) expect(() => stockFromSaltByMass('CaCl2-2H2O', 1, final)).toThrow()
+    // Strict arithmetic boundary, not a claim of solubility.
+    expect(stockFromSaltByMass('CaCl2-2H2O', 9.999, 10).gh).toBeGreaterThan(0)
+    // A volume in mL is not a mass in g; do not impose a fictitious density.
+    expect(stockFromSalt('CaCl2-2H2O', 11, 10).gh).toBeGreaterThan(0)
   })
 })

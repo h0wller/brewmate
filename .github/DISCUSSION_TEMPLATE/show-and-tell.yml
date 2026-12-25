@@ -1,0 +1,18 @@
+body:
+- type: markdown
+  attributes:
+    value: 'Публичная форма: не добавляйте ключи, коды синхронизации и комнат, резервные копии или личные данные.
+      Возможные уязвимости отправляйте [приватно](https://github.com/h0wller/brewmate/security/advisories/new).
+      Публикуйте только материалы, которыми вправе делиться.'
+- type: textarea
+  id: experiment
+  attributes:
+    label: Рецепт или эксперимент / Experiment
+    description: Опишите опыт и результаты; отделяйте измерения от впечатлений.
+  validations:
+    required: true
+- type: textarea
+  id: context
+  attributes:
+    label: Контекст / Context
+    description: Зерно, метод, вода, оборудование и измерения, если известны.

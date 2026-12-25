@@ -729,3 +729,22 @@ test('simulated R2 measurement survives backup export and restore in a fresh pro
     await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['32,44%', '—'])
   } finally { await fresh.close() }
 })
+
+test('tiny positive stored beverage readings and unequal delta never display zero', async ({page})=>{
+  const saved=JSON.stringify([record(a,0.001),record(b,0.002)])
+  await seed(page,saved)
+  await page.goto('/#/journal/A')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await notice.isVisible())await notice.click()
+  await openMeasurements(page)
+  await expect(page.getByRole('region',{name:'Экстракция',exact:true})).toContainText('TDS <0,01%')
+  await page.goto('/#/journal')
+  await page.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+  await page.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption('A')
+  await page.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption('B')
+  const table=page.getByRole('table',{name:'Сохранённые измерения чашек'})
+  await expect(table.getByRole('row',{name:/TDS напитка/}).getByRole('cell')).toHaveText(['<0,01%','<0,01%'])
+  await expect(table.getByRole('row',{name:/Расчётный EY/}).getByRole('cell')).toHaveText(['—','—'])
+  await expect(page.getByText('Вторая минус первая: TDS +<0,01 п. п.; EY не рассчитано',{exact:true})).toBeVisible()
+  expect(await page.evaluate(key=>localStorage.getItem(key),measurements)).toBe(saved)
+})

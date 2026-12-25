@@ -1,5 +1,5 @@
 import type { Recipe } from './types'
-import { normalizeGrind } from './grinders/grind'
+import { hasHiddenGrindFieldsInObject } from './grinders/grind'
 
 export interface RecipeListSnapshot {
   recipes: Recipe[]
@@ -43,13 +43,7 @@ export function recipeSaveFailure(expected: RecipeListSnapshot, fresh: RecipeLis
 export function hasHiddenGrindFields(raw: RecipeListSnapshot['raw'], id: string): boolean {
   if (!raw) return false
   try {
-    const grind = indexRecipes(JSON.parse(raw)).get(id)?.grind
-    if (!grind || typeof grind !== 'object') return false
-    const known = normalizeGrind(grind)
-    const hidden = (value: object, projection?: object) =>
-      Object.keys(value).some(key => !projection || !Object.hasOwn(projection, key))
-    return hidden(grind, known) || (!!grind.grinder && typeof grind.grinder === 'object' &&
-      hidden(grind.grinder, known?.grinder))
+    return hasHiddenGrindFieldsInObject(indexRecipes(JSON.parse(raw)).get(id)?.grind)
   } catch { return true }
 }
 

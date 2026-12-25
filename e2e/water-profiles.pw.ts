@@ -501,3 +501,83 @@ for (const width of [320, 390]) {
     } finally { await context.close() }
   })
 }
+
+// Release the real native service-worker registration between pointer down/up:
+// no injected notification, timer sleeps or forced clicks.
+for (const width of [320, 390, 1280]) for (const action of ['open profile', 'cancel edit'] as const) {
+  test(`offline-ready notice does not steal ${action} at ${width}px`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 740 })
+    await page.emulateMedia({ reducedMotion: width === 390 ? 'reduce' : 'no-preference' })
+    const good = { id: 'notice-good', name: 'Проба сохранена', gh: 40, alkalinity: 12.5,
+      mix: { finalMl: 1000, base: { gh: 0 }, parts: [{ name: 'Магний', axis: 'gh', concentration: 1000, ml: 40 }] } }
+    const broken = { id: 'notice-broken', name: 'Проба повреждена', gh: 10, mix: { finalMl: 0, parts: [] } }
+    const raw = JSON.stringify([good, broken])
+    await context.addInitScript(({key,raw})=>{
+      localStorage.setItem(key,raw)
+      const state=window as typeof window & { __noticeRegisterCalled?: boolean; __noticeRelease?: () => void }
+      const original=ServiceWorkerContainer.prototype.register
+      let release!: () => void
+      const gate=new Promise<void>(resolve=>{release=resolve})
+      state.__noticeRelease=release
+      ServiceWorkerContainer.prototype.register=function(...args:Parameters<typeof original>) {
+        state.__noticeRegisterCalled=true
+        return gate.then(()=>original.apply(this,args))
+      }
+    },{key:WATER_KEY,raw})
+    await page.goto('/#/lab/water')
+    await expect.poll(()=>page.evaluate(()=>Boolean((window as typeof window & {__noticeRegisterCalled?:boolean}).__noticeRegisterCalled))).toBe(true)
+    const notice=page.locator('.pwa-update').filter({hasText:'BrewMate готов работать офлайн'})
+    await expect(notice).toBeHidden()
+    const announcement=page.locator('.pwa-ready-announcement')
+    await expect(announcement).toBeEmpty();await expect(announcement).toHaveAttribute('aria-live','polite');await expect(announcement).not.toHaveAttribute('role','status')
+    await expect(record(page,'Проба повреждена')).toContainText('рецепт смеси недоступен')
+    if(action==='cancel edit'){
+      await record(page,'Проба сохранена').click()
+      await expect(page.getByRole('region',{name:'Рецепт смеси'})).toContainText('отмерить 40 мл')
+    }
+    const target=action==='cancel edit'?button(page,'Отмена'):record(page,'Проба повреждена')
+    // Place the authentic control in the historical fixed-toast collision band.
+    await target.evaluate(el=>{
+      (el as HTMLElement).focus({preventScroll:true})
+      const r=el.getBoundingClientRect()
+      window.scrollBy(0,r.top+r.height/2-(innerHeight-126))
+    })
+    const point=await target.evaluate(el=>{
+      const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+      return {x,y,h:innerHeight,hit:el.contains(document.elementFromPoint(x,y)),focused:document.activeElement===el}
+    })
+    expect(point.y).toBeGreaterThan(point.h-185);expect(point.y).toBeLessThan(point.h-76)
+    expect(point.hit).toBe(true);expect(point.focused).toBe(true)
+    await page.mouse.move(point.x,point.y);await page.mouse.down()
+    await page.evaluate(()=>{(window as typeof window & {__noticeRelease?:()=>void}).__noticeRelease?.()})
+    await page.evaluate(async()=>{await navigator.serviceWorker.ready})
+    await expect(notice).toBeVisible()
+    const after=await target.evaluate((el,p)=>({hit:el.contains(document.elementFromPoint(p.x,p.y)),focused:document.activeElement===el}),point)
+    expect.soft(after.hit,'The genuine readiness event leaves the existing control at the original pointer coordinate').toBe(true)
+    expect.soft(after.focused,'Readiness must not steal keyboard focus').toBe(true)
+    await page.screenshot({path:info.outputPath(`notice-${width}-during-pointer.png`)})
+    await page.mouse.up()
+    if(action==='cancel edit'){
+      await expect(record(page,'Проба повреждена')).toBeVisible()
+      await expect(page.getByRole('region',{name:'Рецепт смеси'})).toHaveCount(0)
+    }else{
+      await expect(page.getByText(/Инструкция смеси недоступна/)).toBeVisible()
+      await expect(page.getByLabel(/Общая жёсткость/)).toHaveValue('10')
+    }
+    expect(await page.evaluate(key=>localStorage.getItem(key),WATER_KEY)).toBe(raw)
+    // The persistent status remains available and an ordinary native keyboard dismissal works.
+    await expect(notice).toBeVisible()
+    const status=notice.getByRole('status')
+    await expect(status).toHaveAttribute('aria-live','polite');await expect(status).toHaveText('BrewMate готов работать офлайн')
+    const geometry=await notice.evaluate(el=>({position:getComputedStyle(el).position,animation:getComputedStyle(el).animationName,mainBottom:document.querySelector('main')!.getBoundingClientRect().bottom,noticeTop:el.getBoundingClientRect().top,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches}))
+    expect(geometry.position).toBe('static');expect(geometry.noticeTop).toBeGreaterThanOrEqual(geometry.mainBottom-1);expect(geometry.animation).toBe('none');expect(geometry.reduced).toBe(width===390)
+    await noOverflow(page)
+    const close=notice.getByRole('button',{name:'Понятно',exact:true})
+    await close.focus();await expect(close).toBeFocused();await expect(close).toBeInViewport({ratio:1})
+    expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await close.press('Enter');await expect(notice).toBeHidden()
+    await expect(announcement).toBeEmpty();await expect(announcement).toHaveAttribute('aria-live','polite');await expect(announcement).not.toHaveAttribute('role','status')
+    await expect.poll(()=>page.evaluate(()=>document.activeElement!==document.body&&!!document.activeElement?.getClientRects().length)).toBe(true)
+    await noOverflow(page)
+  })
+}

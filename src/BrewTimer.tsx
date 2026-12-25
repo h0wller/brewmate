@@ -3,7 +3,8 @@ import { MixInstruction } from './water/MixInstruction'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { switchPlanSummary } from './brewlog/compare'
-import { trialSource } from './brewlog/cupDecision'
+import { isRepeatOf, trialSource } from './brewlog/cupDecision'
+import { repeatWaterContext } from './brewlog/repeatWater'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
@@ -11,9 +12,12 @@ import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
+import { LiveBrewChart } from './LiveBrewChart'
 import { finalWeight } from './brewlog/curve'
 import { methodSteps } from './beans/engine'
 import { starter } from './recipeStart'
+import { downloadText } from './download'
+import { activeBrewSessionKey } from './brewlog/activeSession'
 import { largestClosedPour } from './brewlog/switchCapacity'
 
 // Step notes are part of the persisted plan. Positive targets alone cannot
@@ -40,12 +44,14 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 }) {
   const {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, getCurve, getWater, restored, lockState, canControl,
-    start, pause, resume, finish, reset, entryId, prepareV60Record,
+    liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl, blockedDraft, lockAllowsControl,
+    start, pause, resume, finish, reset, discardBlockedDraft, entryId, prepareRecord, gapS, confirmDuration,
   } = useBrewTimer(recipe)
+  const gapEstimate = gapS === null ? '' : `≈${Math.round(gapS)} с`
   const [actionError, setActionError] = useState('')
-  const recordingV60 = useRef(false)
+  const recording = useRef(false)
   const isV60 = recipe.method === 'v60'
+  const showLiveChart = isV60 || recipe.method === 'hario-switch'
   const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
   // The journal writer rechecks persisted storage; this only chooses the label.
   const alreadyRecorded = !!entryId && !!history?.some(cup => cup.id === entryId
@@ -64,8 +70,12 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
   const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
+  const sourceRepeatWater = (() => {
+    try { return sourceCup && isRepeatOf(recipe.id, sourceCup) ? repeatWaterContext(sourceCup) : undefined }
+    catch { return undefined }
+  })()
   const startCup = () => {
-    recordingV60.current = false
+    recording.current = false
     if (!waterChoice) return start()
     if (waterChoice === 'plan' || waterChoice === 'previous') {
       const explicit = waterChoice === 'plan' ? planned : previous
@@ -120,13 +130,15 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
-    if (isV60 && recordingV60.current) return
-    const record = isV60 ? prepareV60Record() : undefined
+    if (recording.current) return
+    const unconfirmed = 'Сначала подтвердите длительность заваривания.'
+    const record = prepareRecord()
     if (record === null) {
+      if (gapS !== null) { setActionError(unconfirmed); return }
       setActionError('Не удалось зафиксировать время в черновике. Чашка не записана.')
       return
     }
-    if (isV60) recordingV60.current = true
+    recording.current = true
     const curve = getCurve()
     const water = canRecordWater ? getWater() : undefined
     const waterTrialTarget = recipe.method === 'v60' ? waterSnapshot(recipe.waterTrialTarget) : undefined
@@ -152,18 +164,19 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
       tempC: recipe.tempC,
       grind,
       steps: recipe.steps,
-      durationS: Math.round(record?.elapsed ?? elapsed),
+      durationS: Math.round(record.elapsed),
       finalG: finalWeight(curve),
       curve: curve.length ? curve : undefined,
-    }, record?.entryId)
+    }, record.entryId)
 
     if (!saved) {
-      recordingV60.current = false
+      recording.current = false
       setActionError('Не удалось сохранить чашку в журнал. Черновик заваривания оставлен — повторите попытку после проверки хранилища.')
       return
     }
 
     if (!reset()) {
+      recording.current = false
       setActionError('Чашка записана в журнал, но не удалось удалить локальный черновик. Проверьте предупреждение о хранилище перед повторной записью.')
       return
     }
@@ -236,14 +249,40 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             Браузер не поддерживает межвкладочную блокировку. Таймер работает, но не запускайте один рецепт в нескольких вкладках.
           </div>
         )}
-        {restored && (
+        {blockedDraft && <div role="alert" className="small">
+          <p>Не удалось подтвердить исходный план. Черновик заваривания сохранён без изменений: {blockedDraft.reason === 'changed'
+            ? 'рецепт изменился после начала.' : blockedDraft.reason === 'unbound'
+              ? 'старая версия не связывала черновик с планом.' : 'данные недоступны или несовместимы.'} Продолжение и запись заблокированы.</p>
+          {blockedDraft.raw && <button className="chip" onClick={() => downloadText('brewmate-brew-draft.json', blockedDraft.raw!)}>Скачать черновик</button>}
+          {lockAllowsControl && <button className="chip" onClick={() => {
+            if (window.confirm('Удалить исходный черновик? Это удалит сохранённое время и измерения.')) {
+              if (!discardBlockedDraft()) setActionError('Черновик не удалён. Проверьте хранилище.')
+            }
+          }}>Удалить черновик</button>}
+        </div>}
+        {restored && !blockedDraft && (
           <div className="small" role="status" aria-live="polite">
-            {alreadyRecorded ? 'Чашка уже записана в журнал.' : status === 'done'
+            {alreadyRecorded ? 'Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.' : status === 'done'
               ? 'Восстановлена завершённая, но ещё не записанная чашка. Кривая весов сохранена.'
               : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
           </div>
         )}
-        {actionError && <div className="small" role="alert">{actionError}</div>}
+        {gapS !== null && canControl && status !== 'idle' && <div role="alert" className="small">
+          <p>Часть времени нельзя проверить. {gapS > 0
+            ? `Оценка непроверенного времени: ${gapEstimate} по часам устройства. Выберите, учитывать ли его во времени заваривания.`
+            : 'Не удалось оценить дополнительное время. Подтвердите отсчитанную длительность перед записью.'}</p>
+          <button className="chip" onClick={() => { setActionError(''); confirmDuration(false) }}>{gapS > 0 ? `Не добавлять ${gapEstimate}` : 'Оставить время без изменений'}</button>
+          {gapS > 0 && <button className="chip" onClick={() => { setActionError(''); confirmDuration(true) }}>Добавить {gapEstimate}</button>}
+        </div>}
+        {actionError && <div className="small" role="alert">{actionError}
+          {entryId && !blockedDraft && <button className="chip" onClick={() => {
+            try {
+              const raw = window.localStorage.getItem(activeBrewSessionKey(recipe.id))
+              if (raw !== null) downloadText('brewmate-brew-draft.json', raw)
+              else setActionError('Черновик недоступен. Проверьте хранилище.')
+            } catch { setActionError('Не удалось прочитать черновик. Проверьте хранилище.') }
+          }}>Скачать черновик</button>}
+        </div>}
         <div className="clock-label">
           {status === 'idle' ? 'План заваривания' : status === 'done' ? 'Заваривание завершено'
             : status === 'pause' ? 'На паузе' : 'Заваривание'}
@@ -267,7 +306,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}
               осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
             </div>
-            {cur.pour && flow !== null && (
+            {!showLiveChart && cur.pour && flow !== null && (
               <div className="sub">
                 скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
               </div>
@@ -293,6 +332,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           </p>}
           {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
           {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+          {sourceRepeatWater?.kind === 'planned-only' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Фактическая вода исходной чашки неизвестна. Повтор использует плановую воду.</p>}
+          {sourceRepeatWater?.kind === 'unconfirmed' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Недостаточно данных, чтобы сопоставить плановую воду и воду исходной чашки. Для повтора сохранена плановая вода.</p>}
           {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
           <label>Вода для этой чашки (необязательно)
             <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
@@ -371,7 +412,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && status === 'done' && onLog && (
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
-        {canControl && <ScaleChip onWeight={setLiveReading} />}
+        {canControl && showLiveChart && inProgress && <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />}
+        {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
       <section className="pour-plan" aria-label="План рецепта">
         <div className="timer-facts">

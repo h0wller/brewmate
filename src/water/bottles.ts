@@ -69,6 +69,9 @@ function validate(rows: unknown): ConcentrateBottle[] {
         !positive(bottle.massG) || !positive(final) ||
         (bottle.purity !== undefined &&
           !(typeof bottle.purity === 'number' && bottle.purity > 0 && bottle.purity <= 1))) fail()
+      // The persisted mass recipe must be physically possible before any
+      // write or import. Do not equate finalMl with finalG.
+      if (mass && positive(bottle.massG) && positive(final) && bottle.massG >= final) fail()
     } else if (!positive(mass ? bottle.concentrationMgKg : bottle.concentration)) fail()
   }
   return rows as ConcentrateBottle[]

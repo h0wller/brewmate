@@ -1,7 +1,7 @@
 import { applyLocalData } from './sync/applyLocal'
-import { guestPairStore, hostPairStore } from './sync/pairing'
+import { guestPairStore, hostPairStore, validPairToken } from './sync/pairing'
 import type { SyncStore } from './sync/sync'
-import { sanitizeData } from './sync/merge'
+import { hasPrototypeRecordId, sanitizeData } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { assertConvergentPairMerge } from './sync/pairingGuard'
 import { runSync } from './sync/runSync'
@@ -21,7 +21,8 @@ function guardedStore(base: SyncStore, local: AppData): SyncStore {
   return {
     async read() {
       const remote = await base.read()
-      if (remote) assertConvergentPairMerge(local, sanitizeData(remote.data))
+      // Incompatible ids pass through unmerged; syncWithStore refuses them.
+      if (remote && !hasPrototypeRecordId(remote.data)) assertConvergentPairMerge(local, sanitizeData(remote.data))
       return remote
     },
     insert: row => base.insert(row),
@@ -29,12 +30,14 @@ function guardedStore(base: SyncStore, local: AppData): SyncStore {
   }
 }
 
-export async function exchangePairJournal({ role, id, key, admission, assertBeansIdle, onMerged }: {
+export async function exchangePairJournal({ role, id, key, admission, allowCreate = false, assertBeansIdle, onMerged }: {
   role: 'host' | 'guest'
   id: string
   key: string
   /** Одноразовый серверный допуск — только для ведущего (хоста). */
   admission?: string
+  /** Одно явное действие хоста: первичная публикация с новым допуском. */
+  allowCreate?: boolean
   assertBeansIdle: () => void
   onMerged: (d: AppData) => void
 }): Promise<PairExchangeResult> {
@@ -45,7 +48,8 @@ export async function exchangePairJournal({ role, id, key, admission, assertBean
   let failed: string[] = []
   let mergedData: AppData | null = null
   const result = await runSync({
-    fetchMerged: () => syncWithStore(id, snapshot.data, store),
+    fetchMerged: () => syncWithStore(id, snapshot.data, store, Date.now,
+      role === 'host' && allowCreate && validPairToken(admission)),
     applyLocal: merged => withJournalMutation(() => {
       assertBeansIdle()
       if (appliedBaselineChanged(snapshot.baseline)) {
