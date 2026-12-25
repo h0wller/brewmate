@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrewMate Design Lab · 3 направления</title>
+<link rel="stylesheet" href="styles.css">
+<script src="prototype.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#concepts">К макетам</a>
+<header class="intro">
+  <div class="intro-mark"><span class="symbol" aria-hidden="true">B</span> BrewMate <span>DESIGN LAB / 01</span></div>
+  <h1>Три характера одной чашки.</h1>
+  <p>Один V60 — три визуальных языка. Все значения, включая замеры и графики, синтетические. Это локальные концепции, не выпущенная функция.</p>
+  <div class="selectors">
+    <label>Направление<select id="direction"><option value="all">Все три</option><option value="analog">A · Precision analog</option><option value="atlas">B · Field Atlas</option><option value="chroma">C · Chromatic Lab</option></select></label>
+    <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+    <label>Демо-сигнал<select id="signal"><option value="live">Связь есть</option><option value="unknown">Без весов</option><option value="stale">Сигнал потерян</option></select></label>
+  </div>
+</header>
+<main id="concepts" tabindex="-1"></main>
+<dialog id="edit-dialog" aria-labelledby="dialog-title">
+  <form method="dialog">
+  <h2 id="dialog-title">Изменить рецепт</h2>
+  <p id="dialog-description">Демонстрация действия. Здесь нет записи в журнал или подключения к приборам.</p>
+  <div id="dialog-content"></div>
+  <div class="dialog-actions"><button value="cancel" class="secondary">Отмена</button><button value="ok" class="primary">Готово</button></div>
+  </form>
+</dialog>
+<footer class="lab-footer">BrewMate · Design Lab 01 · Документ для обсуждения. Никаких внешних ресурсов и реальных данных.</footer>
+</body>
+</html>
+

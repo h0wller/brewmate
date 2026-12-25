@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>BrewMate · свободное движение компаньона</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--bg:#202721;--surface:#2a322c;--fg:#f0f2e7;--muted:#c0cbbd;--line:#626d62;--accent:#ff9c83;--ink:#281a17;--mono:ui-monospace,Menlo,Consolas,monospace;font:16px/1.36 system-ui,-apple-system,Segoe UI,sans-serif;background:#191e1b;color:var(--fg)}body{margin:0}button{font:650 .83rem system-ui;min-width:44px;min-height:44px;color:var(--fg);border:1px solid #879488;border-radius:4px;padding:8px 11px;background:var(--surface);cursor:pointer}button:focus-visible,summary:focus-visible{outline:2px solid #ffbd8b;outline-offset:3px}button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink)}button:disabled{opacity:.55;cursor:not-allowed}h1,h2,h3,p,dl,dd,figure{margin:0}h1:focus{outline:none}h1:focus-visible{outline:2px solid #ffc399;outline-offset:4px}small{font-size:.72rem}.muted{color:var(--muted);font-size:.76rem}.mono{font-family:var(--mono)}[hidden]{display:none!important}.app{max-width:430px;min-height:100vh;margin:auto;background:var(--bg);border-inline:1px solid var(--line);display:flex;flex-direction:column}.top{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;justify-content:space-between}.brand{display:flex;align-items:center;gap:5px;font-weight:750;letter-spacing:-.04em}.b{width:26px;height:26px;border-radius:50%;border:1px solid var(--fg);display:grid;place-items:center;font:italic 700 1rem Georgia,serif}.top button{font-size:.72rem;max-width:125px;padding:6px;min-height:44px}.top .state{font:650 .66rem var(--mono);color:var(--muted);text-align:right}.demo-strip{background:#374138;color:#e5e9dd;padding:7px 12px;text-align:center;font:650 .63rem var(--mono);letter-spacing:.08em}.screen{padding:14px;display:grid;gap:12px;flex:1;align-content:start;min-width:0}.kicker{font:700 .65rem var(--mono);color:var(--muted);letter-spacing:.1em}h1{font-size:1.75rem;line-height:1.04;letter-spacing:-.055em}h2{font-size:.98rem;letter-spacing:-.025em}h3{font-size:.85rem}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.heading{display:grid;gap:5px}.tags{display:flex;gap:5px;flex-wrap:wrap}.tag{background:#394738;color:#e1ecd7;font-size:.7rem;padding:3px 6px;border-radius:2px}.tag.orange{background:#5b4127;color:#ffe0b0}.rule{border-top:1px solid var(--line);padding-top:10px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:10px 8px;background:#303a30;border-radius:4px}.metrics div+div{border-left:1px solid var(--line);padding-left:7px}.metrics dt{font-size:.64rem;color:var(--muted);line-height:1.3}.metrics dd{font:700 1.26rem/1.4 var(--mono);letter-spacing:-.06em;white-space:nowrap}.metrics dd small{font-weight:500;letter-spacing:0}.equip{display:grid;gap:0}.equip div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.75rem}.equip span{color:var(--muted)}.equip strong{text-align:right;font-size:.75rem}.steps{display:grid;gap:3px;padding:0;list-style:none;font:600 .76rem var(--mono);margin:7px 0}.steps li{display:flex;justify-content:space-between}.actions{display:grid;gap:7px}.actions.two{grid-template-columns:1fr 1fr}.actions button{height:auto;min-height:48px}.foot{padding:8px 14px;border-top:1px solid var(--line);display:flex;gap:12px;justify-content:space-between;font:600 .62rem var(--mono);color:var(--muted)}
+.companion-slot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:10px;padding:7px;background:#303a31;border:1px solid #697667;border-radius:7px;isolation:isolate}.card-copy{min-width:0;display:grid;gap:4px}.card-copy .kicker{font-size:.6rem;letter-spacing:.065em}.card-copy strong{font-size:.85rem}.card-copy p{font-size:.72rem;color:var(--muted)}.helper-controls{display:flex;gap:6px;flex-wrap:wrap}.helper-controls button{font-size:.7rem;padding:5px 8px}.glass{position:relative;isolation:isolate;overflow:hidden;border:1px solid #b07868;border-radius:6px;background:#3c2226;box-shadow:inset 0 1px 2px #fbb19d8a,inset 0 0 0 2px #d5987a36;min-height:110px;width:100%;display:grid;place-items:center;view-transition-name:companion}.glass::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#9b501d 0%,#773121 26%,#521b26 49%,#1e1f1f 85%);filter:blur(8px);transform:scale(1.08);z-index:0}.glass::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(140deg,#ffe4d13b,transparent 30%,transparent 70%,#fcd1b84a),repeating-linear-gradient(86deg,transparent 0 3px,#ffffff03 3px 4px);backdrop-filter:blur(1.5px);box-shadow:inset 0 0 0 2px #ffcba32f;z-index:3;isolation:isolate}.glow{opacity:.76;z-index:2;position:relative;width:min(78%,138px);display:grid;place-items:center;transition:none}.glow svg{width:100%;height:auto;display:block;overflow:visible}.companion-slot .glass{height:115px}.motion-disabled .glow{transform:none!important;animation:none!important}.callout{border-left:3px solid #ffad86;padding:8px 9px;background:#343e33;display:grid;gap:6px;font-size:.78rem}.callout button{justify-self:start;min-height:44px;font-size:.72rem}.timer-card{border:1px solid #a36960;background:#552d31;padding:7px;border-radius:8px;display:grid;gap:5px}.timer-top{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:5px}.timer-display{background:#242d25;padding:12px 9px;border-radius:5px;display:grid;align-content:center;gap:7px}.timer-display .time{font:700 clamp(2.4rem,11vw,3.7rem)/1 var(--mono);letter-spacing:-.075em}.timer-card .glass{min-width:0;height:116px}.timer-card .metrics{background:#2b352d}.timer-meta{display:flex;align-items:center;justify-content:space-between;color:#ffdfd3;font:650 .6rem var(--mono);gap:8px;padding:0 3px}.next{display:flex;align-items:center;justify-content:space-between;border-left:3px solid var(--accent);padding:6px 9px;background:#29342b;gap:10px}.next strong{font-size:.82rem}.next .value{font:700 1.1rem var(--mono)}.charts{display:grid;gap:7px}.chart-head{display:flex;justify-content:space-between;font-size:.72rem;font-weight:650;margin-bottom:3px}.plot{width:100%;background:#29312a;border:1px solid var(--line);border-radius:3px;color:#ffab91}.plot text{fill:#c5cec0;font:10px var(--mono)}.plot-grid{stroke:#536254;stroke-width:1}.plot-plan{stroke:#c0cbbd;stroke-dasharray:5 4;fill:none;stroke-width:1.5}.plot-fact{stroke:currentColor;fill:none;stroke-width:2.5;stroke-linecap:round}.plot-cursor{stroke:#9da99c;stroke-dasharray:2 3}.legend{font-size:.68rem;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}.journal-report{border-top:1px solid var(--line);padding-top:9px;display:grid;gap:7px}.journal-metrics{grid-template-columns:1fr 1fr}.journal-metrics dd{font-size:2rem}.compare-table{width:100%;font-size:.75rem;border-collapse:collapse}.compare-table th,.compare-table td{border-bottom:1px solid var(--line);padding:7px 3px;text-align:right}.compare-table th:first-child{text-align:left;font-weight:500}.context-panel{border:1px solid #788676;border-radius:4px;padding:10px;font-size:.78rem;background:#2c372d;display:grid;gap:6px}.quiet-help{display:flex;align-items:center;gap:8px;justify-content:space-between}.quiet-help button{min-height:44px;font-size:.7rem}
+@media(min-width:650px){body{padding:18px 0}.app{border:1px solid #819080;border-radius:12px;box-shadow:0 9px 28px #0006;min-height:880px}}
+@media(max-width:350px){.screen{padding:10px;gap:10px}.metrics dd{font-size:1.04rem}.top .state{font-size:.6rem}.timer-display .time{font-size:2.8rem}.companion-slot .glass{height:100px}}
+@media(prefers-reduced-motion:no-preference){::view-transition-group(companion){animation-duration:420ms;animation-timing-function:cubic-bezier(.22,.75,.22,1)}::view-transition-old(root),::view-transition-new(root){animation-duration:1ms}.gesture-attend .glow{animation:attend 850ms cubic-bezier(.22,.7,.25,1) 1}.gesture-save .glow{animation:saved 1000ms cubic-bezier(.22,.7,.25,1) 1}}
+@keyframes attend{0%{transform:translateX(-2px) scale(.96);opacity:.69}45%{transform:translateX(6px) scale(1.07,.95);opacity:1}100%{transform:none;opacity:.76}}
+@keyframes saved{0%{transform:scale(.94);opacity:.71}50%{transform:scale(1.1);opacity:1}100%{transform:none;opacity:.76}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+
+/* 06B: the same entity is no longer enclosed in a module. Perches are reserved,
+   safe in-flow areas; the view transition animates the single element between them. */
+.free-mode .glass{background:transparent;border:0;box-shadow:none;border-radius:0;height:100%;min-height:0;overflow:visible}
+.free-mode .glass::before,.free-mode .glass::after{display:none}
+.free-mode .glow{width:100%;max-width:118px;filter:drop-shadow(0 0 8px #f67d4c73)}
+.free-mode .free-heading{position:relative;padding-inline-end:94px;min-height:108px;padding-block:4px}
+.free-mode .free-heading .free-perch{position:absolute;inset-inline-end:0;inset-block-start:5px;width:86px;height:86px;pointer-events:none}
+.free-mode .companion-slot{border:0;background:transparent;padding:0;min-height:0;display:block}
+.free-mode .companion-slot .card-copy{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 8px}
+.free-mode .companion-slot .card-copy .kicker{grid-column:1/-1}.free-mode .companion-slot .card-copy p{grid-column:1/-1}
+.free-mode .companion-slot .helper-controls{grid-row:2;grid-column:2}
+.free-mode .free-callout{position:relative;padding-inline-end:92px;min-height:100px;border-radius:0}
+.free-mode .free-callout .free-perch{position:absolute;inset-inline-end:2px;inset-block-start:4px;width:85px;height:85px;pointer-events:none}
+.free-mode .timer-card{background:var(--surface);border-color:#6f7a6e}
+.free-mode .timer-card #slot{height:116px;display:grid;place-items:center;pointer-events:none}
+.free-mode .timer-card .glass{height:116px;justify-content:center}
+.free-mode .timer-card .timer-meta{color:var(--muted)}
+.free-mode .timer-card .glow{max-width:115px}
+.free-mode .companion-slot:has(>.glass){display:grid;grid-template-columns:1fr 94px;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:8px}
+.free-mode .companion-slot:has(>.glass) .card-copy{display:grid;grid-template-columns:1fr}
+.free-mode .companion-slot:has(>.glass) .helper-controls{grid-row:auto;grid-column:1}
+.free-mode .companion-slot:has(>.glass) .glass{height:94px;pointer-events:none}
+@media (max-width:350px){.free-mode .free-heading{padding-inline-end:80px}.free-mode .free-heading .free-perch{width:74px;height:74px}.free-mode .free-callout{padding-inline-end:75px}.free-mode .free-callout .free-perch{width:70px;height:70px}}
+
+/* 07: motion has a reason, a finite path and a resting pose. */
+.free-mode .app{overflow-x:clip}
+.free-mode .screen{padding-inline-end:25px}
+@media(max-width:350px){.free-mode .screen{padding-inline-end:21px}}
+.free-mode .glass{view-transition-name:none;pointer-events:none;transform-origin:center}
+.free-mode .glow svg{transform:rotate(var(--attention-angle,130deg));transform-origin:50% 50%}
+.free-mode .glow{opacity:.83;overflow:clip;filter:drop-shadow(0 0 7px #f67d4c55)}
+.free-mode .gesture-attend .glow,.free-mode .gesture-save .glow{animation:none}
+.free-mode .glass[data-motion="travel"]{z-index:5}
+.free-mode .glass[data-motion="rest"]{z-index:auto}
+.free-mode .free-perch{overflow:visible}
+@media(prefers-reduced-motion:reduce){.free-mode .glass,.free-mode .glow,.free-mode .glow svg{animation:none!important;transition:none!important}}
+</style></head>
+<body class="free-mode"><main class="app"><header class="top"><div class="brand"><span class="b" aria-hidden="true">B</span>BrewMate</div><span class="state" id="route-label">01 / РЕЦЕПТ</span><button id="initiative">Выключить подсказки</button></header><div class="demo-strip">ЛОКАЛЬНЫЙ МАКЕТ · ВЫМЫШЛЕННЫЕ ДАННЫЕ</div><div id="view" class="screen"></div><footer class="foot"><span>COMPANION STUDY / 07 · ATTENTION</span><span id="footer-stage">01 / 03</span></footer></main>
+<script>
+'use strict';
+const app={route:'recipe',initiative:true,hintDismissed:false,lotConfirmed:false,paused:false,contextOpen:false,saved:false,transitioning:false,cycle:0};
+const view=document.getElementById('view');
+const companion=document.createElement('div');companion.className='glass';companion.id='companion';companion.setAttribute('aria-hidden','true');
+const ringPath=(()=>{const a=[];for(let i=0;i<120;i++){let t=i/119,th=(70+327*t)*Math.PI/180,w=5.5+17*Math.sin(Math.PI*t)+4*t;a.push({x:150+72*Math.cos(th),y:150+71*Math.sin(th),dx:Math.cos(th)*w*.62,dy:Math.sin(th)*w*.62,tx:-Math.sin(th)*w*.62,ty:Math.cos(th)*w*.62})};const fmt=(x,y)=>x.toFixed(2)+','+y.toFixed(2);const first=a[0],last=a.at(-1),outer=a.map(p=>fmt(p.x+p.dx,p.y+p.dy)),inner=a.toReversed().map(p=>fmt(p.x-p.dx,p.y-p.dy));return 'M'+outer.join(' L')+' Q'+fmt(last.x+last.tx,last.y+last.ty)+' '+inner.join(' L')+' Q'+fmt(first.x-first.tx,first.y-first.ty)+' '+outer[0]+' Z'})();
+companion.innerHTML='<div class="glow"><svg viewBox="0 0 300 300" aria-hidden="true"><defs><linearGradient id="warm" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="#fff5a2"/><stop offset=".39" stop-color="#ffc16c"/><stop offset=".76" stop-color="#ff4c3a"/><stop offset="1" stop-color="#ff6553"/></linearGradient><filter id="largeBlur"><feGaussianBlur stdDeviation="13"/></filter><filter id="midBlur"><feGaussianBlur stdDeviation="6"/></filter><filter id="smallBlur"><feGaussianBlur stdDeviation="2.8"/></filter></defs><path d="'+ringPath+'" filter="url(#largeBlur)" fill="#ff543c" opacity=".8"/><path d="'+ringPath+'" filter="url(#midBlur)" fill="#ff9a54"/><path d="'+ringPath+'" filter="url(#smallBlur)" fill="url(#warm)"/></svg></div>';
+const metrics=(a)=>'<dl class="metrics">'+a.map(([name,value,unit])=>'<div><dt>'+name+'</dt><dd>'+value+'<small>'+unit+'</small></dd></div>').join('')+'</dl>';
+const btn=(action,text,kind='')=>'<button data-action="'+action+'" class="'+kind+'">'+text+'</button>';
+const helper=()=>btn('context',app.contextOpen?'Скрыть контекст':'Что ты видишь?');
+function context(){if(!app.contextOpen)return '';let copy=app.route==='recipe'?'Демо-лот Эфиопия · V60, редактируемые 15/250 г, 93 °C, 50 кликов. GH/KH неизвестны; не придумываю профиль воды.':app.route==='timer'?'Демо: выбран V60, цель 150 г, масса на весах 124,1 г. Не измеряем силу струи и не меняем рецепт во время приготовления.':'Эта демонстрационная чашка: фактическая доза 14,9 г, напиток 212 г, сообщённый TDS 1,42%, вычисленный EY 20,2%. Других сопоставимых чашек в макете нет.';return '<section class="context-panel" aria-label="Контекст компаньона"><h3>Я вижу</h3><p>'+copy+'</p><p class="muted">Локальный демо-контекст, без сетевых запросов.</p></section>'}
+function recipe(){return '<div class="heading free-heading"><span class="kicker">01 / ЗЕРНО · ДЕМО-ЛОТ</span><h1 tabindex="-1">Эфиопия</h1><div id="perch-top" class="free-perch" aria-hidden="true"></div><p class="muted">Демо-лот · мытая · обжарка 14.12.2026</p><div class="tags"><span class="tag orange">Цитрус</span><span class="tag">Жасмин</span></div></div><div class="companion-slot" id="slot"><div class="card-copy"><span class="kicker">COMPANION</span><strong>'+(app.lotConfirmed?'Лот выбран.':'Я рядом.')+'</strong><p>'+(app.lotConfirmed?'План можно изменить.':'Подтверди зерно для демо-чашки.')+'</p><div class="helper-controls">'+helper()+'</div></div></div>'+context()+(app.initiative&&app.lotConfirmed&&!app.hintDismissed?'<section class="callout free-callout" data-hint aria-label="Подсказка"><div id="perch-hint" class="free-perch" aria-hidden="true"></div><p><strong>Вода пока неизвестна.</strong> Можно начать с редактируемого примера, не угадывая GH/KH.</p>'+btn('dismiss','Понятно')+'</section>':'')+'<section class="rule"><div class="row"><h2>Стартовый V60</h2><span class="kicker">ПЛАН</span></div>'+metrics([['Кофе','15',' г'],['Вода','250',' г'],['Температура','93',' °C']])+'<p class="muted">Синтетический пример, не индивидуальная рекомендация.</p></section><div class="equip"><div><span>Кофемолка</span><strong>Timemore C3 ESP Pro</strong></div><div><span>Помол</span><strong>50 кликов · сообщено</strong></div><div><span>Вода</span><strong>GH / KH неизвестны</strong></div></div><section class="rule"><div class="row"><h2>План заливок</h2><span class="muted">1:16,7</span></div><ol class="steps"><li><span>0:00–0:45</span><strong>45 г</strong></li><li><span>0:45–1:30</span><strong>150 г</strong></li><li><span>1:30–3:00</span><strong>250 г</strong></li></ol></section><div class="actions">'+(!app.lotConfirmed?btn('confirm','Подтвердить лот','primary'):btn('brew','Заварить · демо','primary'))+'</div>'}
+function plot(type){const mass=type==='mass',max=mass?160:8,pts=mass?[[0,0],[12,45],[28,45],[31,45],[35,null],[38,45],[45,45],[51,75],[60,124.1]]:[[0,0],[6,3.75],[12,3.75],[14,0],[28,0],[31,0],[35,null],[38,0],[45,0],[51,5],[60,5.1]];const x=t=>32+t/90*273,y=v=>58-v/max*48;let pen=false;const d=pts.map(([t,v])=>{if(v===null){pen=false;return ''}let cmd=pen?'L':'M';pen=true;return cmd+x(t).toFixed(2)+' '+y(v).toFixed(2)}).join(' ');const g=[0,max/2,max].map(v=>'<line class="plot-grid" x1="32" x2="305" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="25" y="'+(y(v)+3)+'" text-anchor="end">'+v+'</text>').join('');return '<figure><figcaption class="chart-head"><span>'+(mass?'Масса на весах · г':'Изменение массы · г/с')+'</span><span class="muted">'+(mass?'0–160 г':'0–8 г/с')+'</span></figcaption><svg class="plot" role="img" aria-label="'+(mass?'Демо масса 124,1 г в 1:00, разрыв данных':'Демо изменение массы 5,1 г/с в 1:00, разрыв данных')+'" viewBox="0 0 320 79">'+g+[0,45,90].map(t=>'<line class="plot-grid" y1="10" y2="58" x1="'+x(t)+'" x2="'+x(t)+'"/><text x="'+x(t)+'" y="74" text-anchor="middle">'+(t===0?'0:00':t===45?'0:45':'1:30')+'</text>').join('')+(mass?'<path class="plot-plan" d="M32 58 L168.5 44.5 L305 13"/>':'')+'<line class="plot-cursor" x1="'+x(60)+'" x2="'+x(60)+'" y1="10" y2="58"/><path class="plot-fact" d="'+d+'"/><circle cx="'+x(60)+'" cy="'+y(mass?124.1:5.1)+'" r="3" fill="currentColor"/></svg></figure>'}
+function timer(){return '<div class="heading"><div class="row"><span class="kicker">02 / ЗАВАРИВАНИЕ</span><span class="muted">● Весы · демо</span></div><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">15 г кофе / 250 г воды · 93 °C</p></div><div class="timer-card"><div class="timer-top"><div class="timer-display"><span class="kicker">'+(app.paused?'НА ПАУЗЕ':'В ПРОЦЕССЕ')+'</span><p class="time">1:00</p><span class="kicker">02 / 03</span></div><div id="slot"></div></div><div class="timer-meta"><span>COMPANION</span><span>ТИХИЙ РЕЖИМ</span></div>'+metrics([['Масса на весах','124,1',' г'],['Изменение','5,1',' г/с'],['Цель · план','150',' г']])+'</div><div class="next"><div><strong>Вторая заливка до 150 г</strong><p class="muted">Далее · в 1:30</p></div><span class="value">0:30</span></div><div class="charts">'+plot('mass')+plot('flow')+'<div class="legend"><span>━ Факт</span><span>┄ Цель плана</span><span>Разрыв = нет данных</span></div></div><div class="actions two">'+btn('pause',app.paused?'Продолжить':'Пауза','primary')+btn('finish','Завершить')+'</div><div class="quiet-help"><p class="muted">Демо-кадр: время не меняется.</p>'+helper()+'</div>'+context()}
+function journal(){return '<div class="heading"><div class="row"><span class="kicker">03 / ЧАШКА</span><span class="muted">Сохранена · демо</span></div><h1 tabindex="-1">Эфиопия · V60</h1><p class="muted">Демо-запись №'+String(app.cycle).padStart(2,'0')+'</p></div><section class="journal-report"><h2>Вкус</h2><p>Сладкая, цитрусовая, лёгкая горчинка в послевкусии.</p><div class="tags"><span class="tag orange">Цитрус</span><span class="tag">Жасмин</span></div></section><section class="journal-report"><h2>Извлечение · демо-замер</h2><div class="journal-metrics">'+metrics([['TDS · сообщено','1,42','%'],['EY · расчёт','20,2','%']]).replace('class="metrics"','class="metrics journal-metrics"')+'</div><p class="muted">212 г напитка × 1,42% / 14,9 г сухого кофе. EY не оценка вкуса.</p></section><section class="journal-report"><h2>План и факт</h2><table class="compare-table"><thead><tr><th>Параметр</th><th>План</th><th>Факт</th></tr></thead><tbody><tr><th>Доза</th><td>15 г</td><td>14,9 г</td></tr><tr><th>Вода</th><td>250 г</td><td>250 г</td></tr><tr><th>Время</th><td>3:00</td><td>3:10</td></tr><tr><th>Температура</th><td>93 °C</td><td>—</td></tr><tr><th>Напиток</th><td>—</td><td>212 г</td></tr></tbody></table></section><div class="companion-slot" id="slot"><div class="card-copy"><span class="kicker">COMPANION</span><strong>'+(app.initiative?'Чашка сохранена.':'Я рядом.')+'</strong><p>В демо пока одна чашка. Не делаю выводов о вкусе без сравнения.</p><div class="helper-controls">'+helper()+'</div></div></div>'+context()+'<div class="actions">'+btn('repeat','Повторить рецепт','primary')+'</div>'}
+// The circle never spins on a timer. Its opening points at an actual local UI target.
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+const animations=new Set();
+let angle=130, generation=0;
+function play(el, frames, options){
+  const a=el.animate(frames,options); animations.add(a);
+  a.finished.catch(()=>{}).finally(()=>animations.delete(a)); return a;
+}
+function stopMotion(){
+  generation++; for(const a of animations)a.cancel(); animations.clear();
+  companion.dataset.motion='rest'; app.transitioning=false;
+}
+const canMove=()=>app.initiative&&!motionPreference.matches&&!document.hidden&&typeof companion.animate==='function';
+const centre=r=>({x:r.left+r.width/2,y:r.top+r.height/2});
+function gazeTarget(){
+  return app.route==='recipe'?(document.querySelector('[data-hint] p')||view.querySelector('h1')):
+    app.route==='timer'?view.querySelector('.timer-display'):view.querySelector('#slot .card-copy strong');
+}
+function exactAngle(){
+  const target=gazeTarget();if(!target)return angle;
+  const from=centre(companion.getBoundingClientRect()),to=centre(target.getBoundingClientRect());
+  return Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI-53.5;
+}
+function nearAngle(old,next){return old+((next-old+540)%360)-180}
+function setAttention(){angle=nearAngle(angle,exactAngle());companion.style.setProperty('--attention-angle',angle+'deg')}
+function visibleRect(r){return r&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight}
+function snapshot(){return {r:companion.getBoundingClientRect(),angle}}
+function gesture(kind,oldAngle=angle){
+  if(!canMove()||app.route==='timer')return;
+  const glow=companion.querySelector('.glow'),svg=glow.querySelector('svg');
+  const end=angle;
+  // Turn, listen, settle. No continuous blinking or bounce.
+  play(svg,[{transform:'rotate('+oldAngle+'deg)'},{transform:'rotate('+(end+5)+'deg)',offset:.67},{transform:'rotate('+end+'deg)'}],{duration:420,easing:'cubic-bezier(.25,.68,.28,1)'});
+  play(glow,kind==='save'?[{transform:'scale(.96)',opacity:.83},{transform:'scale(1.055)',opacity:.98,offset:.46},{transform:'scale(1)',opacity:.83}]:
+    [{transform:'scale(.97)',opacity:.83},{transform:'scale(1.035,.99)',opacity:.94,offset:.48},{transform:'scale(1)',opacity:.83}],{duration:500,easing:'cubic-bezier(.26,.65,.25,1)'});
+}
+function railX(){return document.querySelector('.app').getBoundingClientRect().right-10}
+function moveFrame(dest,p,scale){return 'translate('+(p.x-dest.x)+'px,'+(p.y-dest.y)+'px) scale('+scale+')'}
+function arrival(previous,kind){
+  const destination=companion.getBoundingClientRect();
+  const b=centre(destination);
+  setAttention();
+  if(!canMove()||!visibleRect(destination))return;
+  if(!previous||Math.abs(previous.y-b.y)<6&&Math.abs(previous.x-b.x)<6){gesture(kind||'attend');return}
+  const tiny=Math.min(.34,28/destination.width),rail=railX(),start={x:rail,y:Math.max(14,Math.min(innerHeight-14,previous.y))};
+  const pos=(p,k)=>moveFrame(b,p,k);
+  const stamp=++generation;companion.dataset.motion='travel';
+  // Keep the visual ink inside the reserved margin until aligned with its receiving perch.
+  const path=[
+    {transform:pos(start,tiny),opacity:.85,offset:0,easing:'cubic-bezier(.35,.05,.22,1)'},
+    {transform:pos({x:rail,y:b.y},tiny),opacity:.85,offset:.49,easing:'ease-in-out'},
+    {transform:pos(b,tiny),opacity:.95,offset:.63,easing:'cubic-bezier(.16,.65,.3,1)'},
+    {transform:pos(b,1.04),opacity:1,offset:.9,easing:'ease-out'},
+    {transform:pos(b,1),opacity:1,offset:1}
+  ];
+  const svg=companion.querySelector('svg');
+  const end=angle;
+  play(svg,[{transform:'rotate('+(end-22)+'deg)'},{transform:'rotate('+(end+5)+'deg)',offset:.78},{transform:'rotate('+end+'deg)'}],{duration:570,easing:'ease-in-out'});
+  play(companion,path,{duration:570,easing:'linear'}).finished.then(()=>{if(stamp===generation){companion.dataset.motion='rest';if(kind==='save')gesture('save',angle)}},()=>{if(stamp===generation)companion.dataset.motion='rest'});
+}
+function changeScene(update,after=()=>{},kind='attend'){
+  if(app.transitioning)return;
+  stopMotion();const previous=snapshot(),a=centre(previous.r);
+  const commit=(animated=true)=>{app.transitioning=false;update();after();if(animated)arrival(visibleRect(previous.r)?a:null,kind);else setAttention()};
+  // Avoid delaying any action when hidden, reduced-motion, or outside the view.
+  if(!canMove()||!visibleRect(previous.r)){commit(false);return;}
+  app.transitioning=true;
+  const tiny=Math.min(.34,28/previous.r.width),pos=(p,k)=>moveFrame(a,p,k);
+  companion.dataset.motion='travel';
+  const depart=play(companion,[
+    {transform:pos(a,1),opacity:1,offset:0,easing:'ease-in-out'},
+    {transform:pos(a,.95),opacity:1,offset:.22,easing:'cubic-bezier(.33,.1,.51,1)'},
+    {transform:pos(a,tiny),opacity:.85,offset:.66,easing:'ease-out'},
+    {transform:pos({x:railX(),y:a.y},tiny),opacity:.85,offset:1}
+  ],{duration:220,easing:'linear'});
+  depart.finished.then(()=>commit(true),()=>commit(false));
+}
+function render(){const label={recipe:'01 / РЕЦЕПТ',timer:'02 / ТАЙМЕР',journal:'03 / ЖУРНАЛ'}[app.route];document.getElementById('route-label').textContent=label;document.getElementById('footer-stage').textContent=label.slice(0,2)+' / 03';const active=document.activeElement,action=active?.dataset?.action;view.innerHTML=({recipe,timer,journal}[app.route])();const slot=app.route==='recipe'?(document.getElementById('perch-hint')||document.getElementById('perch-top')):document.getElementById('slot');slot.append(companion);companion.classList.remove('gesture-save','gesture-attend');const t=document.getElementById('initiative');t.textContent=app.initiative?'Выключить подсказки':'Включить подсказки';if(action){const next=view.querySelector('[data-action="'+action+'"]');if(next)next.focus({preventScroll:true})}}
+function navigate(route,event){
+  changeScene(()=>{app.route=route;app.contextOpen=false;render();window.scrollTo(0,0)},
+    ()=>view.querySelector('h1')?.focus({preventScroll:true}),event||'attend');
+}
+function inPlace(update,after=()=>{}){changeScene(update,after,'attend')}
+view.addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(!b||app.transitioning)return;stopMotion();switch(b.dataset.action){case'confirm':if(app.route==='recipe'&&!app.lotConfirmed){inPlace(()=>{app.lotConfirmed=true;render()},()=>{view.querySelector('[data-action="brew"]')?.focus({preventScroll:true});})}break;case'dismiss':inPlace(()=>{app.hintDismissed=true;render()},()=>view.querySelector('[data-action="brew"]')?.focus({preventScroll:true}));break;case'context':app.contextOpen=!app.contextOpen;render();setAttention();break;case'brew':if(app.lotConfirmed){app.hintDismissed=true;app.paused=false;app.saved=false;navigate('timer')}break;case'pause':app.paused=!app.paused;render();setAttention();break;case'finish':if(app.route==='timer'&&!app.saved){app.saved=true;app.cycle++;navigate('journal','save')}break;case'repeat':app.paused=false;navigate('recipe');break;}});
+document.getElementById('initiative').onclick=()=>{app.initiative=!app.initiative;stopMotion();render();setAttention()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopMotion()});
+window.addEventListener('resize',()=>{stopMotion();setAttention()},{passive:true});
+window.addEventListener('wheel',()=>{if(animations.size)stopMotion()},{passive:true});
+window.addEventListener('touchmove',()=>{if(animations.size)stopMotion()},{passive:true});
+motionPreference.addEventListener('change',()=>{stopMotion();setAttention()});
+render();companion.dataset.motion='rest';setAttention();
+</script></body></html>

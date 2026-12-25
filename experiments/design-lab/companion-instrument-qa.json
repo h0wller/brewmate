@@ -1,0 +1,330 @@
+[
+  {
+    "name": "chromium",
+    "width": 320,
+    "theme": "dark",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 480.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 320,
+    "theme": "light",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 480.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "theme": "dark",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 602.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "theme": "light",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:07",
+    "buttonBottom": 602.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "theme": "dark",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:10",
+    "buttonBottom": 480.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "theme": "light",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:11",
+    "buttonBottom": 480.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "theme": "dark",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "dark"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:11",
+    "buttonBottom": 602.6875,
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "theme": "light",
+    "pages": [
+      {
+        "stage": "recipe",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "timer",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      },
+      {
+        "stage": "journal",
+        "layout": {
+          "same": true,
+          "overflow": false,
+          "small": [],
+          "theme": "light"
+        },
+        "violations": []
+      }
+    ],
+    "frozen": "3:10",
+    "buttonBottom": 602.6875,
+    "network": [],
+    "errors": []
+  }
+]

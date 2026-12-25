@@ -1,0 +1,762 @@
+[
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.46,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.857944,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.460051,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.857955,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "chromium",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "no-preference",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.466109,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.907526,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 320,
+    "reducedMotion": "reduce",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        245.359375,
+        146.359375,
+        53.265625,
+        53.265625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        65,
+        244.171875,
+        190,
+        190
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.465568,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [
+        "halo-breath",
+        "core-breath"
+      ],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.908083,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "network": [],
+    "errors": []
+  },
+  {
+    "name": "webkit",
+    "width": 390,
+    "reducedMotion": "reduce",
+    "start": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "mid": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": false,
+      "core": 0.87,
+      "geometry": [
+        301.046875,
+        156.046875,
+        61.90625,
+        61.90625
+      ]
+    },
+    "ready": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 0,
+      "txt": "0:00",
+      "arc": "0 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "run": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "pause": {
+      "same": true,
+      "count": 1,
+      "overflow": false,
+      "anim": [],
+      "value": 6,
+      "txt": "0:06",
+      "arc": "0.03333333333333333 1",
+      "visible": true,
+      "core": 0.3,
+      "geometry": [
+        55,
+        254.171875,
+        280,
+        280
+      ]
+    },
+    "network": [],
+    "errors": []
+  }
+]
