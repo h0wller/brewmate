@@ -178,12 +178,21 @@ test('settings choices fit above the bottom navigation on a small phone', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
+test.describe('mocked cloud exchange without service worker interception',()=>{
+  test.use({serviceWorkers:'block'})
 test('mobile cloud setup saves without network and shows a failed exchange separately', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   const cloudRequests: string[] = []
-  await page.route('https://test-project.supabase.co/**', route => {
-    cloudRequests.push(route.request().url())
-    return route.fulfill({ status: 400, json: { code: 'QA_OFFLINE', message: 'Synthetic exchange failure' } })
+  await page.route('https://sync.example/**', route => {
+    const req = route.request()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,OPTIONS',
+      'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '*',
+    }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    cloudRequests.push(req.url())
+    return route.fulfill({ status: 400, headers, json: { code: 'QA_OFFLINE', message: 'Synthetic exchange failure' } })
   })
   await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
   const consent = page.getByRole('button', { name: 'Понятно', exact: true })
@@ -200,7 +209,7 @@ test('mobile cloud setup saves without network and shows a failed exchange separ
   await expect(code).toBeFocused()
   await expect(code).toHaveValue(/^BM-[A-Z2-9]{4}(?:-[A-Z2-9]{4}){2}$/)
   await expect(cloud.getByRole('button', { name: 'Создать код подключения' })).toHaveCount(0)
-  await url.fill('https://test-project.supabase.co')
+  await url.fill('https://sync.example')
   await key.fill('sb_publishable_test_fixture')
   await code.fill('BM-ABCD-EFGH-JKLM')
   await cloud.getByRole('button', { name: 'Сохранить настройки' }).click()
@@ -222,6 +231,7 @@ test('mobile cloud setup saves without network and shows a failed exchange separ
   await expect(code).toHaveValue('BM-ABCD-EFGH-JKLM')
   expect(cloudRequests).toHaveLength(requestsAfterSync)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
 })
 
 test('move a copy to a separate mobile profile without cloud setup', async ({ browser, page }, testInfo) => {
@@ -413,4 +423,252 @@ test('PWA update from another tab waits for the unsaved extraction measurement',
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-tds-doc')).catch(() => null)).toBe(String(Number(before) + 1))
   await page.getByText('Измерения TDS и EY', {exact:true}).click()
   await expect(page.getByText(/1,45/)).toBeVisible()
+})
+
+test('manual two-device sync refuses a mistyped join code before creating another server journal',async ({browser,baseURL},info)=>{
+  const serverUrl='https://sync.example.invalid'
+  const publicKey='sb_publishable_synthetic_fixture'
+  type Row={data:Record<string,unknown>;updated_at:string}
+  const rows=new Map<string,Row>()
+  const requests:{method:string;code:string}[]=[]
+  let failNext: string|undefined
+  let conflictNext=false
+  let vanishNext=false
+  let postGate:Promise<void>|undefined
+  const origin=new URL(baseURL!).origin
+  const createProfile=async()=>{
+    const context=await browser.newContext({baseURL,viewport:{width:390,height:844},serviceWorkers:'block'})
+    await context.route('**/*',async route=>{
+      const url=new URL(route.request().url()), request=route.request()
+      if (url.origin===origin) return route.continue()
+      if (url.origin!==serverUrl || url.pathname!=='/rest/v1/sync') return route.abort()
+      const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-headers':'*'}
+      const method=request.method(), requestHeaders=request.headers()
+      if (method==='OPTIONS') return route.fulfill({status:204,headers})
+      const code=requestHeaders['x-sync-code']
+      requests.push({method,code})
+      const response=(json:unknown,status=200)=>route.fulfill({status,headers,json})
+      if (failNext) {const error=failNext;failNext=undefined;return response({code:error,message:'Injected synthetic connection failure'},error==='42501'?403:400)}
+      if (method==='GET') {
+        expect(url.searchParams.get('id')).toBe('eq.'+code)
+        const row=rows.get(code)
+        return response(row?[row]:[])
+      }
+      if (method==='POST') {
+        const body=request.postDataJSON()
+        expect(body.id).toBe(code)
+        // Hold the first app-level POST before publishing the row: a duplicate
+        // handler's GET still sees no row and cannot hide behind an early insert.
+        if(postGate)await postGate
+        if (rows.has(code)) return response({code:'23505',message:'duplicate'},409)
+        rows.set(code,{data:body.data,updated_at:body.updated_at})
+        return response({id:code},201)
+      }
+      if (method==='PATCH') {
+        const previous=rows.get(code)
+        expect(url.searchParams.get('id')).toBe('eq.'+code)
+        if (!previous || requestHeaders['x-sync-expected-updated-at']!==previous.updated_at) return response({code:'PGRST',message:'SYNC_CAS_CONFLICT'},409)
+        if(vanishNext){
+          vanishNext=false
+          rows.delete(code)
+          return response({code:'P0001',message:'SYNC_CAS_CONFLICT: synthetic row vanished'},409)
+        }
+        if(conflictNext){
+          conflictNext=false
+          const concurrent={...previous.data,logs:[...(Array.isArray(previous.data.logs)?previous.data.logs:[]),cup('race','Чашка третьей записи',30)]}
+          rows.set(code,{data:concurrent,updated_at:new Date(Date.parse(previous.updated_at)+1).toISOString()})
+          return response({code:'P0001',message:'SYNC_CAS_CONFLICT: synthetic concurrent write'},409)
+        }
+        const body=request.postDataJSON()
+        rows.set(code,{data:body.data,updated_at:body.updated_at})
+        return response({id:code})
+      }
+      return route.abort()
+    })
+    return {context,page:await context.newPage()}
+  }
+  const a=await createProfile(),b=await createProfile()
+  const logs='brewmate.logs.v1',deleted='brewmate.deleted.v1'
+  const cup=(id:string,title:string,updatedAt:number)=>({id,title,method:'v60',doseG:15,waterG:250,tempC:93,steps:[],startedAt:1,durationS:150,createdAt:1,updatedAt})
+  const seed=async(page:typeof a.page,records:unknown[],tombstones:Record<string,number>)=>{
+    await page.goto('/#/settings')
+    await page.evaluate(({logs,deleted,records,tombstones})=>{localStorage.setItem(logs,JSON.stringify(records));localStorage.setItem(deleted,JSON.stringify(tombstones))},{logs,deleted,records,tombstones})
+    await page.reload()
+    const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+    await expect(page.getByText('Только вручную, через свой сервер.')).toBeVisible()
+    await expect(page.getByRole('button',{name:'Создать QR для подключения'})).toHaveCount(0)
+  }
+  const cloud=(page:typeof a.page)=>page.getByRole('region',{name:'Ручная синхронизация',exact:true})
+  const codeField=(page:typeof a.page)=>cloud(page).getByLabel('Код подключения',{exact:true})
+  const setup=async(page:typeof a.page,code:string|undefined)=>{
+    await cloud(page).getByText('Настроить свой сервер',{exact:true}).click()
+    await cloud(page).getByLabel('Адрес проекта Supabase').fill(serverUrl)
+    await cloud(page).getByLabel('Публичный ключ Supabase').fill(publicKey)
+    if(code===undefined)await cloud(page).getByRole('button',{name:'Создать код подключения'}).click()
+    else await codeField(page).fill(code)
+    const actual=await codeField(page).inputValue()
+    await cloud(page).getByRole('button',{name:'Сохранить настройки'}).click()
+    await expect(cloud(page).getByRole('status')).toContainText('Сервер ещё не проверен')
+    return actual
+  }
+  const update=(page:typeof a.page)=>cloud(page).getByRole('button',{name:'Обновить журнал'})
+  const read=(page:typeof a.page,key:string)=>page.evaluate(k=>localStorage.getItem(k),key)
+  const doubleCreate=async (page:typeof a.page,mode:'native'|'same-tick')=>{
+    const button=cloud(page).getByRole('button',{name:'Создать новый журнал на сервере'})
+    const start=requests.length
+    const beforeSyncAt=JSON.parse((await read(page,'brewmate.sync.v1'))!).lastSyncAt
+    const beforeUrl=page.url()
+    let release!:()=>void
+    postGate=new Promise<void>(resolve=>{release=resolve})
+    try {
+      if(mode==='native')await button.dblclick({delay:0})
+      else await button.evaluate(el=>{
+        el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+        el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+      })
+      await expect.poll(()=>requests.slice(start).filter(x=>x.method==='POST').length).toBeGreaterThan(0)
+      await expect(button).toBeVisible()
+      await expect(button).toBeDisabled()
+      // Let both dispatched events run while the first POST is still uncommitted.
+      // The short observation window is a test harness, not a production lock guarantee.
+      await page.waitForTimeout(200)
+    } finally {release();postGate=undefined}
+    await expect.poll(async()=>JSON.parse((await read(page,'brewmate.sync.v1'))!).lastSyncAt).not.toBe(beforeSyncAt)
+    await page.waitForTimeout(200)
+    expect(requests.slice(start).filter(x=>x.method==='POST')).toHaveLength(1)
+    expect(requests.slice(start).map(x=>x.method)).toEqual(['GET','POST'])
+    await expect(page).toHaveURL(beforeUrl) // no native click fall-through to another control/route
+    await expect(cloud(page).getByText(/Последний успешный обмен:/)).toBeVisible()
+    await expect(update(page)).toBeEnabled()
+  }
+  try {
+    await seed(a.page,[cup('a','Чашка A',10),cup('shared','Старая версия',10)],{gone:100})
+    await seed(b.page,[cup('b','Чашка B',20),cup('shared','Новая версия',20),cup('gone','Удалённая чашка',5)],{})
+    const code=await setup(a.page,undefined)
+    expect(code).toMatch(/^BM-[A-Z2-9]{4}(?:-[A-Z2-9]{4}){2}$/)
+    expect(requests).toEqual([])
+    // First-device creation requires an explicit second action, cancel and retry.
+    const aBefore=await read(a.page,logs)
+    await update(a.page).click()
+    const create=cloud(a.page).getByRole('button',{name:'Создать новый журнал на сервере'})
+    await expect(create).toBeVisible()
+    expect(rows.size).toBe(0)
+    expect(requests.map(x=>x.method)).toEqual(['GET'])
+    await cloud(a.page).getByRole('button',{name:'Не создавать'}).click()
+    await expect(create).toHaveCount(0)
+    expect(await read(a.page,logs)).toBe(aBefore)
+    expect(rows.size).toBe(0)
+    // Re-enter Settings after cancelling; no background update or creation.
+    const beforeRefresh=requests.length
+    await a.page.reload()
+    await expect(update(a.page)).toBeEnabled()
+    expect(requests).toHaveLength(beforeRefresh)
+    await update(a.page).click()
+    await expect(create).toBeVisible()
+    expect(rows.size).toBe(0)
+    // Back from the offered action must not create or carry authorization into the next mount.
+    const beforeBack=requests.length
+    await a.page.getByRole('button',{name:'← Назад',exact:true}).click()
+    await expect(a.page.getByRole('heading',{name:'Настройки',exact:true})).toHaveCount(0)
+    await a.page.goto('/#/settings')
+    await expect(update(a.page)).toBeEnabled()
+    await expect(create).toHaveCount(0)
+    expect(requests).toHaveLength(beforeBack)
+    expect(rows.size).toBe(0)
+    await update(a.page).click()
+    await expect(create).toBeVisible()
+    expect(rows.size).toBe(0)
+    // Consent also applies to the actual persisted tuple, not stale React settings.
+    const configKey='brewmate.sync.v1'
+    const originalConfig=(await read(a.page,configKey))!
+    const settingsTab=await a.context.newPage()
+    await settingsTab.goto('/#/settings')
+    await settingsTab.evaluate(({key,original})=>{
+      localStorage.setItem(key,JSON.stringify({...JSON.parse(original),anonKey:'sb_publishable_changed_synthetic'}))
+    },{key:configKey,original:originalConfig})
+    await expect.poll(()=>read(a.page,configKey)).not.toBe(originalConfig)
+    await a.page.bringToFront()
+    const beforeStaleCreate=requests.length
+    await create.click()
+    await expect(cloud(a.page).getByRole('status')).toContainText('Настройки подключения изменились')
+    expect(requests).toHaveLength(beforeStaleCreate)
+    expect(rows.size).toBe(0)
+    expect(await read(a.page,logs)).toBe(aBefore)
+    await settingsTab.evaluate(({key,original})=>localStorage.setItem(key,original),{key:configKey,original:originalConfig})
+    await settingsTab.close()
+    await a.page.reload()
+    await update(a.page).click()
+    await expect(create).toBeVisible()
+    expect(rows.size).toBe(0)
+    await doubleCreate(a.page,'same-tick')
+    await expect(cloud(a.page).getByRole('status')).toContainText('данные синхронизированы')
+    expect(rows.size).toBe(1)
+    const typo=code.slice(0,-1)+(code.endsWith('A')?'B':'A')
+    await setup(b.page,typo)
+    const before=await read(b.page,logs), beforeDeleted=await read(b.page,deleted)
+    await update(b.page).click()
+    await expect.poll(async()=>rows.has(typo)||await cloud(b.page).getByRole('status').filter({hasText:'Сервер не вернул журнал по этому коду'}).isVisible()).toBe(true)
+    await b.page.screenshot({path:info.outputPath('manual-sync-typo.png')})
+    expect(rows.has(typo)).toBe(false) // RED: a plausible wrong code silently creates a separate journal
+    expect(requests.filter(x=>x.method==='POST'&&x.code===typo)).toEqual([])
+    await expect(cloud(b.page).getByRole('status')).toContainText('Сервер не вернул журнал по этому коду')
+    expect(await read(b.page,logs)).toBe(before)
+    expect(await read(b.page,deleted)).toBe(beforeDeleted)
+    await expect(cloud(b.page).getByText('Настройки сохранены. Последний успешный обмен не записан.')).toBeVisible()
+    const bCreate=cloud(b.page).getByRole('button',{name:'Создать новый журнал на сервере'})
+    await expect(bCreate).toBeVisible()
+    await expect(cloud(b.page).getByRole('status')).toContainText('не найден или недоступен')
+    await codeField(b.page).fill(code)
+    await expect(bCreate).toHaveCount(0) // editing invalidates pending create permission
+    await cloud(b.page).getByRole('button',{name:'Сохранить настройки'}).click()
+    expect(rows.size).toBe(1)
+    failNext='42501'
+    await update(b.page).click()
+    await expect(cloud(b.page).getByRole('status')).toContainText('Недостаточно прав')
+    await expect(bCreate).toHaveCount(0)
+    expect(await read(b.page,logs)).toBe(before)
+    failNext='QA_RETRY'
+    await update(b.page).click()
+    await expect(cloud(b.page).getByRole('status')).toContainText('Не удалось синхронизировать')
+    await expect(bCreate).toHaveCount(0)
+    expect(await read(b.page,logs)).toBe(before)
+    conflictNext=true
+    const retryStart=requests.length
+    await update(b.page).click()
+    await expect(cloud(b.page).getByRole('status')).toContainText('данные синхронизированы')
+    expect(requests.slice(retryStart).map(x=>x.method)).toEqual(['GET','PATCH','GET','PATCH'])
+    await update(a.page).click()
+    await expect(cloud(a.page).getByRole('status')).toContainText('данные синхронизированы')
+    for(const page of [a.page,b.page]){
+      const records=JSON.parse((await read(page,logs))!)
+      expect(records.map((row:{id:string})=>row.id).sort()).toEqual(['a','b','race','shared'])
+      expect(records.find((row:{id:string})=>row.id==='shared').title).toBe('Новая версия')
+      expect(JSON.parse((await read(page,deleted))!)).toEqual({gone:100})
+      await expect(cloud(page).getByText(/Последний успешный обмен:/)).toBeVisible()
+    }
+    // If an observed row disappears during CAS retry, ordinary Update cannot
+    // recreate it. The next POST requires a new explicit Create action.
+    const beforeVanishing={logs:await read(a.page,logs),deleted:await read(a.page,deleted),config:await read(a.page,'brewmate.sync.v1')}
+    const disappearStart=requests.length
+    vanishNext=true
+    await update(a.page).click()
+    await expect(cloud(a.page).getByRole('status')).toContainText('Сервер не вернул журнал по этому коду')
+    await expect(create).toBeVisible()
+    expect(requests.slice(disappearStart).map(x=>x.method)).toEqual(['GET','PATCH','GET'])
+    expect(rows.size).toBe(0)
+    expect(await read(a.page,logs)).toBe(beforeVanishing.logs)
+    expect(await read(a.page,deleted)).toBe(beforeVanishing.deleted)
+    expect(await read(a.page,'brewmate.sync.v1')).toBe(beforeVanishing.config)
+    await doubleCreate(a.page,'native')
+    expect(rows.size).toBe(1)
+    expect(rows.get(code)?.data.logs).toEqual(JSON.parse(beforeVanishing.logs!))
+    expect(rows.get(code)?.data.deleted).toEqual(JSON.parse(beforeVanishing.deleted!))
+    const count=requests.length
+    await b.page.reload()
+    await expect(cloud(b.page).getByRole('button',{name:'Обновить журнал'})).toBeEnabled()
+    expect(requests).toHaveLength(count)
+    expect(rows.size).toBe(1)
+    await expect(b.page.getByText('Только вручную, через свой сервер.')).toBeVisible()
+    expect(await b.page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+  }finally{await Promise.all([a.context.close(),b.context.close()])}
 })

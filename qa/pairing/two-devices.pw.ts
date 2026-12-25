@@ -309,9 +309,28 @@ test('expired QR is refused and a fresh one works; revoked guest is reported to 
     // QA-часы сервера впереди локальных: отменяем QR явно и выпускаем новый.
     await host.page.getByRole('button', { name: 'Отменить QR' }).click()
     await expect(host.page.getByRole('status').filter({ hasText: 'QR отменён' })).toBeVisible()
+    const publishedHost = await stored(host.page, 'brewmate.pairing.host.v1')
+    let createPosts = 0
+    await host.page.route('**/api/pairing/sessions', async route => {
+      if (route.request().method() === 'POST') createPosts++
+      await route.continue()
+    })
+    // Failed renewal does not reclassify a known published session as initial creation.
+    const renewalFailure = async (route: import('@playwright/test').Route) => {
+      if (route.request().method() === 'GET') await route.abort()
+      else await route.continue()
+    }
+    const sessionRoute = /\/api\/pairing\/sessions\/[a-f0-9]{32}$/
+    await host.page.route(sessionRoute, renewalFailure)
+    await host.page.getByRole('button', { name: 'Создать новый QR' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Нет связи с сервером')
+    expect(await stored(host.page, 'brewmate.pairing.host.v1')).toEqual(publishedHost)
+    await expect(admissionField(host.page)).toHaveCount(0)
+    await host.page.unroute(sessionRoute, renewalFailure)
     await host.page.getByRole('button', { name: 'Создать новый QR' }).click()
     const second = host.page.locator('.pairing-link')
     await expect(second).toBeVisible({ timeout: 30_000 })
+    expect(createPosts).toBe(0)
     const href = await second.getAttribute('href')
     await guest.page.goto(href!)
     await guest.page.getByRole('button', { name: 'Подтвердить и получить журнал' }).click()
@@ -400,9 +419,20 @@ test('host retries a rejected admission and recovers a lost create response with
         await route.abort()
       } else await route.continue()
     })
-    await admissionField(host.page).fill(code)
+    // An ordinary retry without fresh admission cannot recreate a missing session.
     await host.page.getByRole('button', { name: 'Повторить публикацию' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Введите новый одноразовый код допуска')
+    expect(posts).toBe(0)
+    expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
+
+    await admissionField(host.page).fill(code)
+    // Two synchronous dispatches of the same rendered action grant only one POST.
+    await host.page.getByRole('button', { name: 'Повторить публикацию' }).evaluate(button => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
     await expect(host.page.getByRole('alert')).toContainText('Нет связи с сервером')
+    expect(posts).toBe(1)
     expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
     expect(JSON.stringify(await readPending())).not.toContain(code)
     await host.page.reload()

@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { hasHiddenRecipeGrindFields } from '../grinders/grind'
-import { buildPayload, mergeData, sanitizeData } from './merge'
+import { buildPayload, hasPrototypeRecordId, mergeData, sanitizeData } from './merge'
 import type { AppData } from './merge'
 import { safeWrite } from '../storageError'
 import { syncFailureMessage } from './uiMessages'
@@ -11,11 +11,59 @@ export type SyncData = AppData
 const KEY = 'brewmate.sync.v1'
 const MAX_SYNC_ATTEMPTS = 5
 
+/** An empty SELECT also covers rows hidden by access rules; do not infer absence. */
+export class SyncJournalUnavailableError extends Error {
+  constructor() {
+    super('Сервер не вернул журнал по этому коду. Он не найден или недоступен. Проверьте код, адрес сервера и права доступа.')
+    this.name = 'SyncJournalUnavailableError'
+  }
+}
+
 export const loadSyncConfig = (): SyncConfig | null => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
 
 export const saveSyncConfig = (c: SyncConfig): boolean => safeWrite(localStorage, KEY, c)
+
+export type SyncConfigWitness = { raw: string; config: SyncConfig }
+
+/** A single read binds the connection identity and exact persisted bytes.
+ * Only cooperating current clients share the journal lock; this is not a
+ * localStorage transaction, nor a fence against older code. */
+export function readSyncConfigWitness(): SyncConfigWitness | null {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw === null) return null
+    const config: SyncConfig = JSON.parse(raw)
+    if (!config || typeof config.url !== 'string' || typeof config.anonKey !== 'string'
+      || typeof config.code !== 'string') return null
+    return { raw, config }
+  } catch { return null }
+}
+
+export function sameSyncTarget(a: SyncConfig, b: SyncConfig | null): boolean {
+  return b !== null && a.url === b.url && a.anonKey === b.anonKey && a.code === b.code
+}
+
+export function requireSyncTarget(expected: SyncConfig): SyncConfigWitness {
+  const current = readSyncConfigWitness()
+  if (!current || !sameSyncTarget(expected, current.config)) {
+    throw new Error('Настройки подключения изменились на устройстве. Проверьте текущий код и повторите обмен.')
+  }
+  return current
+}
+
+/** Caller holds the same lock as the local apply and settings save.
+ * Preserve all externally changed bytes, including another timestamp for the
+ * same journal. An unchanged witness may be stamped without losing extra fields. */
+export function stampSyncConfig(witness: SyncConfigWitness, lastSyncAt: string): {
+  status: 'saved' | 'preserved' | 'failed'; config: SyncConfig | null
+} {
+  const current = readSyncConfigWitness()
+  if (!current || current.raw !== witness.raw) return { status: 'preserved', config: current?.config ?? null }
+  const config = { ...current.config, lastSyncAt }
+  return saveSyncConfig(config) ? { status: 'saved', config } : { status: 'failed', config: current.config }
+}
 
 /* BM-XXXX-XXXX-XXXX: 12 символов из 32 → 60 бит случайности (crypto, а не Math.random) */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -67,13 +115,22 @@ export async function syncWithStore(
   local: SyncData,
   store: SyncStore,
   now: () => number = Date.now,
+  allowCreate = false,
 ): Promise<SyncData> {
   if (hasHiddenRecipeGrindFields(local)) throw new Error('В локальных рецептах есть несовместимые данные помола. Обмен остановлен до записи.')
+  if (hasPrototypeRecordId(local)) throw new Error('В локальных данных есть несовместимый идентификатор. Обмен остановлен до записи.')
   let firstInsertConflict = false
+  let canInsert = allowCreate
 
   for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt += 1) {
     const remote = await store.read()
     if (remote && hasHiddenRecipeGrindFields(remote.data)) throw new Error('На сервере есть несовместимые данные помола рецепта. Обмен остановлен до записи. Обновите приложение на совместимую версию.')
+    if (remote && hasPrototypeRecordId(remote.data)) throw new Error('На сервере есть несовместимый идентификатор. Обмен остановлен до записи.')
+    if (remote) canInsert = false // an existing row must never be recreated by this operation
+    if (!remote && !canInsert) {
+      if (firstInsertConflict) throw new Error('Создание журнала отклонено: сервер не подтвердил доступ к строке по этому коду. Проверьте код и права SELECT, затем повторите обмен.')
+      throw new SyncJournalUnavailableError()
+    }
     const merged = remote ? mergeData(local, sanitizeData(remote.data)) : local
     const write: SyncWrite = {
       id: code,
@@ -82,6 +139,9 @@ export async function syncWithStore(
     }
 
     if (!remote) {
+      // A single explicit user decision permits at most one INSERT attempt.
+      // A racing 23505 re-reads the winner and proceeds only via CAS update.
+      canInsert = false
       const result = await store.insert(write)
       if (result.error) {
         if (result.error.code === '23505') {
@@ -122,7 +182,8 @@ export async function syncWithStore(
   throw new Error('push: конфликт синхронизации — данные менялись параллельно. Повторите попытку.')
 }
 
-export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncData> {
+export async function syncAll(cfg: SyncConfig, local: SyncData, allowCreate = false, beforeWrite?: () => void): Promise<SyncData> {
+  if (typeof cfg.code !== 'string' || !cfg.code.trim()) throw new Error('Введите код подключения.')
   const sb = createClient(cfg.url, cfg.anonKey, {
     global: { headers: { 'x-sync-code': cfg.code } },
   })
@@ -145,6 +206,7 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
     },
 
     async insert(row) {
+      beforeWrite?.()
       const { data, error } = await sb
         .from('sync')
         .insert(row)
@@ -155,6 +217,7 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
     },
 
     async update(row, expectedUpdatedAt) {
+      beforeWrite?.()
       let query = sb
         .from('sync')
         .update({ data: row.data, updated_at: row.updated_at })
@@ -177,5 +240,5 @@ export async function syncAll(cfg: SyncConfig, local: SyncData): Promise<SyncDat
     },
   }
 
-  return syncWithStore(cfg.code, local, store)
+  return syncWithStore(cfg.code, local, store, Date.now, allowCreate)
 }
