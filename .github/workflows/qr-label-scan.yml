@@ -1,0 +1,43 @@
+name: QR label scan
+
+on:
+  pull_request:
+    paths: &qr_paths
+      - 'experiments/qr-label-scan/**'
+      - 'src/coffeejson/sharePreview.ts'
+      - 'src/grinders/size.ts'
+      - 'src/cupping/vendor/qrcode.js'
+      - 'scripts/coffeejson-qr.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - '.github/workflows/qr-label-scan.yml'
+  push:
+    branches: [main]
+    paths: *qr_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qr-label-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qr-label-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test the compiled standalone QR prototype in Chromium and WebKit
+        run: npx playwright test --config experiments/qr-label-scan/playwright.config.ts --project=chromium --project=webkit --forbid-only

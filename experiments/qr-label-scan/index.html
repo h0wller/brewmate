@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>BrewMate · QR с упаковки кофе</title>
+  </head>
+  <body>
+    <main class="qr-scan">
+      <header class="qr-header">
+        <p class="eyebrow">Изолированный прототип</p>
+        <h1>QR с упаковки кофе</h1>
+        <p class="lead">Фото обрабатывается только в этом браузере. BrewMate читает код локально и показывает найденные данные.</p>
+      </header>
+
+      <section class="panel" aria-labelledby="photo-title">
+        <h2 id="photo-title">Фото упаковки</h2>
+        <label class="field-label" for="photo">Выбрать или снять фото</label>
+        <input id="photo" class="file-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+        <p class="hint">Изображение не отправляется в сеть. Обычные JPEG, PNG и WebP, до 20 МиБ и 50 МП. HEIC/AVIF, GIF/BMP и анимация не поддерживаются.</p>
+        <canvas id="preview" class="preview" role="img" aria-label="Выбранное фото" hidden></canvas>
+      </section>
+
+      <section class="panel" aria-labelledby="results-title">
+        <h2 id="results-title">Найденные QR-коды</h2>
+        <p id="status" class="status" role="status" aria-live="polite" data-kind="idle">Фото ещё не выбрано.</p>
+        <div id="results"></div>
+        <div id="selected" class="selected" aria-live="polite"></div>
+      </section>
+    </main>
+    <script src="/vendor/jsQR.js"></script>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>
