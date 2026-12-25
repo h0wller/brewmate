@@ -32,6 +32,20 @@ export const emptyData = (): AppData => ({ recipes: [], sessions: [], beans: [],
 export const stamp = <T extends object>(x: T): T & { updatedAt: number } =>
   ({ ...x, updatedAt: Date.now() })
 
+/* Tombstones are plain-object lookups, so an Object.prototype key loses records and markers.
+   Inspect raw data before sanitize/merge; same rule as the backup preflight. */
+export function hasPrototypeRecordId(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  const root = raw as Record<string, unknown>
+  const reserved = (id: unknown) => typeof id === 'string' && Object.hasOwn(Object.prototype, id)
+  return Object.keys(emptyData()).some(key => {
+    const value = root[key]
+    if (!value || typeof value !== 'object') return false
+    return key === 'deleted' ? Object.keys(value).some(reserved)
+      : Array.isArray(value) && value.some(item => reserved(item?.id))
+  })
+}
+
 /* Данные из внешнего источника (сервер, файл) берём только в том виде, который похож на наши */
 const cleanList = <T extends Item>(v: unknown): T[] =>
   Array.isArray(v)

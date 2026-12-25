@@ -123,7 +123,7 @@ const noBeans = () => undefined
 async function hostPublish(host: FakeStorage, data: AppData, key = hostKey, qr = qrKey) {
   host.install()
   applyLocalData(data)
-  const result = await exchangePairJournal({ role: 'host', id, key, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined })
+  const result = await exchangePairJournal({ role: 'host', id, key, admission: admissionKey, allowCreate: true, assertBeansIdle: noBeans, onMerged: () => undefined })
   expect(result.apply).toBe(true)
   const expiresAt = await issueQrPair(id, key, qr)
   return { result, expiresAt }
@@ -198,6 +198,26 @@ describe('pairing client storage and URL helpers', () => {
 })
 
 describe('one-time QR exchange across two devices', () => {
+  it('only a host with explicit create authorization and valid admission can create a missing session', async () => {
+    const server = fixture()
+    device()
+    applyLocalData(appData({ recipes: [recipe('h', 'Host', 10)] }))
+    const args = { id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined }
+    for (const attempt of [
+      { role: 'host' as const, admission: admissionKey },
+      { role: 'host' as const, allowCreate: true },
+      { role: 'host' as const, allowCreate: true, admission: 'invalid' },
+      { role: 'guest' as const, allowCreate: true, admission: admissionKey },
+    ]) {
+      await expect(exchangePairJournal({ ...args, ...attempt })).rejects.toThrow()
+      expect(server.rows.size).toBe(0)
+    }
+    expect(server.requests.filter(r => r.method === 'POST')).toHaveLength(0)
+    expect((await exchangePairJournal({ ...args, role: 'host', allowCreate: true, admission: admissionKey })).apply).toBe(true)
+    expect(server.requests.filter(r => r.method === 'POST')).toHaveLength(1)
+    expect(server.rows.size).toBe(1)
+  })
+
   it('publishes before QR, previews only counts, merges two journals and applies deletions', async () => {
     const server = fixture()
     const host = device(new FakeStorage())
@@ -263,17 +283,18 @@ describe('one-time QR exchange across two devices', () => {
     host.install()
     applyLocalData(appData({ recipes: [recipe('h1', 'Host', 10)] }))
     server.dropOnce((url, method) => method === 'POST' && url.endsWith('/api/pairing/sessions'))
-    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined }))
+    await expect(exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, allowCreate: true, assertBeansIdle: noBeans, onMerged: () => undefined }))
       .rejects.toThrow(/Нет связи с сервером/)
     expect(server.rows.has(id)).toBe(true) // сервер уже создал строку, ответ потерян
 
-    const retried = await exchangePairJournal({ role: 'host', id, key: hostKey, admission: admissionKey, assertBeansIdle: noBeans, onMerged: () => undefined })
+    const retried = await exchangePairJournal({ role: 'host', id, key: hostKey, assertBeansIdle: noBeans, onMerged: () => undefined })
     expect(retried.apply).toBe(true)
     const expiresAt = await issueQrPair(id, hostKey, qrKey)
     expect(Number.isFinite(expiresAt)).toBe(true)
     // повторная выдача того же QR идемпотентна
     expect(await issueQrPair(id, hostKey, qrKey)).toBe(expiresAt)
     expect(server.rows.size).toBe(1)
+    expect(server.requests.filter(r => r.method === 'POST' && r.url.endsWith('/api/pairing/sessions'))).toHaveLength(1)
 
     const guest = device(new FakeStorage())
     guest.install()

@@ -4,7 +4,7 @@ import { pairingEnabled } from './pairingFlag'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import './settings.css'
-import { genCode, saveSyncConfig, syncAll } from './sync/sync'
+import { genCode, readSyncConfigWitness, requireSyncTarget, sameSyncTarget, saveSyncConfig, stampSyncConfig, syncAll, SyncJournalUnavailableError } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
@@ -18,7 +18,7 @@ import { runSync } from './sync/runSync'
 import { applyLocalData } from './sync/applyLocal'
 import { loadWaterProfiles, mergeWaterProfiles, saveWaterProfiles, waterProfilesFrom } from './water/profiles'
 import { bottlesFrom, loadBottles, mergeBottles, saveBottles } from './water/bottles'
-import { withJournalMutation, withJournalRead } from './journalMutation'
+import { canUseJournalMutation, withJournalMutation, withJournalRead } from './journalMutation'
 import { captureJournalSnapshot, appliedBaselineChanged, captureFreshProfile, prepareFreshBackup, strictRecipes } from './journalSnapshot'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
@@ -54,9 +54,19 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const [c, setC] = useState<SyncConfig>(initial ?? { url: '', anonKey: '', code: '' })
   const id = useId()
   const [syncMsg, setSyncMsg] = useState('')
+  const [createOffer, setCreateOffer] = useState<{config: SyncConfig} | null>(null)
+  const createConsent = useRef<{config: SyncConfig} | null>(null)
+  const syncBusy = useRef(false)
+  const offerCreate = (config: SyncConfig | null) => {
+    // Each newly offered action has its own identity, even for the same saved connection.
+    const offer = config ? { config } : null
+    createConsent.current = offer
+    setCreateOffer(offer)
+  }
   const [backupMsg, setBackupMsg] = useState('')
   const [recipeMsg, setRecipeMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [savingConnection, setSavingConnection] = useState(false)
   const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
@@ -65,46 +75,104 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const changed = !saved || c.url !== saved.url || c.anonKey !== saved.anonKey || c.code !== saved.code
   const lastSync = saved?.lastSyncAt ? new Date(saved.lastSyncAt) : null
   const hasSyncDate = lastSync !== null && Number.isFinite(lastSync.getTime())
-  const saveConnection = () => {
-    const config = { url: c.url.trim(), anonKey: c.anonKey.trim(), code: c.code.trim() }
-    if (!saveSyncConfig(config)) {
-      setSyncMsg('❌ Настройки подключения не сохранились на устройстве.')
-      return
-    }
-    setC(config)
+  const showConnection = (config: SyncConfig | null) => {
     setSaved(config)
-    setSyncMsg('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
+    setC(config ?? { url: '', anonKey: '', code: '' })
   }
 
-  const doSync = async () => {
-    if (!saved || changed || busy) return
-    setBusy(true); setSyncMsg('Обмениваюсь записями…')
+  const saveConnection = async () => {
+    if (busy || savingConnection || syncBusy.current) return
+    offerCreate(null)
+    const config = { url: c.url.trim(), anonKey: c.anonKey.trim(), code: c.code.trim() }
+    syncBusy.current = true
+    setSavingConnection(true)
     try {
-      const snapshot = await withJournalMutation(() => captureJournalSnapshot(assertBeansIdle))
+      // Settings-only persistence remains available even without Web Locks,
+      // but sync itself already requires the journal lock.
+      const ok = canUseJournalMutation()
+        ? await withJournalMutation(() => saveSyncConfig(config))
+        : saveSyncConfig(config)
+      if (!ok) {
+        setSyncMsg('❌ Настройки подключения не сохранились на устройстве.')
+        return
+      }
+      showConnection(config)
+      setSyncMsg('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
+    } catch (e) { setSyncMsg('❌ ' + (e as Error).message) }
+    finally { syncBusy.current = false; setSavingConnection(false) }
+  }
+
+  const doSync = async (allowCreate = false) => {
+    if (!saved || changed || syncBusy.current || (allowCreate && (createOffer?.config !== saved || createConsent.current !== createOffer))) return
+    if (allowCreate) {
+      // Consume authorization synchronously: two clicks can arrive before React re-renders.
+      createConsent.current = null
+      const current = readSyncConfigWitness()?.config ?? null
+      if (!sameSyncTarget(saved, current)) {
+        offerCreate(null)
+        showConnection(current)
+        setSyncMsg('❌ Настройки подключения изменились на устройстве. Проверьте текущий код.')
+        return
+      }
+    }
+    syncBusy.current = true
+    // Keep an explicit Create panel and its preceding message in place, disabled,
+    // while publishing. Removing it immediately lets a second physical click hit another control.
+    if (!allowCreate) { offerCreate(null); setSyncMsg('Обмениваюсь записями…') }
+    setBusy(true)
+    let nextOffer: SyncConfig | null = null
+    let stamp: ReturnType<typeof stampSyncConfig> | undefined
+    try {
+      const { connection, snapshot } = await withJournalMutation(() => ({
+        connection: requireSyncTarget(saved),
+        snapshot: captureJournalSnapshot(assertBeansIdle),
+      }))
       const result = await runSync({
-        fetchMerged: () => syncAll(saved, snapshot.data),
+        fetchMerged: () => {
+          requireSyncTarget(saved)
+          // Recheck after each awaited read, immediately before dispatching a write.
+          return syncAll(saved, snapshot.data, allowCreate, () => { requireSyncTarget(saved) })
+        },
         applyLocal: merged => withJournalMutation(() => {
           assertBeansIdle()
           assertLocalJournalWritable()
+          // The remote write is already acknowledged; do not apply its data
+          // to a local journal whose saved connection now points elsewhere.
+          requireSyncTarget(saved)
           if (appliedBaselineChanged(snapshot.baseline)) {
             throw new Error('Данные изменились во время обмена. Локальные записи не перезаписаны. Повторите обмен.')
           }
           const failures = applyLocalData(merged)
-          if (!failures.length) onMerged(merged)
+          if (!failures.length) {
+            onMerged(merged)
+            stamp = stampSyncConfig(connection, new Date().toISOString())
+          }
           return failures
         }),
-        // The UI projection is already published under the same lock as the local write.
+        // Projection and conditional timestamp are committed under the same lock.
         onMerged: () => undefined,
-        saveConfig: () => {
-          const config = { ...saved, lastSyncAt: new Date().toISOString() }
-          if (!saveSyncConfig(config)) return false
-          setSaved(config)
-          return true
-        },
+        // Intentionally preserved newer settings are not a persistence failure.
+        saveConfig: () => stamp?.status === 'saved' || stamp?.status === 'preserved',
       })
-      setSyncMsg(result.message)
-    } catch (e) { setSyncMsg('❌ ' + (e as Error).message) }
-    setBusy(false)
+      const current = readSyncConfigWitness()?.config ?? null
+      showConnection(current)
+      const preserved = stamp?.status === 'preserved'
+      const switched = !sameSyncTarget(saved, current)
+      setSyncMsg(result.message + (result.apply && (preserved || switched)
+        ? ' Настройки подключения или время другого обмена изменились; текущие настройки не перезаписаны.'
+        : !result.apply && switched ? ' Сервер подтвердил обмен по прежнему подключению.' : ''))
+    } catch (e) {
+      const current = readSyncConfigWitness()?.config ?? null
+      showConnection(current)
+      if (e instanceof SyncJournalUnavailableError && sameSyncTarget(saved, current)) nextOffer = current
+      setSyncMsg('❌ ' + (e as Error).message + (!sameSyncTarget(saved, current)
+        ? ' Настройки подключения изменились на устройстве. Проверьте текущий код.'
+        : ''))
+    } finally {
+      offerCreate(nextOffer)
+      syncBusy.current = false
+      setBusy(false)
+    }
   }
 
   const exportJson = async (memoryOnly = false) => {
@@ -314,28 +382,39 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           ? `Последний успешный обмен: ${lastSync.toLocaleString('ru-RU')}.`
           : 'Настройки сохранены. Последний успешный обмен не записан.'}</p>}
         {saved && <p className="small">Чтобы получить свежие записи, нажмите «Обновить журнал» и на втором устройстве.</p>}
-        {saved && <button className="btn" disabled={!ready || busy || changed} onClick={doSync}>
+        {saved && <button className="btn" disabled={!ready || busy || savingConnection || changed} onClick={() => void doSync()}>
           {busy ? 'Обновляю журнал…' : 'Обновить журнал'}
         </button>}
         {saved && changed && <p>Сохраните изменения, прежде чем обновлять журнал.</p>}
+        <p className="settings-feedback small" role="status">{syncMsg}</p>
+        {saved && !changed && createOffer?.config === saved && <div aria-busy={busy}>
+          <p>На втором устройстве откройте «Настройки своего сервера», введите код первого устройства, сохраните настройки и нажмите «Обновить журнал». Если это первое устройство и вы хотите начать новый журнал, подтвердите его создание на сервере.</p>
+          <button type="button" className="btn secondary" disabled={busy} onClick={() => void doSync(true)}>Создать новый журнал на сервере</button>
+          <button type="button" className="btn secondary" disabled={busy} onClick={() => {
+            if (syncBusy.current) return
+            offerCreate(null)
+            setSyncMsg('Создание нового журнала отменено. Записи остались на устройстве.')
+          }}>Не создавать</button>
+          {busy && <p className="small" aria-live="polite">Создаю новый журнал…</p>}
+        </div>}
         <details>
           <summary>{saved ? 'Настройки своего сервера' : 'Настроить свой сервер'}</summary>
           <p>Нужен уже настроенный проект Supabase. Откройте его и нажмите Connect, чтобы скопировать адрес и публичный ключ.</p>
 
-          <fieldset className="settings-sync-fields" disabled={busy} aria-label="Подключение к своему серверу">
+          <fieldset className="settings-sync-fields" disabled={busy || savingConnection} aria-label="Подключение к своему серверу">
             <label htmlFor={id + '-url'}>Адрес проекта Supabase</label>
             <input id={id + '-url'} type="url" inputMode="url" autoCapitalize="none" spellCheck={false}
-              aria-describedby={id + '-url-help'} value={c.url} onChange={e => setC({ ...c, url: e.target.value })} placeholder="https://xxx.supabase.co" />
+              aria-describedby={id + '-url-help'} value={c.url} onChange={e => { offerCreate(null); setC({ ...c, url: e.target.value }) }} placeholder="https://xxx.supabase.co" />
             <small id={id + '-url-help'}>Вставьте Project URL из окна Connect.</small>
 
             <label htmlFor={id + '-key'}>Публичный ключ Supabase</label>
             <input id={id + '-key'} autoCapitalize="none" spellCheck={false}
-              aria-describedby={id + '-key-help'} value={c.anonKey} onChange={e => setC({ ...c, anonKey: e.target.value })} placeholder="sb_publishable_…" />
+              aria-describedby={id + '-key-help'} value={c.anonKey} onChange={e => { offerCreate(null); setC({ ...c, anonKey: e.target.value }) }} placeholder="sb_publishable_…" />
             <small id={id + '-key-help'}>Вставьте Publishable key или старый ключ anon. Не вставляйте Secret key или service_role.</small>
 
             <label htmlFor={id + '-code'}>Код подключения</label>
             <input ref={syncCodeRef} id={id + '-code'} autoCapitalize="characters" spellCheck={false} autoComplete="off"
-              aria-describedby={id + '-code-help'} value={c.code} onChange={e => setC({ ...c, code: e.target.value })} placeholder="BM-…" />
+              aria-describedby={id + '-code-help'} value={c.code} onChange={e => { offerCreate(null); setC({ ...c, code: e.target.value }) }} placeholder="BM-…" />
             <small id={id + '-code-help'}>На первом устройстве создайте код. На втором введите тот же код, адрес и публичный ключ. Не отправляйте код посторонним.</small>
             {!c.code && <button type="button" className="btn secondary" onClick={() => {
               const code = genCode()
@@ -344,11 +423,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             }}>Создать код подключения</button>}
           </fieldset>
           <p>Сохранение не отправляет записи. Для обмена нажмите «Обновить журнал» на каждом устройстве.</p>
-          <button className="btn secondary" disabled={!ready || busy || !changed} onClick={saveConnection}>
-            Сохранить настройки
+          <button className="btn secondary" disabled={!ready || busy || savingConnection || !changed} onClick={saveConnection}>
+            {savingConnection ? 'Сохраняю настройки…' : 'Сохранить настройки'}
           </button>
         </details>
-        <p className="settings-feedback small" role="status">{syncMsg}</p>
         <details>
           <summary>Что синхронизируется</summary>
           <p>Журнал завариваний, рецепты, зерно и сессии каппинга. Отдельные профили воды, концентраты, личные оценки CVA и отметки «Повторить / Доработать» переносите через копию.</p>
