@@ -214,7 +214,7 @@ test('loads Bench only on demand and isolates a failed chunk from other routes',
     await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
     expect(requested.some(path => benchChunk.test(path))).toBe(false)
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
-    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await page.evaluate(() => { location.hash = '#/bench' })
     await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
     expect(requested.some(path => benchChunk.test(path))).toBe(true)
   } finally { await context.close() }
@@ -230,7 +230,7 @@ test('loads Bench only on demand and isolates a failed chunk from other routes',
     const page = await broken.newPage()
     await page.goto('/#/')
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
-    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await page.evaluate(() => { location.hash = '#/bench' })
     await expect(page.getByRole('heading', { name: 'Не удалось открыть AI Test Bench', exact: true })).toBeVisible()
     expect(blocked).toBeGreaterThan(0)
     await page.getByRole('button', { name: 'Вернуться в лабораторию', exact: true }).click()
@@ -255,7 +255,7 @@ test('first Bench visit works offline after service worker installation', async 
     const notice = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await notice.isVisible()) await notice.click()
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('button', { name: 'Лаборатория', exact: true }).click()
-    await page.getByRole('button', { name: 'AI-тест', exact: true }).click()
+    await page.evaluate(() => { location.hash = '#/bench' })
     await expect(page.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
   } finally { await context.close() }
 })

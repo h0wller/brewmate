@@ -1,15 +1,30 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
-test('live Lab exposes its existing tools in three labelled keyboard groups at 320px', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
+for (const width of [320, 390]) test(`live Lab groups daily tasks and preserves direct engineering routes at ${width}px`, async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const unwanted: string[] = []
+  const cuppingStatus: string[] = []
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue()
+    // The existing cupping screen independently checks its room availability.
+    if (url.origin === origin && url.pathname === '/api/cupping-room' && url.searchParams.get('path') === '/status' && route.request().method() === 'GET') {
+      cuppingStatus.push(url.href)
+      return route.abort()
+    }
+    unwanted.push(url.href)
+    return route.abort()
+  })
+  await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
   await page.goto('/#/lab')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
   const groups = [
-    ['Чашка', 'Вода', 'Каппинг'],
-    ['Зерно и помол', 'Зерно', 'Справочник', 'Моя кофемолка', 'Анализ помола'],
-    ['Служебные инструменты', 'Настройки', 'AI-тест', 'Настройки AI'],
+    ['Зерно', 'Зерно', 'Справочник'],
+    ['Вода и оборудование', 'Вода', 'Моя кофемолка'],
+    ['Измерения', 'Анализ помола'],
+    ['Каппинг', 'Каппинг'],
   ]
   await expect(main.getByRole('region')).toHaveCount(groups.length)
   for (const [heading, ...tools] of groups) {
@@ -23,25 +38,49 @@ test('live Lab exposes its existing tools in three labelled keyboard groups at 3
       expect(box?.height).toBeGreaterThanOrEqual(44)
     }
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-  const cup = main.getByRole('button', { name: 'Каппинг', exact: true })
-  await cup.focus()
+  await expect(main.getByText('AI-тест', { exact: true })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Настройки AI', exact: true })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  expect(unwanted).toEqual([])
+  expect(cuppingStatus).toEqual([])
+  // Primary destinations are one tap; browser Back uses the existing hashes.
+  for (const [name, hash] of [['Зерно', '#/beans'], ['Вода', '#/lab/water'], ['Каппинг', '#/cupping']]) {
+    await main.getByRole('button', { name, exact: true }).click()
+    await expect.poll(() => new URL(page.url()).hash).toBe(hash)
+    await page.goBack()
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/lab')
+    await expect(main.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
+  }
+  const bean = main.getByRole('button', { name: 'Зерно', exact: true })
+  await bean.focus()
   await page.keyboard.press('Tab')
-  await expect(main.getByRole('button', { name: 'Зерно', exact: true })).toBeFocused()
+  await expect(main.getByRole('button', { name: 'Справочник', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#\/beans$/)
+  await expect(page).toHaveURL(/#\/lab\/glossary$/)
+  await page.goBack()
+  await main.getByRole('button', { name: 'Настройки', exact: true }).click()
+  await expect(page).toHaveURL(/#\/settings$/)
+  await main.getByRole('button', { name: 'Распознавание этикеток и AI' }).click()
+  await expect(page).toHaveURL(/#\/ai$/)
+  // Direct legacy entry points stay reachable without the Lab disclosure.
+  await page.goto('/#/bench')
+  await expect(main.getByRole('heading', { name: 'AI Test Bench', exact: true })).toBeVisible()
+  await page.goto('/#/ai')
+  await expect(main.getByRole('heading', { name: 'Расширенные настройки AI', exact: true })).toBeVisible()
+  expect(unwanted).toEqual([])
 })
 
-test('desktop Lab gives each tool group a readable column', async ({ page }) => {
+test('desktop Lab gives four task groups readable columns', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/#/lab')
   const groups = page.getByRole('main').getByRole('region')
-  await expect(groups).toHaveCount(3)
+  await expect(groups).toHaveCount(4)
   const columns = await groups.evaluateAll(nodes => nodes.map(node => {
     const { y, width } = node.getBoundingClientRect()
     return { y, width }
   }))
-  expect(new Set(columns.map(column => column.y)).size).toBe(1)
+  expect(new Set(columns.map(column => column.y)).size).toBe(2)
   for (const column of columns) expect(column.width).toBeGreaterThanOrEqual(280)
 })
 
@@ -451,7 +490,7 @@ test('both Lab tool cards share one style with readable 44px headers and keyboar
   await page.route(/coffeejson\.org/, route => route.abort())
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/#/lab')
-  const cards = page.locator('.bmux-lab-home details.card.lab-tool-card')
+  const cards = page.locator('.bmux-lab-group details.card.lab-tool-card')
   const r2 = cards.filter({ hasText: 'DiFluid R2: живые показания' })
   const catalog = cards.filter({ hasText: 'Каталог оборудования' })
   await expect(cards).toHaveCount(2)
@@ -481,7 +520,7 @@ test('both Lab tool cards share one style with readable 44px headers and keyboar
         viewport: window.innerWidth,
       }
     }))
-    expect(metrics.map(metric => metric.title)).toEqual(['DiFluid R2: живые показания', 'Каталог оборудования'])
+    expect(metrics.map(metric => metric.title)).toEqual(['Каталог оборудования', 'DiFluid R2: живые показания'])
     for (const metric of metrics) {
       expect(metric.height).toBeGreaterThanOrEqual(44)
       expect(metric.minHeight).toBe('44px')

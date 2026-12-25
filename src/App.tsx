@@ -38,7 +38,7 @@ import { BeansList } from './BeansList'
 import { BeanView } from './BeanView'
 import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
-import { FirstBagEntry } from './FirstBagEntry'
+import { TodayBagEntry } from './ui/shell/TodayBagEntry'
 import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
@@ -859,23 +859,36 @@ export default function App() {
       case 'brew': {
         const presence = (current: readonly Recipe[]) =>
           readPreparedV60SessionPresence(() => window.localStorage, current.map(r => r.id), activeBrewSessionKey)
-        const prepared = !prebrewBlocked && typeof rawRecipes === 'string'
-          ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: presence(recipes) })
-          : null
+        const sessionPresence = presence(recipes)
         const active = recipes.flatMap(recipe => {
           try {
             const status = getActiveBrewSessionStatus(window.localStorage, recipe.id)
             return status ? [{ recipe, status }] : []
           } catch { return [] }
         })
+        const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string'
+          ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: sessionPresence })
+          : null
+        const firstBagPrimary = !active.length && !prepared && sessionPresence === 'none' &&
+          !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length
         return (
         <div className="today">
           <div className="today-title">
             <h1>Сегодня</h1>
             <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
           </div>
-          <FirstBagEntry onConfirm={createBean} />
-          {beanCommandError && <p role="alert">{beanCommandError}</p>}
+          {active.length > 0 ? (
+            <section aria-labelledby="today-active-brews">
+              <h2 id="today-active-brews">Текущие чашки</h2>
+              {active.map(({ recipe, status }) => (
+                <button type="button" className={active.length === 1 ? 'btn' : 'btn secondary'} key={recipe.id}
+                  onClick={() => navigate({ name: 'timer', id: recipe.id })}>
+                  {status === 'done' ? 'Записать в журнал' : 'Продолжить'} · {recipe.title}
+                </button>
+              ))}
+            </section>
+          ) : null}
+          {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
           {prepared && <PreparedV60Card
             model={prepared}
             grindLabel={formatGrind(prepared.recipe.grind)}
@@ -897,17 +910,15 @@ export default function App() {
           />}
           {prebrewBlocked && <p role="status">Быстрый переход недоступен. Продолжите текущую чашку или выберите план в разделе «Рецепты».</p>}
           {recipesUnavailable && <p role="status">Не удалось прочитать список рецептов. Проверьте доступ к хранилищу.</p>}
-          {active.length > 0 ? (
-            <section aria-labelledby="today-active-brews">
-              <h2 id="today-active-brews">Текущие чашки</h2>
-              {active.map(({ recipe, status }) => (
-                <button type="button" className="btn secondary" key={recipe.id}
-                  onClick={() => navigate({ name: 'timer', id: recipe.id })}>
-                  {status === 'done' ? 'Записать в журнал' : 'Продолжить'} · {recipe.title}
-                </button>
-              ))}
-            </section>
-          ) : null}
+          {active.length === 0 && sessionPresence !== 'none' && !prebrewBlocked && (
+            <p role="status">Незавершённое заваривание не удалось прочитать. Проверьте рецепт, исходные данные не изменены.</p>
+          )}
+          {!active.length && !prepared && !firstBagPrimary && (
+            sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0
+              ? <button type="button" className="btn" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>
+              : <button type="button" className="btn" onClick={openBrew}>Выбрать рецепт</button>
+          )}
+          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
           <WeeklySummary logs={logs} />
         </div>
         )

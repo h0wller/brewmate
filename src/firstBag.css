@@ -132,3 +132,60 @@
   padding: 6px 8px;
 }
 html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+
+/* One entry form, with optional photo assistance rather than a scan wizard. */
+.compact-bag.card { gap: 12px; }
+.compact-bag-photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.compact-bag-photo-actions .btn { min-inline-size: 0; line-height: 1.25; padding-inline: 8px; }
+.compact-bag-form { gap: 12px; }
+.compact-bag-form > label { gap: 4px; }
+.compact-bag-form input { font-size: 16px; }
+.compact-bag-photo { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; }
+.compact-bag-photo:not(:has(img)) { grid-template-columns: 1fr; }
+.compact-bag-photo img { display: block; width: 64px; height: 76px; object-fit: contain; border-radius: 6px; }
+.compact-bag-photo-controls { display: grid; gap: 2px; min-width: 0; }
+.compact-bag-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; }
+.compact-bag-inline button, .compact-bag-enhance, .compact-bag-photo-controls .linkBtn { min-height: 44px; }
+.compact-bag-status { border-inline-start: 2px solid var(--accent); padding-inline-start: 8px; }
+.compact-bag-details { border-block: 1px solid var(--line, var(--bmux-muted)); }
+.compact-bag-details[open] { padding-bottom: 12px; }
+.compact-bag-details > summary { min-block-size: 44px; align-content: center; }
+.compact-bag-raw { font-size: .875rem; }
+.compact-bag-raw > summary { min-block-size: 44px; align-content: center; }
+.compact-bag .compact-bag-save { min-block-size: 48px; }
+.compact-bag-inputs { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.compact-bag-photo-view { background: transparent; border: none; padding: 0; cursor: zoom-in; }
+.compact-bag-photo.photo-expanded { grid-template-columns: 1fr; }
+.compact-bag-photo-view.expanded { cursor: zoom-out; }
+.compact-bag-photo-view.expanded img { width: 100%; height: min(32vh, 240px); object-fit: contain; }
+.compact-bag-brief { display: block; padding: 4px 0 0 13px; color: var(--bmux-muted); overflow-wrap: anywhere; line-height: 1.4; }
+.compact-bag-details[open] .compact-bag-brief { display: none; }
+.compact-bag-read-label { font-weight: 600; font-size: .9rem; }
+.compact-bag-details > summary, .compact-bag-raw > summary {
+  list-style: none;
+  position: relative;
+  padding-inline-start: 20px;
+}
+.compact-bag-details > summary::-webkit-details-marker, .compact-bag-raw > summary::-webkit-details-marker { display: none; }
+.compact-bag-details > summary::before, .compact-bag-raw > summary::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 3px;
+  inset-block-start: 17px;
+  width: 7px;
+  height: 7px;
+  border-block-start: 1.5px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.compact-bag-details[open] > summary::before, .compact-bag-raw[open] > summary::before { transform: rotate(135deg); }
+.compact-bag-brief { padding-inline-start: 0; }
+.label-crop-editor { display: grid; gap: 6px; min-width: 0; justify-items: stretch; }
+.label-crop-editor h3 { margin: 0; font-size: 1rem; }
+.label-crop-stage { position: relative; justify-self: center; display: inline-block; max-width: 100%; width: fit-content; line-height: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
+.label-crop-stage img { display: block; max-width: 100%; max-height: 43vh; width: auto; height: auto; object-fit: contain; pointer-events: none; user-select: none; }
+.label-crop-selection { position: absolute; border: 2px solid #f4d653; outline: 1px solid #17221f; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .65); pointer-events: none; }
+.compact-bag-photo-view { cursor: zoom-in; }
+.compact-bag-form.editing > :not(.label-crop-editor) { display: none; }
+.label-crop-keyboard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.label-crop-keyboard.shown { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
