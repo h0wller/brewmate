@@ -438,7 +438,7 @@ test.describe('Starter origin from the lot card', () => {
       await other.close()
       await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
 
-      await expect(page.getByRole('heading', { name: 'Редактирование рецепта', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Новый рецепт', exact: true })).toBeVisible()
       const origin = originPanel(page)
       await expect(origin).toBeVisible()
       await expect(origin).toContainText('Базовый план · Стартовый рецепт BrewMate')
@@ -454,6 +454,9 @@ test.describe('Starter origin from the lot card', () => {
       await page.screenshot({ path: info.outputPath('starter-origin-v60-editor.png') })
       await expectNoOverflow(page)
 
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
       const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
       expect(saved.planOrigin).toMatchObject({ kind: 'base', source: 'Стартовый рецепт BrewMate' })
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toHaveLength(1)
@@ -502,6 +505,9 @@ test.describe('Starter origin from the lot card', () => {
       await expect(origin).not.toContainText('подобран')
       await page.screenshot({ path: info.outputPath('starter-origin-switch-editor.png') })
 
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
       const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
       await page.goto('/#/brew/' + saved.id)
       await expect(page.getByRole('timer')).toHaveText('0:00')

@@ -172,7 +172,7 @@ test('a bean saved through the editor can be brewed through its generated recipe
   await page.getByRole('button', { name: 'V60', exact: true }).click()
   await page.getByRole('button', { name: '15 г', exact: true }).click()
   await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Новый рецепт' })).toBeVisible()
   const records = () => page.evaluate(() => ({
     beans: JSON.parse(localStorage.getItem('brewmate.beans.v1') ?? '[]'),
     recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'),
@@ -180,11 +180,12 @@ test('a bean saved through the editor can be brewed through its generated recipe
   }))
   const { beans } = await records()
   expect(beans).toMatchObject([{ name: title, notes: note, roastDate: '2026-12-10' }])
+  expect((await records()).recipes).toEqual([])
+  await page.getByLabel('Название', { exact: true }).fill('Кения · рабочий рецепт')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect.poll(records).toMatchObject({
     recipes: [{ beanId: beans[0].id, beanRoastDate: '2026-12-10', method: 'v60', doseG: 15 }],
   })
-  await page.getByLabel('Название', { exact: true }).fill('Кения · рабочий рецепт')
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.getByText('Кения · рабочий рецепт', { exact: true }).click()
   const start = page.getByRole('button', { name: 'Старт', exact: true })
   await expect(start).toBeEnabled()
@@ -217,8 +218,10 @@ test('does not create a V60 recipe using an out-of-date bean card', async ({ con
   expect(await readRecipes()).toEqual([])
   await expect(b.getByLabel('Дата обжарки')).toHaveValue('2026-12-15')
   await b.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
-  await expect(b.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible()
-  expect(await readRecipes()).toMatchObject([{ beanRoastDate: '2026-12-15', method: 'v60' }])
+  await expect(b.getByRole('heading', { name: 'Новый рецепт' })).toBeVisible()
+  expect(await readRecipes()).toEqual([])
+  await b.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect.poll(readRecipes).toMatchObject([{ beanRoastDate: '2026-12-15', method: 'v60' }])
 })
 
 test('does not create a recipe when the bean was deleted in another tab', async ({ context, page }) => {
@@ -258,13 +261,20 @@ test('creates a recipe from an unchanged bean without losing recipes added in an
     await tab.getByRole('button', { name: 'V60', exact: true }).click()
     await tab.getByRole('button', { name: dose, exact: true }).click()
     await tab.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
-    await expect(tab.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible({ timeout: 5000 })
+    await expect(tab.getByRole('heading', { name: 'Новый рецепт' })).toBeVisible({ timeout: 5000 })
   }
   const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
   await create(page, '15 г')
+  await create(second, '18 г')
+  expect(await recipes()).toEqual([])
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/recipes$/)
   const [original] = await recipes()
   expect(original).toMatchObject({ method: 'v60', doseG: 15 })
-  await create(second, '18 г')
+  await second.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(second.getByRole('button', { name: 'Обновить список и сохранить', exact: true })).toBeVisible()
+  await second.getByRole('button', { name: 'Обновить список и сохранить', exact: true }).click()
+  await expect(second).toHaveURL(/#\/recipes$/)
   const rows = await recipes()
   expect(rows).toEqual([expect.objectContaining({ method: 'v60', doseG: 18, beanId: original.beanId }), original])
   expect(rows[0].id).not.toBe(original.id)
@@ -289,23 +299,74 @@ test('rejects overlapping recipe creation until the first tab finishes', async (
   }, lock)
   await expect.poll(() => holder.evaluate(() => 'releaseBeanWitness' in window)).toBe(true)
   const create = (tab: typeof page) => tab.getByRole('button', { name: 'Создать рецепт', exact: true })
-  const editor = (tab: typeof page) => tab.getByRole('heading', { name: 'Редактирование рецепта' })
+  const editor = (tab: typeof page) => tab.getByRole('heading', { name: 'Новый рецепт' })
   for (const [tab, dose] of [[page, '15 г'], [b, '18 г']] as const) {
     await tab.getByRole('button', { name: 'V60', exact: true }).click()
     await tab.getByRole('button', { name: dose, exact: true }).click()
   }
-  await create(page).click()
+  await create(page).click();await create(b).click()
+  await expect(editor(page)).toBeVisible();await expect(editor(b)).toBeVisible()
+  const save = (tab: typeof page) => tab.getByRole('button', { name: 'Сохранить', exact: true })
+  await save(page).click()
   await expect.poll(() => holder.evaluate(async name => (await navigator.locks.query()).pending?.filter(l => l.name === name).length, lock)).toBe(1)
-  await create(b).click()
-  await expect(b.getByRole('alert')).toContainText('В другой вкладке уже сохраняется рецепт')
-  await expect(editor(b)).toHaveCount(0)
+  await save(b).click()
+  await expect(b.getByRole('alert').filter({hasText:'В другой вкладке уже сохраняется рецепт'})).toBeVisible()
+  await expect(editor(b)).toBeVisible()
   const recipes = (tab: typeof page) => tab.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
   expect(await recipes(holder)).toEqual([])
   await holder.evaluate(() => (window as Window & { releaseBeanWitness?: () => void }).releaseBeanWitness?.())
-  await expect(editor(page)).toBeVisible()
+  await expect(page).toHaveURL(/#\/recipes$/)
   await expect.poll(() => recipes(b)).toMatchObject([{ doseG: 15 }])
   const [original] = await recipes(b)
-  await create(b).click()
-  await expect(editor(b)).toBeVisible()
+  await save(b).click()
+  await expect(b.getByRole('button',{name:'Обновить список и сохранить',exact:true})).toBeVisible()
+  await b.getByRole('button',{name:'Обновить список и сохранить',exact:true}).click()
   await expect.poll(() => recipes(holder)).toEqual([expect.objectContaining({ doseG: 18, beanId: original.beanId }), original])
+})
+
+
+test('leaving a locked seed and reopening the same route never commits abandoned plan',async({page,context})=>{
+  await page.goto('/#/beans');await openNewBean(page)
+  const beanURL=page.url(), title=page.getByLabel('Название',{exact:true})
+  const open=async()=>{for(const name of ['V60','15 г']){const choice=page.getByRole('button',{name,exact:true});if(await choice.getAttribute('aria-pressed')!=='true')await choice.click()} await page.getByRole('button',{name:'Создать рецепт',exact:true}).click();await expect(page.getByRole('heading',{name:'Новый рецепт'})).toBeVisible()}
+  const holder=await context.newPage();await holder.goto('/#/beans')
+  const lock='brewmate:journal-mutation:v1'
+  await holder.evaluate(name=>{void navigator.locks.request(name,()=>new Promise<void>(resolve=>Object.assign(window,{releaseSeedLock:resolve})))},lock)
+  await expect.poll(()=>holder.evaluate(()=> 'releaseSeedLock' in window)).toBe(true)
+  await open();await title.fill('QA отменённый план');await page.getByRole('button',{name:'Сохранить',exact:true}).click()
+  await expect.poll(()=>holder.evaluate(async name=>(await navigator.locks.query()).pending?.filter(l=>l.name===name).length,lock)).toBe(1)
+  page.once('dialog',d=>d.accept());await page.goBack();await expect(page).toHaveURL(beanURL)
+  await open();await title.fill('QA новый план')
+  await holder.evaluate(()=> (window as unknown as {releaseSeedLock:()=>void}).releaseSeedLock())
+  await expect.poll(()=>holder.evaluate(async name=>(await navigator.locks.query()).held?.filter(l=>l.name===name).length,lock)).toBe(0)
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))).toEqual([])
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(page).toHaveURL(/#\/recipes$/)
+  const rows=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'));expect(rows).toHaveLength(1);expect(rows[0].title).toBe('QA новый план')
+})
+
+for (const deletedSource of [false,true]) test(`seed ID collision requires explicit copy and ${deletedSource?'rejects deleted source':'preserves the competing row'}`,async({page})=>{
+  await page.goto('/#/beans');await openNewBean(page)
+  const beanId=decodeURIComponent(page.url().split('/').at(-1)!)
+  await page.getByRole('button',{name:'V60',exact:true}).click()
+  await page.getByRole('button',{name:'15 г',exact:true}).click()
+  // Test-only collision: exactly one generated seed ID, restored before Save/copy.
+  await page.evaluate(()=>{
+    const original=crypto.getRandomValues.bind(crypto)
+    Object.defineProperty(crypto,'getRandomValues',{configurable:true,value:(array:Uint8Array)=>{
+      if(array instanceof Uint8Array&&array.length===10){array.fill(0xa5);Object.defineProperty(crypto,'getRandomValues',{configurable:true,value:original});return array}
+      return original(array)
+    }})
+  })
+  await page.getByRole('button',{name:'Создать рецепт',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Новый рецепт'})).toBeVisible()
+  const title=page.getByLabel('Название',{exact:true});await title.fill('QA копия')
+  const competing={id:'a5'.repeat(10),title:'QA чужая запись',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:180,pourTo:250}],createdAt:1,futureField:'preserve'}
+  const raw=JSON.stringify([competing]);await page.evaluate(raw=>localStorage.setItem('brewmate.recipes.v1',raw),raw)
+  const read=()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click()
+  const copy=page.getByRole('button',{name:'Сохранить как новый',exact:true});await expect(copy).toBeVisible();expect(await read()).toBe(raw)
+  if(deletedSource)await page.evaluate(id=>localStorage.setItem('brewmate.deleted.v1',JSON.stringify({[id]:Date.now()})),beanId)
+  await copy.click()
+  if(deletedSource){await expect(page.getByRole('alert').filter({hasText:'Исходное зерно изменилось или удалено'})).toBeVisible();await expect(title).toHaveValue('QA копия');expect(await read()).toBe(raw)}
+  else{await expect(page).toHaveURL(/#\/recipes$/);const rows=JSON.parse((await read())!);expect(rows).toHaveLength(2);expect(rows[1]).toEqual(competing);expect(rows[0]).toMatchObject({title:'QA копия',beanId});expect(rows[0].id).not.toBe(competing.id)}
 })
