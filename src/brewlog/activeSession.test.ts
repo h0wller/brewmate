@@ -401,3 +401,15 @@ describe('draft plan binding',()=>{
     expect(storage.getItem(key)).toBe(encoded)
   })
 })
+
+it('unconfirmed time gaps survive a round trip; a malformed list blocks without erasing the draft', () => {
+  const rows = new Map<string, string>()
+  const storage = { getItem: (k: string) => rows.get(k) ?? null, setItem: (k: string, v: string) => void rows.set(k, v) }
+  const key = activeBrewSessionKey('v60')
+  saveActiveBrewSession(storage, { recipeId: 'v60', planWitness: 'w', status: 'pause', elapsed: 5, savedAt: 1, samples: [], gaps: [{ at: 5, s: 60 }] })
+  expect(inspectBrewPlan(storage, 'v60', 'w')).toMatchObject({ kind: 'match', session: { gaps: [{ at: 5, s: 60 }] } })
+  const bad = rows.get(key)!.replace('"s":60', '"s":-60')
+  rows.set(key, bad)
+  expect(inspectBrewPlan(storage, 'v60', 'w')).toMatchObject({ kind: 'blocked', reason: 'unreadable' })
+  expect(rows.get(key)).toBe(bad)
+})

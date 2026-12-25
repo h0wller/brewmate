@@ -11,6 +11,7 @@ import {
   clearActiveBrewSession,
   projectActiveBrewSession,
   saveActiveBrewSession,
+  type TimeGap,
 } from './brewlog/activeSession'
 import { needsWakeLock, type TimerStatus } from './wakeLock'
 import { protectsBrewTimerSession, setBrewTimerActivity } from './pwa/timerActivity'
@@ -18,6 +19,9 @@ import { reportStorageError } from './storageError'
 import { uid } from './storage'
 import { stableJson } from './sync/merge'
 import { holdBrewSessionLock } from './brewlog/activeSessionLock'
+
+// Below this, wall/monotonic disagreement is NTP noise or scheduling, not a lost interval.
+const CLOCK_SLACK_S = 2
 
 export const fmt = (s: number) =>
   `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -84,9 +88,14 @@ export function useBrewTimer(recipe: Recipe) {
   const startAt = useRef(0)
   const lastPersistAt = useRef(0)
   const lastObservedWall = useRef(0)
-  // Notice clock correction at the receipt boundary as well as polling; a
-  // notification can arrive before the next 200ms timer observation.
-  const lastLiveWall = useRef(0)
+  // V60/Switch count on the monotonic clock; wall time only reveals what it missed.
+  const lastMono = useRef(0)
+  const startMono = useRef(0)
+  const gaps = useRef<TimeGap[]>([])
+  // Live trace is not restored. Its ordering-only edges belong to this process,
+  // never to the durable gap or saved-sample coordinates.
+  const liveGapEdges = useRef(new WeakMap<TimeGap, number>())
+  const [gapS, setGapS] = useState<number | null>(null) // null: duration is certain
   const lastObservedElapsed = useRef(0)
   const prevStep = useRef(-1)
   const clearLive = useCallback(() => {
@@ -98,21 +107,42 @@ export function useBrewTimer(recipe: Recipe) {
     setFlow(null)
   }, [])
 
-  const reconcileLiveClock = useCallback((now: number, receipt?: number) => {
-    const previous = Math.max(lastObservedWall.current, lastLiveWall.current)
-    lastLiveWall.current = now
-    if (now >= previous) return
-    // Keep elapsed time and earlier actual samples intact, even if a
-    // notification arrived between the last two timer ticks. A fresh epoch
-    // retains the true (possibly lower) wall receipt timestamp, with no join.
-    base.current = Math.max(lastObservedElapsed.current,
-      liveTrace.current.segments.at(-1)?.at(-1)?.t ?? 0,
-      samples.current.at(-1)?.t ?? 0)
-    startAt.current = receipt ?? now
+  const setGaps = useCallback((next: TimeGap[]) => {
+    gaps.current = next
+    setGapS(next.length ? next.reduce((sum, gap) => sum + gap.s, 0) : null)
+  }, [])
+
+  // Saved samples keep tenths: an already saved point must not end up past
+  // this boundary. Display-only coordinates must not inflate it.
+  const gapEdge = useCallback((elapsed: number) => Math.ceil(10 * Math.max(elapsed,
+    samples.current.at(-1)?.t ?? 0)) / 10, [])
+
+  /* One observation of a running V60/Switch brew, from a tick, receipt or button. */
+  const observe = useCallback((now: number) => {
+    const mono = performance.now()
+    const step = Math.max(0, mono - lastMono.current) / 1000
+    const wallStep = (now - lastObservedWall.current) / 1000
+    const next = base.current + Math.max(0, mono - startMono.current) / 1000
+    if (wallStep - step > CLOCK_SLACK_S) {
+      // Sleep with a frozen timer and a clock change look identical: ask, don't guess.
+      // The rounded curve boundary is an ordering aid, not elapsed brew time.
+      // Adding even one tenth here can round the journal duration up to another second.
+      const gap = { at: gapEdge(lastObservedElapsed.current), s: wallStep - step }
+      const lastLiveT = liveTrace.current.segments.at(-1)?.at(-1)?.t ?? 0
+      liveGapEdges.current.set(gap, Math.ceil(10 * Math.max(gap.at, lastLiveT)) / 10)
+      setGaps([...gaps.current, gap])
+      breakLiveTrace(liveTrace.current)
+    }
+    if (wallStep < 0) {
+      // A fresh epoch keeps the true (lower) receipt timestamp, with no join.
+      beginLiveReceiptEpoch(liveTrace.current)
+      clearLive()
+    }
+    lastMono.current = mono
     lastObservedWall.current = now
-    beginLiveReceiptEpoch(liveTrace.current)
-    clearLive()
-  }, [clearLive])
+    lastObservedElapsed.current = next
+    return next
+  }, [clearLive, setGaps, gapEdge])
 
   const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
     if (!manualFinish) {
@@ -124,15 +154,21 @@ export function useBrewTimer(recipe: Recipe) {
     const now = Date.now()
     const receipt = reading.evidence?.receivedAtMs
     const freshReceipt = receipt !== undefined && Number.isSafeInteger(receipt) && receipt <= now && now - receipt <= LIVE_MAX_GAP_MS
-    if (statusRef.current === 'run') reconcileLiveClock(now, freshReceipt ? receipt : undefined)
+    const elapsedNow = statusRef.current === 'run' ? observe(now) : 0
     if (!freshReceipt) { clearLive(); return }
     if (statusRef.current === 'run') {
       // Only the receipt time advances the fact chart, never timer polling.
-      const t = receipt < startAt.current ? -1 : base.current + (receipt - startAt.current) / 1000
-      const accepted = appendLiveReading(liveTrace.current, reading, t, now)
+      const gap = gaps.current.at(-1)
+      // Curve ordering is independent of the timer. While it catches up to a
+      // rounded boundary after confirmation, later receipts may share that
+      // coordinate, but must not go backwards or add time to the brew.
+      const lastCurveT = liveTrace.current.segments.at(-1)?.at(-1)?.t ?? 0
+      const sampleT = Math.max(gap ? gap.at + 0.1 : 0, elapsedNow - (now - receipt) / 1000)
+      const liveFloor = gap ? (liveGapEdges.current.get(gap) ?? gap.at) + 0.1 : 0
+      const accepted = appendLiveReading(liveTrace.current, reading, Math.max(lastCurveT, liveFloor, sampleT), now)
       // Preserve the saved curve's cadence and evidence without recording the same
       // receipt repeatedly at unrelated timer ticks.
-      if (accepted) recordSample(samples.current, t, reading)
+      if (accepted) recordSample(samples.current, sampleT, reading)
       const observed = liveTraceStatus(liveTrace.current, now)
       if (!observed.fresh) { clearLive(); return }
       if (accepted) setLiveSnapshot({ trace: copyLiveTrace(liveTrace.current), current: observed })
@@ -140,24 +176,22 @@ export function useBrewTimer(recipe: Recipe) {
     }
     liveRef.current = reading
     setLiveGState(reading.g)
-  }, [clearLive, manualFinish, reconcileLiveClock])
+  }, [clearLive, manualFinish, observe])
 
 
-  // A backwards wall-clock jump must not erase already observed brew time.
-  // Re-anchor the live run at the last observation; unobserved time during
-  // the correction is unknown. Keep existing forward/cold-start semantics.
+  // Other methods keep wall time: a backwards jump must not erase observed brew time.
   const elapsedAt = useCallback((now: number) => {
-    if (manualFinish) reconcileLiveClock(now)
-    else if (now < lastObservedWall.current) {
+    if (manualFinish) return observe(now)
+    if (now < lastObservedWall.current) {
       base.current = lastObservedElapsed.current
       startAt.current = now
     }
     const observed = Math.max(lastObservedElapsed.current, base.current + Math.max(0, now - startAt.current) / 1000)
-    const next = manualFinish ? observed : Math.min(total, observed)
+    const next = Math.min(total, observed)
     lastObservedWall.current = now
     lastObservedElapsed.current = next
     return next
-  }, [manualFinish, total, reconcileLiveClock])
+  }, [manualFinish, total, observe])
 
   const persistSession = useCallback((nextStatus: 'run' | 'pause' | 'done', nextElapsed: number, entryId?: string) => {
     const savedAt = Date.now()
@@ -173,6 +207,7 @@ export function useBrewTimer(recipe: Recipe) {
       planWitness: currentWitness,
       status: nextStatus,
       entryId,
+      gaps: gaps.current,
       waterSnapshot: water.current,
       elapsed: Math.max(0, nextElapsed),
       savedAt,
@@ -200,13 +235,21 @@ export function useBrewTimer(recipe: Recipe) {
         transitionStatus('idle')
         return
       }
-      const session = inspection.kind === 'match' ? projectActiveBrewSession(inspection.session, total, Date.now(), manualFinish) : null
+      if (inspection.kind !== 'match') return
+      const stored = inspection.session
+      const now = Date.now()
+      // Passing savedAt as "now" projects nothing: there is no monotonic proof across a reload.
+      const session = projectActiveBrewSession(stored, total, manualFinish ? stored.savedAt : now, manualFinish)
       if (!session) return
+      const away = (now - stored.savedAt) / 1000
+      samples.current = session.samples
+      setGaps(manualFinish && stored.status === 'run' && Math.abs(away) > CLOCK_SLACK_S
+        ? [...stored.gaps ?? [], { at: gapEdge(stored.elapsed), s: Math.max(0, away) }]
+        : stored.gaps ?? [])
       originalWitness.current = currentWitness
       setBoundWitness(currentWitness)
       setBlockedDraft(null)
       water.current = session.waterSnapshot
-      samples.current = session.samples
       base.current = session.elapsed
       lastObservedElapsed.current = session.elapsed
       setRestored(true)
@@ -237,7 +280,7 @@ export function useBrewTimer(recipe: Recipe) {
       },
       () => setLockState('error'),
     )
-  }, [manualFinish, persistSession, recipe.id, storage, total, currentWitness, transitionStatus])
+  }, [manualFinish, persistSession, recipe.id, storage, total, currentWitness, transitionStatus, setGaps, gapEdge])
 
   const bounds = useMemo(
     () => recipe.steps.reduce<number[]>((acc, st) => [...acc, (acc.at(-1) ?? 0) + st.duration], []),
@@ -255,7 +298,7 @@ export function useBrewTimer(recipe: Recipe) {
     const id = setInterval(() => {
       if (pendingRecord.current) return
       const now = Date.now()
-      const clockRolledBack = now < (manualFinish ? Math.max(lastObservedWall.current, lastLiveWall.current) : lastObservedWall.current)
+      const clockRolledBack = now < lastObservedWall.current
       const wasBeforePlanEnd = lastObservedElapsed.current < total
       const e = elapsedAt(now)
       const reading = liveRef.current
@@ -335,6 +378,7 @@ export function useBrewTimer(recipe: Recipe) {
     setBoundWitness(currentWitness)
     base.current = 0
     samples.current = []
+    setGaps([])
     liveTrace.current = createLiveTrace()
     if (manualFinish) {
       clearLive()
@@ -345,7 +389,7 @@ export function useBrewTimer(recipe: Recipe) {
     prevStep.current = -1
     startAt.current = Date.now()
     lastObservedWall.current = startAt.current
-    lastLiveWall.current = startAt.current
+    lastMono.current = startMono.current = performance.now()
     lastObservedElapsed.current = 0
     if (storage) {
       const savedAt = Date.now()
@@ -386,8 +430,9 @@ export function useBrewTimer(recipe: Recipe) {
     if (!canControl) return
     const resumedAt = Date.now()
     if (manualFinish) {
-      reconcileLiveClock(resumedAt)
+      if (resumedAt < lastObservedWall.current) beginLiveReceiptEpoch(liveTrace.current)
       clearLive()
+      lastMono.current = startMono.current = performance.now()
     }
     startAt.current = resumedAt
     lastObservedWall.current = resumedAt
@@ -422,6 +467,7 @@ export function useBrewTimer(recipe: Recipe) {
       return pendingRecord.current
     }
     const actualElapsed = status === 'run' ? elapsedAt(Date.now()) : base.current
+    if (gaps.current.length) return null
     const record = { entryId: uid(), elapsed: actualElapsed }
     if (!persistSession('done', record.elapsed, record.entryId)) return null
     pendingRecord.current = record
@@ -433,6 +479,25 @@ export function useBrewTimer(recipe: Recipe) {
     return record
   }
 
+  // The user says whether the unverified time was brewing. Points move only with that answer.
+  const confirmDuration = (include: boolean) => {
+    if (!canControl || !gaps.current.length) return
+    if (include) {
+      const shift = (t: number, live = false) => gaps.current.reduce(
+        (sum, gap) => t > (live ? liveGapEdges.current.get(gap) ?? gap.at : gap.at) ? sum + gap.s : sum, t)
+      const added = gaps.current.reduce((sum, gap) => sum + gap.s, 0)
+      samples.current = samples.current.map(s => ({ ...s, t: Math.round(shift(s.t) * 10) / 10 }))
+      liveTrace.current = { ...liveTrace.current,
+        segments: liveTrace.current.segments.map(segment => segment.map(p => ({ ...p, t: shift(p.t, true) }))) }
+      setLiveSnapshot(previous => ({ ...previous, trace: copyLiveTrace(liveTrace.current) }))
+      base.current += added
+      if (status === 'run') lastObservedElapsed.current += added
+      setElapsed(value => value + added)
+    }
+    setGaps([])
+    persistSession(status === 'idle' ? 'pause' : status, status === 'run' ? lastObservedElapsed.current : base.current)
+  }
+
   const reset = (discardUnproven = false) => {
     if ((!canControl && !(discardUnproven && lockAllowsControl && blockedDraft)) || !clearSession()) return false
     originalWitness.current = null
@@ -441,6 +506,7 @@ export function useBrewTimer(recipe: Recipe) {
     base.current = 0
     lastObservedElapsed.current = 0
     samples.current = []
+    setGaps([])
     liveTrace.current = createLiveTrace()
     if (manualFinish) {
       clearLive()
@@ -461,6 +527,6 @@ export function useBrewTimer(recipe: Recipe) {
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),
-    start, pause, resume, finish, reset: () => reset(), discardBlockedDraft: () => reset(true), entryId, prepareRecord,
+    start, pause, resume, finish, reset: () => reset(), discardBlockedDraft: () => reset(true), entryId, prepareRecord, gapS, confirmDuration,
   }
 }

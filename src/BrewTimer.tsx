@@ -45,8 +45,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const {
     status, elapsed, total, stepIndex,
     liveG, setLiveReading, flow, liveTrace, liveStatus, getCurve, getWater, restored, lockState, canControl, blockedDraft, lockAllowsControl,
-    start, pause, resume, finish, reset, discardBlockedDraft, entryId, prepareRecord,
+    start, pause, resume, finish, reset, discardBlockedDraft, entryId, prepareRecord, gapS, confirmDuration,
   } = useBrewTimer(recipe)
+  const gapEstimate = gapS === null ? '' : `≈${Math.round(gapS)} с`
   const [actionError, setActionError] = useState('')
   const recording = useRef(false)
   const isV60 = recipe.method === 'v60'
@@ -130,8 +131,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   /* Сначала приложение должно подтвердить запись BrewLog, только потом удаляем локальный draft. */
   const logBrew = () => {
     if (recording.current) return
+    const unconfirmed = 'Сначала подтвердите длительность заваривания.'
     const record = prepareRecord()
     if (record === null) {
+      if (gapS !== null) { setActionError(unconfirmed); return }
       setActionError('Не удалось зафиксировать время в черновике. Чашка не записана.')
       return
     }
@@ -264,6 +267,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               : 'Восстановлено незавершённое заваривание. Таймер поставлен на паузу; проверьте прошедшее время и продолжайте вручную.'}
           </div>
         )}
+        {gapS !== null && canControl && status !== 'idle' && <div role="alert" className="small">
+          <p>Часть времени нельзя проверить. {gapS > 0
+            ? `Оценка непроверенного времени: ${gapEstimate} по часам устройства. Выберите, учитывать ли его во времени заваривания.`
+            : 'Не удалось оценить дополнительное время. Подтвердите отсчитанную длительность перед записью.'}</p>
+          <button className="chip" onClick={() => { setActionError(''); confirmDuration(false) }}>{gapS > 0 ? `Не добавлять ${gapEstimate}` : 'Оставить время без изменений'}</button>
+          {gapS > 0 && <button className="chip" onClick={() => { setActionError(''); confirmDuration(true) }}>Добавить {gapEstimate}</button>}
+        </div>}
         {actionError && <div className="small" role="alert">{actionError}
           {entryId && !blockedDraft && <button className="chip" onClick={() => {
             try {
