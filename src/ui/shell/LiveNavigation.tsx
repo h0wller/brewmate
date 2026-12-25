@@ -51,7 +51,7 @@ const groups = [
     { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
-    { label: 'Справочник', detail: 'Разновидности и обработка зерна', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
+    { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
   ] },
   { title: 'Дегустации', emphasis: 'cupping', items: [
     { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },

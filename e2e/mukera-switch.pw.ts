@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { openBeanPassport } from './bean-disclosures'
 import { makeRoasterSource } from '../src/beans/roasterPlan'
 import type { BeanProfile, BrewLog, BrewStep, Recipe } from '../src/types'
 
@@ -150,10 +151,12 @@ test.describe('Mukera Switch new recipe', () => {
       await leave(true)
       await expect(page).toHaveURL(/#\/beans\/mukera$/)
       expect(await rawData()).toEqual(beforeDraft)
-      // The lot card repeats the roaster facts and the source link.
+      // Open the bean passport to reach the lot facts and original source.
+      await openBeanPassport(page)
       const lot = page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
       await expect(lot).toHaveCount(1)
       await lot.locator('summary').click()
+      await expect(lot.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(lot).toContainText('Регион')
       await expect(lot).toContainText('Гедео')
       await expect(lot).toContainText('Обработка')
@@ -189,16 +192,19 @@ test.describe('Mukera Switch new recipe', () => {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
       const openLot = async (id: string) => {
         await page.goto('/#/beans/' + id)
+        await openBeanPassport(page)
         return page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
       }
       const soaking = await openLot(SOAKING.id)
       await expect(soaking).toHaveCount(1)
       await soaking.locator('summary').click()
+      await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
       await expect(soaking).toContainText('Гедео')
       const anaerobic = await openLot(ANAEROBIC.id)
       await expect(anaerobic).toHaveCount(1)
       await anaerobic.locator('summary').click()
+      await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' }))
         .toHaveAttribute('href', 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic')
       await expect(anaerobic).toContainText('Гедеб')

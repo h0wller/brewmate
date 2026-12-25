@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openBeanPassport } from './bean-disclosures'
 
 const fixture = (id: string) => ({
   name: 'fixture.json', mimeType: 'application/json',
@@ -186,7 +187,8 @@ test('preexisting bean draft update should wait for later overlapping import res
       return native.call(this,name,value)
     }
   },key)
-  const field=page.getByPlaceholder('Эфиопия Иргачефф')
+  await openBeanPassport(page)
+  const field=page.getByRole('region',{name:'Данные зерна'}).getByRole('textbox',{name:'Название',exact:true})
   await field.fill('Rejected draft')
   await expect(page.getByRole('alert').filter({hasText:'Не удалось сохранить данные: зерно'})).toBeVisible()
   expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(original)
@@ -213,6 +215,7 @@ test('preexisting bean draft update should wait for later overlapping import res
   await expect(activity).toContainText('Операция выполняется')
   await page.goto('/#/beans/qa-overlap-existing')
   await expect(activity).toContainText('Импорт')
+  await openBeanPassport(page)
   await page.getByRole('button',{name:'Отменить правку: Rejected draft'}).click()
   await expect(field).toHaveValue('Confirmed Bean')
   await expect(page.getByRole('button',{name:'Отменить правку: Rejected draft'})).toHaveCount(0)

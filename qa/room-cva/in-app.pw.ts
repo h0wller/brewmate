@@ -1199,7 +1199,7 @@ test('expired SCA-104 guest can download exact saved own draft and recover from 
     expect(originalSession).not.toBeNull()
     const otherTab=await context.newPage()
     await otherTab.goto(new URL('/#/cupping',invite).href)
-    await expect(otherTab.getByRole('heading',{name:'Каппинг 🧪'})).toBeVisible()
+    await expect(otherTab.getByRole('heading',{name:'Каппинг',exact:true,level:1})).toBeVisible()
     const rejectedStaleDownload=async (replacement:string|null)=>{
       const button=guest.getByRole('button',{name:'Скачать сохранённый черновик'})
       await expect(button).toBeVisible()
