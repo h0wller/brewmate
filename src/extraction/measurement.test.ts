@@ -78,6 +78,10 @@ describe('versioned extraction measurement reader', () => {
 })
 
 describe('recovered beverage extraction calculation', () => {
+  it.each([[15,250,1.2],[20,40,10]])('uses actual grams and percent TDS: %s/%s/%s', (dose, beverage, tds) => {
+    const input={...sample,readings:[reading(tds)],selectedReadingIndex:0,actualDryDose:mass(dose),beverageMass:mass(beverage)}
+    expect(calculateCupExtraction(input)?.yieldPercent).toBeCloseTo(20,12)
+  })
   it('calculates from the explicitly selected reading without averaging or rounding stored values', () => {
     const before = JSON.stringify(sample)
     const result = calculateCupExtraction(sample)

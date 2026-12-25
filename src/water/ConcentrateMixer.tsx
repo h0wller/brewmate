@@ -9,6 +9,14 @@ const bottles = [
   { id: 'buffer', title: 'Буфер', axis: 'alkalinity' },
 ] as const
 
+// Known hydrate metadata may not be contradicted by the slot. A manually
+// recorded GH-only stock remains an explicit unverified choice, not a
+// measured calcium/magnesium identification.
+function fitsBottle(slot: typeof bottles[number], saved: ConcentrateBottle) {
+  return saved.axis === slot.axis && (slot.axis !== 'gh' || !('salt' in saved) ||
+    saved.salt === (slot.id === 'ca' ? 'CaCl2-2H2O' : 'MgSO4-7H2O'))
+}
+
 const saltOptions = [
   { id: 'CaCl2-2H2O', bottle: 'ca', label: 'Хлорид кальция, дигидрат (CaCl₂·2H₂O)' },
   { id: 'MgSO4-7H2O', bottle: 'mg', label: 'Сульфат магния, гептагидрат (MgSO₄·7H₂O)' },
@@ -134,7 +142,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
       const id = selectedBottles[bottle.id]
       if (!id) continue
       const saved = next?.find(item => item.id === id)
-      if (!saved || fieldNumber.format(bottleConcentration(saved)) !== concentrations[bottle.id]) {
+      if (!saved || !fitsBottle(bottle, saved) || fieldNumber.format(bottleConcentration(saved)) !== concentrations[bottle.id]) {
         invalidated = true
         setSelectedBottles(previous => ({ ...previous, [bottle.id]: '' }))
         setConcentrations(previous => ({ ...previous, [bottle.id]: '' }))
@@ -191,7 +199,9 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         if (concentration === undefined) throw new Error(`${bottle.title}: нужна концентрация с этикетки или из расчёта.`)
         doses.push({ ml, stock: { gh: 0, alkalinity: 0, [bottle.axis]: concentration } })
         const selectedId = selectedBottles[bottle.id]
-        const name = (selectedId ? savedBottles?.find(item => item.id === selectedId)?.name : undefined) ?? bottle.title
+        const saved = selectedId ? savedBottles?.find(item => item.id === selectedId) : undefined
+        if (selectedId && (!saved || !fitsBottle(bottle, saved))) throw new Error('Выбери подходящую бутылку заново.')
+        const name = saved?.name ?? bottle.title
         parts.push({ name, axis: bottle.axis, concentration, ml })
       }
       if (!doses.length) throw new Error('Введи дозу хотя бы одного концентрата.')
@@ -239,7 +249,7 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
         <label>Щёлочность основы, мг/л CaCO₃<input name="base-alkalinity" inputMode="decimal" /></label>
       </fieldset>
       {bottles.map(bottle => {
-        const choices = savedBottles?.filter(saved => saved.axis === bottle.axis)
+        const choices = savedBottles?.filter(saved => fitsBottle(bottle, saved))
         const selected = choices?.find(saved => saved.id === selectedBottles[bottle.id])
         const doseHelp = `${title}-${bottle.id}-dose-help`
         const axis = bottle.axis === 'gh' ? 'жёсткости' : 'щёлочности'
@@ -259,6 +269,8 @@ export function ConcentrateMixer({ onUseMix, bottlesVersion = 0 }: { onUseMix: (
           {selected && <p id={doseHelp} className="small">
             1 мл этой бутылки на 1 л готовой воды добавляет к {axis} примерно {doseNumber.format(bottleConcentration(selected) / 1000)} мг/л CaCO₃.
           </p>}
+          {selected && bottle.axis === 'gh' && !('salt' in selected) &&
+            <p className="small">Ион (Ca/Mg) не подтверждён; указана только GH.</p>}
           <label>{bottle.title}: {bottle.axis === 'gh' ? 'GH' : 'щёлочность'} концентрата, мг/л CaCO₃
             <input name={`${bottle.id}-stock`} inputMode="decimal" value={concentrations[bottle.id] ?? ''}
               onChange={event => applyBottle(bottle.id, event.currentTarget.value)} />

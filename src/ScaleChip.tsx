@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { btSupported, connectScale, hex, ScaleNotSelected } from './bt/bt'
 import type { ScaleHandle } from './bt/bt'
-import { DRIVERS, pickDriver } from './bt/drivers'
 import { normalizeScaleReading, toWeightSampleReading } from './bt/driver'
 import type { ScaleDriver, ScaleReading } from './bt/driver'
 import type { WeightSampleReading } from './types'
+import { LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import { downloadText } from './download'
 
 const BLUEFY_APP_STORE = 'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055'
@@ -37,34 +37,39 @@ function ScaleBluetoothHelp() {
 }
 
 /* onWeight получает структурированное граммовое чтение или null, если оно непригодно. */
-export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReading | null) => void }) {
+export function ScaleChip({ onWeight, receiptTrace = false }: {
+  onWeight?: (reading: WeightSampleReading | null) => void
+  /** V60/Switch live trace needs interpretation boundaries, not replayed readings. */
+  receiptTrace?: boolean
+}) {
   const [on, setOn] = useState(false)
   const [name, setName] = useState('')
-  const [driver, setDriver] = useState<ScaleDriver>(DRIVERS[0])
+  const [driver, setDriver] = useState<ScaleDriver | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const [connected, setConnected] = useState(false)
   const [raw, setRawG] = useState<number | null>(null)
   const [unit, setUnit] = useState('г')
   const [stable, setStable] = useState(false)
   const [offset, setOffset] = useState(0)
   const offsetRef = useRef(0)
   const unitRef = useRef('г')
-  const latestReading = useRef<{
-    reading: ScaleReading
-    driver: ScaleDriver
-    receivedAtMs: number
-  } | null>(null)
+  const latestReading = useRef<{ reading: ScaleReading; driver: ScaleDriver; receivedAtMs: number } | null>(null)
   const [debug, setDebug] = useState(false)
   const [log, setLog] = useState<string[]>([])
-  const [cmdHex, setCmdHex] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [selectionStatus, setSelectionStatus] = useState('')
   const handle = useRef<ScaleHandle | null>(null)
-  const handshakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const session = useRef<AbortController | null>(null)
+  const changingReading = useRef<{ owner: ScaleHandle; pending: number } | null>(null)
+  const readingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cbRef = useRef(onWeight)
   useEffect(() => { cbRef.current = onWeight }, [onWeight])
 
-  /* уходим с экрана таймера — отпускаем весы и гасим отложенный handshake */
+  /* Уход с экрана отменяет даже ещё открытый chooser и позднее подключение. */
   useEffect(() => () => {
-    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
+    if (readingTimeout.current) clearTimeout(readingTimeout.current)
+    session.current?.abort()
+    session.current = null
     handle.current?.disconnect()
     handle.current = null
   }, [])
@@ -72,23 +77,36 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const push = (line: string) => setLog(r => [...r.slice(-400), `${new Date().toISOString().slice(11, 23)} ${line}`])
 
   const send = async (bytes: number[], label: string) => {
-    if (!handle.current?.write) return
+    const active = handle.current
+    if (!active) return
+    const change = receiptTrace
+      ? changingReading.current?.owner === active ? changingReading.current : { owner: active, pending: 0 }
+      : null
+    if (change) {
+      changingReading.current = change
+      change.pending++
+      cbRef.current?.(null)
+    }
     try {
-      await handle.current.write(new Uint8Array(bytes))
+      await active.write(new Uint8Array(bytes))
+      if (handle.current !== active) return
       push(`→ ${label}: ${bytes.map(x => x.toString(16).padStart(2, '0')).join(' ')}`)
     } catch (e) {
+      if (handle.current !== active) return
       push(`✖ ${label}: ${(e as Error).message}`)
+      setSelectionStatus('Команда не подтверждена весами.')
+    } finally {
+      // Do not join packets buffered during a tare/unit change to old readings.
+      if (change) {
+        change.pending--
+        if (changingReading.current === change && change.pending === 0) changingReading.current = null
+        if (handle.current === active) cbRef.current?.(null)
+      }
     }
   }
 
-  const handshake = (d: ScaleDriver) => {
-    const bytes = d.handshake?.()
-    if (!bytes) return
-    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
-    handshakeTimer.current = setTimeout(() => send(bytes, 'handshake'), 600)
-  }
-
   const connect = async () => {
+    if (session.current) return
     setError(null)
     setSelectionStatus('')
     unitRef.current = 'г'
@@ -99,10 +117,15 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       setError('Web Bluetooth недоступен в этом браузере/окружении.')
       return
     }
-    let drv: ScaleDriver = DRIVERS[0]
+    const attempt = new AbortController()
+    session.current = attempt
+    const current = () => session.current === attempt && !attempt.signal.aborted
+    setConnecting(true)
+    let drv: ScaleDriver | null = null
     try {
       const h = await connectScale(
         (uuid, bytes) => {
+          if (!current() || !drv) return
           const short = uuid.replace(/-/g, '').slice(4, 8)
           const p = drv.parse(short, bytes)
           if (p) {
@@ -115,26 +138,63 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
             setRawG(p.rawG)
             setStable(p.stable)
             setUnit(p.unit)
+            if (receiptTrace) {
+              if (readingTimeout.current) clearTimeout(readingTimeout.current)
+              readingTimeout.current = setTimeout(() => {
+                if (!current()) return
+                latestReading.current = null
+                setRawG(null)
+                setStable(false)
+                cbRef.current?.(null)
+              }, LIVE_MAX_GAP_MS + 1)
+            }
             // Evidence is created only for an accepted, explicitly gram-based reading.
-            cbRef.current?.(
-              toWeightSampleReading(p, drv, normalized.siteTareOffset, receivedAtMs),
-            )
-          }
+            cbRef.current?.(changingReading.current?.owner === handle.current ? null :
+              toWeightSampleReading(p, drv, normalized.siteTareOffset, receivedAtMs))
+          } else if (receiptTrace) cbRef.current?.(null)
           push(`${short} | ${hex(bytes)}`)
         },
-        line => push(line),
-        deviceName => { drv = pickDriver(deviceName); setDriver(drv); handshake(drv) },
+        line => { if (current()) {
+          push(line)
+          if (line.startsWith('✖')) setSelectionStatus('Ошибка связи с весами. Отключите и выберите весы снова.')
+        } },
+        (_deviceName, confirmedDriver) => {
+          if (!current()) return
+          drv = confirmedDriver
+          setDriver(drv)
+          setConnected(true)
+          setSelectionStatus('')
+        },
         () => {
+          if (!current()) return
+          drv = null
+          setConnected(false)
+          setSelectionStatus('Связь с весами потеряна. Переподключение…')
           latestReading.current = null
+          changingReading.current = null
+          if (receiptTrace) {
+            if (readingTimeout.current) clearTimeout(readingTimeout.current)
+            offsetRef.current = 0
+            unitRef.current = 'г'
+            setOffset(0)
+          }
           setRawG(null)
           setStable(false)
           cbRef.current?.(null)
         },
+        attempt.signal,
       )
+      if (!current()) { h.disconnect(); return }
       handle.current = h
       setName(h.name)
       setOn(true)
+      setConnecting(false)
     } catch (e) {
+      if (!current()) return
+      session.current = null
+      setConnecting(false)
+      setConnected(false)
+      setDriver(null)
       if (e instanceof ScaleNotSelected) {
         setSelectionStatus('Весы не выбраны. Повторите подключение или продолжайте без весов.')
       } else {
@@ -145,8 +205,11 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
 
   const disconnect = () => {
     setError(null)
-    if (handshakeTimer.current) clearTimeout(handshakeTimer.current)
+    session.current?.abort(); session.current = null
     handle.current?.disconnect(); handle.current = null
+    changingReading.current = null
+    if (readingTimeout.current) clearTimeout(readingTimeout.current)
+    setConnecting(false); setConnected(false); setDriver(null); setSelectionStatus('')
     setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
     latestReading.current = null
     setOffset(0); setLog([])
@@ -156,20 +219,16 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
   const net = raw === null ? null : raw - offset
 
   const setSiteTare = (value: number) => {
+    if (!connected || raw === null) return
     offsetRef.current = value
     setOffset(value)
-    const latest = latestReading.current
-    if (latest) {
-      cbRef.current?.(
-        toWeightSampleReading(latest.reading, latest.driver, value, latest.receivedAtMs),
-      )
+    if (receiptTrace) {
+      // Changing the site offset is not a new BLE notification.
+      cbRef.current?.(null)
+    } else {
+      const latest = latestReading.current
+      if (latest) cbRef.current?.(toWeightSampleReading(latest.reading, latest.driver, value, latest.receivedAtMs))
     }
-  }
-
-  const sendManual = () => {
-    const bytes = cmdHex.trim().split(/[\s,]+/).filter(Boolean)
-      .map(s => parseInt(s, 16)).filter(n => !isNaN(n) && n <= 255)
-    if (bytes.length) send(bytes, 'manual')
   }
 
   if (!on && !btSupported()) return (
@@ -179,24 +238,25 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
     </div>
   )
 
-  const tare = driver.tare
-  const setUnitCmd = driver.setUnit
+  const tare = driver?.tare
+  const setUnitCmd = driver?.setUnit
 
   return (
     <div className="scaleBox">
       <div className="scaleRow">
         <button className={'chip' + (on ? ' on' : '')}
+          disabled={connecting}
           onClick={() => (on ? disconnect() : connect())}>
-          {on ? `⚖️ ${name}` : '⚖️ Подключить весы'}
+          {connecting ? 'Подключение…' : on ? `⚖️ ${name}${connected ? '' : ' · нет связи'}` : '⚖️ Подключить весы'}
         </button>
         {on && (
           <>
-            {tare && <button className="chip" onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}
-            <button className="chip" onClick={() => setSiteTare(raw ?? 0)}>Tare (сайт)</button>
+            {tare && <button className="chip" disabled={!connected} onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}
+            <button className="chip" disabled={!connected || raw === null} onClick={() => setSiteTare(raw ?? 0)}>Tare (сайт)</button>
             {setUnitCmd && (
               <>
-                <button className="chip" onClick={() => send(setUnitCmd('g'), 'unit')}>г</button>
-                <button className="chip" onClick={() => send(setUnitCmd('ml'), 'unit')}>мл</button>
+                <button className="chip" disabled={!connected} onClick={() => send(setUnitCmd('g'), 'unit')}>г</button>
+                <button className="chip" disabled={!connected} onClick={() => send(setUnitCmd('ml'), 'unit')}>мл</button>
               </>
             )}
             <button className="chip" onClick={() => setDebug(d => !d)}>
@@ -206,7 +266,7 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
         )}
       </div>
       <div className="small" role="status">{selectionStatus}</div>
-      {error && <div className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
+      {error && <div role="alert" className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
       {on && net !== null && (
         <div className="scaleWeight">
           <span className="val">{net.toFixed(1)}</span>
@@ -223,20 +283,15 @@ export function ScaleChip({ onWeight }: { onWeight?: (reading: WeightSampleReadi
       )}
       {on && debug && (
         <>
-          <div className="scaleRow" style={{ marginTop: 8 }}>
-            <input value={cmdHex} onChange={e => setCmdHex(e.target.value)}
-              placeholder="hex" style={{ flex: 1 }} />
-            <button className="chip" onClick={sendManual}>Отпр.</button>
-          </div>
           <div className="scaleRow" style={{ margin: '8px 0' }}>
             <button className="chip" onClick={() => downloadText(
               `scale-log-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
-              [`device: ${name}`, `driver: ${driver.label}`, ...log].join('\n'), 'text/plain')}>
+              [`device: ${name}`, `driver: ${driver?.label ?? 'не выбран'}`, ...log].join('\n'), 'text/plain')}>
               ⬇️ Скачать лог
             </button>
           </div>
           <div className="rawLog">
-            <div>драйвер: {driver.label} · raw: {raw?.toFixed(1) ?? '—'} {unit} · net: {net?.toFixed(1) ?? '—'} {unit} · offset: {offset.toFixed(1)}</div>
+            <div>драйвер: {driver?.label ?? 'не выбран'} · raw: {raw?.toFixed(1) ?? '—'} {unit} · net: {net?.toFixed(1) ?? '—'} {unit} · offset: {offset.toFixed(1)}</div>
             {log.length === 0 && '—'}
             {log.map((l, i) => <div key={i}>{l}</div>)}
           </div>

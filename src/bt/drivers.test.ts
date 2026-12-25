@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DRIVERS, futulaDriver, pickDriver } from './drivers'
+import { futulaDriver, pickDriver } from './drivers'
 import { asWeightGrams, normalizeScaleReading, toWeightSampleReading } from './driver'
 
 const packet = (tenthsG: number) => {
@@ -22,9 +22,14 @@ describe('драйвер FUTULA', () => {
 })
 
 describe('pickDriver', () => {
-  it('для неизвестного устройства берёт первый драйвер реестра', () => {
-    expect(pickDriver('Какие-то весы')).toBe(DRIVERS[0])
-    expect(pickDriver('')).toBe(DRIVERS[0])
+  it('не выбирает драйвер для неизвестного устройства', () => {
+    expect(pickDriver('Какие-то весы')).toBeUndefined()
+    expect(pickDriver('')).toBeUndefined()
+    expect(pickDriver('MY LFSmart Scale Clone')).toBeUndefined()
+  })
+  it('recognizes known FUTULA/LFSmart names as candidates only', () => {
+    expect(pickDriver('LFSmart Scale')).toBe(futulaDriver)
+    expect(pickDriver('LEFU-CK811')).toBe(futulaDriver)
   })
 })
 

@@ -4,6 +4,8 @@ import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
 import { activeHostedRooms, createRoom, roomAvailability } from './cupping/roomClient'
 import { collectRoomReports } from './cupping/roomReportArchive'
+import { collectExpiredRoomDrafts } from './cupping/roomDraftRecovery'
+import { SavedRoomDraftDownload } from './cupping/SavedRoomDraftDownload'
 import { downloadText } from './download'
 import type { RoomRoster } from './cupping/roomWorkflow'
 import { CuppingStart } from './cupping/CuppingStart'
@@ -35,8 +37,9 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [attempt,setAttempt] = useState(0)
   const [hosted,setHosted] = useState(activeHostedRooms)
   const [history,setHistory] = useState(readRoomHistory)
+  const [expiredDrafts,setExpiredDrafts] = useState(collectExpiredRoomDrafts)
   useEffect(() => {
-    const refresh = () => { setHosted(activeHostedRooms()); setHistory(readRoomHistory()) }
+    const refresh = () => { setHosted(activeHostedRooms()); setHistory(readRoomHistory()); setExpiredDrafts(collectExpiredRoomDrafts()) }
     window.addEventListener('storage',refresh)
     window.addEventListener('brewmate-room-report',refresh)
     return () => { window.removeEventListener('storage',refresh); window.removeEventListener('brewmate-room-report',refresh) }
@@ -111,6 +114,14 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
           </form>
         )}
       </>} />
+      {expiredDrafts.length > 0 && <section aria-label="Черновики просроченных комнат">
+        <h2>Черновики просроченных комнат</h2>
+        <p className="small">Локальные оценки, не общие итоги комнаты.</p>
+        {expiredDrafts.map(item => <details className="card" key={item.id} style={{display:'block',cursor:'default'}}>
+          <summary>{item.names.join(', ')}</summary>
+          <SavedRoomDraftDownload id={item.id} />
+        </details>)}
+      </section>}
       <section aria-label="История групповых каппингов">
         <h2>История групповых каппингов</h2>
         {!history.reports.length && <p className="small">Завершённых групповых каппингов пока нет.</p>}

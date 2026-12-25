@@ -15,9 +15,9 @@ export const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + rec
 /* Явное снятие хранится в том же ключе отдельным значением: одна запись, без отдельного маркера. */
 export const DECISION_CLEARED_VALUE = '__brewmate_cleared__'
 
-export function readDecision(log: BrewLog): Decision | null | undefined {
+export function readDecision(log: BrewLog, read = (key: string) => localStorage.getItem(key)): Decision | null | undefined {
   try {
-    const raw = localStorage.getItem(decisionKey(log))
+    const raw = read(decisionKey(log))
     if (raw === null || raw === DECISION_CLEARED_VALUE) return null
     return decisions.find(option => option === raw)
   } catch { return undefined }
@@ -144,10 +144,11 @@ export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
 }
 
 // A series follows many links. An index avoids scanning the whole journal for every cup.
-export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[] | ReadonlyMap<string, BrewLog | undefined>) {
+export function trialSource(log: { recipeId?: string; id?: string }, history: BrewLog[] | ReadonlyMap<string, BrewLog | undefined>,
+  read = (key: string) => localStorage.getItem(key)) {
   if (!log.recipeId) return
   try {
-    const raw = localStorage.getItem(sourceKey(log.recipeId))
+    const raw = read(sourceKey(log.recipeId))
     if (!raw) return
     if (!Array.isArray(history)) {
       const link: unknown = JSON.parse(raw)
@@ -282,9 +283,11 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         : field === 'waterG'
           ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
           : [`вода ${plan.waterG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'шаги пролива'],
-      compare: field === 'waterG'
-        ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
-        : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
+      compare: answers.improve === 'too-weak'
+        ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
+        : field === 'waterG'
+          ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
+          : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
       why, ...(note ? { capacity: note } : {}),
     }
   }
@@ -297,22 +300,22 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   if (answers.improve === 'too-strong') {
     if (plan.method === 'hario-switch') {
       const value = Math.round(plan.waterG * 1.05)
-      return trial('waterG', value, 'Проверить чуть более разбавленную чашку',
+      return trial('waterG', value, 'Проверить менее крепкую чашку',
         `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
     }
     const value = round1(plan.doseG * 0.95)
-    return trial('doseG', value, 'Проверить чуть более разбавленную чашку',
+    return trial('doseG', value, 'Проверить менее крепкую чашку',
       `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Уменьшим дозу при той же воде${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
   }
   if (answers.improve === 'too-weak') {
     if (plan.method === 'hario-switch') {
       const value = Math.round(plan.waterG * 0.95)
-      return trial('waterG', value, 'Проверить чуть более крепкую чашку',
-        'Меньше воды при той же дозе повысит концентрацию. Это проверка крепости, а не диагноз экстракции.')
+      return trial('waterG', value, 'Проверить более насыщенную чашку',
+        'Меньше воды при той же дозе — гипотеза о большей концентрации. Плотность тела оцени по вкусу; это не гарантия и не диагноз экстракции.')
     }
     const value = round1(plan.doseG * 1.05)
-    return trial('doseG', value, 'Проверить чуть более крепкую чашку',
-      'Больше кофе при той же воде повысит концентрацию. Это проверка крепости, а не диагноз экстракции.')
+    return trial('doseG', value, 'Проверить более насыщенную чашку',
+      'Больше кофе при той же воде — гипотеза о большей концентрации. Плотность тела оцени по вкусу; это не гарантия и не диагноз экстракции.')
   }
   if (answers.improve === 'sour' && !answers.clarify) return {
     kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
@@ -347,7 +350,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   }
   if (answers.improve === 'bitter') {
     return { kind: 'none', title: 'Числовой совет по горечи не даю',
-      reason: 'Горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Если ощущение сушит рот, выбери «Сухо, вяжет». Иначе настрой одну переменную вручную.' }
+      reason: 'Горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Если ощущение сушит рот, выбери «Меньше сухости». Иначе настрой одну переменную вручную.' }
   }
   return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }

@@ -190,12 +190,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     ['flavor', 'Вкус'], ['sweetness', 'Сладость'], ['fruit', 'Фруктовость'], ['strength', 'Крепость'], ['aroma', 'Аромат'], ['aftertaste', 'Послевкусие'],
   ] as const
   const improveOptions: { value: TasteImprove; label: string }[] = [
-    { value: 'too-strong', label: 'Слишком крепко' },
-    ...(recordedTaste === 'weak' ? [] : [{ value: 'too-weak' as const, label: 'Слишком водянисто' }]),
-    ...(recordedTaste === 'sour' ? [] : [{ value: 'sour' as const, label: 'Кисло' }]),
-    ...(recordedTaste === 'bitter' ? [] : [{ value: 'bitter' as const, label: 'Горько' }]),
-    { value: 'astringent', label: 'Сухо, вяжет' },
-    { value: 'low-sweetness', label: 'Мало сладости' },
+    { value: 'too-strong', label: 'Меньше крепости' },
+    ...(recordedTaste === 'weak' ? [] : [{ value: 'too-weak' as const, label: 'Плотнее тело' }]),
+    ...(recordedTaste === 'sour' ? [] : [{ value: 'sour' as const, label: 'Мягче кислотность' }]),
+    ...(recordedTaste === 'bitter' ? [] : [{ value: 'bitter' as const, label: 'Меньше горечи' }]),
+    { value: 'astringent', label: 'Меньше сухости' },
+    { value: 'low-sweetness', label: 'Больше сладости' },
   ]
   const toggleLiked = (value: string) =>
     setLiked(items => items.includes(value) ? items.filter(item => item !== value) : [...items, value])
@@ -375,7 +375,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         <h3>{trialProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
-          <div><dt>Попробовать</dt><dd>{trialProposal.next}</dd></div>
+          <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>
         <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
         <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>

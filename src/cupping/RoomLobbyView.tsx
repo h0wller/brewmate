@@ -4,6 +4,8 @@ import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
 import { activeHostedRooms, markRoomEnded, RoomExpiredError, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
+import { readSavedRoomDraft, isExpiredRoom } from './roomDraftRecovery'
+import { SavedRoomDraftDownload } from './SavedRoomDraftDownload'
 import { roomLotCardCount, roomResultsCoverage, roomResultsText } from './roomResultsText'
 import { saveRoomReport } from './roomReportArchive'
 import { registerRoomExitGuard, setRoomActivity } from './roomActivity'
@@ -144,7 +146,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const activityOwner = useRef({})
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
   const view = snapshot?.view
-  const [expired,setExpired] = useState(false)
+  const [expired,setExpired] = useState(() => isExpiredRoom(id))
   const hasResults = Boolean(view?.results || view?.descriptiveResults)
   const closed = Boolean(view?.revealed || view?.cancelled || hasResults || expired)
   const [openPanel,setPanel] = useState<'stages'|'results'>()
@@ -258,6 +260,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const invite = roomInvite(location.origin,id)
 
   useEffect(() => {
+    if (expired) return
     let stopped = false
     const controller = new AbortController()
     let next: ReturnType<typeof setTimeout>
@@ -281,7 +284,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     }
     void poll()
     return () => { stopped = true; controller.abort(); clearTimeout(next) }
-  },[id,acceptSnapshot,expire])
+  },[id,acceptSnapshot,expire,expired])
 
   const startDraft = useCallback((current: LobbyView) => {
     draftAttempted.current = true
@@ -390,7 +393,11 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     <h1>Комната больше недоступна</h1>
     <p>Срок комнаты истёк или она больше не существует. Локальные черновики не удалены.</p>
     {draftRecovery}
-    <button type="button" className="btn" onClick={onBack}>Вернуться к каппингам</button>
+    {readSavedRoomDraft(id,view?.lots) && <section aria-label="Сохранённый черновик">
+      <p>Ваши сохранённые оценки можно скачать на это устройство, но отправить их в закрытую комнату нельзя.</p>
+      <SavedRoomDraftDownload id={id} lots={view?.lots} />
+    </section>}
+    <button type="button" className="btn" disabled={draftPending || busy} onClick={onBack}>Вернуться к каппингам</button>
   </section>
   return <section className="room-lobby">
     <button className="back" disabled={draftPending || archiveStatus === 'saving' || busy} onClick={onBack}>← Каппинг</button>

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+- name: ❓ Вопросы / Q&A
+  url: https://github.com/h0wller/brewmate/discussions/categories/q-a
+  about: Как пользоваться BrewMate и решать обычные вопросы.
+- name: 💬 Обсуждение идеи / Ideas
+  url: https://github.com/h0wller/brewmate/discussions/categories/ideas
+  about: Обсудить идею перед созданием конкретной задачи.
+- name: 🔒 Приватный отчёт / Security
+  url: https://github.com/h0wller/brewmate/security/advisories/new
+  about: Возможные уязвимости — только приватно, не в Issues.

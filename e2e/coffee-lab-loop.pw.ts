@@ -87,7 +87,7 @@ for (const width of [320, 390]) {
     await button(page, 'Доработать').click()
     const guided = page.locator('.taste-guided')
     await guided.getByRole('button', { name: 'Сладость', exact: true }).click()
-    await guided.getByRole('button', { name: 'Сухо, вяжет', exact: true }).click()
+    await guided.getByRole('button', { name: 'Меньше сухости', exact: true }).click()
     await guided.getByLabel('Настройка для пробного помола').fill('50 кликов')
     await button(page, 'Попробовать более крупный помол').click()
     await expect(page.getByRole('timer')).toHaveText('0:00')
@@ -156,7 +156,7 @@ for (const width of [320, 390]) {
     await brew(page)
     const cupUrl = page.url()
     const propose = async (tab: Page) => {
-      await tab.locator('.taste-guided').getByRole('button', { name: 'Сухо, вяжет', exact: true }).click()
+      await tab.locator('.taste-guided').getByRole('button', { name: 'Меньше сухости', exact: true }).click()
       await tab.getByLabel('Настройка для пробного помола').fill('50 кликов')
     }
     await button(page, 'Доработать').click()

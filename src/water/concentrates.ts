@@ -56,6 +56,11 @@ export function stockFromSalt(salt: ConcentrateSalt, massG: number, finalMl: num
  * Numerically identical to stockFromSalt, but the unit is kg, not L. Never read mg/kg as mg/L without a measured density.
  */
 export function stockFromSaltByMass(salt: ConcentrateSalt, massG: number, finalG: number, purity = 1) {
+  positive(massG, 'salt-mass')
+  positive(finalG, 'stock-mass')
+  // An aqueous solution must contain more mass than the added dry salt.
+  // This is a mass-conservation guard, not a solubility or purity model.
+  if (massG >= finalG) throw new RangeError('stock-mass')
   return stockFromSalt(salt, massG, finalG, purity)
 }
 

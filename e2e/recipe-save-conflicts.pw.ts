@@ -48,3 +48,35 @@ test('editor delete and favorites report failed writes without publishing change
   await page.evaluate(()=>location.hash='/recipes');const favorite=page.locator('.recipe-card').filter({hasText:'План A'}).getByRole('button',{name:'В избранное',exact:true})
   await favorite.click();await expect(page.getByText('Не удалось изменить избранное. Рецепт не изменён.')).toBeVisible();await expect(favorite).toHaveAttribute('aria-pressed','false');expect(await read(page)).toEqual([a,b])
 })
+
+// New junction: a previous conflict offer is not permission to save newly
+// invalid masses. Both retry paths must keep their original witness.
+for (const kind of ['copy','rebase'] as const) test(`editor ${kind} refuses invalid mass entered after conflict offer`,async({page,context})=>{
+  await title(page).fill('Мой исправляемый черновик')
+  const other=await context.newPage();await other.goto('/#/recipes')
+  const changed=kind==='copy' ? [{...a,title:'Свежий A',updatedAt:200},b] : [a,{...b,title:'Свежий B',updatedAt:200}]
+  await other.evaluate(({key,changed})=>localStorage.setItem(key,JSON.stringify(changed)),{key:RKEY,changed})
+  await save(page).click()
+  const retry=page.getByRole('button',{name:kind==='copy'?'Сохранить как новый':'Обновить список и сохранить',exact:true})
+  await expect(retry).toBeVisible()
+  const mass=page.getByRole('textbox',{name:'Вода, г',exact:true})
+  await mass.fill('')
+  await retry.press('Enter')
+  await expect(mass).toBeFocused()
+  await expect(mass).toHaveAttribute('aria-invalid','true')
+  expect(await read(page)).toEqual(changed)
+  await expect(title(page)).toHaveValue('Мой исправляемый черновик')
+  await mass.fill('250')
+  await retry.click()
+  await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeVisible()
+  const saved=await read(page)
+  expect(saved.find((r:{title:string})=>r.title==='Мой исправляемый черновик')).toMatchObject({doseG:15,waterG:250})
+  if(kind==='copy') {
+    expect(saved).toHaveLength(3)
+    expect(saved.find((r:{id:string})=>r.id==='a')).toEqual(changed[0])
+  } else {
+    expect(saved).toHaveLength(2)
+    expect(saved.find((r:{id:string})=>r.id==='b')).toEqual(changed[1])
+  }
+  await other.close()
+})
