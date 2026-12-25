@@ -12,37 +12,105 @@ import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
+import { readJournalForBackup, readStoredDeleted } from './storage'
+import { sanitizeData, stableJson } from './sync/merge'
 import {
   clearComparisonSelection, readComparisonSelection, saveComparisonSelection,
 } from './extraction/comparisonSelection'
 
 type RatingFilter = 'all' | 'rated' | 'unconfirmed'
 const COMPARE_OPTION_LIMIT = 30
+type CupAnchor = Pick<BrewLog, 'createdAt' | 'startedAt'>
+const anchorOf = (cup: BrewLog | undefined): CupAnchor | undefined => cup && ({
+  createdAt: cup.createdAt, startedAt: cup.startedAt,
+})
+const matchesAnchor = (cup: BrewLog, anchor: CupAnchor | undefined) =>
+  !anchor || (cup.createdAt === anchor.createdAt && cup.startedAt === anchor.startedAt)
+
+// Navigation state belongs to the mounted App document, not to the journal data.
+export type JournalViewState = {
+  query: string
+  ratingFilter: RatingFilter
+  comparing: boolean
+  compareQuery: string
+  firstId: string
+  secondId: string
+  picked: [string, string]
+  anchors: [CupAnchor | undefined, CupAnchor | undefined]
+}
+
+// On return, compare only records that still agree with the persisted journal.
+// A stale App snapshot is not refreshed or written here. A changed/deleted or
+// unconfirmable cup cannot silently reappear in the restored comparison.
+const journalKeys = ['brewmate.logs.v1', 'brewmate.deleted.v1']
+function comparisonWitness(): string {
+  try { return JSON.stringify(journalKeys.map(key => localStorage.getItem(key))) }
+  catch { return '' }
+}
+function confirmedComparisonLogs(logs: BrewLog[], witness: string): BrewLog[] {
+  try {
+    if (!witness || comparisonWitness() !== witness) return []
+    const source = readJournalForBackup()
+    if (source.entries === null) return []
+    const deleted = readStoredDeleted()
+    if (comparisonWitness() !== witness) return []
+    const current = sanitizeData({ logs: source.entries }).logs
+    const byId = new Map(current.map(cup => [cup.id, cup]))
+    const counts = new Map<string, number>()
+    for (const cup of source.entries) counts.set(cup.id, (counts.get(cup.id) ?? 0) + 1)
+    return logs.filter(cup => {
+      const stored = byId.get(cup.id)
+      return stored && counts.get(cup.id) === 1 &&
+        !(Object.hasOwn(deleted, cup.id) && deleted[cup.id] >= (stored.updatedAt ?? 0)) &&
+        stableJson(stored) === stableJson(cup)
+    })
+  } catch { return [] }
+}
 
 function searchText(value: string) {
   return value.trim().toLowerCase().replaceAll('ё', 'е')
 }
 
-export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPair }: {
+export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPair, viewState, onViewState }: {
   logs: BrewLog[]
   onOpen: (id: string) => void
   onRepeat?: (cup: BrewLog, plan: RepeatPlan) => string | undefined
   expandedPair?: string
   onExpandedPair?: (pair: string | undefined) => void
+  viewState?: JournalViewState | null
+  onViewState?: (view: JournalViewState) => void
 }) {
   const [repeatError, setRepeatError] = useState<string>()
-  const [query, setQuery] = useState('')
+  const [resumed] = useState(() => viewState ?? null)
+  const [query, setQuery] = useState(resumed?.query ?? '')
   const terms = searchText(query).split(/\s+/).filter(Boolean)
-  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all')
-  const [comparing, setComparing] = useState(false)
-  const [compareQuery, setCompareQuery] = useState('')
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>(resumed?.ratingFilter ?? 'all')
+  const [comparing, setComparing] = useState(resumed?.comparing ?? false)
+  const [compareQuery, setCompareQuery] = useState(resumed?.compareQuery ?? '')
   const compareSearchId = useId()
   const [initialSelection] = useState(readComparisonSelection)
-  const [firstId, setFirstId] = useState(initialSelection?.firstId ?? '')
-  const [secondId, setSecondId] = useState(initialSelection?.secondId ?? '')
+  const [firstId, setFirstId] = useState(resumed?.firstId ?? initialSelection?.firstId ?? '')
+  const [secondId, setSecondId] = useState(resumed?.secondId ?? initialSelection?.secondId ?? '')
   const [picked, setPicked] = useState<[string, string]>(
-    initialSelection ? [initialSelection.firstRecordId, initialSelection.secondRecordId] : ['', ''],
+    resumed?.picked ?? (initialSelection ? [initialSelection.firstRecordId, initialSelection.secondRecordId] : ['', '']),
   )
+  const [anchors, setAnchors] = useState<[CupAnchor | undefined, CupAnchor | undefined]>(() =>
+    resumed?.anchors ?? [anchorOf(logs.find(cup => cup.id === firstId)), anchorOf(logs.find(cup => cup.id === secondId))])
+  useEffect(() => {
+    onViewState?.({ query, ratingFilter, comparing, compareQuery, firstId, secondId, picked, anchors })
+  }, [onViewState, query, ratingFilter, comparing, compareQuery, firstId, secondId, picked, anchors])
+  const [witness, setWitness] = useState(() => resumed?.comparing ? comparisonWitness() : '')
+  useEffect(() => {
+    if (!resumed?.comparing) return
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1')
+        setWitness(comparisonWitness())
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [resumed])
+  const comparisonLogs = useMemo(() => resumed?.comparing ? confirmedComparisonLogs(logs, witness) : logs,
+    [resumed, logs, witness])
   const selectionHydrated = useRef(false)
   useEffect(() => {
     if (!selectionHydrated.current) {
@@ -58,8 +126,8 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
       firstRecordId: picked[0], secondRecordId: picked[1],
     })
   }, [firstId, secondId, picked])
-  const first = logs.find(log => log.id === firstId)
-  const second = logs.find(log => log.id === secondId)
+  const first = comparisonLogs.find(log => log.id === firstId && matchesAnchor(log, anchors[0]))
+  const second = comparisonLogs.find(log => log.id === secondId && matchesAnchor(log, anchors[1]))
   const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const pairKey = JSON.stringify([firstId, secondId])
@@ -75,27 +143,29 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   const cupNumbers = useMemo(() => comparing
     ? new Map(sorted.map((log, index) => [log.id, sorted.length - index]))
     : null, [comparing, sorted])
-  const canSearchComparison = sorted.length > COMPARE_OPTION_LIMIT
+  const compareSorted = useMemo(() => [...comparisonLogs].sort((a, b) => b.startedAt - a.startedAt), [comparisonLogs])
+  const canSearchComparison = compareSorted.length > COMPARE_OPTION_LIMIT
   const compareResults = useMemo(() => {
     if (!comparing) return { count: 0, recent: [] }
     const query = canSearchComparison ? searchText(compareQuery) : ''
     const byNumber = /^[№#]\s*(\d+)$/.exec(query)
     if (byNumber) {
       const cup = sorted[sorted.length - Number(byNumber[1])]
+      if (cup && !compareSorted.includes(cup)) return { count: 0, recent: [] }
       return cup ? { count: 1, recent: [cup] } : { count: 0, recent: [] }
     }
     const words = query.split(/\s+/).filter(Boolean)
-    if (!words.length) return { count: sorted.length, recent: sorted.slice(0, COMPARE_OPTION_LIMIT) }
+    if (!words.length) return { count: compareSorted.length, recent: compareSorted.slice(0, COMPARE_OPTION_LIMIT) }
     const recent: BrewLog[] = []
     let count = 0
-    for (const log of sorted) {
+    for (const log of compareSorted) {
       const text = searchText([log.title, log.beanName, log.notes, fmtDate(log.startedAt)].join(' '))
       if (!words.every(word => text.includes(word))) continue
       count++
       if (recent.length < COMPARE_OPTION_LIMIT) recent.push(log)
     }
     return { count, recent }
-  }, [comparing, canSearchComparison, compareQuery, sorted])
+  }, [comparing, canSearchComparison, compareQuery, sorted, compareSorted])
   // Keep the selected controls valid even when their cups fall outside the results.
   const compareOptions = [
     ...[first, second].filter((cup): cup is BrewLog => Boolean(cup && !compareResults.recent.some(log => log.id === cup.id))),
@@ -141,7 +211,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
             <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
               if (comparing) {
                 clearDetails()
-                setFirstId(''); setSecondId(''); setCompareQuery(''); setPicked(['', ''])
+                setFirstId(''); setSecondId(''); setCompareQuery(''); setPicked(['', '']); setAnchors([undefined, undefined])
               }
               setComparing(!comparing)
             }}>{comparing ? 'Закрыть сравнение' : 'Сравнить чашки'}</button>
@@ -173,7 +243,9 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           <label style={{ display: 'block' }}>Первая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={first?.id ?? ''} onChange={e => {
               clearDetails()
-              setFirstId(e.target.value)
+              const id = e.target.value
+              setFirstId(id)
+              setAnchors(prev => [anchorOf(comparisonLogs.find(cup => cup.id === id)), prev[1]])
               setPicked(prev => ['', prev[1]])
             }}>
               <option value="">Выбери чашку</option>
@@ -183,7 +255,9 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           <label style={{ display: 'block' }}>Вторая чашка
             <select className="select" style={{ display: 'block', width: '100%' }} value={second?.id ?? ''} onChange={e => {
               clearDetails()
-              setSecondId(e.target.value)
+              const id = e.target.value
+              setSecondId(id)
+              setAnchors(prev => [prev[0], anchorOf(comparisonLogs.find(cup => cup.id === id))])
               setPicked(prev => [prev[0], ''])
             }}>
               <option value="">Выбери чашку</option>
@@ -313,7 +387,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
         <div className="journal-empty">
           <h2>Здесь появятся твои чашки</h2>
            Завари кофе по рецепту и сохрани чашку с экрана таймера.
-          <a href="#/">Открыть рецепты →</a>
+          <a href={formatRoute({ name: 'recipes' })}>Открыть рецепты →</a>
         </div>
       )}
     </div>

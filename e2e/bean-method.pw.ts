@@ -394,6 +394,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   // Deleting the source row must not turn a stored grinder trial into a
   // regular recipe or allow a mismatched profile through a timer bookmark.
   await page.goto('/#/journal/source')
+  page.once('dialog', dialog => dialog.accept())
   await button('Удалить запись').click()
   await expect(page).toHaveURL(/#\/journal$/)
   await page.goto(trialUrl)

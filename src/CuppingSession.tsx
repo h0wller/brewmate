@@ -6,6 +6,7 @@ import {
 } from './cupping/sca'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { uid } from './storage'
+import './cupping/legacySession.css'
 
 export function CuppingSessionView({ session, onChange, onBack }: {
   session: CuppingSession
@@ -50,7 +51,7 @@ export function CuppingSessionView({ session, onChange, onBack }: {
     onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? updateLotDefect(lot, id, patch) : item) })
 
   return (
-    <div>
+    <div className="cupping-session">
       <button className="back" onClick={onBack}>← Каппинги</button>
       <h1>{session.title} <span className="meta">· {session.form.toUpperCase()}</span></h1>
       <div className="small" role="note" style={{ margin: '0 0 12px' }}>
@@ -105,7 +106,7 @@ export function CuppingSessionView({ session, onChange, onBack }: {
 
       <div className="small">По чашкам · 2 балла за чашку</div>
       {cupAttrs.map(c => (
-        <div className="attrRow" key={c.key}>
+        <div className="attrRow cupping-cup-row" key={c.key}>
           <span className="lbl">{c.label}</span>
           <div className="cups">
             {lot.cups[c.key].map((on, i) => (
@@ -128,25 +129,33 @@ export function CuppingSessionView({ session, onChange, onBack }: {
           ? 'Дефекты проверены'
           : lot.defects.length ? 'Подтвердить список дефектов' : 'Подтвердить: дефектов нет'}
       </button>
-      {lot.defects.map(d => (
-        <div className="attrRow" key={d.id}>
-          <button className={'chip' + (d.type === 'fault' ? ' fault' : '')}
-            onClick={() => setDef(d.id, { type: d.type === 'taint' ? 'fault' : 'taint' })}>
-            {d.type === 'taint' ? 'Taint' : 'Fault'}
-          </button>
-          <div className="stepper">
-            <button aria-label="Интенсивность: меньше" onClick={() => setDef(d.id, { intensity: Math.max(1, d.intensity - 1) })}>−</button>
-            <span className="val">{d.intensity}</span>
-            <button aria-label="Интенсивность: больше" onClick={() => setDef(d.id, { intensity: Math.min(3, d.intensity + 1) })}>+</button>
+      {lot.defects.map((d, index) => (
+        <div className="attrRow cupping-defect" key={d.id} role="group" aria-label={`Дефект ${index + 1}`}>
+          <div className="cupping-defect-header">
+            <button className={'chip' + (d.type === 'fault' ? ' fault' : '')}
+              onClick={() => setDef(d.id, { type: d.type === 'taint' ? 'fault' : 'taint' })}>
+              {d.type === 'taint' ? 'Taint' : 'Fault'}
+            </button>
+            <span className="cupping-defect-penalty">Штраф <span>−{q(defectPoints(d))}</span></span>
+            <button className="x" aria-label="Удалить дефект"
+              onClick={() => onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? removeLotDefect(lot, d.id) : item) })}>×</button>
           </div>
-          <div className="stepper">
-            <button aria-label="Чашек с дефектом: меньше" onClick={() => setDef(d.id, { cups: Math.max(1, d.cups - 1) })}>−</button>
-            <span className="val">{d.cups}</span>
-            <button aria-label="Чашек с дефектом: больше" onClick={() => setDef(d.id, { cups: Math.min(5, d.cups + 1) })}>+</button>
+          <div className="cupping-defect-field">
+            <span className="lbl">Интенсивность</span>
+            <div className="stepper">
+              <button aria-label="Интенсивность: меньше" onClick={() => setDef(d.id, { intensity: Math.max(1, d.intensity - 1) })}>−</button>
+              <span className="val">{d.intensity}</span>
+              <button aria-label="Интенсивность: больше" onClick={() => setDef(d.id, { intensity: Math.min(3, d.intensity + 1) })}>+</button>
+            </div>
           </div>
-          <span className="lbl" style={{ textAlign: 'right' }}>−{q(defectPoints(d))}</span>
-          <button className="x" aria-label="Удалить дефект"
-            onClick={() => onChange({ ...session, lots: session.lots.map(item => item.id === lot.id ? removeLotDefect(lot, d.id) : item) })}>×</button>
+          <div className="cupping-defect-field">
+            <span className="lbl">Чашек с дефектом</span>
+            <div className="stepper">
+              <button aria-label="Чашек с дефектом: меньше" onClick={() => setDef(d.id, { cups: Math.max(1, d.cups - 1) })}>−</button>
+              <span className="val">{d.cups}</span>
+              <button aria-label="Чашек с дефектом: больше" onClick={() => setDef(d.id, { cups: Math.min(5, d.cups + 1) })}>+</button>
+            </div>
+          </div>
         </div>
       ))}
       <button className="btn secondary"

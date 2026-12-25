@@ -45,7 +45,7 @@ import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
 import { PairPage } from './PairPage'
 import type { AppData } from './sync/merge'
-import { JournalList } from './JournalList'
+import { JournalList, type JournalViewState } from './JournalList'
 import { LogView } from './LogView'
 import { loadSyncConfig } from './sync/sync'
 import { GrinderSettings } from './GrinderSettings'
@@ -104,6 +104,7 @@ export default function App() {
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
   const [expandedComparison, setExpandedComparison] = useState<string>()
+  const [journalView, setJournalView] = useState<JournalViewState | null>(null)
   const [prebrewBlocked, setPrebrewBlocked] = useState(false)
   useEffect(() => {
     if (route.name !== 'brew') setPrebrewBlocked(false)
@@ -810,7 +811,7 @@ export default function App() {
 
       case 'journal': return (
         <JournalList logs={logs} onOpen={id => navigate({ name: 'entry', id })} onRepeat={saveRepeatedRecipe}
-          expandedPair={expandedComparison} onExpandedPair={setExpandedComparison} />
+          expandedPair={expandedComparison} onExpandedPair={setExpandedComparison} viewState={journalView} onViewState={setJournalView} />
       )
 
       case 'entry': {

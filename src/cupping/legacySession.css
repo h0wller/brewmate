@@ -1,0 +1,55 @@
+/* Legacy Classic and CoE only. Wrap rows without clipping scoring controls. */
+.cupping-session .cupping-cup-row {
+  flex-wrap: wrap;
+}
+.cupping-session .cupping-cup-row .lbl {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+.cupping-session .cupping-cup-row .cups {
+  flex: 0 0 auto;
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+}
+.cupping-session .cupping-cup-row .cupBtn {
+  inline-size: 44px;
+  block-size: 44px;
+}
+
+.cupping-session .cupping-defect {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.cupping-defect-header,
+.cupping-defect-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cupping-defect-header .chip {
+  min-block-size: 44px;
+}
+.cupping-defect-penalty {
+  font-size: 14px;
+  margin-inline-start: auto;
+}
+.cupping-defect-header .x {
+  flex: 0 0 auto;
+  inline-size: 44px;
+  block-size: 44px;
+}
+.cupping-defect-field .lbl {
+  flex: 1 1 100px;
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+.cupping-defect-field .stepper {
+  margin-inline-start: auto;
+}
+.cupping-defect-field .stepper button {
+  inline-size: 44px;
+  block-size: 44px;
+}
