@@ -167,7 +167,30 @@ for (const width of [320,390]) {
       await page.getByLabel('Температура, °C',{exact:true}).fill('94')
       await button(page,'Сохранить').click()
       await expect(page.getByText(/У рецепта есть незавершённое заваривание/)).toBeVisible()
-      await page.goto('/#/journal/'+second.id)
+      const editor = page.url()
+      const journalTarget = '/#/journal/'+second.id
+      const storedBytes = () => page.evaluate(recipeId => [
+        'brewmate.recipes.v1', 'brewmate.logs.v1', 'brewmate.active-brew.v1:'+encodeURIComponent(recipeId), 'brewmate.extraction-records.v1',
+      ].map(key => localStorage.getItem(key)), trial.id)
+      const beforeExit = await storedBytes()
+      expect(beforeExit[2]).not.toBeNull() // The failed save has a live paused brewing draft to protect.
+      const exitRecipe = async (discard: boolean) => {
+        const opened = page.waitForEvent('dialog')
+        const navigation = page.goto(journalTarget)
+        const dialog = await opened
+        expect(dialog.type()).toBe('confirm')
+        expect(dialog.message()).toBe('Есть несохранённые изменения рецепта. Выйти без сохранения?')
+        if (discard) await dialog.accept()
+        else await dialog.dismiss()
+        await navigation
+      }
+      await exitRecipe(false)
+      await expect(page).toHaveURL(editor)
+      await expect(page.getByLabel('Температура, °C',{exact:true})).toHaveValue('94')
+      expect(await storedBytes()).toEqual(beforeExit)
+      await exitRecipe(true)
+      await expect(page).toHaveURL(new RegExp('#/journal/'+second.id+'$'))
+      expect(await storedBytes()).toEqual(beforeExit)
       await button(page,'Сохранить удачный план').click()
       await expect(page.getByRole('status').filter({hasText:'Сначала завершите начатое заваривание'})).toBeVisible()
       expect(await recipes(page)).toEqual(saved)

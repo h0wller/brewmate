@@ -335,13 +335,36 @@ test('calculated mix becomes one offline water profile only after saving', async
   await page.reload()
   await expect(record(page, 'Тестовая смесь')).toBeVisible()
   await page.goto('/#/brew/new')
+  const rawRecipes = () => page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+  const beforePlan = await rawRecipes()
+  const beforeWater = await saved()
   const planned = page.getByRole('combobox', { name: 'Плановая вода', exact: true })
   const option = planned.getByRole('option', { name: 'Тестовая смесь' })
   await expect(option).toHaveCount(1)
   await planned.selectOption({ label: 'Тестовая смесь' })
   await expect(page.getByText(/GH 0 мг\/л CaCO₃/)).toContainText('1.23456789')
 
-  await page.goto('/#/settings')
+  // Selecting the profile changes only a draft recipe. Confirm discarding
+  // that recipe before opening Settings; the saved water must not change.
+  const leave = async (discard: boolean) => {
+    const prompt = page.waitForEvent('dialog')
+    const navigation = page.goto('/#/settings')
+    const dialog = await prompt
+    expect(dialog.type()).toBe('confirm')
+    expect(dialog.message()).toBe('Есть несохранённые изменения рецепта. Выйти без сохранения?')
+    if (discard) await dialog.accept()
+    else await dialog.dismiss()
+    await navigation
+  }
+  await leave(false)
+  await expect(page).toHaveURL(/#\/brew\/new$/)
+  await expect(planned).toHaveValue(await option.getAttribute('value') ?? 'missing')
+  expect(await rawRecipes()).toBe(beforePlan)
+  expect(await saved()).toBe(beforeWater)
+  await leave(true)
+  await expect(page).toHaveURL(/#\/settings$/)
+  expect(await rawRecipes()).toBe(beforePlan)
+  expect(await saved()).toBe(beforeWater)
   const downloading = page.waitForEvent('download')
   await backup(page).getByRole('button', { name: /Скачать копию/ }).click()
   const downloaded = await readFile(await (await downloading).path())

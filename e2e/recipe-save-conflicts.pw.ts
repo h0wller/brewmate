@@ -80,3 +80,92 @@ for (const kind of ['copy','rebase'] as const) test(`editor ${kind} refuses inva
   }
   await other.close()
 })
+
+for (const width of [320,390]) for (const dirty of [false,true]) {
+  test(`failed save Back asks exactly once for ${dirty ? 'dirty' : 'clean'} draft at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width,height:780})
+    // Start from a same-document application history entry, not a direct URL.
+    await page.getByRole('navigation',{name:'Основная навигация'}).getByRole('button',{name:'Рецепты',exact:true}).click()
+    await page.locator('.recipe-card').filter({hasText:'План A'}).getByRole('link').click()
+    await page.getByRole('button',{name:/Изменить рецепт/}).click()
+    const original = await page.evaluate(key=>localStorage.getItem(key),RKEY)
+    const expectedTitle = dirty ? 'Моя несохранённая правка' : a.title
+    if (dirty) await title(page).fill(expectedTitle)
+    await page.evaluate(key=>{
+      const native=Storage.prototype.setItem
+      Object.assign(window,{qaWriteAttempts:0})
+      Storage.prototype.setItem=function(k,v){
+        if(k===key){
+          const state=window as unknown as {qaWriteAttempts:number}
+          state.qaWriteAttempts++
+          throw new DOMException('quota','QuotaExceededError')
+        }
+        return native.call(this,k,v)
+      }
+    },RKEY)
+    await save(page).click()
+    await expect(page.getByText('Не удалось сохранить рецепт. Проверьте хранилище; правки остались в форме.')).toBeVisible()
+    const attempts = () => page.evaluate(()=> (window as unknown as {qaWriteAttempts:number}).qaWriteAttempts)
+    expect(await attempts()).toBe(1)
+    const dialogs:string[]=[]
+    let discard=false
+    page.on('dialog',async d=>{
+      dialogs.push(d.message())
+      if(discard) await d.accept()
+      else await d.dismiss()
+    })
+    const back=page.getByRole('button',{name:'← Назад',exact:true})
+    await back.click()
+    await expect.poll(()=>new URL(page.url()).hash).toBe('#/brew/a/edit')
+    await expect(title(page)).toHaveValue(expectedTitle)
+    expect(dialogs).toHaveLength(1)
+    expect(await page.evaluate(key=>localStorage.getItem(key),RKEY)).toBe(original)
+    expect(await attempts()).toBe(1)
+    discard=true
+    await back.click()
+    await expect(page.getByRole('heading',{name:'План A',exact:true})).toBeVisible()
+    expect(dialogs).toHaveLength(2)
+    expect(await page.evaluate(key=>localStorage.getItem(key),RKEY)).toBe(original)
+    expect(await attempts()).toBe(1)
+  })
+}
+
+for (const width of [320,390]) test(`failed save Back protects dirty direct entry from another local document at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:780})
+  await page.goto('/?qa-back-witness=1#/recipes')
+  const previousDocument = await page.evaluate(()=>performance.timeOrigin)
+  // Different search parameters force a real document navigation, without an
+  // external site. Its Back cannot be intercepted by the editor's hash guard.
+  await page.goto('/?qa-back-witness=2#/brew/a/edit')
+  expect(await page.evaluate(()=>performance.timeOrigin)).not.toBe(previousDocument)
+  await title(page).fill('Черновик после прямого входа')
+  const original = await page.evaluate(key=>localStorage.getItem(key),RKEY)
+  await page.evaluate(key=>{
+    const native=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k===key) throw new DOMException('quota','QuotaExceededError')
+      return native.call(this,k,v)
+    }
+  },RKEY)
+  await save(page).click()
+  await expect(page.getByText('Не удалось сохранить рецепт. Проверьте хранилище; правки остались в форме.')).toBeVisible()
+  const dialogs:string[]=[]
+  let discard=false
+  page.on('dialog',async d=>{
+    dialogs.push(d.message())
+    if(discard) await d.accept()
+    else await d.dismiss()
+  })
+  const back=page.getByRole('button',{name:'← Назад',exact:true})
+  await back.click()
+  await expect.poll(()=>new URL(page.url()).search).toBe('?qa-back-witness=2')
+  await expect(title(page)).toHaveValue('Черновик после прямого входа')
+  expect(dialogs).toHaveLength(1)
+  expect(await page.evaluate(key=>localStorage.getItem(key),RKEY)).toBe(original)
+  discard=true
+  await back.click()
+  await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeVisible()
+  await expect.poll(()=>new URL(page.url()).search).toBe('?qa-back-witness=1')
+  expect(dialogs).toHaveLength(2)
+  expect(await page.evaluate(key=>localStorage.getItem(key),RKEY)).toBe(original)
+})

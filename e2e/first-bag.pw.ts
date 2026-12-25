@@ -786,7 +786,7 @@ for (const width of [320, 390]) {
     await page.getByLabel('Настройка помола', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }))
     await page.screenshot({path: info.outputPath('wonosalam-plan.png')})
     await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Редактирование рецепта' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Новый рецепт' })).toBeVisible()
     const origin = page.locator('.compact-origin')
     const reasons = origin.locator('details.compact-explainer')
     await expect(reasons).not.toHaveAttribute('open', '')
@@ -799,15 +799,18 @@ for (const width of [320, 390]) {
     await expect(page.getByRole('button', { name: /Низкий TDS/ })).toHaveCount(0)
     const result = await page.evaluate(() => ({
       beans: JSON.parse(localStorage.getItem('brewmate.beans.v1')!),
-      recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1')!),
+      recipes: JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'),
       profile: JSON.parse(localStorage.getItem('brewmate.grinder.v1')!),
     }))
     expect(result.beans).toMatchObject([{ process: 'natural-anaerobic' }])
-    expect(result.recipes).toMatchObject([{ method: 'hario-switch', doseG: 12, waterG: 200, waterPlan: { name: '60/30', gh: 60, alkalinity: 30 }, grind: { grinder, setting: '50 кликов' } }])
-    expect(result.recipes[0].waterTdsBand).toBeUndefined()
+    expect(result.recipes).toEqual([])
     expect(result.profile.calibration).toEqual({})
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    const storedRecipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+    expect(storedRecipes).toMatchObject([{ method: 'hario-switch', doseG: 12, waterG: 200, waterPlan: { name: '60/30', gh: 60, alkalinity: 30 }, grind: { grinder, setting: '50 кликов' } }])
+    expect(storedRecipes[0].waterTdsBand).toBeUndefined()
     await page.getByText('Индонезия Воносалам A · Hario Switch', { exact: true }).click()
     await expect(page.getByRole('timer')).toHaveText('0:00')
     await expect(page.locator('.timer-summary')).toContainText('50 кликов')
@@ -888,3 +891,98 @@ test('local failure stays beside scan and pending read cannot overwrite manual i
     noCloud()
   } finally { await page.evaluate(() => Reflect.get(window, 'qaReleaseOcr')?.()) }
 })
+
+// Existing bean recipe opening is a transient seed, not a durable recipe.
+const seedBean = { id:'seed-bean', name:'QA Colombia', createdAt:1, roastDate:'2026-12-01' }
+const seedOldRecipe = { id:'seed-preserved', title:'QA existing', method:'v60', doseG:15, waterG:250, tempC:93,
+  createdAt:1, steps:[{duration:180,pourTo:250}], futureField:{keep:'opaque'} }
+const seedOldRaw = JSON.stringify([seedOldRecipe])
+for (const width of [320,390]) {
+  test(`bean plan seed cancel and explicit save ${width}px`, async ({page,context},info) => {
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.addInitScript(({bean,raw})=>{
+      if(sessionStorage.getItem('bean-seed-ready'))return
+      sessionStorage.setItem('bean-seed-ready','1')
+      localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+      localStorage.setItem('brewmate.recipes.v1',raw)
+    },{bean:seedBean,raw:seedOldRaw})
+    await page.goto('/#/beans/seed-bean')
+    const button=(name:string)=>page.getByRole('button',{name,exact:true})
+    const title=page.getByLabel('Название',{exact:true})
+    const read=()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+    const open=async()=>{
+      if(await button('V60').getAttribute('aria-pressed')!=='true')await button('V60').click();if(await button('15 г').getAttribute('aria-pressed')!=='true')await button('15 г').click();await button('Создать рецепт').click()
+      await expect(page.getByRole('heading',{name:/Новый рецепт|Редактирование рецепта/})).toBeVisible()
+      expect(await read()).toBe(seedOldRaw)
+    }
+    await open()
+    await title.fill('Не сохранять')
+    await page.screenshot({path:info.outputPath('seed-before-cancel.png')})
+    page.once('dialog',d=>d.dismiss());await button('← Назад').click()
+    await expect(title).toHaveValue('Не сохранять');expect(await read()).toBe(seedOldRaw)
+    page.once('dialog',d=>d.accept());await button('← Назад').click()
+    await expect(page).toHaveURL(/#\/beans\/seed-bean$/);expect(await read()).toBe(seedOldRaw)
+    await context.setOffline(true)
+    await open();await title.fill('QA итоговый рецепт')
+    await button('Сохранить').dblclick()
+    await expect(page).toHaveURL(/#\/recipes$/)
+    const rows=JSON.parse((await read())!)
+    expect(rows).toHaveLength(2);expect(rows[1]).toEqual(seedOldRecipe)
+    expect(rows[0]).toMatchObject({title:'QA итоговый рецепт',method:'v60',doseG:15,beanId:seedBean.id,beanRoastDate:seedBean.roastDate})
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBeNull()
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}
+
+for (const width of [320,390]) {
+  for (const mode of ['source-recreated','selected-stale','selected-current','profile-stale','write-refused','unrelated-rebase'] as const) {
+    test(`bean plan seed ${mode} ${width}px`, async ({page})=>{
+      const otherBean={id:'seed-other',name:'QA Ethiopia',createdAt:2,roastDate:'2026-12-02'}
+      const profile={grinder:{id:'timemore-c3-esp',label:'C3 ESP',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'48 кликов'}}
+      await page.setViewportSize({width,height:width===320?568:844})
+      await page.addInitScript(({beans,raw,profile})=>{
+        if(sessionStorage.getItem('bean-seed-ready'))return
+        sessionStorage.setItem('bean-seed-ready','1')
+        localStorage.setItem('brewmate.beans.v1',JSON.stringify(beans));localStorage.setItem('brewmate.recipes.v1',raw);localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))
+      },{beans:[seedBean,otherBean],raw:seedOldRaw,profile})
+      await page.goto('/#/beans/seed-bean')
+      const button=(name:string)=>page.getByRole('button',{name,exact:true})
+      if(await button('V60').getAttribute('aria-pressed')!=='true')await button('V60').click();if(await button('15 г').getAttribute('aria-pressed')!=='true')await button('15 г').click();await button('Создать рецепт').click()
+      await expect(page.getByRole('heading',{name:'Новый рецепт',exact:true})).toBeVisible()
+      const title=page.getByLabel('Название',{exact:true});await title.fill('QA не потерянные правки')
+      const read=()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+      expect(await read()).toBe(seedOldRaw)
+      if(mode.startsWith('selected')) {
+        await page.getByText('Источник: рецепт обжарщика',{exact:true}).click()
+        await page.getByLabel('Зерно',{exact:true}).selectOption(otherBean.id)
+      }
+      if(mode==='source-recreated')await page.evaluate(beans=>localStorage.setItem('brewmate.beans.v1',JSON.stringify(beans)),[{...seedBean,createdAt:99},otherBean])
+      if(mode==='selected-stale')await page.evaluate(beans=>localStorage.setItem('brewmate.beans.v1',JSON.stringify(beans)),[seedBean,{...otherBean,roastDate:'2026-12-05'}])
+      if(mode==='profile-stale')await page.evaluate(value=>localStorage.setItem('brewmate.grinder.v1',JSON.stringify(value)),{...profile,calibration:{medium:'51 кликов'}})
+      if(mode==='write-refused')await page.evaluate(()=>{
+        const original=Storage.prototype.setItem
+        Storage.prototype.setItem=function(key,value){if(key==='brewmate.recipes.v1')throw new DOMException('synthetic refused','QuotaExceededError');original.call(this,key,value)}
+        Object.assign(window,{restoreSeedWrite:()=>{Storage.prototype.setItem=original}})
+      })
+      const unrelated={...seedOldRecipe,id:'seed-unrelated',title:'QA another recipe'}
+      const currentRaw=mode==='unrelated-rebase'?JSON.stringify([unrelated,seedOldRecipe]):seedOldRaw
+      if(mode==='unrelated-rebase')await page.evaluate(raw=>localStorage.setItem('brewmate.recipes.v1',raw),currentRaw)
+      await button('Сохранить').click()
+      if(mode==='selected-current') {
+        await expect(page).toHaveURL(/#\/recipes$/)
+        expect(JSON.parse((await read())!)[0]).toMatchObject({beanId:otherBean.id,beanRoastDate:otherBean.roastDate})
+        return
+      }
+      const message=mode==='source-recreated'?'Исходное зерно изменилось':mode==='selected-stale'?'Выбранное зерно изменилось':mode==='profile-stale'?'Кофемолка или калибровка изменилась':mode==='write-refused'?'Не удалось сохранить рецепт':'Список изменился в другой вкладке'
+      await expect(page.getByRole('alert').filter({hasText:message})).toBeVisible()
+      await expect(title).toHaveValue('QA не потерянные правки');expect(await read()).toBe(currentRaw)
+      if(mode==='write-refused'||mode==='unrelated-rebase') {
+        if(mode==='write-refused')await page.evaluate(()=> (window as unknown as {restoreSeedWrite:()=>void}).restoreSeedWrite())
+        await button(mode==='unrelated-rebase'?'Обновить список и сохранить':'Сохранить').click()
+        await expect(page).toHaveURL(/#\/recipes$/)
+        const rows=JSON.parse((await read())!);expect(rows[0]).toMatchObject({title:'QA не потерянные правки',beanId:seedBean.id})
+        expect(rows.slice(1)).toEqual(JSON.parse(currentRaw))
+      }
+    })
+  }
+}

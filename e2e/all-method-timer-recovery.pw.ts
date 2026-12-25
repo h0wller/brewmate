@@ -41,8 +41,21 @@ for(const width of [320,390]) for(const item of cases){
     await expect(page.getByText(/незавершённое заваривание/)).toBeVisible({timeout:1500})
     expect(await raw(page,'brewmate.recipes.v1')).toBe(recipes)
     expect(await raw(page,key)).toBe(draft)
+    // Returning to the paused timer abandons a dirty recipe edit. Cancel must
+    // keep both the editor and the original durable brew/recipe untouched.
+    const editorUrl = page.url()
+    const confirmations: string[] = []
+    page.once('dialog',async dialog=>{confirmations.push(dialog.message());await dialog.dismiss()})
+    await page.goto('/#/brew/'+id)
+    await expect.poll(()=>page.url()).toBe(editorUrl)
+    await expect(page.getByLabel('Кофе, г',{exact:true})).toHaveValue(String(item.dose+5))
+    expect(confirmations).toEqual(['Есть несохранённые изменения рецепта. Выйти без сохранения?'])
+    expect(await raw(page,'brewmate.recipes.v1')).toBe(recipes)
+    expect(await raw(page,key)).toBe(draft)
+    page.once('dialog',async dialog=>{confirmations.push(dialog.message());await dialog.accept()})
     await page.goto('/#/brew/'+id)
     await expect(button(page,'Продолжить')).toBeEnabled()
+    expect(confirmations).toHaveLength(2)
     await button(page,/Закончить и записать в журнал/).click()
     await expect(page).toHaveURL(/#\/journal\//)
     const [cup]=await logs(page)

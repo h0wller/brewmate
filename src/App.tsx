@@ -5,8 +5,8 @@ import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTri
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import type { BeanProfile, BrewLog, LogDraft, Recipe } from './types'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { BeanProfile, BrewLog, GrinderProfile, LogDraft, Recipe } from './types'
 import {
   assertLocalJournalWritable, assertCuppingWritable, CKEY, loadChecks, loadDeleted, loadLogs, loadRecipeListSnapshot, loadSessions,
   readJournalForBackup, readStoredBeans, readStoredDeleted, mutateStoredBean, deleteStoredBean, saveChecks, saveDeleted, saveRecipeListChange, saveSessions, uid,
@@ -52,7 +52,7 @@ import { GrinderSettings } from './GrinderSettings'
 import { GrindHelp } from './GrindHelp'
 import { AISettings } from './AISettings'
 import { loadAIConfig } from './ai/client'
-import { formatGrind, sameGrinderProfile } from './grinders/grind'
+import { formatGrind, hasHiddenGrindFieldsInObject, sameGrinderProfile } from './grinders/grind'
 import { assertProfileWritable, GRINDER_KEY, loadProfile, saveProfile } from './grinders/profile'
 import { recipeGrindView } from './grinders/recipeSetting'
 import { formatRoute, shellSectionOf } from './route'
@@ -91,6 +91,8 @@ function acknowledgeDeletionIntents(pending: Map<string, number>, saved: Tombsto
     if (Object.hasOwn(saved, id) && saved[id] >= timestamp) pending.delete(id)
   }
 }
+
+type BeanRecipeDraft = { bean: BeanProfile; plan: Recipe; profile: GrinderProfile }
 
 type SameLotRepeatGuard = { bean: BeanProfile; context: SameLotContext; displayed: SameLotPlan }
 type RepeatWaterChoiceRequest = {
@@ -160,10 +162,16 @@ export default function App() {
   const beanWritesPending = beanState.pending > 0 || beanState.saving
   const [firstBagBeanId, setFirstBagBeanId] = useState<string | null>(null)
   const [firstBagOrigin, setFirstBagOrigin] = useState<'brew' | 'beans'>('brew')
-  const [starterDraft, setStarterDraft] = useState<{ bean: BeanProfile; plan: Recipe }>()
-  useEffect(() => {
-    // Discard the seed on every exit, including browser Back and tab navigation.
-    if (route.name === 'edit' && starterDraft) return () => setStarterDraft(undefined)
+  const [starterDraft, setStarterDraft] = useState<BeanRecipeDraft>()
+  const starterDraftRef = useRef<BeanRecipeDraft | undefined>(undefined)
+  useLayoutEffect(() => {
+    // Invalidate this exact seed on every exit, even while its save awaits a lock.
+    if (route.name === 'edit' && !route.id && !route.preset && starterDraft) return () => {
+      if (starterDraftRef.current === starterDraft) {
+        starterDraftRef.current = undefined
+        setStarterDraft(undefined)
+      }
+    }
   }, [route, starterDraft])
   const inFirstBag = route.name === 'bean' && route.id === firstBagBeanId
   const section = inFirstBag && firstBagOrigin === 'brew' ? 'today' : shellSectionOf(route)
@@ -255,7 +263,7 @@ export default function App() {
     const saved = saveRecipeListChange(basis, next)
     if (!saved) return failure()
     setRecipeSnapshot(saved)
-    navigate({ name: 'recipes' }, { replace: true })
+    navigate({ name: 'recipes' }, { replace: true, recipeWriteConfirmed: true })
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
@@ -340,7 +348,7 @@ export default function App() {
     try { clearActiveBrewSession(window.localStorage, id) }
     catch (error) { reportStorageError('brewmate.active-brew.v1', error) }
     markDeleted(id)
-    navigate({ name: 'recipes' }, { replace: true })
+    navigate({ name: 'recipes' }, { replace: true, recipeWriteConfirmed: true })
     return true
   }
 
@@ -464,7 +472,66 @@ export default function App() {
       })
     } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
   }
-  const makeRecipeFromBean = async (expected: BeanProfile, recipe: Recipe, destination: 'edit' | 'timer' | 'recipes' = 'edit') => {
+  const checkBeanRecipeSource = (expected: BeanProfile) => {
+    assertBeansIdle()
+    const currentBeans = readStoredBeans()
+    const current = currentBeans.find(bean => bean.id === expected.id)
+    if (!current || Object.hasOwn(readStoredDeleted(), expected.id)) return 'removed'
+    if (stableJson(current) !== stableJson(expected)) return 'changed'
+    return 'current'
+  }
+  const checkBeanRecipeProfile = (expected: GrinderProfile) => {
+    assertProfileWritable()
+    if (stableJson(loadProfile()) !== stableJson(expected)) {
+      throw new Error('Кофемолка или калибровка изменилась. Открой карточку зерна заново.')
+    }
+  }
+  const openBeanRecipeDraft = (bean: BeanProfile, plan: Recipe) => {
+    setBeanCommandError('')
+    try {
+      const source = checkBeanRecipeSource(bean)
+      if (source === 'removed') {
+        beanQueue.replace(readStoredBeans().filter(item => item.id !== bean.id))
+        navigate({ name: 'beans' })
+        setBeanCommandError('Это зерно удалено. Рецепт не создан.')
+        return
+      }
+      if (source === 'changed') {
+        beanQueue.replace(readStoredBeans())
+        throw new Error('Зерно изменилось в другой вкладке. Карточка обновлена. Проверь настройки и снова нажми «Создать рецепт».')
+      }
+      checkBeanRecipeProfile(profile)
+      const draft = { bean, plan, profile }
+      starterDraftRef.current = draft
+      setStarterDraft(draft)
+      navigate({ name: 'edit' })
+    } catch (error) { setBeanCommandError(error instanceof Error ? error.message : String(error)) }
+  }
+  const saveBeanRecipeDraft = async (draft: BeanRecipeDraft, recipe: Recipe, intent: RecipeSaveIntent = 'normal', expected: RecipeListSnapshot = recipeSnapshot): Promise<boolean | RecipeSaveFailure> => {
+    const refused = (message: string): RecipeSaveFailure => ({ kind: 'storage', message })
+    if (beanRecipeWritePending.current) return refused('Рецепт уже сохраняется. Повторите попытку после завершения.')
+    const originHash = window.location.hash
+    const selected = recipe.beanId ? beans.find(bean => bean.id === recipe.beanId) : undefined
+    beanRecipeWritePending.current = true
+    try {
+      return await withBeanRecipeCreation(() => {
+        if (window.location.hash !== originHash || starterDraftRef.current !== draft) return false
+        if (recipe.id !== draft.plan.id || expected.recipes.some(row => row.id === recipe.id)) {
+          return refused('Идентификатор нового рецепта уже существует. Открой карточку зерна заново.')
+        }
+        const source = checkBeanRecipeSource(draft.bean)
+        if (source !== 'current') return refused('Исходное зерно изменилось или удалено. Открой карточку зерна заново. Правки остались в форме.')
+        if (recipe.beanId && (!selected || checkBeanRecipeSource(selected) !== 'current')) {
+          return refused('Выбранное зерно изменилось или удалено. Правки остались в форме.')
+        }
+        checkBeanRecipeProfile(draft.profile)
+        return upsertRecipe(recipe, intent, expected)
+      })
+    } catch (error) {
+      return refused(error instanceof Error ? error.message : String(error))
+    } finally { beanRecipeWritePending.current = false }
+  }
+  const brewRecipeFromBean = async (expected: BeanProfile, recipe: Recipe) => {
     if (beanRecipeWritePending.current) return
     const originHash = window.location.hash
     setBeanCommandError('')
@@ -494,9 +561,8 @@ export default function App() {
       })
       if (window.location.hash !== originHash) return
       if (result === 'saved') {
-        if (destination === 'timer') prebrewDestination.current = recipe.id
-        if (destination === 'recipes') navigate({ name: 'recipes' }, { replace: true })
-        else navigate({ name: destination, id: recipe.id })
+        prebrewDestination.current = recipe.id
+        navigate({ name: 'timer', id: recipe.id })
       }
       if (result === 'removed') {
         navigate({ name: 'beans' })
@@ -719,17 +785,16 @@ export default function App() {
         if (route.id && !r) return <NotFound to={{ name: 'recipes' }} label="Рецепты" />
         return (
           <RecipeEditor
-            key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : 'custom:new'}
+            key={route.id ? 'existing:' + route.id : route.preset ? 'preset:' + route.preset : draft ? 'bean-seed:' + draft.plan.id : 'custom:new'}
             initial={r ?? draft?.plan}
-            protectedGrind={!!r && hasHiddenGrindFields(rawRecipes, r.id)}
+            protectedGrind={r ? hasHiddenGrindFields(rawRecipes, r.id) : !!draft && hasHiddenGrindFieldsInObject(draft.plan.grind)}
             preset={route.preset}
             recipes={recipes} logs={logs} deleted={deleted}
             beans={beans}
             profile={profile}
             editSnapshot={recipeSnapshot}
             onSave={(recipe, intent, baseline) => {
-              if (!draft || recipe.beanId !== draft.bean.id || intent === 'copy') return upsertRecipe(recipe, intent, baseline)
-              void makeRecipeFromBean(draft.bean, recipe, 'recipes')
+              return draft ? saveBeanRecipeDraft(draft, recipe, intent, baseline) : upsertRecipe(recipe, intent, baseline)
             }}
             onCancel={() => goBack({ name: 'recipes' })}
             onDelete={r ? delRecipe : undefined}
@@ -764,16 +829,12 @@ export default function App() {
             onChange={nb => { setBeanCommandError(''); return beanQueue.edit(b, nb) }}
             onBack={() => navigate({ name: inFirstBag ? firstBagOrigin : 'beans' })}
             starterFromLibrary={inFirstBag && firstBagOrigin === 'beans'}
-            onStarterBrew={inFirstBag ? r => void makeRecipeFromBean(b, r, 'timer') : undefined}
+            onStarterBrew={inFirstBag ? r => void brewRecipeFromBean(b, r) : undefined}
             onOpenFull={() => setFirstBagBeanId(null)}
             onRecommendationChange={setBeanRecipeSelection}
             selection={beanSelectionFor(beanRecipeSelection, b.id)}
             recipeBlocked={beanWritesPending}
-            onMakeRecipe={inFirstBag ? plan => {
-              setBeanCommandError('')
-              setStarterDraft({ bean: b, plan })
-              navigate({ name: 'edit' })
-            } : r => void makeRecipeFromBean(b, r)}
+            onMakeRecipe={plan => openBeanRecipeDraft(b, plan)}
             onRepeatSameLot={(context, selected) => void repeatSameLot(b, context, selected)}
             recipes={recipes}
             deleted={deleted}
@@ -992,6 +1053,16 @@ export default function App() {
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
+  const seedContext = route.name === 'edit' && !route.id && !route.preset && starterDraft
+    ? () => {
+      if (starterDraftRef.current !== starterDraft || window.location.hash !== formatRoute(route)) return ''
+      try {
+        if (checkBeanRecipeSource(starterDraft.bean) !== 'current') return ''
+        checkBeanRecipeProfile(starterDraft.profile)
+        return buildContext(route, recipes, beans, logs, undefined, starterDraft.plan)
+      } catch { return '' }
+    }
+    : undefined
   const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)
   const companionRecipe = route.name === 'timer'
     ? recipes.find(x => x.id === route.id)
@@ -1016,7 +1087,7 @@ export default function App() {
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}
           onChoose={water => chooseRepeatWater(repeatWaterChoice, water)} />}
-        <Companion context={companionContext} inlineLauncher={route.name === 'settings'}
+        <Companion context={companionContext} readTransientContext={seedContext} inlineLauncher={route.name === 'settings'}
           recipe={companionRecipe} recipeSelection={activeBeanSelection}
           bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}

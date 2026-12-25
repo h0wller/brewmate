@@ -29,6 +29,12 @@ const subscribeMeasurementContext = (refresh: () => void) => {
   }
 }
 
+const subscribeTransientContext = (refresh: () => void) => {
+  window.addEventListener('storage', refresh)
+  return () => window.removeEventListener('storage', refresh)
+}
+const noTransientSubscription = () => () => {}
+
 function combineContext(context: string, measurements: string) {
   const text = [measurements, context].filter(Boolean).join('\n')
   const marker = '\n[контекст сокращён]'
@@ -36,8 +42,9 @@ function combineContext(context: string, measurements: string) {
     ? text : text.slice(0, MAX_COMPANION_MESSAGE_CHARS - marker.length) + marker
 }
 
-export function Companion({ context = '', bean, log, profile, recipe, recipeSelection, inlineLauncher = false }: {
+export function Companion({ context = '', readTransientContext, bean, log, profile, recipe, recipeSelection, inlineLauncher = false }: {
   context?: string
+  readTransientContext?: () => string
   bean?: BeanProfile
   log?: BrewLog
   profile?: GrinderProfile
@@ -57,7 +64,12 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
     () => open && log ? measurementContext(log) : '',
     () => '',
   )
-  const visibleContext = combineContext(context, savedMeasurements)
+  const currentContext = useSyncExternalStore(
+    readTransientContext ? subscribeTransientContext : noTransientSubscription,
+    readTransientContext ?? (() => context),
+    () => context,
+  )
+  const visibleContext = combineContext(currentContext, savedMeasurements)
 
   // Returning focus to the recipe editor must not leave the focused control
   // hidden behind the fixed panel. Collapse only the panel, not its draft or
@@ -140,7 +152,12 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
       sayLocal('Замеры изменились. Проверьте обновлённый контекст и отправьте вопрос ещё раз.')
       return
     }
-    const requestContext = combineContext(context, currentMeasurements)
+    const checkedContext = readTransientContext ? readTransientContext() : context
+    if (readTransientContext && (!checkedContext || checkedContext !== currentContext)) {
+      sayLocal('Исходный план изменился. Откройте карточку зерна заново перед вопросом.')
+      return
+    }
+    const requestContext = combineContext(checkedContext, currentMeasurements)
     const request = new AbortController()
     activeRequest.current = request
     activeCup.current = log ? { log, measurements: currentMeasurements } : null
@@ -154,7 +171,9 @@ export function Companion({ context = '', bean, log, profile, recipe, recipeSele
         ? await askCompanionBYOK(cfg, buildCompanionMessages(requestContext, msgs, q), request.signal)
         : await askCompanionFree(q, requestContext, msgs, request.signal)
       if (activeRequest.current === request) {
-        if (log && measurementContext(log) !== currentMeasurements) {
+        if (readTransientContext && readTransientContext() !== checkedContext) {
+          sayLocal('Ответ устарел: исходный план изменился. Вопрос сохранён выше.')
+        } else if (log && measurementContext(log) !== currentMeasurements) {
           sayLocal('Ответ устарел: замеры изменились. Вопрос сохранён выше.')
         } else setMsgs(m => [...m, { role: 'assistant', text: reply || '…' }])
       }

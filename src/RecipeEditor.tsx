@@ -2,6 +2,8 @@ import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRo
 import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
+import { canDeferRecipeBackConfirmation, registerRecipeExitGuard } from './useRoute'
+import { stableJson } from './sync/merge'
 import { useMemo, useId, useRef, useState, useLayoutEffect } from 'react'
 import type { BeanProfile, BrewLog, BrewStep, Grind, GrinderProfile, Recipe } from './types'
 import { uid } from './storage'
@@ -72,7 +74,7 @@ export function RecipeEditor({
   beans: readonly BeanProfile[]
   profile: GrinderProfile
   editSnapshot?: RecipeListSnapshot
-  onSave: (r: Recipe, intent?: RecipeSaveIntent, baseline?: RecipeListSnapshot) => boolean | void | RecipeSaveFailure
+  onSave: (r: Recipe, intent?: RecipeSaveIntent, baseline?: RecipeListSnapshot) => boolean | void | RecipeSaveFailure | Promise<boolean | void | RecipeSaveFailure>
   onCancel: () => void
   onDelete?: (id: string, baseline?: RecipeListSnapshot) => boolean | void
 }) {
@@ -123,7 +125,23 @@ export function RecipeEditor({
   const [errorMsg, setErrorMsg] = useState('')
   const [offerError, setOfferError] = useState('')
   const [saveFailure,setSaveFailure] = useState<RecipeSaveFailure>()
+  const [saving,setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const restoreSaveFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!saving && restoreSaveFocus.current) {
+      restoreSaveFocus.current = false
+      saveButton.current?.focus({ preventScroll: true })
+    }
+  }, [saving])
   const [baseline] = useState(editSnapshot)
+  const [initialDraft] = useState(() => stableJson(r))
+  const dirty = stableJson(r) !== initialDraft || roasterEdited || appliedPlan !== null || switching
+  const dirtyRef = useRef(dirty)
+  useLayoutEffect(() => { dirtyRef.current = dirty }, [dirty])
+  useLayoutEffect(() => registerRecipeExitGuard(() =>
+    !dirtyRef.current || window.confirm('Есть несохранённые изменения рецепта. Выйти без сохранения?')), [])
   const [showConverter, setShowConverter] = useState(false)
   const titleId = useId()
   const beanId = useId()
@@ -136,11 +154,24 @@ export function RecipeEditor({
   const doseInput = useRef<HTMLInputElement>(null)
   const waterInput = useRef<HTMLInputElement>(null)
   const validAmount = (value: number) => Number.isFinite(value) && value > 0
+  const validDuration = (step: BrewStep) => Number.isFinite(step.duration) && step.duration > 0
+  const [stepError, setStepError] = useState<{ index: number }>()
+  const stepErrorId = useId()
+  const durationInputs = useRef<Array<HTMLInputElement | null>>([])
+  const showStepError = stepError !== undefined && r.steps.some(step => !validDuration(step))
+  useLayoutEffect(() => {
+    if (!stepError) return
+    const input = durationInputs.current[stepError.index]
+    input?.focus({ preventScroll: true })
+    input?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [stepError])
+
   const invalidAmount = amountError && requiresAmounts && !validAmount(r[amountError.field])
     ? amountError.field : undefined
   const setR = (next: Recipe) => {
     if (amountError && (validAmount(next[amountError.field]) ||
         (next.method !== 'v60' && next.method !== 'hario-switch'))) setAmountError(undefined)
+    if (stepError && next.steps.every(validDuration)) setStepError(undefined)
     setRecipe(next)
   }
   useLayoutEffect(() => {
@@ -248,8 +279,8 @@ export function RecipeEditor({
     update({ ...r, steps: r.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) })
 
   const presetSaved = useRef(false)
-  const save = (intent: RecipeSaveIntent = 'normal') => {
-    if (switching) return
+  const save = async (intent: RecipeSaveIntent = 'normal') => {
+    if (switching || savingRef.current) return
     if (preset && presetSaved.current) return
     // A resumed timer reads its plan by recipe ID, including edits from another tab.
     if (intent !== 'copy' && initial) {
@@ -266,7 +297,7 @@ export function RecipeEditor({
       setErrorMsg(historyGrindChanged)
       return
     }
-    const steps = r.steps.filter((s) => s.duration > 0)
+    const steps = r.steps
     if (!r.title.trim() || !steps.length) {
       setErrorMsg('Нужны название и хотя бы один шаг')
       return
@@ -274,6 +305,12 @@ export function RecipeEditor({
     if (requiresAmounts && (!validAmount(r.doseG) || !validAmount(r.waterG))) {
       setErrorMsg('')
       setAmountError({ field: !validAmount(r.doseG) ? 'doseG' : 'waterG' })
+      return
+    }
+    const invalidStepIndex = steps.findIndex(step => !validDuration(step))
+    if (invalidStepIndex !== -1) {
+      setErrorMsg('')
+      setStepError({ index: invalidStepIndex })
       return
     }
     // A display-only projection cannot replace the original grind or adopt today's grinder.
@@ -321,7 +358,19 @@ export function RecipeEditor({
         }
       }
     }
-    const saved = onSave({ ...finalized, roasterSource: source }, intent, baseline)
+    const result = onSave({ ...finalized, roasterSource: source }, intent, baseline)
+    let saved: boolean | void | RecipeSaveFailure
+    if (result instanceof Promise) {
+      savingRef.current = true
+      setSaving(true)
+      try { saved = await result }
+      catch { saved = false }
+      finally {
+        savingRef.current = false
+        restoreSaveFocus.current = true
+        setSaving(false)
+      }
+    } else saved = result
     if (saved === false || (saved && typeof saved === 'object')) {
       const failure: RecipeSaveFailure = saved === false ? {kind:'storage',message:'Не удалось сохранить рецепт. Правки остались в форме.'} : saved
       setSaveFailure(failure)
@@ -355,9 +404,11 @@ export function RecipeEditor({
           {!beans.length && <p id={beanId + '-hint'} className="small">Можно начать без зерна.</p>}
   </>
 
-  return (
-    <div className="recipeEditor">
-      <button className="back" onClick={() => { if (!saveFailure || window.confirm('Правки не сохранены. Выйти без сохранения?')) onCancel() }}>← Назад</button>
+  return <>
+    {saving && <p role="status">Сохраняем рецепт…</p>}
+    <div className="recipeEditor" inert={saving} aria-busy={saving}>
+      {/* Defer dirty confirmation only on a proven app Back; keep the failed-save warning otherwise. */}
+      <button className="back" onClick={() => { if (!saveFailure || (dirtyRef.current && canDeferRecipeBackConfirmation()) || window.confirm('Правки не сохранены. Выйти без сохранения?')) onCancel() }}>← Назад</button>
       <h1>{initial && onDelete ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="recipe-panels">
@@ -476,9 +527,15 @@ export function RecipeEditor({
       </section>}
       <section className="recipe-panel recipe-steps">
         <h2>Шаги заваривания</h2>
+        {showStepError && <p className="small recipe-amount-error" id={stepErrorId} role="alert">
+          Укажи время каждого шага больше нуля или удали ненужный шаг.
+        </p>}
         {r.steps.map((s, i) => (
           <div className="stepRow" key={i}>
             <label><span>Время, с</span><NumField className="dur" value={s.duration} label={`Шаг ${i + 1}: секунды`}
+              inputRef={input => { durationInputs.current[i] = input }}
+              required invalid={showStepError && !validDuration(s)}
+              describedBy={showStepError && !validDuration(s) ? stepErrorId : undefined}
               onValue={n => setStep(i, { duration: n ?? 0 })} /></label>
             <label><span>{r.method === 'french' || r.method === 'aero' ? 'Вода всего, г' : 'До веса, г'}</span><NumField className="pour" value={s.pourTo} decimal label={`Шаг ${i + 1}: вес, г`}
               onValue={n => setStep(i, { pourTo: n ?? 0 })} /></label>
@@ -685,7 +742,7 @@ export function RecipeEditor({
       )}
 
       {switching && <p role="status">Подтверди выбор метода в начале формы.</p>}
-      <button className="btn" disabled={switching} onClick={() => save()}>Сохранить</button>
+      <button className="btn" ref={saveButton} disabled={switching || saving} onClick={() => void save()}>Сохранить</button>
       {saveFailure?.kind === 'other' && <button className="btn secondary" onClick={() => save('rebase')}>Обновить список и сохранить</button>}
       {(saveFailure?.kind === 'conflict' || saveFailure?.kind === 'deleted') && <button className="btn secondary" onClick={() => save('copy')}>Сохранить как новый</button>}
 
@@ -695,5 +752,5 @@ export function RecipeEditor({
         </button>
       )}
     </div>
-  )
+  </>
 }

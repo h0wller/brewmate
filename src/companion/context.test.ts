@@ -20,6 +20,16 @@ describe('buildContext',()=>{
   expect(legacy).toContain('Категория TDS не сохранена')
  })
 
+ it('uses a transient original plan only for a new recipe editor, without inventing a saved id',()=>{
+  const seed=recipe({id:'seed',waterTdsBand:'low'})
+  const draft=buildContext({name:'edit'},[],[],[],undefined,seed)
+  expect(draft).toContain('Исходный несохранённый план')
+  expect(draft).toContain('Выбранная категория TDS: Низкий TDS')
+  expect(draft).toContain('не измерение')
+  for(const route of [{name:'edit',id:'missing'},{name:'edit',preset:'v60-starter'},{name:'timer',id:'seed'},{name:'recipes'}] as const)
+   expect(buildContext(route,[],[],[],undefined,seed)).toBe('')
+  expect(buildContext({name:'edit',id:'r1'},[recipe({waterTdsBand:'high'})],[],[],undefined,seed)).toContain('Высокий TDS')
+ })
  it('includes the saved TDS category in journal context and leaves legacy entries unclassified',()=>{
   const bands=[['low','Низкий TDS'],['medium','Средний TDS'],['high','Высокий TDS']] as const
   for(const [band,label] of bands){

@@ -359,8 +359,35 @@ for (const temperature of [false, true]) test(`starts a ${temperature ? 'tempera
   await button('Сохранить').click()
   await expect(page.getByRole('alert')).toContainText('незавершённое заваривание')
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), recipeKey)).toEqual(recipes)
+  // Explicitly discard the refused edit without rewriting the earlier paused trial.
+  const pausedKey = 'brewmate.active-brew.v1:' + encodeURIComponent(recipes[0].id)
+  const preservedRaw = () => page.evaluate(({ recipeKey, pausedKey }) => ({
+    recipes: localStorage.getItem(recipeKey),
+    journal: localStorage.getItem('brewmate.logs.v1'),
+    paused: localStorage.getItem(pausedKey),
+  }), { recipeKey, pausedKey })
+  const beforeDiscard = await preservedRaw()
+  expect(beforeDiscard.journal).toBe(journal)
+  expect(beforeDiscard.paused).not.toBeNull()
+  expect(JSON.parse(beforeDiscard.paused!).status).toBe('pause')
+  const dialogMessage = 'Есть несохранённые изменения рецепта. Выйти без сохранения?'
+  const stay = page.waitForEvent('dialog')
+  const firstNavigation = page.goto('/#/journal/base%2Fb/dose-trial')
+  const stayDialog = await stay
+  expect(stayDialog.message()).toBe(dialogMessage)
+  await stayDialog.dismiss()
+  await firstNavigation
+  await expect(page.getByLabel('Температура, °C')).toHaveValue('90')
+  expect(await preservedRaw()).toEqual(beforeDiscard)
+  const leave = page.waitForEvent('dialog')
+  const secondNavigation = page.goto('/#/journal/base%2Fb/dose-trial')
+  const leaveDialog = await leave
+  expect(leaveDialog.message()).toBe(dialogMessage)
+  await leaveDialog.accept()
+  await secondNavigation
+  await expect(title).toBeVisible()
+  expect(await preservedRaw()).toEqual(beforeDiscard)
   // A different plan must not hide the earlier paused trial.
-  await page.goto('/#/journal/base%2Fb/dose-trial')
   await parameter.selectOption('doseG')
   await page.getByLabel('Новая доза кофе, г').fill('17')
   await button('Создать пробу с новой дозой').click()
@@ -560,3 +587,68 @@ test('journal distinguishes timer duration from the saved plan at 320px', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
+
+
+for (const width of [320, 390]) {
+  test('rapidly toggled comparison details survive opening a cup at ' + width, async ({ context, page, request }) => {
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.setViewportSize({ width, height: 720 })
+    const a: BrewLog = {
+      id: 'rapid-a', title: 'QA быстрая чашка А', method: 'v60',
+      doseG: 15, waterG: 250, tempC: 93, startedAt: 1, createdAt: 100001, durationS: 90,
+      steps: [{ duration: 90, pourTo: 250 }],
+    }
+    const b = { ...a, id: 'rapid-b', title: 'QA быстрая чашка Б', doseG: 16 }
+    const journal = JSON.stringify([a, b])
+    await context.addInitScript(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
+    await page.goto('/#/journal')
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+    const left = panel.getByRole('combobox', { name: 'Первая чашка', exact: true })
+    const right = panel.getByRole('combobox', { name: 'Вторая чашка', exact: true })
+    await left.selectOption(a.id)
+    await right.selectOption(b.id)
+    const details = panel.locator('details.journal-comparison-details')
+    const summary = details.locator('summary')
+    await expect(details).not.toHaveAttribute('open')
+    // Native keyboard activation remains available for either direction.
+    await summary.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await expect(summary).toBeFocused()
+    await summary.press('Space')
+    await expect(details).not.toHaveAttribute('open')
+    await expect(summary).toBeFocused()
+
+    // These are real DOM activations, without mutating React or dispatching a
+    // synthetic toggle event. Keep both activations in one turn to avoid
+    // accidentally waiting for the native, queued toggle event before leaving.
+    for (const open of [true, false]) {
+      const wasOpen = await panel.evaluate(async (root, open) => {
+        const details = root.querySelector<HTMLDetailsElement>('details.journal-comparison-details')!
+        const openCup = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Открыть вторую чашку')!
+        if (!details || !openCup || details.open === open) throw new Error('Unexpected disclosure setup')
+        details.querySelector('summary')!.click()
+        await Promise.resolve()
+        const state = details.open
+        openCup.click()
+        return state
+      }, open)
+      expect(wasOpen).toBe(open)
+      await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeFocused()
+      await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+      await expect(left).toHaveValue(a.id)
+      await expect(right).toHaveValue(b.id)
+      if (open) await expect(details).toHaveAttribute('open', '')
+      else await expect(details).not.toHaveAttribute('open')
+      expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+    }
+    // Changing a cup resets expanded details; it never leaks to a different pair.
+    await summary.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await right.selectOption('')
+    await right.selectOption(b.id)
+    await expect(details).not.toHaveAttribute('open')
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+  })
+}

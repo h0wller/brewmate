@@ -256,12 +256,15 @@ export function buildContext(
   beans: BeanProfile[],
   logs: BrewLog[],
   beanSelection?: BeanRecipeSelection | null,
+  transientPlan?: Recipe,
 ): string {
   if (route.name === 'timer' || route.name === 'edit') {
-    const recipe = route.id ? recipes.find(item => item.id === route.id) : undefined
+    const isTransient = route.name === 'edit' && !route.id && !route.preset && !!transientPlan
+    const recipe = route.id ? recipes.find(item => item.id === route.id) : isTransient ? transientPlan : undefined
     if (!recipe) return ''
     const grind = formatGrind(recipe.grind)
     return boundedContext([
+      ...(isTransient ? ['Исходный несохранённый план из карточки зерна; правки формы не включены.'] : []),
       ...(waterSnapshot(recipe.waterPlan) ? ['Плановая вода (выбранный профиль, не измерение чашки): ' + describeWater(recipe.waterPlan)] : []),
       waterContext(recipe.waterTdsBand),
       'Активный рецепт (план): ' + recipe.title + ', метод ' + recipe.method +

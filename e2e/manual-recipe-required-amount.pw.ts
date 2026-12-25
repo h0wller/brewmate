@@ -79,3 +79,101 @@ test('legacy incomplete recipe is readable and unchanged by opening and cancelli
  await page.getByRole('button',{name:'← Назад',exact:true}).click()
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))).toEqual([old])
 })
+
+
+// Step duration is a required plan amount too. Never silently drop a step.
+test.describe('required manual step duration', () => {
+  const recipeKey = 'brewmate.recipes.v1'
+  const bean = { id: 'bean-a', name: 'Тестовое зерно', createdAt: 1 }
+  const steps = [{ duration: 45, pourTo: 50, note: 'Блюминг' }, { duration: 135, pourTo: 250, note: 'Пролив' }]
+  const a = { id: 'a', title: 'Рецепт А', method: 'v60', doseG: 15, waterG: 250, tempC: 93, beanId: bean.id, steps, createdAt: 1, updatedAt: 1 }
+  const b = { ...a, id: 'b', title: 'Рецепт Б' }
+  for (const width of [320, 390]) for (const { intent, value } of [
+    { intent: 'normal', value: '' }, { intent: 'copy', value: '0' }, { intent: 'rebase', value: '-1' },
+  ] as const) {
+    test(`step duration ${intent} ${JSON.stringify(value)} at ${width}px is never silently removed`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 })
+      const raw = JSON.stringify([a,b], null, 2)
+      await page.addInitScript(({ raw, recipeKey, bean }) => {
+        if (!localStorage.getItem(recipeKey)) localStorage.setItem(recipeKey, raw)
+        if (!localStorage.getItem('brewmate.beans.v1')) localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+      }, { raw, recipeKey, bean })
+      await page.goto('/#/brew/a/edit')
+      const title = page.getByLabel('Название', { exact: true })
+      await title.fill('Мой исправляемый рецепт')
+      const save = page.getByRole('button', { name: 'Сохранить', exact: true })
+      const storedRaw = () => page.evaluate(key => localStorage.getItem(key), recipeKey)
+      let expectedRaw = raw
+      if (intent !== 'normal') {
+        const changed = intent === 'copy' ? [{ ...a, title: 'Свежий А', updatedAt: 2 }, b] : [a, { ...b, title: 'Свежий Б', updatedAt: 2 }]
+        expectedRaw = JSON.stringify(changed, null, 2)
+        await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: recipeKey, raw: expectedRaw })
+        await save.click()
+      }
+      const retry = intent === 'normal' ? save : page.getByRole('button', {
+        name: intent === 'copy' ? 'Сохранить как новый' : 'Обновить список и сохранить', exact: true,
+      })
+      await expect(retry).toBeVisible()
+      const index = width === 320 ? 0 : 1
+      const duration = page.getByRole('textbox', { name: `Шаг ${index + 1}: секунды`, exact: true })
+      await duration.fill(value)
+      await retry.press('Enter')
+      expect(await storedRaw()).toBe(expectedRaw)
+      await expect(page).toHaveURL(/#\/brew\/a\/edit$/)
+      await expect(duration).toBeFocused()
+      await expect(duration).toHaveAttribute('aria-invalid', 'true')
+      await expect(duration).toHaveAccessibleDescription(/больше нуля/)
+      await expect(title).toHaveValue('Мой исправляемый рецепт')
+      await expect(page.getByText('Зерно · Тестовое зерно', { exact: true })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await expect(page.getByRole('textbox', { name: /Шаг \d+: секунды/ })).toHaveCount(2)
+      await expect(page.getByRole('textbox', { name: `Шаг ${index + 1}: заметка`, exact: true })).toHaveValue(steps[index].note)
+      const remove = intent === 'rebase'
+      if (remove) {
+        await page.getByRole('button', { name: `Удалить шаг ${index + 1}`, exact: true }).click()
+        await expect(page.getByRole('textbox', { name: /Шаг \d+: секунды/ })).toHaveCount(1)
+      } else {
+        await duration.fill(String(steps[index].duration + 5))
+        await expect(duration).not.toHaveAttribute('aria-invalid', 'true')
+      }
+      await retry.click()
+      await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
+      const records = JSON.parse((await storedRaw())!)
+      const result = records.find((r: typeof a) => r.title === 'Мой исправляемый рецепт')
+      expect(result.beanId).toBe(bean.id)
+      expect(result.steps).toEqual(remove ? steps.filter((_,i) => i !== index) : steps.map((s,i) => i === index ? { ...s, duration: s.duration + 5 } : s))
+      if (intent === 'copy') expect(records.find((r: typeof a) => r.id === a.id)).toEqual(JSON.parse(expectedRaw)[0])
+    })
+  }
+
+  test('legacy invalid steps remain unchanged on open/cancel; first invalid duration gets focus for non-V60 recipe', async ({ page }) => {
+    const old = { ...a, method: 'french', steps: [{ ...steps[0], duration: 0 }, { ...steps[1], duration: -1 }] }
+    const raw = JSON.stringify([old], null, 2)
+    await page.addInitScript(({ key, raw }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, raw)
+    }, { key: recipeKey, raw })
+    await page.goto('/#/recipes')
+    await page.getByRole('link', { name: /^Рецепт А/ }).click()
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    await page.getByRole('button', { name: '← Назад', exact: true }).click()
+    await expect(page.getByRole('button', { name: /Изменить рецепт/ })).toBeVisible()
+    expect(await page.evaluate(key => localStorage.getItem(key), recipeKey)).toBe(raw)
+    await page.getByRole('button', { name: /Изменить рецепт/ }).click()
+    const first = page.getByRole('textbox', { name: 'Шаг 1: секунды', exact: true })
+    const second = page.getByRole('textbox', { name: 'Шаг 2: секунды', exact: true })
+    const save = page.getByRole('button', { name: 'Сохранить', exact: true })
+    await save.click()
+    await expect(first).toBeFocused()
+    await expect(first).toHaveAttribute('aria-invalid', 'true')
+    await expect(second).toHaveAttribute('aria-invalid', 'true')
+    await first.fill('45')
+    await expect(first).not.toHaveAttribute('aria-invalid', 'true')
+    await save.click()
+    await expect(second).toBeFocused()
+    expect(await page.evaluate(key => localStorage.getItem(key), recipeKey)).toBe(raw)
+    await second.fill('135')
+    await save.click()
+    await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
+    expect(JSON.parse((await page.evaluate(key => localStorage.getItem(key), recipeKey))!)[0].steps).toEqual(steps)
+  })
+})

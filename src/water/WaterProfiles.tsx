@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { registerDraftExitGuard } from '../useRoute'
 import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
 import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, type WaterProfile } from './profiles'
@@ -58,13 +59,28 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
   }
 
   const formFields = draft?.unit === 'mass' ? massAmounts : amounts
+  const formRef = useRef<HTMLFormElement>(null)
+  useLayoutEffect(() => {
+    if (!draft) return
+    return registerDraftExitGuard('water', () => {
+      if (!formRef.current) return true
+      // Read literal current inputs, including invalid/cleared uncontrolled values.
+      // A new calculated profile is already a draft even before its name is set.
+      const data = new FormData(formRef.current)
+      const fields = draft.unit === 'mass' ? massAmounts : amounts
+      const dirty = (!draft.id && draft.source === calculatedSource) ||
+        data.get('name') !== draft.name || data.get('source') !== (draft.source ?? '') ||
+        fields.some(([key]) => data.get(key) !== String(draft[key] ?? ''))
+      return !dirty || window.confirm('Есть несохранённые изменения воды. Выйти без сохранения?')
+    })
+  }, [draft])
 
   return <div className="water-profiles">
     <button className="back" onClick={onBack}>← Лаборатория</button>
     <h1>Вода</h1>
     {!profiles ? <p role="alert">Не удалось прочитать профили воды. Данные не изменены.</p>
       : <>
-      {draft && <form onSubmit={event => {
+      {draft && <form ref={formRef} onSubmit={event => {
         event.preventDefault()
         if (!name.trim()) { setError('Укажи название воды.'); return }
         const form = event.currentTarget
@@ -89,7 +105,7 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         {!draft.id && draft.source === calculatedSource &&
           <h2 tabIndex={-1} ref={focusCalculatedHeading}>Профиль из расчёта</h2>}
         <label>Название воды
-          <input required value={name} onChange={event => setName(event.target.value)} />
+          <input name="name" required value={name} onChange={event => setName(event.target.value)} />
         </label>
         {!draft.id && <div className="water-choices">
           {['Бутилированная без газа', 'Из фильтра', 'Своя смесь'].map(title =>
