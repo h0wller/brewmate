@@ -855,3 +855,36 @@ test('first bag carries personal calibration and named mixture straight to Switc
   expect(recipes).toMatchObject([{ method: 'hario-switch', waterPlan: { name: '60/25', gh: 60, alkalinity: 25 }, grind: { grinder, setting: '48 кликов' } }])
   expect(recipes[0].waterTdsBand).toBeUndefined()
 })
+
+
+test('cloud failure is shown beside scan at 320 px and pending manual path keeps photo', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const synthetic = { name: 'synthetic.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABQAAAAoCAIAAABxU02MAAAAJklEQVR4nGM8sSCFgVzARLbOUc2jmkc1j2oe1TyqeVTzqOYRrxkApQICHF6+BOIAAAAASUVORK5CYII=', 'base64') }
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  let requests = 0
+  await page.route('**/api/vision', async route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: {} })
+    requests++
+    if (requests === 2) await pending
+    await route.fulfill({ status: 503, json: { error: 'busy', retryAfterS: 30 } })
+  })
+  await page.goto('/#/')
+  const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+  await bag.locator('input[type=file]').first().setInputFiles(synthetic)
+  await bag.getByRole('button', { name: 'Распознать этикетку', exact: true }).click()
+  const status = bag.locator('[id$="-status"]')
+  await expect(status).toContainText('Сервис распознавания не ответил')
+  await expect(status).toBeInViewport({ ratio: 1 })
+  await bag.getByRole('button', { name: 'Повторить распознавание' }).click()
+  try {
+    await expect.poll(() => requests).toBe(2)
+    const photo = bag.getByRole('img', { name: 'Выбранное фото пачки' })
+    const url = await photo.getAttribute('src')
+    await bag.getByRole('button', { name: 'Ввести вручную' }).click()
+    await expect(photo).toHaveAttribute('src', url!)
+    await bag.getByLabel('Название зерна').fill('QA')
+    release()
+    await expect(bag.getByLabel('Название зерна')).toHaveValue('QA')
+  } finally { release() }
+})
