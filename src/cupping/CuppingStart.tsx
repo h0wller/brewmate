@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import './cuppingStart.css'
+import { navigate } from '../useRoute'
+import { readRoomInvite } from './roomInvite'
 import type { HostAuth } from './hostAuth'
 import { HostSessionExpired, RoomCreationError } from './roomClient'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
@@ -12,6 +14,15 @@ const methods: ReadonlyArray<{id: CuppingMethod; label: string}> = [
   { id: 'sca-2004', label: 'Классический SCA' },
   { id: 'coe', label: 'CoE' },
 ]
+
+// Shown once, for the chosen format only: what it records and what comes out of it.
+// The wording follows the forms as BrewMate implements them, not a standard's claims.
+const METHOD_HINT: Record<CuppingMethod, string> = {
+  'sca-103-2024': 'Описание чашки: 7 шкал интенсивности 0–15 и сенсорные дескрипторы. Без балла качества.',
+  'sca-104-2024': 'Впечатление о качестве: 8 шкал 1–9 и проверка пяти чашек. Итог считается по SCA-104.',
+  'sca-2004': '7 оценок 6–10, три проверки пяти чашек и дефекты. Балл по локальной форме SCA 2004.',
+  'coe': '9 оценок 0–10, однородность пяти чашек и дефекты. Локальная модель BrewMate.',
+}
 
 async function authFor(config: HostAuth) {
   return (await import('./hostAuth')).roomAuth(config)
@@ -31,6 +42,8 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
   const lotCount = useId()
   const roomForm = useId()
   const organizerHelp = useId()
+  const hintId = useId()
+  const [inviteError,setInviteError] = useState('')
   const [method, selectMethod] = useState<CuppingMethod | null>(null)
   const [together, setTogether] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -122,24 +135,50 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
 
   return <section className="bmux-lab-group cupping-start" aria-labelledby={title}>
     <h2 id={title}>Начать каппинг</h2>
+    <details className="cp-invite">
+      <summary>Вход по приглашению</summary>
+      <form className="cp-invite-form" onSubmit={event => {
+      event.preventDefault()
+      if (creating || signing) return
+      const id = readRoomInvite(location.origin, String(new FormData(event.currentTarget).get('room-invite') ?? ''))
+      if (!id) { setInviteError('Вставьте полную ссылку на комнату BrewMate.'); return }
+      setInviteError('')
+      navigate({name:'cupping-room',id})
+    }}>
+      <fieldset disabled={creating || signing}>
+      <label>Ссылка на комнату<input name="room-invite" type="text" required autoComplete="off"
+        onChange={() => setInviteError('')} /></label>
+      <button type="submit" className="cp-btn">Войти по приглашению</button>
+      </fieldset>
+      {inviteError && <p role="alert">{inviteError}</p>}
+      </form>
+    </details>
     <fieldset disabled={creating || signing}>
       <legend>1. Формат каппинга</legend>
-      {methods.map(option => <div key={option.id}>
-        <label className="cupping-start-method"><input type="radio" name={title} value={option.id} checked={method === option.id}
-          onChange={() => { selectMethod(option.id); setTogether(false); setError('') }} /> {option.label}</label>
-      </div>)}
+      <div className="cp-methods">
+        {methods.map(option => <label key={option.id} className="cupping-start-method">
+          <input type="radio" name={title} value={option.id} checked={method === option.id}
+            onChange={() => { selectMethod(option.id); setTogether(false); setError('') }} />
+          <span>{option.label}</span>
+        </label>)}
+      </div>
+      <p className="cp-start-footnote">SCA-103 и SCA-104 — методика CVA. <a href="https://sca.coffee/value-assessment/">Методика SCA</a></p>
     </fieldset>
     {method && <fieldset className="cupping-start-mode" disabled={creating || signing}>
       <legend>2. Как провести</legend>
-      <button type="button" className="chip" onClick={event => { setError(''); setTogether(false); onSolo(method, event.currentTarget) }}>Самостоятельно</button>
-      {canCreate && <button type="button" className="chip" aria-expanded={together} aria-controls={together ? roomForm : undefined}
-        onClick={() => { setError(''); setTogether(value => !value) }}>Настроить комнату</button>}
+      <p className="cp-method-hint" id={hintId}>{METHOD_HINT[method]}</p>
+      <div className="cupping-start-actions">
+        <button type="button" className="cp-btn cp-btn--primary" aria-describedby={hintId}
+          onClick={event => { setError(''); setTogether(false); onSolo(method, event.currentTarget) }}>Самостоятельно</button>
+        {canCreate && <button type="button" className="cp-btn" aria-expanded={together} aria-controls={together ? roomForm : undefined}
+          onClick={() => { setError(''); setTogether(value => !value) }}>Настроить комнату</button>}
+      </div>
       {!roomMethod ? <p className="small">Этот формат доступен для самостоятельного каппинга.</p> :
         !canCreate && <div>
           <p className="small" role="status">{checkingRooms ? 'Проверяем доступность комнат…' :
             onCreateRoom ? 'Комнаты для этого формата сейчас выключены. Самостоятельная оценка доступна.' :
               'Комнаты сейчас недоступны. Проверьте интернет или начните самостоятельно.'}</p>
-          {!checkingRooms && onRetryRooms && <button type="button" className="chip" onClick={onRetryRooms}>Проверить ещё раз</button>}
+          {!checkingRooms && onRetryRooms && <button type="button" className="cp-btn cp-btn--quiet" onClick={onRetryRooms}>Проверить ещё раз</button>}
         </div>}
     </fieldset>}
     {method && together && canCreate && <div id={roomForm}><form id={roomForm + '-setup'} onSubmit={event => { event.preventDefault(); void create() }}>

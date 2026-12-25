@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../brewlog/provenance'
-import { selectSameLotPlan, type SameLotContext } from './sameLotPlan'
+import { selectSameLotPlan, selectOtherDoseLotPlan, type SameLotContext } from './sameLotPlan'
 
 const context: SameLotContext = { beanId: 'lot-a', roastDate: '2026-12-01', method: 'v60', doseG: 15 }
 const cup: BrewLog = {
@@ -71,5 +71,27 @@ describe('named water and exact Switch repeats', () => {
   it('does not treat a matching legacy TDS category as the selected named water', () => {
     expect(selectSameLotPlan([cup], { ...context, waterPlan: water }, () => 'Повторить')).toBeUndefined()
     expect(selectSameLotPlan([{ ...cup, waterPlan: water, waterSnapshot: water }], { ...context, waterPlan: water }, () => 'Повторить')).toBeDefined()
+  })
+})
+
+describe('other-dose journal reference only', () => {
+  const selected = { ...context, doseG: 18 }
+  it('returns original plan unchanged and cannot supply an exact repeat', () => {
+    expect(selectSameLotPlan([cup], selected, () => 'Повторить')).toBeUndefined()
+    expect(selectOtherDoseLotPlan([cup], selected, () => 'Повторить')?.plan).toMatchObject({
+      doseG: 15, waterG: 242, tempC: 92, steps: cup.steps,
+    })
+    expect(selectOtherDoseLotPlan([cup], context, () => 'Повторить')).toBeUndefined()
+  })
+  it('does not relax identity, decision, water, grinder, validity or duplicate-ID gates', () => {
+    for (const log of [
+      { ...cup, beanId: 'other' }, { ...cup, beanRoastDate: '2026-12-02' },
+      { ...cup, method: 'hario-switch' }, { ...cup, waterTdsBand: 'low' as const },
+      { ...cup, grind: { setting: '24 клика' } }, { ...cup, tempC: 0 },
+      { ...cup, doseG: 0 }, { ...cup, doseG: NaN }, { ...cup, steps: [{duration:-1,pourTo:1}] },
+    ]) expect(selectOtherDoseLotPlan([log], selected, () => 'Повторить')).toBeUndefined()
+    expect(selectOtherDoseLotPlan([cup, {...cup,beanId:'other'}], selected, () => 'Повторить')).toBeUndefined()
+    expect(selectOtherDoseLotPlan([cup], selected, () => 'Не повторять')).toBeUndefined()
+    expect(selectOtherDoseLotPlan([cup], selected, () => 'Доработать')).toBeUndefined()
   })
 })

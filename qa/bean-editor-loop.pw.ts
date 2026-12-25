@@ -1,3 +1,4 @@
+import { openBeanPassport, openBeanContext } from '../e2e/bean-disclosures'
 import { expect, test, type Page } from '@playwright/test'
 
 const seedName = 'QA новая пачка'
@@ -29,6 +30,7 @@ for (const width of [320, 390]) {
 
     test('round 2: all method and water options fit without sideways scrolling', async ({ page }) => {
       await createBean(page)
+      await openBeanContext(page)
       for (const name of ['Метод заваривания', 'Вода']) {
         const group = page.getByRole('group', { name, exact: true })
         const buttons = group.getByRole('button')
@@ -60,6 +62,7 @@ for (const width of [320, 390]) {
       await process.selectOption('')
       await expect(process).toHaveValue('')
       const method = page.getByRole('button', { name: 'V60', exact: true })
+      await openBeanContext(page)
       const water = page.getByRole('group', { name: 'Вода' }).getByRole('button').first()
       for (const choice of [method, water]) {
         await expect(choice).toHaveAttribute('aria-pressed', 'false')
@@ -70,17 +73,17 @@ for (const width of [320, 390]) {
       }
     })
 
-    test('round 4: Done and companion are visible; grinder remains a native action', async ({ page }) => {
+    test('round 4: Done is visible without chat; grinder remains a native action', async ({ page }) => {
       await createBean(page)
       const done = page.getByRole('button', { name: 'Готово', exact: true })
       const companion = page.getByRole('button', { name: 'Открыть компаньона' })
       await expect(done).toBeInViewport()
-      await expect(companion).toBeInViewport()
+      await expect(companion).toHaveCount(0)
       await expect(done).toBeEnabled()
       const doneBox = (await done.boundingBox())!
-      const fabBox = (await companion.boundingBox())!
       expect(doneBox.height).toBeGreaterThanOrEqual(44)
-      expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(fabBox.x)
+      expect(await done.evaluate(el=>{const b=el.getBoundingClientRect();const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return hit===el||el.contains(hit)})).toBe(true)
+      await openBeanContext(page)
       const grinder = page.getByRole('button', { name: /Выбрать кофемолку/ })
       await grinder.scrollIntoViewIfNeeded()
       await expect(companion).not.toBeInViewport()
@@ -121,6 +124,7 @@ for (const width of [320, 390]) {
       expect(response?.fromServiceWorker()).toBe(true)
       await expect(saved).toBeVisible()
       await saved.click()
+      await openBeanPassport(page)
       await expect(page.getByRole('textbox', { name: 'Название', exact: true })).toHaveValue(title)
       await expect(page.getByLabel('Дата обжарки')).toHaveValue('')
       await page.getByText('Заметки · есть запись', { exact: true }).click()
@@ -207,6 +211,7 @@ test('does not create a V60 recipe using an out-of-date bean card', async ({ con
   await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
   const b = await context.newPage()
   await b.goto(page.url(), { waitUntil: 'domcontentloaded' })
+  await openBeanPassport(b)
   await expect(b.getByLabel('Дата обжарки')).toHaveValue('2026-12-01')
   await page.getByLabel('Дата обжарки').fill('2026-12-15')
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') ?? '[]')[0]?.roastDate)).toBe('2026-12-15')
@@ -235,6 +240,7 @@ test('does not create a recipe when the bean was deleted in another tab', async 
   await expect(done).toBeEnabled()
   const b = await context.newPage()
   await b.goto(page.url(), { waitUntil: 'domcontentloaded' })
+  await openBeanPassport(b)
   await expect(b.getByRole('textbox', { name: 'Название', exact: true })).toHaveValue(title)
   await done.click()
   await page.getByRole('button', { name: 'Удалить: ' + title, exact: true }).click()
@@ -256,6 +262,7 @@ test('creates a recipe from an unchanged bean without losing recipes added in an
   await expect(page.getByRole('button', { name: 'Готово', exact: true })).toBeEnabled()
   const second = await context.newPage()
   await second.goto(page.url(), { waitUntil: 'domcontentloaded' })
+  await openBeanPassport(second)
   await expect(second.getByRole('textbox', { name: 'Название', exact: true })).toHaveValue(name)
   const create = async (tab: typeof page, dose: string) => {
     await tab.getByRole('button', { name: 'V60', exact: true }).click()

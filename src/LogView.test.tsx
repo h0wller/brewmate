@@ -43,11 +43,12 @@ it('does not present a missing step as a measured pour or an observed zero', () 
     curve:[{t:0,g:0},{t:10,g:50},{t:30,g:150},{t:40,g:150}],
   })
   const html = renderTrial(log({id:'source'}), cup)
-  expect(html.match(/50\/50 г/g)).toHaveLength(1)
-  expect(html.match(/—\/50 г/g)).toHaveLength(2)
-  expect(html).toContain('0/50 г')
-  expect(html.match(/5\.0\/5\.0/g)).toHaveLength(1)
-  expect(html).toContain('0.0/5.0')
+  expect(html).toContain('<caption>Шаги заваривания</caption>')
+  expect(html).toContain('<th scope="col">План</th><th scope="col">По весам <small>оценка</small></th>')
+  expect(html.match(/class="log-step-plan"><span>50 г<\/span><small>5\.0 г\/с<\/small>/g)).toHaveLength(4)
+  expect(html.match(/class="log-step-observed"><span class="small">Нет данных<\/span>/g)).toHaveLength(2)
+  expect(html).toContain('class="log-step-observed"><span>50 г</span><small>5.0 г/с</small>')
+  expect(html).toContain('class="log-step-observed"><span>0 г</span><small>0.0 г/с</small>')
 })
 
 describe('LogView trial honesty', () => {

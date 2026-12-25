@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseRoute, shellSectionOf } from '../route'
-import { roomInvite } from './roomInvite'
+import { roomInvite, readRoomInvite } from './roomInvite'
 import { actOnLobby, lobbyView, type LobbyActor } from './roomLobby'
 import { openRoom } from './roomWorkflow'
 
@@ -15,6 +15,17 @@ const first: LobbyActor = { role:'participant', memberId:'first-internal' }
 const second: LobbyActor = { role:'participant', memberId:'second-internal' }
 
 describe('room lobby boundaries', () => {
+  it('reads only canonical same-origin invitation URLs, never bare tokens or unrelated URLs', () => {
+    const origin = 'https://brewmate.example'
+    const id = 'ab'.repeat(16)
+    const invite=roomInvite(origin,id)
+    expect(readRoomInvite(origin,invite)).toBe(id)
+    expect(readRoomInvite(origin,' '+invite+' ')).toBe(id)
+    for (const other of [id, invite+'/extra', invite+'?extra', origin+'/?x=1#/cupping-room/'+id,
+      'https://other.example/#/cupping-room/'+id, origin+'/#/pair/'+id+'/'+id,
+      origin+'/other#/cupping-room/'+id]) expect(readRoomInvite(origin,other)).toBeNull()
+  })
+
   it('creates an invite on the app route with only the public room id', () => {
     const id = 'ab'.repeat(16)
     const url = new URL(roomInvite('https://brewmate.example', id))

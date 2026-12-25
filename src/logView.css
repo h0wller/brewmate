@@ -54,3 +54,20 @@
 .log-view-planned-steps li .small { display: block; margin-top: 2px; }
 
 .log-view > p { margin-block: 2px; }
+
+.log-view .select { color: var(--bmux-text); min-height: 44px; }
+.log-step-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; text-align: start; }
+.log-step-table caption { text-align: start; font-weight: 650; margin-block: 0 6px; }
+.log-step-table :is(th, td) { text-align: start; padding: 6px 4px; border-bottom: 1px solid var(--bmux-border); vertical-align: middle; }
+.log-step-table th:first-child { width: 28%; }
+.log-step-table thead th { color: var(--bmux-muted); font-size: 13px; }
+.log-step-table small { display: block; color: var(--bmux-muted); font-size: 12px; font-weight: 400; }
+.log-step-table td { font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.log-step-table td.log-step-observed { font-weight: 650; }
+.log-step-help { margin: 0; }
+
+/* The study receipt's optional feedback sits after the guided decision.
+   Native disclosures retain the same input/state; the default UI remains open. */
+[data-recipe-study] .log-view-optional-feedback {padding-block:0;border-block-start:0}
+[data-recipe-study] .log-view-optional-feedback > details + details {border-block-start:1px solid var(--bmux-border)}
+[data-recipe-study] .log-view-optional-feedback + .enso-guidance {border-block-start:1px solid var(--bmux-border);padding-block-start:6px}

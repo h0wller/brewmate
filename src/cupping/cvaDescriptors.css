@@ -1,9 +1,12 @@
+/* CVA-103 descriptive panels: intensity scales, own words and sensory categories. */
 .cva-descriptor-group {
+  min-inline-size: 0;
   margin-block: 0.5rem;
-  padding-inline: 0.625rem;
+  padding-inline: 0.75rem;
   border: 1px solid var(--bmux-border);
   border-radius: var(--bmux-radius-md);
   background: var(--bmux-surface);
+  overflow-wrap: anywhere;
 }
 
 .cva-descriptor-group > summary {
@@ -122,11 +125,14 @@
   line-height: 1.35;
 }
 
-/* A single descriptive pass: intensity, optional specific notes, shared categories. */
+/* Long category names stay readable even in the compact two-column layout. */
+.cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }
+
+/* Text fields: roast, own words and notes. Scales are styled as .cp-scale. */
 .cva-editor > label,
 .cva-descriptive > label,
+.cva-affective > label,
 .cva-intensity-fields > label,
-.cva-quality-fields > label,
 .cva-specific-notes > label {
   display: grid;
   gap: 6px;
@@ -134,68 +140,41 @@
   min-inline-size: 0;
 }
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), textarea, select),
-.cva-quality-fields select {
+.cva-descriptive :is(input:not([type=checkbox], [type=radio]), textarea),
+.cva-affective :is(input:not([type=checkbox], [type=radio]), textarea) {
   display: block;
   width: 100%;
   min-inline-size: 0;
   font: inherit;
   color: var(--bmux-text);
-  background-color: var(--bmux-panel);
+  background-color: var(--bmux-surface);
   border: 1px solid var(--bmux-border);
   border-radius: var(--bmux-radius-md);
   padding: 10px 12px;
 }
-/* Keep the native select semantics/picker, but do not let WebKit paint a
-   native dark control over the light theme's explicit panel and text colors. */
-.cva-descriptive .cva-intensity-fields select,
-.cva-quality-fields select {
-  -webkit-appearance: none;
-  appearance: none;
-  padding-inline-end: 36px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--bmux-text) 50%),
-    linear-gradient(135deg, var(--bmux-text) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-/* Textarea keeps its taller global min-height instead of the 44px control target. */
+/* Single-line fields keep the control target; a textarea stays taller for writing. */
 .cva-editor > label > input,
-.cva-descriptive :is(input:not([type=checkbox]), select),
-.cva-quality-fields select {
-  min-height: var(--bmux-target);
+.cva-descriptive input:not([type=checkbox], [type=radio]),
+.cva-affective input:not([type=checkbox], [type=radio]) { min-height: var(--bmux-target); }
+.cva-descriptive textarea,
+.cva-affective textarea { min-height: 80px; margin-block-end: 8px; }
+
+.cva-editor :is(button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
 }
-.cva-modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-block: 12px;
+
+.cva-intensity-fields { display: grid; gap: 0px; padding-block: 2px 4px; }
+
+.cva-specific-notes {
+  margin-block: 8px;
+  padding-inline: 0;
+  border-block: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
 }
-.cva-modes .chip {
-  min-height: var(--bmux-target);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--bmux-border);
-}
-.cva-descriptor-group { overflow-wrap: anywhere; min-inline-size: 0; }
-.cva-intensity-fields { display: grid; gap: 4px; }
-.cva-specific-notes { margin-block: 8px; border-block: 1px solid var(--bmux-border); }
 .cva-specific-notes > summary {
   min-height: var(--bmux-target);
   padding-block: 10px;
   cursor: pointer;
   color: var(--bmux-accent);
   font-size: .875rem;
-}
-.cva-editor :is(button,input,textarea,select,summary):focus-visible {
-  outline: 2px solid var(--bmux-accent);
-  outline-offset: 2px;
-}
-
-/* Long category names stay readable even in the compact two-column layout. */
-.cva-descriptor-choice[data-wide="true"] { grid-column: 1 / -1; }
-
-@media (forced-colors: active) {
-  .cva-quality-fields select { appearance: auto; background-image: none; }
 }

@@ -715,3 +715,93 @@ test.describe('grinder name draft', () => {
     })
   }
 })
+
+for (const width of [320, 390]) for (const colorScheme of ['light','dark'] as const) {
+  test(`existing bean brewing first ${width}px ${colorScheme}`, async ({page}, info) => {
+    await page.emulateMedia({colorScheme})
+    const height = width === 320 ? 568 : 844
+    await page.setViewportSize({width,height})
+    const bean = {id:'first-plan', name:'Руанда Киву', origin:'Руанда', process:'washed', roastDate:'2026-12-01', roastLevel:'medium', variety:'Bourbon', createdAt:1}
+    const grinder = {id:'timemore-c3-esp',label:'C3 ESP Pro',profileId:'01234567-1234-4321-8123-456789abcdef'}
+    const water = {id:'fixture-water',name:'60/30',gh:60,alkalinity:30}
+    const raw = () => page.evaluate(()=>({
+      beans:localStorage.getItem('brewmate.beans.v1'),
+      recipes:localStorage.getItem('brewmate.recipes.v1'),
+      logs:localStorage.getItem('brewmate.logs.v1'),
+      grinder:localStorage.getItem('brewmate.grinder.v1'),
+      water:localStorage.getItem('brewmate.water-profiles.v1'),
+    }))
+    await page.addInitScript(({bean,grinder,water})=>{
+      if(localStorage.getItem('brewmate.beans.v1'))return
+      localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+      localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder,calibration:{}}))
+      localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([water]))
+    },{bean,grinder,water})
+    await page.goto('/#/beans/first-plan')
+    // Production currently declares dark in index.html. Exercise the actual shipped token variants explicitly.
+    await page.evaluate(theme=>{document.documentElement.dataset.theme=theme},colorScheme)
+    expect(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--bmux-bg').trim().toLowerCase())).toBe(colorScheme==='light'?'#f7f6f2':'#141b17')
+    const before=await raw()
+    const expectedText=colorScheme==='light'?'rgb(32, 43, 37)':'rgb(237, 242, 234)'
+    await expect(page.getByLabel('Своя доза, г')).toHaveCSS('color',expectedText)
+    const b=(name:string)=>page.getByRole('button',{name,exact:true})
+    const passport=page.getByText('Данные зерна · редактировать',{exact:true})
+    const context=page.locator('details.bean-brew-context > summary')
+    const geometry=async(stage:string)=>{
+      await page.evaluate(()=>{(document.activeElement as HTMLElement)?.blur(); window.scrollTo(0,0)})
+      await page.screenshot({path:info.outputPath(stage+'-viewport.png')})
+      await page.screenshot({path:info.outputPath(stage+'-full.png'),fullPage:true})
+      const layout=await page.evaluate(()=>{
+        const button=Array.from(document.querySelectorAll('.beanEditor button')).find(el=>el.textContent?.trim()==='Создать рецепт')
+        const method=document.querySelector('[aria-label="Метод заваривания"]')
+        return {scrollWidth:document.documentElement.scrollWidth,documentHeight:document.documentElement.scrollHeight,methodTop:method?.getBoundingClientRect().top,ctaTop:button?.getBoundingClientRect().top,ctaBottom:button?.getBoundingClientRect().bottom,navTop:Array.from(document.querySelectorAll('nav')).find(el=>el.textContent?.includes('Сегодня'))?.getBoundingClientRect().top}
+      })
+      console.log('BREW FIRST',info.project.name,width,colorScheme,stage,JSON.stringify(layout))
+      expect(layout.scrollWidth).toBeLessThanOrEqual(width)
+      return layout
+    }
+    await expect(passport).toBeInViewport()
+    await expect(page.getByLabel('Название',{exact:true})).toBeHidden()
+    await expect(b('V60')).toBeInViewport()
+    await geometry('initial')
+    await b('V60').click()
+    await b('18 г').click()
+    await expect(page.getByRole('heading',{name:'V60 · 18 г кофе'})).toBeVisible()
+    const layout=await geometry('selected')
+    expect(layout.ctaTop).toBeLessThan(width===320 ? 900 : 729)
+    if(width===390) expect(layout.ctaBottom).toBeLessThanOrEqual(layout.navTop!)
+    await expect(page.getByLabel('Плановая вода',{exact:true})).toBeHidden()
+    await expect(page.getByLabel('Настройка помола',{exact:true})).toBeHidden()
+    expect(await raw()).toEqual(before)
+    await passport.focus()
+    await passport.press('Enter')
+    await expect(passport).toBeFocused()
+    await expect(page.getByLabel('Название',{exact:true})).toHaveValue(bean.name)
+    await expect(page.getByLabel('Название',{exact:true})).toHaveCSS('color',expectedText)
+    await expect(page.getByLabel('Разновидность',{exact:true})).toHaveValue(bean.variety)
+    await page.getByLabel('Регион',{exact:true}).fill('Руанда, Киву')
+    await expect.poll(async()=>JSON.parse((await raw()).beans!)[0].origin).toBe('Руанда, Киву')
+    await passport.click()
+    await expect(page.getByLabel('Название',{exact:true})).toBeHidden()
+    await expect(b('18 г')).toHaveAttribute('aria-pressed','true')
+    await context.click()
+    await page.getByLabel('Плановая вода',{exact:true}).selectOption('profile:fixture-water')
+    await page.getByLabel('Настройка помола',{exact:true}).fill('48 кликов')
+    await context.click()
+    await expect(context).toContainText('60/30')
+    await expect(context).toContainText('C3')
+    await expect(page.getByRole('region',{name:'Стартовый план'})).toContainText('48 кликов')
+    await context.click()
+    await expect(page.getByLabel('Плановая вода',{exact:true})).toHaveValue('profile:fixture-water')
+    await expect(page.getByLabel('Настройка помола',{exact:true})).toHaveValue('48 кликов')
+    await context.click()
+    const edited=await raw()
+    expect({...edited,beans:before.beans}).toEqual(before)
+    await b('Создать рецепт').click()
+    await expect(page.getByRole('heading',{name:'Новый рецепт'})).toBeVisible()
+    await expect(page.getByLabel('Кофе, г',{exact:true})).toHaveValue('18')
+    await expect(page.getByLabel('Плановая вода',{exact:true})).toHaveValue('profile:fixture-water')
+    await expect(page.getByLabel('Настройка',{exact:true})).toHaveValue('48 кликов')
+    expect(await raw()).toEqual(edited)
+  })
+}

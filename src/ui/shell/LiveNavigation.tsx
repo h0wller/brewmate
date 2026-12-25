@@ -20,7 +20,7 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
   onBrew: () => void
 }) {
   return (
-    <nav className="tabs bmux-live-tabs" aria-label="Основная навигация">
+    <nav className="tabs bmux-live-tabs" data-section={section} aria-label="Основная навигация">
       {sections.map(item => (
         <button key={item.id} type="button" className={section === item.id ? 'on' : ''}
           aria-current={section === item.id ? 'page' : undefined} onClick={() => onOpen(item.route)}>
@@ -44,18 +44,16 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
 }
 
 const groups = [
-  { title: 'Зерно', items: [
+  { title: 'Каждый день', emphasis: 'primary', items: [
     { label: 'Зерно', detail: 'Мои пачки и профили кофе', icon: 'bean', route: { name: 'beans' } },
-    { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
   ] },
-  { title: 'Вода и оборудование', items: [
+  { title: 'Инструменты', emphasis: 'tools', items: [
     { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
-  ] },
-  { title: 'Измерения', items: [
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
+    { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
   ] },
-  { title: 'Каппинг', items: [
+  { title: 'Дегустации', emphasis: 'cupping', items: [
     { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
   ] },
 ] as const
@@ -69,28 +67,30 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
     <div className="bmux-lab-home">
       <h1>Лаборатория</h1>
       {groups.map((group, index) => (
-        <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
+        <section key={group.title} className={'bmux-lab-group bmux-lab-' + group.emphasis} aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
-          {group.items.map((item, itemIndex) => (
+          <div className="bmux-lab-items">{group.items.map((item, itemIndex) => (
             <button type="button" key={item.label} aria-label={item.label} aria-describedby={`${labId}-${index}-${itemIndex}`}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
               <Icon name={item.icon} size={24} />
               <span><strong>{item.label}</strong><small id={`${labId}-${index}-${itemIndex}`}>{item.detail}</small></span>
               <Icon name="arrow" size={18} />
             </button>
-          ))}
-          {group.title === 'Вода и оборудование' && <EquipmentCatalog />}
-          {group.title === 'Измерения' && <R2ReadOnlyTool />}
+          ))}</div>
         </section>
       ))}
-      <div className="bmux-lab-utilities">
+      <section className="bmux-lab-group bmux-lab-secondary" aria-labelledby={labId + '-extra'}>
+        <h2 id={labId + '-extra'}>Дополнительно</h2>
         <button type="button" className="bmux-lab-link" aria-label="Настройки"
           aria-describedby={labId + '-settings'} onClick={() => onOpen({ name: 'settings' })}>
           <Icon name="settings" size={24} />
           <span><strong>Настройки</strong><small id={labId + '-settings'}>Резервная копия и синхронизация</small></span>
           <Icon name="arrow" size={18} />
         </button>
-      </div>
+        <EquipmentCatalog />
+        <p className="small bmux-lab-experiment">Эксперимент · показания R2 не сохраняются</p>
+        <R2ReadOnlyTool />
+      </section>
     </div>
   )
 }

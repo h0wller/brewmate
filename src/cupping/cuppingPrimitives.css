@@ -1,0 +1,367 @@
+/* Cupping primitives. Tokens only: flat surfaces, hairline borders, no shadows or gradients. */
+
+/* Global inputs, textareas and stepper buttons paint white text; inside cupping they
+   must follow the active theme in both schemes. */
+:is(.cupping-list, .cupping-session, .room-lobby, .cupping-start) :is(input:not([type=checkbox], [type=radio]), textarea, select) {
+  color: var(--bmux-text);
+}
+:is(.cupping-list, .cupping-session, .room-lobby) :is(input:not([type=checkbox], [type=radio]), textarea, select):focus-visible,
+.cupping-start :is(input:not([type=checkbox], [type=radio]), select):focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
+}
+
+.cp-vh {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Buttons ---------- */
+.cp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: var(--bmux-target);
+  min-block-size: var(--bmux-target);
+  max-inline-size: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  font: 600 var(--bmux-small)/1.25 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cp-btn--primary {
+  min-block-size: var(--bmux-primary-target);
+  padding-inline: 18px;
+  border-color: var(--bmux-accent);
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+  font-size: 1rem;
+}
+.cp-btn--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bmux-accent);
+}
+.cp-btn:disabled {
+  color: var(--bmux-muted);
+  background: var(--bmux-panel);
+  border-color: var(--bmux-border);
+  cursor: not-allowed;
+}
+.cp-btn:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+/* ---------- Scale: native select with its range drawn underneath ---------- */
+.cp-scale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--bmux-space-3);
+  min-inline-size: 0;
+  padding-block: 2px;
+}
+.cp-scale-label {
+  min-inline-size: 0;
+  color: var(--bmux-text);
+  font-size: var(--bmux-small);
+  line-height: 1.25rem;
+  overflow-wrap: break-word;
+}
+.cp-scale-control {
+  position: relative;
+  display: block;
+  inline-size: 9rem;
+  max-inline-size: 100%;
+}
+/* Keep the native select and its OS picker, but paint the control and its indicator
+   ourselves: WebKit would otherwise draw a native control over the light theme. */
+.cp-scale select {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--bmux-target);
+  margin: 0;
+  padding: 5px 36px 17px 11px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background-color: var(--bmux-panel);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--bmux-text) 50%),
+    linear-gradient(135deg, var(--bmux-text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 45%, calc(100% - 12px) 45%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--bmux-text);
+  font: inherit;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cp-scale[data-rated="false"] select {
+  color: var(--bmux-muted);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.cp-scale-track {
+  position: absolute;
+  inset-inline: 11px 36px;
+  inset-block-end: 6px;
+  block-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+  color: var(--bmux-muted);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cp-scale-rail {
+  position: relative;
+  flex: 1;
+  block-size: 2px;
+  border-radius: 1px;
+  background: var(--bmux-border);
+}
+.cp-scale-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--cp-pos);
+  inline-size: 9px;
+  block-size: 9px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--bmux-accent);
+  box-shadow: 0 0 0 2px var(--bmux-surface);
+}
+.cp-scale[data-rated="false"] .cp-scale-marker { display: none; }
+
+/* ---------- Segmented choice: 2–5 mutually exclusive options, all visible ---------- */
+.cp-seg {
+  display: inline-flex;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  overflow: hidden;
+}
+.cp-seg-opt {
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--bmux-target);
+  min-block-size: var(--bmux-target);
+  padding-inline: 12px;
+  border-inline-end: 1px solid var(--bmux-border);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  font-size: var(--bmux-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cp-seg-opt:last-of-type { border-inline-end: 0; }
+.cp-seg-opt:has(:checked) {
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+.cp-seg-opt:has(input:focus-visible) {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: -3px;
+}
+
+/* ---------- Check row: an explicit confirmation styled like a checkbox line ---------- */
+.cp-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: var(--bmux-target);
+  margin: 0;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--bmux-text);
+  font: inherit;
+  font-size: var(--bmux-small);
+  text-align: start;
+  cursor: pointer;
+}
+.cp-check::before {
+  content: "";
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 2px solid var(--bmux-border);
+  border-radius: 5px;
+  background: var(--bmux-surface);
+}
+.cp-check[aria-pressed="true"]::before {
+  border-color: var(--bmux-accent);
+  background: var(--bmux-accent);
+}
+.cp-check[aria-pressed="true"] {
+  color: var(--bmux-accent);
+  font-weight: 650;
+}
+.cp-check:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+/* ---------- Section framing ---------- */
+.cp-section { min-inline-size: 0; margin-block-start: var(--bmux-space-4); }
+.cp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--bmux-space-3);
+  margin-block-end: var(--bmux-space-2);
+}
+.cp-section-head h3 {
+  font: 650 1rem/1.3 system-ui, sans-serif;
+}
+.cp-section-note { color: var(--bmux-muted); font-size: var(--bmux-caption); }
+/* One line under a section heading, for the rule a control cannot show by itself. */
+.cp-help {
+  margin: -4px 0 var(--bmux-space-2);
+  color: var(--bmux-muted);
+  font-size: var(--bmux-caption);
+}
+.cp-panel {
+  min-inline-size: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-lg);
+  background: var(--bmux-surface);
+}
+.cp-rows > * + * {
+  border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
+}
+.cp-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.cp-scroll:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+/* ---------- Plain select: same shell as a scale, without a track ---------- */
+.cp-select { position: relative; display: block; min-inline-size: 0; }
+.cp-select select {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--bmux-target);
+  margin: 0;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background-color: var(--bmux-panel);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--bmux-text) 50%),
+    linear-gradient(135deg, var(--bmux-text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--bmux-text);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.cp-select select:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+/* ---------- Readout bar: a rated value seen in its scale ---------- */
+.cp-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5rem) minmax(2rem, 1fr) 2.6rem;
+  align-items: center;
+  gap: var(--bmux-space-2);
+  min-block-size: 28px;
+  font-size: var(--bmux-small);
+}
+.cp-bar-label { min-inline-size: 0; overflow-wrap: break-word; }
+.cp-bar-track {
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--bmux-panel);
+}
+.cp-bar-fill { display: block; block-size: 100%; border-radius: inherit; background: var(--bmux-accent); }
+.cp-bar[data-rated="false"] .cp-bar-fill { display: none; }
+.cp-bar-value {
+  text-align: end;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cp-bar[data-rated="false"] .cp-bar-value { color: var(--bmux-muted); font-weight: 400; }
+
+/* ---------- Result line: the outcome first, in one sentence ---------- */
+.cp-result-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--bmux-space-2);
+  margin: 0;
+  color: var(--bmux-text);
+  font-size: 1rem;
+}
+.cp-result-line strong {
+  font-size: 2rem;
+  line-height: 1.15;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (forced-colors: active) {
+  .cp-seg-opt:has(:checked), .cp-check[aria-pressed="true"]::before { forced-color-adjust: none; }
+}
+
+/* Recipe32 study only: paper controls, one citrine action, explicit selection. */
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby,.cupping-start) :is(.btn,.cp-btn,.chip) {
+  border:1px solid #69766a;
+  border-radius:4px;
+  background:transparent;
+  color:var(--bmux-text);
+  min-block-size:44px;
+  font-weight:600;
+}
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby,.cupping-start) :is(.btn:not(.secondary),.cp-btn--primary):not(:disabled) {
+  background:var(--study-yellow);
+  color:var(--study-dark);
+  border-color:#bca23a;
+  min-block-size:48px;
+}
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby) .chip:is(.on,[aria-pressed="true"]) {
+  background:var(--bmux-panel);
+  border-color:var(--bmux-text);
+  box-shadow:inset 0 0 0 1px var(--bmux-text);
+  color:var(--bmux-text);
+}
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby,.cupping-start) :is(.btn,.cp-btn,.chip):disabled {
+  background:var(--bmux-panel);
+  border-color:var(--bmux-border);
+  color:var(--bmux-muted);
+  opacity:1;
+}
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby,.cupping-start) a {
+  color:var(--bmux-accent);
+  text-decoration:underline;
+  text-underline-offset:.16em;
+}
+[data-recipe-study="recipe32"] :is(.cupping-list,.cupping-session,.room-lobby,.cupping-start) :is(button,summary,a):focus-visible {
+  outline:2px solid var(--bmux-accent);
+  outline-offset:3px;
+}

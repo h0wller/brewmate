@@ -17,7 +17,7 @@ function HelpTipView({ term }: { term: Term }) {
         aria-expanded={open} onClick={() => setOpen(o => !o)}>?</button>
       {open && (
         <span className="helptip-pop" role="tooltip">
-          <strong>{term.title}.</strong> {term.short}
+          <strong>Enso · {term.title}.</strong> {term.short}
           {term.detail && <span className="helptip-detail"> {term.detail}</span>}
         </span>
       )}

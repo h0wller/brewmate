@@ -1,0 +1,349 @@
+/* Local-only Recipe32 visual study: paper, ink instrument, Citrine action.
+   Original reference: BrewMate-Recipe32.html 1865d13b... */
+html[data-bmux][data-recipe-study="recipe32"] {
+  --bmux-bg:#f0eee3; --bmux-surface:#f9f6ec; --bmux-panel:#e2e4d9;
+  --bmux-text:#18211f; --bmux-muted:#56615a; --bmux-border:#cbcabe;
+  --bmux-accent:#33443e; --bmux-on-accent:#f9f6ec; --bmux-error:#952e22;
+  --study-yellow:#f4d653; --study-dark:#18211f; --study-reading:#f7f5ea;
+  --study-track:#d5b94c; --study-track-fill:#202719;
+  --bmux-radius-md:4px; --bmux-radius-lg:4px; color-scheme:light;
+}
+[data-recipe-study] body { background:var(--bmux-bg);color:var(--bmux-text) }
+[data-recipe-study] main { padding-inline:20px; }
+[data-recipe-study] .study-masthead {
+  display:flex; justify-content:space-between;align-items:center;
+  min-height:48px; border-bottom:1px solid var(--bmux-border); margin-block:0 12px; grid-column:1/-1;
+}
+[data-recipe-study] .study-masthead strong {font-size:19px;letter-spacing:-.06em}
+[data-recipe-study] .study-masthead small {font-size:10px;font-weight:650;color:var(--bmux-muted);letter-spacing:.03em}
+[data-recipe-study] :is(.beanEditor,.recipeEditor,.timer-page,.log-view,.journal-page) h1 {
+ font:600 24px/1.12 system-ui;letter-spacing:-.045em;margin:8px 0 10px;text-wrap:balance;
+}
+[data-recipe-study] .bean-brew-first h1{font:400 36px/1.06 Georgia,serif;letter-spacing:-.055em}
+[data-recipe-study] :is(.beanEditor,.recipeEditor,.log-view,.journal-page,.timer-page) .small {font-size:12px;line-height:1.35}
+[data-recipe-study] :where(main[data-study-cycle]) :is(button,input,select,textarea):focus-visible {outline:2px solid #33443e;outline-offset:3px}
+[data-recipe-study] :where(main[data-study-cycle]) :is(.btn,.chip,.select,input,textarea,.row input) {border-radius:4px}
+[data-recipe-study] :where(main[data-study-cycle]) .btn {background:var(--study-yellow);color:#18211f;border:1px solid #bca23a;min-height:48px;font-weight:650}
+[data-recipe-study] :where(main[data-study-cycle]) .btn.secondary,[data-recipe-study] .beanDone {background:transparent;color:var(--bmux-text);border-color:#69766a}
+[data-recipe-study] :where(main[data-study-cycle]) .chip {background:var(--bmux-surface);border:1px solid #9c9f92;color:var(--bmux-text);min-height:44px}
+[data-recipe-study] :where(main[data-study-cycle]) .chip.on {background:var(--study-yellow);color:#18211f;border-color:#26382d;font-weight:650}
+[data-recipe-study] :is(.bean-passport,.bean-brew-selection,.recipe-panel,.journal-comparison,.log-view-section,.pour-plan,.log-view-disclosure,.cup-decision) {
+ border:1px solid var(--bmux-border);background:var(--bmux-surface);border-radius:4px 24px 4px 4px;
+ box-shadow:none;padding:12px;min-width:0;
+}
+[data-recipe-study] :is(.bean-passport,.log-view-disclosure,.compact-explainer) > summary {min-height:44px;align-content:center}
+[data-recipe-study] .bean-passport,[data-recipe-study] .bean-brew-context {border-radius:4px;background:transparent;padding-inline:8px}
+[data-recipe-study] .bean-brew-selection .beanChoices {gap:4px}
+[data-recipe-study] .bean-brew-selection .beanChoices .chip {padding-inline:9px}
+[data-recipe-study] .compact-brew-card,[data-recipe-study] .brew-clock {
+ --bmux-text:var(--study-reading); --bmux-muted:#c6d0c3; --bmux-panel:#283830; --bmux-border:#68776c;
+ --bmux-accent:var(--study-yellow); --bmux-on-accent:#18211f;
+ background:var(--study-dark);color:var(--study-reading);border:1px solid var(--study-dark);
+ border-radius:4px 30px 4px 4px; box-shadow:none;padding:14px;
+}
+[data-recipe-study] .compact-brew-card .recVal{font:500 27px/1.14 Georgia,serif;letter-spacing:-.04em}
+[data-recipe-study] .recVal .u{font:500 14px/1.2 system-ui}
+[data-recipe-study] .compact-brew-card :is(h3,.small) {color:var(--study-reading)}
+[data-recipe-study] .compact-brew-card .btn.secondary,[data-recipe-study] .brew-clock .btn.secondary {background:#25342e;color:#f7f5ea;border-color:#6a776a}
+[data-recipe-study] .brew-console{gap:10px}
+[data-recipe-study] .brew-clock .time {font:400 clamp(70px,17vw,90px)/1 Georgia,serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;margin:6px 0}
+[data-recipe-study] .clock-label,[data-recipe-study] .clock-caption {color:#ced8ca}
+[data-recipe-study] .brew-clock .bar{border-radius:0;height:8px;margin:12px 0;background:#43564a}
+[data-recipe-study] .brew-clock .fill{background:var(--study-yellow)}
+[data-recipe-study] .brew-clock .now {background:var(--study-yellow);color:#18211f;border-radius:4px 18px 4px 4px;padding:12px;margin:0 0 8px}
+[data-recipe-study] .brew-clock .now .small {color:#26382d}
+[data-recipe-study] .brew-clock .chip {color:#f7f5ea;background:#25342e}
+[data-recipe-study] .brew-clock .select {background:#25342e;color:#f7f5ea}
+[data-recipe-study] .pour-plan .steps li.active{background:var(--study-yellow);color:#18211f;border-radius:3px}
+[data-recipe-study] .pour-plan .pour-head {color:var(--bmux-muted)}
+[data-recipe-study] .timer-page{display:block}
+[data-recipe-study] main:has(.timer-page){display:block}
+[data-recipe-study] .log-view-plan {background:var(--study-yellow);border-radius:4px 24px 4px 4px;padding:14px;border:0}
+[data-recipe-study] .log-view-plan dt {color:#394334}
+[data-recipe-study] .log-view-plan dd {font:400 30px/1.05 Georgia,serif;letter-spacing:-.045em}
+[data-recipe-study] .log-view-plan > div {border-bottom:1px solid #bda439;padding-bottom:7px}
+[data-recipe-study] .log-view-section {border:0;border-top:1px solid var(--bmux-border);border-radius:0;background:transparent;padding:10px 0}
+[data-recipe-study] .cup-decision {border-radius:4px 22px 4px 4px;padding:12px}
+[data-recipe-study] .recipe-panel {padding:10px 12px}
+[data-recipe-study] .recipe-panel input, [data-recipe-study] .recipe-panel select {border:1px solid #aeb0a2;background:var(--bmux-surface);color:var(--bmux-text)}
+[data-recipe-study] .recipe-panel .numGrid input {font:500 24px/1.15 system-ui;font-variant-numeric:tabular-nums}
+[data-recipe-study] .recipe-steps .stepRow {border-top:1px solid var(--bmux-border)}
+[data-recipe-study] .tabs.bmux-live-tabs {background:var(--bmux-bg)}
+[data-recipe-study] .tabs.bmux-live-tabs button[aria-current=page]{background:var(--study-yellow);border-color:#bca23a;color:#18211f;border-radius:4px}
+[data-recipe-study] .enso-guidance {grid-column:1/-1;border-top:1px solid var(--bmux-border);padding:8px 0;margin:10px 0}
+[data-recipe-study] .enso-heading {justify-content:start;gap:8px}
+[data-recipe-study] .enso-heading button {margin-left:auto;background:transparent;color:var(--bmux-text);border:1px solid var(--bmux-border);border-radius:4px}
+[data-recipe-study] .enso-guidance .enso-actor {width:48px;height:48px;color:var(--bmux-text)}
+[data-recipe-study] .enso-guidance p {font-size:13px;margin:4px 0}
+@media (max-width:350px){[data-recipe-study] main{padding-inline:14px}[data-recipe-study] .compact-brew-card,[data-recipe-study] .brew-clock{padding:10px}}
+/* No whole-screen entry fade: live stage motion is scoped in StudyMasthead. */
+[data-recipe-study] main {padding-inline:0}
+[data-recipe-study] .study-masthead {gap:8px; margin-block-end:6px; min-height:46px}
+[data-recipe-study] .study-masthead small {margin-inline-start:auto}
+[data-recipe-study] .study-masthead .enso-actor {width:44px;height:44px;color:#33443e;flex:none}
+[data-recipe-study] .enso-actor .enso-breath,[data-recipe-study] .enso-actor .enso-eye {animation:none!important}
+[data-recipe-study] .study-parameters {
+ --bmux-text:#f7f5ea;--bmux-muted:#c6d0c3;--bmux-panel:#283830;--bmux-border:#68776c;
+ background:#18211f;color:#f7f5ea;border:1px solid #18211f;border-radius:4px 26px 4px 4px
+}
+[data-recipe-study] .study-parameters input {background:#25342e;color:#f7f5ea;border-color:#68776c}
+[data-recipe-study] .study-parameters .row label {color:#c6d0c3}
+[data-recipe-study] .study-parameters .numGrid input {font:500 27px/1.1 Georgia,serif}
+[data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) {display:grid;grid-template-columns:1fr 64px minmax(0,110px);gap:6px}
+[data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) .chip {padding-inline:6px;font-size:12px}
+[data-recipe-study] .compact-origin {border:0;border-bottom:1px solid var(--bmux-border);border-radius:0;padding:6px 0;background:transparent}
+[data-recipe-study] .compact-origin h2 {font-size:14px;margin:0}
+[data-recipe-study] .compact-origin > p {font-size:13px;margin:4px 0}
+[data-recipe-study] .recipeEditor details.recipe-panel {border-radius:4px;padding:4px 10px}
+[data-recipe-study] .recipeEditor details.recipe-panel > summary {min-height:44px;align-content:center;font-size:14px;font-weight:650}
+[data-recipe-study] details.study-context summary small {display:block;font-weight:400;color:var(--bmux-muted);font-size:12px}
+[data-recipe-study] .beanActions .beanDone {background:transparent;color:var(--bmux-text);border-color:#69766a;height:44px;min-height:44px}
+[data-recipe-study] .bean-brew-selection h2 {font-size:19px;letter-spacing:-.03em;margin:4px 0 8px}
+[data-recipe-study] .study-method {display:grid;gap:4px;font-size:13px;font-weight:650}
+[data-recipe-study] .study-method select {min-height:46px;color:var(--bmux-text);border:1px solid #9c9f92;background:var(--bmux-bg)}
+[data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) {grid-template-columns: minmax(0,1fr) minmax(0,64px) minmax(0,1fr)}
+[data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) .chip {white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+[data-recipe-study] .study-timer-origin {font-size:13px;color:var(--bmux-muted)}
+[data-recipe-study] .study-timer-origin summary{min-height:44px;align-content:center}
+[data-recipe-study] .log-view-plan {background:var(--bmux-surface);border:1px solid var(--bmux-border)}
+[data-recipe-study] .log-view-plan > div {border-bottom:1px solid var(--bmux-border)}
+[data-recipe-study] .log-view-plan dd {font:500 24px/1.1 Georgia,serif}
+[data-recipe-study] .log-view-plan > div:last-child {border-bottom:0;border-left:3px solid var(--study-yellow);padding-left:12px}
+[data-recipe-study] .log-view-plan > div:last-child dd {font-size:38px;letter-spacing:-.06em}
+[data-recipe-study] .log-view-plan > div:last-child dt {font-weight:650;color:#18211f}
+[data-recipe-study] .cup-decision {border-radius:0;border-inline:0;border-bottom:0;background:transparent;padding-inline:0}
+[data-recipe-study] .cup-options button[aria-pressed=true] {background:var(--study-yellow);color:#18211f;border-color:#26382d}
+
+/* Composition v2: the sheet is the identity, the instrument owns the task. */
+[data-recipe-study] {scroll-padding-bottom:90px}
+[data-recipe-study] :where(main[data-study-cycle]) :is(button,input,select,textarea,summary) {scroll-margin-bottom:86px}
+[data-recipe-study] .beanActions {padding-inline-end:0;gap:4px;margin:0 0 4px}
+[data-recipe-study] .beanActions .beanDone {font-size:13px;border:0;text-decoration:underline;text-underline-offset:3px;padding-inline:8px}
+[data-recipe-study] .study-passport {
+ background:var(--bmux-surface);border:1px solid var(--bmux-border);
+ border-radius:3px 28px 3px 3px;padding:12px 14px 0;margin-block:0 12px
+}
+[data-recipe-study] .study-ticket-label {display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--bmux-muted);font-size:11px;font-weight:650}
+[data-recipe-study] .study-ticket-label span:first-child::before {content:"";display:inline-block;width:8px;height:8px;background:var(--study-yellow);border-radius:1px 5px 1px 1px;margin-inline-end:6px}
+[data-recipe-study] .study-passport h1 {font:400 clamp(29px,9vw,38px)/1.07 Georgia,serif;margin:10px 0 6px}
+[data-recipe-study] .study-passport .bean-identity {margin:3px 0}
+[data-recipe-study] .study-passport .bean-passport {margin:5px 0 0;border:0;border-top:1px solid var(--bmux-border);padding:0;background:transparent;border-radius:0}
+[data-recipe-study] .study-passport .bean-passport > summary {font-size:13px;font-weight:650;min-height:44px}
+[data-recipe-study] .bean-brew-selection {background:transparent;border:0;border-radius:0;padding:0}
+[data-recipe-study] .bean-brew-selection h2 {font-size:17px;margin:0 0 8px}
+[data-recipe-study] .study-method {display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;margin-block:4px 8px}
+[data-recipe-study] .study-method select {margin:0;min-block-size:44px;min-width:0}
+[data-recipe-study] .study-dose {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,72px);align-items:center;gap:0 8px;font-size:13px;font-weight:650}
+[data-recipe-study] .study-dose > input {width:100%;min-height:44px;background:var(--bmux-surface);color:var(--bmux-text);border:1px solid #9c9f92;text-align:center;font-size:19px}
+[data-recipe-study] .study-dose > details {grid-column:1/-1}
+[data-recipe-study] .study-dose summary {min-height:44px;align-content:center;font-size:12px;font-weight:500;color:var(--bmux-muted)}
+[data-recipe-study] .bean-brew-context {padding:0;margin:0 0 8px;border:0;border-block:1px solid var(--bmux-border)}
+[data-recipe-study] .bean-brew-context > summary {font-size:13px}
+[data-recipe-study] .compact-brew-card {margin:8px 0 0!important;padding:12px!important}
+[data-recipe-study] .compact-brew-card .recBig {margin:8px 0}
+[data-recipe-study] .compact-brew-card .btn {margin-block:8px 0}
+[data-recipe-study] .compact-brew-card .recVal {font-size:clamp(20px,6.6vw,27px)}
+[data-recipe-study] .recipeEditor > .back {margin:0;min-height:44px}
+[data-recipe-study] .recipeEditor h1 {margin:2px 0 10px}
+[data-recipe-study] .study-parameters {padding:12px}
+[data-recipe-study] .study-parameters h2 {font-size:18px;margin:0 0 6px}
+[data-recipe-study] .study-parameters > p {font-size:13px;margin:6px 0;color:#d4ded0}
+[data-recipe-study] .study-title-edit {margin-block:4px;border-block-start:1px solid #68776c}
+[data-recipe-study] .study-title-edit summary {min-height:44px;align-content:center;font-size:13px;font-weight:500;color:#d4ded0}
+[data-recipe-study] .study-parameters .chip.on {background:#25342e;color:#f7f5ea;border:1px solid #8a998e}
+[data-recipe-study] .study-save-row {padding:0;margin:0}
+[data-recipe-study] .study-save-row .btn {margin:0;width:100%;min-height:50px}
+[data-recipe-study] .study-save-error {color:var(--bmux-error)}
+[data-recipe-study] .recipeEditor .recipe-panels {gap:8px}
+[data-recipe-study] .recipeEditor details.recipe-panel {border:1px solid var(--bmux-border);color:var(--bmux-text)}
+[data-recipe-study] .study-timer-origin {border-top:1px solid var(--bmux-border)}
+[data-recipe-study] .timer-page h1 {margin-block:2px 6px}
+[data-recipe-study] .timer-summary {font-size:13px;line-height:1.35}
+[data-recipe-study] .timer-links .chip {font-size:12px}
+[data-recipe-study] .brew-clock {padding:16px}
+[data-recipe-study] .brew-clock .clock-label {font-size:12px;letter-spacing:.025em}
+[data-recipe-study] .brew-clock .time {font-size:clamp(76px,22vw,96px);margin-block:6px 9px}
+[data-recipe-study] .brew-clock .now .note {display:flex;align-items:center;justify-content:center;gap:8px;font-size:20px;line-height:1.15}
+[data-recipe-study] .brew-clock .now .enso-actor {width:36px;height:36px;color:#18211f}
+[data-recipe-study] .study-live-chart {border-block-start:1px solid #68776c;margin-block:6px 0;text-align:start}
+[data-recipe-study] .study-live-chart > summary {min-height:44px;align-content:center;font-size:13px;color:var(--study-reading)}
+[data-recipe-study] .study-live-chart .live-brew-chart {margin-top:0}
+[data-recipe-study] .log-view {gap:6px}
+[data-recipe-study] .log-view h1 {font:400 clamp(26px,8vw,32px)/1.12 Georgia,serif;letter-spacing:-.04em}
+[data-recipe-study] .log-view-plan {position:relative;text-align:start;gap:8px 12px;padding:12px 14px}
+[data-recipe-study] .log-view-plan > div {border:0;padding:0}
+[data-recipe-study] .log-view-plan > div:last-child {border:0;padding:0}
+[data-recipe-study] .log-view-plan .study-time-fact {border-bottom:1px solid var(--bmux-border);padding-bottom:10px}
+[data-recipe-study] .log-view-plan .study-time-fact dt {font-size:12px;font-weight:650;color:var(--bmux-text)}
+[data-recipe-study] .log-view-plan .study-time-fact dd {font:400 clamp(46px,14vw,58px)/1 Georgia,serif;letter-spacing:-.08em}
+[data-recipe-study] .log-view-plan .study-time-plan {border-bottom:1px solid var(--bmux-border);padding-bottom:10px;display:grid;align-content:end}
+[data-recipe-study] .log-view-plan .study-time-plan dd {font-size:24px;color:var(--bmux-muted)}
+[data-recipe-study] .log-view-plan > div:not(.study-time-fact):not(.study-time-plan) dd {font:600 16px/1.1 system-ui}
+[data-recipe-study] .log-view-plan > div:last-child dt {font-weight:400;color:var(--bmux-muted)}
+[data-recipe-study] .log-view .log-view-section {padding:8px 0 2px}
+[data-recipe-study] .log-view .log-view-section h2 {font-size:16px;margin:0 0 6px}
+[data-recipe-study] .log-view .log-view-tastes {margin:4px 0 6px}
+[data-recipe-study] .log-view :is(.study-rating,.study-notes) {border-block-start:1px solid var(--bmux-border)}
+[data-recipe-study] .log-view :is(.study-rating,.study-notes) > summary {font-size:13px;font-weight:500;padding-block:10px}
+[data-recipe-study] .cup-decision {padding-block:8px;border-block-start:1px solid var(--bmux-border)}
+[data-recipe-study] .enso-guidance {display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:0 6px;align-items:center;margin:0;padding:4px 0;border-top:0}
+[data-recipe-study] .enso-guidance .enso-heading {display:contents}
+[data-recipe-study] .enso-guidance .enso-actor {width:36px;height:36px;grid-column:1;grid-row:1 / span 2}
+[data-recipe-study] .enso-guidance .enso-heading strong {grid-column:2;font-size:12px;align-self:end}
+[data-recipe-study] .enso-guidance .enso-heading button {grid-column:3;grid-row:1/ span 2;align-self:center;font-size:12px;min-height:44px;min-width:44px;padding-inline:6px;border:0;text-decoration:underline}
+[data-recipe-study] .enso-guidance > p {grid-column:2;grid-row:2;font-size:12px;line-height:1.25;margin:1px 0}
+[data-recipe-study] .enso-guidance > details {grid-column:2/-1;font-size:12px}
+@media(max-width:350px){[data-recipe-study] .study-passport{padding-inline:10px}[data-recipe-study] .brew-clock{padding:10px}}
+[data-recipe-study] .brew-clock .study-target {display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:8px;max-width:320px;margin:6px auto 0;padding-top:6px;border-top:1px solid #bca23a;text-align:start}
+[data-recipe-study] .study-target span {display:block;font-size:11px;line-height:1.2;color:#394334}
+[data-recipe-study] .study-target strong {font:500 30px/1.05 Georgia,serif;letter-spacing:-.04em}
+[data-recipe-study] .study-target strong small {font:600 14px/1 system-ui}
+[data-recipe-study] .study-target-remaining {text-align:end}
+[data-recipe-study] .study-target-remaining b {font:650 22px/1.05 system-ui;letter-spacing:-.03em}
+[data-recipe-study] .log-view #log-taste {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Pair reading: same typed evidence as compareCups, never inferred missing time. */
+[data-recipe-study] .study-pair-picker {border-bottom:1px solid var(--bmux-border);padding-bottom:4px;margin-bottom:8px}
+[data-recipe-study] .study-pair-picker summary{font-size:13px;font-weight:650;min-height:44px;align-content:center}
+[data-recipe-study] .study-time-pair {background:var(--study-yellow);color:#18211f;border-radius:4px 28px 4px 4px;padding:12px 18px;margin:6px -9px 8px}
+[data-recipe-study] .study-time-pair h3 {font-size:13px;letter-spacing:0;margin:0 0 8px}
+[data-recipe-study] .study-paired-readings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+[data-recipe-study] .study-paired-readings > div {display:grid;gap:3px;min-width:0}
+[data-recipe-study] .study-paired-readings > div+div {text-align:right}
+[data-recipe-study] .study-paired-readings span,[data-recipe-study] .study-paired-readings small {font-size:11px;color:#46503b}
+[data-recipe-study] .study-paired-readings strong {font:500 clamp(2.75rem,calc(2rem + 4vw),3.8rem)/1 Georgia,serif;letter-spacing:-.08em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[data-recipe-study] .study-pair-bars {display:grid;gap:5px;margin:10px 0 6px}
+[data-recipe-study] .study-pair-bars > div {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:6px}
+[data-recipe-study] .study-pair-bars b {font-size:11px}
+[data-recipe-study] .study-pair-bars span {display:block;height:11px;background:var(--study-track)}
+[data-recipe-study] .study-pair-bars i {display:block;height:100%;background:var(--study-track-fill)}
+[data-recipe-study] .study-time-delta {border-top:1px solid #bca23a;padding-top:8px;margin:8px 0 0;font-size:12px}
+[data-recipe-study] .study-time-delta strong {font-size:24px;line-height:1;font-variant-numeric:tabular-nums}
+[data-recipe-study] .study-plan-change{background:#18211f;color:#f7f5ea;border-radius:4px 22px 4px 4px;padding:12px 18px;margin:8px -9px}
+[data-recipe-study] .study-plan-change h3{margin:0 0 8px;font-size:13px}
+[data-recipe-study] .study-plan-change ul{padding:0!important;margin:0;list-style:none}
+[data-recipe-study] .study-plan-change li{display:grid;gap:4px;border-top:1px solid #68776c;padding-top:6px;font-size:12px}
+[data-recipe-study] .study-compare-values{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;font-size:19px;font-weight:650;font-variant-numeric:tabular-nums}
+[data-recipe-study] .study-compare-values span:last-child{color:var(--study-yellow);text-align:end}
+[data-recipe-study] .study-compare-hint{display:flex;align-items:center;gap:8px;line-height:1.35}
+[data-recipe-study] .study-compare-hint .enso-actor{flex:none;width:36px;height:36px;color:#33443e}
+[data-recipe-study] .journal-repeat-b{background:transparent;color:var(--bmux-text);border-color:#69766a}
+[data-recipe-study] .study-pair-plan {font-size:11px;color:#46503b;margin:8px 0 0;text-align:end}
+[data-recipe-study] .study-pair-bars span {position:relative}
+[data-recipe-study] .study-pair-bars em {position:absolute;top:-2px;bottom:-2px;width:2px;background:#18211f;transform:translateX(-1px);border:1px solid #f9f6ec;box-sizing:content-box}
+[data-recipe-study] .study-taste-pair {font-size:13px;margin:6px 0;overflow-wrap:anywhere}
+[data-recipe-study] .study-pair-cards>summary{min-height:44px;align-content:center;font-size:13px;font-weight:650}
+[data-recipe-study] .study-compare-hint .enso-actor {width:32px;height:32px}
+[data-recipe-study] .journal-trial-actions .btn {background:var(--study-yellow);color:#18211f;border-color:#bca23a}
+
+/* Motion study: two persistent, semantic rails; live panels never duplicate. */
+[data-recipe-study] .study-masthead {display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:1fr 3px;gap:0 10px;min-height:44px;margin-block-end:6px;border:0;align-items:center}
+[data-recipe-study] .study-masthead small {margin:0;color:var(--bmux-muted)}
+[data-recipe-study] .study-stage-label {font-size:12px;line-height:1.2;font-weight:650;justify-self:end;text-align:end;color:var(--bmux-text)}
+[data-recipe-study] .study-stage-track {grid-column:1/-1;position:relative;height:3px;background:var(--bmux-border);overflow:hidden}
+[data-recipe-study] .study-stage-track i {position:absolute;inset-block:0;inset-inline-start:0;width:25%;background:var(--study-yellow);transform:translateX(var(--stage-x,0%))}
+[data-recipe-study] .study-masthead[data-stage="1"] {--stage-x:100%}
+[data-recipe-study] .study-masthead[data-stage="2"] {--stage-x:200%}
+[data-recipe-study] .study-masthead[data-stage="3"] {--stage-x:300%}
+[data-recipe-study] .study-masthead[data-stage="other"] .study-stage-track i {visibility:hidden}
+[data-recipe-study] .tabs.bmux-live-tabs button[aria-current=page] {background:transparent;color:var(--bmux-text);border-color:transparent;border-radius:4px;font-weight:750}
+[data-recipe-study] .tabs.bmux-live-tabs button:not([aria-current]) {color:var(--bmux-muted)}
+@media (max-width:899px){
+ [data-recipe-study] .tabs.bmux-live-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-radius:0;--nav-x:0%;}
+ [data-recipe-study] .tabs.bmux-live-tabs::before {content:"";position:absolute;inset-block-start:0;inset-inline-start:max(4px,env(safe-area-inset-left));width:calc((100% - max(4px,env(safe-area-inset-left)) - max(4px,env(safe-area-inset-right))) / 4);height:3px;background:var(--study-yellow);transform:translateX(var(--nav-x));pointer-events:none}
+ [data-recipe-study] .tabs.bmux-live-tabs[data-section="journal"] {--nav-x:100%}
+ [data-recipe-study] .tabs.bmux-live-tabs[data-section="lab"] {--nav-x:200%}
+ [data-recipe-study] .tabs.bmux-live-tabs[data-section="brew"] {--nav-x:300%}
+}
+@media (min-width:900px){[data-recipe-study] .tabs.bmux-live-tabs button[aria-current=page]{box-shadow:inset 0 -3px var(--study-yellow)}}
+@media(prefers-reduced-motion:no-preference){[data-recipe-study] .study-stage-track i,[data-recipe-study] .tabs.bmux-live-tabs::before {transition:transform 300ms cubic-bezier(.2,.8,.2,1)}}
+@media(prefers-reduced-motion:reduce){[data-recipe-study] .study-stage-track i,[data-recipe-study] .tabs.bmux-live-tabs::before {transition:none}}
+/* Bean passport → method/dose form → computed plan are one tool, not islands. */
+[data-recipe-study] .bean-brew-selection {background:var(--bmux-surface);border:1px solid var(--bmux-border);border-radius:4px 24px 4px 4px;padding:12px 12px 0}
+[data-recipe-study] .bean-brew-selection h2 {margin-top:0;font:650 15px/1.2 system-ui;letter-spacing:0}
+[data-recipe-study] .bean-brew-selection .study-method {margin-block:0 5px}
+[data-recipe-study] .bean-brew-selection .study-dose > details {grid-column:1/-1}
+[data-recipe-study] .bean-brew-selection .bean-brew-context {margin-bottom:0}
+[data-recipe-study] .bean-brew-selection .compact-brew-card {margin:8px -12px 0!important;border-radius:0 0 3px 3px;border-inline:0;padding:12px!important}
+[data-recipe-study] .bean-brew-selection .compact-brew-card > h3 {font-size:15px}
+[data-recipe-study] .bean-brew-selection .compact-brew-card > .recBig {margin:5px 0}
+[data-recipe-study] .study-passport .bean-identity {font-size:13px;font-weight:500}
+[data-recipe-study] .study-passport p[role=status] {color:var(--bmux-muted);font-size:11px;margin:2px 0}
+
+@media (max-width:350px){[data-recipe-study] .tabs.bmux-live-tabs button {font-size:10px;overflow-wrap:normal;white-space:nowrap;min-block-size:56px}}
+
+/* Laboratory navigation is a workbench, not another stack of tinted cards.
+   Keep the existing group order/actions and do not touch CVA-specific controls. */
+[data-recipe-study] .bmux-lab-home h1 {font:600 24px/1.12 system-ui;letter-spacing:-.045em;margin:8px 0 12px}
+[data-recipe-study] .bmux-lab-home .bmux-lab-group h2 {font:650 13px/1.25 system-ui;color:var(--bmux-muted);letter-spacing:.025em;margin:10px 0 6px}
+[data-recipe-study] .bmux-lab-home .bmux-lab-link {background:var(--bmux-surface);border-color:var(--bmux-border);border-radius:4px}
+[data-recipe-study] .bmux-lab-home .bmux-lab-primary .bmux-lab-link {background:var(--study-dark);color:var(--study-reading);border-color:var(--study-dark);border-radius:4px 24px 4px 4px}
+[data-recipe-study] .bmux-lab-primary .bmux-lab-link small {color:#ced8ca}
+[data-recipe-study] .bmux-lab-primary .bmux-lab-link svg {color:var(--study-yellow)}
+[data-recipe-study] .bmux-lab-home .bmux-lab-tools .bmux-lab-link {border-radius:0}
+[data-recipe-study] .bmux-lab-home .bmux-lab-tools .bmux-lab-link:first-child {border-radius:4px 4px 0 0}
+[data-recipe-study] .bmux-lab-home .bmux-lab-tools .bmux-lab-link:last-child {border-radius:0 0 4px 4px}
+[data-recipe-study] .bmux-lab-home .bmux-lab-cupping .bmux-lab-link {border-inline-start:3px solid #bca23a;border-radius:4px 24px 4px 4px}
+
+/* Destructive actions must not share the yellow commit affordance. */
+[data-recipe-study] :where(main[data-study-cycle]) .btn.danger {background:transparent;color:var(--bmux-error);border:1px solid var(--bmux-error);font-weight:600}
+/* A comparison is its own task; journal filters remain reachable, but secondary. */
+[data-recipe-study] .study-journal-filters {border-block-end:1px solid var(--bmux-border);padding-block:0 2px}
+[data-recipe-study] .study-journal-filters > summary {min-height:44px;align-content:center;font-size:13px;font-weight:650;color:var(--bmux-muted)}
+[data-recipe-study] .study-journal-filters[open] > label {display:block;margin-block:4px 8px}
+[data-recipe-study] .study-journal-filters[open] :is(input,select) {display:block;width:100%;min-height:44px}
+
+/* Keep narrower cards comfortable at 320px and long real timer readings
+   on one line where possible, rather than clipping or truncating them. */
+@media (max-width:350px){[data-recipe-study] :is(.study-time-pair,.study-plan-change){padding-inline:12px}}
+[data-recipe-study] .study-paired-readings strong[data-extended-time] {font-size:clamp(1.85rem,9.5vw,2.6rem);letter-spacing:-.06em}
+
+
+/* The study's paper surface needs its own native-control foreground, not
+   the default dark shell's white input text. The trial stays a real form. */
+[data-recipe-study] .cup-decision :is(input,select) {
+  color:#18211f;background:#f9f6ec;border:1px solid #69766a;
+  min-block-size:48px;min-width:0;max-width:100%;border-radius:4px;
+}
+[data-recipe-study] .cup-decision :is(input,select):focus-visible {outline:2px solid #33443e;outline-offset:3px}
+[data-recipe-study] .cup-decision input[aria-invalid="true"] {border-color:#952e22;border-width:2px}
+[data-recipe-study] .cup-decision input::placeholder {color:#56615a;opacity:1}
+[data-recipe-study] .study-trial-panel {
+  --bmux-text:#f7f5ea;--bmux-muted:#c6d0c3;--bmux-border:#68776c;--bmux-panel:#283830;--bmux-surface:#25342e;
+  background:#18211f;color:var(--bmux-text);border-radius:4px 24px 4px 4px;padding:12px;margin-block:8px;min-width:0;
+}
+[data-recipe-study] .study-trial-panel > label {display:block;font-size:13px;font-weight:650;margin-block:6px}
+[data-recipe-study] .study-trial-panel select {width:100%;margin-block:6px 0}
+[data-recipe-study] .study-trial-panel .study-trial-reading {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:2px}
+[data-recipe-study] .study-trial-old {color:#c6d0c3;font-size:13px;font-weight:500;overflow-wrap:anywhere;margin:12px 0 2px;padding-top:8px;border-top:1px solid #68776c}
+[data-recipe-study] .study-trial-old strong {color:#f7f5ea;font-size:16px;font-weight:650}
+[data-recipe-study] .study-trial-reading input {min-block-size:56px;font:500 clamp(24px,8vw,32px)/1.15 system-ui;font-variant-numeric:tabular-nums;margin:0;padding:8px 12px}
+[data-recipe-study] .study-trial-reading input[data-trial-field="grind"] {font-size:1rem}
+[data-recipe-study] .study-trial-panel :is(input,select,button):focus-visible {outline:2px solid #f4d653;outline-offset:3px}
+[data-recipe-study] .study-trial-panel .btn:not(.secondary):disabled {opacity:.55}
+[data-recipe-study] .study-trial-panel .small {color:#c6d0c3;margin-block:8px;font-size:12px;line-height:1.4}
+[data-recipe-study] .study-trial-panel .linkBtn {color:#f4d653}
+[data-recipe-study] .log-view-plan .study-time-fact dd[data-extended-time],
+[data-recipe-study] .log-view-plan .study-time-plan dd[data-extended-time] {font-size:clamp(24px,9vw,36px);letter-spacing:-.05em;overflow-wrap:anywhere}
+[data-recipe-study] .log-view-plan dd.study-receipt-track {height:7px;background:var(--study-track);margin-block:6px 0;overflow:hidden}
+[data-recipe-study] .study-receipt-track i {display:block;height:100%;background:var(--study-track-fill)}
+@media (forced-colors:active) {
+ [data-recipe-study] .study-trial-panel :is(input,select,button):focus-visible {outline-color:Highlight}
+ [data-recipe-study] .cup-decision input[aria-invalid="true"] {border:2px dashed CanvasText}
+ [data-recipe-study] .study-receipt-track {display:none}
+}
+
+/* An explicitly requested one-variable trial is the work surface. Its source
+   receipt remains available without forcing the user through the same review. */
+[data-recipe-study] .study-trial-source {border-block:1px solid var(--bmux-border);padding:0 0 2px}
+[data-recipe-study] .study-trial-source > summary {min-height:44px;align-content:center;font-size:13px;font-weight:650}
+[data-recipe-study] .study-trial-source[open] > summary {margin-bottom:6px}
+[data-recipe-study] .study-explicit-trial {padding-top:4px;border-block-start:0}
+[data-recipe-study] .study-explicit-trial h2 {margin-bottom:4px}
+[data-recipe-study] .study-explicit-trial .cup-options {gap:4px}
+[data-recipe-study] .study-explicit-trial .cup-options button {min-height:44px;padding-inline:3px;border-radius:4px;font-size:13px}
+[data-recipe-study] .study-explicit-trial .study-trial-panel {margin-block:6px;padding:10px 12px}
+[data-recipe-study] .study-explicit-trial .study-trial-old {margin-block:6px 2px;padding-top:6px}
+[data-recipe-study] .study-explicit-trial .study-trial-panel .small {margin-block:4px;line-height:1.35}
+[data-recipe-study] .study-explicit-trial .study-trial-panel .btn {margin-block:4px 0;min-block-size:48px}
+[data-recipe-study] .study-trial-locked {border-block-start:1px solid #68776c;margin-block:4px 0}
+[data-recipe-study] .study-trial-locked summary {font-size:12px;min-height:44px;align-content:center;padding-block:4px;color:#c6d0c3}

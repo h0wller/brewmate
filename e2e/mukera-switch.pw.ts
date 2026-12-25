@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { openBeanPassport } from './bean-disclosures'
 import { makeRoasterSource } from '../src/beans/roasterPlan'
 import type { BeanProfile, BrewLog, BrewStep, Recipe } from '../src/types'
 
@@ -23,6 +24,14 @@ const MUKERA_CUP: BrewLog = {
     { duration: 50, pourTo: 210, valve: 'open', note: 'Открой клапан и слей.' },
   ],
   startedAt: 100, durationS: 150, createdAt: 1000,
+}
+
+async function openGoalChoice(page: Page) {
+  const goals = page.locator('.taste-guided').getByRole('group', {name:'Что хочется улучшить'})
+  if (!(await goals.isVisible())) {
+    await page.locator('.taste-guided .guided-goal-choice > summary').click()
+    await expect(goals).toBeVisible()
+  }
 }
 
 const decisionKey = (log: Pick<BrewLog, 'id' | 'createdAt'>) =>
@@ -142,10 +151,12 @@ test.describe('Mukera Switch new recipe', () => {
       await leave(true)
       await expect(page).toHaveURL(/#\/beans\/mukera$/)
       expect(await rawData()).toEqual(beforeDraft)
-      // The lot card repeats the roaster facts and the source link.
+      // Open the bean passport to reach the lot facts and original source.
+      await openBeanPassport(page)
       const lot = page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
       await expect(lot).toHaveCount(1)
       await lot.locator('summary').click()
+      await expect(lot.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(lot).toContainText('Регион')
       await expect(lot).toContainText('Гедео')
       await expect(lot).toContainText('Обработка')
@@ -181,16 +192,19 @@ test.describe('Mukera Switch new recipe', () => {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
       const openLot = async (id: string) => {
         await page.goto('/#/beans/' + id)
+        await openBeanPassport(page)
         return page.locator('details.bean-glossary').filter({ hasText: 'Что известно о лоте' })
       }
       const soaking = await openLot(SOAKING.id)
       await expect(soaking).toHaveCount(1)
       await soaking.locator('summary').click()
+      await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(soaking.getByRole('link', { name: 'Открыть карточку лота' })).toHaveAttribute('href', MUKERA_URL)
       await expect(soaking).toContainText('Гедео')
       const anaerobic = await openLot(ANAEROBIC.id)
       await expect(anaerobic).toHaveCount(1)
       await anaerobic.locator('summary').click()
+      await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' })).toBeVisible()
       await expect(anaerobic.getByRole('link', { name: 'Открыть карточку лота' }))
         .toHaveAttribute('href', 'https://shop.tastycoffee.ru/coffee/ethiopia-mukera-anaerobic')
       await expect(anaerobic).toContainText('Гедеб')
@@ -570,12 +584,17 @@ test.describe('Taste-first next trial', () => {
       const guided = page.locator('.taste-guided')
       await expect(guided).toBeVisible()
       await expect(guided).toContainText('Уже отмечено: Кисло')
+      await expect(guided).not.toContainText('Кислота резкая, как лимон, или мягкая, как ягоды?')
+      await expect(guided.getByRole('button', { name: 'Попробовать этот вариант' })).toHaveCount(0)
+      const improve = guided.getByRole('group', { name: 'Что хочется улучшить' })
+      await expect(improve.getByRole('button', { name: 'Мягче кислотность', exact: true })).toBeVisible()
+      await improve.getByRole('button', { name: 'Мягче кислотность', exact: true }).click()
       await expect(guided).toContainText('Кислота резкая, как лимон, или мягкая, как ягоды?')
       await page.screenshot({ path: info.outputPath('mukera-taste-01-switch-questions.png') })
-      const improve = guided.getByRole('group', { name: 'Что хочется улучшить' })
-      await expect(improve.getByRole('button', { name: 'Мягче кислотность', exact: true })).toHaveCount(0)
+      await openGoalChoice(page)
       await improve.getByRole('button', { name: 'Плотнее тело', exact: true }).click()
       const proposal = guided.locator('.taste-trial')
+      await proposal.locator('details.compact-explainer > summary').click()
       for (const text of ['Было', 'Проба', 'Не изменится:', 'Что сравнить:', 'Закрытый залив:']) {
         await expect(proposal).toContainText(text)
       }
@@ -710,9 +729,15 @@ test.describe('Astringency experiment without a forced extraction diagnosis', ()
       const guided = page.locator('.taste-guided')
       const proposal = guided.locator('.taste-trial')
       await button('Доработать').click()
+      const liked = guided.locator('details.taste-liked')
+      await expect(liked).not.toHaveAttribute('open')
+      await liked.locator('summary').click()
       await guided.getByRole('button', { name: 'Сладость', exact: true }).click()
       await guided.getByRole('button', { name: 'Фруктовость', exact: true }).click()
+      await liked.locator('summary').click()
+      await expect(liked.locator('summary')).toContainText('выбрано: 2')
       await guided.getByRole('button', { name: 'Меньше сухости', exact: true }).click()
+      await proposal.locator('details.compact-explainer > summary').click()
       await expect(proposal).toContainText('48 кликов')
       await expect(proposal).toContainText('Не изменится: доза 12 г · вода 200 г · температура 92 °C')
       await expect(proposal).toContainText('меньше ли вяжет, сохранились ли сладость и фруктовость')
@@ -727,7 +752,11 @@ test.describe('Astringency experiment without a forced extraction diagnosis', ()
       await expectNoOverflow(page)
       await page.reload()
       await expect(input).toHaveValue('50 кликов')
+      await openGoalChoice(page)
+      await expect(liked.locator('summary')).toContainText('выбрано: 2')
+      await liked.locator('summary').click()
       await expect(guided.getByRole('button', { name: 'Сладость', exact: true })).toHaveAttribute('aria-pressed','true')
+      await liked.locator('summary').click()
       await proposal.scrollIntoViewIfNeeded()
       await proposal.screenshot({path:info.outputPath('coarser-hypothesis.png')})
       // Refuse the actual recipe write and keep the original cup and visible input.
@@ -800,8 +829,10 @@ test.describe('Astringency experiment without a forced extraction diagnosis', ()
     await expect(guided).toContainText('Сначала нужна новая базовая чашка')
     await expect(guided.getByLabel('Настройка для пробного помола')).toHaveCount(0)
     await expect(guided.getByRole('button',{name:'Новая базовая чашка с текущей кофемолкой'})).toBeVisible()
+    await openGoalChoice(page)
     await guided.getByRole('button',{name:'Больше сладости',exact:true}).click()
     await expect(guided).toContainText('Проверить сладость при остывании')
+    await openGoalChoice(page)
     await guided.getByRole('button',{name:'Меньше горечи',exact:true}).click()
     await expect(guided).toContainText('Числовой совет по горечи не даю')
     await expectNoOverflow(page)
@@ -823,8 +854,10 @@ test.describe('Positive taste goals', () => {
     await expect(goals.getByRole('button')).toHaveText(['Меньше крепости','Плотнее тело','Мягче кислотность','Меньше горечи','Меньше сухости','Больше сладости'])
     await goals.getByRole('button', { name: 'Больше сладости', exact: true }).click()
     await expect(guided).toContainText('Проверить сладость при остывании')
+    await openGoalChoice(page)
     await goals.getByRole('button', { name: 'Плотнее тело', exact: true }).click()
     const proposal = guided.locator('.taste-trial')
+    await proposal.locator('details.compact-explainer > summary').click()
     await expect(proposal.locator('dt')).toHaveText(['Было','Проба'])
     await expect(proposal).toContainText('Кофе 15.8 г · вода 250 г')
     await expect(proposal).toContainText('Проверить более насыщенную чашку')

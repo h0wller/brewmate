@@ -1,6 +1,8 @@
 import { supportsCupWater, waterSnapshot } from './water/profiles'
 import './recipeJournal.css'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { EnsoActor } from './companion/EnsoActor'
+import { initialEnsoGesture } from './companion/ensoGesture'
 import type { BrewLog } from './types'
 import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
@@ -131,6 +133,16 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   const missingSavedCup = (Boolean(firstId) && !first) || (Boolean(secondId) && !second)
   const comparison = first && second && first.id !== second.id ? compareCups(first, second) : null
   const pairKey = JSON.stringify([firstId, secondId])
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  const PickerFrame = study ? 'details' : Fragment
+  const FilterFrame = study && comparing ? 'details' : Fragment
+  const recordedTime = comparison?.rows.find(row => row.label === 'Длительность по таймеру')
+  const knownTimeA = recordedTime?.first !== undefined && first ? first.durationS : undefined
+  const knownTimeB = recordedTime?.second !== undefined && second ? second.durationS : undefined
+  const plannedTime = comparison?.rows.find(row => row.label === 'Шаги по плану (длительность / вода накопительно)')
+  const planA = plannedTime?.first !== undefined && first ? first.steps.reduce((sum, step) => sum + step.duration, 0) : undefined
+  const planB = plannedTime?.second !== undefined && second ? second.steps.reduce((sum, step) => sum + step.duration, 0) : undefined
+  const timeScale = Math.max(1, knownTimeA ?? 0, knownTimeB ?? 0, planA ?? 0, planB ?? 0)
   const taste = comparison?.rows.find(row => row.label === 'Отметка вкуса')
   const repeatB = second?.method === 'v60' ? repeatPlanFromLog(second) : undefined
   const clearDetails = () => {
@@ -187,11 +199,40 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
     inSeries: log.method === 'v60' && series.has(log),
     confirmedRating: hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined,
   })).filter(({ confirmedRating }) => ratingFilter === 'all' || (ratingFilter === 'rated') === (confirmedRating !== undefined))
+  const pairCards = first && second ? <div className="journal-comparison-pair">
+                {([first, second] as const).map((cup, index) => {
+                  const letter = index === 0 ? 'А' : 'Б'
+                  const recordedTaste = index === 0 ? taste?.first : taste?.second
+                  const decision = readDecision(cup)
+                  const note = typeof cup.notes === 'string' ? cup.notes.trim() : undefined
+                  return <section key={cup.id} aria-label={'Чашка ' + letter}>
+                    <h3><span className="small">Чашка {letter}</span>{cup.title}</h3>
+                    <p>{recordedTaste ?? 'Вкус не отмечен'}</p>
+                    {note && <p className="small">{note}</p>}
+                    <p className="small">Решение: <strong>{decision === undefined ? 'Отметка недоступна' : decision ?? 'Нет отметки'}</strong></p>
+                    <button type="button" className="back" onClick={() => onOpen(cup.id)}>
+                      {index === 0 ? 'Открыть первую чашку' : 'Открыть вторую чашку'}
+                    </button>
+                  </section>
+                })}
+              </div> : null
+  const planChanges = comparison && comparison.keyChanges.length > 0 && (
+    <section aria-label="Что изменилось в плане" className={study ? 'study-plan-change' : undefined}>
+      <h3>Что изменилось в плане</h3>
+      <ul style={{ paddingInlineStart: '1.25em', overflowWrap: 'anywhere' }}>
+        {comparison.keyChanges.map(row => <li key={row.label}>
+          <strong>{row.label}:</strong> {study ? <span className="study-compare-values"><span>А · {row.first}</span><b aria-hidden="true">→</b><span>Б · {row.second}</span></span> : <>{row.first} → {row.second}</>}
+        </li>)}
+      </ul>
+    </section>
+  )
   return (
     <div className="journal-page">
       <h1>Журнал</h1>
       {sorted.length > 0 && (
         <div className="journal-tools">
+          <FilterFrame {...(study && comparing ? {className:'study-journal-filters'} : {})}>
+          {study && comparing && <summary>Фильтры журнала</summary>}
           <label>Поиск по журналу
             <input type="search" value={query} placeholder="Название, зерно или заметка"
               onChange={event => setQuery(event.currentTarget.value)} />
@@ -207,6 +248,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
               <option value="unconfirmed">Без подтверждённой оценки</option>
             </select>
           </label>
+          </FilterFrame>
           {sorted.length >= 2 && (
             <button type="button" className="btn secondary" aria-expanded={comparing} onClick={() => {
               if (comparing) {
@@ -225,6 +267,8 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           {missingSavedCup && <p className="small" role="status">
             Ранее выбранная чашка удалена или недоступна. Выбери чашки заново.
           </p>}
+          <PickerFrame {...(study ? {className:'study-pair-picker',open:true} : {})}>
+          {study && <summary>Выбранные чашки · изменить</summary>}
           {canSearchComparison && (
             <div className="journal-comparison-search">
               <label htmlFor={compareSearchId}>Поиск чашек для сравнения</label>
@@ -264,54 +308,64 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
               {compareOptions.map(log => <option key={log.id} value={log.id} disabled={log.id === first?.id}>{log.label}</option>)}
             </select>
           </label>
+          </PickerFrame>
           {comparison && first && second ? (
             <>
-              {comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
-              {comparison.keyChanges.length > 0 && (
-                <section aria-label="Что изменилось в плане">
-                  <h3>Что изменилось в плане</h3>
-                  <ul style={{ paddingInlineStart: '1.25em', overflowWrap: 'anywhere' }}>
-                    {comparison.keyChanges.map(row => <li key={row.label}>
-                      <strong>{row.label}:</strong> {row.first} → {row.second}
-                    </li>)}
-                  </ul>
-                </section>
-              )}
-              <div className="journal-comparison-pair">
-                {([first, second] as const).map((cup, index) => {
-                  const letter = index === 0 ? 'А' : 'Б'
-                  const recordedTaste = index === 0 ? taste?.first : taste?.second
-                  const decision = readDecision(cup)
-                  const note = typeof cup.notes === 'string' ? cup.notes.trim() : undefined
-                  return <section key={cup.id} aria-label={'Чашка ' + letter}>
-                    <h3><span className="small">Чашка {letter}</span>{cup.title}</h3>
-                    <p>{recordedTaste ?? 'Вкус не отмечен'}</p>
-                    {note && <p className="small">{note}</p>}
-                    <p className="small">Решение: <strong>{decision === undefined ? 'Отметка недоступна' : decision ?? 'Нет отметки'}</strong></p>
-                    <button type="button" className="back" onClick={() => onOpen(cup.id)}>
-                      {index === 0 ? 'Открыть первую чашку' : 'Открыть вторую чашку'}
-                    </button>
-                  </section>
-                })}
-              </div>
+              {study && planChanges}
+              {study && comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
+              {study && <section className="study-time-pair" aria-label="Длительность по таймеру">
+                <h3>Время чашек</h3>
+                <div className="study-paired-readings">
+                  {([knownTimeA, knownTimeB] as const).map((value,index) => <div key={index}>
+                    <span>Чашка {index === 0 ? 'А' : 'Б'}</span>
+                    <strong data-extended-time={value !== undefined && fmt(value).length > 5 ? '' : undefined}>{value === undefined ? '—' : fmt(value)}</strong>
+                    <small>{value === undefined ? 'Нет данных' : 'По таймеру'}</small>
+                  </div>)}
+                </div>
+                {(planA !== undefined || planB !== undefined) && <p className="study-pair-plan">{planA !== undefined && planA === planB ? 'План обеих · ' + fmt(planA) : 'План · А ' + (planA === undefined ? '—' : fmt(planA)) + ' · Б ' + (planB === undefined ? '—' : fmt(planB))}</p>}
+                {([knownTimeA,knownTimeB] as const).some(value => value !== undefined) && <div className="study-pair-bars" aria-hidden="true">
+                  {([knownTimeA,knownTimeB] as const).map((value,index) => {
+                    const plan = index === 0 ? planA : planB
+                    return <div key={index}><b>{index===0?'А':'Б'}</b><span><i style={{width: value === undefined ? '0%' : (value / timeScale * 100) + '%'}} />{plan !== undefined && <em style={{left: (plan / timeScale * 100) + '%'}} />}</span></div>
+                  })}
+                </div>}
+                {knownTimeA !== undefined && knownTimeB !== undefined && <p className="study-time-delta">
+                  <strong>{Math.abs(knownTimeA-knownTimeB)} с</strong>
+                  {knownTimeA === knownTimeB ? ' · Одинаковое время' : knownTimeA < knownTimeB ? ' · Чашка Б дольше' : ' · Чашка А дольше'}
+                </p>}
+              </section>}
+              {!study && comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
+              {!study && planChanges}
+              {study ? <p className="study-taste-pair"><strong>Вкус</strong> · А — {taste?.first ?? 'не отмечен'} · Б — {taste?.second ?? 'не отмечен'}</p> : pairCards}
               {comparison.water && <p className="small" style={{ overflowWrap: 'anywhere' }}>
                 <strong>Вода</strong> · А — {comparison.water.first} · Б — {comparison.water.second}
               </p>}
-              <p className="small">Одной пробы мало, чтобы подтвердить, что повлияло на вкус.</p>
+              <p className={study ? 'small study-compare-hint' : 'small'}>
+                {study && <EnsoActor enabled quiet={false} open={false} busy={false} gesture={initialEnsoGesture} savedCupSequence={0} sceneKey={pairKey} />}
+                Одной пробы мало, чтобы подтвердить, что повлияло на вкус.
+              </p>
               {repeatB && onRepeat && (
                 <button type="button" className="btn journal-repeat-b" onClick={() => setRepeatError(onRepeat(second, repeatB))}>
                   Повторить план Б
                 </button>
               )}
               {repeatError && <p className="small" role="status">{repeatError}</p>}
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                {([first, second] as const).map((cup, index) =>
-                  cup.method === 'v60' && repeatPlanFromLog(cup) && (
-                    <a className="btn secondary" key={cup.id} href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
-                      Изменить один параметр · {index === 0 ? 'первая чашка' : 'вторая чашка'}
-                    </a>
-                  ))}
-              </div>
+              {([first, second] as const).some(cup => cup.method === 'v60' && repeatPlanFromLog(cup)) && (
+                <section className="journal-trial-actions" aria-label="Новая проба: выбери исходную чашку">
+                  <h3>Новая проба · один параметр</h3>
+                  <div>
+                    {([first, second] as const).map((cup, index) =>
+                      cup.method === 'v60' && repeatPlanFromLog(cup) && (
+                        <a className="btn secondary" key={cup.id}
+                          aria-label={'Изменить один параметр · ' + (index === 0 ? 'первая чашка' : 'вторая чашка')}
+                          href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
+                          {index === 0 ? 'Первая чашка' : 'Вторая чашка'}
+                        </a>
+                      ))}
+                  </div>
+                </section>
+              )}
+              {study && <details className="study-pair-cards"><summary>Чашки · заметки и оценки</summary>{pairCards}</details>}
               <details key={'details:' + pairKey} className="journal-comparison-details" open={expandedPair === pairKey}
                 onToggle={event => {
                   const open = event.currentTarget.open

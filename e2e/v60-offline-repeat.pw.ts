@@ -83,8 +83,8 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await page.getByRole('navigation', { name: 'Основная навигация' }).getByText('Журнал', { exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
     const panel = page.getByRole('region', { name: 'Сравнение чашек' })
-    await panel.getByLabel('Первая чашка').selectOption(first.id)
-    await panel.getByLabel('Вторая чашка').selectOption(second.id)
+    await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption(first.id)
+    await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption(second.id)
     await panel.getByText('Подробнее', { exact: true }).click()
     await expect(panel.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
     expect(await raw()).toBe(saved)
@@ -462,6 +462,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await context.setOffline(true)
     const elapsedByTrial = new Map<string, string>()
     for (const trial of trials) {
+      await openManual(page)
       await page.getByRole('combobox', { name: 'Что изменить' }).selectOption(trial.field)
       await page.getByLabel(trial.label).fill(String(trial.value))
       await button('Создать пробу с ' + trial.action).click()
@@ -500,6 +501,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
       await expect(page.getByRole('timer')).toHaveText(elapsedByTrial.get(field)!)
       await fromBean()
     }
+    await openManual(page)
     await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('grind')
     await page.getByLabel('Новая настройка помола').fill('25 КЛИКОВ')
     await expect(button('Создать пробу с новым помолом')).toBeDisabled()

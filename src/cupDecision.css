@@ -41,3 +41,39 @@
 .taste-grinder .btn { margin-top: 8px; }
 
 .taste-grind-input, .taste-grind-submit { min-height: 48px; font-size: max(1rem, 1em); }
+
+.taste-liked { margin-block-start: 6px; }
+.taste-liked summary { font-size: 14px; font-weight: 600; }
+.taste-liked summary small { color: var(--bmux-muted); font-weight: 400; }
+.taste-liked .chip { min-height: 44px; }
+
+.cup-options.guided-answer { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+/* Guided proposal: native disclosure keeps previous answers available; the
+   exact existing operations remain explicit, with accept and decline peers. */
+.guided-goal-choice > summary:not([hidden]), .guided-stored-decision > summary:not([hidden]) {
+  min-block-size:44px; align-content:center; font-size:14px; cursor:pointer;
+}
+.guided-goal-choice > summary[hidden], .guided-stored-decision > summary[hidden] {display:none}
+.guided-goal-choice[open] .guided-answer {margin-block:4px 8px}
+.guided-proposal {margin-top:6px;min-width:0}
+.guided-proposal > .small {margin-block:5px}
+.guided-proposal > h3 {margin-block:4px 8px}
+.guided-parameter {border-block:1px solid var(--bmux-border);padding-block:6px;min-width:0}
+.guided-parameter > span {font-size:12px;font-weight:650}
+.guided-values {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:8px}
+.guided-values > div {display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.guided-values > div:last-child {text-align:end}
+.guided-values small {font-size:11px;color:var(--bmux-muted)}
+.guided-values strong {font:650 clamp(20px,7vw,28px)/1.1 system-ui;font-variant-numeric:tabular-nums}
+.guided-proposal-actions {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:6px;align-items:stretch;margin-block:8px 0}
+.guided-proposal-actions .btn {width:100%;min-block-size:48px;margin:0;padding:8px 6px;font-size:14px;overflow-wrap:anywhere;line-height:1.2}
+.guided-proposal-actions .btn.secondary {border:1px solid var(--bmux-border)}
+.guided-proposal .compact-explainer {margin-block:4px 0;border-block-start:1px solid var(--bmux-border)}
+.guided-proposal .compact-explainer > summary {font-size:12px;padding-block:4px;align-content:center}
+[data-recipe-study] .guided-proposal {background:var(--bmux-surface);border:1px solid var(--bmux-border);border-radius:4px 24px 4px 4px;padding:10px 12px}
+[data-recipe-study] .guided-goal-choice > summary:not([hidden]), [data-recipe-study] .guided-stored-decision > summary:not([hidden]) {border-block:1px solid var(--bmux-border);padding-block:4px}
+[data-recipe-study] .guided-proposal .guided-values > div:last-child strong {color:#18211f;background:var(--study-yellow);padding:4px 6px;border-radius:4px 12px 4px 4px}
+[data-recipe-study] .guided-proposal-actions .btn.secondary {background:transparent;color:var(--bmux-text);border:1px solid #69766a}
+
+.guided-goal-choice > summary:not([hidden]) {scroll-margin-top:12px}

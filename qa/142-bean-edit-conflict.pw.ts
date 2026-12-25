@@ -1,3 +1,4 @@
+import { openBeanPassport } from '../e2e/bean-disclosures'
 import { expect, test } from '@playwright/test'
 
 const key = 'brewmate.beans.v1'
@@ -22,6 +23,8 @@ test('a stale bean edit stays a draft, retry does not overwrite the winner, and 
   const route = '/#/beans/conflict-x'
   await page.goto(route)
   await other.goto(route)
+  await openBeanPassport(page)
+  await openBeanPassport(other)
   const first = page.getByPlaceholder('Эфиопия Иргачефф')
   const stale = other.getByPlaceholder('Эфиопия Иргачефф')
   const raw = () => other.evaluate(key => localStorage.getItem(key)!, key)
@@ -57,6 +60,7 @@ test('a stale bean edit stays a draft, retry does not overwrite the winner, and 
   expect(confirmed.updatedAt).toBeGreaterThan(winner.updatedAt)
   expect(afterSibling).toEqual(initial[1])
   await other.reload()
+  await openBeanPassport(other)
   await expect(stale).toHaveValue('New confirmed edit')
 })
 
@@ -79,6 +83,7 @@ test('a storage write failure preserves the draft and retries without losing the
     window.addEventListener('qa142-restore-storage', () => { Storage.prototype.setItem = setItem }, { once: true })
   }, { origin, key, initial })
   await page.goto('/#/beans/conflict-x')
+  await openBeanPassport(page)
   const field = page.getByPlaceholder('Эфиопия Иргачефф')
   await expect(field).toHaveValue('Synthetic X')
   const raw = () => page.evaluate(key => localStorage.getItem(key)!, key)
@@ -98,5 +103,6 @@ test('a storage write failure preserves the draft and retries without losing the
   expect(bean.updatedAt).toBeGreaterThan(initial[0].updatedAt)
   expect(sibling).toEqual(initial[1])
   await page.reload()
+  await openBeanPassport(page)
   await expect(field).toHaveValue('Saved after retry')
 })

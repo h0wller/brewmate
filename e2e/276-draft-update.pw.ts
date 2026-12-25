@@ -1,3 +1,4 @@
+import { openBeanPassport } from './bean-disclosures'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -21,6 +22,7 @@ for (const mode of ['automatic', 'manual']) {
       })
     }, { origin, key, original })
     await page.goto('/#/beans/qa276-x')
+    await openBeanPassport(page)
     const field = page.getByPlaceholder('Эфиопия Иргачефф')
     await expect(field).toHaveValue('Confirmed X')
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
@@ -96,6 +98,7 @@ for (const mode of ['automatic', 'manual']) {
     await expect.poll(() => page.evaluate(() => Number(sessionStorage.getItem('qa276-documents'))).catch(() => 0))
       .toBe(Number(before.documents) + 1)
     const expected = mode === 'automatic' ? 'Unsaved draft X' : 'Confirmed X'
+    await openBeanPassport(page)
     await expect(field).toHaveValue(expected)
     const raw = await page.evaluate(key => localStorage.getItem(key), key)
     expect(JSON.parse(raw!)[0].name).toBe(expected)

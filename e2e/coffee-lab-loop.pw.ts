@@ -1,3 +1,4 @@
+import { openBeanContext } from './bean-disclosures'
 import { expect, test, type Page } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
 
@@ -42,6 +43,7 @@ async function setUp(page: Page) {
   await button(page, 'Все настройки зерна').click()
   await button(page, 'Hario Switch').click()
   await page.getByLabel('Своя доза, г').fill('12')
+  await openBeanContext(page)
   await page.getByLabel('Плановая вода', { exact: true }).selectOption({ label: WATER })
   await page.getByLabel('Настройка помола', { exact: true }).fill('48 кликов')
   await button(page, 'Создать рецепт').click()
@@ -87,7 +89,10 @@ for (const width of [320, 390]) {
     const [original] = await recipes(page)
     await button(page, 'Доработать').click()
     const guided = page.locator('.taste-guided')
+    await guided.locator('details.taste-liked > summary').click()
     await guided.getByRole('button', { name: 'Сладость', exact: true }).click()
+    await guided.locator('details.taste-liked > summary').click()
+    await expect(guided.locator('details.taste-liked > summary')).toContainText('выбрано: 1')
     await guided.getByRole('button', { name: 'Меньше сухости', exact: true }).click()
     await guided.getByLabel('Настройка для пробного помола').fill('50 кликов')
     await button(page, 'Попробовать более крупный помол').click()

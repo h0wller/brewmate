@@ -26,6 +26,23 @@ export function selectSameLotPlan(
   logs: readonly BrewLog[], context: SameLotContext,
   decisionFor: (log: BrewLog) => Decision | null | undefined,
 ): SameLotPlan | undefined {
+  return selectEligibleLotPlan(logs, context, decisionFor, false)
+}
+
+/** Reference only: the same strict evidence and context gates, but a different recorded plan dose.
+ * Never use this result as the repeat action for the currently selected dose.
+ */
+export function selectOtherDoseLotPlan(
+  logs: readonly BrewLog[], context: SameLotContext,
+  decisionFor: (log: BrewLog) => Decision | null | undefined,
+): SameLotPlan | undefined {
+  return selectEligibleLotPlan(logs, context, decisionFor, true)
+}
+
+function selectEligibleLotPlan(
+  logs: readonly BrewLog[], context: SameLotContext,
+  decisionFor: (log: BrewLog) => Decision | null | undefined, otherDose: boolean,
+): SameLotPlan | undefined {
   if ((context.method !== 'v60' && context.method !== 'hario-switch') || !context.beanId || !Number.isFinite(context.doseG) || context.doseG <= 0) return
   const counts = new Map<string, number>()
   for (const log of logs) {
@@ -36,7 +53,7 @@ export function selectSameLotPlan(
     if (!log || typeof log.id !== 'string' || !log.id || /\p{Surrogate}/u.test(log.id) || counts.get(log.id) !== 1 ||
         !Number.isSafeInteger(log.createdAt) || log.createdAt <= 0 ||
         !Number.isFinite(log.startedAt) || log.startedAt <= 0 ||
-        log.beanId !== context.beanId || log.method !== context.method || log.doseG !== context.doseG ||
+        log.beanId !== context.beanId || log.method !== context.method || (otherDose ? log.doseG === context.doseG : log.doseG !== context.doseG) ||
         log.beanRoastDate !== context.roastDate || (!context.waterPlan && log.waterTdsBand !== context.waterTdsBand)) continue
     const plan = repeatPlanFromLog(log)
     if (!plan || plan.tempC <= 0 || plan.tempC > 100) continue

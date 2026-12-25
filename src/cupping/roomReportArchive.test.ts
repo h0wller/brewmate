@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { activeHostedRooms, markRoomEnded, type LobbyView } from './roomClient'
+import { activeHostedRooms, activeGuestRooms, markRoomEnded, type LobbyView } from './roomClient'
 import { collectRoomReports, roomReportKey, saveRoomReport } from './roomReportArchive'
 
 const id = 'a'.repeat(32)
@@ -58,5 +58,27 @@ it('an imported report with the same room ID does not imply the hosted room was 
     expect(activeHostedRooms()).toEqual([])
     storage.setItem(roomReportKey(id),'damaged report')
     expect(activeHostedRooms().map(room => room.id)).toEqual([id])
+  } finally { vi.unstubAllGlobals() }
+})
+
+
+it('lists only valid unended local guest seats without writing or creating a credential', () => {
+  const {rows,storage}=fixture()
+  vi.stubGlobal('localStorage',storage)
+  try {
+    const guest = 'a'.repeat(32), host = 'c'.repeat(32), cancelled='d'.repeat(32), expired='e'.repeat(32), invalid='f'.repeat(32)
+    for (const id of [guest,cancelled,expired]) storage.setItem('bm-room-session:'+id,JSON.stringify({kind:'guest',key:'b'.repeat(32)}))
+    storage.setItem('bm-room-session:'+host,JSON.stringify({kind:'host',key:'b'.repeat(32)}))
+    storage.setItem('bm-room-session:'+invalid,'malformed')
+    markRoomEnded(cancelled,'cancelled')
+    markRoomEnded(expired,'expired')
+    const original=JSON.stringify([...rows])
+    expect(activeGuestRooms()).toEqual([guest])
+    expect(JSON.stringify([...rows])).toBe(original)
+    // Imported report alone is not evidence of local closure.
+    saveRoomReport(guest,view,storage,100)
+    expect(activeGuestRooms()).toEqual([guest])
+    markRoomEnded(guest,'archived')
+    expect(activeGuestRooms()).toEqual([])
   } finally { vi.unstubAllGlobals() }
 })

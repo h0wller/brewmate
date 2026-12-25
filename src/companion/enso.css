@@ -1,0 +1,53 @@
+.enso-guidance {
+  margin-block: 1rem;
+  border-block-start: 1px solid currentColor;
+  padding-block: 0.5rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.enso-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.enso-heading button,.enso-guidance summary { min-height: 44px; }
+.enso-guidance summary { display: list-item; align-content: center; cursor: pointer; }
+.enso-guidance p { margin-block: 0.5rem; }
+
+/* Recipe32's helper stays inside its observation, never in the timer or navigation.
+   Give the existing open brush mark actual space and let long text flow under the
+   dismiss control instead of keeping it in a narrow, three-column strip. */
+html[data-recipe-study="recipe32"] .enso-guidance {
+  grid-template-columns:46px minmax(0,1fr) auto;
+  column-gap:8px;
+  align-items:start;
+}
+html[data-recipe-study="recipe32"] .enso-guidance .enso-actor {
+  inline-size:44px;
+  block-size:44px;
+  width:44px;
+  height:44px;
+  grid-row:1 / span 2;
+  align-self:center;
+  color:#18211f;
+}
+html[data-recipe-study="recipe32"] .enso-guidance .enso-heading strong {
+  align-self:center;
+  font-size:13px;
+}
+html[data-recipe-study="recipe32"] .enso-guidance .enso-heading button {
+  grid-row:1;
+  align-self:start;
+}
+html[data-recipe-study="recipe32"] .enso-guidance > p {
+  grid-column:2 / -1;
+  font-size:13px;
+  line-height:1.35;
+  margin:0;
+}
+html[data-recipe-study="recipe32"] .enso-guidance > details {
+  grid-column:2 / -1;
+  font-size:13px;
+}
