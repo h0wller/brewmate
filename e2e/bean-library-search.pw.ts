@@ -1,3 +1,4 @@
+import { openBeanPassport } from './bean-disclosures'
 import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 320, height: 640 } })
@@ -150,6 +151,7 @@ test.describe('local roast dates', () => {
     await page.reload()
     for (const [index, expected] of ['Обжарке: 7 дн.', 'Проверь дату обжарки.', 'Проверь дату обжарки.', 'Обжарке: 0 дн.'].entries()) {
       await page.goto('/#/beans/' + beans[index].id)
+      await openBeanPassport(page)
       await expect(page.getByLabel('Дата обжарки', { exact: true })).toHaveAccessibleDescription(expected)
     }
     expect(await page.evaluate(() => localStorage.getItem('brewmate.beans.v1'))).toBe(rows)
@@ -165,6 +167,7 @@ test('offers local CoffeeJSON varietals without rewriting a custom value or an a
     }
   }, original)
   await page.goto('/#/beans/coffeejson')
+  await openBeanPassport(page)
   const field = page.getByLabel('Разновидность', { exact: true })
   await expect(field).toHaveValue(original)
   const options = () => field.evaluate((input: HTMLInputElement) => [...(input.list?.options ?? [])].map(option => option.value))

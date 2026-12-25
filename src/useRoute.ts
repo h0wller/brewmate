@@ -5,6 +5,10 @@ import { canLeaveRoom } from './cupping/roomActivity'
 
 // The URL may change before its hashchange event. Render only an accepted route.
 let acceptedHash = typeof location === 'undefined' ? '' : location.hash
+// Presentation may distinguish explicitly admitted in-app navigation from browser
+// history without changing any guard, position, hash or route publication.
+let acceptedNavigationKind: 'initial' | 'internal' | 'history' = 'initial'
+export const getAcceptedNavigationKind = () => acceptedNavigationKind
 type DraftKind = 'recipe' | 'water'
 let draftGuard: { kind: DraftKind; guard: () => boolean } | undefined
 export function registerDraftExitGuard(kind: DraftKind, guard: () => boolean) {
@@ -82,6 +86,7 @@ const subscribe = (cb: () => void) => {
         stayInPlace()
       } else {
         acceptedHash = location.hash
+        acceptedNavigationKind = 'history'
         acceptedPosition = incoming ?? freshPosition()
         stamp(acceptedPosition)
       }
@@ -128,6 +133,7 @@ export function navigate(r: Route, opts: { replace?: boolean; recipeWriteConfirm
   const h = formatRoute(r)
   if (restoring || location.hash === h || !canLeaveRoom() || !canLeaveDraft(opts.recipeWriteConfirmed)) return
   acceptedHash = h
+  acceptedNavigationKind = 'internal'
   if (opts.replace) stamp(acceptedPosition, h)
   else {
     acceptedPosition = { ...acceptedPosition, depth: acceptedPosition.depth + 1 }

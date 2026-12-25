@@ -80,6 +80,10 @@ jobs:
         run: npx playwright test --config playwright.journal-recovery.config.ts
       - name: Run saved brew plan repeat browser tests
         run: npm run test:e2e -- --config playwright.repeat-snapshot.config.ts
+      - name: Run guided study built PWA smoke
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts --output=study-test-results
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -87,6 +91,7 @@ jobs:
           name: playwright-browser-evidence
           path: |
             test-results/
+            study-test-results/
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7

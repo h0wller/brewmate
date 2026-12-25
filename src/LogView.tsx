@@ -18,7 +18,7 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -31,7 +31,7 @@ function loggedMassLabel(log: BrewLog): string | undefined {
     : `Сохранённая масса: ${log.finalG} г (источник не подтверждён)`
 }
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial }: {
+export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial, studyObservation }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
@@ -46,6 +46,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
+  studyObservation?: ReactNode
   onMakeTrial: (recipe: Recipe) => boolean | void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -157,29 +158,24 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
     }
   })
 
-  return (
-    <div className="log-view">
-      <button className="back" onClick={onBack}>← Журнал</button>
-      <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
-      <p className="log-view-meta">
-        {fmtDate(log.startedAt)} · <span>{typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</span>
-      </p>
-      {log.trial && <p className="log-view-meta">Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.</p>}
-      {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
-      {pendingDeletion
-        ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
-        : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
-
-      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
-        <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
-        <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
-        {hasPlanTime && <div><dt>Время по плану</dt><dd>{fmt(planSeconds)}</dd></div>}
-        <div><dt>Время по таймеру</dt><dd>{Number.isFinite(log.durationS) && log.durationS >= 0 ? fmt(log.durationS) : '—'}</dd></div>
-      </dl>
-
-      <section className="log-view-section" aria-labelledby="log-tasting">
-        <h2 id="log-tasting">Как получилась чашка?</h2>
-        <div className="small" id="log-rating">Оценка</div>
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  const NotesFrame = study ? 'details' : Fragment
+  const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
+    && (log.method === 'v60' || log.method === 'hario-switch')
+  const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
+    && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
+  const TrialSourceFrame = compactTrialSource ? 'details' : Fragment
+  const actualTimeKnown = Number.isFinite(log.durationS) && log.durationS >= 0
+  const sharedTimeScale = study && hasPlanTime && actualTimeKnown && log.durationS > 0
+    ? Math.max(planSeconds, log.durationS) : undefined
+  const timeTrack = (seconds: number) => sharedTimeScale !== undefined &&
+    <dd className="study-receipt-track" aria-hidden="true"><i style={{width: `${seconds / sharedTimeScale * 100}%`}} /></dd>
+  const timerReading = <div className="study-time-fact"><dt>Время по таймеру</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
+  const plannedTime = hasPlanTime && <div className="study-time-plan"><dt>Время по плану</dt><dd data-extended-time={study && fmt(planSeconds).length > 5 ? '' : undefined}>{fmt(planSeconds)}</dd>{timeTrack(planSeconds)}</div>
+  const methodLabel = typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'
+  const exactIdentityTitle = study && typeof log.beanName === 'string' && log.title === `${log.beanName} · ${methodLabel}`
+  const ratingGroup = <>
+<div className="small" id="log-rating">Оценка</div>
         {log.rating !== undefined && reportedRating === undefined && (
           <div className="small" role="note">
             {unsupportedProvenanceVersion
@@ -197,6 +193,51 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
             </button>
           ))}
         </div>
+  </>
+  const optionalFeedback = <>
+        {study && <details className="study-rating" open={log.rating !== undefined && reportedRating === undefined ? true : undefined}>
+          <summary>Оценка · {reportedRating === undefined ? 'не указана' : reportedRating + '/5'}</summary>
+          {ratingGroup}
+        </details>}
+        <NotesFrame {...(study ? {className:'study-notes', ...(notesDraft !== null ? {open:true} : {})} : {})}>
+        {study && <summary>Заметка · {log.notes ? 'есть запись' : 'необязательно'}</summary>}
+        <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
+        <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
+          disabled={pendingDeletion}
+          placeholder="Например: прохладная чашка стала слаще" />
+        {notesDraft !== null && (
+          <div className="small">
+            <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
+            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+          </div>
+        )}
+        </NotesFrame>
+  </>
+  return (
+    <div className="log-view">
+      <button className="back" onClick={onBack}>← Журнал</button>
+      <h1 tabIndex={-1} ref={focusHeading}>{typeof log.title === 'string' ? log.title : 'Запись журнала'}</h1>
+      <p className="log-view-meta">
+        {fmtDate(log.startedAt)}{!exactIdentityTitle && ' · '}{!exactIdentityTitle && <span>{methodLabel}{typeof log.beanName === 'string' && log.beanName && ' · ' + log.beanName}</span>}
+      </p>
+      {log.trial && <p className="log-view-meta">Исходная чашка: {sourceLog?.title ?? 'запись недоступна'}.</p>}
+      {provenanceWarning && <div className="small" role="alert">{provenanceWarning}</div>}
+      {pendingDeletion
+        ? <div className="small" role="alert">Метка удаления сохранена, но запись ещё осталась в журнале. При синхронизации она может быть удалена. Повторите удаление после проверки хранилища.</div>
+        : deleteWarning && <div className="small" role="alert">Удаление не выполнено. Запись оставлена в журнале.</div>}
+
+      <TrialSourceFrame {...(compactTrialSource ? {className: 'study-trial-source', ...(notesDraft !== null ? {open: true} : {})} : {})}>
+      {compactTrialSource && <summary>Запись и оценка исходной чашки</summary>}
+      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
+        {study && timerReading}{study && plannedTime}
+        <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
+        <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
+        {!study && plannedTime}{!study && timerReading}
+      </dl>
+      {!guidedReceipt && studyObservation}
+      <section className="log-view-section" aria-labelledby="log-tasting">
+        <h2 id="log-tasting">Как получилась чашка?</h2>
+        {!study && !guidedReceipt && ratingGroup}
 
         <div className="small" id="log-taste">Вкус</div>
         {log.taste !== undefined && reportedTaste === undefined && (
@@ -216,17 +257,9 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           ))}
         </div>
 
-        <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
-        <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
-          disabled={pendingDeletion}
-          placeholder="Например: прохладная чашка стала слаще" />
-        {notesDraft !== null && (
-          <div className="small">
-            <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
-          </div>
-        )}
+        {!guidedReceipt && optionalFeedback}
       </section>
+      </TrialSourceFrame>
 
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
@@ -234,6 +267,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
             onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
+      {guidedReceipt && <section className="log-view-optional-feedback log-view-section" aria-label="Дополнительная оценка чашки">
+        {!study && ratingGroup}
+        {optionalFeedback}
+      </section>}
+      {guidedReceipt && studyObservation}
 
       <details className="log-view-disclosure">
         <summary>Измерения TDS и EY</summary>
@@ -413,22 +451,26 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
           {readableSteps && hasWeightTrace && log.curve && (
             <>
-              <div className="small">Шаги · оценка по весам / план</div>
-              <ul className="steps stats">
-                {coveredStepStats(log.curve, log.steps).map(st => (
-                  <li key={st.index}>
-                    <span className="t">{fmt(st.end)}</span>
-                    <span className="n">{stepDescription(st.index)}</span>
-                    <span className="w">
-                      {st.actualG === null ? `—/${Math.round(st.planG)} г` : `${Math.round(st.actualG)}/${Math.round(st.planG)} г`}
-                    </span>
-                    <span className="w">
-                      {st.actualRate === null ? `—/${st.planRate.toFixed(1)}` : `${st.actualRate.toFixed(1)}/${st.planRate.toFixed(1)}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="small" style={{ marginTop: 0 }}>Изменение веса, г · средняя скорость, г/с. Прочерк означает, что для шага недостаточно показаний.</div>
+              <table className="log-step-table">
+                <caption>Шаги заваривания</caption>
+                <thead><tr>
+                  <th scope="col">Шаг</th>
+                  <th scope="col">План</th>
+                  <th scope="col">По весам <small>оценка</small></th>
+                </tr></thead>
+                <tbody>
+                  {coveredStepStats(log.curve, log.steps).map(st => (
+                    <tr key={st.index}>
+                      <th scope="row">{stepDescription(st.index)}<small>{fmt(st.end)}</small></th>
+                      <td className="log-step-plan"><span>{Math.round(st.planG)} г</span><small>{st.planRate.toFixed(1)} г/с</small></td>
+                      <td className="log-step-observed">{st.actualG === null || st.actualRate === null
+                        ? <span className="small">Нет данных</span>
+                        : <><span>{Math.round(st.actualG)} г</span><small>{st.actualRate.toFixed(1)} г/с</small></>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="small log-step-help">Изменение веса · средняя скорость. «Нет данных» означает недостаточно показаний, а не нулевой вес.</p>
             </>
           )}
 

@@ -1,10 +1,11 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
-import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, unfinishedTrials } from './brewlog/cupDecision'
+import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, trialSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
 import './today.css'
+import { StudyMasthead } from './StudyMasthead'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BeanProfile, BrewLog, GrinderProfile, LogDraft, Recipe } from './types'
 import {
@@ -19,7 +20,7 @@ import { createBeanEditQueue } from './beans/editQueue'
 import type { BeanEditState } from './beans/editQueue'
 import { canUseJournalMutation, withBeanRecipeCreation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
-import { stableJson, stamp } from './sync/merge'
+import { sanitizeData, stableJson, stamp } from './sync/merge'
 import { StorageWarning } from './StorageWarning'
 import type { Tombstones } from './sync/merge'
 import { BrewTimer } from './BrewTimer'
@@ -63,8 +64,7 @@ import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
 import { goBack, navigate, useRoute } from './useRoute'
 import { LazyVisionBench } from './LazyVisionBench'
-import { Companion } from './companion/Companion'
-import { buildContext } from './companion/context'
+import { EnsoGuidance, beanHint, seedHint, cupHint } from './companion/EnsoGuidance'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { savedDraftMatches } from './brewlog/savedDraftMatch'
@@ -744,6 +744,12 @@ export default function App() {
               ? 'Кофемолка не подтверждена. Сверьте настройку перед стартом.'
               : undefined
           : undefined
+        // Temperature trials can use the existing exact local source link instead
+        // of a typed recipe.trial. Only normalize the visible study title when a
+        // trial/source witness exists; never edit the durable recipe title.
+        const studyTitle = r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
+          r.title.startsWith('Проба · Проба · ') && (r.trial || trialSource({ recipeId: r.id }, logs))
+          ? r.title.replace(/^(?:Проба · ){2,}/, 'Проба · ') : r?.title
         return r ? (
           <div className="timer-page">
             <div className="timer-links">
@@ -756,9 +762,11 @@ export default function App() {
                 prebrewDestination.current = null
                 heading.focus()
               }
-            }}>{r.title}</h1>
+            }}>{studyTitle}</h1>
             <div className="timer-summary">
-              {recipeContext(r, true)}
+              {document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat
+                ? <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
+                : recipeContext(r,true)}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
@@ -890,6 +898,7 @@ export default function App() {
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}
             beans={beans}
+            studyObservation={document.documentElement.dataset.recipeStudy === 'recipe32' ? <EnsoGuidance key={routeKey} readHint={readEnsoHint} /> : undefined}
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
@@ -1058,20 +1067,31 @@ export default function App() {
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
-  const seedContext = route.name === 'edit' && !route.id && !route.preset && starterDraft
-    ? () => {
-      if (starterDraftRef.current !== starterDraft || window.location.hash !== formatRoute(route)) return ''
-      try {
-        if (checkBeanRecipeSource(starterDraft.bean) !== 'current') return ''
+  const readEnsoHint = () => {
+    if (repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
+    try {
+      if (route.name === 'bean' && activeBeanSelection) {
+        const bean = beans.find(item => item.id === route.id)
+        return bean && checkBeanRecipeSource(bean) === 'current' ? beanHint(activeBeanSelection) : null
+      }
+      if (route.name === 'edit' && !route.id && !route.preset && starterDraft) {
+        if (starterDraftRef.current !== starterDraft || checkBeanRecipeSource(starterDraft.bean) !== 'current') return null
         checkBeanRecipeProfile(starterDraft.profile)
-        return buildContext(route, recipes, beans, logs, undefined, starterDraft.plan)
-      } catch { return '' }
-    }
-    : undefined
-  const companionContext = buildContext(route, recipes, beans, logs, activeBeanSelection)
-  const companionRecipe = route.name === 'timer'
-    ? recipes.find(x => x.id === route.id)
-    : undefined
+        return seedHint(starterDraft.plan)
+      }
+      if (route.name === 'entry' && !route.intent) {
+        const log = logs.find(item => item.id === route.id)
+        if (!log) return null
+        const source = readJournalForBackup().entries
+        const matches = source?.filter(item => item?.id === log.id)
+        const markers = readStoredDeleted()
+        if (matches?.length !== 1 || stableJson(sanitizeData({logs: matches}).logs[0]) !== stableJson(log) ||
+            (Object.hasOwn(markers, log.id) && markers[log.id] >= (log.updatedAt ?? 0))) return null
+        return cupHint(log)
+      }
+    } catch { /* Unconfirmed or unavailable state is not a hint. */ }
+    return null
+  }
 
   return (
     <div>
@@ -1081,7 +1101,9 @@ export default function App() {
         {route.name === 'brew' && <button className="settings-link" aria-label="Настройки"
           onClick={() => navigate({ name: 'settings' })}><Icon name="settings" size={22} /></button>}
       </header>
-      <main>
+      <main data-study-cycle={document.documentElement.dataset.recipeStudy === 'recipe32' &&
+        (['brew','beans','bean','recipes','edit','timer','journal','entry'].includes(route.name) || (route.name === 'lab' && !route.tool)) ? '' : undefined}>
+        {document.documentElement.dataset.recipeStudy === 'recipe32' && <StudyMasthead route={route} routeKey={routeKey} />}
         <StorageWarning
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
@@ -1093,11 +1115,7 @@ export default function App() {
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}
           onChoose={water => chooseRepeatWater(repeatWaterChoice, water)} />}
-        <Companion context={companionContext} readTransientContext={seedContext} inlineLauncher={route.name === 'settings'}
-          recipe={companionRecipe} recipeSelection={activeBeanSelection}
-          bean={route.name === "bean" ? beans.find(x => x.id === route.id) : undefined}
-          log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
-          profile={profile} />
+        {!(document.documentElement.dataset.recipeStudy === 'recipe32' && route.name === 'entry') && <EnsoGuidance key={routeKey} readHint={readEnsoHint} />}
       </main>
       <PWAUpdatePrompt settingsOperation={settingsOperation} beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>

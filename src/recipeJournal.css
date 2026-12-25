@@ -103,3 +103,15 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 
 .recipe-panel .numGrid input[aria-invalid="true"] { border-color: var(--bmux-error); }
 .recipe-amount-error { color: var(--bmux-error); font-weight: 650; }
+
+/* Keep the selected pair readable in either theme and group its trial actions. */
+.journal-comparison .select { color: var(--bmux-text); min-height: 44px; }
+.journal-trial-actions { margin-block: 6px 8px; }
+.journal-trial-actions h3 { font-size: 15px; margin: 0 0 6px; }
+.journal-trial-actions > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.journal-trial-actions > div:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.journal-trial-actions .btn {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; margin: 0; width: auto; padding: 6px;
+  text-decoration: none; text-align: center; font-size: 14px; overflow-wrap: break-word;
+}

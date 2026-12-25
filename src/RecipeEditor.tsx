@@ -404,6 +404,37 @@ export function RecipeEditor({
           {!beans.length && <p id={beanId + '-hint'} className="small">Можно начать без зерна.</p>}
   </>
 
+  const studyCompact = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32' && !!initial
+  const StudyStepPanel = studyCompact ? 'details' : 'section'
+  const StudyContextPanel = studyCompact ? 'details' : 'section'
+
+  const originPanel = (!initial || initialOrigin) && <section className="recipe-panel compact-origin">
+        <h2>Откуда рецепт</h2>
+        {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
+        <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
+        <details className="compact-explainer"><summary>Почему и что учтено</summary>
+        <p className="small">{shownReason}</p>
+        {shownConsidered.length > 0 && <p className="small">{showingUnapplied ? 'В подсказке учтено' : 'Учтено'}: {shownConsidered.join(' · ')}</p>}
+        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <>
+          <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
+          <dl>
+            {suggestion.lot.facts.slice(0, 3).map(fact => <div key={fact.key}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value} <span className="small">· Обжарщик</span></dd>
+            </div>)}
+          </dl>
+          <p className="small">Получено {suggestion.lot.source.fetchedAt}</p>
+          <p className="small">Это справка о лоте: дозу, температуру и помол она не задаёт. «{suggestion.lot.brewing}» — назначение обжарщика, не степень обжарки.</p>
+        </>}
+        </details>
+        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <a className="linkBtn" href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>}
+        {!suggestion.lot && initialOrigin?.lotSourceUrl && <p className="small">
+          <a href={initialOrigin.lotSourceUrl} target="_blank" rel="noopener noreferrer">Карточка лота, сохранённая с планом</a>
+          {' '}· на числа плана она не влияла.
+        </p>}
+      </section>
+  const saveAction = <button className="btn" ref={saveButton} disabled={switching || saving} onClick={() => void save()}>Сохранить</button>
+
   return <>
     {saving && <p role="status">Сохраняем рецепт…</p>}
     <div className="recipeEditor" inert={saving} aria-busy={saving}>
@@ -453,9 +484,10 @@ export function RecipeEditor({
           </div>
         </section>
       )}
-      <section className="recipe-panel ">
+      <section className="recipe-panel study-parameters">
         <h2>Параметры · {methodLabel}</h2>
         {initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
+        {studyCompact ? <details className="study-title-edit" open={!r.title.trim() ? true : undefined}><summary>Название · {r.title || 'не указано'}</summary>
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
@@ -465,6 +497,15 @@ export function RecipeEditor({
             placeholder={r.method === 'v60' ? 'V60 15 г' : methodLabel}
           />
         </div>
+        </details> :         <div className="row">
+          <label htmlFor={titleId}>Название</label>
+          <input
+            id={titleId}
+            value={r.title}
+            onChange={(e) => set({ title: e.target.value })}
+            placeholder={r.method === 'v60' ? 'V60 15 г' : methodLabel}
+          />
+        </div>}
 
         <div className="numGrid">
           <label>
@@ -500,33 +541,9 @@ export function RecipeEditor({
         </div>
 
       </section>
-      {(!initial || initialOrigin) && <section className="recipe-panel compact-origin">
-        <h2>Откуда рецепт</h2>
-        {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
-        <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
-        <details className="compact-explainer"><summary>Почему и что учтено</summary>
-        <p className="small">{shownReason}</p>
-        {shownConsidered.length > 0 && <p className="small">{showingUnapplied ? 'В подсказке учтено' : 'Учтено'}: {shownConsidered.join(' · ')}</p>}
-        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <>
-          <p className="small"><b>{suggestion.lot.roaster}</b> · {suggestion.lot.lot} · {suggestion.lot.brewing}</p>
-          <dl>
-            {suggestion.lot.facts.slice(0, 3).map(fact => <div key={fact.key}>
-              <dt>{fact.label}</dt>
-              <dd>{fact.value} <span className="small">· Обжарщик</span></dd>
-            </div>)}
-          </dl>
-          <p className="small">Получено {suggestion.lot.source.fetchedAt}</p>
-          <p className="small">Это справка о лоте: дозу, температуру и помол она не задаёт. «{suggestion.lot.brewing}» — назначение обжарщика, не степень обжарки.</p>
-        </>}
-        </details>
-        {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <a className="linkBtn" href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>}
-        {!suggestion.lot && initialOrigin?.lotSourceUrl && <p className="small">
-          <a href={initialOrigin.lotSourceUrl} target="_blank" rel="noopener noreferrer">Карточка лота, сохранённая с планом</a>
-          {' '}· на числа плана она не влияла.
-        </p>}
-      </section>}
-      <section className="recipe-panel recipe-steps">
-        <h2>Шаги заваривания</h2>
+      {!studyCompact && originPanel}
+      <StudyStepPanel className="recipe-panel recipe-steps" open={studyCompact && showStepError ? true : undefined}>
+        {studyCompact ? <summary>Шаги заваривания · {r.steps.length} · {r.steps.reduce((sum, step) => sum + step.duration, 0)} с</summary> : <h2>Шаги заваривания</h2>}
         {showStepError && <p className="small recipe-amount-error" id={stepErrorId} role="alert">
           Укажи время каждого шага больше нуля или удали ненужный шаг.
         </p>}
@@ -586,9 +603,9 @@ export function RecipeEditor({
           + Шаг
         </button>
 
-      </section>
-      <section className="recipe-panel ">
-        <h2>Вода и помол</h2>
+      </StudyStepPanel>
+      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
+        {studyCompact ? <summary>Вода и помол <small>{plannedWater?.name || 'Вода не указана'} · {grind.setting || 'Настройка не указана'}</small></summary> : <h2>Вода и помол</h2>}
         <div className="recipe-panel-water">
           <label htmlFor={waterSelectId}>Плановая вода</label>
           <select id={waterSelectId} className="select recipe-bean-select" value={waterChoice ? 'profile:' + waterChoice.id : plannedWater ? 'saved' : ''}
@@ -718,7 +735,11 @@ export function RecipeEditor({
           </div>
         )}
 
-      </section>
+      </StudyContextPanel>
+      {studyCompact && <div className="study-save-row">{saveAction}
+        {errorMsg && <p role="alert" className="small study-save-error">{errorMsg}</p>}
+      </div>}
+      {studyCompact && originPanel}
       </div>
 
       {canMarkAsRoasterPlan(r) && !switching && <details className="recipe-panel first-bag-fields">
@@ -735,14 +756,14 @@ export function RecipeEditor({
           <button type="button" className="linkBtn" onClick={() => setRoasterEdited(true)}>Подтвердить ссылку для нового плана</button>
         </p>}
       </details>}
-      {errorMsg && (
+      {!studyCompact && errorMsg && (
         <div className="small" role="alert" style={{ color: '#ff6961', margin: '8px 0' }}>
           {errorMsg}
         </div>
       )}
 
       {switching && <p role="status">Подтверди выбор метода в начале формы.</p>}
-      <button className="btn" ref={saveButton} disabled={switching || saving} onClick={() => void save()}>Сохранить</button>
+      {!studyCompact && saveAction}
       {saveFailure?.kind === 'other' && <button className="btn secondary" onClick={() => save('rebase')}>Обновить список и сохранить</button>}
       {(saveFailure?.kind === 'conflict' || saveFailure?.kind === 'deleted') && <button className="btn secondary" onClick={() => save('copy')}>Сохранить как новый</button>}
 

@@ -1,55 +1,430 @@
-/* Legacy Classic and CoE only. Wrap rows without clipping scoring controls. */
-.cupping-session .cupping-cup-row {
+/* Classic and CoE session: lots → scores → comparison → result. */
+.cupping-session { min-inline-size: 0; }
+.cupping-session > .back {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--bmux-target);
+}
+.cupping-session > h1 {
+  margin-block-end: 4px;
+  overflow-wrap: anywhere;
+}
+.cupping-session > h1 .meta {
+  color: var(--bmux-muted);
+  font-size: var(--bmux-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cupping-session > [role="note"] { margin: 0 0 10px; }
+
+/* Steps */
+.cp-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin-block: 10px 14px;
+  padding: 4px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+}
+.cp-steps button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-block-size: 50px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--bmux-radius-sm);
+  background: transparent;
+  color: var(--bmux-muted);
+  font: 600 12px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.cp-steps button .n {
+  display: grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cp-steps button[aria-current="step"] {
+  color: var(--bmux-accent);
+  border-color: var(--bmux-accent);
+  background: var(--bmux-panel);
+}
+.cp-steps button[aria-current="step"] .n {
+  background: var(--bmux-accent);
+  border-color: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+.cp-steps button:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+.cp-step { min-inline-size: 0; }
+.cp-step > .cp-section-head h2 {
+  margin: 0;
+  font: 650 var(--bmux-subheading) system-ui, sans-serif;
+}
+.cp-step > .cp-section-head h2:focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.cp-step-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 14px;
+}
+.cupping-session .cp-section { margin-block-start: 16px; }
+.cupping-session .cp-section .cp-section-note { text-align: end; }
+
+/* Step 1: lots */
+.cp-lot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-lg);
+  background: var(--bmux-surface);
+}
+.cp-lot-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "index input"
+    ". progress";
+  align-items: center;
+  gap: 2px 10px;
+  padding: 8px 12px;
+}
+.cp-lot-row + .cp-lot-row { border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent); }
+.cp-lot-index {
+  grid-area: index;
+  color: var(--bmux-muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cp-lot-row input {
+  grid-area: input;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--bmux-border);
+  background: var(--bmux-surface);
+}
+.cp-lot-progress {
+  grid-area: progress;
+  color: var(--bmux-muted);
+  font-size: var(--bmux-small);
+}
+.cp-lot-progress strong { color: var(--bmux-text); font-variant-numeric: tabular-nums; }
+
+/* Step 2: scoring */
+.cp-lot-tabs {
+  display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 10px;
 }
-.cupping-session .cupping-cup-row .lbl {
-  flex: 1 1 8rem;
-  min-inline-size: 0;
-  overflow-wrap: break-word;
-}
-.cupping-session .cupping-cup-row .cups {
-  flex: 0 0 auto;
+.cp-lot-tab {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
   max-inline-size: 100%;
-  flex-wrap: wrap;
+  min-block-size: 50px;
+  padding: 6px 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  font: inherit;
+  font-size: var(--bmux-small);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
-.cupping-session .cupping-cup-row .cupBtn {
+.cp-lot-tab-state {
+  color: var(--bmux-muted);
+  font-size: var(--bmux-caption);
+  font-variant-numeric: tabular-nums;
+}
+.cp-lot-tab[data-complete="true"] { border-color: var(--bmux-accent); }
+.cp-lot-tab.on,
+.cp-lot-tab.on .cp-lot-tab-state {
+  background: var(--bmux-accent);
+  border-color: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+.cp-lot-tab:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+
+.cp-score-head { margin-block-end: 2px; }
+.cp-progress {
+  margin: 0;
+  color: var(--bmux-text);
+  font-size: var(--bmux-small);
+}
+.cp-score-head .cp-score-parts {
+  flex-basis: 100%;
+  color: var(--bmux-muted);
+  font-size: var(--bmux-small);
+}
+.cp-legacy { display: grid !important; gap: 6px; margin: 0 0 12px; text-align: start; cursor: default; }
+.cp-legacy > .small { margin: 0; }
+.cp-legacy > .btn { margin: 4px 0 0; }
+
+.cp-scale-list .cp-scale { padding-block: 7px; }
+
+/* Cups: three states that read at a glance — dashed is unrated, filled is a pass, a ring with × is a fail. */
+.cp-cup-rows {
+  container: cups / inline-size;
+  display: grid;
+  gap: 6px;
+  padding-block: 2px;
+}
+.cp-cup-head,
+.cp-cup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 2px;
+}
+.cp-cup-row + .cp-cup-row {
+  padding-block-start: 8px;
+  border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
+}
+.cp-cup-head { color: var(--bmux-muted); font-size: var(--bmux-caption); }
+.cp-cup-label { font-size: var(--bmux-small); font-weight: 600; }
+.cupping-session .cups,
+.cp-cup-head > span {
+  display: grid;
+  grid-template-columns: repeat(5, 44px);
+  gap: 6px;
+}
+.cp-cup-head > span { justify-items: center; }
+.cp-cup {
+  position: relative;
+  display: grid;
+  place-items: center;
   inline-size: 44px;
   block-size: 44px;
+  padding: 0;
+  border: 2px dashed var(--bmux-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bmux-muted);
+  font: 600 15px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cp-cup[data-state="pass"] {
+  border-style: solid;
+  border-color: var(--bmux-accent);
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+.cp-cup[data-state="fail"] {
+  border-style: solid;
+  border-color: var(--bmux-error);
+  background: var(--bmux-surface);
+  color: var(--bmux-error);
+}
+.cp-cup-x {
+  position: absolute;
+  inset-block-start: -7px;
+  inset-inline-end: -7px;
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--bmux-error);
+  color: var(--bmux-bg);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cp-cup:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
+@container cups (inline-size >= 24rem) {
+  .cp-cup-head,
+  .cp-cup-row {
+    grid-template-columns: minmax(7rem, 1fr) auto;
+    align-items: center;
+    justify-items: stretch;
+  }
+  .cp-cup-head { justify-items: end; }
 }
 
-.cupping-session .cupping-defect {
-  flex-direction: column;
+/* Defects */
+.cp-defects > .cp-check { margin-block-end: 2px; }
+.cupping-session .cp-defect.attrRow {
+  display: grid;
+  flex: none;
   align-items: stretch;
   gap: 8px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
+  border-radius: 0;
+  background: none;
 }
-.cupping-defect-header,
-.cupping-defect-field {
+/* Type and penalty share the first cell; the remove button keeps the top-right corner on every width. */
+.cp-defect-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+}
+.cp-defect-main {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.cupping-defect-header .chip {
-  min-block-size: 44px;
-}
-.cupping-defect-penalty {
-  font-size: 14px;
-  margin-inline-start: auto;
-}
-.cupping-defect-header .x {
-  flex: 0 0 auto;
-  inline-size: 44px;
-  block-size: 44px;
-}
-.cupping-defect-field .lbl {
-  flex: 1 1 100px;
+  align-items: center;
+  gap: 6px 12px;
   min-inline-size: 0;
-  overflow-wrap: break-word;
 }
-.cupping-defect-field .stepper {
-  margin-inline-start: auto;
+.cp-defect-penalty {
+  color: var(--bmux-muted);
+  font-size: var(--bmux-small);
 }
-.cupping-defect-field .stepper button {
+.cp-defect-penalty strong { color: var(--bmux-text); font-variant-numeric: tabular-nums; }
+.cupping-session .cp-defect-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
   inline-size: 44px;
   block-size: 44px;
+  border-radius: 50%;
+  color: var(--bmux-muted);
+  font-size: 22px;
+  line-height: 1;
 }
+.cupping-session .cp-defect-remove:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+.cp-defect-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.cp-defect-label { color: var(--bmux-text); font-size: var(--bmux-small); font-weight: 600; }
+.cp-defect-add {
+  inline-size: 100%;
+  margin-block-start: 10px;
+}
+
+.cupping-session textarea {
+  min-height: 96px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bmux-border);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  resize: vertical;
+}
+
+/* Step 3: comparison */
+.cupping-session .cp-scroll {
+  padding-block: 2px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-lg);
+  background: var(--bmux-surface);
+}
+.cp-compare {
+  inline-size: 100%;
+  border-collapse: collapse;
+  color: var(--bmux-text);
+  font-size: var(--bmux-small);
+  font-variant-numeric: tabular-nums;
+}
+.cp-compare th,
+.cp-compare td {
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-block-end: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
+  text-align: center;
+  white-space: nowrap;
+}
+.cp-compare th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  min-inline-size: 6.5rem;
+  padding-inline-start: 12px;
+  background: var(--bmux-surface);
+  text-align: start;
+  white-space: normal;
+  font-weight: 600;
+}
+.cp-compare thead th {
+  color: var(--bmux-muted);
+  font-size: var(--bmux-caption);
+}
+.cp-compare thead th + th { min-inline-size: 3.5rem; white-space: normal; overflow-wrap: anywhere; }
+.cp-compare td.cp-best { color: var(--bmux-accent); font-weight: 700; }
+.cp-compare tr:last-child > * { border-block-end: 0; }
+.cp-compare-total > * { font-weight: 700; font-size: 1rem; }
+
+/* Step 4: result */
+.cp-step > .cp-result-line { margin-block: 0 10px; }
+.cp-step > .cp-result-line > span { color: var(--bmux-text); font-weight: 650; }
+.cp-step > .cp-progress { margin-block: 0 10px; color: var(--bmux-muted); }
+.cp-ranking { list-style: none; margin: 0; padding: 4px 12px; }
+.cp-rank-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 56px;
+  padding-block: 8px;
+}
+.cp-rank-row + .cp-rank-row { border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent); }
+.cp-rank {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border: 1px solid var(--bmux-border);
+  border-radius: 50%;
+  color: var(--bmux-muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cp-rank-row[data-complete="true"] .cp-rank { border-color: var(--bmux-accent); color: var(--bmux-accent); }
+.cp-rank-row:first-child[data-complete="true"] .cp-rank {
+  background: var(--bmux-accent);
+  border-color: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+}
+.cp-rank-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  min-inline-size: 0;
+}
+.cp-rank-name { font-weight: 650; overflow-wrap: anywhere; }
+.cp-rank-score { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cp-rank-progress { color: var(--bmux-muted); font-size: var(--bmux-small); }
+
+.cp-details {
+  margin-block-start: 12px;
+  padding-inline: 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+}
+.cp-details > summary {
+  min-block-size: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.cp-details > summary:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 2px; }
+.cp-breakdown { margin: 0 0 10px; }
+.cp-breakdown > div { padding-block: 6px; }
+.cp-breakdown > div + div { border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent); }
+.cp-breakdown dt { font-weight: 650; }
+.cp-breakdown dd { margin: 2px 0 0; font-size: var(--bmux-small); overflow-wrap: anywhere; }
+.cp-breakdown ul { margin: 4px 0 0; padding-inline-start: 1.25rem; }
+.cp-breakdown p { margin: 4px 0 0; white-space: pre-wrap; }

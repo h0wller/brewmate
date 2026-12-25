@@ -462,6 +462,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await context.setOffline(true)
     const elapsedByTrial = new Map<string, string>()
     for (const trial of trials) {
+      await openManual(page)
       await page.getByRole('combobox', { name: 'Что изменить' }).selectOption(trial.field)
       await page.getByLabel(trial.label).fill(String(trial.value))
       await button('Создать пробу с ' + trial.action).click()
@@ -500,6 +501,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
       await expect(page.getByRole('timer')).toHaveText(elapsedByTrial.get(field)!)
       await fromBean()
     }
+    await openManual(page)
     await page.getByRole('combobox', { name: 'Что изменить' }).selectOption('grind')
     await page.getByLabel('Новая настройка помола').fill('25 КЛИКОВ')
     await expect(button('Создать пробу с новым помолом')).toBeDisabled()

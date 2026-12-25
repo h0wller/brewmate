@@ -1,3 +1,4 @@
+import { openBeanPassport } from './bean-disclosures'
 import { expect, test } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
@@ -38,6 +39,8 @@ for (const width of [320, 390]) {
     await expect(page.getByRole('button', { name: /^Индонезия Воносалам А/ })).toBeVisible()
     expect(await stored()).toEqual(rows)
     await page.getByRole('button', { name: /^Индонезия Воносалам А/ }).click()
+    await expect(page.getByRole('region', { name: 'Данные зерна' })).toHaveCount(0)
+    await openBeanPassport(page)
     await expect(page.getByRole('region', { name: 'Данные зерна' })).toBeVisible()
     expect(await stored()).toEqual(rows)
   })

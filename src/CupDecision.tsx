@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -26,6 +26,25 @@ const trialInput = {
   grind: { label: 'Новая настройка помола', action: 'Создать пробу с новым помолом' },
 }
 
+// A separate, optional tasting experiment. Opening the conditional
+// disclosure acknowledges a finished cup is available; all answers are local.
+function InCupTasteOption({ answers }: { answers: TasteAnswers }) {
+  const [intense, setIntense] = useState(false)
+  const [cupAvailable, setCupAvailable] = useState(false)
+  const proposal = proposeInCupTasteTrial(answers, intense, cupAvailable)
+  if (!proposal) return null
+  const asksIntensity = proposeInCupTasteTrial(answers)?.kind === 'confirm-intensity'
+  return <div>
+    {asksIntensity && <button type="button" className={'chip' + (intense ? ' on' : '')}
+      aria-pressed={intense} onClick={() => { setIntense(!intense); setCupAvailable(false) }}>Вся чашка слишком интенсивная</button>}
+    {proposal.kind !== 'confirm-intensity' && <details className="compact-explainer" onToggle={event => setCupAvailable(event.currentTarget.open)}>
+      <summary>Проверить прямо сейчас · если чашка ещё есть</summary>
+      {proposal.kind === 'in-cup' && <p className="small"><b>Enso:</b> {proposal.beverageG} г готового напитка + {proposal.addedWaterG} г той же воды.
+        Сравни {proposal.compare} с неразбавленной порцией при похожей температуре. Рецепт и замеры не меняются.</p>}
+    </details>}
+  </div>
+}
+
 export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false }: {
   log: BrewLog
   history: BrewLog[]
@@ -39,6 +58,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const [decision, setDecision] = useState(() => readDecision(log))
   const isSwitch = plan.method === 'hario-switch'
   const chooseField = isSwitch || plan.method === 'v60'
+  const guidedFirst = chooseField
+  // A transient answer is not a persisted repeat decision. A generic pair
+  // intent already means the user wants a new trial.
+  const [wantsChange, setWantsChange] = useState<boolean | undefined>()
   const [field, setField] = useState<TrialField | ''>(chooseField ? '' : 'doseG')
   const [grinder, setGrinder] = useState(() => loadProfile().grinder)
   const grindAvailable = canAdjustGrind(plan, grinder)
@@ -64,26 +87,48 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const [guidedGrind, setGuidedGrind] = useState(() => typeof storedTaste?.grindDraft === 'string' ? storedTaste.grindDraft.slice(0, 200) : '')
   const guidedHelpId = useId()
   useEffect(() => {
+    if (guidedFirst && (decision !== 'Доработать' || wantsChange !== undefined)) return
     try { sessionStorage.setItem(tasteKey, JSON.stringify({ liked, improve, clarify, grindDraft: guidedGrind })) }
     catch { /* Session storage can be unavailable; the cup itself is still saved. */ }
-  }, [tasteKey, liked, improve, clarify, guidedGrind])
+  }, [tasteKey, liked, improve, clarify, guidedGrind, guidedFirst, decision, wantsChange])
   const recordedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
-  const effectiveImprove = improve ?? improveFromTaste(recordedTaste)
+  const effectiveImprove = improve ?? (guidedFirst ? undefined : improveFromTaste(recordedTaste))
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify }
-  const tasteProposal = decision === 'Доработать' && !doseTrialIntent
-    ? proposeTasteTrial(plan, tasteAnswers, grinder)
-    : undefined
   const heading = useRef<HTMLHeadingElement>(null)
+  const goalDetails = useRef<HTMLDetailsElement>(null)
+  const goalSummary = useRef<HTMLElement>(null)
+  const goalHeading = useRef<HTMLHeadingElement>(null)
+  const focusGoal = useRef(false)
+  const storedSummary = useRef<HTMLElement>(null)
+  const focusStoredSummary = useRef(false)
+  useEffect(() => {
+    if (!focusGoal.current) return
+    focusGoal.current = false
+    if (effectiveImprove) {
+      if (goalDetails.current) goalDetails.current.open = false
+      // An explicit choice opens the next step; align its real summary once.
+      goalSummary.current?.focus({ preventScroll: true })
+      goalSummary.current?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' })
+    } else goalHeading.current?.focus()
+  }, [effectiveImprove])
+  useEffect(() => {
+    if (!focusStoredSummary.current) return
+    focusStoredSummary.current = false
+    storedSummary.current?.focus()
+  }, [decision])
   useEffect(() => {
     if (!doseTrialIntent) return
     heading.current?.focus({ preventScroll: true })
     heading.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
   }, [doseTrialIntent])
   const mayResume = (choice: Decision | null | undefined) =>
-    choice === 'Доработать' || (plan.method === 'v60' && choice !== 'Не повторять' && choice !== undefined)
-  const mayMakeTrial = (choice: Decision | null | undefined) => plan.method === 'v60' && doseTrialIntent
-    ? mayResume(choice) : choice === 'Доработать'
+    choice === 'Доработать' || (guidedFirst && canOpenGuidedTrial(choice))
+  const mayMakeTrial = (choice: Decision | null | undefined) => guidedFirst ? mayResume(choice) : choice === 'Доработать'
   const showTrial = mayMakeTrial(decision)
+  const guidedOpen = guidedFirst
+    ? showTrial && wantsChange !== false && (wantsChange === true || doseTrialIntent || decision === 'Доработать')
+    : decision === 'Доработать' && !doseTrialIntent
+  const tasteProposal = guidedOpen ? proposeTasteTrial(plan, tasteAnswers, grinder) : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
   const waterTrial = source && assessWaterTrial(source, log)
@@ -102,7 +147,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const guidedValue = guidedGrind.trim()
   const guidedValid = !!guidedGrindProposal && validChange(plan, 'grind', guidedValue, grinder)
   const guidedDuplicate = guidedValid ? duplicateFor('grind', guidedValue) : undefined
-  const pending = duplicate || guidedDuplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
+  const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
     if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
     if (recipe.waterG !== plan.waterG) return `вода · ${recipe.waterG} г`
@@ -117,7 +162,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       setError('Не удалось сохранить выбор. Проверьте хранилище и заново откройте чашку.')
       return
     }
+    if (study && guidedFirst && decision === 'Не повторять' && next !== 'Не повторять') focusStoredSummary.current = true
     setDecision(next)
+    if (guidedFirst) setWantsChange(undefined)
     onDecisionChange?.()
     setError('')
   }
@@ -191,15 +238,16 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   ] as const
   const improveOptions: { value: TasteImprove; label: string }[] = [
     { value: 'too-strong', label: 'Меньше крепости' },
-    ...(recordedTaste === 'weak' ? [] : [{ value: 'too-weak' as const, label: 'Плотнее тело' }]),
-    ...(recordedTaste === 'sour' ? [] : [{ value: 'sour' as const, label: 'Мягче кислотность' }]),
-    ...(recordedTaste === 'bitter' ? [] : [{ value: 'bitter' as const, label: 'Меньше горечи' }]),
+    ...(!guidedFirst && recordedTaste === 'weak' && wantsChange !== true && !doseTrialIntent ? [] : [{ value: 'too-weak' as const, label: 'Плотнее тело' }]),
+    ...(!guidedFirst && recordedTaste === 'sour' && wantsChange !== true && !doseTrialIntent ? [] : [{ value: 'sour' as const, label: 'Мягче кислотность' }]),
+    ...(!guidedFirst && recordedTaste === 'bitter' && wantsChange !== true && !doseTrialIntent ? [] : [{ value: 'bitter' as const, label: 'Меньше горечи' }]),
     { value: 'astringent', label: 'Меньше сухости' },
     { value: 'low-sweetness', label: 'Больше сладости' },
   ]
   const toggleLiked = (value: string) =>
     setLiked(items => items.includes(value) ? items.filter(item => item !== value) : [...items, value])
   const pickImprove = (value: TasteImprove) => {
+    if (guidedFirst) focusGoal.current = true
     setImprove(improve === value ? undefined : value)
     setClarify(undefined)
     setGuidedGrind('')
@@ -243,7 +291,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     <button type="button" className="btn secondary" onClick={startNewBaseCup}>Новая базовая чашка с текущей кофемолкой</button>
   </div> : null
 
-  const manualTrial = showTrial ? <>
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  const compactTrial = study && doseTrialIntent && plan.method === 'v60'
+  const ManualFrame = study ? 'div' : Fragment
+  const oldValue = field === 'grind' ? plan.grind?.setting : field && field !== 'waterPlan' ? planValue(plan, field, field === 'tempC' ? ' °C' : ' г') : undefined
+  const manualTrial = showTrial ? <ManualFrame {...(study ? {className: 'study-trial-panel'} : {})}>
     {chooseField && <>
       {isSwitch && !field && <p className="small">Слишком крепко? Попробуйте другую пропорцию. Для другой порции измените дозу кофе.</p>}
       <label>Что изменить
@@ -287,45 +339,102 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={() => startTrial()}>Создать пробу с другой водой</button>
     </>}
     {field && field !== 'waterPlan' && <>
-      <label>{trialInput[field].label}
-        <input inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
+      {study && <p className="study-trial-old" id="study-trial-old">Было: <strong>{oldValue ?? 'не указано'}</strong></p>}
+      <label className={study ? "study-trial-reading" : undefined}>{trialInput[field].label}
+        <input data-trial-field={study ? field : undefined} inputMode={field === 'grind' ? 'text' : 'decimal'} value={draft}
           maxLength={field === 'grind' ? 200 : undefined}
           placeholder={field === 'grind' ? plan.grind?.setting : planValue(plan, field, '')}
-          aria-describedby="trial-help" aria-invalid={!!draft && !valid}
+          aria-describedby={study ? 'study-trial-old trial-help' : 'trial-help'} aria-invalid={!!draft && !valid}
           onChange={event => setDraft(event.target.value)} />
       </label>
       {isSwitch ? <SwitchTrialPreview plan={plan} field={field}
         next={makeTrial(plan, value, 'preview', 0, field, grinder)} />
-      : field === 'grind' ? <p className="small" id="trial-help">
+      : compactTrial && (field === 'tempC' || field === 'doseG') ? <>
+        <p className="small" id="trial-help">{temperature ? 'Другое значение: > 0, ≤ 100 °C.' : 'Другое значение: больше 0 г.'}</p>
+        <details className="study-trial-locked"><summary>Остальной план без изменений</summary>
+          <p className="small">{temperature ? `Доза ${plan.doseG} г` : `Температура ${planValue(plan, 'tempC', ' °C') ?? 'не указана'}`}, вода {plan.waterG} г, помол и проливы останутся прежними.</p>
+        </details>
+      </> : field === 'grind' ? <p className="small" id="trial-help">
         {grinderLabel(plan.grind)} · {plan.grind?.grinder?.label} · сейчас {plan.grind?.setting}. Укажите другую настройку той же кофемолки.
         Доза {plan.doseG} г, вода {plan.waterG} г, температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'} и проливы останутся прежними.
       </p> : <p className="small" id="trial-help">{
         temperature
-          ? <>{planValue(plan, 'tempC', ' °C') ?? 'Температура не указана'}. Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
-          : <>Сейчас {plan.doseG} г. Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
+          ? <>{!study && `${planValue(plan, 'tempC', ' °C') ?? 'Температура не указана'}. `}Укажите другую температуру выше 0 и до 100 °C включительно. Доза {plan.doseG} г</>
+          : <>{!study && `Сейчас ${plan.doseG} г. `}Укажите другую дозу больше нуля. Температура {planValue(plan, 'tempC', ' °C') ?? 'не указана'}</>
       }, вода {plan.waterG} г, помол и проливы останутся прежними.</p>}
       {duplicate && <p role="status">Такая проба уже есть. Выберите «Продолжить пробу».</p>}
       <button type="button" className="btn" disabled={!valid || !!duplicate} onClick={() => startTrial()}>{trialInput[field].action}</button>
     </>}
-  </> : null
+  </ManualFrame> : null
+
+  function resumeExact(id: string) {
+    const current = readDecision(log)
+    if (!mayResume(current)) {
+      setDecision(current)
+      setError(current === 'Не повторять'
+        ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
+        : 'Не удалось подтвердить текущий выбор. Обновите журнал перед продолжением.')
+      return
+    }
+    if (!resumeTrial?.open(id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
+  }
+  const answerChange = (yes: boolean) => {
+    setWantsChange(yes)
+    setError('')
+    if (yes && decision !== 'Доработать') {
+      setImprove(undefined)
+      setClarify(undefined)
+      setGuidedGrind('')
+    }
+  }
 
   const trialProposal = tasteProposal?.kind === 'trial' ? tasteProposal : undefined
   const trialDuplicate = trialProposal ? duplicateFor(trialProposal.field, trialProposal.value) : undefined
   const startProposed = trialProposal
-    ? () => startTrial({ field: trialProposal.field, value: trialProposal.value })
+    ? () => {
+      // Recompute against current profile before acting on the displayed hypothesis.
+      const fresh = proposeTasteTrial(plan, tasteAnswers, loadProfile().grinder)
+      if (fresh.kind !== 'trial' || fresh.field !== trialProposal.field || fresh.value !== trialProposal.value) {
+        setError('Предложение изменилось. Выберите цель заново.')
+        return
+      }
+      startTrial({ field: fresh.field, value: fresh.value })
+    }
     : undefined
 
-  return <section className="cup-decision" aria-label="Быстрая оценка">
+  const selectedGoal = guidedFirst && guidedOpen ? improveOptions.find(item => item.value === effectiveImprove) : undefined
+  const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочется ли что-то изменить?">
+    <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
+    <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
+  </div>
+  const GoalFrame = guidedFirst ? 'details' : Fragment
+  const numericField = trialProposal?.field === 'doseG' || trialProposal?.field === 'waterG' || trialProposal?.field === 'tempC' ? trialProposal.field : undefined
+  const numericSuffix = numericField === 'tempC' ? ' °C' : ' г'
+  const numericBefore = numericField ? planValue(plan, numericField, numericSuffix) : undefined
+  const briefReason = trialProposal && (effectiveImprove === 'too-strong' || effectiveImprove === 'too-weak')
+    ? numericField === 'doseG' ? (trialProposal.value < plan.doseG ? 'Меньше кофе при той же воде: проверим крепость.' : 'Больше кофе при той же воде: проверим насыщенность и тело.')
+      : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Меньше воды при той же дозе: проверим насыщенность и тело.' : 'Больше воды при той же дозе: проверим крепость.')
+        : trialProposal.why
+    : trialProposal?.why
+  const saveRecipe = decision !== 'Не повторять' && decision !== 'Доработать' &&
+    <button type="button" className="btn secondary cup-save" onClick={onSave}>
+      {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
+    </button>
+  const compactStored = study && guidedFirst
+  const storedLocked = decision === 'Не повторять' || decision === undefined
+  const StoredFrame = compactStored ? 'details' : Fragment
+  const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
+  return <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
-      {doseTrialIntent ? 'Новая проба V60: один параметр' : 'Что дальше?'}
+      {doseTrialIntent ? 'Новая проба V60: один параметр' : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочется ли что-то изменить?') : 'Что дальше?'}
     </h2>
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&
       <p className="small">Для этой чашки выбрано «Не повторять». Чтобы всё же сделать пробу, сначала измените свой выбор.</p>}
-    <div className="cup-options">
-      {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
-        disabled={decision === undefined} onClick={() => choose(option)}>{option}</button>)}
-    </div>
+    {!selectedGoal && answerRow}
+    {guidedFirst && doseTrialIntent && wantsChange === false && showTrial && <button type="button" className="btn secondary" onClick={() => answerChange(true)}>Выбрать другую цель</button>}
+    {guidedFirst && decision === 'Не повторять' && !doseTrialIntent &&
+      <p className="small">Выбрано «Не повторять». Чтобы открыть новую пробу, сначала измени этот выбор.</p>}
     {decision === undefined &&
       <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
     {error && <p role="alert">{error}</p>}
@@ -340,54 +449,112 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             <option key={recipe.id} value={recipe.id}>{trialLabel(recipe)}</option>)}
         </select>
       </label>}
-    {resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => {
-      const current = readDecision(log)
-      if (!mayResume(current)) {
-        setDecision(current)
-        setError(current === 'Не повторять'
-          ? 'Для этой чашки выбрано «Не повторять». Проба не открыта.'
-          : 'Не удалось подтвердить текущий выбор. Обновите журнал перед продолжением.')
-        return
-      }
-      if (!resumeTrial.open(pending.id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
-    }}>Продолжить пробу · {trialLabel(pending)}</button>}
-    {decision === 'Доработать' && !doseTrialIntent && <div className="taste-guided" aria-label="Следующая проба">
-      <h3>Что понравилось? <small>необязательно</small></h3>
-      <div className="lotChips" role="group" aria-label="Что понравилось">
-        {likedOptions.map(([option, label]) => <button key={option} type="button"
-          className={'chip' + (liked.includes(option) ? ' on' : '')}
-          aria-pressed={liked.includes(option)} onClick={() => toggleLiked(option)}>{label}</button>)}
-      </div>
-      <h3>Что хочется улучшить?</h3>
+    {resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => resumeExact(pending.id)}>Продолжить пробу · {trialLabel(pending)}</button>}
+    {guidedOpen && <div className="taste-guided" aria-label="Следующая проба">
+      {!selectedGoal && <h3 ref={guidedFirst ? goalHeading : undefined} tabIndex={guidedFirst ? -1 : undefined}>Что хочется улучшить?</h3>}
+      <GoalFrame {...(guidedFirst ? {className: 'guided-goal-choice', ref: goalDetails, open: selectedGoal ? undefined : true} : {})}>
+      {guidedFirst && <summary ref={goalSummary} hidden={!selectedGoal}>Цель: <strong>{selectedGoal?.label}</strong> · Изменить</summary>}
+      {selectedGoal && answerRow}
       {recordedTaste && <p className="small">Уже отмечено: {TASTE_LABEL[recordedTaste]}.</p>}
       <div className="lotChips" role="group" aria-label="Что хочется улучшить">
         {improveOptions.map(option => <button key={option.value} type="button"
           className={'chip' + (effectiveImprove === option.value ? ' on' : '')}
           aria-pressed={effectiveImprove === option.value} onClick={() => pickImprove(option.value)}>{option.label}</button>)}
       </div>
+      <details className="taste-liked">
+        <summary>Что понравилось? <small>{liked.length ? `выбрано: ${liked.length}` : 'необязательно'}</small></summary>
+        <div className="lotChips" role="group" aria-label="Что понравилось">
+          {likedOptions.map(([option, label]) => <button key={option} type="button"
+            className={'chip' + (liked.includes(option) ? ' on' : '')}
+            aria-pressed={liked.includes(option)} onClick={() => toggleLiked(option)}>{label}</button>)}
+        </div>
+      </details>
+      </GoalFrame>
       {tasteProposal?.kind === 'question' && <fieldset className="taste-question">
         <legend>{tasteProposal.question}</legend>
         {tasteProposal.options.map(option => <button key={option.value} type="button"
           className={'chip' + (clarify === option.value ? ' on' : '')}
           aria-pressed={clarify === option.value} onClick={() => setClarify(option.value)}>{option.label}</button>)}
       </fieldset>}
-      {trialProposal && <div className="taste-trial">
+      {trialProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"}>
+        <p className="small"><b>Enso предлагает</b></p>
+        <h3>{trialProposal.title}</h3>
+        {guidedFirst && numericField ? <div className="guided-parameter">
+          <span>{numericField === 'doseG' ? 'Кофе' : numericField === 'waterG' ? 'Вода' : 'Температура'}</span>
+          <div className="guided-values"><div><small>Было</small><strong>{numericBefore ?? '—'}</strong></div><span aria-hidden="true">→</span><div><small>Проба</small><strong>{trialProposal.value}{numericSuffix}</strong></div></div>
+        </div> : <dl>
+          <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
+          <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
+        </dl>}
+        <p className="small">{briefReason}</p>
+        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {trialProposal.unchanged.slice(0, 2).join(' · ')}. <b>Проба, не гарантия.</b></p> : <>
+          <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
+          <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
+        </>}
+        {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
+        {trialDuplicate && <p role="status">Такая проба уже есть.</p>}
+        <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
+          {trialDuplicate
+            ? <button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button>
+            : <button type="button" className="btn" onClick={() => startProposed?.()}>Попробовать этот вариант</button>}
+          {declineAction}
+        </div>
+        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+          {guidedFirst && <><dl><div><dt>Было</dt><dd>{trialProposal.was}</dd></div><div><dt>Проба</dt><dd>{trialProposal.next}</dd></div></dl>
+            <p className="small">{trialProposal.why}</p>
+            <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
+            <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p></>}
+          <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
+        </details>
+      </div>}
+      {trialProposal && !guidedFirst && <div className="taste-trial">
+        <p className="small"><b>Enso предлагает</b></p>
         <h3>{trialProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
           <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>
+        <p className="small">{trialProposal.why}</p>
         <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
+        <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
         <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
-          <p className="small">{trialProposal.why}</p>
         </details>
         {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
         {trialDuplicate
-          ? <p role="status">Такая проба уже есть. Продолжи её ниже.</p>
+          ? <><p role="status">Такая проба уже есть.</p><button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button></>
           : <button type="button" className="btn" onClick={() => startProposed?.()}>Попробовать этот вариант</button>}
       </div>}
-      {guidedGrindProposal && <div className="taste-trial">
+      {guidedGrindProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"}>
+        <p className="small"><b>Enso предлагает</b></p>
+        <h3>{guidedGrindProposal.title}</h3>
+        <dl>
+          <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
+          <div><dt>Шаг</dt><dd>{guidedGrindProposal.next}</dd></div>
+        </dl>
+        <p className="small">Сухость не доказывает переэкстракцию. <b>Проба, не гарантия.</b></p>
+        <p className="small guided-locked-essential">Без изменений: {guidedGrindProposal.unchanged.slice(0, 2).join(' · ')}.</p>
+        <p className="small" id={guidedHelpId}>{!sameGrinder ? 'Профиль не подтверждён: сверь ту же кофемолку. ' : 'Та же кофемолка. '}{guidedValue && !guidedValid ? 'Укажи другую настройку.' : 'Введи свою настройку.'}</p>
+        <label>Настройка для пробного помола
+          <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind} placeholder={guidedGrindProposal.was}
+            aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
+            onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
+        </label>
+        {guidedDuplicate && <p role="status">Такая проба уже есть. Продолжи её.</p>}
+        <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
+          {guidedDuplicate
+            ? <button type="button" className="btn" onClick={() => resumeExact(guidedDuplicate.id)}>Продолжить этот вариант · {trialLabel(guidedDuplicate)}</button>
+            : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue})}>Попробовать более крупный помол</button>}
+          {declineAction}
+        </div>
+        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+          <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
+          <p className="small">{guidedGrindProposal.why}</p>
+          <p className="small"><b>Что сравнить:</b> {guidedGrindProposal.compare}</p>
+        </details>
+      </div>}
+      {guidedGrindProposal && !guidedFirst && <div className="taste-trial">
+        <p className="small"><b>Enso предлагает</b></p>
         <h3>{guidedGrindProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
@@ -405,20 +572,28 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
         </label>
         {guidedDuplicate
-          ? <p role="status">Такая проба уже есть. Продолжи её.</p>
+          ? <><p role="status">Такая проба уже есть. Продолжи её.</p><button type="button" className="btn" onClick={() => resumeExact(guidedDuplicate.id)}>Продолжить этот вариант · {trialLabel(guidedDuplicate)}</button></>
           : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue})}>Попробовать более крупный помол</button>}
       </div>}
       {tasteProposal?.kind === 'none' && <>
         <p className="small"><b>{tasteProposal.title}.</b> {tasteProposal.reason}</p>
         {tasteProposal.needsGrinder && <button type="button" className="btn secondary" onClick={startNewBaseCup}>Новая базовая чашка с текущей кофемолкой</button>}
       </>}
+      {guidedFirst && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
-    {showTrial && (doseTrialIntent
-      ? manualTrial
-      : <details className="taste-manual">
+    {showTrial && <details className="taste-manual">
         <summary>Настроить вручную</summary>
         {manualTrial}
-      </details>)}
+      </details>}
+    <StoredFrame {...(compactStored ? {className: 'guided-stored-decision', open: storedLocked ? true : undefined} : {})}>
+      {compactStored && <summary ref={storedSummary} hidden={storedLocked}>Отметка чашки · {decision ?? 'не указана'}</summary>}
+      {guidedFirst && <p className="small">Отметка для чашки — отдельный выбор:</p>}
+      <div className="cup-options cup-stored-options" role="group" aria-label="Отметка для чашки">
+        {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
+          disabled={decision === undefined} onClick={() => choose(option)}>{option}</button>)}
+      </div>
+      {compactStored && saveRecipe}
+    </StoredFrame>
     {comparison && source && <details className="journal-comparison" onToggle={event => setComparing(event.currentTarget.open)}>
       <summary>Сравнить с исходной чашкой</summary>
       {waterTrial && <p className="small">
@@ -455,9 +630,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           firstTitle={source.title} secondTitle={log.title} />
       )}
     </details>}
-    {decision !== 'Не повторять' && decision !== 'Доработать' &&
-      <button type="button" className="btn secondary cup-save" onClick={onSave}>
-        {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
-      </button>}
+    {!compactStored && saveRecipe}
   </section>
 }

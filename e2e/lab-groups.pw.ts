@@ -21,10 +21,10 @@ for (const width of [320, 390]) test(`live Lab groups daily tasks and preserves 
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
   const groups = [
-    ['Зерно', 'Зерно', 'Справочник'],
-    ['Вода и оборудование', 'Вода', 'Моя кофемолка'],
-    ['Измерения', 'Анализ помола'],
-    ['Каппинг', 'Каппинг'],
+    ['Каждый день', 'Зерно'],
+    ['Инструменты', 'Вода', 'Моя кофемолка', 'Анализ помола', 'Справочник'],
+    ['Дегустации', 'Каппинг'],
+    ['Дополнительно', 'Настройки'],
   ]
   await expect(main.getByRole('region')).toHaveCount(groups.length)
   for (const [heading, ...tools] of groups) {
@@ -38,16 +38,41 @@ for (const width of [320, 390]) test(`live Lab groups daily tasks and preserves 
       expect(box?.height).toBeGreaterThanOrEqual(44)
     }
   }
+  const extra = main.getByRole('region', { name: 'Дополнительно', exact: true })
+  await expect(extra.locator('details')).toHaveCount(2)
+  await expect(extra.locator('details[open]')).toHaveCount(0)
+  await expect(extra.getByText('Эксперимент · показания R2 не сохраняются', { exact: true })).toBeVisible()
   await expect(main.getByText('AI-тест', { exact: true })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Настройки AI', exact: true })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   expect(unwanted).toEqual([])
   expect(cuppingStatus).toEqual([])
+  for (const theme of ['light','dark']) {
+    await page.locator('html').evaluate((html,theme) => html.setAttribute('data-theme',theme), theme)
+    const ratios = await main.locator('.bmux-lab-group h2, .bmux-lab-primary .bmux-lab-link strong').evaluateAll(nodes =>
+      nodes.map(node => {
+        const luminance = (rgb: string) => {
+          const values = rgb.match(/\d+(?:\.\d+)?/g)!.slice(0,3).map(Number)
+          return values.map(v => v/255).map(v=>v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4)
+            .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
+        }
+        let background: Element|null=node
+        while(background && getComputedStyle(background).backgroundColor === 'rgba(0, 0, 0, 0)') background=background.parentElement
+        const text = luminance(getComputedStyle(node).color)
+        const bg = luminance(getComputedStyle(background ?? document.body).backgroundColor)
+        return (Math.max(text,bg)+.05)/(Math.min(text,bg)+.05)
+      }))
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5)
+  }
   // Primary destinations are one tap; browser Back uses the existing hashes.
-  for (const [name, hash] of [['Зерно', '#/beans'], ['Вода', '#/lab/water'], ['Каппинг', '#/cupping']]) {
+  for (const [name, hash] of [['Зерно', '#/beans'], ['Вода', '#/lab/water'], ['Каппинг', '#/cupping'],
+    ['Моя кофемолка', '#/grinder'], ['Анализ помола', '#/grind']]) {
     await main.getByRole('button', { name, exact: true }).click()
     await expect.poll(() => new URL(page.url()).hash).toBe(hash)
+    const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current','page')
     await page.goBack()
     await expect.poll(() => new URL(page.url()).hash).toBe('#/lab')
     await expect(main.getByRole('heading', { name: 'Лаборатория', exact: true })).toBeVisible()
@@ -55,7 +80,10 @@ for (const width of [320, 390]) test(`live Lab groups daily tasks and preserves 
   const bean = main.getByRole('button', { name: 'Зерно', exact: true })
   await bean.focus()
   await page.keyboard.press('Tab')
-  await expect(main.getByRole('button', { name: 'Справочник', exact: true })).toBeFocused()
+  for (const name of ['Вода','Моя кофемолка','Анализ помола','Справочник']) {
+    await expect(main.getByRole('button', { name, exact: true })).toBeFocused()
+    if (name !== 'Справочник') await page.keyboard.press('Tab')
+  }
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/lab\/glossary$/)
   await page.goBack()

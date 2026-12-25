@@ -9,6 +9,12 @@ import { largestClosedPour } from './switchCapacity'
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
 export type Decision = typeof decisions[number]
 
+/** A local trial request may proceed without saving a repeat decision; an
+ * explicit no-repeat or an unreadable decision is always a veto. */
+export function canOpenGuidedTrial(choice: Decision | null | undefined) {
+  return choice !== undefined && choice !== 'Не повторять'
+}
+
 // Keep personal intent out of BrewLog, ratings, sensory evidence and sync.
 export const decisionKey = (log: BrewLog) => 'brewmate.decision.v1.' + JSON.stringify([log.id, log.createdAt])
 export const sourceKey = (recipeId: string) => 'brewmate.trial-source.v1.' + recipeId
@@ -246,6 +252,28 @@ export type TasteProposal =
   | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string }
   | { kind: 'none'; title: string; reason: string; needsGrinder?: boolean }
 
+/** A sensory comparison in a finished portion, independent of the next-brew
+ * proposal. No plan, dose, extraction or measurement is modified. */
+export type InCupTasteProposal =
+  | { kind: 'confirm-intensity' }
+  | { kind: 'confirm-cup' }
+  | { kind: 'in-cup'; beverageG: number; addedWaterG: number; compare: string }
+
+export function proposeInCupTasteTrial(answers: TasteAnswers, explicitlyIntense?: boolean,
+  cupAvailable?: boolean): InCupTasteProposal | undefined {
+  if (answers.improve !== 'too-strong') {
+    const canClarify = (answers.improve === 'sour' && answers.clarify === 'sharp') ||
+      answers.improve === 'low-sweetness' || (answers.improve === 'bitter' && answers.clarify !== 'dry')
+    if (!canClarify) return
+    if (explicitlyIntense !== true) return { kind: 'confirm-intensity' }
+  }
+  if (cupAvailable !== true) return { kind: 'confirm-cup' }
+  const compare = answers.improve === 'sour' ? 'кислотность и крепость'
+    : answers.improve === 'low-sweetness' ? 'сладость и крепость'
+      : answers.improve === 'bitter' ? 'горечь и крепость' : 'вкус и крепость'
+  return { kind: 'in-cup', beverageG: 100, addedWaterG: 5, compare }
+}
+
 const round1 = (value: number) => Math.round(value * 10) / 10
 
 /**
@@ -270,7 +298,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
       if (next.waterG > plan.waterG && (!bothKnown || after > before)) return {
         kind: 'none', title: 'Не предлагаю увеличивать залив',
         reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
-          'Вместимость воронки не подтверждена. Можно добавить немного воды в уже готовую чашку и сравнить вкус, не меняя заваривание.',
+          'Вместимость воронки не подтверждена.',
       }
       if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
     }
@@ -301,11 +329,11 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     if (plan.method === 'hario-switch') {
       const value = Math.round(plan.waterG * 1.05)
       return trial('waterG', value, 'Проверить менее крепкую чашку',
-        `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Добавим воды без изменения дозы${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
+        `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Проверим, изменится ли насыщенность при увеличении воды без изменения дозы${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
     }
     const value = round1(plan.doseG * 0.95)
     return trial('doseG', value, 'Проверить менее крепкую чашку',
-      `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Уменьшим дозу при той же воде${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
+      `Крепко — это про интенсивность, не обязательно про недоэкстракцию. Проверим, изменится ли насыщенность при меньшей дозе и той же воде${likedFlavor ? '; сравним, сохранился ли вкус, который понравился' : ''}.`)
   }
   if (answers.improve === 'too-weak') {
     if (plan.method === 'hario-switch') {

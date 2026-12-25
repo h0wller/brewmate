@@ -195,7 +195,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 }
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
-  test('J150-R2-01: leaving the open companion exposes the focused save button at ' + viewport.width + 'x' + viewport.height, async ({ page }, testInfo) => {
+  test('J150-R2-01: closing the Enso glossary exposes the focused save button at ' + viewport.width + 'x' + viewport.height, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport)
     const tabTo = async (target: import('@playwright/test').Locator, key = 'Tab') => {
       for (let i = 0; i < 80; i++) {
@@ -204,77 +204,33 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       }
       await expect(target).toBeFocused()
     }
-    const exercise = async (legacyScroll: boolean) => {
-      // A fresh document for each CSS comparison; same-hash navigation retains React state.
-      await page.goto('about:blank')
-      await page.goto('/#/brew/new')
-      const title = page.getByRole('textbox', { name: 'Название', exact: true })
-      const fab = page.getByRole('button', { name: 'Открыть компаньона', exact: true })
-      const panel = page.locator('.companion-panel')
-      const save = page.getByRole('button', { name: 'Сохранить', exact: true })
-      await expect(title).toBeVisible()
-      if (legacyScroll) {
-        // Diagnostic comparison only: restore the two pre-eb9be7a scroll
-        // values, without modifying the actual panel or editor DOM.
-        await page.addStyleTag({ content: 'html:has(.recipeEditor) { scroll-padding-bottom: auto !important; } #root:has(.recipeEditor) { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }' })
-      }
-      await tabTo(title)
-      await page.keyboard.type('Companion focus ' + viewport.width)
-      await tabTo(fab)
-      await page.keyboard.press('Space')
-      await expect(panel).toBeVisible()
-      await tabTo(panel.getByRole('button', { name: 'Объяснить термин', exact: true }))
-      await page.keyboard.press('Space')
-      const message = panel.locator('.companion-msg.assistant').last()
-      await expect(message).toBeVisible()
-      const reply = await message.innerText()
-      const input = panel.getByRole('textbox', { name: 'Вопрос компаньону' })
-      await tabTo(input)
-      await page.keyboard.type('Несохранённый вопрос')
-      await expect(input).toHaveValue('Несохранённый вопрос')
-      await tabTo(fab, 'Shift+Tab')
-      await expect(panel).toBeVisible()
-      await page.keyboard.press('Shift+Tab')
-      await expect(save).toBeFocused()
-      const geometry = await save.evaluate(el => {
-        const rect = el.getBoundingClientRect()
-        const overlay = document.querySelector('.companion-panel')
-        const hits = [0.2, 0.5, 0.8].flatMap(y => [0.2, 0.5, 0.8].map(x => {
-          const px = rect.left + rect.width * x
-          const py = rect.top + rect.height * y
-          const hit = document.elementFromPoint(px, py)
-          return { x: px, y: py, clear: hit === el || el.contains(hit), hit: hit?.className ?? null }
-        }))
-        return { rect: rect.toJSON(), panel: overlay?.getBoundingClientRect().toJSON() ?? null, hits,
-          active: document.activeElement === el, scrollY: window.scrollY,
-          padding: getComputedStyle(document.getElementById('root')!).paddingBottom,
-          scrollPadding: getComputedStyle(document.documentElement).scrollPaddingBottom }
-      })
-      return { geometry, fab, panel, save, input, reply }
-    }
-    const before = await exercise(true)
-    const current = await exercise(false)
-    console.log('J150-R2-01 geometry ' + JSON.stringify({ viewport, previousCss: before.geometry, currentCss: current.geometry }))
-    await testInfo.attach('companion-hit-test', { body: JSON.stringify({ viewport, previousCss: before.geometry, currentCss: current.geometry }, null, 2), contentType: 'application/json' })
-    expect(current.geometry.active).toBe(true)
-    expect(current.geometry.hits.filter(hit => hit.clear), JSON.stringify(current.geometry)).toHaveLength(9)
-
-    // The user can reopen the companion without losing its unsent question
-    // or the deterministic answer. No external AI request is necessary.
-    await expect(current.panel).toBeHidden()
-    await page.keyboard.press('Tab')
-    await expect(current.fab).toBeFocused()
+    await page.goto('/#/brew/new')
+    const title = page.getByRole('textbox',{name:'Название',exact:true})
+    await tabTo(title)
+    await page.keyboard.type('Enso focus '+viewport.width)
+    const tip = page.getByRole('button',{name:/Что такое/}).first()
+    await tabTo(tip)
     await page.keyboard.press('Space')
-    await expect(current.panel).toBeVisible()
-    await expect(current.input).toHaveValue('Несохранённый вопрос')
-    await expect(current.panel.locator('.companion-msg.assistant').last()).toHaveText(current.reply)
-    await tabTo(current.fab, 'Shift+Tab')
-    await page.keyboard.press('Shift+Tab')
-    await expect(current.save).toBeFocused()
+    await expect(page.getByRole('tooltip')).toContainText('Enso')
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    const save = page.getByRole('button',{name:'Сохранить',exact:true})
+    await tabTo(save)
+    const hits = await save.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return [0.2,0.5,0.8].flatMap(y=>[0.2,0.5,0.8].map(x=>{
+        const hit=document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)
+        return hit===el||el.contains(hit)
+      }))
+    })
+    await testInfo.attach('enso-save-hit-test',{body:JSON.stringify(hits),contentType:'application/json'})
+    expect(hits).toEqual(Array(9).fill(true))
+    await expect(page.locator('.companion-fab,.companion-panel')).toHaveCount(0)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/#\/recipes$/)
-    const recipes = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
-    expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Companion focus ' + viewport.width })]))
+    const recipes=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))
+    expect(recipes).toEqual(expect.arrayContaining([expect.objectContaining({title:'Enso focus '+viewport.width})]))
+
   })
 }
 

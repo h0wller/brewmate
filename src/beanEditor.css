@@ -100,3 +100,17 @@
 .compact-explainer { min-width: 0; overflow-wrap: anywhere; }
 .compact-explainer > summary { cursor: pointer; min-height: 44px; padding-block: 9px; }
 .compact-explainer > p { margin-block: 4px 6px; }
+
+/* Existing beans are a brewing starting point. Details remain native and
+   editable on request, rather than a long prerequisite to the recipe. */
+.bean-brew-first .bean-identity { margin-block: 4px 8px; overflow-wrap: anywhere; }
+.bean-brew-first > .bean-passport { margin-block: 4px 6px; border-block-end: 1px solid var(--bmux-border); }
+.bean-brew-first .bean-passport > section { padding-block: 4px 12px; }
+.bean-brew-selection > h2 { margin-block: 4px 6px; }
+.bean-brew-selection > .beanChoices { margin-block: 4px 8px; gap: 6px; }
+.bean-brew-context { margin-block: 4px; }
+.bean-brew-context > summary { overflow-wrap: anywhere; padding-block: 4px; }
+.bean-brew-context > summary > .small { margin: 0; }
+
+.bean-brew-first :is(input, textarea, select) { color: var(--bmux-text); }
+html:has(.bean-brew-first) { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); }

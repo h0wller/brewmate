@@ -1,3 +1,4 @@
+import { openBeanPassport, openBeanContext } from './bean-disclosures'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 // Genuine decodable image; proxy responses use its actual contract, not BYOK chat payloads.
@@ -31,6 +32,7 @@ async function open(page: Page, width: number) {
   await page.goto('/#/beans/lot')
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
+  await openBeanPassport(page)
   await expect(nameInput(page)).toHaveValue('Исходное зерно')
   await page.getByRole('button', { name: 'V60', exact: true }).click()
   await page.getByRole('button', { name: '15 г', exact: true }).click()
@@ -135,6 +137,7 @@ for (const width of [320, 390]) {
     const recipes = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
     await upload(page)
     const old = await req.take(1)
+    await openBeanContext(page)
     await page.getByLabel('Плановая вода', { exact: true }).selectOption('profile:mix')
     await page.getByLabel('Настройка помола', { exact: true }).fill('50 кликов')
     await old('Старая вода')
@@ -160,6 +163,7 @@ for (const width of [320, 390]) {
     await expect(nameInput(page)).toHaveCount(0)
     await old('Устаревший ответ')
     await page.goto('/#/beans/lot')
+    await openBeanPassport(page)
     await expect(nameInput(page)).toHaveValue('Исходное зерно')
     expect(await raw(page)).toBe(before)
   })

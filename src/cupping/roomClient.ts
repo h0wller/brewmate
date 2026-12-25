@@ -63,7 +63,8 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
 
 const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
 
-const slot = (id: string) => 'bm-room-session:' + id
+const slotPrefix = 'bm-room-session:'
+const slot = (id: string) => slotPrefix + id
 const hostedPrefix = 'bm-room-hosted:'
 const endedSlot = (id:string) => 'bm-room-ended:'+id
 export function markRoomEnded(id:string,reason:'cancelled'|'expired'|'archived') { localStorage.setItem(endedSlot(id),reason) }
@@ -150,6 +151,27 @@ export function activeHostedRooms():HostedRoom[] {
 
 export function activeHostedRoom():string|undefined {
   return activeHostedRooms()[0]?.id
+}
+
+/** List local guest invitations, not server-confirmed seats; never create or transmit credentials here. */
+export function activeGuestRooms():string[] {
+  try {
+    const ids:string[] = []
+    for(let i=0;i<localStorage.length;i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(slotPrefix)) continue
+      const id = key.slice(slotPrefix.length)
+      if (!validToken(id)) continue
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+        if (saved?.kind !== 'guest' || !validToken(saved.key)) continue
+        const ended = localStorage.getItem(endedSlot(id))
+        if (ended === 'cancelled' || ended === 'expired' || (ended === 'archived' && readRoomReport(id))) continue
+        ids.push(id)
+      } catch { /* A malformed seat never authorizes a new one. */ }
+    }
+    return ids.sort()
+  } catch { return [] }
 }
 
 export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promise<LobbyView> {

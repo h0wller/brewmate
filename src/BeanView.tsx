@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import './beanEditor.css'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
@@ -15,7 +15,7 @@ import { BREWING_PRINCIPLES, BREW_KNOWLEDGE } from './beans/knowledge'
 import { findLotReference } from './beans/lotReference'
 import { PRESET_DISCLAIMER, PRESET_ADJUSTMENT_LIMIT, PRESET_EVIDENCE } from './beans/presetEvidence'
 import { recipeFromBestHistoricalBrew, summarizeBeanHistory } from './beans/dialIn'
-import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
+import { selectSameLotPlan, selectOtherDoseLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { SameLotRecipeCard } from './beans/SameLotRecipeCard'
 import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
 import { RoasterRecipeCard } from './beans/RoasterRecipeCard'
@@ -100,7 +100,15 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const [manualGrind, setManualGrind] = useState<{ key: string; setting: string }>()
   const [moccamasterMode, setMoccamasterMode] = useState<MoccamasterMode>(selection?.moccamasterMode ?? (onStarterBrew ? 'standard' : 'manual-prewet'))
   const moccamasterModeGroup = useId()
-  const basicsTitle = useId()
+  const [passportOpen, setPassportOpen] = useState(recipeBlocked)
+  const passportSummary = useRef<HTMLElement>(null)
+  const focusPassport = useRef(false)
+  useLayoutEffect(() => {
+    if (!onStarterBrew && focusPassport.current) {
+      focusPassport.current = false
+      passportSummary.current?.focus()
+    }
+  }, [onStarterBrew])
   const fieldId = useId()
   const brewTitle = useId()
   const [elevationText, setElevationText] = useState(() => formatBeanElevation(bean.elevationM))
@@ -179,8 +187,16 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     waterTdsBand: water ? waterTdsBandFromKey(water) : undefined, ...planContext,
   } : undefined
   const sameLot = lotContext ? selectSameLotPlan(history, lotContext, readDecision) : undefined
+  const otherDose = !sameLot && lotContext ? selectOtherDoseLotPlan(history, lotContext, readDecision) : undefined
   const locale = onStarterBrew ? previewLocale(window.location.search) : 'ru'
   const english = locale === 'en'
+  const otherDoseHint = otherDose && lotContext && <p className="small" role="note" aria-label={english ? 'Different dose in the journal' : 'Другая доза в журнале'}>
+    {english
+      ? `Journal plan: ${englishCoffeeGrams(otherDose.plan.doseG)}; selected: ${englishCoffeeGrams(lotContext.doseG)}. Reference only, not applied. `
+      : `В журнале есть план на ${otherDose.plan.doseG} г; выбрано ${lotContext.doseG} г. План не подставлен. `}
+    <a href={formatRoute({ name: 'entry', id: otherDose.log.id })}>{english ? 'Open the brew' : 'Открыть чашку'}</a>
+    {previousV60?.id === otherDose.log.id && !onStarterBrew && <> · <a href={formatRoute({ name: 'entry', id: otherDose.log.id, intent: 'dose-trial' })}>Изменить один параметр</a></>}
+  </p>
   const lotCard = sameLot && lotContext && <SameLotRecipeCard locale={locale} selected={sameLot} blocked={recipeBlocked}
     onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
   const roaster = !sameLot && lotContext ? selectRoasterPlan(recipes, lotContext, deleted) : undefined
@@ -477,9 +493,10 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         </>}
         <details><summary>{english ? `Coffee dose · ${doseOk ? englishCoffeeGrams(dose) : 'set a dose'}` : `Доза кофе · ${doseOk ? `${dose} г` : 'указать'}`}{method === 'moccamaster' ? (english ? ' and mode' : ' и режим') : ''}</summary>{doseControls}{moccamasterControls}</details>
         {sourceCard}
+        {otherDoseHint}
         {sourceCard ? <details><summary>{english ? 'View the starting recipe' : 'Посмотреть стартовый рецепт'}</summary>{starterCard}</details> : starterCard}
       </>}
-      <button type="button" className="btn secondary" onClick={onOpenFull}>{english ? 'All coffee details' : 'Все настройки зерна'}</button>
+      <button type="button" className="btn secondary" onClick={() => { focusPassport.current = true; setPassportOpen(true); onOpenFull?.() }}>{english ? 'All coffee details' : 'Все настройки зерна'}</button>
     </div>
   }
 
@@ -489,30 +506,27 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       : 'Базовый план BrewMate для выбранного метода и дозы.')
     : undefined
 
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  const PassportFrame = study ? 'div' : Fragment
+  const identity = [bean.origin?.trim(), bean.process && beanProcessLabel(bean.process), bean.roastLevel && LEVEL_LABEL[bean.roastLevel],
+    bean.roastDate && (days !== null ? `Обжарке ${days} дн.` : 'Проверь дату обжарки')].filter(Boolean).join(' · ')
   return (
-    <div className="beanEditor">
+    <div className="beanEditor bean-brew-first">
       <div className="beanActions">
         <button type="button" className="back" onClick={onBack}>← Зерно</button>
         <button type="button" className="btn beanDone" disabled={recipeBlocked} onClick={onBack}>Готово</button>
       </div>
+      <PassportFrame {...(study ? {className:'study-passport'} : {})}>
+      {study && <div className="study-ticket-label"><span>Паспорт зерна</span><span>{bean.roastDate ? 'Обж. ' + bean.roastDate : 'Дата не указана'}</span></div>}
       <h1>{bean.name || 'Новое зерно'}</h1>
       <p className="small" role="status">
-        {recipeBlocked ? 'Изменения ещё не сохранены.' : 'Изменения сохраняются автоматически на этом устройстве.'}
+        {recipeBlocked ? 'Изменения ещё не сохранены.' : 'Автосохранение на устройстве.'}
       </p>
 
-      {!sameLot && previousV60 && !/\p{Surrogate}/u.test(previousV60.id) &&
-        <section aria-label="Удачная чашка V60">
-          <h2>Удачная чашка V60</h2>
-          <p style={{ overflowWrap: 'anywhere' }}>{previousV60.label}</p>
-          <p className="small">{Number.isFinite(previousV60.startedAt) && previousV60.startedAt > 0
-            ? new Date(previousV60.startedAt).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
-            : 'Дата заваривания неизвестна'}</p>
-          <a className="btn secondary" href={formatRoute({ name: 'entry', id: previousV60.id })}>Открыть чашку и её план</a>
-          <a href={formatRoute({ name: 'entry', id: previousV60.id, intent: 'dose-trial' })}>Изменить один параметр</a>
-        </section>}
-
-      <section aria-labelledby={basicsTitle}>
-        <h2 id={basicsTitle}>Данные зерна</h2>
+      {identity && <p className="small bean-identity">{identity}</p>}
+      <details className="bean-passport compact-explainer" open={passportOpen} onToggle={event => setPassportOpen(event.currentTarget.open)}>
+        <summary ref={passportSummary}>Данные зерна · редактировать</summary>
+        <section aria-label="Данные зерна">
       <div className="row"><label htmlFor={fieldId + "-name"}>Название</label>
         <input id={fieldId + "-name"} value={bean.name} onChange={e => set({ name: e.target.value })} placeholder="Эфиопия Иргачефф" /></div>
 
@@ -588,17 +602,38 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         <textarea id={fieldId + "-notes"} value={bean.notes ?? ''} onChange={e => set({ notes: e.target.value })}
           placeholder="Дескрипторы, впечатления…" />
       </details>
-      </section>
+        </section>
+      </details>
+      </PassportFrame>
 
-      <section aria-labelledby={brewTitle}>
-        <h2 id={brewTitle}>Рецепт для этого зерна</h2>
-        <p className="small">Для сохранения зерна выбирать метод и дозу не нужно.</p>
-      <div className="small">1. Метод заваривания</div>
-      {methodChips}
-      <div className="small">2. Доза кофе</div>
-      {doseControls}
+      <section className="bean-brew-selection" aria-labelledby={brewTitle}>
+        <h2 id={brewTitle}>{study ? 'Заваривание' : 'Рецепт для этого зерна'}</h2>
+        {passportOpen && <p className="small">Для сохранения зерна выбирать метод и дозу не нужно.</p>}
+      {study ? <label className="study-method">Метод заваривания
+            <select className="select" value={method ?? ''} onChange={event => {
+              const next = event.target.value as MethodKey | ''
+              if (next) chooseMethod(next)
+              else if (method) chooseMethod(method)
+            }}>
+              <option value="">Не выбран</option>
+              {(Object.keys(METHODS) as MethodKey[]).map(m => <option value={m} key={m}>{METHODS[m].label}</option>)}
+            </select>
+          </label>
+        : <><div className="small">Метод заваривания</div>{methodChips}</>}
+      {study ? <div className="study-dose">
+        <span>Доза кофе, г</span>
+        <NumField value={dose} onValue={chooseDose} decimal label="Своя доза, г" placeholder="г" />
+        <details><summary>Частые дозы</summary>
+          <div className="doseRow">{DOSES.map(d => <button key={d} type="button" className={'chip' + (dose === d ? ' on' : '')} aria-pressed={dose === d} onClick={() => chooseDose(d)}>{d} г</button>)}</div>
+        </details>
+        {dose !== null && !doseOk && <p className="small" role="alert">Доза от 1 до 500 г</p>}
+      </div> : <><div className="small">Доза кофе</div>{doseControls}</>}
       {moccamasterControls}
-      <div className="small">3. Вода (по желанию)</div>
+      <details className="bean-brew-context compact-explainer">
+        <summary>Вода и кофемолка
+          <span className="small"> · {[planWater?.name ?? (water ? WATER_PROFILES[water].label : 'вода не выбрана'), grinderName ?? 'кофемолка не выбрана'].join(' · ')}</span>
+        </summary>
+        <div className="small">Вода (по желанию)</div>
       {namedWaterControls}
       {!planWater && <>
       <div className="beanChoices" role="group" aria-label="Вода">
@@ -610,13 +645,15 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       </div>
       {water && <div className="small" style={{ marginTop: 0 }}>{WATER_PROFILES[water].sub}</div>}
       </>}
-      {sourceCard}
-
-      <div className="small">4. Кофемолка</div>
+      <div className="small">Кофемолка</div>
       <button type="button" className="card beanGrinder" onClick={onOpenGrinder}>
         <span>🔧 {grinderName ? `Изменить кофемолку: ${grinderName}` : 'Выбрать кофемолку'}</span>
       </button>
       {grinderName && <p className="small">Настройка берётся из твоей калибровки, если она есть.</p>}
+      {grinderName && grindControls}
+      </details>
+      {sourceCard}
+      {otherDoseHint}
 
       {rec && ready ? (
         <section className="card compact-brew-card" aria-label="Стартовый план">
@@ -636,8 +673,6 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
               <div className="small">воды · 1:{rec.ratio}</div>
             </div>
           </div>
-          {planWater && <p className="small"><b>Вода:</b> {planWater.name}</p>}
-          {grindControls}
           {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
           <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
             ...recipeFromBean(bean, method, rec, recipeGrind(rec), dose,
@@ -653,18 +688,18 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
             Учтено: {mainOrigin.considered.join(' · ')}.
             {lotReference && <> «{lotReference.brewing}» — назначение обжарщика, не степень обжарки.</>}
           </p>}
-          <p className="small">{PRESET_DISCLAIMER}</p>
+          <p className="small">{PRESET_DISCLAIMER} {PRESET_ADJUSTMENT_LIMIT}</p>
           {planWater && <p className="small">Плановая вода · {describeWater(planWater)}. Состав не меняет параметры автоматически.</p>}
           <div className="tip">
             <div>{PRESET_EVIDENCE[method].boundary}</div>
             {PRESET_EVIDENCE[method].source && (
               <div><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{PRESET_EVIDENCE[method].source?.label}</a></div>
             )}
-            <div>{PRESET_ADJUSTMENT_LIMIT}</div>
           </div>
           {rec.tips.map((t, i) => <div className="tip" key={i}>• {t}</div>)}
-          <div className="tip">
-            <b>Принципы и источники:</b>
+          <details className="compact-explainer">
+            <summary>Принципы и дополнительные источники</summary>
+            <div className="tip">
             {BREWING_PRINCIPLES.map(principle => (
               <div key={principle.id}>
                 {principle.rule}
@@ -677,14 +712,12 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
           {method === 'moccamaster' && (
             <div className="tip">
               <b>Источники профиля Moccamaster:</b>
-              {BREW_KNOWLEDGE.moccamaster.sources.map(source => (
+              {BREW_KNOWLEDGE.moccamaster.sources.filter(source => source.url !== PRESET_EVIDENCE[method].source?.url).map(source => (
                 <div key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}: {source.title}</a></div>
               ))}
-              <div>{moccamasterMode === 'standard'
-                ? 'Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.'
-                : 'Предсмачивание показано как опциональный эксперимент, а не требование производителя.'}</div>
             </div>
           )}
+          </details>
           <button type="button" className="linkBtn" onClick={onOpenGrindHelp}>Проверить помол по фото</button>
           </details>
           {savedDialIn && (
@@ -776,13 +809,24 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
         <div className="small">Выбери метод и дозу — покажу помол, температуру и воду.</div>
       )}
 
+      {!sameLot && previousV60 && previousV60.id !== otherDose?.log.id && !/\p{Surrogate}/u.test(previousV60.id) &&
+        <section aria-label="Удачная чашка V60">
+          <h2>Удачная чашка V60</h2>
+          <p style={{ overflowWrap: 'anywhere' }}>{previousV60.label}</p>
+          <p className="small">{Number.isFinite(previousV60.startedAt) && previousV60.startedAt > 0
+            ? new Date(previousV60.startedAt).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+            : 'Дата заваривания неизвестна'}</p>
+          <a className="btn secondary" href={formatRoute({ name: 'entry', id: previousV60.id })}>Открыть чашку и её план</a>
+          <a href={formatRoute({ name: 'entry', id: previousV60.id, intent: 'dose-trial' })}>Изменить один параметр</a>
+        </section>}
+
       <div className="small">Фото (по желанию)</div>
       <div className="card" style={{ display: 'block', cursor: 'default' }}>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) onPhoto(f); e.currentTarget.value = '' }} />
         <input ref={pkgRef} type="file" accept="image/*" capture="environment" hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) onPackage(f); e.currentTarget.value = '' }} />
-        <button className="btn" style={{ marginTop: 0 }} disabled={busyAI || !ready || recipeBlocked} onClick={() => pkgRef.current?.click()}>
+        <button className={study ? "btn secondary" : "btn"} style={{ marginTop: 0 }} disabled={busyAI || !ready || recipeBlocked} onClick={() => pkgRef.current?.click()}>
           {busyAI ? '🤖 Думаю…' : '🤖 Фото пачки → AI-рецепт'}
         </button>
         <div className="small" style={{ margin: '6px 0 0' }}>

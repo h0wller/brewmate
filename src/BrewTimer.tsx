@@ -10,6 +10,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
+import { EnsoActor } from './companion/EnsoActor'
+import { initialEnsoGesture } from './companion/ensoGesture'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { LiveBrewChart } from './LiveBrewChart'
@@ -220,6 +222,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
     ? (cur.pourTo - (cur.i > 0 ? rows[cur.i - 1].pourTo : 0)) / cur.duration
     : 0
 
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   // прогресс по граммам, если подключены весы
   const inProgress = status === 'run' || status === 'pause'
   const beyondPlan = (recipe.method === 'hario-switch' || isV60) && inProgress && elapsed >= total
@@ -303,14 +306,20 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         </div>
         {inProgress && !beyondPlan && cur && (
           <div className="now">
-            <div className="note">{cur.note || `Шаг ${cur.i + 1}`}</div>
+            <div className="note">{study && <EnsoActor enabled quiet={false} open={false} busy={false} gesture={initialEnsoGesture} savedCupSequence={0} sceneKey={recipe.id + ':' + status + ':' + stepIndex} />}{cur.note || `Шаг ${cur.i + 1}`}</div>
             {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
-            <div className="sub">
+            {study && cur.pour ? <div className="study-target">
+              <div><span>Цель · долить до</span><strong>{cur.pourTo} <small>г</small></strong></div>
+              <div className="study-target-remaining">
+                {liveG !== null && <span>Сейчас {liveG.toFixed(1)} г</span>}
+                <span>Осталось</span><b>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</b>
+              </div>
+            </div> : <div className="sub">
               {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
               {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}
               осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}
-            </div>
+            </div>}
             {!showLiveChart && cur.pour && flow !== null && (
               <div className="sub">
                 скорость {Math.max(0, flow).toFixed(1)} г/с{planRate > 0 ? ` · по плану ${planRate.toFixed(1)}` : ''}
@@ -414,7 +423,11 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && status === 'done' && onLog && (
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
-        {canControl && showLiveChart && inProgress && <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />}
+        {canControl && showLiveChart && inProgress && (study
+          ? <details className="study-live-chart" open={liveG !== null ? true : undefined}><summary>Кривая пролива · {liveG === null ? 'нет показаний' : 'показания весов'}</summary>
+              <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />
+            </details>
+          : <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />)}
         {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
       <section className="pour-plan" aria-label="План рецепта">

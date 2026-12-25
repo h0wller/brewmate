@@ -1,3 +1,4 @@
+import { openBeanPassport } from '../e2e/bean-disclosures'
 import { expect, test, type Page } from '@playwright/test'
 
 const KEY = 'brewmate.beans.v1'
@@ -34,6 +35,7 @@ test('D1 sibling create Y and stale edit X both survive close and reopen', async
   await page.goto('/#/beans')
   const stale = await context.newPage()
   await stale.goto('/#/beans/' + X.id)
+  await openBeanPassport(stale)
   await expect(name(stale)).toHaveValue(X.name)
   const y = await createY(page)
   expect(await rows(page)).toContainEqual(X)
@@ -57,6 +59,7 @@ test('D6 sibling delete X and stale edit Z cannot resurrect deleted X', async ({
   await page.goto('/#/beans')
   const stale = await context.newPage()
   await stale.goto('/#/beans/' + Z.id)
+  await openBeanPassport(stale)
   await expect(name(stale)).toHaveValue(Z.name)
   await page.getByRole('button', { name: 'Удалить: Synthetic X', exact: true }).click()
   await expect.poll(async () => (await rows(page)).some(r => r.id === X.id)).toBe(false)
@@ -84,6 +87,7 @@ test('positive control fresh sequential create, edit and delete preserve unrelat
   await page.goto('/#/beans')
   const y = await createY(page)
   await page.goto('/#/beans/' + X.id)
+  await openBeanPassport(page)
   await name(page).fill('Sequential X')
   await expect.poll(async () => (await rows(page)).find(r => r.id === X.id)?.name).toBe('Sequential X')
   await page.getByRole('button', { name: '← Зерно', exact: true }).click()

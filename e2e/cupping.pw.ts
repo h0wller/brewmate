@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -355,6 +355,10 @@ test('cupping methods are distinguished before and after saving without rewritin
   await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Сверка SCA')
   await page.getByRole('button', { name: 'Создать', exact: true }).press('Enter')
   await expect(page.getByRole('note')).toHaveText(scaHelp)
+  // A new session opens on its lot names; the progress line belongs to the scoring step.
+  const steps = page.getByRole('navigation', { name: 'Этапы каппинга' })
+  await expect(steps.getByRole('button', { name: 'Лоты', exact: true })).toHaveAttribute('aria-current', 'step')
+  await steps.getByRole('button', { name: 'Оценки', exact: true }).click()
   await expect(page.getByText(/Заполнено: оценки 0\/7/)).toBeVisible()
 
   const key = 'brewmate.cupping.v1'
@@ -589,7 +593,7 @@ for (const width of [320, 390]) {
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), key)).toEqual(saved)
     })
 
-    test(`CVA-103 companion button stays clear of the CVA editor at ${width}px / ${theme}`, async ({ page }) => {
+    test(`CVA-103 Enso silence leaves scales unobstructed at ${width}px / ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
       expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
@@ -606,44 +610,18 @@ for (const width of [320, 390]) {
       await expect(panels).toHaveCount(5)
       await panels.nth(3).locator(':scope > summary').click()
       const select = form.getByRole('combobox', { name: 'Интенсивность: Сладость', exact: true })
-      const fab = page.locator('.companion-fab')
+      await expect(page.locator('.companion-fab,.companion-panel')).toHaveCount(0)
+      await expect(page.getByRole('complementary',{name:'Подсказка Enso'})).toHaveCount(0)
       await select.scrollIntoViewIfNeeded()
-      const fabBox = await fab.boundingBox()
-      const tabsBox = await page.locator('.tabs').boundingBox()
-      expect(fabBox && tabsBox).toBeTruthy()
-      expect(Math.max(0, Math.min(fabBox!.y + fabBox!.height, tabsBox!.y + tabsBox!.height) - Math.max(fabBox!.y, tabsBox!.y))).toBe(0)
-      for (const targetTop of [700, 715, 730, 745]) {
+      for (const targetTop of [700,715,730,745]) {
         const before = await select.boundingBox()
-        await page.evaluate(delta => scrollBy(0, delta), before!.y - targetTop)
-        const s = await select.boundingBox()
-        const f = await fab.boundingBox()
-        expect(s && f).toBeTruthy()
-        const overlapX = Math.max(0, Math.min(s!.x + s!.width, f!.x + f!.width) - Math.max(s!.x, f!.x))
-        const overlapY = Math.max(0, Math.min(s!.y + s!.height, f!.y + f!.height) - Math.max(s!.y, f!.y))
-        expect(overlapX * overlapY, `companion covers sweetness scale at top ${targetTop}`).toBe(0)
-        const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: s!.x + s!.width - 10, y: s!.y + s!.height / 2 })
+        await page.evaluate(delta => scrollBy(0,delta),before!.y-targetTop)
+        const box = (await select.boundingBox())!
+        const hit = await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName,
+          {x:box.x+box.width-10,y:box.y+box.height/2})
         expect(hit).toBe('SELECT')
       }
-      await fab.scrollIntoViewIfNeeded()
-      const docked = await fab.boundingBox()
-      const tabsAfter = await page.locator('.tabs').boundingBox()
-      expect(docked && tabsAfter).toBeTruthy()
-      expect(Math.max(0, Math.min(docked!.y + docked!.height, tabsAfter!.y + tabsAfter!.height) - Math.max(docked!.y, tabsAfter!.y))).toBe(0)
-      const icon = await fab.locator('svg').boundingBox()
-      expect(icon && docked).toBeTruthy()
-      expect(Math.abs(icon!.x + icon!.width / 2 - (docked!.x + docked!.width / 2))).toBeLessThanOrEqual(1)
-      expect(Math.abs(icon!.y + icon!.height / 2 - (docked!.y + docked!.height / 2))).toBeLessThanOrEqual(1)
-      const panel = page.locator('.companion-panel')
-      await fab.click()
-      await expect(panel).toBeVisible()
-      await page.getByRole('button', { name: 'Закрыть', exact: true }).click()
-      await expect(panel).toHaveCount(0)
-      await fab.focus()
-      await page.keyboard.press('Enter')
-      await expect(fab).toHaveAttribute('aria-expanded', 'true')
-      await expect(panel).toBeVisible()
-      await page.getByRole('button', { name: 'Закрыть', exact: true }).click()
-      await expect(panel).toHaveCount(0)
+
     })
   }
 }
@@ -721,6 +699,10 @@ for (const width of [320, 390]) {
       await openSoloCupping(page, method)
       await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Синтетическая проба')
       await page.getByRole('button', { name: 'Создать', exact: true }).click()
+      const steps = page.getByRole('navigation', { name: 'Этапы каппинга' })
+      // A fresh session opens on its lot names; the scores are the next step.
+      await expect(steps.getByRole('button', { name: 'Лоты', exact: true })).toHaveAttribute('aria-current', 'step')
+      await steps.getByRole('button', { name: 'Оценки', exact: true }).click()
       const fit = async () => {
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       }
@@ -733,26 +715,35 @@ for (const width of [320, 390]) {
         await page.getByRole('button', { name: `${name}: чашка 2, зачёт`, exact: true }).click()
         await expect(page.getByRole('button', { name: `${name}: чашка 3, не оценена`, exact: true })).toBeVisible()
       }
-      await page.getByRole('button', { name: 'Аромат: больше', exact: true }).click()
+      // One step up from the bottom of the scale, the value the first stepper press used to set.
+      await page.getByRole('combobox', { name: 'Аромат', exact: true }).selectOption(method === 'sca' ? '6.25' : '0.5')
       await page.getByRole('button', { name: '+ Дефект', exact: true }).click()
       const row = page.locator('.attrRow').filter({ has: page.getByRole('button', { name: 'Удалить дефект' }) })
       await expect(row).toHaveCount(1)
       await fit()
-      for (const name of ['Taint', 'Интенсивность: меньше', 'Интенсивность: больше', 'Чашек с дефектом: меньше', 'Чашек с дефектом: больше', 'Удалить дефект']) {
-        const button = row.getByRole('button', { name, exact: true })
-        await expect(button).toBeVisible()
-        const rect = await button.boundingBox()
-        expect.soft(rect!.x).toBeGreaterThanOrEqual(0)
-        expect.soft(rect!.x + rect!.width).toBeLessThanOrEqual(width)
+      // Type, intensity and cup count are segmented choices: every option is a visible target of its own.
+      for (const [group, options] of [['Тип', ['Taint', 'Fault']], ['Интенсивность', ['1', '2', '3']], ['Чашек с дефектом', ['1', '2', '3', '4', '5']]] as const) {
+        const segment = row.getByRole('radiogroup', { name: group, exact: true })
+        for (const option of options) await expect(segment.getByRole('radio', { name: option, exact: true })).toBeAttached()
+        const targets = await segment.locator('label').evaluateAll(labels => labels.map(label => {
+          const { x, width, height } = label.getBoundingClientRect()
+          return { x, right: x + width, height }
+        }))
+        expect.soft(targets).toHaveLength(options.length)
+        for (const target of targets) {
+          expect.soft(target.x).toBeGreaterThanOrEqual(0)
+          expect.soft(target.right).toBeLessThanOrEqual(width)
+          expect.soft(target.height).toBeGreaterThanOrEqual(44)
+        }
       }
-      await row.getByRole('button', { name: 'Taint', exact: true }).click()
-      await row.getByRole('button', { name: 'Интенсивность: меньше' }).click()
-      await row.getByRole('button', { name: 'Интенсивность: больше' }).click()
-      await row.getByRole('button', { name: 'Интенсивность: больше' }).click()
-      await row.getByRole('button', { name: 'Чашек с дефектом: больше' }).click()
-      await row.getByRole('button', { name: 'Чашек с дефектом: меньше' }).click()
-      await row.getByRole('button', { name: 'Чашек с дефектом: больше' }).click()
-      await expect(row.getByRole('button', { name: 'Fault', exact: true })).toBeVisible()
+      const remove = await row.getByRole('button', { name: 'Удалить дефект', exact: true }).boundingBox()
+      expect.soft(remove!.x).toBeGreaterThanOrEqual(0)
+      expect.soft(remove!.x + remove!.width).toBeLessThanOrEqual(width)
+      expect.soft(remove!.height).toBeGreaterThanOrEqual(44)
+      await row.getByRole('radiogroup', { name: 'Тип', exact: true }).getByText('Fault', { exact: true }).click()
+      await row.getByRole('radiogroup', { name: 'Интенсивность', exact: true }).getByText('3', { exact: true }).click()
+      await row.getByRole('radiogroup', { name: 'Чашек с дефектом', exact: true }).getByText('2', { exact: true }).click()
+      await expect(row.getByRole('radio', { name: 'Fault', exact: true })).toBeChecked()
       await expect(row.getByText('−12', { exact: true })).toBeVisible()
       await fit()
       await page.getByPlaceholder('Заметки по лоту…').fill('Синтетическая заметка')
@@ -766,8 +757,10 @@ for (const width of [320, 390]) {
       }
       await row.screenshot({ path: info.outputPath('defect-controls.png') })
       await page.reload()
+      // A started session reopens where the work is, not on the lot names.
+      await expect(steps.getByRole('button', { name: 'Оценки', exact: true })).toHaveAttribute('aria-current', 'step')
       await expect(page.getByPlaceholder('Заметки по лоту…')).toHaveValue('Синтетическая заметка')
-      await expect(row.getByRole('button', { name: 'Fault', exact: true })).toBeVisible()
+      await expect(row.getByRole('radio', { name: 'Fault', exact: true })).toBeChecked()
       await expect(row.getByText('−12', { exact: true })).toBeVisible()
       await fit()
       for (const name of states) {
@@ -787,3 +780,189 @@ for (const width of [320, 390]) {
     })
   }
 }
+
+async function useTheme(page: Page, theme: 'light' | 'dark') {
+  await page.locator('html[data-bmux]').evaluate((root, theme) => root.setAttribute('data-theme', theme), theme)
+  expect(await page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--bmux-bg').trim().toUpperCase())).toBe(theme === 'light' ? '#F7F6F2' : '#141B17')
+}
+
+for (const width of [320, 390]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`classic session runs lots → scores → comparison → result and stores only what was entered at ${width}px / ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await openSoloCupping(page, 'sca')
+      await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Синтетические шаги')
+      await page.getByRole('button', { name: 'Больше лотов', exact: true }).click()
+      await page.getByRole('button', { name: 'Создать', exact: true }).click()
+      await useTheme(page, theme)
+      const fit = async () => {
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      }
+      const steps = page.getByRole('navigation', { name: 'Этапы каппинга' })
+      const step = (name: string) => steps.getByRole('button', { name, exact: true })
+      const current = (name: string) => expect(step(name)).toHaveAttribute('aria-current', 'step')
+      const session = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.cupping.v1') ?? '[]')[0])
+      const fitTargets = async (locator: ReturnType<Page['locator']>) => {
+        for (const box of await locator.evaluateAll(nodes => nodes.map(node => {
+          const { x, right, height } = node.getBoundingClientRect()
+          return { x, right, height }
+        }))) {
+          expect.soft(box.x).toBeGreaterThanOrEqual(0)
+          expect.soft(box.right).toBeLessThanOrEqual(width)
+          expect.soft(box.height).toBeGreaterThanOrEqual(44)
+        }
+      }
+
+      // Step 1: a new session opens on its lot names, because nothing is rated yet.
+      await current('Лоты')
+      await expect(page.getByRole('textbox', { name: 'Название лота 1', exact: true })).toBeVisible()
+      await expect(page.getByText('не начат', { exact: true })).toHaveCount(3)
+      for (const [index, name] of ['Эфиопия', 'Кения', 'Руанда'].entries()) {
+        await page.getByRole('textbox', { name: `Название лота ${index + 1}`, exact: true }).fill(name)
+      }
+      await fit()
+      await step('Оценки').press('Enter')
+
+      // Step 2: focus follows into the step, one lot at a time, every scale and cup a full-size target.
+      await current('Оценки')
+      await expect(page.getByRole('heading', { level: 2, name: 'Оценки', exact: true })).toBeFocused()
+      const lotTab = (name: string) => page.locator('.cp-lot-tab').filter({ hasText: name })
+      await expect(lotTab('Эфиопия')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText(/Заполнено: оценки 0\/7/)).toBeVisible()
+      await fitTargets(page.getByRole('combobox', { name: /^(Аромат|Вкус|Послевкусие|Кислотность|Тело|Баланс|Общее впечатление)$/ }))
+      await fitTargets(page.getByRole('button', { name: /чашка \d, / }))
+      const rate = async (values: Record<string, string>) => {
+        for (const [label, value] of Object.entries(values)) await page.getByRole('combobox', { name: label, exact: true }).selectOption(value)
+      }
+      await rate({ 'Аромат': '8.5', 'Вкус': '8.25', 'Послевкусие': '8', 'Кислотность': '8.5', 'Тело': '8', 'Баланс': '8.25', 'Общее впечатление': '8.5' })
+      for (const row of ['Сладость', 'Однородность', 'Чистота чашки']) {
+        for (let i = 1; i <= 5; i++) await page.getByRole('button', { name: `${row}: чашка ${i}, не оценена`, exact: true }).click()
+      }
+      await page.getByRole('button', { name: 'Подтвердить: дефектов нет', exact: true }).click()
+      await expect(page.locator('.cp-result-line').filter({ hasText: 'Итог' })).toContainText('88')
+      await page.getByPlaceholder('Заметки по лоту…').fill('Эталон')
+
+      await lotTab('Кения').click()
+      await expect(lotTab('Кения')).toHaveAttribute('aria-pressed', 'true')
+      await expect(lotTab('Эфиопия')).toContainText('88')
+      await rate(Object.fromEntries(['Аромат', 'Вкус', 'Послевкусие', 'Кислотность', 'Тело', 'Баланс', 'Общее впечатление'].map(label => [label, '7.5'])))
+      for (const row of ['Сладость', 'Однородность', 'Чистота чашки']) {
+        for (let i = 1; i <= 5; i++) await page.getByRole('button', { name: `${row}: чашка ${i}, не оценена`, exact: true }).click()
+      }
+      await page.getByRole('button', { name: 'Сладость: чашка 5, зачёт', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Сладость: чашка 5, не зачёт', exact: true })).toHaveAttribute('aria-pressed', 'false')
+      await page.getByRole('button', { name: 'Подтвердить: дефектов нет', exact: true }).click()
+      await fit()
+
+      // Step 3: the comparison marks a leading value only where two rated lots differ.
+      await step('Сравнение').click()
+      await current('Сравнение')
+      const table = page.getByRole('region', { name: 'Таблица сравнения лотов' })
+      await expect(table.locator('td.cp-best')).toHaveCount(7)
+      await expect(table.getByRole('row', { name: 'Итог' })).toHaveText(/88.*80,5.*—/)
+      const scrollable = await table.evaluate(el => el.scrollWidth > el.clientWidth + 1)
+      // A region joins the tab order exactly when it actually scrolls.
+      expect(await table.getAttribute('tabindex') === '0', 'tabindex matches overflow').toBe(scrollable)
+      await fit()
+
+      // Step 4: the result leads, the breakdown unfolds on request.
+      await step('Итог').click()
+      await current('Итог')
+      await expect(page.locator('.cp-step > .cp-result-line')).toContainText('88')
+      await expect(page.locator('.cp-step > .cp-result-line')).toContainText('Эфиопия')
+      const ranked = page.locator('.cp-rank-row')
+      await expect(ranked).toHaveCount(3)
+      await expect(ranked.nth(0)).toContainText('Эфиопия')
+      await expect(ranked.nth(0)).toContainText('88')
+      await expect(ranked.nth(1)).toContainText('Кения')
+      await expect(ranked.nth(1)).toContainText('80,5')
+      await expect(page.locator('.cp-breakdown')).toBeHidden()
+      await page.getByText('Состав балла и заметки', { exact: true }).click()
+      await expect(page.locator('.cp-breakdown')).toBeVisible()
+      await expect(page.locator('.cp-breakdown')).toContainText('качество 58 из 70 · чашки 30 из 30 · дефекты −0')
+      await fit()
+
+      // Only what was typed in is stored: names, ratings, cups, the review and the note.
+      expect(await session()).toMatchObject({
+        title: 'Синтетические шаги', form: 'sca',
+        lots: [
+          { name: 'Эфиопия', notes: 'Эталон', defects: [], defectsReviewed: true,
+            quality: { aroma: 8.5, flavor: 8.25, aftertaste: 8, acidity: 8.5, body: 8, balance: 8.25, overall: 8.5, clean: null, sweet: null, mouthfeel: null },
+            cups: { sweetness: [true, true, true, true, true], uniformity: [true, true, true, true, true], clean: [true, true, true, true, true] } },
+          { name: 'Кения', notes: '', defects: [], defectsReviewed: true,
+            quality: { aroma: 7.5, flavor: 7.5, aftertaste: 7.5, acidity: 7.5, body: 7.5, balance: 7.5, overall: 7.5 },
+            cups: { sweetness: [true, true, true, true, false], uniformity: [true, true, true, true, true], clean: [true, true, true, true, true] } },
+          { name: 'Руанда', notes: '', defects: [], defectsReviewed: false,
+            quality: { aroma: null, flavor: null, aftertaste: null, acidity: null, body: null, balance: null, overall: null },
+            cups: { sweetness: [null, null, null, null, null], uniformity: [null, null, null, null, null], clean: [null, null, null, null, null] } },
+        ],
+      })
+
+      // Looking around writes nothing.
+      const beforeLooking = await page.evaluate(() => localStorage.getItem('brewmate.cupping.v1'))
+      for (const name of ['Лоты', 'Сравнение', 'Оценки', 'Итог']) await step(name).click()
+      expect(await page.evaluate(() => localStorage.getItem('brewmate.cupping.v1'))).toBe(beforeLooking)
+
+      // An unfinished lot can be picked up straight from the result.
+      await page.getByRole('button', { name: 'Оценить', exact: true }).click()
+      await current('Оценки')
+      await expect(lotTab('Руанда')).toHaveAttribute('aria-pressed', 'true')
+      await rate({ 'Аромат': '6', 'Вкус': '6', 'Послевкусие': '6', 'Кислотность': '6', 'Тело': '6', 'Баланс': '6', 'Общее впечатление': '6' })
+      for (const row of ['Сладость', 'Однородность', 'Чистота чашки']) {
+        for (let i = 1; i <= 5; i++) await page.getByRole('button', { name: `${row}: чашка ${i}, не оценена`, exact: true }).click()
+      }
+      await page.getByRole('button', { name: 'Подтвердить: дефектов нет', exact: true }).click()
+
+      // A finished session reopens on its result and keeps every value across reload.
+      await page.reload()
+      await useTheme(page, theme)
+      await current('Итог')
+      await expect(page.locator('.cp-step > .cp-result-line')).toContainText('88')
+      await expect(ranked).toHaveCount(3)
+      await expect(ranked.nth(2)).toContainText('72')
+      await fit()
+    })
+  }
+}
+
+test('CVA summary tab leads with the result and leaves the probe unchanged', async ({ page }) => {
+  await openSoloCupping(page, 'cva-104')
+  for (const scale of await page.getByRole('combobox', { name: /^Качество:/ }).all()) await scale.selectOption('5')
+  await page.getByRole('checkbox', { name: 'Я проверил все пять чашек', exact: true }).check()
+  await page.getByRole('button', { name: 'Итог', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Итог', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const summary = page.locator('.cva-summary')
+  await expect(summary.getByText('Итог SCA-104: 79', { exact: true })).toBeVisible()
+  await expect(summary.locator('.cp-bar[data-rated="true"]')).toHaveCount(8)
+  await expect(summary.locator('.cp-bar[data-rated="false"]')).toHaveCount(7)
+  await expect(summary.getByText('Пять чашек проверены: одинаковые, без дефектов.')).toBeVisible()
+  await expect(summary.getByText('Заполнено 0 шкал из 7')).toBeVisible()
+  await expect(summary.locator('details')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.cva.103-104.v1'))).toBeNull()
+  await page.getByRole('button', { name: 'Качество · SCA-104', exact: true }).press('Enter')
+  await expect(page.getByText('Итог SCA-104: 79', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.cva.103-104.v1'))).toBeNull()
+})
+
+test('a saved list shows probes and sessions side by side with one entry point', async ({ page }) => {
+  await openSoloCupping(page, 'sca')
+  await page.getByRole('button', { name: 'Создать', exact: true }).click()
+  await page.getByRole('button', { name: '← Каппинги' }).click()
+  await openSoloCupping(page)
+  await page.getByRole('textbox', { name: 'Название пробы', exact: true }).fill('Синтетическая проба')
+  await page.getByRole('button', { name: 'Сохранить пробу CVA', exact: true }).click()
+  await expect(page.getByText('Проба сохранена в этом браузере.', { exact: true })).toBeVisible()
+  const saved = page.getByRole('region', { name: 'Сохранённые', exact: true })
+  await expect(saved.getByRole('list', { name: 'Сохранённые пробы CVA' }).getByRole('button', { name: 'Синтетическая проба', exact: true })).toBeVisible()
+  await expect(saved.getByRole('button', { name: /^Каппинг \d{2}\.\d{2}\.\d{4} SCA · 2 лота/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Сохранённые', exact: true })).toBeVisible()
+  // One entry for everything: a method, then either an own session or a room.
+  const start = page.getByRole('region', { name: 'Начать каппинг' })
+  await expect(start).toHaveCount(1)
+  await expect(start.getByRole('radio')).toHaveCount(4)
+  await expect(start.getByRole('button', { name: 'Самостоятельно', exact: true })).toHaveCount(1)
+  await start.getByRole('radio', { name: /SCA-104/ }).check()
+  await expect(page.getByRole('link', { name: 'Методика SCA', exact: true })).toHaveCount(1)
+  await expect(start.getByRole('button', { name: 'Методика SCA', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})

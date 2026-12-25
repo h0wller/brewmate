@@ -77,15 +77,16 @@ describe('BeanView Moccamaster mode', () => {
     expect(html).toContain('С ручным предсмачиванием')
     expect(html).toContain('Штатный цикл без предсмачивания')
     expect(html.match(/checked=""/g)).toHaveLength(1)
-    expect(html).toContain('Штатный цикл без ручного предсмачивания: шаг предсмачивания в этом режиме не добавляется.')
-    expect(html).not.toContain('Предсмачивание показано как опциональный эксперимент')
+    expect(html).toContain('Штатный цикл без ручного предсмачивания. Всю воду по рецепту налей в резервуар.')
+    expect(html).not.toContain('Этот рецепт включает ручное предсмачивание.')
   })
 
   it('keeps the experiment note for the manual prewet plan', () => {
     const html = renderBean(bean, { beanId: 'bean-1', method: 'moccamaster', dose: 30, water: 'balanced', moccamasterMode: 'manual-prewet' })
 
-    expect(html).toContain('Предсмачивание показано как опциональный эксперимент')
-    expect(html).not.toContain('шаг предсмачивания в этом режиме не добавляется')
+    expect(html).toContain('Этот рецепт включает ручное предсмачивание. Вода предсмачивания входит в общий объём.')
+    expect(html).toContain('Ручное предсмачивание — эксперимент BrewMate, не требование производителя.')
+    expect(html).not.toContain('Всю воду по рецепту налей в резервуар.')
   })
 })
 

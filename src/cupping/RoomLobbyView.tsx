@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
 import { activeHostedRooms, markRoomEnded, RoomExpiredError, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
@@ -10,7 +10,7 @@ import { roomLotCardCount, roomResultsCoverage, roomResultsText } from './roomRe
 import { saveRoomReport } from './roomReportArchive'
 import { registerRoomExitGuard, setRoomActivity } from './roomActivity'
 import { withJournalMutation } from '../journalMutation'
-import { affectiveScore, blankCva, readCva } from './cva'
+import { affectiveScore, blankCva, readCva, CVA_SECTIONS, CVA_DEFECTS, validScale } from './cva'
 import qr from './vendor/qrcode.js'
 
 
@@ -22,7 +22,7 @@ function InviteCode({ invite }: {invite:string}) {
   const squares: string[] = []
   for (let row=0; row<size; row++) for (let col=0; col<size; col++)
     if (code.isDark(row,col)) squares.push(`M${col+4} ${row+4}h1v1h-1z`)
-  return <svg width="220" height="220" viewBox={`0 0 ${size+8} ${size+8}`} role="img"
+  return <svg className="room-invite-qr" width="220" height="220" viewBox={`0 0 ${size+8} ${size+8}`} role="img"
     aria-label="QR-код для входа в комнату" shapeRendering="crispEdges">
     <rect width="100%" height="100%" fill="white" />
     <path d={squares.join('')} fill="black" />
@@ -151,6 +151,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const closed = Boolean(view?.revealed || view?.cancelled || hasResults || expired)
   const [openPanel,setPanel] = useState<'stages'|'results'>()
   const [earlier,setEarlier] = useState<0|2>()
+  const submitHintId = useId()
+  const ballotBox = useRef<HTMLDivElement>(null)
   const stage = view?.clock?.stageIndex
   const readiness = view?.stageReadiness
   const waitingForParticipants = readiness?.ready !== undefined && readiness.ready !== view?.target
@@ -380,6 +382,43 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     persistDraft(draftRef.current)
   }
 
+  const incompleteCard = (card: RoomCvaDraft) => view?.method === 'sca-103-2024'
+    ? card.intensity.some(value => value === null) : affectiveScore(card) === null
+  const submitGaps = view && draft && !view.submitted && !closed ? draft.filter(incompleteCard) : []
+  const missing = (card: RoomCvaDraft) => {
+    const descriptive = view?.method === 'sca-103-2024'
+    const index = descriptive ? card.intensity.findIndex(value => value === null)
+      : card.quality.findIndex(value => !validScale(value,1,9))
+    if (index >= 0) return {kind:'scale' as const,index,descriptive,label:[...CVA_SECTIONS,'Общее впечатление'][index]}
+    const defective = card.defective.filter(Boolean).length
+    if (defective && !Object.hasOwn(CVA_DEFECTS,card.defect)) return {kind:'defect' as const,label:'Тип дефекта'}
+    const cup = defective < 5 ? card.defective.findIndex((flag,i)=>flag && !card.uneven[i]) : -1
+    if (cup >= 0) return {kind:'uneven' as const,cup,label:'Неоднородность · чашка '+(cup+1)}
+    if (!card.reviewed) return {kind:'confirm' as const,label:'Проверка пяти чашек'}
+    return {kind:'review' as const,label:'Проверка пяти чашек'}
+  }
+  function jumpToGap(card: RoomCvaDraft) {
+    const target = missing(card)
+    selectLot(card.id)
+    if (target.kind === 'scale' && target.descriptive) setEarlier(target.index === 0 ? 0 : target.index === 1 ? 2 : undefined)
+    requestAnimationFrame(() => {
+      const box = ballotBox.current
+      const field = target.kind === 'scale'
+        ? [...(box?.querySelectorAll<HTMLSelectElement>('.cp-scale select') ?? [])]
+          .find(select => [...(select.labels ?? [])].some(label => label.textContent?.trim() ===
+            (target.descriptive ? 'Интенсивность: ' : 'Качество: ') + target.label))
+        : target.kind === 'defect' ? box?.querySelector<HTMLSelectElement>('.cva-cup-defect select')
+        : target.kind === 'confirm' ? box?.querySelector<HTMLInputElement>('.cva-cup-confirm input')
+        : target.kind === 'uneven' ? box?.querySelectorAll<HTMLButtonElement>('.cva-cup-choice')[target.cup]
+        : box?.querySelector<HTMLFieldSetElement>('.cva-cup-review')
+      if (!field) return
+      for (let ancestor = field.parentElement; ancestor && ancestor !== ballotBox.current; ancestor = ancestor.parentElement) {
+        if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
+      }
+      field.focus()
+    })
+  }
+
   const draftRecovery = draftFailed && draft && <section aria-label="Восстановление черновика">
     <p>Текущая карточка не подтверждена в хранилище. Скачайте её, повторите сохранение или откройте сохранённые оценки.</p>
     <button type="button" className="btn secondary" disabled={draftPending} onClick={retryDraft}>Повторить сохранение</button>
@@ -406,6 +445,18 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     {!view && !connectionNotice && <p>Открываем комнату…</p>}
     {view && <>
       <p className="room-roster">Дегустаторы: {view.joined} из {view.target}</p>
+      {view.phase === 'waiting' && !closed && <div className="room-primary-action">
+        {view.progress ? <>
+        <button type="button" className="btn" disabled={busy || view.joined < 2} onClick={() => {
+          if (view.joined === view.target) { void act('start'); return }
+          if (window.confirm(`Начать с теми, кто уже в комнате (${view.joined} из ${view.target})? После старта подключиться нельзя.`))
+            void act('start',false,view.joined)
+        }}>Начать каппинг</button>
+          <p className="small room-start-status">{view.joined < 2 ? 'Нужно минимум два дегустатора.' : 'Можно начать.'}</p>
+        </> : view.joinedAsParticipant ? <p role="status">Вы в комнате. Ожидаем ведущего.</p>
+          : canJoin === true ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
+          : <p role="status">{canJoin === false ? 'Совместный режим пока недоступен.' : 'Проверяем доступ к комнате…'}</p>}
+      </div>}
       {view.phase === 'waiting' || closed
         ? <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
         : <details className="room-roster-details">
@@ -416,19 +467,12 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         {view.joinedAsParticipant ? <p>Вы учтены как дегустатор.</p> :
           <button type="button" className="chip" disabled={busy || view.joined >= view.target}
             onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
+        <section className="room-invitation" aria-label="Приглашение участников">
         <InviteCode invite={invite} />
         <p><a href={invite}>Ссылка для участника</a></p>
         {view.method === 'sca-103-2024' && <p className="small">Если участник не может войти, обновите BrewMate на его устройстве.</p>}
-        <button type="button" className="btn" disabled={busy || view.joined < 2} onClick={() => {
-          if (view.joined === view.target) { void act('start'); return }
-          if (window.confirm(`Начать с теми, кто уже в комнате (${view.joined} из ${view.target})? После старта подключиться нельзя.`))
-            void act('start',false,view.joined)
-        }}>Начать каппинг</button>
+        </section>
       </>}
-      {!view.progress && !view.joinedAsParticipant && view.phase === 'waiting' && !closed && (canJoin === true
-        ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
-        : canJoin === false && <p>Совместный режим пока недоступен.</p>)}
-      {!view.progress && view.joinedAsParticipant && view.phase === 'waiting' && !closed && <p>Вы в комнате. Ожидаем ведущего.</p>}
       {view.progress && !closed && <details>
         <summary>Управление комнатой</summary>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => {
@@ -504,25 +548,33 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             Аромат напитка
           </button>
         </div>}
+        <div ref={ballotBox} style={{display:'contents'}}>
         <RoomCvaBallot method={view.method} lots={draft} selectedId={selectedLot} onSelect={selectLot} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? affectiveFields : undefined}
           descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
           descriptiveFinal={fields?.showReview} disabled={busy || draftFailed || Boolean(view.submitted || closed || readiness?.ownReady)} onChange={update} />
+        </div>
         {readiness && !view.submitted && !closed && <>
           {readiness.ownReady && <p role="status">Вы готовы. Ожидаем следующий проход.</p>}
           <button type="button" className="btn" disabled={busy || draftPending || (draftFailed && !readiness.ownReady)} onClick={() => void act('ready',!readiness.ownReady)}>
             {readiness.ownReady ? 'Вернуться к оценке' : 'Готов к следующему проходу'}
           </button>
         </>}
-        {!view.submitted && !closed && canSubmit && correction === undefined &&
-          <button type="button" className="btn" disabled={busy || draftPending || draftFailed || draft.some(card => view.method === 'sca-103-2024' ? card.intensity.some(value => value === null) : affectiveScore(card) === null)}
-            onClick={() => void act('submit')}>Отправить оценки</button>}
+        {!view.submitted && !closed && canSubmit && correction === undefined && <>
+          {submitGaps.length > 0 && <div className="room-next-hint" id={submitHintId}>
+            <p className="small">Заполните пропущенные поля перед отправкой:</p>
+            {submitGaps.map(card => <button key={card.id} type="button" className="chip"
+              disabled={busy || draftFailed} onClick={() => jumpToGap(card)}>{card.name} · {missing(card).label}</button>)}
+          </div>}
+          <button type="button" className="btn" aria-describedby={submitGaps.length ? submitHintId : undefined}
+            disabled={busy || draftPending || draftFailed || submitGaps.length > 0}
+            onClick={() => void act('submit')}>Отправить оценки</button>
+        </>}
       </>}
       {draftRecovery}
       {view.submitted && !closed && <p>Оценки приняты. Ждём раскрытия ведущим.</p>}
+      {/* The outcome leads; who took part, what to discuss and the share actions follow. */}
       {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
         <h2>Описание по лотам</h2>
-        <RoomResultsParticipation view={view} />
-        <RoomResultsShare view={view} />
         {view.descriptiveResults.map(lot => <section className="room-result-lot" key={lot.name}>
           <h3>{lot.name} · карточек {roomLotCardCount(view.joined,lot.count)}</h3>
           <DescriptiveDiscussion lot={lot} />
@@ -536,13 +588,17 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
               <li key={tag.label}>{tag.label}: {tag.count} из {group.denominator}</li>)}</ul> : <p>{group.denominator ? 'Дескрипторы не выбраны' : 'Нет данных'}</p>}
           </section>)}
         </section>)}
+        <RoomResultsParticipation view={view} />
+        <RoomResultsShare view={view} />
       </section>}
       {view.results && showResults && <section aria-label="Итоги сессии">
         <h2>Итоги по лотам</h2>
+        <ul className="room-result-lots">{view.results.map(result => <li key={result.name}>
+          <strong className="room-result-name">{result.name}</strong>: <strong className="room-result-mean">{result.mean?.toLocaleString('ru-RU') ?? 'нет данных'}</strong> · карточек {roomLotCardCount(view.joined,result.count)} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}
+        </li>)}</ul>
         <RoomResultsParticipation view={view} />
-        <RoomResultsShare view={view} />
         <AffectiveDiscussion results={view.results} />
-        <ul>{view.results.map(result => <li key={result.name}>{result.name}: {result.mean?.toLocaleString('ru-RU') ?? 'нет данных'} · карточек {roomLotCardCount(view.joined,result.count)} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</li>)}</ul>
+        <RoomResultsShare view={view} />
       </section>}
     </>}
     {(notice || connectionNotice) && <p role="status">{notice || connectionNotice}</p>}

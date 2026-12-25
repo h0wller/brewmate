@@ -1,3 +1,4 @@
+import { openBeanContext } from './bean-disclosures'
 import { expect, test } from '@playwright/test'
 
 const recipeTitle = 'E2E V60'
@@ -290,11 +291,11 @@ test('opening a saved profile trial offline focuses its visible heading without 
 })
 
 
-test.describe('Companion water context (#67)', () => {
+test.describe('Enso water context (#67)', () => {
   // Routing must see every request, not allow a service worker to bypass the fixture.
   test.use({ serviceWorkers: 'block' })
 
-  test('water context follows the saved recipe and historical cup into real chat requests', async ({ context, page, baseURL }) => {
+  for (const width of [320,390]) test(`water context follows the saved recipe and historical cup without chat requests at ${width}px`, async ({ context, page, baseURL }, info) => {
     const localOrigin = new URL(baseURL!).origin
     const requests: { task?: string; message?: string; context?: string; history?: unknown }[] = []
     const external: string[] = []
@@ -321,38 +322,12 @@ test.describe('Companion water context (#67)', () => {
       }))
       localStorage.setItem('__water_context_equipment', 'yes')
     })
-    await page.setViewportSize({ width: 390, height: 844 })
-    const companion = page.locator('.companion-panel')
-    const visibleContext = companion.locator('.companion-context')
-    const open = async () => {
-      await page.getByRole('button', { name: 'Открыть компаньона' }).click()
-      await expect(companion).toBeVisible()
-    }
-    const close = async () => {
-      await companion.getByRole('button', { name: 'Закрыть', exact: true }).click()
-      await expect(companion).toHaveCount(0)
-    }
-    const ask = async (question: string, category: RegExp, label: string) => {
-      await open()
+    await page.setViewportSize({ width, height: 844 })
+    const visibleContext = page.getByRole('complementary',{name:'Подсказка Enso'})
+    const assertHint = async (category: RegExp) => {
       await expect(visibleContext).toContainText(category)
       await expect(visibleContext).toContainText('не измерение')
-      await expect(visibleContext).toContainText('не определяет GH/жёсткость или KH/щёлочность')
-      const count = requests.length
-      const questionField = companion.getByRole('textbox', { name: 'Вопрос компаньону' })
-      await questionField.fill(question)
-      await questionField.press('Enter')
-      await expect.poll(() => requests.length).toBe(count + 1)
-      const sent = requests[count]
-      expect(sent.task).toBe('chat')
-      expect(sent.message).toBe(question)
-      expect(sent.context).toMatch(category)
-      expect(sent.context).toContain(label)
-      expect(sent.context).toContain('не измерение')
-      expect(sent.context).toContain('не определяет GH/жёсткость или KH/щёлочность')
-      expect(sent.context).not.toContain('Высокий TDS')
-      expect(Object.keys(sent).sort()).toEqual(['context', 'history', 'message', 'task'])
-      await expect(companion.getByText('Synthetic QA reply', { exact: true })).toHaveCount(count + 1)
-      await close()
+      await expect(page.locator('.companion-fab,.companion-panel')).toHaveCount(0)
     }
 
     await page.goto('/#/beans')
@@ -361,6 +336,7 @@ test.describe('Companion water context (#67)', () => {
     await page.getByLabel('Название зерна').fill('QA water context bean')
     await page.getByRole('button', { name: 'Подтвердить зерно' }).click()
     await page.getByRole('button', { name: 'Все настройки зерна' }).click()
+    await openBeanContext(page)
     for (const chip of [
       page.getByRole('button', { name: 'V60', exact: true }),
       page.getByRole('button', { name: '15 г', exact: true }),
@@ -370,27 +346,22 @@ test.describe('Companion water context (#67)', () => {
       await expect(chip).toHaveClass(/\bon\b/)
     }
     expect(requests).toHaveLength(0)
-    await open()
-    await expect(visibleContext).toContainText('QA water context bean')
-    await expect(visibleContext).toContainText('Низкий TDS')
-    await close()
+    await assertHint(/Низкий TDS/)
+    await visibleContext.scrollIntoViewIfNeeded()
+    await page.screenshot({path:info.outputPath('enso-bean.png')})
 
     const recipesBefore = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
     await page.getByRole('button', { name: 'Создать рецепт' }).click()
     await expect(page).toHaveURL(/#\/brew\/new$/)
     expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipesBefore)
-    await open()
-    await expect(visibleContext).toContainText('Исходный несохранённый план')
-    await close()
+    await assertHint(/Исходный несохранённый план/)
     await page.getByRole('button', { name: '← Назад', exact: true }).click()
     await expect(page).toHaveURL(/#\/beans\/[^/]+$/)
-    await open()
     await expect(visibleContext).not.toContainText('Исходный несохранённый план')
-    await close()
     expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(recipesBefore)
     await page.getByRole('button', { name: 'Создать рецепт' }).click()
     await expect(page).toHaveURL(/#\/brew\/new$/)
-    await ask('QA edit context', /Выбранная категория TDS: Низкий TDS/, 'Активный рецепт (план)')
+    await assertHint(/Низкий TDS/)
     await page.getByPlaceholder('V60 15 г').fill('QA water context cup')
     const durations = page.getByLabel(/^Шаг \d+: секунды$/)
     const stepCount = await durations.count()
@@ -401,9 +372,11 @@ test.describe('Companion water context (#67)', () => {
     await page.getByText('QA water context cup', { exact: true }).click()
     await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
     const recipeId = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]))
-    await ask('QA timer context', /Выбранная категория TDS: Низкий TDS/, 'QA water context cup')
+    await expect(visibleContext).toHaveCount(0)
     const start = page.getByRole('button', { name: 'Старт', exact: true })
     await expect(start).toBeEnabled()
+    await start.scrollIntoViewIfNeeded()
+    expect(await start.evaluate(el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit)})).toBe(true)
     await start.click()
     const save = page.getByRole('button', { name: /Записать в журнал/ })
     await expect(save).toBeVisible({ timeout: 12_000 })
@@ -415,7 +388,7 @@ test.describe('Companion water context (#67)', () => {
     expect(logs[0]).toMatchObject({ title: 'QA water context cup', waterTdsBand: 'low' })
     expect(Object.hasOwn(logs[0], 'finalG')).toBe(false)
     expect(Object.hasOwn(logs[0], 'curve')).toBe(false)
-    await ask('QA journal context', /Сохранённая категория TDS: Низкий TDS/, 'Запись BrewLog: QA water context cup')
+    await assertHint(/Сохранённая категория: Низкий TDS/)
 
     // A later recipe edit must not retroactively alter the historical cup.
     // Hash navigation keeps the same document, so the chat history is retained.
@@ -428,8 +401,8 @@ test.describe('Companion water context (#67)', () => {
     expect(recipes.find((recipe: { id: string }) => recipe.id === recipeId)?.waterTdsBand).toBe('high')
     await page.evaluate(hash => { location.hash = hash }, new URL(journalUrl).hash)
     await expect(page).toHaveURL(journalUrl)
-    await ask('QA historical context after recipe edit', /Сохранённая категория TDS: Низкий TDS/, 'QA water context cup')
-    expect(requests).toHaveLength(4)
+    await assertHint(/Сохранённая категория: Низкий TDS/)
+    expect(requests).toHaveLength(0)
     expect(external).toEqual([])
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toEqual(logs)
   })
@@ -456,24 +429,19 @@ test.describe('Companion water context (#67)', () => {
       const choice = page.getByRole('button', { name, exact: true })
       if (await choice.getAttribute('aria-pressed') !== 'true') await choice.click()
     }
+    await openBeanContext(page)
     await page.getByRole('button', { name: /Низкий TDS/ }).click()
     const before = await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
     await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
     await expect(page).toHaveURL(/#\/brew\/new$/)
-    await page.getByRole('button', { name: 'Открыть компаньона' }).click()
-    const companion = page.locator('.companion-panel')
-    await expect(companion.locator('.companion-context')).toContainText('Исходный несохранённый план')
+    const hint = page.getByRole('complementary',{name:'Подсказка Enso'})
+    await expect(hint).toContainText('Исходный несохранённый план')
     const other = await context.newPage()
     await other.goto('/#/recipes')
     await other.evaluate(bean => localStorage.setItem('brewmate.beans.v1', JSON.stringify([{ ...bean, createdAt: 2 }])), bean)
-    await expect(companion.locator('.companion-context')).toHaveCount(0)
-    const field = companion.getByRole('textbox', { name: 'Вопрос компаньону' })
-    await field.fill('QA stale seed')
-    await field.press('Enter')
-    await expect(companion.getByText(/Исходный план изменился/)).toBeVisible()
+    await expect(hint).toHaveCount(0)
     expect(requests).toBe(0)
     expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)
-    await companion.getByRole('button', { name: 'Закрыть', exact: true }).click()
     await page.getByRole('button', { name: '← Назад', exact: true }).click()
     await expect(page).toHaveURL(/#\/beans\/seed-context$/)
     expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBe(before)

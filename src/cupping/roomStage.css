@@ -119,3 +119,93 @@
 .room-lobby .room-ballot .cva-intensity-fields select,
 .room-lobby .room-ballot .cva-quality-fields select { min-block-size:48px; }
 .room-stage-confirm h2,.room-stage-confirm p { margin-block:.3rem; }
+
+/* Waiting room: the invite is a block of its own, so the code never touches the line above it. */
+.room-lobby .room-invite-qr { display:block; margin-block:.6rem; border-radius:var(--bmux-radius-md); }
+.room-lobby .chip {
+  display:inline-flex;
+  align-items:center;
+  min-block-size:44px;
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-align:start;
+}
+
+/* Results: lot scores first, in tasting order. */
+.room-result-lots { margin-block:.4rem .2rem; padding-inline-start:1.25rem; line-height:1.45; }
+.room-result-lots > li + li { margin-block-start:.3rem; }
+.room-result-name { font-weight:650; }
+.room-result-mean { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
+
+/* Stable waiting-room action immediately after live roster; QR/lots support it. */
+.room-lobby .room-primary-action {
+  min-block-size: 44px;
+  margin-block: .4rem .6rem;
+}
+.room-lobby .room-primary-action .btn {
+  min-block-size: 44px;
+  margin-block: 0;
+}
+.room-lobby .room-primary-action > p { margin-block: .25rem; }
+.room-lobby .room-start-status { line-height: 1.35; min-block-size: 1.35em; }
+.room-lobby .room-invitation {
+  border-block-start: 1px solid var(--bmux-border);
+  margin-block-start: .65rem;
+  padding-block-start: .35rem;
+}
+/* The current timer is the instrument; readiness is a quieter status list. */
+.room-lobby .room-progress {
+  background: transparent;
+  border-inline: 0;
+  border-radius: 0;
+  padding-inline: 0;
+}
+
+/* The tasting stage shares the timer instrument's ink surface; readings remain paper. */
+[data-recipe-study="recipe32"] .room-lobby .room-stage {
+  --bmux-text:var(--study-reading);
+  --bmux-muted:#c6d0c3;
+  --bmux-panel:#283830;
+  --bmux-border:#68776c;
+  --bmux-surface:#25342e;
+  --bmux-accent:var(--study-yellow);
+  color:var(--study-reading);
+  background:var(--study-dark);
+  border:1px solid var(--study-dark);
+  border-radius:4px 24px 4px 4px;
+  padding:14px;
+}
+[data-recipe-study="recipe32"] .room-stage .room-step-count {font-size:.8125rem;font-weight:600;letter-spacing:.025em}
+[data-recipe-study="recipe32"] .room-lobby .room-stage h2 {font:600 1.25rem/1.15 system-ui;letter-spacing:-.025em}
+[data-recipe-study="recipe32"] .room-stage-clock [role=timer] {
+  font:400 clamp(2.8rem,14vw,4.5rem)/1 Georgia,serif;
+  letter-spacing:-.055em;
+  font-variant-numeric:tabular-nums;
+  margin-block:.35rem;
+  color:var(--study-reading);
+}
+[data-recipe-study="recipe32"] .room-lobby .room-stage .btn.secondary:not(:disabled) {
+  background:#25342e;color:var(--study-reading);border-color:#68776c;
+}
+[data-recipe-study="recipe32"] .room-lobby .room-stage-confirm {
+  background:#f9f6ec;color:#18211f;border-color:#cbcabe;
+  --bmux-text:#18211f;--bmux-muted:#56615a;--bmux-panel:#e2e4d9;
+  --bmux-border:#cbcabe;--bmux-accent:#33443e;
+}
+[data-recipe-study="recipe32"] .room-lobby .room-invitation {
+  background:var(--bmux-surface);
+  border:1px solid var(--bmux-border);
+  border-radius:4px 24px 4px 4px;
+  padding:12px;
+  display:grid;
+  justify-items:center;
+  gap:4px;
+}
+[data-recipe-study="recipe32"] .room-invitation .room-invite-qr {margin:0;border-radius:4px;max-inline-size:100%;height:auto}
+[data-recipe-study="recipe32"] .room-invitation p {margin:0;text-align:center}
+[data-recipe-study="recipe32"] .room-invitation a {display:inline-flex;align-items:center;min-block-size:44px}
+[data-recipe-study="recipe32"] .room-lobby h1 {font:600 1.5rem/1.12 system-ui;letter-spacing:-.035em;margin-block:.5rem}
+[data-recipe-study="recipe32"] .room-lobby .room-title-compact {font-size:1.125rem}
+[data-recipe-study="recipe32"] .room-lobby .room-method {font-size:.875rem}
+[data-recipe-study="recipe32"] .room-lobby .room-roster {font-size:1rem;border-block-end:1px solid var(--bmux-border);padding-block:.5rem}

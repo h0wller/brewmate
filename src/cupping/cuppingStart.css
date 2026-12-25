@@ -1,3 +1,6 @@
+/* One entry to cupping: choose the format, then how to run it. */
+.cupping-start { min-inline-size: 0; }
+
 .cupping-start fieldset {
   min-inline-size: 0;
   border: 0;
@@ -5,29 +8,112 @@
   margin: 0 0 0.75rem;
 }
 .cupping-start legend {
+  padding: 0;
   margin-block-end: 0.25rem;
   font-weight: 600;
+}
+
+.cp-methods {
+  display: grid;
+  gap: 2px;
 }
 .cupping-start .cupping-start-method {
   display: flex;
   align-items: center;
   min-block-size: 44px;
   gap: 0.625rem;
+  padding: 6px 10px;
+  /* The highlight bleeds into the gutter so the labels stay on the text column. */
+  margin-inline: -10px;
+  border-radius: var(--bmux-radius-md);
+  cursor: pointer;
+}
+.cupping-start .cupping-start-method:has(:checked) {
+  background: var(--bmux-panel);
+}
+.cupping-start .cupping-start-method:has(input:focus-visible) {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
 }
 .cupping-start .cupping-start-method input {
-  inline-size: auto;
   flex: none;
-  padding: 0;
+  inline-size: auto;
   margin: 0;
-}
-.cupping-start .cupping-start-mode {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block-end: 0.75rem;
+  padding: 0;
 }
 
-.cupping-start-mode > .small, .cupping-start-mode > div { flex-basis: 100%; }
+.cp-start-footnote {
+  margin: 8px 0 0;
+  color: var(--bmux-muted);
+  font-size: var(--bmux-caption);
+}
+
+.cupping-start .cp-method-hint {
+  margin: 0 0 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--bmux-accent);
+  color: var(--bmux-text);
+  font-size: var(--bmux-small);
+  line-height: 1.35;
+}
+.cupping-start-mode > p {
+  margin-block: 8px 0;
+}
+.cupping-start-mode > div > .small { margin-block: 8px 0 0; }
+.cupping-start-mode .cp-btn--quiet {
+  margin-block-start: 4px;
+  padding-inline: 6px;
+}
+
+.cupping-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .cupping-room-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .cupping-room-counts label { min-width: 0; }
 .cupping-room-counts :is(input, select) { display: block; min-height: 44px; width: 100%; }
+
+/* Invitation is a separate route into a room, not another brew setup card. */
+.cupping-start .cp-invite {
+  border-block-end: 1px solid var(--bmux-border);
+  margin-block: 0 12px;
+}
+.cupping-start .cp-invite > summary {
+  min-block-size: 44px;
+  align-content: center;
+  font-weight: 600;
+  color: var(--bmux-text);
+  cursor: pointer;
+}
+.cupping-start .cp-invite > summary:focus-visible {
+  outline: 2px solid var(--bmux-accent);
+  outline-offset: 2px;
+}
+.cupping-start .cp-invite-form {
+  margin-block: 4px 10px;
+}
+.cupping-start .cp-invite-form fieldset {
+  display: grid;
+  gap: 8px;
+  margin-block-end: 0;
+}
+.cupping-start .cp-invite-form input { min-block-size: 44px; }
+.cupping-start .cp-invite-form .cp-btn { justify-self: start; }
+
+[data-recipe-study="recipe32"] .cupping-start {
+  background:transparent;
+  border:0;
+  border-radius:0;
+  padding-inline:0;
+}
+[data-recipe-study="recipe32"] .cupping-start-method {border-radius:4px}
+[data-recipe-study="recipe32"] .cupping-start-method:has(:checked) {
+  background:var(--bmux-panel);
+  box-shadow:inset 3px 0 var(--bmux-accent);
+}
+[data-recipe-study="recipe32"] .cupping-start-method input {accent-color:var(--bmux-accent)}
+[data-recipe-study="recipe32"] .cupping-start-mode:has([aria-expanded="true"]) .cp-btn--primary:not(:disabled) {
+  border-color:#69766a;background:transparent;color:var(--bmux-text);
+}

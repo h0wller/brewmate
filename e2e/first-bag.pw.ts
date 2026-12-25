@@ -1,3 +1,4 @@
+import { openBeanPassport, openBeanContext } from './bean-disclosures'
 import { chromium, webkit, expect, test, type Locator, type Page } from '@playwright/test'
 import glossarySeed from '../bean-glossary.json' with { type: 'json' }
 
@@ -735,6 +736,7 @@ test('updated bean glossary survives a cold offline launch without changing V60 
     page = await context.newPage()
     await page.goto(lot)
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+    await openBeanPassport(page)
     await glossary().locator('summary').click()
     await expect(glossary()).toContainText(bourbon.text.ru)
     await capture('offline')
@@ -762,10 +764,12 @@ for (const width of [320, 390]) {
       localStorage.setItem('brewmate.water-profiles.v1', JSON.stringify([water]))
     }, { grinder, water })
     await page.goto('/#/beans/wonosalam')
+    await openBeanPassport(page)
     await page.getByLabel('Обработка', { exact: true }).selectOption('natural-anaerobic', { timeout: 3000 })
     await page.getByRole('button', { name: 'Hario Switch', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Hario Switch · 15 г кофе', exact: true })).toBeVisible()
     await page.getByLabel('Своя доза, г').fill('12')
+    await openBeanContext(page)
     await page.getByLabel('Плановая вода', { exact: true }).selectOption('profile:mix-1')
     await expect(page.getByRole('button', { name: /Низкий TDS/ })).toHaveCount(0)
     await page.getByLabel('Настройка помола', { exact: true }).fill('50 кликов')
@@ -776,11 +780,16 @@ for (const width of [320, 390]) {
     const cardHeight = (await planCard.boundingBox())!.height
     console.log(`Compact plan at ${width}px: ${Math.round(cardHeight)}px high`)
     expect(cardHeight).toBeLessThanOrEqual(width === 320 ? 530 : 470)
-    const guide = planCard.locator('details.compact-explainer')
+    const guide = planCard.locator(':scope > details.compact-explainer')
     await expect(guide).not.toHaveAttribute('open', '')
     await guide.getByText('Почему такой план', { exact: true }).click()
     await expect(guide.getByText(/Учтено: Метод · Hario Switch/)).toBeVisible()
     await expect(guide.getByText(/не измерение и не стандарт/)).toBeVisible()
+    const sources = guide.locator('details').filter({ hasText: 'Принципы и дополнительные источники' })
+    await expect(sources).not.toHaveAttribute('open', '')
+    await sources.locator('summary').click()
+    await expect(sources.getByText(/A grinder dial number is not a universal grind-size unit/)).toBeVisible()
+    await sources.locator('summary').click()
     await guide.getByText('Почему такой план', { exact: true }).click()
 
     await page.getByLabel('Настройка помола', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -829,6 +838,7 @@ for (const width of [320, 390]) {
     await page.reload()
     await page.getByRole('button', { name: 'Hario Switch', exact: true }).click()
     await page.getByLabel('Своя доза, г').fill('12')
+    await openBeanContext(page)
     await page.getByLabel('Плановая вода', { exact: true }).selectOption('profile:mix-1')
     const previous = page.getByRole('region', { name: 'Рецепт из журнала для этой партии' })
     await expect(previous).toContainText('200 г воды')

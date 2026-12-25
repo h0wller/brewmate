@@ -1,13 +1,26 @@
-.cva-cup-review, .cva-cup-detail {
+/* SCA-104 review of the five cups: choose a cup, mark it, confirm the pass. */
+.cva-cup-review,
+.cva-cup-detail {
   min-inline-size: 0;
   margin-inline: 0;
 }
 
+.cva-cup-review {
+  margin-block: 14px 10px;
+  padding: 6px 0;
+  border: 0;
+  border-block-start: 1px solid var(--bmux-border);
+}
+.cva-cup-review > legend {
+  padding-inline: 0 8px;
+  font-weight: 650;
+}
+
 .cva-cup-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
-  gap: 4px;
-  margin-block: 8px 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-block: 4px 10px;
 }
 
 .cva-cup-row .cva-cup-choice {
@@ -20,11 +33,12 @@
   min-block-size: 48px;
   padding: 3px;
   white-space: nowrap;
+  border: 1px solid transparent;
 }
 
 .cva-cup-row .cva-cup-choice[aria-pressed='true'] {
-  border-color: var(--bmux-text);
-  box-shadow: inset 0 0 0 1px var(--bmux-text);
+  border-color: var(--bmux-accent);
+  box-shadow: inset 0 0 0 1px var(--bmux-accent);
   font-weight: 700;
 }
 
@@ -36,50 +50,60 @@
 .cva-cup-mark {
   font-size: .9em;
   line-height: 1;
+  min-block-size: 1em;
 }
+.cva-cup-mark[data-mark='defect'] { color: var(--bmux-error); font-weight: 700; }
+.cva-cup-mark[data-mark='uneven'] { color: var(--bmux-text); font-weight: 700; }
+.cva-cup-mark[data-mark='none'] { color: var(--bmux-muted); }
+
+.cva-cup-detail {
+  padding: 2px 0 4px;
+  border: 0;
+  border-block-start: 1px solid var(--bmux-border);
+}
+.cva-cup-detail > legend { padding-inline: 0 8px; color: var(--bmux-muted); font-size: var(--bmux-caption); }
 
 .cva-cup-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-block-size: 44px;
+  cursor: pointer;
 }
 
 .cva-cup-defect {
   display: grid;
-  gap: 4px;
-  margin-block: 8px;
+  gap: 6px;
+  margin-block: 10px;
 }
 
-.cva-cup-defect select {
-  min-inline-size: 0;
-  min-block-size: 44px;
+.cva-cup-confirm {
+  margin-block-start: 4px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid color-mix(in srgb, var(--bmux-border) 40%, transparent);
 }
-
-.cva-cup-review {
-  padding: 10px 12px;
-  border: 1px solid var(--bmux-border);
-  border-radius: 12px;
-}
-
-.cva-cup-detail {
-  padding: 2px 8px;
-  border: 1px solid var(--bmux-border);
-  border-radius: 8px;
+.cva-cup-confirm:has(input:checked) {
+  color: var(--bmux-accent);
+  font-weight: 650;
 }
 
 .cva-cup-review .cva-cup-toggle > input[type='checkbox'] {
   flex: none;
-  inline-size: 18px;
-  min-inline-size: 18px;
-  block-size: 18px;
-  min-block-size: 18px;
+  inline-size: 20px;
+  block-size: 20px;
   margin: 0;
   padding: 0;
   accent-color: var(--bmux-accent);
 }
 
-.cva-cup-defect select {
-  color: var(--bmux-text);
-  background-color: var(--bmux-panel);
+[data-recipe-study="recipe32"] .cva-cup-row .cva-cup-choice {
+  background:var(--bmux-surface);
+  border:1px solid #929b8e;
+  border-radius:4px;
+}
+[data-recipe-study="recipe32"] .cva-cup-row .cva-cup-choice[aria-pressed="true"] {
+  background:var(--bmux-panel);
+  border-color:var(--bmux-text);
+  box-shadow:inset 0 0 0 1px var(--bmux-text);
+  color:var(--bmux-text);
 }
