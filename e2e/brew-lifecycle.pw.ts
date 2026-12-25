@@ -161,6 +161,7 @@ test('defers a Service Worker update while brewing and reloads once after resett
   expect(resetBox).not.toBeNull()
   expect(promptBox).not.toBeNull()
   expect(resetBox!.y + resetBox!.height).toBeLessThanOrEqual(promptBox!.y)
+  page.once('dialog', dialog => dialog.accept())
   await resetButton.click()
 
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('__e2e_document_reloads'))).toBe('1')

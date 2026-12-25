@@ -55,6 +55,7 @@ export function useBrewTimer(recipe: Recipe) {
   })
   const [lockState, setLockState] = useState<'pending' | 'acquired' | 'busy' | 'unsupported' | 'error'>('pending')
   const [restored, setRestored] = useState(false)
+  const [draftUnsaved, setDraftUnsaved] = useState(false)
   const currentWitness = brewPlanWitness(recipe)
   const originalWitness = useRef<string | null>(null)
   const [boundWitness, setBoundWitness] = useState<string | null>(null)
@@ -197,6 +198,7 @@ export function useBrewTimer(recipe: Recipe) {
     const savedAt = Date.now()
     if (!storage) {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
+      setDraftUnsaved(true)
       return false
     }
     if (originalWitness.current !== currentWitness) return false
@@ -214,6 +216,7 @@ export function useBrewTimer(recipe: Recipe) {
       samples: downsample(samples.current),
     })
     lastPersistAt.current = savedAt
+    setDraftUnsaved(!saved)
     return saved
   }, [recipe.id, storage, currentWitness])
 
@@ -404,11 +407,13 @@ export function useBrewTimer(recipe: Recipe) {
       })
       lastPersistAt.current = savedAt
       // If removal failed, preserve the old draft and don't start a session
-      // that could later be mistaken for it. A failed new write is safe here:
-      // the previous draft has already been removed and StorageWarning is shown.
+      // that could later be mistaken for it. A failed new write can still
+      // support a manual brew in memory; keep a local warning until the draft is durable.
       if (!result.cleared) return
+      setDraftUnsaved(!result.saved)
     } else {
       reportStorageError('brewmate.active-brew.v1', new Error('Локальное хранилище недоступно'))
+      setDraftUnsaved(true)
     }
     water.current = selectedWater
     transitionStatus('run')
@@ -500,6 +505,7 @@ export function useBrewTimer(recipe: Recipe) {
 
   const reset = (discardUnproven = false) => {
     if ((!canControl && !(discardUnproven && lockAllowsControl && blockedDraft)) || !clearSession()) return false
+    setDraftUnsaved(false)
     originalWitness.current = null
     setBoundWitness(null)
     setBlockedDraft(null)
@@ -523,7 +529,7 @@ export function useBrewTimer(recipe: Recipe) {
 
   return {
     status, elapsed, total, stepIndex,
-    liveG, setLiveReading, flow, liveTrace: liveSnapshot.trace, liveStatus: liveSnapshot.current, restored, lockState, canControl, blockedDraft, lockAllowsControl,
+    liveG, setLiveReading, flow, liveTrace: liveSnapshot.trace, liveStatus: liveSnapshot.current, restored, draftUnsaved, lockState, canControl, blockedDraft, lockAllowsControl,
     /* кривая веса за текущий пролив (пусто, если весов не было) */
     getWater: () => water.current,
     getCurve: () => downsample(samples.current),
