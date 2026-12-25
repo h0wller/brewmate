@@ -104,7 +104,14 @@ export function rethrowAITimeout(error: unknown): void {
 }
 
 export function aiRequestSignal(cancel?: AbortSignal): AbortSignal {
-  const deadline = AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
+  const deadline = typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
+    : (() => {
+        // Older iOS/WebViews may have AbortController but not AbortSignal.timeout.
+        const controller = new AbortController()
+        setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS)
+        return controller.signal
+      })()
   if (!cancel) return deadline
   if (typeof AbortSignal.any === 'function') return AbortSignal.any([cancel, deadline])
   // Older WebViews may support timeout without the combined-signal helper.

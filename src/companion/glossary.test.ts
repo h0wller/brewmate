@@ -25,6 +25,13 @@ describe('glossary', () => {
     expect(extraction?.detail).toContain('TDS')
     expect(extraction?.detail).not.toContain('норма 18–22%')
   })
+  it('states the percentage-input EY formula and a numeric beverage example without a second ×100', () => {
+    const detail=findTerm('extraction')?.detail
+    expect(detail).toContain('TDS (%)')
+    expect(detail).toContain('250 × 1,2 ÷ 15 = 20%')
+    expect(detail).not.toContain('× 100')
+    expect(detail).toContain('не вся экстракция')
+  })
   it('includes SCA, CVA and CoE with distinct definitions', () => {
     expect(findTerm('sca')?.short).toContain('Specialty Coffee Association')
     expect(findTerm('cva')?.detail).toContain('описательную')

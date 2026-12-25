@@ -12,8 +12,9 @@ export interface ScaleReading {
 export interface ScaleDriver {
   id: string
   label: string
-  /** подходит ли драйвер устройству с таким именем (если драйверов несколько) */
-  match?: (deviceName: string) => boolean
+  /** Имя — только предварительный кандидат; требуется точный профиль GATT. */
+  match: (deviceName: string) => boolean
+  gatt: { service: number; notify: number; write: number }
   /** разбор данных GATT-характеристики; shortUuid — 4 hex-символа, напр. 'fff4' */
   parse: (shortUuid: string, bytes: Uint8Array) => ScaleReading | null
   /** команда, которую нужно отправить после подключения */

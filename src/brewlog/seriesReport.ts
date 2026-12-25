@@ -1,5 +1,6 @@
 import { readExtractionHistory } from '../extraction/history'
 import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { formatMeasurementNumber } from '../extraction/measurementFormat'
 import type { BrewLog } from '../types'
 import { fmt } from '../useBrewTimer'
 import { readDecision } from './cupDecision'
@@ -48,17 +49,17 @@ function extractionFacts(log: BrewLog) {
   const { records, warning, unanchored } = readExtractionHistory(log)
   const empty = { tds: NOT_MEASURED, dryDose: NOT_RECORDED, beverageMass: NOT_RECORDED, ey: 'не рассчитан' }
   if (warning) return { measurements: [{ ...empty, tds: 'не прочитано', ey: 'не прочитано' }], note: warning }
-  const reportedMass = (mass?: { grams: number }) => mass ? `${num(mass.grams, ' г')} · со слов пользователя` : NOT_RECORDED
+  const reportedMass = (mass?: { grams: number }) => mass ? `${formatMeasurementNumber(mass.grams)} г · со слов пользователя` : NOT_RECORDED
   const measurements = records.map(record => {
     const measurement = readExtractionMeasurement(record.measurement)
     if (!measurement) return { ...empty, tds: 'неподдерживаемый формат' }
     const reading = measurement.readings[measurement.selectedReadingIndex]
     const result = calculateCupExtraction(measurement)
     return {
-      tds: `${decimal.format(reading.tdsPercent)} % · ${reading.source === 'ble' ? 'прибор по Bluetooth' : 'введено вручную'}`,
+      tds: `${formatMeasurementNumber(reading.tdsPercent)} % · ${reading.source === 'ble' ? 'прибор по Bluetooth' : 'введено вручную'}`,
       dryDose: reportedMass(measurement.actualDryDose),
       beverageMass: reportedMass(measurement.beverageMass),
-      ey: result ? `${decimal.format(result.yieldPercent)} % · расчёт` : 'не рассчитан',
+      ey: result ? `${formatMeasurementNumber(result.yieldPercent)} % · расчёт` : 'не рассчитан',
     }
   })
   return {

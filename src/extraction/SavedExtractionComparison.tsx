@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react'
 import type { BrewLog } from '../types'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
 import { readExtractionHistory } from './history'
+import { formatMeasurementNumber, formatMeasurementDelta } from './measurementFormat'
 
-const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
-const signed = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
-const asPercent = (value: number | null) => value === null ? '—' : percent.format(value) + '%'
-const asGrams = (value: number | null) => value === null ? '—' : percent.format(value) + ' г'
+const asPercent = (value: number | null) => value === null ? '—' : formatMeasurementNumber(value) + '%'
+const asGrams = (value: number | null) => value === null ? '—' : formatMeasurementNumber(value) + ' г'
 const sourceLabel = (source: 'manual' | 'ble') =>
   source === 'ble' ? 'DiFluid R2, Bluetooth' : 'вручную'
 
@@ -52,7 +51,7 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
   })
   const delta = (key: 'tds' | 'ey') => {
     const a = pair[0][key], b = pair[1][key]
-    if (a !== null && b !== null) return signed.format(b - a) + ' п. п.'
+    if (a !== null && b !== null) return formatMeasurementDelta(b - a) + ' п. п.'
     return key === 'ey' && pair[0].number !== null && pair[1].number !== null
       ? 'не рассчитано' : 'нет данных'
   }
@@ -95,6 +94,6 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
       </tbody>
     </table>
     <p className="small" role="status">Вторая минус первая: TDS {delta('tds')}; EY {delta('ey')}</p>
-    <p className="small">EY рассчитывается только по фактической дозе и массе напитка. Сравнение не меняет записи.</p>
+    <p className="small">EY рассчитан для собранного напитка по фактической дозе и массе напитка. Сравнение не меняет записи.</p>
   </div>
 }

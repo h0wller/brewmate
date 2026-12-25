@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AIError, askVision, recognizePackageLabel } from './client'
+import { AIError, AI_REQUEST_TIMEOUT_MS, askVision, recognizePackageLabel } from './client'
 
 const image = 'data:image/jpeg;base64,AA=='
 const reply = (status: number, body: unknown) =>
@@ -32,6 +32,26 @@ describe('бесплатный сервер распознавания этик�
     expect(await kindFromFetch(async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }) }))
       .toBe('timeout')
     expect(await kindFromFetch(async () => { throw new TypeError('Failed to fetch') })).toBe('network')
+  })
+  it('keeps a bounded request on WebViews without AbortSignal.timeout', async () => {
+    vi.useFakeTimers()
+    const timeout = AbortSignal.timeout
+    Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true })
+    try {
+      const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      const pending = kindOf(() => recognizePackageLabel(null, image))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(AI_REQUEST_TIMEOUT_MS - 1)
+      expect(fetchMock.mock.calls[0][1].signal!.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await pending).toBe('timeout')
+    } finally {
+      Object.defineProperty(AbortSignal, 'timeout', { value: timeout, configurable: true, writable: true })
+      vi.useRealTimers()
+    }
   })
   it('ограничивает запрос по времени через AbortSignal', async () => {
     let sentUrl = ''

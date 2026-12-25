@@ -1,0 +1,2 @@
+# Historical source fixtures are hashed as raw bytes by contract tests.
+server/fixtures/** -text

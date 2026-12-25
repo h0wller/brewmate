@@ -5,7 +5,7 @@ import { starter } from './recipeStart'
 import { methodSteps } from './beans/engine'
 import type { Recipe } from './types'
 
-const state = vi.hoisted(() => ({ canControl: true, stepIndex: 0, status: 'run', liveG: 18, flow: 2, elapsed: 10, total: 300 }))
+const state = vi.hoisted(() => ({ canControl: true, stepIndex: 0, status: 'run', liveG: 18, flow: 2, elapsed: 10, total: 300, liveStatus: { fresh: false, g: null, rate: null }, liveTrace: { segments: [], open: false, lastReceipt: null, count: 0, trimmed: false } }))
 vi.mock('./useBrewTimer', () => ({ useBrewTimer: () => state, fmt: String }))
 vi.mock('./ScaleChip', () => ({ ScaleChip: () => null }))
 

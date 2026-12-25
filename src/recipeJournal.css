@@ -100,3 +100,6 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .recipe-water-snapshot { overflow-wrap: anywhere; }
 
 .compact-origin > .linkBtn { display: inline-flex; align-items: center; min-height: 44px; }
+
+.recipe-panel .numGrid input[aria-invalid="true"] { border-color: var(--bmux-error); }
+.recipe-amount-error { color: var(--bmux-error); font-weight: 650; }

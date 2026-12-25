@@ -75,6 +75,9 @@ export function roomCredential(id: string): Credential {
       throw new Error('Не удалось восстановить участие в комнате.')
     return saved
   }
+  // A new guest credential must never claim a draft left without its original session.
+  if (localStorage.getItem('bm-room-draft:' + id) !== null)
+    throw new Error('Не удалось восстановить участие в комнате. Черновик не изменён.')
   const key = randomToken()
   const saved = {kind:'guest' as const,key}
   localStorage.setItem(slot(id),JSON.stringify(saved))

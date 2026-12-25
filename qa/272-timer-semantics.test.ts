@@ -8,6 +8,8 @@ vi.mock('../src/useBrewTimer', () => ({
   fmt: (seconds: number) => String(seconds),
   useBrewTimer: () => ({
     ...state, total: 180, flow: null, lockState: 'acquired', canControl: true,
+    liveTrace: { segments: [], open: false, lastReceipt: null, count: 0, trimmed: false },
+    liveStatus: { fresh: false, g: null, rate: null },
     restored: false, setLiveReading: vi.fn(), getCurve: () => [],
     start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(),
   }),

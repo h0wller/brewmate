@@ -54,3 +54,73 @@ test('missing payload gives a readable return path without treating it as a new 
   await expect(page.getByRole('link', { name: '← BrewMate' })).toHaveAttribute('href', '/')
   await expect(page.getByRole('button', { name: 'Скачать CoffeeJSON' })).toHaveCount(0)
 })
+
+// File import projects only recipes; explicitly disclose other supplied entities.
+for (const width of [320, 390]) {
+  test(`CoffeeJSON file import discloses unsupported data · ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const bean = { id: 'local-lot', name: 'Моё зерно', createdAt: 1, updatedAt: 1 }
+    const recipe = { id: 'local-recipe', title: 'Мой рецепт', method: 'v60', beanId: bean.id,
+      doseG: 15, waterG: 250, tempC: 93, steps: [{ duration: 180, pourTo: 250 }], createdAt: 1, updatedAt: 1 }
+    const cup = { ...recipe, id: 'local-cup', recipeId: recipe.id, startedAt: 2, durationS: 180, createdAt: 3, updatedAt: 3 }
+    const seed = { 'brewmate.recipes.v1': [recipe], 'brewmate.beans.v1': [bean], 'brewmate.logs.v1': [cup] }
+    await page.addInitScript(seed => {
+      for (const [key, value] of Object.entries(seed)) if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(value))
+    }, seed)
+    await page.goto('/#/settings', { waitUntil: 'domcontentloaded' })
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    await page.getByText('Только рецепты (CoffeeJSON)', { exact: true }).click()
+    const region = page.getByRole('region', { name: 'Только рецепты (CoffeeJSON)' })
+    const status = region.getByRole('status')
+    const snapshot = () => page.evaluate(() => ({
+      recipes: localStorage.getItem('brewmate.recipes.v1'),
+      beans: localStorage.getItem('brewmate.beans.v1'),
+      logs: localStorage.getItem('brewmate.logs.v1'),
+    }))
+    const before = await snapshot()
+    expect(JSON.parse(before.recipes!)).toEqual(seed['brewmate.recipes.v1'])
+    expect(JSON.parse(before.beans!)).toEqual(seed['brewmate.beans.v1'])
+    expect(JSON.parse(before.logs!)).toEqual(seed['brewmate.logs.v1'])
+    const importFile = async (doc: object) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'), region.getByRole('button', { name: 'Рецепты из CoffeeJSON' }).click(),
+      ])
+      await chooser.setFiles({ name: 'transfer.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
+    }
+    const existingPreserved = async (title: string, count: number) => {
+      const current = await snapshot()
+      expect(current.beans).toBe(before.beans)
+      expect(current.logs).toBe(before.logs)
+      const recipes = JSON.parse(current.recipes!)
+      expect(recipes).toHaveLength(count)
+      expect(recipes.find((r: { id: string }) => r.id === recipe.id)).toEqual(recipe)
+      const imported = recipes.find((r: { title: string }) => r.title === title)
+      expect(imported).toMatchObject({ method: 'v60', doseG: 20, waterG: 300, tempC: 94 })
+      expect(imported.beanId).toBeUndefined()
+    }
+    const incoming = { title: 'Внешний рецепт', id: recipe.id, method: 'pour_over',
+      coffee: { value: 20, unit: 'gram' }, water: { value: 300, unit: 'gram' }, water_temp: { value: 94, unit: 'celsius' } }
+    await importFile({
+      coffeejson: '1.3', beans: [{ id: bean.id, name: 'Чужой лот' }],
+      tastings: [{ id: cup.id, recipe_ref: recipe.id, note: 'Чужая дегустация' }],
+      recipes: [{ ...incoming, bean_ref: bean.id }],
+    })
+    await expect(status).toContainText('✅ Импортировано рецептов: 1')
+    await expect(status).toContainText('Зерно из CoffeeJSON не импортируется; связи рецептов с зерном не переносятся.')
+    await expect(status).toContainText('Дегустации из CoffeeJSON не импортируются в журнал.')
+    await existingPreserved(incoming.title, 2)
+    await importFile({ coffeejson: '1.3', beans: [], recipes: [{ ...incoming, title: 'Ссылка без зерна', bean_ref: bean.id }], tastings: [] })
+    await expect(status).toContainText('Связи рецептов с зерном из CoffeeJSON не переносятся.')
+    await expect(status).not.toContainText('Дегустации из CoffeeJSON')
+    await existingPreserved('Ссылка без зерна', 3)
+    await importFile({ coffeejson: '1.3', beans: [], recipes: [{ ...incoming, title: 'Обычный рецепт' }], tastings: [] })
+    await expect(status).toHaveText('✅ Импортировано рецептов: 1')
+    await existingPreserved('Обычный рецепт', 4)
+    const beforeUnsupported = await snapshot()
+    await importFile({ coffeejson: '1.3', tastings: [{ note: 'Чашка без рецепта' }] })
+    await expect(status).toContainText('в документе только дегустации — без зерна или рецептов CoffeeJSON неполон; BrewMate импортирует только рецепты')
+    expect(await snapshot()).toEqual(beforeUnsupported)
+    expect(await page.evaluate(() => window.document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}
