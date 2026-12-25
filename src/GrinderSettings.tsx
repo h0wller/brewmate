@@ -96,7 +96,7 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
   const toggleRedClix = () => {
     const next = withRedClix(profile, !profile.redClix)
     if (next === profile) {
-      setModeError('Смена режима недоступна: настройки относятся к прежней шкале. Сначала сохрани и проверь копию: Настройки → Резервная копия → Скачать копию. Затем очисти поля настроек помола. Ничего не изменено.')
+      setModeError('Смена режима недоступна: настройки относятся к прежней шкале. Сначала сохрани и проверь копию: Настройки → Копия файлом → Скачать копию. Затем очисти поля настроек помола. Ничего не изменено.')
       return
     }
     if (!onChange(next)) {

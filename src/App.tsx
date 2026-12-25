@@ -43,6 +43,8 @@ import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
 import { SyncSettings } from './SyncSettings'
+import { createSettingsOperationOwner } from './settingsOperation'
+import { SettingsOperationStatus } from './SettingsOperationStatus'
 import { PairPage } from './PairPage'
 import type { AppData } from './sync/merge'
 import { JournalList, type JournalViewState } from './JournalList'
@@ -102,6 +104,7 @@ type RepeatWaterChoiceRequest = {
 }
 
 export default function App() {
+  const [settingsOperation] = useState(createSettingsOperationOwner)
   const route = useRoute()
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
@@ -669,6 +672,7 @@ export default function App() {
       /* ⚙️ Данные и синхронизация — отдельный экран внутри вкладки «Заваривание» */
       case 'settings': return (
         <SyncSettings
+          operationOwner={settingsOperation}
           initial={loadSyncConfig()}
           local={{ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted }}
           profile={profile}
@@ -1082,6 +1086,7 @@ export default function App() {
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
         />
+        <SettingsOperationStatus owner={settingsOperation} inSettings={route.name === 'settings'} />
         {beanFeedback}
         {content()}
         {repeatWaterChoice && repeatWaterChoice.routeKey === routeKey && <RepeatWaterDialog
@@ -1094,7 +1099,7 @@ export default function App() {
           log={route.name === "entry" ? logs.find(x => x.id === route.id) : undefined}
           profile={profile} />
       </main>
-      <PWAUpdatePrompt beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
+      <PWAUpdatePrompt settingsOperation={settingsOperation} beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>
   )
 }

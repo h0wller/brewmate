@@ -240,8 +240,9 @@ test('sync connection witness: stale open settings cannot send a request after a
   }finally{race.release();await writer.close()}
 })
 
-test('sync connection witness: back and remount can save new settings while old request is pending',async({page,context})=>{
+test('sync connection witness: remount blocks overlapping Settings work and respects another tab’s new connection',async({page,context})=>{
   const race=await setupConnectionRace(page,context,true)
+  const writer=await context.newPage()
   try{
     await race.begin()
     const docToken=await page.evaluate(()=>{
@@ -249,41 +250,41 @@ test('sync connection witness: back and remount can save new settings while old 
       marker.qaOldDocument=crypto.randomUUID()
       return marker.qaOldDocument
     })
+    const originalConfig=await page.evaluate(key=>localStorage.getItem(key),configKey)
     await page.getByRole('button',{name:'← Назад'}).click()
     await expect(page.getByRole('heading',{name:'Настройки',exact:true})).toHaveCount(0)
+    await expect(page.getByRole('region',{name:'Операции с данными'})).toContainText('Обмен')
     // Native app navigation, no page.goto (which can reload and abort fetch).
     await page.getByRole('button',{name:'Настройки',exact:true}).click()
     expect(await page.evaluate(()=>(window as unknown as {qaOldDocument:string}).qaOldDocument)).toBe(docToken)
     await page.getByText('Настройки своего сервера',{exact:true}).click()
-    await page.getByLabel('Код подключения').fill('BM-NEWX-NEWX-NEWX')
-    await page.getByRole('button',{name:'Сохранить настройки'}).click()
-    await expect(page.getByText('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')).toBeVisible()
-    const saved=await page.evaluate(key=>localStorage.getItem(key),configKey)
-    // Observe the old request's actual local-apply lock completion, rather than
-    // use a sleep or rely on status from an already unmounted settings screen.
-    await page.evaluate(()=>{
-      const locks=navigator.locks
-      const request=locks.request.bind(locks)
-      const marker=window as unknown as {qaOldApplySettled:boolean}
-      marker.qaOldApplySettled=false
-      const observed=(name:string,options:LockOptions,callback:LockGrantedCallback<unknown>)=>{
-        const pending=request(name,options,callback)
-        if(name==='brewmate:journal-mutation:v1')void pending.then(()=>{marker.qaOldApplySettled=true},()=>{marker.qaOldApplySettled=true})
-        return pending
-      }
-      Object.defineProperty(Object.getPrototypeOf(locks),'request',{value:observed,configurable:true})
-    })
+    await expect(page.getByLabel('Код подключения')).toBeDisabled()
+    await expect(page.getByRole('button',{name:'Сохранить настройки'})).toBeDisabled()
+    expect(await page.evaluate(key=>localStorage.getItem(key),configKey)).toBe(originalConfig)
+    // The same document is now protected. A different tab can still change
+    // the saved connection, so retain the original stale-write witness.
+    await writer.goto('/#/settings')
+    await writer.getByText('Настройки своего сервера',{exact:true}).click()
+    await writer.getByLabel('Код подключения').fill('BM-NEWX-NEWX-NEWX')
+    await writer.getByRole('button',{name:'Сохранить настройки'}).click()
+    await expect(writer.getByText('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')).toBeVisible()
+    const saved=await writer.evaluate(key=>localStorage.getItem(key),configKey)
     const response=page.waitForResponse(r=>r.request().method()==='PATCH' && r.url().includes('/rest/v1/sync'))
     race.release()
     expect((await response).ok()).toBe(true)
-    await expect.poll(()=>page.evaluate(()=>(window as unknown as {qaOldApplySettled:boolean}).qaOldApplySettled)).toBe(true)
+    await expect(page.getByText(/Серверная синхронизация завершена, но локальное применение остановлено/)).toBeVisible()
     expect(await page.evaluate(k=>localStorage.getItem(k),configKey)).toBe(saved)
     expect(await page.evaluate(k=>localStorage.getItem(k),logsKey)).toBe(race.rawBefore)
     await expect(page.getByLabel('Код подключения')).toHaveValue('BM-NEWX-NEWX-NEWX')
-    await expect(page.getByText('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')).toBeVisible()
     await expect(page.getByText(/^✅ Готово: данные синхронизированы/)).toHaveCount(0)
     expect(race.requests.map(r=>r.method)).toEqual(['GET','PATCH'])
-  }finally{race.release()}
+    // Once settled a new explicit save is available, with no automatic exchange.
+    await page.getByLabel('Код подключения').fill('BM-NEXT-NEXT-NEXT')
+    await page.getByRole('button',{name:'Сохранить настройки'}).click()
+    await expect(page.getByText('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')).toBeVisible()
+    expect(JSON.parse((await page.evaluate(k=>localStorage.getItem(k),configKey))!).code).toBe('BM-NEXT-NEXT-NEXT')
+    expect(race.requests.map(r=>r.method)).toEqual(['GET','PATCH'])
+  }finally{race.release();await writer.close()}
 })
 
 test('sync connection witness: pending settings save is not presented as journal exchange',async({page,context})=>{

@@ -8,6 +8,7 @@ import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/me
 import { hasFirstBagDraft, subscribeFirstBagActivity } from './firstBagActivity'
 import './updatePrompt.css'
 
+import type { SettingsOperationOwner } from '../settingsOperation'
 import type { createBeanEditQueue } from '../beans/editQueue'
 
 const UPDATE_RELOADED = 'brewmate.pwa-reloaded.v1'
@@ -114,11 +115,14 @@ export function CheckForUpdate() {
   )
 }
 
-export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }: {
+export function PWAUpdatePrompt({ settingsOperation, beanQueue, beanBusy, showOfflineReady = true }: {
+  settingsOperation: SettingsOperationOwner
   beanQueue: ReturnType<typeof createBeanEditQueue>
   beanBusy: boolean
   showOfflineReady?: boolean
 }) {
+  const settingsState = useSyncExternalStore(settingsOperation.subscribe, settingsOperation.getSnapshot, settingsOperation.getSnapshot)
+  const settingsBusy = settingsOperation.blocksReload()
   const timerActive = useSyncExternalStore(
     subscribeBrewTimerActivity,
     isBrewTimerActive,
@@ -132,10 +136,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasFirstBagDraft() || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
+      return settingsOperation.blocksReload() || pending > 0 || saving || hasFirstBagDraft() || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
+      settingsOperation.onReloadCommitted()
       window.location.reload()
     },
   ))
@@ -151,6 +156,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
      the final page reload; this avoids a registerType migration for existing SWs. */
   useRegisterSW({
     onNeedReload() {
+      settingsOperation.onReloadRequested()
       reloadController.onNeedReload()
     },
     onOfflineReady() {
@@ -160,7 +166,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, firstBagBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
+  }, [settingsBusy, timerActive, beanBusy, firstBagBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
 
   const readyVisible = offlineReady && showOfflineReady && !reloadPending
 
@@ -188,7 +194,12 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
       </div>}
     </div>
     {reloadPending && <section className="pwa-update" role="status" aria-live="polite" aria-atomic="true">
-      {beanBusy ? (
+      {settingsBusy ? (
+        <>
+          <strong>Обновление отложено</strong>
+          <p>{settingsState.active ? 'Дождитесь завершения операции с данными.' : 'Проверьте итог операции с данными и нажмите «Понятно». После этого BrewMate обновится сам.'}</p>
+        </>
+      ) : beanBusy ? (
         <>
           <strong>Обновление отложено</strong>
           <p>Сохрани или отмени правку в разделе «Зерно». Черновик пока только в этой вкладке.</p>
