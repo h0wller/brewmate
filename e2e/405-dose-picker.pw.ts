@@ -217,3 +217,80 @@ for (const width of [320, 390]) {
     } finally { await offline.close() }
   })
 }
+
+for(const width of [320,390]) {
+  test(`dose picker preserves unrelated draft and invalidates selected bottle changes at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:844})
+    await page.addInitScript(({key,bottles})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(bottles))},{key:BOTTLES_KEY,bottles:equalStrengthBottles})
+    await openWater(page);await page.getByText('Мои концентраты',{exact:true}).click();await page.getByText('Подобрать дозы',{exact:true}).click()
+    const ca=page.getByLabel('Кальций: бутылка'),mg=page.getByLabel('Магний: бутылка'),buf=page.getByLabel('Буфер: бутылка')
+    const final=page.getByLabel('Итоговая масса, г'),gh=page.getByLabel('Цель GH, мг/кг CaCO₃'),alk=page.getByLabel('Цель щёлочность, мг/кг CaCO₃')
+    const base=page.getByLabel('Основа'),baseGh=page.getByLabel('GH основы, мг/кг',{exact:true}),baseAlk=page.getByLabel('Щёлочность основы, мг/кг',{exact:true})
+    const step=page.getByLabel('Шаг инструмента, г'),share=page.getByLabel('Кальций и магний: вклад в добавленную жёсткость')
+    const result=page.getByRole('status').filter({hasText:'Долить основы'})
+    const save=page.getByRole('button',{name:'Сохранить как профиль',exact:true}),calculate=page.getByRole('button',{name:'Рассчитать дозы',exact:true})
+    await ca.selectOption('ca');await mg.selectOption('mg');await buf.selectOption('buf')
+    await final.fill('1200');await gh.fill('70');await alk.fill('30');await base.selectOption('custom')
+    await baseGh.fill('10');await baseAlk.fill('5');await step.fill('0,2');await share.selectOption('0.3333333333333333')
+    const values=async()=>{
+      for(const [field,value] of [[final,'1200'],[gh,'70'],[alk,'30'],[baseGh,'10'],[baseAlk,'5'],[step,'0,2']] as const)await expect(field).toHaveValue(value)
+      await expect(base).toHaveValue('custom')
+    }
+    const form=page.getByRole('form',{name:'Мои концентраты'})
+    const add=async(name:string,basis:'mass'|'volume')=>{
+      await page.getByRole('button',{name:'Добавить концентрат',exact:true}).click()
+      await form.getByLabel('Название концентрата').fill(name);await form.getByLabel('Считать по').selectOption(basis)
+      await form.getByLabel('Как записан концентрат').selectOption('known');await form.getByLabel(/Концентрация по оси GH/).fill('800')
+      await form.getByRole('button',{name:'Сохранить концентрат'}).click()
+    }
+    await add('Дополнительная масса','mass')
+    await expect(ca).toBeVisible() // RED: remount closes picker, loses selected IDs and all fields.
+    await expect(ca).toHaveValue('ca');await expect(mg).toHaveValue('mg');await expect(buf).toHaveValue('buf')
+    await values();await expect(share).toHaveValue('0.3333333333333333');await expect(result).toHaveCount(0)
+    await calculate.click();await expect(result).toBeVisible();const previous=await result.innerText()
+    await add('Дополнительный объём','volume')
+    await expect(result).toBeVisible();expect(await result.innerText()).toBe(previous);await expect(save).toBeVisible()
+    await expect(ca).toHaveValue('ca');await expect(share).toHaveValue('0.3333333333333333');await values()
+    const rec=(name:string)=>page.locator('.library-record-title').getByText(name,{exact:true})
+    await rec('Кальций').click();await form.getByLabel(/Концентрация по оси GH/).fill('1200')
+    await form.getByRole('button',{name:'Сохранить концентрат'}).click()
+    await expect(ca).toHaveValue('ca');await expect(mg).toHaveValue('mg');await expect(share).toHaveValue('0.3333333333333333');await values()
+    await expect(result).toHaveCount(0);await expect(save).toHaveCount(0);await expect(page.getByText(/Выбранный концентрат изменился/i)).toBeVisible()
+    await calculate.click();await expect(result).toBeVisible();expect(await result.innerText()).not.toBe(previous)
+    await rec('Магний').click();page.once('dialog',d=>d.accept());await form.getByRole('button',{name:'Удалить концентрат'}).click()
+    await expect(mg).toHaveValue('');await expect(ca).toHaveValue('ca');await expect(buf).toHaveValue('buf')
+    await expect(share).toHaveCount(0);await expect(result).toHaveCount(0);await values()
+    await expect(page.getByText(/Концентрат недоступен или изменил тип/i)).toBeVisible()
+    await rec('Кальций').click();await form.getByLabel('Что добавляет концентрат').selectOption('alkalinity')
+    await form.getByLabel(/Концентрация по оси щёлочность/).fill('1200');await form.getByRole('button',{name:'Сохранить концентрат'}).click()
+    await expect(ca).toHaveValue('');await expect(buf).toHaveValue('buf');await values()
+    await rec('Буфер').click();page.once('dialog',d=>d.accept());await form.getByRole('button',{name:'Удалить концентрат'}).click()
+    await expect(buf).toHaveValue('');await values();await expect(result).toHaveCount(0);await expect(save).toHaveCount(0)
+    expect(await page.evaluate(key=>localStorage.getItem(key),WATER_KEY)).toBeNull()
+  })
+}
+
+for(const width of [320,390]) {
+  test(`dose picker refuses stale external basis before saving at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:844})
+    await page.addInitScript(({key,bottles})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(bottles))},{key:BOTTLES_KEY,bottles:equalStrengthBottles})
+    await openWater(page);await page.getByText('Подобрать дозы',{exact:true}).click()
+    const mg=page.getByLabel('Магний: бутылка'),buf=page.getByLabel('Буфер: бутылка')
+    await mg.selectOption('mg');await buf.selectOption('buf')
+    await page.getByLabel('Итоговая масса, г').fill('1100')
+    await page.getByRole('button',{name:'Рассчитать дозы',exact:true}).click()
+    const save=page.getByRole('button',{name:'Сохранить как профиль',exact:true})
+    await expect(save).toBeVisible()
+    // A second writer replaced the same selected ID with another measurement basis.
+    await page.evaluate(key=>{
+      const rows=JSON.parse(localStorage.getItem(key)!)
+      localStorage.setItem(key,JSON.stringify(rows.map((b:{id:string})=>b.id==='mg'?{id:'mg',name:'Магний',axis:'gh',concentration:1000}:b)))
+    },BOTTLES_KEY)
+    await save.click()
+    await expect(page.getByRole('heading',{name:'Профиль из расчёта'})).toHaveCount(0)
+    await expect(mg).toHaveValue('');await expect(buf).toHaveValue('buf')
+    await expect(page.getByLabel('Итоговая масса, г')).toHaveValue('1100')
+    await expect(save).toHaveCount(0);await expect(page.getByText(/Концентрат недоступен или изменил тип/i)).toBeVisible()
+    expect(await page.evaluate(key=>localStorage.getItem(key),WATER_KEY)).toBeNull()
+  })
+}

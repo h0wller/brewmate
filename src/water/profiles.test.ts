@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatRoute, parseRoute } from '../route'
-import { loadWaterProfiles, parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles, waterSnapshot, WATER_KEY } from './profiles'
+import { loadWaterProfiles, parseAmount, waterProfilesFrom, mergeWaterProfiles, saveWaterProfiles, volumeMixDiffers, waterSnapshot, WATER_KEY } from './profiles'
 
 const a = { id: 'a', name: 'Из фильтра' }
 const b = { id: 'b', name: 'Своя смесь', gh: 0, tds: 15.5 }
@@ -55,6 +55,20 @@ describe('рецепт смеси в профиле воды', () => {
     expect(restored.mix?.base).toEqual({ gh: 0 })
     expect(restored.mix?.base).not.toHaveProperty('alkalinity')
     expect(restored.mix?.parts[1]).toEqual({ name: 'Буфер', axis: 'alkalinity', concentration: 500, ml: 25 })
+  })
+
+  it('flags only disagreement on a known shared volume axis and never rewrites the snapshot', () => {
+    const known = { finalMl: 1000, base: { gh: 0, alkalinity: 0 },
+      parts: [{ name: 'GH', axis: 'gh' as const, concentration: 1000, ml: 60 }] }
+    const exact = { ...a, gh: 60, alkalinity: 0, mix: known }
+    expect(volumeMixDiffers(exact)).toBe(false)
+    expect(volumeMixDiffers({ ...exact, gh: 80 })).toBe(true)
+    expect(volumeMixDiffers({ ...exact, alkalinity: 10 })).toBe(true)
+    expect(volumeMixDiffers({ ...exact, gh: undefined })).toBe(false)
+    expect(volumeMixDiffers({ ...exact, mix: { ...known, base: { gh: 0 } }, alkalinity: 99 })).toBe(false)
+    expect(waterSnapshot(exact)?.mix).toEqual(known)
+    expect(waterSnapshot({ ...exact, gh: 80 })?.mix).toBeUndefined()
+    expect(exact).toMatchObject({ gh: 60, alkalinity: 0, mix: known })
   })
 
   it('оставляет старые профили без инструкции рабочими', () => {
