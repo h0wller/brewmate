@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Остаток пачки — синтетический пилот #454</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/experiments/bag-pilot/app.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">BrewMate · R&amp;D #454</p>
+        <h1>Остаток пачки</h1>
+        <p class="lede">Изолированный синтетический пилот: пачка, замороженные порции, чашки, ручная сверка и восстановление после сбоев.</p>
+      </div>
+      <div class="status-col" aria-label="Состояние среды">
+        <span id="net-pill" class="pill">сеть: …</span>
+        <span id="sw-pill" class="pill pill-muted">кэш: …</span>
+      </div>
+    </header>
+
+    <main>
+      <noscript><p class="alert alert-danger">Для пилота нужен JavaScript.</p></noscript>
+
+      <section class="panel" aria-labelledby="bag-choice-heading">
+        <h2 id="bag-choice-heading">Выбрать пачку</h2>
+        <label for="bag-choice">Источник расхода</label>
+        <select id="bag-choice">
+          <option value="">Выберите пачку явно</option>
+          <option value="bag-1">Пачка A · 100 г</option>
+          <option value="bag-2">Пачка B · 60 г</option>
+        </select>
+        <p class="hint">Выбор действует только в этой вкладке. Смена пачки очищает незаписанный ввод, но не журнал или ожидающие операции.</p>
+      </section>
+      <div id="bag-workspace" hidden>
+      <section id="setup-section"  class="panel" hidden aria-labelledby="setup-heading">
+        <h2 id="setup-heading">Начало</h2>
+        <p class="hint">Создайте выбранную синтетическую пачку. Реальные данные BrewMate, AppData и BrewLog не используются.</p>
+        <button id="seed-btn" class="btn btn-primary" type="button">Создать пачку 100 г</button>
+        <p id="setup-result" class="result" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="summary-heading">
+        <div class="section-head">
+          <h2 id="summary-heading">Сводка</h2>
+          <span id="selected-bag-label"></span>
+          <button id="refresh-btn" class="btn btn-quiet" type="button">Обновить</button>
+        </div>
+        <div class="summary-grid">
+          <article class="stat stat-total">
+            <span class="stat-label">Всего осталось</span>
+            <strong id="total-remaining" data-mg="unknown">—</strong>
+            <small id="total-kind">—</small>
+          </article>
+          <article class="stat">
+            <span class="stat-label">Свободно</span>
+            <strong id="free-remaining" data-mg="unknown">—</strong>
+          </article>
+          <article class="stat">
+            <span class="stat-label">В порциях</span>
+            <strong id="portions-remaining" data-mg="unknown">—</strong>
+          </article>
+        </div>
+        <div id="alerts" class="alerts" role="status" aria-live="polite"></div>
+        <p id="summary-note" class="hint"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="freeze-heading">
+        <h2 id="freeze-heading">Заморозка порций</h2>
+        <p class="hint" id="freeze-hint">Сценарий синтетических порций по 20 г.</p>
+        <button id="freeze-btn" class="btn btn-primary" type="button">Заморозить 4 × 20 г</button>
+        <p id="freeze-result" class="result" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="cup-heading">
+        <h2 id="cup-heading">Новая чашка</h2>
+        <p class="hint">Расход проводится только после явного сохранения чашки. Доза «неизвестна» не равна нулю.</p>
+        <form id="cup-form" class="form" novalidate>
+          <div class="field">
+            <label for="cup-portion">Откуда расход</label>
+            <select id="cup-portion" name="portion"></select>
+          </div>
+          <div class="field">
+            <label for="cup-dose">Фактическая доза, г</label>
+            <input id="cup-dose" name="dose" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 12">
+          </div>
+          <label class="check">
+            <input id="cup-unknown" type="checkbox">
+            <span>Доза неизвестна (не 0)</span>
+          </label>
+          <details class="details-box">
+            <summary>Симуляция сбоя</summary>
+            <div class="field">
+              <label for="cup-fault">Потерять ответ</label>
+              <select id="cup-fault" name="fault">
+                <option value="">Нет</option>
+                <option value="before-ledger">до записи намерения</option>
+                <option value="after-ledger">после намерения</option>
+                <option value="before-cup">перед записью чашки</option>
+                <option value="after-cup">после записи чашки</option>
+                <option value="before-recover">перед проведением по журналу</option>
+                <option value="after-recover">после проведения по журналу</option>
+              </select>
+            </div>
+          </details>
+          <button id="cup-submit" class="btn btn-primary" type="submit">Сохранить чашку</button>
+          <p id="cup-result" class="result" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="reconcile-heading">
+        <h2 id="reconcile-heading">Ручная сверка</h2>
+        <p class="hint">Физическое взвешивание заменяет остаток выбранного места. Устаревшая сверка отклоняется.</p>
+        <form id="reconcile-form" class="form" novalidate>
+          <div class="field">
+            <label for="reconcile-location">Где взвесили</label>
+            <select id="reconcile-location" name="location"></select>
+          </div>
+          <div class="field">
+            <label for="reconcile-mass">Фактическая масса, г</label>
+            <input id="reconcile-mass" name="mass" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 15">
+          </div>
+          <div class="field">
+            <label for="reconcile-reason">Причина / комментарий</label>
+            <input id="reconcile-reason" name="reason" type="text" autocomplete="off" placeholder="например, взвесил на весах">
+          </div>
+          <button id="reconcile-submit" class="btn" type="submit">Записать сверку</button>
+          <p id="reconcile-result" class="result" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="adjust-heading">
+        <h2 id="adjust-heading">Ручная корректировка</h2>
+        <p class="hint">Для неясного расхода или потерь. Ненулевая дельта и причина обязательны; отрицательный остаток будет показан как расхождение.</p>
+        <form id="adjust-form" class="form" novalidate>
+          <div class="field">
+            <label for="adjust-location">Где корректируем</label>
+            <select id="adjust-location" name="location"></select>
+          </div>
+          <div class="field">
+            <label for="adjust-delta">Дельта, г (можно минус)</label>
+            <input id="adjust-delta" name="delta" type="text" inputmode="decimal" autocomplete="off" placeholder="например, −2 или 3">
+          </div>
+          <div class="field">
+            <label for="adjust-reason">Причина</label>
+            <input id="adjust-reason" name="reason" type="text" autocomplete="off" placeholder="например, просыпал при пересыпании">
+          </div>
+          <button id="adjust-submit" class="btn" type="submit">Скорректировать</button>
+          <p id="adjust-result" class="result" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="portions-heading">
+        <h2 id="portions-heading">Порции</h2>
+        <ul id="portions-list" class="portion-grid"></ul>
+        <p id="portions-empty" class="hint">Порций пока нет.</p>
+      </section>
+
+      <section id="pending-section" class="panel panel-warn" hidden aria-labelledby="pending-heading">
+        <h2 id="pending-heading">Операции после сбоя</h2>
+        <p class="hint">Ответ потерян: статус неизвестен. Проверьте фактическое состояние и продолжите либо отмените до записи чашки.</p>
+        <ul id="pending-list" class="list"></ul>
+        <p id="pending-result" class="result" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="cups-heading">
+        <h2 id="cups-heading">Чашки</h2>
+        <p id="cups-result" class="result" role="status" aria-live="polite"></p>
+        <ul id="cups-list" class="list"></ul>
+        <p id="cups-empty" class="hint">Чашек пока нет.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="history-heading">
+        <h2 id="history-heading">История журнала</h2>
+        <ol id="history-list" class="history"></ol>
+        <p id="history-empty" class="hint">Событий пока нет.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="copy-heading">
+        <h2 id="copy-heading">Синтетическая копия</h2>
+        <p class="hint">Экспорт и импорт только этого синтетического пилота. Импорт не переупорядочивает расходящуюся историю и сохраняет локальные данные при отказе.</p>
+        <textarea id="copy-text" class="copy-text" rows="5" spellcheck="false" aria-label="Синтетическая копия JSON" placeholder="Здесь появится копия или вставьте JSON для импорта"></textarea>
+        <div class="button-row">
+          <button id="export-btn" class="btn" type="button">Подготовить копию</button>
+          <button id="import-text-btn" class="btn" type="button">Импортировать текст</button>
+        </div>
+        <div class="field">
+          <label for="import-file">Импортировать копию из файла</label>
+          <input id="import-file" type="file" accept="application/json,.json">
+        </div>
+        <p id="import-result" class="result" role="status" aria-live="polite"></p>
+      </section>
+      </div>
+
+      <section class="panel panel-danger" aria-labelledby="reset-heading">
+        <h2 id="reset-heading">Сброс синтетики</h2>
+        <p class="hint">Удаляет только локальную базу пилота <code>bm454-pilot-lab-v1</code>. Реальные данные не затрагиваются.</p>
+        <button id="reset-btn" class="btn btn-danger" type="button">Сбросить синтетическую базу</button>
+        <p id="reset-result" class="result" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer class="foot">
+        <p><strong>Границы:</strong> это не production. Нет доступа к AppData, BrewLog, sync, backup, сети или платным сервисам. Чашка, намерение и движение по журналу — отдельные коммиты; прототип не даёт глобального exactly-once. <strong>Неизвестно ≠ 0.</strong></p>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="/experiments/bag-pilot/app.mjs"></script>
+</body>
+</html>
