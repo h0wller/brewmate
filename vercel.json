@@ -225,7 +225,8 @@
       "dot/sync-integration-20261225": false,
       "dot/first-bag-update-20261225": false,
       "dot/tessdata-license-20261225": false,
-      "dot/v60-switch-clock-gaps-20261225": false
+      "dot/v60-switch-clock-gaps-20261225": false,
+      "dot/coffeejson-import-disclosure-20261225": false
     }
   }
 }

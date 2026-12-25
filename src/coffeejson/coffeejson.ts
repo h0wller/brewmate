@@ -132,7 +132,7 @@ export function toCoffeeJSON(recipes: Recipe[], app = { name: 'BrewMate', versio
 export interface ImportResult {
   recipes: Recipe[]
   skipped: { title: string; reason: string }[]
-  notes: string[]                  // что приблизили или потеряли у принятых рецептов
+  notes: string[]                  // что приблизили или не перенесли из документа
 }
 
 type Obj = Record<string, unknown>
@@ -270,18 +270,29 @@ export function parseCoffeeJSON(text: string): ImportResult {
   if (major !== 1) throw new CoffeeJSONError('unsupported_version', `версия формата ${doc.coffeejson} не поддерживается (нужна 1.x)`)
 
   const list = Array.isArray(doc.recipes) ? doc.recipes : []
+  const hasBeans = Array.isArray(doc.beans) && doc.beans.length > 0
+  const hasTastings = Array.isArray(doc.tastings) && doc.tastings.length > 0
   if (!list.length) {
-    const hasBeans = Array.isArray(doc.beans) && doc.beans.length > 0
-    throw new CoffeeJSONError('empty_document', hasBeans
-      ? 'в документе только зерно — BrewMate пока импортирует рецепты'
-      : 'в документе нет рецептов')
+    throw new CoffeeJSONError('empty_document', hasTastings
+      ? hasBeans
+        ? 'в документе зерно и дегустации, но нет рецептов — BrewMate пока импортирует только рецепты'
+        : 'в документе только дегустации — без зерна или рецептов CoffeeJSON неполон; BrewMate импортирует только рецепты'
+      : hasBeans
+        ? 'в документе только зерно — BrewMate пока импортирует рецепты'
+        : 'в документе нет рецептов')
   }
 
   const out: ImportResult = { recipes: [], skipped: [], notes: [] }
+  if (hasBeans) out.notes.push('Зерно из CoffeeJSON не импортируется; связи рецептов с зерном не переносятся.')
+  if (hasTastings) out.notes.push('Дегустации из CoffeeJSON не импортируются в журнал.')
+  let hasBeanRef = false
   for (const raw of list) {
     const r = importRecipe(raw, out.notes)
-    if (r.recipe) out.recipes.push(r.recipe)
-    else if (r.skip) out.skipped.push(r.skip)
+    if (r.recipe) {
+      out.recipes.push(r.recipe)
+      if (isObj(raw) && typeof raw.bean_ref === 'string' && raw.bean_ref.length > 0) hasBeanRef = true
+    } else if (r.skip) out.skipped.push(r.skip)
   }
+  if (!hasBeans && hasBeanRef) out.notes.push('Связи рецептов с зерном из CoffeeJSON не переносятся.')
   return out
 }
