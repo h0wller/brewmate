@@ -587,3 +587,68 @@ test('journal distinguishes timer duration from the saved plan at 320px', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
+
+
+for (const width of [320, 390]) {
+  test('rapidly toggled comparison details survive opening a cup at ' + width, async ({ context, page, request }) => {
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.setViewportSize({ width, height: 720 })
+    const a: BrewLog = {
+      id: 'rapid-a', title: 'QA быстрая чашка А', method: 'v60',
+      doseG: 15, waterG: 250, tempC: 93, startedAt: 1, createdAt: 100001, durationS: 90,
+      steps: [{ duration: 90, pourTo: 250 }],
+    }
+    const b = { ...a, id: 'rapid-b', title: 'QA быстрая чашка Б', doseG: 16 }
+    const journal = JSON.stringify([a, b])
+    await context.addInitScript(journal => localStorage.setItem('brewmate.logs.v1', journal), journal)
+    await page.goto('/#/journal')
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+    const left = panel.getByRole('combobox', { name: 'Первая чашка', exact: true })
+    const right = panel.getByRole('combobox', { name: 'Вторая чашка', exact: true })
+    await left.selectOption(a.id)
+    await right.selectOption(b.id)
+    const details = panel.locator('details.journal-comparison-details')
+    const summary = details.locator('summary')
+    await expect(details).not.toHaveAttribute('open')
+    // Native keyboard activation remains available for either direction.
+    await summary.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await expect(summary).toBeFocused()
+    await summary.press('Space')
+    await expect(details).not.toHaveAttribute('open')
+    await expect(summary).toBeFocused()
+
+    // These are real DOM activations, without mutating React or dispatching a
+    // synthetic toggle event. Keep both activations in one turn to avoid
+    // accidentally waiting for the native, queued toggle event before leaving.
+    for (const open of [true, false]) {
+      const wasOpen = await panel.evaluate(async (root, open) => {
+        const details = root.querySelector<HTMLDetailsElement>('details.journal-comparison-details')!
+        const openCup = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Открыть вторую чашку')!
+        if (!details || !openCup || details.open === open) throw new Error('Unexpected disclosure setup')
+        details.querySelector('summary')!.click()
+        await Promise.resolve()
+        const state = details.open
+        openCup.click()
+        return state
+      }, open)
+      expect(wasOpen).toBe(open)
+      await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeFocused()
+      await page.getByRole('button', { name: '← Журнал', exact: true }).click()
+      await expect(left).toHaveValue(a.id)
+      await expect(right).toHaveValue(b.id)
+      if (open) await expect(details).toHaveAttribute('open', '')
+      else await expect(details).not.toHaveAttribute('open')
+      expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+    }
+    // Changing a cup resets expanded details; it never leaks to a different pair.
+    await summary.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await right.selectOption('')
+    await right.selectOption(b.id)
+    await expect(details).not.toHaveAttribute('open')
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+  })
+}

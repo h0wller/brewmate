@@ -317,7 +317,15 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                   const open = event.currentTarget.open
                   if (open !== (expandedPair === pairKey)) onExpandedPair?.(open ? pairKey : undefined)
                 }}>
-                <summary>Подробнее</summary>
+                <summary onClick={event => {
+                  // The native toggle event is queued. A route change can unmount
+                  // the disclosure before it fires, so capture this activation now.
+                  const details = event.currentTarget.closest('details')
+                  if (!details || !onExpandedPair || event.defaultPrevented) return
+                  event.preventDefault()
+                  details.open = !details.open
+                  onExpandedPair(details.open ? pairKey : undefined)
+                }}>Подробнее</summary>
                 <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
                   <caption>Параметры и наблюдения</caption>
                   <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
