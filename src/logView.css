@@ -30,10 +30,11 @@
 .extraction-fields label { display: block; font-size: 13px; }
 .extraction-fields .select { display: block; width: 100%; min-height: 44px; margin: 0; font-size: 1rem; }
 .extraction-masses summary { font-size: 14px; }
-.extraction-fields p { margin-block: 4px 0; }
+.extraction-fields p, .extraction-dose-note { margin-block: 4px 0; }
 .extraction-entry .btn { width: auto; margin-block: 6px 0; }
 .extraction-r2 { margin-top: 6px; border-top: 1px solid var(--bmux-border); }
 .extraction-r2 .small { margin-block: 3px 6px; }
+.extraction-ey-hint { display: block; margin-block: 2px 6px; }
 .extraction-history { padding-inline-start: 20px; margin-block: 8px 0; font-size: 14px; }
 .log-view > .cup-decision { border-bottom: 0; padding-bottom: 0; }
 .log-view .log-view-ratings,

@@ -38,7 +38,7 @@ describe('SavedExtractionComparison', () => {
 
     expect(html).toContain('Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.')
     expect(html).toMatch(/<th scope="row">Выбранный замер<\/th><td>—<\/td><td>Замер 1<\/td>/)
-    expect(html).toMatch(/<th scope="row">Источник замера<\/th><td>—<\/td><td>вручную<\/td>/)
+    expect(html).toMatch(/<th scope="row">Источник замера<\/th><td>—<\/td><td>Другой рефрактометр, вручную<\/td>/)
   })
   it('does not render a positive but sub-display-resolution beverage TDS as zero', () => {
     const first=cup('first',10),second=cup('second',20)
