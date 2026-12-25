@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BrewMate isolated OCR benchmark</title>
+<h1>OCR R&D #446</h1><p>Synthetic labels only; local offline model assets. No cloud API.</p>
+<label>Engine <select id="engine"><option value="tess">Production Tesseract 7</option><option value="pp">PP-OCRv5 WASM</option></select></label>
+<label>Fixture <select id="fixture"></select></label><button id="run">Read label</button><button id="abort" disabled>Cancel</button><pre id="result" aria-live="polite"></pre>
+<script type="module" src="/bench.mjs"></script>
+</html>

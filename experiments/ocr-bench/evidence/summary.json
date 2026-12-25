@@ -1,0 +1,401 @@
+{
+  "aggregates": [
+    {
+      "impl": "chromium",
+      "engine": "tess",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 1346,
+      "p95Ms": 1346,
+      "prepMedianMs": 17.9,
+      "ocrMedianMs": 1318.5,
+      "parserMedianMs": 9.6,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "chromium",
+      "engine": "tess",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 429.9,
+      "p95Ms": 778.8,
+      "prepMedianMs": 8.1,
+      "ocrMedianMs": 423.1,
+      "parserMedianMs": 0.2,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "chromium",
+      "engine": "tess",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 521.2,
+      "p95Ms": 689.1,
+      "prepMedianMs": 9.5,
+      "ocrMedianMs": 511.9,
+      "parserMedianMs": 0.2,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "chromium",
+      "engine": "pp",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 2507,
+      "p95Ms": 2507,
+      "prepMedianMs": 23.6,
+      "ocrMedianMs": 2478.8,
+      "parserMedianMs": 4.6,
+      "candidateInitMedianMs": 1443.8,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "chromium",
+      "engine": "pp",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 1410.5,
+      "p95Ms": 1727.8,
+      "prepMedianMs": 8.5,
+      "ocrMedianMs": 1394.9,
+      "parserMedianMs": 0.2,
+      "candidateInitMedianMs": 422.3,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 40,
+        "wrong": 2,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 2,
+      "cerChars": 1020,
+      "microCER": 0.00196078431372549
+    },
+    {
+      "impl": "chromium",
+      "engine": "pp",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 1318.5,
+      "p95Ms": 1999.5,
+      "prepMedianMs": 8.2,
+      "ocrMedianMs": 1310.3,
+      "parserMedianMs": 0.5,
+      "candidateInitMedianMs": 415.5,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 20,
+        "wrong": 1,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 1,
+      "cerChars": 510,
+      "microCER": 0.00196078431372549
+    },
+    {
+      "impl": "webkit",
+      "engine": "tess",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 845,
+      "p95Ms": 845,
+      "prepMedianMs": 70,
+      "ocrMedianMs": 772,
+      "parserMedianMs": 3,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "webkit",
+      "engine": "tess",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 695,
+      "p95Ms": 962,
+      "prepMedianMs": 34.5,
+      "ocrMedianMs": 633.5,
+      "parserMedianMs": 1,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 38,
+        "wrong": 0,
+        "missing": 4,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 6,
+      "cerChars": 1020,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "tess",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 522.5,
+      "p95Ms": 610,
+      "prepMedianMs": 26.5,
+      "ocrMedianMs": 489.5,
+      "parserMedianMs": 0,
+      "candidateInitMedianMs": null,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 19,
+        "wrong": 0,
+        "missing": 2,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 3,
+      "cerChars": 510,
+      "microCER": 0.0058823529411764705
+    },
+    {
+      "impl": "webkit",
+      "engine": "pp",
+      "phase": "cold",
+      "attempted": 1,
+      "ok": 1,
+      "errors": 0,
+      "medianMs": 2863,
+      "p95Ms": 2863,
+      "prepMedianMs": 88,
+      "ocrMedianMs": 2772,
+      "parserMedianMs": 3,
+      "candidateInitMedianMs": 1104,
+      "expectedPresent": 5,
+      "fieldGrades": {
+        "correct": 5,
+        "wrong": 0,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 0,
+        "unavailable": 0
+      },
+      "cerEdits": 0,
+      "cerChars": 90,
+      "microCER": 0
+    },
+    {
+      "impl": "webkit",
+      "engine": "pp",
+      "phase": "warm",
+      "attempted": 12,
+      "ok": 12,
+      "errors": 0,
+      "medianMs": 2441.5,
+      "p95Ms": 3119,
+      "prepMedianMs": 21,
+      "ocrMedianMs": 2423,
+      "parserMedianMs": 1,
+      "candidateInitMedianMs": 940.5,
+      "expectedPresent": 42,
+      "fieldGrades": {
+        "correct": 40,
+        "wrong": 2,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 18,
+        "unavailable": 0
+      },
+      "cerEdits": 2,
+      "cerChars": 1020,
+      "microCER": 0.00196078431372549
+    },
+    {
+      "impl": "webkit",
+      "engine": "pp",
+      "phase": "offline",
+      "attempted": 6,
+      "ok": 6,
+      "errors": 0,
+      "medianMs": 2288,
+      "p95Ms": 2596,
+      "prepMedianMs": 25,
+      "ocrMedianMs": 2254,
+      "parserMedianMs": 1,
+      "candidateInitMedianMs": 814.5,
+      "expectedPresent": 21,
+      "fieldGrades": {
+        "correct": 20,
+        "wrong": 1,
+        "missing": 0,
+        "false-fill": 0,
+        "absent-correct": 9,
+        "unavailable": 0
+      },
+      "cerEdits": 1,
+      "cerChars": 510,
+      "microCER": 0.00196078431372549
+    }
+  ],
+  "pairsWithSameJpeg": 12,
+  "pairs": 12,
+  "negative": [
+    {
+      "impl": "chromium",
+      "case": "corrupt-cache-model",
+      "result": "error",
+      "error": "MODEL_SHA256_MISMATCH_det\nError: MODEL_SHA256_MISMATCH_det\n    at verifiedBytes (http://127.0.0.1:38631/runtime/worker.mjs:21:55)\n    at async Promise.all (index 0)\n    at async init (http://127.0.0.1:38631/runtime/worker.mjs:28:41)\n    at async run (http://127.0.0.1:38631/runtime/worker.mjs:52:32)\n    at async self.onmessage (http://127.0.0.1:38631/runtime/worker.mjs:96:22)\nError: MODEL_SHA256_MISMATCH_det\nError: MODEL_SHA256_MISMATCH_det\n    at verifiedBytes (http://127.0.0.1:38631/runtime/worker.mjs:21:55)\n    at async Promise.all (index 0)\n    at async init (http://127.0.0.1:38631/runtime/worker.mjs:28:41)\n    at async run (http://127.0.0.1:38631/runtime/worker.mjs:52:32)\n    at async self.onmessage (http://127.0.0.1:38631/runtime/worker.mjs:96:22)\n    at t.aborted.c.onmessage (http://127.0.0.1:38631/assets/index-mmFQZxFl.js:2:3557)",
+      "pass": true
+    },
+    {
+      "impl": "chromium",
+      "case": "cancel",
+      "result": "error",
+      "error": "ABORTED\nError: ABORTED\n    at AbortSignal.d (http://127.0.0.1:38631/assets/index-mmFQZxFl.js:2:3372)\n    at X.onclick (http://127.0.0.1:38631/assets/index-mmFQZxFl.js:3:330)",
+      "pass": true
+    },
+    {
+      "impl": "webkit",
+      "case": "corrupt-cache-model",
+      "result": "error",
+      "error": "MODEL_SHA256_MISMATCH_det\nverifiedBytes@http://127.0.0.1:38631/runtime/worker.mjs:21:60\nasync init@http://127.0.0.1:38631/runtime/worker.mjs:28:58\nasync run@http://127.0.0.1:38631/runtime/worker.mjs:52:42\n@http://127.0.0.1:38631/runtime/worker.mjs:96:31\n@http://127.0.0.1:38631/assets/index-mmFQZxFl.js:2:3562",
+      "pass": true
+    },
+    {
+      "impl": "webkit",
+      "case": "cancel",
+      "result": "error",
+      "error": "ABORTED\nd@http://127.0.0.1:38631/assets/index-mmFQZxFl.js:2:3377\nabort@[native code]",
+      "pass": true
+    }
+  ],
+  "runnerError": null,
+  "outside": [],
+  "offlineServerRequests": [
+    {
+      "impl": "chromium",
+      "model": "tess",
+      "requests": []
+    },
+    {
+      "impl": "chromium",
+      "model": "pp",
+      "requests": [
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        },
+        {
+          "route": "/sw.js",
+          "blocked": true
+        }
+      ]
+    },
+    {
+      "impl": "webkit",
+      "model": "pp",
+      "requests": []
+    },
+    {
+      "impl": "webkit",
+      "model": "tess",
+      "requests": []
+    }
+  ]
+}
