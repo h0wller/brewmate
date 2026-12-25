@@ -15,7 +15,11 @@ export interface ActiveBrewSession {
   waterSnapshot?: WaterSnapshot
   entryId?: string
   planWitness?: string
+  gaps?: TimeGap[]
 }
+
+/** Wall time the monotonic clock cannot vouch for: after `at` counted seconds, `s` more may have passed. */
+export type TimeGap = { at: number; s: number }
 
 export interface RestoredActiveBrewSession {
   status: 'pause' | 'done'
@@ -54,6 +58,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function validStatus(value: unknown): value is ActiveBrewStatus {
   return value === 'run' || value === 'pause' || value === 'done'
 }
+
+const validGaps = (value: unknown): value is TimeGap[] => Array.isArray(value) && value.every(gap =>
+  isRecord(gap) && [gap.at, gap.s].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0))
 
 function isValidInstrumentEvidenceV1(value: unknown, grams: number): value is NonNullable<WeightSample['evidence']> {
   if (!isRecord(value) || value.version !== 1 || value.kind !== 'instrument_reading' || !isRecord(value.instrument)) {
@@ -133,6 +140,7 @@ function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
       || typeof parsed.savedAt !== 'number'
       || !Number.isFinite(parsed.savedAt)
       || parsed.savedAt < 0
+      || (parsed.gaps !== undefined && !validGaps(parsed.gaps))
       || (parsed.planWitness !== undefined && (typeof parsed.planWitness !== 'string' || !parsed.planWitness))
       || (parsed.entryId !== undefined && (parsed.status !== 'done' || typeof parsed.entryId !== 'string' || !ENTRY_ID.test(parsed.entryId)))) {
       return null
@@ -142,6 +150,7 @@ function parseSession(raw: string, recipeId: string): ActiveBrewSession | null {
       recipeId,
       ...(typeof parsed.planWitness === 'string' ? { planWitness: parsed.planWitness } : {}),
       ...(typeof parsed.entryId === 'string' ? { entryId: parsed.entryId } : {}),
+      ...(validGaps(parsed.gaps) && parsed.gaps.length ? { gaps: parsed.gaps } : {}),
       status: parsed.status,
       elapsed: parsed.elapsed,
       savedAt: parsed.savedAt,
@@ -188,6 +197,7 @@ export function saveActiveBrewSession(storage: StorageWriter, session: ActiveBre
     ...(session.planWitness ? { planWitness: session.planWitness } : {}),
     status: session.status,
     ...(session.entryId ? { entryId: session.entryId } : {}),
+    ...(session.gaps?.length ? { gaps: session.gaps } : {}),
     elapsed: session.elapsed,
     savedAt: session.savedAt,
     waterSnapshot: waterSnapshot(session.waterSnapshot),
