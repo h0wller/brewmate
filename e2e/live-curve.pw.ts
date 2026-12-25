@@ -393,3 +393,496 @@ for (const width of [320,390]) for (const change of ['lost-curve', 'receipt', 'p
     expect(await read('brewmate.logs.v1')).toBe(replaced)
   })
 }
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`pause then resume without reload keeps plan and facts apart · ${method}`, async ({ page }) => {
+    await setup(page, 390, method, true)
+    await button(page, /Подключить весы/).click()
+    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await button(page, 'Старт').click()
+    await series(page, [5, 10, 15, 20])
+    const plan = await chart(page).getByTestId('live-mass-plan').getAttribute('d')
+    await button(page, 'Пауза').click()
+    const paused = await factPath(mass(page))
+    await series(page, [200, 210, 220])
+    await expect(chart(page)).toContainText('На паузе: кривая не записывается')
+    expect(await factPath(mass(page))).toBe(paused)
+    await button(page, 'Продолжить').click()
+    await series(page, [30, 35, 40, 45])
+    expect(segments(await factPath(mass(page)))).toBe(segments(paused) + 1)
+    expect(await chart(page).getByTestId('live-mass-plan').getAttribute('d')).toBe(plan)
+    await button(page, 'Пауза').click()
+    await button(page, /Закончить и записать в журнал/).click()
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    const [cup] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+    expect(cup.curve.map((p: { g: number }) => p.g)).toEqual([5, 10, 15, 20, 30, 35, 40, 45])
+    await page.getByText('Детали заваривания', { exact: true }).click()
+    await expect(page.getByRole('img', { name: /График веса по времени/ })).toBeVisible()
+  })
+}
+
+const HOUR = 3_600_000
+const timeAlert = (page: Page) => page.getByRole('alert').filter({ hasText: 'Часть времени нельзя проверить' })
+const jump = async (page: Page, ms: number) => page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms)
+const draftOf = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.active-brew.v1:scale-live')!))
+async function startMeasured(page: Page, method: Method) {
+  await setup(page, 390, method, true)
+  await button(page, /Подключить весы/).click()
+  await expect(button(page, /LFSmart Scale/)).toBeVisible()
+  await button(page, 'Старт').click()
+  await series(page, [5, 10, 15, 20])
+}
+async function save(page: Page) {
+  await button(page, /Закончить и записать в журнал/).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  const [cup] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+  return cup as { durationS: number; curve: { t: number; g: number }[] }
+}
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  // A +1h wall jump with no monotonic time: a clock change and a frozen-timer sleep look identical.
+  for (const include of [false, true]) {
+    test(`clock +1h is not counted until confirmed · ${method} · ${include ? 'include' : 'keep'}`, async ({ page }) => {
+      await startMeasured(page, method)
+      await jump(page, HOUR)
+      await series(page, [25, 30, 35, 40])
+      await expect(timeAlert(page)).toBeVisible()
+      expect((await draftOf(page)).elapsed).toBeLessThan(30)
+      await button(page, 'Пауза').click()
+      await button(page, /Закончить и записать в журнал/).click()
+      await expect(page).toHaveURL(/#\/brew\//)
+      expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBeNull()
+      await expect(timeAlert(page)).toContainText('Оценка непроверенного времени: ≈3600 с по часам устройства')
+      await expect(timeAlert(page)).toContainText('учитывать ли его во времени заваривания')
+      await expect(button(page, 'Не добавлять ≈3600 с')).toBeVisible()
+      await expect(button(page, 'Добавить ≈3600 с')).toBeVisible()
+      await button(page, include ? 'Добавить ≈3600 с' : 'Не добавлять ≈3600 с').click()
+      await expect(timeAlert(page)).toHaveCount(0)
+      const cup = await save(page)
+      expect(cup.curve.map(p => p.g)).toEqual([5, 10, 15, 20, 25, 30, 35, 40])
+      expect(cup.curve[3].t).toBeLessThan(5)
+      if (include) {
+        expect(cup.durationS).toBeGreaterThan(3599)
+        expect(cup.curve[4].t).toBeGreaterThan(3599)
+      } else {
+        expect(cup.durationS).toBeLessThan(30)
+        expect(cup.curve.at(-1)!.t).toBeLessThan(30)
+      }
+    })
+  }
+
+  test(`clock -1h keeps monotonic duration silently · ${method}`, async ({ page }) => {
+    await startMeasured(page, method)
+    await jump(page, -HOUR)
+    await series(page, [25, 30, 35, 40])
+    await expect(timeAlert(page)).toHaveCount(0)
+    await button(page, 'Пауза').click()
+    const cup = await save(page)
+    expect(cup.durationS).toBeGreaterThanOrEqual(4)
+    expect(cup.durationS).toBeLessThan(10)
+  })
+
+  test(`ordinary sleep with both clocks running is counted · ${method}`, async ({ page }) => {
+    await startMeasured(page, method)
+    await page.clock.fastForward(120_000)
+    await series(page, [25, 30])
+    await expect(timeAlert(page)).toHaveCount(0)
+    await button(page, 'Пауза').click()
+    const cup = await save(page)
+    expect(cup.durationS).toBeGreaterThan(122)
+    expect(cup.durationS).toBeLessThan(130)
+  })
+
+  test(`time and clock changes during pause are not counted · ${method}`, async ({ page }) => {
+    await startMeasured(page, method)
+    await button(page, 'Пауза').click()
+    await page.clock.fastForward(60_000)
+    await jump(page, HOUR)
+    await button(page, 'Продолжить').click()
+    await series(page, [25, 30])
+    await expect(timeAlert(page)).toHaveCount(0)
+    await button(page, 'Пауза').click()
+    expect((await save(page)).durationS).toBeLessThan(10)
+  })
+
+  for (const away of [60_000, -HOUR]) {
+    test(`reload of a running draft asks, keeps samples · ${method} · ${away > 0 ? 'later' : 'clock back'}`, async ({ page }) => {
+      // Freeze the clock for the intended no-intervening-tick branch: otherwise
+      // WebKit may checkpoint the backward jump before navigation starts.
+      await startFrozen(page, method)
+      await series(page, [5, 10, 15, 20])
+      await page.clock.runFor(1000)
+      const before = await draftOf(page)
+      // pagehide-free reload: the draft still says "run" with the pre-jump savedAt.
+      await jump(page, away)
+      expect(await draftOf(page)).toEqual(before)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(timeAlert(page)).toBeVisible()
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(timeAlert(page)).toBeVisible()
+      expect((await draftOf(page)).samples).toEqual(before.samples)
+      expect((await draftOf(page)).elapsed).toBeCloseTo(before.elapsed, 8)
+      expect((await draftOf(page)).elapsed).toBeLessThan(10)
+      await expect(button(page, /^Добавить ≈\d+ с$/)).toHaveCount(away > 0 ? 1 : 0)
+      if (away > 0) {
+        const seconds = Math.round((await draftOf(page)).gaps.reduce((sum: number, gap: { s: number }) => sum + gap.s, 0))
+        await expect(timeAlert(page)).toContainText(`Оценка непроверенного времени: ≈${seconds} с по часам устройства`)
+        await expect(button(page, `Не добавлять ≈${seconds} с`)).toBeVisible()
+        await button(page, `Добавить ≈${seconds} с`).click()
+      } else {
+        await expect(timeAlert(page)).toContainText('Не удалось оценить дополнительное время')
+        await button(page, 'Оставить время без изменений').click()
+      }
+      const cup = await save(page)
+      expect(cup.curve).toEqual(before.samples)
+      if (away > 0) expect(cup.durationS).toBeGreaterThan(62)
+      else expect(cup.durationS).toBeLessThan(10)
+    })
+  }
+}
+
+// The other valid branch: a detecting tick persisted the rollback before reload.
+// Monotonic elapsed is known, so restoring it must not ask a redundant question.
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`reload after an observed backward clock jump restores without a question · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    const receipt = await receive(page, 3400, 10)
+    await page.clock.runFor(600)
+    const before = await draftOf(page)
+    expect(before.elapsed).toBeCloseTo(4, 8)
+    await jump(page, -HOUR)
+    await page.clock.runFor(200)
+    const observed = await draftOf(page)
+    expect(observed.status).toBe('run')
+    expect(observed.elapsed).toBeCloseTo(4.2, 8)
+    expect(observed.savedAt).toBeLessThan(before.savedAt - HOUR + 1000)
+    expect(observed.samples).toEqual(before.samples)
+    expect(observed.gaps).toBeUndefined()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(button(page, 'Продолжить')).toBeVisible()
+    await expect(timeAlert(page)).toHaveCount(0)
+    const restored = await draftOf(page)
+    expect(restored.status).toBe('pause')
+    expect(restored.elapsed).toBeCloseTo(observed.elapsed, 8)
+    expect(restored.samples).toEqual(observed.samples)
+    expect(restored.gaps).toBeUndefined()
+    const cup = await save(page)
+    expect(cup.durationS).toBe(4)
+    expect(cup.curve).toEqual(observed.samples)
+    expect(facts(cup.curve as Curve)).toEqual([[10, receipt]])
+  })
+}
+
+test('two unverified intervals shift each later point by what preceded it', async ({ page }) => {
+  await startMeasured(page, 'v60')
+  await jump(page, HOUR)
+  await series(page, [25, 30])
+  await jump(page, HOUR)
+  await series(page, [35, 40])
+  await button(page, 'Пауза').click()
+  await expect(button(page, 'Не добавлять ≈7200 с')).toBeVisible()
+  await button(page, 'Добавить ≈7200 с').click()
+  const cup = await save(page)
+  expect(cup.curve.map(p => Math.round(p.t / 3600))).toEqual([0, 0, 0, 0, 1, 1, 2, 2])
+  expect(cup.durationS).toBeGreaterThan(7199)
+})
+
+// Sample times are rounded to 0.1 s; a gap boundary taken before rounding can move an earlier point.
+type Curve = { t: number; g: number; evidence: { receivedAtMs: number } }[]
+async function startFrozen(page: Page, method: Method) {
+  await setup(page, 390, method, true)
+  await button(page, /Подключить весы/).click()
+  await expect(button(page, /LFSmart Scale/)).toBeVisible()
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+  await button(page, 'Старт').click()
+}
+async function receive(page: Page, afterMs: number, g: number) {
+  await page.clock.runFor(afterMs)
+  const at = await page.evaluate(() => Date.now())
+  await notify(page, g)
+  return at
+}
+async function includeAndSave(page: Page) {
+  if (await button(page, 'Пауза').isVisible()) await button(page, 'Пауза').click()
+  await button(page, /^Добавить ≈\d+ с$/).click()
+  return (await save(page)).curve as Curve
+}
+const facts = (curve: Curve) => curve.map(p => [p.g, p.evidence.receivedAtMs])
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`point at 0.551 s stays put when the break is added · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    const before = await receive(page, 551, 5)
+    await jump(page, HOUR)
+    const after = await receive(page, 550, 10)
+    const curve = await includeAndSave(page)
+    expect(curve[0].t).toBe(0.6)
+    expect(curve[1].t).toBeGreaterThan(3600)
+    expect(facts(curve)).toEqual([[5, before], [10, after]])
+  })
+}
+
+test('boundary survives reload of a pending question', async ({ page }) => {
+  await startFrozen(page, 'v60')
+  const before = await receive(page, 551, 5)
+  await jump(page, HOUR)
+  const after = await receive(page, 550, 10)
+  await button(page, 'Пауза').click()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const curve = await includeAndSave(page)
+  expect(curve[0].t).toBe(0.6)
+  expect(curve[1].t).toBeGreaterThan(3600)
+  expect(facts(curve)).toEqual([[5, before], [10, after]])
+})
+
+test('gap created by reload keeps a point rounded past the stored elapsed', async ({ page }) => {
+  await startFrozen(page, 'v60')
+  const before = await receive(page, 551, 5)
+  // Pause then resume writes a running draft with elapsed 0.551 and the sample at 0.6.
+  await button(page, 'Пауза').click()
+  await button(page, 'Продолжить').click()
+  expect((await draftOf(page)).elapsed).toBeCloseTo(0.551, 6)
+  await jump(page, HOUR)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const curve = await includeAndSave(page)
+  expect(curve.map(p => p.t)).toEqual([0.6])
+  expect(facts(curve)).toEqual([[5, before]])
+})
+
+test('several gaps: each point moves only by the gaps before it', async ({ page }) => {
+  await startFrozen(page, 'v60')
+  const a = await receive(page, 551, 5)
+  await jump(page, HOUR)
+  const b = await receive(page, 551, 10)
+  await jump(page, HOUR)
+  const c = await receive(page, 550, 15)
+  const curve = await includeAndSave(page)
+  expect(curve[0].t).toBe(0.6)
+  expect(curve.map(p => Math.floor(p.t / 3599))).toEqual([0, 1, 2])
+  expect(facts(curve)).toEqual([[5, a], [10, b], [15, c]])
+})
+
+test('boundary holds on a downsampled draft after reload', async ({ page }) => {
+  test.setTimeout(120_000)
+  await startFrozen(page, 'v60')
+  for (let i = 0; i < 260; i++) await receive(page, 551, i % 50)
+  await jump(page, HOUR)
+  await receive(page, 550, 99)
+  await button(page, 'Пауза').click()
+  const stored = (await draftOf(page)).samples as Curve
+  expect(stored).toHaveLength(240)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const curve = await includeAndSave(page)
+  expect(curve.slice(0, -1)).toEqual(stored.slice(0, -1))
+  expect(curve.at(-1)!.t).toBeGreaterThan(3600)
+  expect(facts(curve)).toEqual(facts(stored))
+})
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`reported case [0.6, 1.3] · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    await receive(page, 551, 5)
+    await jump(page, HOUR)
+    await receive(page, 700, 10)
+    expect(((await includeAndSave(page))).map(p => p.t)).toEqual([0.6, 3601.3])
+  })
+}
+
+// Keep the full estimate and both action labels legible at narrow phone widths.
+for (const width of [320, 390]) {
+  test(`gap choices fit and are keyboard-operable · ${width}px`, async ({ page }) => {
+    await setup(page, width, 'v60', false)
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+    await button(page, 'Старт').click()
+    await page.clock.runFor(1000)
+    await jump(page, 60_000)
+    await page.clock.runFor(400)
+    await button(page, 'Пауза').click()
+    const keep = button(page, 'Не добавлять ≈60 с')
+    const include = button(page, 'Добавить ≈60 с')
+    await expect(timeAlert(page)).toContainText('Оценка непроверенного времени: ≈60 с по часам устройства')
+    for (const choice of [keep, include]) {
+      await choice.scrollIntoViewIfNeeded()
+      await expect(choice).toBeVisible()
+      const box = await choice.boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+    }
+    await keep.focus()
+    await expect(keep).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(include).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(timeAlert(page)).toHaveCount(0)
+    expect((await save(page)).durationS).toBeGreaterThanOrEqual(61)
+  })
+}
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`gap choice does not invent elapsed tenths · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    const monoStart = await page.evaluate(() => performance.now())
+    const before = await receive(page, 5400, 10)
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+    await jump(page, HOUR)
+    await button(page, 'Пауза').click()
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+    const pending = await draftOf(page)
+    await button(page, 'Не добавлять ≈3600 с').click()
+    const confirmed = await draftOf(page)
+    const cup = await save(page)
+    console.log('DURATION_WITNESS', JSON.stringify({ method, pending, confirmed, cup }))
+    expect(cup.durationS).toBe(5)
+    expect(pending.elapsed).toBeCloseTo(5.4, 8)
+    expect(confirmed.elapsed).toBeCloseTo(5.4, 8)
+    expect(cup.curve.map(p => p.t)).toEqual([5.4])
+    expect(facts(cup.curve as Curve)).toEqual([[10, before]])
+  })
+}
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`adding gap at frozen instant preserves exact elapsed · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    const monoStart = await page.evaluate(() => performance.now())
+    const before = await receive(page, 5400, 10)
+    await jump(page, HOUR)
+    await button(page, 'Пауза').click()
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+    const pending = await draftOf(page)
+    await button(page, 'Добавить ≈3600 с').click()
+    const confirmed = await draftOf(page)
+    const cup = await save(page)
+    expect(cup.durationS).toBe(3605)
+    expect(pending.elapsed).toBeCloseTo(5.4, 8)
+    expect(confirmed.elapsed).toBeCloseTo(3605.4, 8)
+    expect(cup.curve.map(p => p.t)).toEqual([5.4])
+    expect(facts(cup.curve as Curve)).toEqual([[10, before]])
+  })
+
+  for (const include of [false, true]) {
+    test(`two immediate gaps survive reload without accumulating tenths · ${method} · ${include ? 'add' : 'keep'}`, async ({ page }) => {
+      await startFrozen(page, method)
+      const monoStart = await page.evaluate(() => performance.now())
+      const before = await receive(page, 5400, 10)
+      await jump(page, HOUR)
+      await notify(page, 11) // actual receipt at the same monotonic instant
+      await jump(page, HOUR / 2)
+      await notify(page, 12)
+      expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+      const after = await receive(page, 700, 20)
+      await button(page, 'Пауза').click()
+      const pending = await draftOf(page)
+      expect(await page.evaluate(() => performance.now()) - monoStart).toBe(6100)
+      expect(pending.gaps.map((gap: { s: number }) => gap.s)).toEqual([3600, 1800])
+      expect(pending.elapsed).toBeCloseTo(6.1, 8)
+      // The saved curve's existing cadence drops same-instant points, but preserves actual receipted endpoints.
+      expect(pending.samples.map((p: { t: number }) => p.t)).toEqual([5.4, 6.1])
+      expect(facts(pending.samples)).toEqual([[10, before], [20, after]])
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(timeAlert(page)).toBeVisible()
+      expect(await draftOf(page)).toEqual(pending)
+      await button(page, include ? 'Добавить ≈5400 с' : 'Не добавлять ≈5400 с').click()
+      const confirmed = await draftOf(page)
+      const cup = await save(page)
+      expect(confirmed.elapsed).toBeCloseTo(6.1 + (include ? 5400 : 0), 8)
+      expect(cup.durationS).toBe(6 + (include ? 5400 : 0))
+      expect(cup.curve.map(p => p.t)).toEqual([5.4, include ? 5406.1 : 6.1])
+      expect(facts(cup.curve as Curve)).toEqual([[10, before], [20, after]])
+    })
+  }
+}
+
+for (const include of [false, true]) {
+  test(`live curve stays in receipt order after immediate gap choice · ${include ? 'add' : 'keep'}`, async ({ page }) => {
+    await startFrozen(page, 'v60')
+    const monoStart = await page.evaluate(() => performance.now())
+    const before = await receive(page, 5400, 10)
+    await jump(page, HOUR)
+    await notify(page, 11)
+    await expect(timeAlert(page)).toBeVisible()
+    await button(page, include ? 'Добавить ≈3600 с' : 'Не добавлять ≈3600 с').click()
+    const middle = await receive(page, 10, 12)
+    await expect(chart(page)).toContainText('Масса: 12.0 г')
+    const xs = [...(await factPath(mass(page))).matchAll(/[ML]([\d.]+) /g)].map(match => Number(match[1]))
+    console.log('CONTINUATION_X', { include, xs })
+    expect(xs).toHaveLength(3)
+    expect(xs).toEqual(xs.slice().sort((a, b) => a - b))
+    const after = await receive(page, 690, 20)
+    await button(page, 'Пауза').click()
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(6100)
+    const confirmed = await draftOf(page)
+    const cup = await save(page)
+    expect(confirmed.elapsed).toBeCloseTo(6.1 + (include ? 3600 : 0), 8)
+    expect(cup.durationS).toBe(6 + (include ? 3600 : 0))
+    // Adding the gap legitimately makes the next actual receipt eligible for the saved cadence.
+    // Its saved time is the observed time, not the temporary display ordering coordinate.
+    expect(cup.curve.map(p => p.t)).toEqual(include ? [5.4, 3605.4, 3606.1] : [5.4, 6.1])
+    expect(facts(cup.curve as Curve)).toEqual(include ? [[10, before], [12, middle], [20, after]] : [[10, before], [20, after]])
+  })
+}
+
+for (const method of ['v60', 'hario-switch'] as const) {
+  test(`5400 ms no-gap control rounds journal duration to five · ${method}`, async ({ page }) => {
+    await startFrozen(page, method)
+    const monoStart = await page.evaluate(() => performance.now())
+    const before = await receive(page, 5400, 10)
+    await button(page, 'Пауза').click()
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+    await expect(timeAlert(page)).toHaveCount(0)
+    expect((await draftOf(page)).elapsed).toBeCloseTo(5.4, 8)
+    const cup = await save(page)
+    expect(cup.durationS).toBe(5)
+    expect(cup.curve.map(p => p.t)).toEqual([5.4])
+    expect(facts(cup.curve as Curve)).toEqual([[10, before]])
+  })
+}
+
+for (const include of [false, true]) {
+  test(`ten immediate wall gaps must not pad saved sample cadence · ${include ? 'add' : 'keep'}`, async ({ page }) => {
+    await startFrozen(page, 'v60')
+    const monoStart = await page.evaluate(() => performance.now())
+    const before = await receive(page, 5400, 10)
+    for (let i = 1; i <= 10; i++) {
+      await jump(page, HOUR)
+      await notify(page, 10 + i)
+    }
+    expect(await page.evaluate(() => performance.now()) - monoStart).toBe(5400)
+    const after = await receive(page, 700, 30)
+    await button(page, 'Пауза').click()
+    const pending = await draftOf(page)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(timeAlert(page)).toBeVisible()
+    await button(page, include ? 'Добавить ≈36000 с' : 'Не добавлять ≈36000 с').click()
+    const confirmed = await draftOf(page)
+    const cup = await save(page)
+    console.log('SAVED_CADENCE_WITNESS', JSON.stringify({ include, gaps: pending.gaps, pending: pending.samples, confirmed, curve: cup.curve }))
+    expect(pending.elapsed).toBeCloseTo(6.1, 8)
+    expect(pending.samples.map((p: {t: number}) => p.t)).toEqual([5.4, 6.1])
+    expect(cup.curve.map(p => p.t)).toEqual([5.4, include ? 36006.1 : 6.1])
+    expect(facts(cup.curve as Curve)).toEqual([[10, before], [30, after]])
+    expect(cup.durationS).toBe(include ? 36006 : 6)
+  })
+}
+
+test('ten immediate gaps keep live receipt attribution separate from saved cadence', async ({ page }) => {
+  await startFrozen(page, 'v60')
+  const before = await receive(page, 5400, 10)
+  for (let i = 1; i <= 10; i++) {
+    await jump(page, HOUR)
+    await notify(page, 10 + i)
+  }
+  const after = await receive(page, 700, 30)
+  await button(page, 'Пауза').click()
+  await button(page, 'Добавить ≈36000 с').click()
+  const xs = [...(await factPath(mass(page))).matchAll(/[ML]([\d.]+) /g)].map(match => Number(match[1]))
+  // The normalized plot positions place each actual receipt after only its preceding gaps.
+  // The live trace's temporary tenth-position ordering is not the saved curve.
+  expect(xs).toHaveLength(12)
+  expect(xs.map(x => Math.round((x - xs[0]) * 10 / (xs.at(-1)! - xs[0])))).toEqual([0,1,2,3,4,5,6,7,8,9,10,10])
+  const cup = await save(page)
+  expect(cup.durationS).toBe(36006)
+  expect(cup.curve.map(p => p.t)).toEqual([5.4, 36006.1])
+  expect(facts(cup.curve as Curve)).toEqual([[10, before], [30, after]])
+})
