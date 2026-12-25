@@ -5,6 +5,7 @@ import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
 import { hasRoomActivity, subscribeRoomActivity } from '../cupping/roomActivity'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
 import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/measurementDraftActivity'
+import { hasFirstBagDraft, subscribeFirstBagActivity } from './firstBagActivity'
 import './updatePrompt.css'
 
 import type { createBeanEditQueue } from '../beans/editQueue'
@@ -125,12 +126,13 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
   )
   const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
   const roomBusy = useSyncExternalStore(subscribeRoomActivity, hasRoomActivity, hasRoomActivity)
+  const firstBagBusy = useSyncExternalStore(subscribeFirstBagActivity, hasFirstBagDraft, hasFirstBagDraft)
   const measurementBusy = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
+      return pending > 0 || saving || hasFirstBagDraft() || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
@@ -158,7 +160,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, firstBagBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
 
   const readyVisible = offlineReady && showOfflineReady && !reloadPending
 
@@ -190,6 +192,11 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
         <>
           <strong>Обновление отложено</strong>
           <p>Сохрани или отмени правку в разделе «Зерно». Черновик пока только в этой вкладке.</p>
+        </>
+      ) : firstBagBusy ? (
+        <>
+          <strong>Обновление ожидает подтверждения зерна</strong>
+          <p>Сохрани или отмени новую пачку. Фото и черновик пока только в этой вкладке.</p>
         </>
       ) : cvaBusy ? (
         <>
