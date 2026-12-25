@@ -101,3 +101,33 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+
+for (const theme of ['light','dark'] as const) for (const width of [320,390,1024]) {
+  test(`file transfer first · ${theme} · ${width}px`, async ({ page, context, baseURL }, info) => {
+    await page.setViewportSize({width,height:width===320?568:844})
+    await context.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
+    await page.goto('/#/settings')
+    await page.locator('html[data-bmux]').evaluate((el,t) => el.setAttribute('data-theme',t),theme)
+    await page.screenshot({ path:info.outputPath('settings.png'), fullPage:true })
+    const copy = page.getByRole('region',{name:'Резервная копия',exact:true})
+    const sync = page.getByRole('region',{name:'Ручная синхронизация',exact:true})
+    await expect(copy.getByRole('heading',{name:'Копия файлом'})).toBeVisible()
+    await expect(copy).toContainText(/зерно/i)
+    await expect(copy).toContainText(/кофемолк/i)
+    await expect(copy.getByRole('button',{name:'Загрузить из файла',exact:true})).toHaveAccessibleDescription(/объединяет.*удаления/i)
+    await expect(sync).toContainText('Для продвинутых')
+    await expect(sync).toContainText(/Нет сервера.*копию файлом/)
+    await expect(sync.getByLabel('Адрес проекта Supabase')).toBeHidden()
+    const summary = sync.getByText('Настроить свой сервер',{exact:true})
+    for (const control of [copy.getByRole('button',{name:'Скачать копию',exact:true}),copy.getByRole('button',{name:'Загрузить из файла',exact:true}),summary]) {
+      await control.scrollIntoViewIfNeeded()
+      expect(await control.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+    await summary.click()
+    await expect(sync.getByText(/Для сохранения заполните адрес проекта, публичный ключ и код/)).toBeVisible()
+    await expect(sync.getByRole('button',{name:'Сохранить настройки'})).toBeDisabled()
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.sync.v1'))).toBeNull()
+  })
+}

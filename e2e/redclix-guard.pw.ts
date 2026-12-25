@@ -50,10 +50,10 @@ for(const width of [320,390]) {
       // A real refusal, no destructive write, no changed mode or profile id.
       expect(await raw()).toEqual([profile,recipes,logs])
       await expect(page.getByRole('alert')).toContainText('Смена режима недоступна')
-      await expect(page.getByRole('alert')).toContainText('Настройки → Резервная копия → Скачать копию')
+      await expect(page.getByRole('alert')).toContainText('Настройки → Копия файлом → Скачать копию')
       await page.goto('/#/settings')
       await expect(page.getByRole('heading',{name:'Настройки',exact:true})).toBeVisible()
-      await expect(page.getByRole('heading',{name:'Резервная копия',exact:true})).toBeVisible()
+      await expect(page.getByRole('region',{name:'Резервная копия'}).getByRole('heading',{name:'Копия файлом',exact:true})).toBeVisible()
       const downloadPromise=page.waitForEvent('download')
       await page.getByRole('button',{name:'Скачать копию',exact:true}).click()
       const download=await downloadPromise

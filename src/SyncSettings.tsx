@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { PairingSettings } from './PairingSettings'
 import { pairingEnabled } from './pairingFlag'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { CheckForUpdate } from './pwa/PWAUpdatePrompt'
 import './settings.css'
+import type { SettingsOperationOwner } from './settingsOperation'
 import { genCode, readSyncConfigWitness, requireSyncTarget, sameSyncTarget, saveSyncConfig, stampSyncConfig, syncAll, SyncJournalUnavailableError } from './sync/sync'
 import type { SyncConfig, SyncData } from './sync/sync'
 import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
@@ -38,7 +39,8 @@ function backupChanges(before: SyncData, after: SyncData) {
   return `Рецепты, зерно, заваривания и каппинги: добавлено ${added}, обновлено ${updated}, удалено ${removed}.`
 }
 
-export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, assertBeansIdle, onClose, onOpenGrinder, onOpenAI }: {
+export function SyncSettings({ initial, local, profile, onProfile, onMerged, onRecipesImported, assertBeansIdle, onClose, onOpenGrinder, onOpenAI, operationOwner }: {
+  operationOwner: SettingsOperationOwner
   initial: SyncConfig | null
   local: SyncData
   profile: GrinderProfile
@@ -53,21 +55,22 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
   const [saved, setSaved] = useState(initial)
   const [c, setC] = useState<SyncConfig>(initial ?? { url: '', anonKey: '', code: '' })
   const id = useId()
-  const [syncMsg, setSyncMsg] = useState('')
+  const operation = useSyncExternalStore(operationOwner.subscribe, operationOwner.getSnapshot, operationOwner.getSnapshot)
+  const ownOperation = useRef<number | undefined>(undefined)
+  const seenResult = useRef(operation.result?.id)
+  const { backup: backupMsg, sync: syncMsg, recipes: recipeMsg } = operation.messages
+  const busy = operation.active?.kind === 'sync'
+  const savingConnection = operation.active?.kind === 'connection'
+  const anyBusy = operation.active !== null
+  const showMemoryCopy = operation.memoryCopyAvailable
   const [createOffer, setCreateOffer] = useState<{config: SyncConfig} | null>(null)
   const createConsent = useRef<{config: SyncConfig} | null>(null)
-  const syncBusy = useRef(false)
   const offerCreate = (config: SyncConfig | null) => {
     // Each newly offered action has its own identity, even for the same saved connection.
     const offer = config ? { config } : null
     createConsent.current = offer
     setCreateOffer(offer)
   }
-  const [backupMsg, setBackupMsg] = useState('')
-  const [recipeMsg, setRecipeMsg] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [savingConnection, setSavingConnection] = useState(false)
-  const [showMemoryCopy, setShowMemoryCopy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cjRef = useRef<HTMLInputElement>(null)
   const syncCodeRef = useRef<HTMLInputElement>(null)
@@ -80,12 +83,28 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     setC(config ?? { url: '', anonKey: '', code: '' })
   }
 
+  // A new Settings mount may be observing an operation started by the
+  // previous mount. Refresh its connection only when that operation settles;
+  // the new mount's controls were disabled while it was running.
+  useEffect(() => {
+    const result = operation.result
+    if (!result || seenResult.current === result.id) return
+    seenResult.current = result.id
+    if (result.group !== 'sync' || ownOperation.current === result.id) return
+    const current = readSyncConfigWitness()?.config ?? null
+    setSaved(current)
+    setC(current ?? { url: '', anonKey: '', code: '' })
+    createConsent.current = null
+    setCreateOffer(null)
+  }, [operation.result])
+
   const saveConnection = async () => {
-    if (busy || savingConnection || syncBusy.current) return
+    if (!ready || !changed) return
+    const task = operationOwner.begin('connection', 'Сохраняю настройки…')
+    if (!task) return
+    ownOperation.current = task.id
     offerCreate(null)
     const config = { url: c.url.trim(), anonKey: c.anonKey.trim(), code: c.code.trim() }
-    syncBusy.current = true
-    setSavingConnection(true)
     try {
       // Settings-only persistence remains available even without Web Locks,
       // but sync itself already requires the journal lock.
@@ -93,17 +112,17 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         ? await withJournalMutation(() => saveSyncConfig(config))
         : saveSyncConfig(config)
       if (!ok) {
-        setSyncMsg('❌ Настройки подключения не сохранились на устройстве.')
+        task.message('❌ Настройки подключения не сохранились на устройстве.')
         return
       }
       showConnection(config)
-      setSyncMsg('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
-    } catch (e) { setSyncMsg('❌ ' + (e as Error).message) }
-    finally { syncBusy.current = false; setSavingConnection(false) }
+      task.message('Настройки сохранены на этом устройстве. Сервер ещё не проверен.')
+    } catch (e) { task.message('❌ ' + (e as Error).message) }
+    finally { task.finish() }
   }
 
   const doSync = async (allowCreate = false) => {
-    if (!saved || changed || syncBusy.current || (allowCreate && (createOffer?.config !== saved || createConsent.current !== createOffer))) return
+    if (!saved || changed || operationOwner.isBusy() || (allowCreate && (createOffer?.config !== saved || createConsent.current !== createOffer))) return
     if (allowCreate) {
       // Consume authorization synchronously: two clicks can arrive before React re-renders.
       createConsent.current = null
@@ -111,15 +130,16 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       if (!sameSyncTarget(saved, current)) {
         offerCreate(null)
         showConnection(current)
-        setSyncMsg('❌ Настройки подключения изменились на устройстве. Проверьте текущий код.')
+        operationOwner.note('sync', '❌ Настройки подключения изменились на устройстве. Проверьте текущий код.')
         return
       }
     }
-    syncBusy.current = true
+    const task = operationOwner.begin('sync', allowCreate ? 'Создаю новый журнал…' : 'Обмен записями…', allowCreate)
+    if (!task) return
+    ownOperation.current = task.id
     // Keep an explicit Create panel and its preceding message in place, disabled,
     // while publishing. Removing it immediately lets a second physical click hit another control.
-    if (!allowCreate) { offerCreate(null); setSyncMsg('Обмениваюсь записями…') }
-    setBusy(true)
+    if (!allowCreate) offerCreate(null)
     let nextOffer: SyncConfig | null = null
     let stamp: ReturnType<typeof stampSyncConfig> | undefined
     try {
@@ -158,35 +178,38 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       showConnection(current)
       const preserved = stamp?.status === 'preserved'
       const switched = !sameSyncTarget(saved, current)
-      setSyncMsg(result.message + (result.apply && (preserved || switched)
+      task.message(result.message + (result.apply && (preserved || switched)
         ? ' Настройки подключения или время другого обмена изменились; текущие настройки не перезаписаны.'
         : !result.apply && switched ? ' Сервер подтвердил обмен по прежнему подключению.' : ''))
     } catch (e) {
       const current = readSyncConfigWitness()?.config ?? null
       showConnection(current)
       if (e instanceof SyncJournalUnavailableError && sameSyncTarget(saved, current)) nextOffer = current
-      setSyncMsg('❌ ' + (e as Error).message + (!sameSyncTarget(saved, current)
+      task.message('❌ ' + (e as Error).message + (!sameSyncTarget(saved, current)
         ? ' Настройки подключения изменились на устройстве. Проверьте текущий код.'
         : ''))
     } finally {
       offerCreate(nextOffer)
-      syncBusy.current = false
-      setBusy(false)
+      task.finish()
     }
   }
 
   const exportJson = async (memoryOnly = false) => {
+    const task = operationOwner.begin('export', 'Подготавливаю копию…')
+    if (!task) return
     try {
       const file = await withJournalRead(() => prepareFreshBackup(local, profile, memoryOnly))
       downloadText(file.filename, file.text)
-      if (file.recovery) setShowMemoryCopy(true)
-      setBackupMsg(file.notice)
-    } catch (error) { setShowMemoryCopy(true); setBackupMsg('❌ Полная копия не создана: ' + (error instanceof Error ? error.message : 'не удалось прочитать данные') + ' Можно отдельно скачать неполную копию из памяти.') }
+      if (file.recovery) task.allowMemoryCopy()
+      task.message(file.notice)
+    } catch (error) { task.allowMemoryCopy(); task.message('❌ Полная копия не создана: ' + (error instanceof Error ? error.message : 'не удалось прочитать данные') + ' Можно отдельно скачать неполную копию из памяти.') }
+    finally { task.finish() }
   }
 
   /* импорт сливается с текущими данными (как синхронизация), а не заменяет их */
   const importJson = async (f: File) => {
-    setBackupMsg('')
+    const task = operationOwner.begin('import', 'Импорт файла…')
+    if (!task) return
     try {
       const raw = await readBackupFile(f)
       const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
@@ -284,10 +307,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         return []
       })
       if (failed.length) {
-        setBackupMsg('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
+        task.message('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
         return
       }
-      setBackupMsg(
+      task.message(
         `✅ Импорт завершён. ${journalReport || 'Журнал не менялся.'}\nВ файле: рецептов ${incoming.recipes.length}, зерна ${incoming.beans.length}, ` +
         `каппингов ${incoming.sessions.length}, завариваний ${incoming.logs.length}, замеров напитка ${measurements?.length ?? 0}, ` +
         `замеров помола ${incoming.grindChecks.length}, dial-in-профилей ${incoming.dialInProfiles.length}, ` +
@@ -298,21 +321,26 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         (personalUnknown ? ' Личные данные неизвестного формата не импортированы.' : '') +
         (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : ''),
       )
-    } catch (e) { setBackupMsg('❌ Импорт: ' + (e as Error).message) }
+    } catch (e) { task.message('❌ Импорт: ' + (e as Error).message) }
+    finally { task.finish() }
   }
 
   /* обмен рецептами с другими приложениями (формат CoffeeJSON) */
   const exportCoffeeJSON = async () => {
+    const task = operationOwner.begin('export-recipes', 'Экспорт рецептов…')
+    if (!task) return
     try {
       const recipes = await withJournalRead(() => strictRecipes(true))
-      if (!recipes.length) { setRecipeMsg('❌ Нет рецептов для экспорта'); return }
+      if (!recipes.length) { task.message('❌ Нет рецептов для экспорта'); return }
       downloadText(`brewmate-recipes-${new Date().toISOString().slice(0, 10)}.json`, toCoffeeJSON(recipes), COFFEEJSON_MEDIA_TYPE)
-      setRecipeMsg(`✅ Экспортировано рецептов: ${recipes.length} (CoffeeJSON)`)
-    } catch (error) { setRecipeMsg('❌ Экспорт: ' + (error as Error).message) }
+      task.message(`✅ Экспортировано рецептов: ${recipes.length} (CoffeeJSON)`)
+    } catch (error) { task.message('❌ Экспорт: ' + (error as Error).message) }
+    finally { task.finish() }
   }
 
   const importCoffeeJSON = async (f: File) => {
-    setRecipeMsg('')
+    const task = operationOwner.begin('import-recipes', 'Импорт рецептов…')
+    if (!task) return
     try {
       if (f.size > 2_000_000) throw new CoffeeJSONError('not_a_document', 'файл больше 2 МБ — это не рецепты')
       const res = parseCoffeeJSON(await f.text())
@@ -327,7 +355,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           return failures
         })
         if (failed.length) {
-          setRecipeMsg('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
+          task.message('❌ Импорт CoffeeJSON не применён: не удалось сохранить рецепты на устройстве. Проверьте резервную копию.')
           return
         }
       }
@@ -336,8 +364,9 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         ...res.skipped.map(x => `пропущен «${x.title}»: ${x.reason}`),
         ...res.notes,
       ]
-      setRecipeMsg(lines.join('\n'))
-    } catch (e) { setRecipeMsg('❌ Импорт CoffeeJSON: ' + (e as Error).message) }
+      task.message(lines.join('\n'))
+    } catch (e) { task.message('❌ Импорт CoffeeJSON: ' + (e as Error).message) }
+    finally { task.finish() }
   }
 
   return (
@@ -345,23 +374,23 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       <button className="back" onClick={onClose}>← Назад</button>
       <h1>Настройки</h1>
 
-      <section className="settings-section settings-transfer" aria-labelledby={id + '-backup'}>
-        <p className="settings-kicker">Сохранить или перенести один раз</p>
-        <h2 id={id + '-backup'}>Резервная копия</h2>
-        <p>Журнал, рецепты и вода в файле. Без сервера.</p>
-        <input ref={fileRef} type="file" accept="application/json,.json" hidden
+      <section className="settings-section settings-transfer" aria-label="Резервная копия">
+        <h2>Копия файлом</h2>
+        <p className="settings-summary">Журнал, рецепты, зерно, замеры, вода и концентраты, кофемолка, личные оценки. Без сервера.</p>
+        <input ref={fileRef} type="file" accept="application/json,.json" disabled={anyBusy} hidden
           onChange={e => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = '' }} />
         <div className="settings-file-actions">
           <div>
-            <small id={id + '-download-help'}>Где есть записи</small>
-            <button className="btn" aria-describedby={id + '-download-help'} onClick={() => exportJson()}>Скачать копию</button>
+            <small hidden id={id + '-download-help'}>Где есть записи</small>
+            <button className="btn" aria-describedby={id + '-download-help'} disabled={anyBusy} onClick={() => exportJson()}>Скачать копию</button>
           </div>
           <div>
-            <small id={id + '-upload-help'}>Куда перенести</small>
-            <button className="btn secondary" aria-describedby={id + '-upload-help'} onClick={() => fileRef.current?.click()}>Загрузить из файла</button>
+            <small hidden id={id + '-upload-help'}>Куда перенести</small>
+            <button className="btn secondary" aria-describedby={id + '-upload-help ' + id + '-merge-help'} disabled={anyBusy} onClick={() => fileRef.current?.click()}>Загрузить из файла</button>
           </div>
         </div>
-        {showMemoryCopy && <button className="btn secondary" onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
+        <p className="settings-summary settings-merge-note" id={id + '-merge-help'}>Объединяет, не заменяет журнал. Учитывает удаления из файла.</p>
+        {showMemoryCopy && <button className="btn secondary" disabled={anyBusy} onClick={() => exportJson(true)}>Скачать отдельную копию из памяти</button>}
 
         <p className="settings-feedback small" role="status">{backupMsg}</p>
         <details>
@@ -370,30 +399,32 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             <li>На старом устройстве нажмите «Скачать копию» и передайте файл себе.</li>
             <li>На новом откройте настройки BrewMate, нажмите «Загрузить из файла» и выберите копию.</li>
           </ol>
-          <p>Файл включает журнал, рецепты, зерно, личные оценки, профили воды и концентраты. Загрузка объединяет записи, а не заменяет журнал целиком. Сохранённые в файле удаления тоже учитываются.</p>
+          <p>В полной копии: заваривания и каппинги, рецепты и зерно, замеры напитка и помола, профили помола (включая фото- и dial-in-профили), настройки кофемолки, вода и концентраты, сохранённые личные оценки, итоги комнат, решения и связи проб.</p>
+          <p>Не входят настройки подключения к серверу и AI, ключи доступа к комнатам и незаписанные черновики. Если часть данных недоступна, приложение отдельно сообщит о неполной копии или предложит файл восстановления.</p>
         </details>
       </section>
 
       <section className="settings-section settings-exchange" aria-labelledby={id + '-cloud'}>
-        <p className="settings-kicker">Один журнал на двух устройствах</p>
+        <p className="settings-kicker">Для продвинутых</p>
         <h2 id={id + '-cloud'}>Ручная синхронизация</h2>
-        <p>Только вручную, через свой сервер.</p>
+        <p className="settings-summary">Нужен свой Supabase. Нет сервера? Используйте копию файлом.</p>
         {saved && <p>{hasSyncDate
           ? `Последний успешный обмен: ${lastSync.toLocaleString('ru-RU')}.`
           : 'Настройки сохранены. Последний успешный обмен не записан.'}</p>}
         {saved && <p className="small">Чтобы получить свежие записи, нажмите «Обновить журнал» и на втором устройстве.</p>}
-        {saved && <button className="btn" disabled={!ready || busy || savingConnection || changed} onClick={() => void doSync()}>
+        {saved && <button className="btn" disabled={!ready || anyBusy || changed} onClick={() => void doSync()}>
           {busy ? 'Обновляю журнал…' : 'Обновить журнал'}
         </button>}
         {saved && changed && <p>Сохраните изменения, прежде чем обновлять журнал.</p>}
         <p className="settings-feedback small" role="status">{syncMsg}</p>
-        {saved && !changed && createOffer?.config === saved && <div aria-busy={busy}>
-          <p>На втором устройстве откройте «Настройки своего сервера», введите код первого устройства, сохраните настройки и нажмите «Обновить журнал». Если это первое устройство и вы хотите начать новый журнал, подтвердите его создание на сервере.</p>
-          <button type="button" className="btn secondary" disabled={busy} onClick={() => void doSync(true)}>Создать новый журнал на сервере</button>
-          <button type="button" className="btn secondary" disabled={busy} onClick={() => {
-            if (syncBusy.current) return
+        {saved && !changed && createOffer?.config === saved && <div aria-busy={anyBusy}>
+          <p>Проверьте адрес, ключ и код; чтобы повторить обмен, нажмите «Обновить журнал». Создавайте новый журнал только на первом устройстве, если на сервере ещё нет вашего журнала.</p>
+          <p>На втором устройстве введите те же адрес, ключ и код и обновите журнал.</p>
+          <button type="button" className="btn secondary" disabled={anyBusy} onClick={() => void doSync(true)}>Создать новый журнал на сервере</button>
+          <button type="button" className="btn secondary" disabled={anyBusy} onClick={() => {
+            if (operationOwner.isBusy()) return
             offerCreate(null)
-            setSyncMsg('Создание нового журнала отменено. Записи остались на устройстве.')
+            operationOwner.note('sync', 'Создание нового журнала отменено. Записи остались на устройстве.')
           }}>Не создавать</button>
           {busy && <p className="small" aria-live="polite">Создаю новый журнал…</p>}
         </div>}
@@ -401,7 +432,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           <summary>{saved ? 'Настройки своего сервера' : 'Настроить свой сервер'}</summary>
           <p>Нужен уже настроенный проект Supabase. Откройте его и нажмите Connect, чтобы скопировать адрес и публичный ключ.</p>
 
-          <fieldset className="settings-sync-fields" disabled={busy || savingConnection} aria-label="Подключение к своему серверу">
+          <fieldset className="settings-sync-fields" disabled={anyBusy} aria-label="Подключение к своему серверу">
             <label htmlFor={id + '-url'}>Адрес проекта Supabase</label>
             <input id={id + '-url'} type="url" inputMode="url" autoCapitalize="none" spellCheck={false}
               aria-describedby={id + '-url-help'} value={c.url} onChange={e => { offerCreate(null); setC({ ...c, url: e.target.value }) }} placeholder="https://xxx.supabase.co" />
@@ -423,13 +454,14 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             }}>Создать код подключения</button>}
           </fieldset>
           <p>Сохранение не отправляет записи. Для обмена нажмите «Обновить журнал» на каждом устройстве.</p>
-          <button className="btn secondary" disabled={!ready || busy || savingConnection || !changed} onClick={saveConnection}>
+          {!ready && <p className="small" id={id + '-save-help'}>Для сохранения заполните адрес проекта, публичный ключ и код подключения.</p>}
+          <button className="btn secondary" aria-describedby={!ready ? id + '-save-help' : undefined} disabled={!ready || anyBusy || !changed} onClick={saveConnection}>
             {savingConnection ? 'Сохраняю настройки…' : 'Сохранить настройки'}
           </button>
         </details>
         <details>
           <summary>Что синхронизируется</summary>
-          <p>Журнал завариваний, рецепты, зерно и сессии каппинга. Отдельные профили воды, концентраты, личные оценки CVA и отметки «Повторить / Доработать» переносите через копию.</p>
+          <p>Журнал завариваний, рецепты, зерно, сессии каппинга, замеры помола и фото- и dial-in-профили. Копию файлом это не заменяет: вода, концентраты, личные оценки CVA, итоги комнат, решения и связи проб, отдельная история замеров напитка и настройки кофемолки не синхронизируются.</p>
         </details>
       </section>
 
@@ -447,10 +479,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           <summary>Только рецепты (CoffeeJSON)</summary>
           <div role="region" aria-label="Только рецепты (CoffeeJSON)">
             <p>Файл для обмена рецептами с другими приложениями. Журнала в нём нет.</p>
-            <input ref={cjRef} type="file" accept="application/json,.json" hidden
+            <input ref={cjRef} type="file" accept="application/json,.json" disabled={anyBusy} hidden
               onChange={e => { const f = e.target.files?.[0]; if (f) importCoffeeJSON(f); e.currentTarget.value = '' }} />
-            <button className="btn secondary" onClick={exportCoffeeJSON}>Рецепты в CoffeeJSON</button>
-            <button className="btn secondary" onClick={() => cjRef.current?.click()}>Рецепты из CoffeeJSON</button>
+            <button className="btn secondary" disabled={anyBusy} onClick={exportCoffeeJSON}>Рецепты в CoffeeJSON</button>
+            <button className="btn secondary" disabled={anyBusy} onClick={() => cjRef.current?.click()}>Рецепты из CoffeeJSON</button>
             <p className="settings-feedback small" role="status">{recipeMsg}</p>
           </div>
         </details>

@@ -75,6 +75,14 @@ for (const mode of ['automatic', 'manual']) {
       const downloaded = await downloadBeans()
       console.log('QA276 draft export before retry', JSON.stringify(downloaded))
       expect.soft(downloaded).toEqual(JSON.parse(original))
+      // The export overlapped the already deferred update. Acknowledge its
+      // actual result while the failed bean draft still independently blocks
+      // reload; the old recovery assertions below remain unchanged.
+      const operation = page.getByRole('region', { name: 'Операции с данными' })
+      await expect(operation).toContainText('Резервная копия скачана.')
+      await operation.getByRole('button', { name: 'Понятно, результат операции' }).click()
+      await expect(operation).toHaveCount(0)
+      expect(await page.evaluate(() => sessionStorage.getItem('qa276-documents'))).toBe(before.documents)
       await page.evaluate(() => { location.hash = '#/beans/qa276-x' })
       await page.getByRole('button', { name: 'V60', exact: true }).click()
       await page.getByRole('button', { name: '15 г', exact: true }).click()
@@ -129,8 +137,8 @@ test('mobile settings separates local backup, recipe transfer and optional cloud
   const cloud = page.getByRole('region', { name: 'Ручная синхронизация', exact: true })
   await expect(backup.getByRole('button', { name: /Скачать копию/ })).toBeVisible()
   await expect(backup.getByRole('button', { name: 'Скачать копию' })).toHaveAccessibleDescription('Где есть записи')
-  await expect(backup.getByRole('button', { name: 'Загрузить из файла' })).toHaveAccessibleDescription('Куда перенести')
-  await expect(cloud).toContainText('Только вручную, через свой сервер.')
+  await expect(backup.getByRole('button', { name: 'Загрузить из файла' })).toHaveAccessibleDescription(/Куда перенести.*объединяет.*удаления из файла/i)
+  await expect(cloud).toContainText('Нужен свой Supabase. Нет сервера? Используйте копию файлом.')
   await expect(recipes.getByRole('button', { name: /Рецепты из CoffeeJSON/ })).toBeHidden()
   await expect(cloud.getByLabel('Адрес проекта Supabase')).toBeHidden()
   await expect(cloud.getByRole('link')).toHaveCount(0)
@@ -495,7 +503,7 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
     await page.evaluate(({logs,deleted,records,tombstones})=>{localStorage.setItem(logs,JSON.stringify(records));localStorage.setItem(deleted,JSON.stringify(tombstones))},{logs,deleted,records,tombstones})
     await page.reload()
     const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
-    await expect(page.getByText('Только вручную, через свой сервер.')).toBeVisible()
+    await expect(page.getByText('Нужен свой Supabase. Нет сервера? Используйте копию файлом.')).toBeVisible()
     await expect(page.getByRole('button',{name:'Создать QR для подключения'})).toHaveCount(0)
   }
   const cloud=(page:typeof a.page)=>page.getByRole('region',{name:'Ручная синхронизация',exact:true})
@@ -668,7 +676,7 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
     await expect(cloud(b.page).getByRole('button',{name:'Обновить журнал'})).toBeEnabled()
     expect(requests).toHaveLength(count)
     expect(rows.size).toBe(1)
-    await expect(b.page.getByText('Только вручную, через свой сервер.')).toBeVisible()
+    await expect(b.page.getByText('Нужен свой Supabase. Нет сервера? Используйте копию файлом.')).toBeVisible()
     expect(await b.page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
   }finally{await Promise.all([a.context.close(),b.context.close()])}
 })
