@@ -672,3 +672,78 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
     expect(await b.page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
   }finally{await Promise.all([a.context.close(),b.context.close()])}
 })
+
+// First-bag drafts are in memory until explicit confirmation. An automatic
+// worker activation must not destroy the photo or form while it is visible.
+for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save'] as const) {
+  test(`first-bag draft survives service worker update until ${action}`, async ({ page, request, context, baseURL }) => {
+    test.setTimeout(120_000)
+    const origin = new URL(baseURL!).origin
+    const outbound: string[] = []
+    await context.route('**/*', route => {
+      const req = route.request(), url = new URL(req.url())
+      if (url.origin !== origin || req.method() !== 'GET' || url.pathname.startsWith('/api/')) {
+        outbound.push(req.method() + ' ' + url.pathname)
+        return route.abort()
+      }
+      return route.continue()
+    })
+    expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+    await page.addInitScript(() => {
+      sessionStorage.setItem('qa-bag-docs', String(Number(sessionStorage.getItem('qa-bag-docs') || '0') + 1))
+      navigator.serviceWorker.addEventListener('controllerchange', () => sessionStorage.setItem('qa-bag-controller', 'changed'))
+    })
+    await page.goto('/#/')
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
+    const name = bag.getByRole('textbox', { name: 'Название зерна', exact: true })
+    const photo = bag.getByRole('img', { name: 'Выбранное фото пачки' })
+    if (action === 'ocr-save' || action === 'photo-cancel') {
+      const raw = await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1000; canvas.height = 650
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.fillStyle = '#111'; ctx.font = '44px sans-serif'
+        ;['Coffee name: Amber Hill', 'Country: Rwanda', 'Variety: Bourbon', 'Process: washed']
+          .forEach((line, i) => ctx.fillText(line, 40, 80 + 90 * i))
+        return canvas.toDataURL('image/png').split(',')[1]!
+      })
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        bag.getByRole('button', { name: 'Сфотографировать пачку', exact: true }).click(),
+      ])
+      await chooser.setFiles({ name: 'qa.png', mimeType: 'image/png', buffer: Buffer.from(raw, 'base64') })
+      await expect(photo).toHaveJSProperty('naturalWidth', 1000)
+      if (action === 'ocr-save') {
+        await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
+        await bag.getByRole('button', { name: 'Прочитать на устройстве', exact: true }).click()
+        await expect(name).toHaveValue('Amber Hill', { timeout: 60_000 })
+      }
+    } else {
+      await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+      await name.fill('QA unsaved local label')
+    }
+    const shown = action === 'photo-cancel' ? await photo.getAttribute('src') : await name.inputValue()
+    const readWitness = () => page.evaluate(() => ({ raw: localStorage.getItem('brewmate.beans.v1'), docs: sessionStorage.getItem('qa-bag-docs') }))
+    const before = await readWitness()
+    await page.evaluate(() => sessionStorage.removeItem('qa-bag-controller'))
+    expect((await request.post('/__e2e/switch', { data: { version: 'v2' } })).ok()).toBe(true)
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() }).catch(() => undefined)
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-bag-controller'))).toBe('changed')
+    await expect(page.getByText('Обновление ожидает подтверждения зерна')).toBeVisible()
+    if (action === 'photo-cancel') await expect(photo).toHaveAttribute('src', shown!)
+    else await expect(name).toHaveValue(shown!)
+    expect(await readWitness()).toEqual(before)
+    const cancel = action === 'cancel' || action === 'photo-cancel'
+    const button = cancel ? bag.getByRole('button', { name: 'Отмена', exact: true }) : bag.locator('button[type=submit]')
+    await Promise.all([page.waitForEvent('load'), button.click()])
+    await expect.poll(() => page.evaluate(() => Number(sessionStorage.getItem('qa-bag-docs'))).catch(() => 0)).toBe(Number(before.docs) + 1)
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))
+    expect(saved).toHaveLength(cancel ? 0 : 1)
+    if (!cancel) expect(saved[0].name).toBe(shown)
+    if (cancel) expect((await readWitness()).raw).toBe(before.raw)
+    expect(outbound).toEqual([])
+  })
+}
