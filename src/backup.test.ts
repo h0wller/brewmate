@@ -162,6 +162,15 @@ describe('замеры помола в резервной копии', () => {
     expect(restored([photoCheck, sieveCheck]).grindChecks).toEqual([photoCheck, sieveCheck])
   })
 
+  it('confirmed physical optics witness survives backup and merge without promoting legacy rows', () => {
+    const witness = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef', redClix: false }
+    const bound: GrindCheck = { ...photoCheck, grinderId: witness.id, grinderProfile: witness }
+    const imported = restored([oldCheck, bound])
+    expect(imported.grindChecks).toEqual([oldCheck, bound])
+    expect(mergeData(imported, imported).grindChecks).toEqual([oldCheck, bound])
+    expect(Object.hasOwn(imported.grindChecks[0], 'grinderProfile')).toBe(false)
+  })
+
   it('повторный импорт той же копии не создаёт дублей', () => {
     const local = sanitizeData(backupOf([photoCheck, sieveCheck]))
     const imported = restored([photoCheck, sieveCheck])

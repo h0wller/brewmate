@@ -689,7 +689,7 @@ export default function App() {
       )
 
       case 'grinder': return (
-        <GrinderSettings profile={profile} onChange={p => profileStore.change(() => p)} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
+        <GrinderSettings profile={profile} confirmedRaw={profileStore.raw} onChange={p => profileStore.change(() => p)} onBack={() => goBack({ name: 'settings' })} onOpenGrindHelp={() => navigate({ name: 'grind' })} />
       )
 
       case 'grind': return (
@@ -697,6 +697,7 @@ export default function App() {
           key={route.logId ?? 'free'}
           log={route.logId ? logs.find(x => x.id === route.logId) : undefined}
           profile={profile}
+          confirmedProfileRaw={profileStore.raw}
           checks={grindChecks}
           onAddCheck={c => grindStore.change(cs => capChecks([...cs, c]))}
           onDeleteCheck={id => { if (grindStore.change(cs => cs.filter(c => c.id !== id))) markDeleted(id) }}

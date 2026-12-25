@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import type { GrindCheck } from './store'
+import { sameGrindWitness, type GrindCheck, type GrindProfileWitness } from './store'
 import { checkView, compareChecks } from './compare'
 import type { GrindCheckView, GrindComparison } from './compare'
 import { SIZE_LABEL } from '../grinders/size'
@@ -51,10 +51,11 @@ function Changed({ comparison }: { comparison: GrindComparison }) {
 }
 
 /* История замеров и сравнение двух выбранных. Считает только факты, «идеальную» настройку не выводит. */
-export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
+export function GrindHistory({ checks, onDeleteCheck, hasCurve, witness }: {
   checks: GrindCheck[]
   onDeleteCheck: (id: string) => void
   hasCurve: boolean
+  witness?: GrindProfileWitness
 }) {
   const [picked, setPicked] = useState<string[]>([])
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -84,7 +85,7 @@ export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
     <section className="grind-history" aria-label="История замеров">
       <h2 ref={headingRef} tabIndex={-1}>История замеров</h2>
       <p className="small">{hasCurve
-        ? 'Для совета по настройке используются прошлые замеры на этой кофемолке.'
+        ? 'Для совета по настройке используются прошлые замеры на этом физическом профиле.'
         : 'Чтобы уточнить совет по настройке, сделай замеры на двух разных настройках.'}</p>
 
       {rows.length === 0 ? (
@@ -107,6 +108,8 @@ export function GrindHistory({ checks, onDeleteCheck, hasCurve }: {
                   <div className="grind-history-facts">
                     <div>{day(c.at)} · {view.methodLabel}</div>
                     <div>{settingOf(view)} · {view.measured}</div>
+                    <div className="meta">{sameGrindWitness(c.grinderProfile, witness) ? `Этот физический профиль: ${c.grinderProfile?.label}` : c.grinderProfile
+                      ? `Справочно · другой профиль: ${c.grinderProfile.label}` : 'Справочно · физический профиль не подтверждён'}</div>
                     <div className="meta">Крупность: {SIZE_LABEL[c.size]}
                       {view.warnings.length > 0 && ` · предупреждений: ${view.warnings.length}`}</div>
                     {view.missing.length > 0 && <div className="meta">Не записано: {view.missing.join(', ')}</div>}

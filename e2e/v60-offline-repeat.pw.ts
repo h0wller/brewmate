@@ -441,6 +441,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
     await button('Comandante C40').click()
     await page.getByLabel('Имя профиля кофемолки').fill('Профиль A')
+    await button('Применить имя').click()
     source.grind!.grinder = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder)
     expect(source.grind!.grinder?.profileId).toBeTruthy()
     await page.evaluate(cup => {

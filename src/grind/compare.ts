@@ -1,4 +1,4 @@
-import type { GrindCheck } from './store'
+import { sameGrindWitness, type GrindCheck } from './store'
 import type { QualityFlag } from './analyze'
 import { FLAG_TEXT } from './analyze'
 
@@ -90,11 +90,14 @@ export function compareChecks(a: GrindCheck, b: GrindCheck): GrindComparison {
 
   const setA = a.setting, setB = b.setting
   let settingChange: GrindComparison['settingChange']
-  if (a.grinderId && a.grinderId === b.grinderId && finite(setA) && finite(setB)) {
+  if (a.grinderId && a.grinderId === b.grinderId && finite(setA) && finite(setB) &&
+      (!a.grinderProfile || !b.grinderProfile || sameGrindWitness(a.grinderProfile, b.grinderProfile))) {
+    if (!sameGrindWitness(a.grinderProfile, b.grinderProfile)) notes.push('Физический профиль не подтверждён: разница записанных настроек только справочная.')
     const delta = setB - setA
     settingChange = { from: setA, to: setB, delta }
     if (delta === 0) notes.push('Настройка не менялась: это повтор на одной настройке, а не проверка смены.')
-  } else if (a.grinderId && b.grinderId && a.grinderId !== b.grinderId) {
+  } else if (a.grinderId && b.grinderId && (a.grinderId !== b.grinderId ||
+      (a.grinderProfile && b.grinderProfile && !sameGrindWitness(a.grinderProfile, b.grinderProfile)))) {
     notes.push('Разные кофемолки: настройки шкал напрямую не сравниваются.')
   } else if (!a.grinderId && !b.grinderId && finite(setA) && finite(setB)) {
     notes.push('Кофемолка не указана: настройки шкал напрямую не сравниваются.')

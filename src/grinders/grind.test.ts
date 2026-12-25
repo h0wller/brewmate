@@ -58,5 +58,8 @@ describe('профиль «моя кофемолка»', () => {
     expect(settingFor(p, 'coarse')).toBeUndefined()
     expect(grindFor(p, 'medium_fine')).toEqual({ size: 'medium_fine', grinder: { id: 'timemore-c3' }, setting: '18' })
     expect(grindFor(emptyProfile(), 'coarse')).toEqual({ size: 'coarse' })
+    const unbound = { calibration: { medium_fine: '18' } }
+    expect(settingFor(unbound, 'medium_fine')).toBe('18') // archived value remains readable
+    expect(grindFor(unbound, 'medium_fine')).toEqual({ size: 'medium_fine' })
   })
 })

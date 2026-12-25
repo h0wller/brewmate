@@ -1,4 +1,6 @@
 import type { GrindSize } from '../grinders/size'
+import type { GrinderProfile } from '../types'
+import { sameGrinderProfile } from '../grinders/grind'
 import { SIEVE_REFERENCES } from './target'
 import type { SieveBracket } from './target'
 import { GRIND_SIZES } from '../grinders/size'
@@ -7,11 +9,40 @@ import type { QualityFlag } from './analyze'
 import type { CurvePoint } from './curve'
 import { assertNotProtectedRaw, reportStorageError, safeWrite } from '../storageError'
 
+// A model name alone cannot identify a physical grinder or its click scale.
+export interface GrindProfileWitness {
+  id: string
+  label: string
+  profileId: string
+  redClix: boolean
+}
+
+export function confirmedGrindProfile(profile: GrinderProfile): GrindProfileWitness | undefined {
+  const grinder = profile.grinder
+  if (!sameGrinderProfile(grinder, grinder) || !grinder?.label || !grinder.profileId) return undefined
+  return { id: grinder.id, label: grinder.label.trim(), profileId: grinder.profileId, redClix: profile.redClix === true }
+}
+
+function readWitness(raw: unknown, grinderId: unknown): GrindProfileWitness | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const w = raw as Record<string, unknown>
+  if (!Object.keys(w).every(k => ['id', 'label', 'profileId', 'redClix'].includes(k)) ||
+      typeof w.id !== 'string' || w.id !== grinderId || typeof w.label !== 'string' ||
+      typeof w.profileId !== 'string' || typeof w.redClix !== 'boolean') return undefined
+  return confirmedGrindProfile({ grinder: { id: w.id, label: w.label, profileId: w.profileId }, redClix: w.redClix, calibration: {} })
+}
+
+export function sameGrindWitness(a?: GrindProfileWitness, b?: GrindProfileWitness): boolean {
+  return !!a && !!b && typeof a.redClix === 'boolean' && typeof b.redClix === 'boolean' &&
+    sameGrinderProfile(a, b) && a.redClix === b.redClix
+}
+
 /* Замер помола: только числа. Само фото остаётся на телефоне и нигде не сохраняется. */
 export interface GrindCheck {
   id: string
   at: number                 // время, мс
   grinderId?: string
+  grinderProfile?: GrindProfileWitness // absent = historical/model-only reference, not a physical calibration
   setting?: number           // настройка на шкале; отсутствует у чисто оптического ситового референса
   size: GrindSize            // под какой уровень крупности целились
   d10: number; d50: number; d90: number   // мкм
@@ -60,10 +91,12 @@ export function sanitizeChecks(raw: unknown): GrindCheck[] {
     if (!num(c.setting) && c.source !== 'sieve') continue
     if (c.d50 <= 0 || !GRIND_SIZES.includes(c.size as GrindSize)) continue
     const flags = cleanFlags(c.flags)
+    const witness = readWitness(c.grinderProfile, c.grinderId)
     out.push({
       id: c.id, at: c.at, ...(num(c.setting) ? { setting: c.setting } : {}), size: c.size as GrindSize,
       d10: c.d10, d50: c.d50, d90: c.d90, n: c.n,
       grinderId: typeof c.grinderId === 'string' ? c.grinderId : undefined,
+      ...(witness ? { grinderProfile: witness } : {}),
       taste: c.taste === 'sour' || c.taste === 'bitter' || c.taste === 'ok' ? c.taste : undefined,
       logId: typeof c.logId === 'string' ? c.logId : undefined,
       createdAt: num(c.createdAt) ? c.createdAt : c.at,
@@ -79,14 +112,22 @@ export function sanitizeChecks(raw: unknown): GrindCheck[] {
 }
 
 
-/** Median of accepted optical correction factors. Prefer this grinder's references; fall back to all grinders. */
-export function activeCalibrationFactor(checks: GrindCheck[], grinderId?: string): number {
-  const valid = (c: GrindCheck) => c.source === 'sieve'
-    && typeof c.calibrationFactor === 'number'
-    && Number.isFinite(c.calibrationFactor)
-    && c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45
-  const own = grinderId ? checks.filter(c => valid(c) && c.grinderId === grinderId) : []
-  const selected = own.length ? own : checks.filter(valid)
+/* Legacy/model-only sieve observations stay visible but cannot calibrate
+   another physical grinder. Incomplete optical evidence is reference only. */
+export function sieveReferences(checks: GrindCheck[]): GrindCheck[] {
+  return checks.filter(c => c.source === 'sieve' && c.sieveBracket !== undefined && Object.hasOwn(SIEVE_REFERENCES, c.sieveBracket) &&
+    typeof c.rawD50 === 'number' && Number.isFinite(c.rawD50) && c.rawD50 > 0 && c.n > 0 &&
+    typeof c.calibrationFactor === 'number' && Number.isFinite(c.calibrationFactor) &&
+    c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45)
+}
+
+export function confirmedSieveReferences(checks: GrindCheck[], witness?: GrindProfileWitness): GrindCheck[] {
+  return sieveReferences(checks).filter(c => c.grinderId === witness?.id && sameGrindWitness(c.grinderProfile, witness))
+}
+
+/** No model-wide or cross-profile fallback. An unknown optical correction is 1. */
+export function activeCalibrationFactor(checks: GrindCheck[], witness?: GrindProfileWitness): number {
+  const selected = confirmedSieveReferences(checks, witness)
   if (!selected.length) return 1
   const factors = selected.map(c => c.calibrationFactor!).sort((a, b) => a - b)
   const middle = Math.floor(factors.length / 2)
@@ -99,7 +140,8 @@ export const GRIND_CHECKS_PROTECTED = 'Исходные данные замер�
    stored array contains damaged records and must be preserved, not overwritten. */
 const isValidChecksArray = (v: unknown): boolean =>
   Array.isArray(v) && new Set(v.map(x => x?.id)).size === v.length && v.every(x =>
-    x && typeof x.id === 'string' && x.id.length > 0 && sanitizeChecks([x]).length === 1)
+    x && typeof x.id === 'string' && x.id.length > 0 && sanitizeChecks([x]).length === 1 &&
+    (x.grinderProfile === undefined || readWitness(x.grinderProfile, x.grinderId) !== undefined))
 
 export function assertGrindChecksWritable(): void {
   assertNotProtectedRaw(localStorage, KEY, isValidChecksArray, GRIND_CHECKS_PROTECTED)
@@ -119,15 +161,15 @@ export const saveChecks = (list: GrindCheck[]): boolean => {
   }
 }
 
-/* Точки кривой: только фотооценки этой кофемолки (включая старые записи без source).
+/* Точки кривой: только фотооценки подтверждённого физического профиля.
    Ситовой D50 — номинал таблицы, а не наблюдение конкретной настройки. По одной
    настройке берём самую свежую допустимую фотооценку. */
-export function curvePoints(list: GrindCheck[], grinderId?: string): CurvePoint[] {
+export function curvePoints(list: GrindCheck[], witness?: GrindProfileWitness): CurvePoint[] {
   const bySetting = new Map<number, GrindCheck>()
   for (const c of list) {
-    if ((c.grinderId ?? '') !== (grinderId ?? '') || typeof c.setting !== 'number') continue
+    if (c.grinderId !== witness?.id || !sameGrindWitness(c.grinderProfile, witness) || typeof c.setting !== 'number') continue
     // Even a complete sieve reference stores the assumed table D50, not the observed photo D50.
-    if (c.source === 'sieve' || c.flags?.some(flag => flag !== 'clumps')) continue
+    if (c.source !== 'photo' || c.flags?.some(flag => flag !== 'clumps')) continue
     const prev = bySetting.get(c.setting)
     if (!prev || prev.at <= c.at) bySetting.set(c.setting, c)
   }

@@ -4,19 +4,24 @@ import { findGrinder, searchGrinders } from './grinders/catalog'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
 import { getGrinderScale } from './grinders/presets'
-import { factoryCalibration, hasCalibration, withGrinder, withRedClix } from './grinders/profile'
+import { factoryCalibration, GRINDER_KEY, hasCalibration, withGrinder, withRedClix } from './grinders/profile'
+import { stableJson } from './sync/merge'
 import { GrinderConverter } from './GrinderConverter'
 import { clickableProps } from './a11y'
 
-export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: {
+export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpenGrindHelp }: {
   profile: GrinderProfile
-  onChange: (p: GrinderProfile) => void
+  confirmedRaw: string | null | undefined
+  onChange: (p: GrinderProfile) => boolean
   onBack: () => void
   onOpenGrindHelp: () => void
 }) {
   const [q, setQ] = useState('')
   const [custom, setCustom] = useState('')
   const [showConverter, setShowConverter] = useState(false)
+  const [nameDraft, setNameDraft] = useState<{ label: string; profile: string; raw: string | null | undefined }>()
+  const [nameError, setNameError] = useState('')
+  const [modeError, setModeError] = useState('')
 
   const current = profile.grinder
     ? (findGrinder(profile.grinder.id)?.label ?? profile.grinder.label ?? profile.grinder.id)
@@ -26,6 +31,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   const hasPreset = Boolean(getGrinderScale(profile.grinder?.id))
 
   const setGrinder = (id: string, label: string) => {
+    setModeError('')
     if (id !== 'custom' && profile.grinder?.id === id) return
     if (profile.grinder && profile.grinder.id !== id && hasCalibration(profile)
       && !window.confirm('Настройки помола прежней кофемолки будут сброшены. Продолжить?')) return
@@ -34,6 +40,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   }
 
   const setCal = (size: GrindSize, value: string) => {
+    setModeError('')
     const calibration = { ...profile.calibration }
     if (value.trim()) calibration[size] = value
     else delete calibration[size]
@@ -41,6 +48,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   }
 
   const fillDefaults = () => {
+    setModeError('')
     if (!profile.grinder?.id) return
     if (hasCalibration(profile)
       && !window.confirm('Твои настройки будут заменены ориентировочными значениями для этой модели. Заменить?')) return
@@ -48,18 +56,55 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
   }
 
   const model = findGrinder(profile.grinder?.id)
-  const setProfileName = (label: string) => {
-    if (!model) return
-    const renamed = profile.grinder?.label?.trim() !== label.trim()
-    const reset = hasCalibration(profile) && renamed
+  const cancelName = () => {
+    setNameDraft(undefined)
+    setNameError('')
+  }
+  const editName = (label: string) => {
+    setNameError('')
+    if (nameDraft) {
+      setNameDraft({ ...nameDraft, label })
+      return
+    }
+    // The raw witness and displayed profile belong to the same confirmed
+    // snapshot; typing neither reads nor writes storage.
+    setNameDraft({ label, profile: stableJson(profile), raw: confirmedRaw })
+  }
+  const applyName = () => {
+    if (!model || !nameDraft) return
+    const label = nameDraft.label.trim()
+    if (!label) return
+    if (label === profile.grinder?.label?.trim()) { cancelName(); return }
+    let stillCurrent = false
+    try {
+      stillCurrent = nameDraft.raw !== undefined && confirmedRaw === nameDraft.raw &&
+        localStorage.getItem(GRINDER_KEY) === nameDraft.raw && stableJson(profile) === nameDraft.profile
+    } catch { /* unreadable storage cannot confirm a rename */ }
+    if (!stillCurrent) {
+      setNameError('Профиль кофемолки изменился. Отмени правку. Если данные изменены в другой вкладке, обнови страницу.')
+      return
+    }
+    const reset = hasCalibration(profile)
     if (reset && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
-    onChange({ ...profile, grinder: { id: model.id, label, profileId: renamed ? crypto.randomUUID() : profile.grinder?.profileId }, calibration: reset ? {} : profile.calibration })
+    if (!onChange({ ...profile, grinder: { id: model.id, label, profileId: crypto.randomUUID() }, calibration: reset ? {} : profile.calibration })) {
+      setNameError('Не удалось применить имя. Черновик остался.')
+      return
+    }
+    cancelName()
   }
 
   const toggleRedClix = () => {
     const next = withRedClix(profile, !profile.redClix)
-    // The click scale changed. Require a separate name before comparing again.
-    onChange(model ? { ...next, grinder: { id: model.id, label: model.label } } : next)
+    if (next === profile) {
+      setModeError('Смена режима недоступна: настройки относятся к прежней шкале. Сначала сохрани и проверь копию: Настройки → Резервная копия → Скачать копию. Затем очисти поля настроек помола. Ничего не изменено.')
+      return
+    }
+    if (!onChange(next)) {
+      setModeError('Не удалось сменить режим. Настройки не изменены.')
+      return
+    }
+    setModeError('')
+    cancelName()
   }
 
   return (
@@ -85,15 +130,22 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
           </div>
           {current && (
             <button className="x" aria-label="Сбросить кофемолку"
-              onClick={() => onChange({ ...profile, grinder: undefined, redClix: undefined })}>×</button>
+              onClick={() => { setModeError(''); onChange({ ...profile, grinder: undefined, redClix: undefined }) }}>×</button>
           )}
         </div>
-        {model && <label>Имя профиля кофемолки
-          <input maxLength={120} placeholder="Например, домашняя C40"
-            value={profile.grinder?.label ?? ''}
-            onChange={event => setProfileName(event.target.value)} />
-          <span className="small">Для проб V60 задайте имя перед сохранением рецепта. Любое переименование создаёт новый профиль, даже если вернуть прежнее имя.</span>
-        </label>}
+        {model && <>
+          <label>Имя профиля кофемолки
+            <input maxLength={120} placeholder="Например, домашняя C40"
+              value={nameDraft?.label ?? profile.grinder?.label ?? ''}
+              onChange={event => editName(event.target.value)} />
+          </label>
+          <span className="small">Для проб V60 задайте имя перед сохранением рецепта. Применение другого имени создаёт новый профиль, даже если вернуть прежнее имя.</span>
+          {nameDraft && <div className="lotChips" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="chip" disabled={!nameDraft.label.trim()} onClick={applyName}>Применить имя</button>
+            <button type="button" className="chip" onClick={cancelName}>Отменить правку имени</button>
+          </div>}
+          {nameError && <p className="small" role="alert">{nameError}</p>}
+        </>}
         {isComandante && (
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #2c2c31' }}>
             <button
@@ -103,6 +155,7 @@ export function GrinderSettings({ profile, onChange, onBack, onOpenGrindHelp }: 
             >
               {profile.redClix ? '🔴 Red Clix включен (клики ×2)' : '⚪️ Red Clix (удваивает клики)'}
             </button>
+            {modeError && <p className="small" role="alert">{modeError}</p>}
           </div>
         )}
       </div>

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { subscribeStorageError } from '../storageError'
 
 afterEach(() => vi.unstubAllGlobals())
-import { activeCalibrationFactor, capChecks, curvePoints, loadChecks, sanitizeChecks, sanitizePhotoProfiles, saveChecks, savePhotoProfiles } from './store'
-import type { GrindCheck, PhotoGrindProfile } from './store'
+import { activeCalibrationFactor, capChecks, confirmedGrindProfile, curvePoints, loadChecks, sanitizeChecks, sanitizePhotoProfiles, saveChecks, savePhotoProfiles } from './store'
+import type { GrindCheck, GrindProfileWitness, PhotoGrindProfile } from './store'
 import { SIEVE_REFERENCES } from './target'
 
 const c = (p: Partial<GrindCheck>): GrindCheck => ({
@@ -38,56 +38,82 @@ describe('замеры помола', () => {
     expect(invalid.calibrationFactor).toBeUndefined()
   })
 
-  it('activeCalibrationFactor использует медиану ситовых референсов, игнорируя обычные фото', () => {
-    const checks = [
-      c({ id: 's1', source: 'sieve', grinderId: 'g', calibrationFactor: 0.8 }),
-      c({ id: 's2', source: 'sieve', grinderId: 'g', calibrationFactor: 1.0 }),
-      c({ id: 's3', source: 'sieve', grinderId: 'g', calibrationFactor: 1.2 }),
-      c({ id: 'photo', source: 'photo', grinderId: 'g', calibrationFactor: 0.6 }),
-      c({ id: 'other', source: 'sieve', grinderId: 'other', calibrationFactor: 1.4 }),
-    ]
-    expect(activeCalibrationFactor(checks, 'g')).toBe(1)
-    expect(activeCalibrationFactor(checks, 'missing')).toBe(1.1)
-    expect(activeCalibrationFactor([c({ source: 'photo', calibrationFactor: 0.7 })], 'g')).toBe(1)
-    expect(activeCalibrationFactor([], 'g')).toBe(1)
+  const a: GrindProfileWitness = { id: 'comandante-c40', label: 'Дом A', profileId: '01234567-1234-4321-8123-456789abcdef', redClix: false }
+  const b: GrindProfileWitness = { ...a, label: 'Дом B', profileId: '12345678-1234-4321-8123-456789abcdef' }
+  const other: GrindProfileWitness = { ...a, id: 'timemore-c3', label: 'Дом C' }
+  const sieve = (id: string, calibrationFactor: number, witness?: GrindProfileWitness) => c({
+    id, source: 'sieve', grinderId: witness?.id ?? a.id, grinderProfile: witness,
+    sieveBracket: '600-900', rawD50: 810, calibrationFactor,
+  })
+  const photo = (id: string, setting: number, d50: number, at: number, witness?: GrindProfileWitness) => c({
+    id, source: 'photo', grinderId: witness?.id ?? a.id, grinderProfile: witness, setting, d50, at,
+  })
+  it('requires a confirmed named physical profile, not the model label or an unnamed/custom device', () => {
+    expect(confirmedGrindProfile({ grinder: a, calibration: {} })).toEqual(a)
+    expect(confirmedGrindProfile({ grinder: { ...a, label: 'Comandante C40' }, calibration: {} })).toBeUndefined()
+    expect(confirmedGrindProfile({ grinder: { ...a, profileId: undefined }, calibration: {} })).toBeUndefined()
+    expect(confirmedGrindProfile({ grinder: { ...a, id: 'custom' }, calibration: {} })).toBeUndefined()
+    expect(confirmedGrindProfile({ grinder: { ...a, profileId: 'bad-id' }, calibration: {} })).toBeUndefined()
   })
 
-  it('never trains a grinder curve on nominal sieve D50, even with photo and factor evidence', () => {
-    const photo = c({ id: 'photo', source: 'photo', grinderId: 'g', setting: 20, d50: 520, at: 1 })
-    const sieve = c({
-      id: 'sieve', source: 'sieve', grinderId: 'g', setting: 20, at: 5,
-      sieveBracket: '600-900', rawD50: 810, calibrationFactor: 0.91, d50: 735,
-    })
-    const sieveOnly = { ...sieve, id: 'sieve-only', setting: 30 }
-    const legacy = c({ id: 'legacy', grinderId: 'g', setting: 40, d50: 950, at: 2 })
-    const other = c({ id: 'other', grinderId: 'other', setting: 50, d50: 1000 })
-    const checks = sanitizeChecks([photo, sieve, sieveOnly, legacy, other])
+  it('uses median only for complete matching physical sieve references, never fallback', () => {
+    const checks = [
+      sieve('s1', .8, a), sieve('s2', 1, a), sieve('s3', 1.2, a),
+      sieve('legacy', .65), sieve('other-profile', 1.3, b),
+      sieve('other-model', 1.4, other), sieve('other-axle', 1.4, { ...a, redClix: true }),
+      { ...sieve('incomplete', 1.45, a), rawD50: undefined },
+      { ...photo('photo-factor', 20, 520, 1, a), calibrationFactor: .6 },
+    ]
+    expect(activeCalibrationFactor(checks, a)).toBe(1)
+    expect(activeCalibrationFactor(checks, b)).toBe(1.3)
+    expect(activeCalibrationFactor(checks, undefined)).toBe(1)
+    expect(activeCalibrationFactor(checks, { ...b, profileId: '22345678-1234-4321-8123-456789abcdef' })).toBe(1)
+    expect(activeCalibrationFactor([sieve('legacy', .7)], a)).toBe(1)
+  })
+  it('malformed or mismatched physical witness is reference-only and protected from overwrite', () => {
+    const bad = { ...photo('bad-witness',20,500,1,a), grinderProfile: { ...a, id: other.id } }
+    const raw = JSON.stringify([bad], null, 2)
+    const storage = new Map([['brewmate.grindchecks.v1', raw]])
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string,v: string) => storage.set(k,v) })
+    const loaded = loadChecks()
+    expect(loaded).toHaveLength(1)
+    expect(loaded[0].grinderProfile).toBeUndefined()
+    expect(curvePoints(loaded,a)).toEqual([])
+    expect(saveChecks(loaded)).toBe(false)
+    expect(storage.get('brewmate.grindchecks.v1')).toBe(raw)
+  })
+
+  it('never trains a grinder curve on nominal sieve D50 or legacy/other physical profile', () => {
+    const first = photo('photo', 20, 520, 1, a)
+    const optical = { ...sieve('sieve', .91, a), setting: 20, at: 5, d50: 735 }
+    const legacy = photo('legacy', 40, 950, 2)
+    const checks = sanitizeChecks([first, optical, { ...optical, id: 'sieve-only', setting: 30 }, legacy,
+      photo('other', 50, 1000, 3, b), photo('axle', 55, 1000, 3, { ...a, redClix: true })])
     const snapshot = JSON.stringify(checks)
 
-    expect(curvePoints(checks, 'g').sort((a, b) => a.setting - b.setting)).toEqual([
-      { setting: 20, d50: 520 },
-      { setting: 40, d50: 950 },
-    ])
-    expect(curvePoints([sieve], 'g')).toEqual([])
-    expect(activeCalibrationFactor(checks, 'g')).toBe(0.91)
+    expect(curvePoints(checks, a)).toEqual([{ setting: 20, d50: 520 }])
+    expect(curvePoints(checks, undefined)).toEqual([])
+    expect(curvePoints([optical], a)).toEqual([])
+    expect(activeCalibrationFactor(checks, a)).toBe(.91)
     expect(JSON.stringify(checks)).toBe(snapshot)
     expect(checks.find(check => check.id === 'sieve')).toMatchObject({
-      source: 'sieve', rawD50: 810, d50: 735, calibrationFactor: 0.91,
+      source: 'sieve', rawD50: 810, d50: 735, calibrationFactor: .91, grinderProfile: a,
     })
+    expect(checks.find(check => check.id === 'legacy')).not.toHaveProperty('grinderProfile')
   })
 
-  it('точки кривой: только своя кофемолка, по настройке — самый свежий замер', () => {
+  it('keeps newest per setting within same profile and preserves legacy observations', () => {
     const list = [
-      c({ id: '1', setting: 20, d50: 500, at: 1, grinderId: 'g' }),
-      c({ id: '2', setting: 20, d50: 520, at: 5, grinderId: 'g' }),
-      c({ id: '3', setting: 30, d50: 760, at: 2, grinderId: 'g' }),
-      c({ id: '4', setting: 25, d50: 999, at: 3, grinderId: 'other' }),
-      c({ id: 'sieve-optical-only', source: 'sieve', setting: undefined, grinderId: 'g', d50: 735, at: 8 }),
-      c({ id: 'legacy-fake-sieve', source: 'sieve', setting: 12, grinderId: 'g', d50: 735, n: 0, at: 9 }),
+      photo('1',20,500,1,a), photo('2',20,520,5,a), photo('3',30,760,2,a),
+      photo('4',25,999,3,b), photo('legacy',35,1000,9),
+      { ...sieve('sieve-optical-only',.9,a), setting:undefined,d50:735,at:8 },
+      { ...sieve('legacy-fake-sieve',.9),setting:12,d50:735,n:0,at:9 },
     ]
-    const pts = curvePoints(list, 'g').sort((a, b) => a.setting - b.setting)
-    expect(pts).toEqual([{ setting: 20, d50: 520 }, { setting: 30, d50: 760 }])
+    expect(curvePoints(list, a).sort((x,y)=>x.setting-y.setting)).toEqual([{setting:20,d50:520},{setting:30,d50:760}])
+    expect(curvePoints(list, b)).toEqual([{setting:25,d50:999}])
+    expect(curvePoints(list, undefined)).toEqual([])
   })
+
 })
 
 describe('лимит замеров', () => {
