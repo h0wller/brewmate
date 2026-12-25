@@ -293,25 +293,32 @@ test('V60 profile change on the same grinder model never copies calibrated click
   const profile = page.getByLabel('Имя профиля кофемолки')
   const setting = page.getByPlaceholder('напр. 22 клика').first()
   await profile.fill('Профиль A')
+  const apply = page.getByRole('button', { name: 'Применить имя', exact: true })
+  await apply.click()
   const identity = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder.profileId)
   const original = await identity()
   expect(original).toBeTruthy()
   await setting.fill('24 клика')
   await profile.fill('Профиль A ')
+  await apply.click()
   expect(await identity()).toBe(original)
   await expect(setting).toHaveValue('24 клика')
-  await profile.fill('Профиль A')
-  page.once('dialog', dialog => dialog.dismiss())
   await profile.fill('Профиль B')
+  page.once('dialog', dialog => dialog.dismiss())
+  await apply.click()
+  await expect(profile).toHaveValue('Профиль B')
+  await page.getByRole('button', { name: 'Отменить правку имени', exact: true }).click()
   await expect(profile).toHaveValue('Профиль A')
   expect(await identity()).toBe(original)
   await expect(setting).toHaveValue('24 клика')
   page.once('dialog', dialog => dialog.accept())
   await profile.fill('Профиль B')
+  await apply.click()
   await page.reload()
   await expect(profile).toHaveValue('Профиль B')
   expect(await identity()).not.toBe(original)
   await profile.fill('Профиль A')
+  await apply.click()
   expect(await identity()).not.toBe(original)
   await expect(setting).toHaveValue('')
   await page.getByRole('button', { name: /Red Clix/ }).click()
@@ -329,6 +336,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await button('Comandante C40').click()
   await profile.fill('Дом')
+  await button('Применить имя').click()
   const cup = await page.evaluate(async () => {
     await navigator.serviceWorker.ready
     const {grinder} = JSON.parse(localStorage.getItem('brewmate.grinder.v1')!)
@@ -360,6 +368,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   for (const name of ['Офис','Дом']) {
     await page.goto('/#/grinder')
     await profile.fill(name)
+    await button('Применить имя').click()
     await page.reload()
     await expect(profile).toHaveValue(name)
     await page.goto('/#/journal/source')
@@ -523,3 +532,186 @@ for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-be
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([rated])
   })
 }
+
+
+// Name edits are a local draft until an explicit, witnessed physical-profile change.
+test.describe('grinder name draft', () => {
+  const key = 'brewmate.grinder.v1'
+  const original = {
+    grinder: { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4123-8123-456789abcdef' },
+    calibration: { fine: '18 кликов', medium: '≈ 25 кликов' },
+    redClix: false,
+  }
+  const raw = JSON.stringify(original, null, 2)
+  const plan = { id: 'old-plan', title: 'Старый план', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+    steps: [{ duration: 180, pourTo: 250 }], grind: { grinder: original.grinder, size: 'fine', setting: '18 кликов' }, createdAt: 1 }
+  const history = { ...plan, id: 'old-cup', recipeId: plan.id, durationS: 180, startedAt: 2 }
+  const recipeRaw = JSON.stringify([plan], null, 2)
+  const historyRaw = JSON.stringify([history], null, 2)
+  const input = (page: Page) => page.getByLabel('Имя профиля кофемолки')
+  const apply = (page: Page) => page.getByRole('button', { name: 'Применить имя', exact: true })
+  const cancel = (page: Page) => page.getByRole('button', { name: 'Отменить правку имени', exact: true })
+  const stored = (page: Page) => page.evaluate(key => localStorage.getItem(key), key)
+  const witness = (page: Page) => page.evaluate(() => ({ writes: Reflect.get(window, 'grinderWrites'), ids: Reflect.get(window, 'grinderIds') }))
+  const oldData = (page: Page) => page.evaluate(() => [localStorage.getItem('brewmate.recipes.v1'), localStorage.getItem('brewmate.logs.v1')])
+  async function setup(page: Page, width: number) {
+    await page.setViewportSize({ width, height: 780 })
+    await page.addInitScript(({ key, raw, recipeRaw, historyRaw }) => {
+      if (!localStorage.getItem(key)) {
+        localStorage.setItem(key, raw)
+        localStorage.setItem('brewmate.recipes.v1', recipeRaw)
+        localStorage.setItem('brewmate.logs.v1', historyRaw)
+      }
+    }, { key, raw, recipeRaw, historyRaw })
+    await page.goto('/#/grinder')
+    await expect(input(page)).toHaveValue('Дом')
+    await page.evaluate(key => {
+      const set = Storage.prototype.setItem
+      const uuid = crypto.randomUUID.bind(crypto)
+      Reflect.set(window, 'grinderWrites', 0)
+      Reflect.set(window, 'grinderIds', 0)
+      Storage.prototype.setItem = function(k, v) {
+        if (k === key) {
+          Reflect.set(window, 'grinderWrites', Reflect.get(window, 'grinderWrites') + 1)
+          if (Reflect.get(window, 'failGrinderWrite')) throw new DOMException('synthetic failure', 'QuotaExceededError')
+        }
+        return set.call(this, k, v)
+      }
+      crypto.randomUUID = () => {
+        Reflect.set(window, 'grinderIds', Reflect.get(window, 'grinderIds') + 1)
+        return uuid()
+      }
+    }, key)
+  }
+
+  for (const width of [320, 390]) {
+    test(`profile name is a draft until one explicit apply at ${width}px`, async ({ page }) => {
+      await setup(page, width)
+      let confirms = 0
+      let accept = false
+      page.on('dialog', async dialog => {
+        confirms++
+        expect(dialog.message()).toContain('настройки помола будут сброшены')
+        if (accept) await dialog.accept()
+        else await dialog.dismiss()
+      })
+      await input(page).press('End')
+      await input(page).pressSequentially('XYZ')
+      expect(confirms).toBe(0)
+      expect(await stored(page)).toBe(raw)
+      expect(await witness(page)).toEqual({ writes: 0, ids: 0 })
+      await expect(input(page)).toHaveValue('ДомXYZ')
+      await apply(page).press('Enter')
+      expect(confirms).toBe(1)
+      expect(await stored(page)).toBe(raw)
+      expect(await witness(page)).toEqual({ writes: 0, ids: 0 })
+      await expect(input(page)).toHaveValue('ДомXYZ')
+      await cancel(page).click()
+      await expect(input(page)).toHaveValue('Дом')
+      expect(await stored(page)).toBe(raw)
+      await input(page).fill('  Дом  ')
+      await apply(page).click()
+      await expect(input(page)).toHaveValue('Дом')
+      expect(confirms).toBe(1)
+      expect(await stored(page)).toBe(raw)
+      expect(await witness(page)).toEqual({ writes: 0, ids: 0 })
+      await input(page).fill('  Офис  ')
+      accept = true
+      await apply(page).click()
+      await expect(input(page)).toHaveValue('Офис')
+      expect(confirms).toBe(2)
+      expect(await witness(page)).toEqual({ writes: 1, ids: 1 })
+      const result = JSON.parse((await stored(page))!)
+      expect(result).toMatchObject({ grinder: { id: original.grinder.id, label: 'Офис', profileId: expect.any(String) }, calibration: {}, redClix: false })
+      expect(result.grinder.profileId).not.toBe(original.grinder.profileId)
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await page.reload()
+      await expect(input(page)).toHaveValue('Офис')
+    })
+
+    test(`name apply refuses changed storage and retains an unsaved name at ${width}px`, async ({ page, context }) => {
+      await setup(page, width)
+      let confirms = 0
+      page.on('dialog', async d => { confirms++; await d.accept() })
+      await input(page).fill('Офис')
+      const other = await context.newPage()
+      await other.goto('/#/grinder')
+      const changed = JSON.stringify({ ...original, calibration: { fine: '21 клик' } }, null, 2)
+      await other.evaluate(({ key, changed }) => localStorage.setItem(key, changed), { key, changed })
+      await apply(page).click()
+      await expect(page.getByRole('alert').filter({ hasText: /Профиль кофемолки изменился/ })).toBeVisible()
+      expect(confirms).toBe(0)
+      expect(await stored(page)).toBe(changed)
+      expect(await witness(page)).toEqual({ writes: 0, ids: 0 })
+      await expect(input(page)).toHaveValue('Офис')
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+      await cancel(page).click()
+      await expect(input(page)).toHaveValue('Дом')
+      expect(await stored(page)).toBe(changed)
+      await other.close()
+    })
+
+    test(`a calibration change during name editing invalidates the draft at ${width}px`, async ({ page }) => {
+      await setup(page, width)
+      let confirms = 0
+      page.on('dialog', async d => { confirms++; await d.accept() })
+      await input(page).fill('Офис')
+      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      await setting.fill('21 клик')
+      const changed = await stored(page)
+      expect(JSON.parse(changed!).calibration.fine).toBe('21 клик')
+      expect(await witness(page)).toEqual({ writes: 1, ids: 0 })
+      await apply(page).click()
+      await expect(page.getByRole('alert').filter({ hasText: /Профиль кофемолки изменился/ })).toBeVisible()
+      expect(confirms).toBe(0)
+      expect(await stored(page)).toBe(changed)
+      expect(await witness(page)).toEqual({ writes: 1, ids: 0 })
+      await expect(input(page)).toHaveValue('Офис')
+      await cancel(page).click()
+      await expect(input(page)).toHaveValue('Дом')
+      await expect(setting).toHaveValue('21 клик')
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+    })
+
+    test(`confirmed calibration bytes with whitespace do not produce false stale at ${width}px`, async ({ page }) => {
+      await setup(page, width)
+      let confirms = 0
+      page.on('dialog', async d => { confirms++; await d.accept() })
+      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      await setting.fill(' 21 клика ')
+      expect(JSON.parse((await stored(page))!).calibration.fine).toBe(' 21 клика ')
+      await input(page).fill('Офис')
+      await apply(page).click()
+      await expect(input(page)).toHaveValue('Офис')
+      await expect(apply(page)).toHaveCount(0)
+      expect(confirms).toBe(1)
+      expect(await witness(page)).toEqual({ writes: 2, ids: 1 })
+      expect(JSON.parse((await stored(page))!).calibration).toEqual({})
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+    })
+
+    test(`refused write keeps name draft and calibration at ${width}px`, async ({ page }) => {
+      await setup(page, width)
+      let confirms = 0
+      page.on('dialog', async d => { confirms++; await d.accept() })
+      await page.evaluate(() => Reflect.set(window, 'failGrinderWrite', true))
+      await input(page).fill('Офис')
+      await apply(page).click()
+      await expect(page.getByRole('alert').filter({ hasText: /Не удалось применить имя/ })).toBeVisible()
+      await expect(input(page)).toHaveValue('Офис')
+      expect(confirms).toBe(1)
+      expect(await stored(page)).toBe(raw)
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+      await page.evaluate(() => Reflect.set(window, 'failGrinderWrite', false))
+      await apply(page).click()
+      await expect(input(page)).toHaveValue('Офис')
+      await expect(apply(page)).toHaveCount(0)
+      expect(confirms).toBe(2)
+      const result = JSON.parse((await stored(page))!)
+      expect(result.grinder.label).toBe('Офис')
+      expect(result.calibration).toEqual({})
+      expect(await oldData(page)).toEqual([recipeRaw, historyRaw])
+    })
+  }
+})

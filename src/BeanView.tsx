@@ -25,6 +25,7 @@ import { buildAIResult } from './ai/recipe'
 import type { AIConfig } from './ai/client'
 import { SIZE_LABEL, nudgeText } from './grinders/size'
 import { grindFor, smartSettingFor } from './grinders/profile'
+import { isApproximateSetting } from './grind/setting'
 import { findGrinder } from './grinders/catalog'
 import { NumField } from './NumField'
 import { inRange } from './numFieldFormat'
@@ -378,7 +379,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
               ? (english ? 'From your calibration.' : 'Из твоей калибровки.')
               : (english ? 'No confirmed setting yet.' : 'Клики не откалиброваны.')}
           {onStarterBrew && <> · {grinderName}</>}
-          {!calibratedSetting && profile.calibration[rec.size]?.startsWith('≈') && <> {english ? 'Unverified reference:' : 'Непроверенный ориентир:'} {profile.calibration[rec.size]}.</>}
+          {!calibratedSetting && profile.grinder && isApproximateSetting(profile.calibration[rec.size]) && <> {english ? 'Unverified reference:' : 'Непроверенный ориентир:'} {profile.calibration[rec.size]}.</>}
         </p>
       </> : <p className="small">{english ? 'No grinder selected.' : 'Кофемолка не выбрана.'} <button type="button" className="linkBtn" onClick={onOpenGrinder}>{english ? 'Choose grinder' : 'Выбрать кофемолку'}</button></p>}
     </div>

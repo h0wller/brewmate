@@ -1,3 +1,4 @@
+import { sameGrinderProfile } from './grind'
 import { describe, expect, it } from 'vitest'
 import {
   allPresetSettings,
@@ -221,14 +222,64 @@ describe('профиль: смена кофемолки и Red Clix', () => {
     expect(hasCalibration(p)).toBe(true)
   })
 
-  it('включение Red Clix пересчитывает заводскую шкалу, но не трогает свои значения', () => {
+  it('RedClix regenerates only canonical approximate factory table, not personal settings', () => {
     const factory: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: factoryCalibration('comandante-c40') }
     const red = withRedClix(factory, true)
     expect(red.calibration.medium_fine).toBe('≈ 48 кл.')
     expect(withRedClix(red, false).calibration.medium_fine).toBe('≈ 24 кл.')
 
     const own: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: { medium_fine: '22 кл.' } }
-    expect(withRedClix(own, true).calibration).toEqual({ medium_fine: '22 кл.' })
-    expect(withRedClix(own, true).redClix).toBe(true)
+    expect(withRedClix(own, true)).toBe(own)
+    expect(withRedClix(own, true).redClix).toBeUndefined()
+  })
+  it.each([false, true])('preserves exact active manual profile on mode change, old mode %s', redClix => {
+    const p: GrinderProfile = { grinder: { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' },
+      redClix, calibration: {medium: '24 клика', fine: '~ 19 кликов'} }
+    const before = JSON.stringify(p)
+    expect(withRedClix(p, !redClix)).toBe(p)
+    expect(JSON.stringify(p)).toBe(before)
+    expect(grindFor(p, 'medium').setting).toBe('24 клика')
+    const empty = { ...p, calibration: {} }
+    const next = withRedClix(empty, !redClix)
+    expect(next).toMatchObject({redClix: !redClix, calibration: {}, grinder:{id:'comandante-c40', label:'Comandante C40'}})
+    expect(next.grinder?.profileId).toBeUndefined()
+    expect(grindFor(next, 'medium').setting).toBeUndefined()
+    expect(withRedClix(next, !redClix)).toBe(next)
+    expect(JSON.stringify(p)).toBe(before)
+  })
+  it('does not change unsupported grinder or custom approximate values', () => {
+    const p: GrinderProfile = { grinder: {id:'timemore-c3', label:'Дом'}, calibration:{} }
+    expect(withRedClix(p, true)).toBe(p)
+    const approx: GrinderProfile={grinder:{id:'comandante-c40'}, calibration:{medium:'~ 24 кл.'}}
+    expect(withRedClix(approx,true)).toBe(approx)
+  })
+})
+
+describe('legacy approximation markers', () => {
+  it.each(['  ~ 24 кл.', '  ≈ 24 кл.'])('does not promote approximate calibration %s', (setting) => {
+    const profile: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: { medium: setting } }
+    expect(smartSettingFor(profile, 'medium')).toBeUndefined()
+    expect(grindFor(profile, 'medium').setting).toBeUndefined()
+    expect(profile.calibration.medium).toBe(setting)
+  })
+  it('preserves manual strings and canonical factory marker', () => {
+    const profile: GrinderProfile = { grinder: { id: 'comandante-c40' }, calibration: { medium: '24,5 клика' } }
+    expect(smartSettingFor(profile, 'medium')).toBe('24,5 клика')
+    expect(factoryCalibration('comandante-c40').medium).toMatch(/^≈ /)
+  })
+})
+
+describe('physical profile identity on grinder selection', () => {
+  const id = 'comandante-c40'
+  const profileId = '01234567-1234-4321-8123-456789abcdef'
+  const profile: GrinderProfile = { grinder: { id, label: 'Дом', profileId }, calibration: { medium: '24' }, redClix: false }
+  it('keeps confirmed profileId for the exact same personal model and label only', () => {
+    const same = withGrinder(profile, id, 'Дом')
+    expect(same).toEqual(profile)
+    expect(sameGrinderProfile(profile.grinder, same.grinder)).toBe(true)
+    for (const label of ['Дача', 'Comandante C40', ' Дом ']) expect(withGrinder(profile, id, label).grinder?.profileId).toBeUndefined()
+    expect(withGrinder(profile, 'timemore-c3', 'Дом').grinder?.profileId).toBeUndefined()
+    expect(withGrinder({ ...profile, grinder: { id, label: 'Comandante C40', profileId } }, id, 'Comandante C40').grinder?.profileId).toBeUndefined()
+    expect(withGrinder({ ...profile, grinder: { id: 'custom', label: 'Дом', profileId } }, 'custom', 'Дом').grinder?.profileId).toBeUndefined()
   })
 })

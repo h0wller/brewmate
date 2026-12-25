@@ -1,9 +1,11 @@
 import type { Grind, GrinderProfile } from '../types'
 import type { GrindSize } from './size'
 import { GRIND_SIZES } from './size'
-import { normalizeGrind } from './grind'
+import { normalizeGrind, sameGrinderProfile } from './grind'
 import { assertNotProtectedRaw, reportStorageError, safeWrite } from '../storageError'
+import { findGrinder } from './catalog'
 import { allPresetSettings } from './presets'
+import { isApproximateSetting } from '../grind/setting'
 import type { PhotoGrindProfile } from '../grind/store'
 
 export const GRINDER_KEY = 'brewmate.grinder.v1'
@@ -80,8 +82,9 @@ export function smartSettingFor(
   _coarseness?: number,
   _photoProfiles: PhotoGrindProfile[] = [],
 ): string | undefined {
+  if (!p.grinder) return undefined
   const manual = p.calibration[size]
-  if (manual && !manual.trim().startsWith(APPROX)) return manual
+  if (manual && !isApproximateSetting(manual)) return manual
   // Earlier photo suggestions remain in backup/history, not in new brew instructions.
   return undefined
 }
@@ -110,18 +113,30 @@ export const hasCalibration = (p: GrinderProfile): boolean =>
 /* Смена кофемолки: настройки прежней модели к новой не подходят — сбрасываем их и Red Clix.
    Тот же id (например, повторный выбор) профиль не трогает. */
 export function withGrinder(p: GrinderProfile, id: string, label: string): GrinderProfile {
-  if (p.grinder?.id === id) return { ...p, grinder: { id, label } }
+  if (p.grinder?.id === id) {
+    // Only an exact re-selection of an already confirmed personal profile is
+    // the same physical grinder. An alias, rename or catalogue model is not.
+    if (p.grinder.label === label && sameGrinderProfile(p.grinder, p.grinder)) return p
+    return { ...p, grinder: { id, label } }
+  }
   return { calibration: {}, grinder: { id, label } }
 }
 
-/* Red Clix: если шкала была заполнена заводскими значениями, пересчитываем её под новый режим,
-   иначе после включения Red Clix остались бы клики вдвое меньше нужных. Свои значения не трогаем. */
+/* RedClix changes the physical click scale. Legacy profiles have a single
+   calibration map, without a mode-specific archive. Refuse to move personal
+   settings to another scale; no destructive reset or numerical conversion.
+   Only the exact generated approximate table can be regenerated. */
 export function withRedClix(p: GrinderProfile, next: boolean): GrinderProfile {
-  const id = p.grinder?.id
-  if (id && hasCalibration(p)) {
-    const factory = factoryCalibration(id, p.redClix)
+  const model = findGrinder(p.grinder?.id)
+  if (model?.id !== 'comandante-c40' || Boolean(p.redClix) === next) return p
+  let calibration = p.calibration
+  if (hasCalibration(p)) {
+    const factory = factoryCalibration(model.id, p.redClix)
     const isFactory = GRIND_SIZES.every(s => (p.calibration[s] ?? '') === (factory[s] ?? ''))
-    if (isFactory) return { ...p, redClix: next, calibration: factoryCalibration(id, next) }
+    if (!isFactory) return p
+    calibration = factoryCalibration(model.id, next)
   }
-  return { ...p, redClix: next }
+  // Saved plans have no RedClix witness. Do not retain their physical anchor
+  // across an actual scale switch; a new personal profile must be confirmed.
+  return { ...p, grinder: { id: model.id, label: model.label }, redClix: next, calibration }
 }

@@ -3,7 +3,7 @@ import type { GrindSize } from './size'
 import { SIZE_LABEL } from './size'
 import { findGrinder } from './catalog'
 import { sameGrinderProfile } from './grind'
-import { APPROX } from './profile'
+import { isApproximateSetting } from '../grind/setting'
 
 export type GrinderMatch = 'same' | 'different' | 'unconfirmed' | 'none'
 
@@ -38,7 +38,7 @@ export function recipeGrindView(
   effectiveGrinder?: Grind['grinder'],
 ): RecipeGrindView {
   const raw = grind?.setting?.trim()
-  const savedApprox = raw?.startsWith(APPROX) ? raw : undefined
+  const savedApprox = isApproximateSetting(raw) ? raw : undefined
   const saved = raw && !savedApprox ? raw : undefined
   const size = grind?.size
   const grinder = grind?.grinder ?? effectiveGrinder
@@ -46,8 +46,8 @@ export function recipeGrindView(
     ? 'same'
     : matchRecipeGrinder(grind?.grinder, profile.grinder)
   const calibration = size && match === 'same' ? profile.calibration[size]?.trim() : undefined
-  const offer = !saved && calibration && !calibration.startsWith(APPROX) ? calibration : undefined
-  const profileApprox = !saved && calibration?.startsWith(APPROX) ? calibration : undefined
+  const offer = !saved && calibration && !isApproximateSetting(calibration) ? calibration : undefined
+  const profileApprox = !saved && isApproximateSetting(calibration) ? calibration : undefined
   const hasGrind = !!(raw || size || grind?.grinder)
   return {
     hasGrind,

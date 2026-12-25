@@ -60,5 +60,5 @@ export function useConfirmedSection<T>(key: string, load: () => T, assertWritabl
       return false
     }
   }
-  return { value: snapshot.value, change, adopt }
+  return { value: snapshot.value, raw: snapshot.raw, change, adopt }
 }

@@ -198,3 +198,18 @@ describe('recipe grind source priority', () => {
     expect(view.offer).toBeUndefined()
   })
 })
+
+describe('legacy approximation source classification', () => {
+  it.each(['~', '≈'])('keeps %s as reference without changing raw plan or profile', (prefix) => {
+    const grind: Grind = { grinder: HOME, size: 'medium', setting: `  ${prefix} 46` }
+    const personal = profile({ medium: `  ${prefix} 51` }, HOME)
+    const before = JSON.stringify({ grind, personal })
+    const view = recipeGrindView(grind, personal)
+    expect(view.saved).toBeUndefined()
+    expect(view.savedApprox).toBe(`${prefix} 46`)
+    expect(view.offer).toBeUndefined()
+    expect(view.profileApprox).toBe(`${prefix} 51`)
+    expect(view.missing).toBe(true)
+    expect(JSON.stringify({ grind, personal })).toBe(before)
+  })
+})
