@@ -44,6 +44,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const activityOwner = useRef<object>({})
   const localRun = useRef<AbortController | null>(null)
   const returnFocus = useRef(false)
+  const revealEnhancedText = useRef(false)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
   const [localOnly, setLocalOnly] = useState(false)
@@ -70,6 +71,11 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
   useEffect(() => {
     if (form) {
+      if (revealEnhancedText.current) {
+        revealEnhancedText.current = false
+        const details = labelSummary.current?.parentElement
+        if (details instanceof HTMLDetailsElement) details.open = true
+      }
       if (!scan || (localOnly && !scan.name.trim())) nameInput.current?.focus()
       else {
         (labelSummary.current ?? nameInput.current)?.focus()
@@ -85,6 +91,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const reset = (focus = true, keepPhotoForReference = false) => {
     generation.current++
     localRun.current?.abort()
+    revealEnhancedText.current = false
     if (!keepPhotoForReference) {
       setLocalText('')
       setPhoto(null)
@@ -113,8 +120,8 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   }
   const manual = () => {
     setFirstBagActivity(activityOwner.current, true)
-    // Scan failures keep the original as a local reference, not as a new scan.
-    reset(false, Boolean(photo && status && !previewFailed))
+    // An interrupted or failed scan keeps the original as a local reference.
+    reset(false, Boolean(photo && (status || busy) && !previewFailed))
     setLocalText(localText)
     setForm('manual')
   }
@@ -156,7 +163,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       if (request === generation.current) setBusy(false)
     }
   }
-  const recognizeLocally = async () => {
+  const recognizeLocally = async (enhanced = false) => {
     if (!file || busy) return
     const request = ++generation.current
     const controller = new AbortController()
@@ -165,7 +172,9 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     setBusy('local')
     setStatus('')
     try {
-      const jpeg = await prepareLabelImage(file).catch(() => null)
+      const jpeg = await (enhanced
+        ? import('./ai/localLabelImage').then(({ prepareEnhancedLocalLabelImage }) => prepareEnhancedLocalLabelImage(file))
+        : prepareLabelImage(file)).catch(() => null)
       if (request !== generation.current) return
       if (!jpeg) {
         setStatus(m.photoFailed)
@@ -178,8 +187,19 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
         setStatus(m.localFailed)
         return
       }
-      const { label: fields, sources: fieldSources } = localLabelFieldsWithSources(text)
       setLocalText(text)
+      if (enhanced) {
+        // A high-contrast pass can recover OCR text but also artifacts. The
+        // user selects the literal lines; no new inferred facts are applied.
+        revealEnhancedText.current = true
+        setLabel(EMPTY_PACKAGE_LABEL)
+        setSources({})
+        setElevationText('')
+        setStatus(m.localEnhancedDone)
+        setForm('manual')
+        return
+      }
+      const { label: fields, sources: fieldSources } = localLabelFieldsWithSources(text)
       if (!hasPackageLabel(fields)) {
         const missing = [fields.name ? '' : m.name, fields.origin ? '' : m.origin].filter(Boolean).join(', ')
         setStatus(m.noFields(missing))
@@ -354,6 +374,10 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     }
   }
 
+  const statusMessage = status && <p role="status" id={titleId + '-status'} className="small">
+    {scan && !label.name.trim() ? m.missingName : status}
+  </p>
+  const showCloudScan = !form && file && !localOnly
   return <section className="card first-bag" lang={locale} aria-labelledby={titleId}>
     <h2 id={titleId}>{m.title}</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
@@ -369,8 +393,9 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
         onError={() => setPreviewFailed(true)} />}
       {previewFailed && <p className="small" role="status">{m.previewFailed}</p>}
     </figure>}
-    {!form && file && !localOnly && <div className="first-bag-fields">
+    {showCloudScan && <div className="first-bag-fields">
       <p className="small">{m.uploadNotice}</p>
+      {statusMessage}
       <button type="button" className={status ? "btn secondary" : "btn"} aria-disabled={Boolean(busy)} onClick={() => void recognize()}>
         {busy === 'cloud' ? m.scanning : status ? m.retry : m.scan}
       </button>
@@ -388,10 +413,11 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       <button type="button" className="linkBtn" aria-disabled={Boolean(busy)} onClick={() => void recognizeLocally()}>
         {busy === 'local' ? m.localBusy : localOnly ? m.localRetry : m.localScan}
       </button>
+      {localOnly && status && !busy && <button type="button" className="btn secondary" onClick={() => void recognizeLocally(true)}>
+        {m.localEnhance}
+      </button>}
     </details>}
-    {status && <p role="status" id={titleId + '-status'} className="small">
-      {scan && !label.name.trim() ? m.missingName : status}
-    </p>}
+    {!showCloudScan && statusMessage}
     {!form && file && labelText}
     {!form && (onCancel || file) && <button type="button" className="btn secondary" onClick={cancel}>{m.cancel}</button>}
     {form && <form className={scan ? 'first-bag-fields first-bag-scan' : 'first-bag-fields'} aria-labelledby={titleId} onSubmit={async e => {
