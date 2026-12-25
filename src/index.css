@@ -170,7 +170,7 @@ html:has(.recipeEditor):has(.pwa-update:not(.pwa-update-ready)) { scroll-padding
   color: var(--bmux-text); padding: 3px 1px; font: 500 11px/1.2 system-ui, sans-serif;
   overflow-wrap: anywhere; cursor: pointer;
 }
-.tabs button.on { background: var(--bmux-panel); border-color: var(--bmux-accent); color: var(--bmux-accent); font-weight: 700; }
+.tabs button.on, .tabs.bmux-live-tabs .bmux-live-brew[aria-current="page"] { background: var(--bmux-panel); border-color: var(--bmux-accent); color: var(--bmux-accent); font-weight: 700; }
 .tabs button:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: -2px; }
 .tabs .bmux-nav-icon { font-size: 18px; line-height: 1; }
 .tabs .bmux-nav-label { max-inline-size: 100%; }
@@ -330,14 +330,6 @@ textarea {
 /* Live BMUX navigation: keep the existing PWA safe-area and overlay geometry. */
 .tabs.bmux-live-tabs button { font-size: 11px; }
 .tabs.bmux-live-tabs button svg { flex: none; }
-.tabs.bmux-live-tabs .bmux-live-brew {
-  background: var(--bmux-accent);
-  color: var(--bmux-on-accent);
-  border-color: var(--bmux-accent);
-  font-weight: 700;
-}
-.tabs.bmux-live-tabs .bmux-live-brew[aria-current="page"] { box-shadow: inset 0 -3px var(--bmux-on-accent); }
-.tabs.bmux-live-tabs .bmux-live-brew:focus-visible { outline-color: var(--bmux-on-accent); }
 .bmux-recipes-heading { font: 650 var(--bmux-subheading) system-ui, sans-serif; margin: 16px 0 10px; }
 .bmux-recipes-heading:focus-visible { outline: 2px solid var(--bmux-accent); outline-offset: 3px; }
 .bmux-lab-group { margin-block-end: 14px; }
@@ -358,8 +350,8 @@ main:has(.bmux-lab-home) { max-width: 1080px; }
 .bmux-lab-link span { flex: 1; }
 .bmux-lab-link:hover { background: var(--bmux-panel); }
 @media (min-width: 900px) {
-  .bmux-lab-home { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-  .bmux-lab-home h1 { grid-column: 1 / -1; }
+  .bmux-lab-home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .bmux-lab-home h1, .bmux-lab-utilities { grid-column: 1 / -1; }
 }
 .bmux-lab-link {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

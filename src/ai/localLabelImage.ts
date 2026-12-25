@@ -1,4 +1,5 @@
 import { fitSize } from './image'
+import { cropSource, type LabelCrop } from './labelCrop'
 
 const LOCAL_MAX_SIDE = 1600
 
@@ -47,8 +48,13 @@ export function normalizeLabelPixels(data: Uint8ClampedArray, width: number, hei
   }
 }
 
-function normalizedLabel(image: CanvasImageSource, width: number, height: number): string {
-  const size = fitSize(width, height, LOCAL_MAX_SIDE)
+function renderLocalLabel(image: CanvasImageSource, width: number, height: number, enhanced: boolean, crop?: LabelCrop): string {
+  const source = cropSource(width, height, crop)
+  // Enlarge a selected region, but never allocate a larger than 1600px canvas.
+  // Full photos keep their natural size to avoid fabricated interpolation detail.
+  const scale = crop ? LOCAL_MAX_SIDE / Math.max(source.width, source.height) : undefined
+  const size = scale ? { w:Math.max(1,Math.round(source.width*scale)),h:Math.max(1,Math.round(source.height*scale)) }
+    : fitSize(source.width, source.height, LOCAL_MAX_SIDE)
   const canvas = document.createElement('canvas')
   canvas.width = size.w
   canvas.height = size.h
@@ -56,7 +62,8 @@ function normalizedLabel(image: CanvasImageSource, width: number, height: number
   if (!ctx) throw new Error('canvas недоступен')
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, size.w, size.h)
-  ctx.drawImage(image, 0, 0, size.w, size.h)
+  ctx.drawImage(image, source.x, source.y, source.width, source.height, 0, 0, size.w, size.h)
+  if (!enhanced) return canvas.toDataURL('image/jpeg', 0.92)
   const pixels = ctx.getImageData(0, 0, size.w, size.h)
   normalizeLabelPixels(pixels.data, size.w, size.h)
   ctx.putImageData(pixels, 0, 0)
@@ -64,7 +71,7 @@ function normalizedLabel(image: CanvasImageSource, width: number, height: number
   return canvas.toDataURL('image/png')
 }
 
-export async function prepareEnhancedLocalLabelImage(file: File): Promise<string> {
+async function prepareLocal(file: File, enhanced: boolean, crop?: LabelCrop): Promise<string> {
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -74,9 +81,13 @@ export async function prepareEnhancedLocalLabelImage(file: File): Promise<string
       const image = new Image()
       image.src = url
       await image.decode()
-      return normalizedLabel(image, image.naturalWidth, image.naturalHeight)
+      return renderLocalLabel(image, image.naturalWidth, image.naturalHeight, enhanced, crop)
     } finally { URL.revokeObjectURL(url) }
   }
-  try { return normalizedLabel(bitmap, bitmap.width, bitmap.height) }
+  try { return renderLocalLabel(bitmap, bitmap.width, bitmap.height, enhanced, crop) }
   finally { bitmap.close() }
 }
+
+/** Local OCR is not constrained by the cloud upload size. Keep more label detail. */
+export const prepareLocalLabelImage = (file: File, crop?: LabelCrop) => prepareLocal(file, false, crop)
+export const prepareEnhancedLocalLabelImage = (file: File, crop?: LabelCrop) => prepareLocal(file, true, crop)

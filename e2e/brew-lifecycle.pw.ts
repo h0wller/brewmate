@@ -635,11 +635,9 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
   const labDestinations = [
     { name: 'Зерно', hash: '#/beans' },
     { name: 'Каппинг', hash: '#/cupping' },
-    { name: 'AI-тест', hash: '#/bench' },
     { name: 'Моя кофемолка', hash: '#/grinder' },
     { name: 'Анализ помола', hash: '#/grind' },
     { name: 'Настройки', hash: '#/settings' },
-    { name: 'Настройки AI', hash: '#/ai' },
   ]
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
@@ -651,6 +649,7 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
       await expect(button).toHaveAttribute('aria-current', 'page')
       await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
       await expect(button).toHaveCSS('background-color', 'rgb(38, 56, 45)')
+      await expect(nav.getByRole('button', { name: 'Рецепты', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       const bounds = await button.boundingBox()
       expect(bounds?.height).toBeGreaterThanOrEqual(44)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -664,12 +663,19 @@ test('live BMUX theme and all real destinations remain usable at mobile and desk
       await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current', 'page')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
+    // AI settings now have a single home: Settings. Keep the same destination
+    // coverage and route position as the original cross-width lifecycle.
+    await page.getByRole('main').getByRole('button', { name: 'Распознавание этикеток и AI' }).click()
+    await expect(page).toHaveURL(/#\/ai$/)
+    await expect(nav.getByRole('button', { name: 'Лаборатория', exact: true })).toHaveAttribute('aria-current', 'page')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     const recipes = nav.getByRole('button', { name: 'Рецепты', exact: true })
     await expect(recipes).toBeInViewport({ ratio: 1 })
     expect((await recipes.boundingBox())?.height).toBeGreaterThanOrEqual(44)
     await recipes.click()
     await expect(page).toHaveURL(/#\/recipes$/)
     await expect(recipes).toHaveAttribute('aria-current', 'page')
+    await expect(recipes).toHaveCSS('background-color', 'rgb(38, 56, 45)')
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }

@@ -50,13 +50,15 @@ test('library confirms a scanned bag only after review, and retries a refused wr
   await page.addInitScript(record => {
     if (!localStorage.getItem('brewmate.beans.v1')) localStorage.setItem('brewmate.beans.v1', JSON.stringify([record]))
   }, original)
-  await page.route('**/api/vision', route => route.fulfill({ json: { result: { bean: { name: 'Индонезия', variety: 'Excelsa', process: 'natural-anaerobic' } } } }))
+  let cloud=0
+  await page.route('**/api/vision',route=>{cloud++;return route.abort()})
+  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/,route=>route.fulfill({contentType:'application/javascript',body:`export const readLabelOnDevice=async()=> 'Название: Индонезия\\nРазновидность: Excelsa\\nОбработка: натуральная анаэробная'`}))
   await page.goto('/#/beans')
   await page.getByRole('button', { name: 'Добавить зерно' }).click()
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Выбрать фото' }).click()])
   await chooser.setFiles({ name: 'bag.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64') })
-  await bag.getByRole('button', { name: 'Распознать этикетку' }).click()
+  await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
   await expect(bag.getByLabel('Название зерна')).toHaveValue('Индонезия')
   expect(await stored()).toEqual([original])
   await bag.getByLabel('Название зерна').fill('Воносалам А')
@@ -81,4 +83,5 @@ test('library confirms a scanned bag only after review, and retries a refused wr
   expect(rows).toHaveLength(2)
   expect(rows).toContainEqual(original)
   expect(rows[0]).toMatchObject({ name: 'Воносалам А', variety: 'Excelsa', process: 'natural-anaerobic' })
+  expect(cloud).toBe(0)
 })

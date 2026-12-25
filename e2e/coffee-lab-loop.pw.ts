@@ -33,7 +33,7 @@ async function setUp(page: Page) {
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
   await bag.getByRole('button', { name: 'Ввести вручную' }).click()
   await bag.getByLabel('Название зерна').fill('Indonesia Wonosalam A')
-  await bag.getByText('Характеристики зерна · необязательно', { exact: true }).click()
+  await bag.getByText('Ещё о зерне (необязательно)', { exact: true }).click()
   await bag.getByRole('combobox', { name: 'Обработка', exact: true }).selectOption('natural-anaerobic')
   await bag.getByLabel(/Разновидность/).fill('Excelsa')
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()

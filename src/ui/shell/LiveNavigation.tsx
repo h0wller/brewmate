@@ -44,20 +44,19 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
 }
 
 const groups = [
-  { title: 'Чашка', items: [
-    { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
-    { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
-  ] },
-  { title: 'Зерно и помол', items: [
-    { label: 'Зерно', detail: 'Профили и информация о кофе', icon: 'bean', route: { name: 'beans' } },
+  { title: 'Зерно', items: [
+    { label: 'Зерно', detail: 'Мои пачки и профили кофе', icon: 'bean', route: { name: 'beans' } },
     { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
+  ] },
+  { title: 'Вода и оборудование', items: [
+    { label: 'Вода', detail: 'Профили и состав воды', icon: 'water', route: { name: 'lab', tool: 'water' } },
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
+  ] },
+  { title: 'Измерения', items: [
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
   ] },
-  { title: 'Служебные инструменты', items: [
-    { label: 'Настройки', detail: 'Резервная копия и синхронизация', icon: 'settings', route: { name: 'settings' } },
-    { label: 'AI-тест', detail: 'Проверка распознавания', icon: 'scan', route: { name: 'bench' } },
-    { label: 'Настройки AI', detail: 'Параметры подключения', icon: 'sliders', route: { name: 'ai' } },
+  { title: 'Каппинг', items: [
+    { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
   ] },
 ] as const
 
@@ -72,7 +71,6 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
       {groups.map((group, index) => (
         <section key={group.title} className="bmux-lab-group" aria-labelledby={labId + index}>
           <h2 id={labId + index}>{group.title}</h2>
-          {group.title === 'Чашка' && <R2ReadOnlyTool />}
           {group.items.map((item, itemIndex) => (
             <button type="button" key={item.label} aria-label={item.label} aria-describedby={`${labId}-${index}-${itemIndex}`}
               className="bmux-lab-link" onClick={() => onOpen(item.route)}>
@@ -81,9 +79,18 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
               <Icon name="arrow" size={18} />
             </button>
           ))}
-          {group.title === 'Служебные инструменты' && <EquipmentCatalog />}
+          {group.title === 'Вода и оборудование' && <EquipmentCatalog />}
+          {group.title === 'Измерения' && <R2ReadOnlyTool />}
         </section>
       ))}
+      <div className="bmux-lab-utilities">
+        <button type="button" className="bmux-lab-link" aria-label="Настройки"
+          aria-describedby={labId + '-settings'} onClick={() => onOpen({ name: 'settings' })}>
+          <Icon name="settings" size={24} />
+          <span><strong>Настройки</strong><small id={labId + '-settings'}>Резервная копия и синхронизация</small></span>
+          <Icon name="arrow" size={18} />
+        </button>
+      </div>
     </div>
   )
 }

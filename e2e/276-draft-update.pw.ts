@@ -675,7 +675,7 @@ test('manual two-device sync refuses a mistyped join code before creating anothe
 
 // First-bag drafts are in memory until explicit confirmation. An automatic
 // worker activation must not destroy the photo or form while it is visible.
-for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save'] as const) {
+for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save', 'crop-cancel'] as const) {
   test(`first-bag draft survives service worker update until ${action}`, async ({ page, request, context, baseURL }) => {
     test.setTimeout(120_000)
     const origin = new URL(baseURL!).origin
@@ -699,7 +699,7 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save'] as const) {
     const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
     const name = bag.getByRole('textbox', { name: 'Название зерна', exact: true })
     const photo = bag.getByRole('img', { name: 'Выбранное фото пачки' })
-    if (action === 'ocr-save' || action === 'photo-cancel') {
+    if (action === 'ocr-save' || action === 'photo-cancel' || action === 'crop-cancel') {
       const raw = await page.evaluate(() => {
         const canvas = document.createElement('canvas')
         canvas.width = 1000; canvas.height = 650
@@ -717,15 +717,22 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save'] as const) {
       await chooser.setFiles({ name: 'qa.png', mimeType: 'image/png', buffer: Buffer.from(raw, 'base64') })
       await expect(photo).toHaveJSProperty('naturalWidth', 1000)
       if (action === 'ocr-save') {
-        await bag.getByText('Прочитать без отправки фото', { exact: true }).click()
         await bag.getByRole('button', { name: 'Прочитать на устройстве', exact: true }).click()
         await expect(name).toHaveValue('Amber Hill', { timeout: 60_000 })
+      } else if (action === 'crop-cancel') {
+        await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
+        const stage=bag.getByLabel('Область обрезки фото',{exact:true})
+        await expect(stage.locator('img')).toHaveJSProperty('naturalWidth',1000)
+        await stage.press('Shift+ArrowLeft')
       }
     } else {
       await bag.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
       await name.fill('QA unsaved local label')
     }
-    const shown = action === 'photo-cancel' ? await photo.getAttribute('src') : await name.inputValue()
+    const cropSelection = bag.locator('.label-crop-selection')
+    const cropPhoto=bag.locator('.label-crop-stage img')
+    const shown = action === 'photo-cancel' ? await photo.getAttribute('src') : action === 'crop-cancel' ? await cropPhoto.getAttribute('src') : await name.inputValue()
+    const selected = action === 'crop-cancel' ? await cropSelection.getAttribute('style') : null
     const readWitness = () => page.evaluate(() => ({ raw: localStorage.getItem('brewmate.beans.v1'), docs: sessionStorage.getItem('qa-bag-docs') }))
     const before = await readWitness()
     await page.evaluate(() => sessionStorage.removeItem('qa-bag-controller'))
@@ -734,9 +741,14 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save'] as const) {
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-bag-controller'))).toBe('changed')
     await expect(page.getByText('Обновление ожидает подтверждения зерна')).toBeVisible()
     if (action === 'photo-cancel') await expect(photo).toHaveAttribute('src', shown!)
-    else await expect(name).toHaveValue(shown!)
+    else if(action==='crop-cancel') {
+      await expect(cropPhoto).toHaveAttribute('src',shown!)
+      await expect(cropSelection).toHaveAttribute('style',selected!)
+      await expect(bag.getByRole('button',{name:'Прочитать выделенное',exact:true})).toBeVisible()
+    } else await expect(name).toHaveValue(shown!)
     expect(await readWitness()).toEqual(before)
-    const cancel = action === 'cancel' || action === 'photo-cancel'
+    if(action==='crop-cancel') await bag.getByRole('button',{name:'Назад',exact:true}).click()
+    const cancel = action === 'cancel' || action === 'photo-cancel' || action === 'crop-cancel'
     const button = cancel ? bag.getByRole('button', { name: 'Отмена', exact: true }) : bag.locator('button[type=submit]')
     await Promise.all([page.waitForEvent('load'), button.click()])
     await expect.poll(() => page.evaluate(() => Number(sessionStorage.getItem('qa-bag-docs'))).catch(() => 0)).toBe(Number(before.docs) + 1)
