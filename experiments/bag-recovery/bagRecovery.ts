@@ -220,11 +220,21 @@ export async function beginSavedCup(db: IDBDatabase, input: SaveCupInput, now = 
     }
     const ledger = await requestResult(ledgers.get(input.bagId)) as LedgerRecord | undefined
     if (ledger) {
-      ledger.entries.push({
-        operationId: input.operationId, kind: 'saved-cup', status: 'conflict',
-        reason: 'payload-mismatch', incoming: inputFingerprint(input),
-      })
-      ledgers.put(ledger)
+      // The exact normalized conflicting payload is an evidence witness,
+      // not a new event on each delivery attempt. Read and append share
+      // the same native transaction; no clock or generated ID is needed.
+      const incoming = inputFingerprint(input)
+      const witnessed = ledger.entries.some(entry =>
+        entry.operationId === input.operationId && entry.kind === 'saved-cup' &&
+        entry.status === 'conflict' && entry.reason === 'payload-mismatch' &&
+        entry.incoming === incoming)
+      if (!witnessed) {
+        ledger.entries.push({
+          operationId: input.operationId, kind: 'saved-cup', status: 'conflict',
+          reason: 'payload-mismatch', incoming,
+        })
+        ledgers.put(ledger)
+      }
     }
     await completed
     return { status: 'conflict', reason: 'payload-mismatch' }
