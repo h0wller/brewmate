@@ -10,7 +10,7 @@ const UNIT_MAP: Record<number, string> = { 0x04: 'г', 0x07: 'мл', 0x06: 'oz',
 
 export function parseFutula(bytes: Uint8Array): { rawG: number; stable: boolean; unit: string } | null {
   if (bytes.length !== 11) return null
-  if (bytes[0] !== 0xca || bytes[2] !== 0x06) return null
+  if (bytes[0] !== 0xca || bytes[1] !== 0x02 || bytes[2] !== 0x06) return null
   let ck = 0
   for (let i = 0; i < 10; i++) ck ^= bytes[i]
   if (ck !== bytes[10]) return null

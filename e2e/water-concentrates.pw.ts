@@ -475,3 +475,122 @@ test('switching between saved bottles of one axis keeps the new selection at 320
   await noOverflow(page)
 })
 
+
+test('scientific audit: impossible mass stock cannot be saved', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/#/lab/water')
+  await dismissPrompt(page)
+  await page.getByText('Мои концентраты', { exact: true }).click()
+  await button(page, 'Добавить концентрат').click()
+  const form = page.getByRole('form', { name: 'Мои концентраты' })
+  await form.getByLabel('Название концентрата').fill('Синтетический контроль')
+  await form.getByLabel('Считать по').selectOption('mass')
+  await form.getByLabel('Точная форма соли').selectOption('CaCl2-2H2O')
+  await form.getByLabel('Масса соли, г').fill('10')
+  await form.getByLabel('Масса готового раствора, г').fill('10')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(form.getByRole('alert')).toContainText('меньше массы готового раствора')
+  expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
+  await form.getByLabel('Масса соли, г').fill('11')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(form.getByRole('alert')).toContainText('меньше массы готового раствора')
+  expect(await page.evaluate(key => localStorage.getItem(key), BOTTLES_KEY)).toBeNull()
+  await form.getByLabel('Масса соли, г').fill('1')
+  await form.getByLabel('Масса готового раствора, г').fill('1000')
+  await form.getByRole('button', { name: 'Сохранить концентрат' }).click()
+  await expect(record(page, 'Синтетический контроль')).toBeVisible()
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), BOTTLES_KEY)).toMatchObject([
+    { name: 'Синтетический контроль', basis: 'mass', massG: 1, finalG: 1000, salt: 'CaCl2-2H2O' },
+  ])
+  await noOverflow(page)
+})
+
+test('scientific audit: volume mixer does not offer contrary hydrate and retains unverified GH', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 })
+  await page.addInitScript(({key,bottles})=>localStorage.setItem(key,JSON.stringify(bottles)), { key:BOTTLES_KEY,bottles:[
+    { id:'ca',name:'Синтетический Ca',axis:'gh',salt:'CaCl2-2H2O',massG:1,finalMl:1000 },
+    { id:'mg',name:'Синтетический Mg',axis:'gh',salt:'MgSO4-7H2O',massG:1,finalMl:1000 },
+    { id:'unknown',name:'Известная GH',axis:'gh',concentration:500 },
+    { id:'alk',name:'Синтетический буфер',axis:'alkalinity',salt:'NaHCO3',massG:1,finalMl:1000 },
+  ] })
+  await page.goto('/#/lab/water')
+  await dismissPrompt(page)
+  await page.getByText('Рассчитать воду из концентратов', {exact:true}).click()
+  const form=page.getByRole('form',{name:'Рассчитать воду из концентратов'})
+  const ca=form.getByLabel('Кальций: сохранённая бутылка'),mg=form.getByLabel('Магний: сохранённая бутылка')
+  const ids=(locator:typeof ca)=>locator.locator('option').evaluateAll(options=>options.map(o=>(o as HTMLOptionElement).value))
+  expect(await ids(ca)).toEqual(['','ca','unknown'])
+  expect(await ids(mg)).toEqual(['','mg','unknown'])
+  expect(await ids(form.getByLabel('Буфер: сохранённая бутылка'))).toEqual(['','alk'])
+  await ca.selectOption('unknown')
+  await expect(form.getByText('Ион (Ca/Mg) не подтверждён; указана только GH.', {exact:true})).toBeVisible()
+  await form.getByLabel('Кальций: доза концентрата, мл').fill('20')
+  await form.getByLabel('GH основы, мг/л CaCO₃').fill('0')
+  await form.getByLabel('Щёлочность основы, мг/л CaCO₃').fill('0')
+  await form.getByRole('button',{name:'Рассчитать смесь'}).click()
+  await expect(page.getByRole('status').filter({hasText:'Расчётный итог'})).toContainText('GH 10 мг/л CaCO₃')
+  await ca.selectOption('ca')
+  await expect(form.getByText('Ион (Ca/Mg) не подтверждён; указана только GH.', {exact:true})).toHaveCount(0)
+  await noOverflow(page)
+})
+
+const legacyMassRaw = JSON.stringify([{id:'legacy',name:'Legacy invalid',axis:'gh',basis:'mass',salt:'CaCl2-2H2O',massG:10,finalG:10}],null,2)+'\n'
+test('scientific recovery: refused legacy bottle has exact raw download and separate incomplete backup',async({page,context},info)=>{
+  await page.setViewportSize({width:320,height:740})
+  await page.goto('/#/lab/water');await dismissPrompt(page)
+  await page.evaluate(({key,raw})=>{localStorage.setItem(key,raw);localStorage.setItem('brewmate.sync.v1','SECRET_SENTINEL')},{key:BOTTLES_KEY,raw:legacyMassRaw})
+  await page.reload();await dismissPrompt(page)
+  await expect(page.getByText('Не удалось прочитать концентраты. Данные не изменены.',{exact:true}).first()).toBeVisible()
+  await expect(record(page,'Legacy invalid')).toHaveCount(0)
+  await context.setOffline(true)
+  // Another tab can have written new raw since the warning appeared: download the current value at click time.
+  const late=legacyMassRaw+' '
+  await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key:BOTTLES_KEY,raw:late})
+  const rawDownload=page.waitForEvent('download');await button(page,'Скачать исходные данные концентратов').click()
+  const rawFile=await rawDownload;const rawPath=info.outputPath('raw-bottles.txt');await rawFile.saveAs(rawPath)
+  expect(await readFile(rawPath,'utf8')).toBe(late)
+  await expect(page.getByRole('status').filter({hasText:'не полная резервная копия'})).toBeVisible()
+  await noOverflow(page)
+  await page.goto('/#/settings');await dismissPrompt(page)
+  const fullDownload=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+  const fullFile=await fullDownload;expect(fullFile.suggestedFilename()).toMatch(/concentrates-recovery.*\.txt$/)
+  const fullPath=info.outputPath('settings-recovery.txt');await fullFile.saveAs(fullPath);expect(await readFile(fullPath,'utf8')).toBe(late)
+  await expect(backup(page).getByRole('status')).toContainText('не полная резервная копия')
+  const otherDownload=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать отдельную копию из памяти'}).click()
+  const otherFile=await otherDownload;const otherPath=info.outputPath('remaining.json');await otherFile.saveAs(otherPath)
+  const other=await readFile(otherPath,'utf8');expect(JSON.parse(other)).not.toHaveProperty('waterConcentrates');expect(other).not.toContain('SECRET_SENTINEL')
+  await expect(backup(page).getByRole('status')).toContainText('концентраты')
+  expect(await page.evaluate(key=>localStorage.getItem(key),BOTTLES_KEY)).toBe(late)
+  // An import of invalid values must fail before any write, even after raw recovery.
+  const upload=backup(page).locator('input[type=file]');await upload.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({app:'brewmate',version:1,waterConcentrates:JSON.parse(late)}))})
+  await expect(backup(page).getByRole('status')).toContainText('Проверь данные концентратов')
+  expect(await page.evaluate(key=>localStorage.getItem(key),BOTTLES_KEY)).toBe(late)
+})
+
+test('scientific recovery: emergency journal memory backup is not replaced by invalid bottle recovery',async({page,context},info)=>{
+  const logKey='brewmate.logs.v1'
+  const cup={id:'priority-cup',title:'Synthetic priority cup',method:'v60',doseG:15,waterG:250,tempC:93,steps:[],startedAt:100,durationS:120,createdAt:220,updatedAt:220}
+  const logRaw=JSON.stringify([cup])
+  await page.addInitScript(({logKey,logRaw,bottleKey,bottleRaw})=>{localStorage.setItem(logKey,logRaw);localStorage.setItem(bottleKey,bottleRaw)},{logKey,logRaw,bottleKey:BOTTLES_KEY,bottleRaw:legacyMassRaw})
+  await page.goto('/#/journal');await dismissPrompt(page)
+  await expect(page.getByText(cup.title,{exact:true}).first()).toBeVisible()
+  await page.goto('/#/settings');await dismissPrompt(page)
+  await expect(backup(page)).toBeVisible()
+  // Inject only journal-read failures after the App has loaded its healthy in-memory cup.
+  await page.evaluate(key=>{
+    const original=Storage.prototype.getItem
+    Storage.prototype.getItem=function(k:string){if(k===key)throw new DOMException('synthetic journal read failure','SecurityError');return original.call(this,k)}
+  },logKey)
+  await context.setOffline(true)
+  const downloading=page.waitForEvent('download');await backup(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+  const file=await downloading;expect(file.suggestedFilename()).toMatch(/brewmate-memory-.*\.json$/)
+  const path=info.outputPath('priority-memory.json');await file.saveAs(path)
+  const payload=JSON.parse(await readFile(path,'utf8'));expect(payload.logs).toEqual([expect.objectContaining({id:cup.id,title:cup.title})]);expect(payload).not.toHaveProperty('waterConcentrates')
+  await expect(backup(page).getByRole('status')).toContainText('полнота копии не подтверждена')
+  await expect(backup(page).getByRole('status')).toContainText('концентраты не включены')
+  // The bottle remains independently recoverable, without first resolving the journal fault.
+  await page.goto('/#/lab/water');await dismissPrompt(page)
+  const rawDownloading=page.waitForEvent('download');await button(page,'Скачать исходные данные концентратов').click()
+  const rawFile=await rawDownloading;const rawPath=info.outputPath('priority-bottles.txt');await rawFile.saveAs(rawPath);expect(await readFile(rawPath,'utf8')).toBe(legacyMassRaw)
+  expect(await page.evaluate(({logKey,bottleKey})=>({log:localStorage[logKey],bottle:localStorage.getItem(bottleKey)}),{logKey,bottleKey:BOTTLES_KEY})).toEqual({log:logRaw,bottle:legacyMassRaw})
+})

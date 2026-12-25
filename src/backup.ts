@@ -3,13 +3,14 @@ import type { BrewLog, GrinderProfile } from './types'
 import { wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import type { AppData } from './sync/merge'
 import { readJournalForBackup, readStoredDeleted } from './storage'
+import { hasHiddenRecipeGrindFields } from './grinders/grind'
 import { hasCalibration, sanitizeProfile } from './grinders/profile'
 import { sanitizeDialInProfiles, upsertDialInProfile } from './beans/dialInProfile'
 import type { DialInProfile } from './beans/dialInProfile'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
 import { loadWaterProfiles } from './water/profiles'
-import { loadBottles } from './water/bottles'
+import { BOTTLES_KEY, loadBottles } from './water/bottles'
 import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { collectPersonalBackup, unreadableCva } from './backupPersonal'
@@ -212,6 +213,9 @@ export function parseBackupJson(text: string): unknown {
     raw = parsed.data
   }
   assertImportMergeFieldsValid(raw)
+  if (hasHiddenRecipeGrindFields(raw)) {
+    throw new Error('В копии есть несовместимые данные помола рецепта. Импорт остановлен до записи. Сохраните исходный файл и обновите приложение на совместимую версию.')
+  }
   if (wouldDiscardOpaqueCurveEvidence(raw)) {
     throw new Error(
       'Повреждённая точка кривой содержит provenance неизвестной версии. ' +
@@ -307,12 +311,38 @@ export function prepareLocalBackupDownload(
     notices.push('Копия неполная. Не удалось прочитать профили воды.')
   }
   let waterConcentrates: ReturnType<typeof loadBottles> = []
+  let bottleRaw: string | null | undefined
+  const assertBottlesUnchanged = () => {
+    if (bottleRaw !== undefined && localStorage.getItem(BOTTLES_KEY) !== bottleRaw) {
+      throw new Error('Концентраты изменились во время создания копии. Повторите действие.')
+    }
+  }
   try {
-    waterConcentrates = loadBottles()
+    const raw = localStorage.getItem(BOTTLES_KEY)
+    bottleRaw = raw
+    waterConcentrates = loadBottles({ getItem: () => raw })
   } catch {
-    notices.push('Копия неполная. Не удалось прочитать концентраты.')
+    // Do not replace an already-required emergency journal backup with a
+    // bottle-only recovery file; the bottle has its own recovery action.
+    if (!fromMemory && typeof bottleRaw === 'string') {
+      assertBottlesUnchanged()
+      return {
+        filename: `brewmate-concentrates-recovery-${exportedAt.slice(0, 10)}.txt`,
+        text: bottleRaw,
+        notice: 'Создан файл восстановления концентратов без изменений. Это не полная резервная копия и не файл для обычного импорта. Для остальных данных скачайте отдельную копию из памяти.',
+        recovery: true,
+      }
+    }
+    // Preserve the existing explicitly labelled emergency memory fallback if
+    // the journal/storage was already unavailable, but never call it complete.
+    if (!fromMemory) throw new Error('Не удалось прочитать исходные концентраты. Полная копия не создана.')
+    // The failed section is not in this emergency copy. Its late changes
+    // cannot invalidate the healthy data that we are actually exporting.
+    bottleRaw = undefined
+    notices.push('Копия неполная: концентраты не включены. Скачайте исходные данные в разделе воды отдельно.')
   }
   const content = { ...backup, ...personalSection(notices), ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
+  assertBottlesUnchanged()
   const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
   return {
     filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),

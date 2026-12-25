@@ -21,14 +21,14 @@ export interface CupSeries {
 
 // Follow explicit recipe links (including repeats) and older trial metadata.
 // Coincidentally matching recipes, bean names and ratings are never links.
-export function linkedSeries(history: BrewLog[]) {
+export function linkedSeries(history: BrewLog[], read?: (key: string) => string | null) {
   const unique = new Map<string, BrewLog | undefined>()
   for (const cup of history) unique.set(cup.id, unique.has(cup.id) ? undefined : cup)
   const hasParent = new Set<BrewLog>()
   const children = new Map<BrewLog, BrewLog[]>()
   for (const cup of history) {
     if (!cup.id || !unique.get(cup.id)) continue
-    const linked = trialSource(cup, unique)
+    const linked = trialSource(cup, unique, read)
     const source = linked ?? (cup.trial && unique.get(cup.trial.sourceLogId))
     if (!source || !unique.get(source.id) || (cup.trial && cup.trial.sourceLogId !== source.id)) continue
     hasParent.add(cup)
@@ -100,9 +100,9 @@ function label(log: BrewLog, field?: Field) {
   return String(log[field]).replace('.', ',') + (field === 'doseG' ? ' г' : ' °C')
 }
 
-export function selectSeries(log: BrewLog, history: BrewLog[]): CupSeries | undefined {
+export function selectSeries(log: BrewLog, history: BrewLog[], read?: (key: string) => string | null): CupSeries | undefined {
   const current = history.find(cup => cup.id === log.id && cup.createdAt === log.createdAt)
-  const family = current && linkedSeries(history).get(current)
+  const family = current && linkedSeries(history, read).get(current)
   if (!family) return
   const { root, differentLot } = family
   const cups = family.cups.sort((a, b) => a.startedAt - b.startedAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
@@ -111,7 +111,7 @@ export function selectSeries(log: BrewLog, history: BrewLog[]): CupSeries | unde
   const included: Cup[] = []
   let field: Field | undefined
   for (const item of cups) {
-    const decision = readDecision(item)
+    const decision = readDecision(item, read)
     const issue = item !== root && baselineIssue ? 'Исходная чашка: ' + baselineIssue : missing(item)
     const delta = issue ?? (differentLot.has(item) ? 'Другая пачка в цепочке проб' : compare(root, item))
     const extra = field && typeof delta !== 'string' && delta.find(key => key !== field)

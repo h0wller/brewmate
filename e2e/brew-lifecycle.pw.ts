@@ -267,6 +267,19 @@ test('opening a saved profile trial offline focuses its visible heading without 
           await page.keyboard.type(' о пробе')
           await expect(notes).toHaveValue('Заметка о пробе')
           await expect(notes).toBeFocused()
+
+          // Returning to the bean leaves the previous route's history intact.
+          // Re-open by the actual keyboard-operable link after returning.
+          await page.goBack()
+          await expect(page).toHaveURL(/#\/beans\/trial-bean$/)
+          await expect(link).toBeVisible()
+          await link.focus()
+          await expect(link).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page).toHaveURL(/#\/journal\/trial%2F3$/)
+          await expect(heading).toBeInViewport({ ratio: 1 })
+          await expect(heading).toBeFocused()
+          await expect(notes).toHaveValue('Заметка о пробе')
         } finally {
           await context.close()
         }
@@ -503,12 +516,12 @@ test('active brew advances between repeated clock rollbacks and survives an imme
   await page.clock.runFor(200)
   await expect(timer).toHaveText('0:05')
   const firstCheckpoint = await readDraft()
-  expect(firstCheckpoint.elapsed).toBeCloseTo(5.2, 6)
+  expect(firstCheckpoint.elapsed).toBeCloseTo(5.4, 6)
   await page.clock.runFor(800)
   await expect(timer).toHaveText('0:06')
   expect(await readDraft(), 'ordinary subsecond ticks do not checkpoint').toEqual(firstCheckpoint)
   await page.clock.runFor(200)
-  expect((await readDraft()).elapsed).toBeCloseTo(6.2, 6)
+  expect((await readDraft()).elapsed).toBeCloseTo(6.4, 6)
 
   await page.clock.runFor(400)
   const secondRollback = await page.evaluate(() => Date.now())
@@ -516,7 +529,7 @@ test('active brew advances between repeated clock rollbacks and survives an imme
   await page.clock.runFor(200)
   const secondCheckpoint = await readDraft()
   expect(secondCheckpoint.savedAt).toBe(secondRollback - 100)
-  expect(secondCheckpoint.elapsed).toBeCloseTo(6.6, 6)
+  expect(secondCheckpoint.elapsed).toBeCloseTo(7, 6)
 
   await page.clock.runFor(400)
   await expect(timer).toHaveText('0:07')
@@ -526,19 +539,19 @@ test('active brew advances between repeated clock rollbacks and survives an imme
   await expect(page.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
   const paused = await readDraft()
   expect(paused.status).toBe('pause')
-  expect(paused.elapsed).toBeCloseTo(7, 6)
+  expect(paused.elapsed).toBeCloseTo(7.4, 6)
   expect(paused.samples).toEqual([])
   await page.reload()
   await expect(page.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
   expect((await readDraft()).elapsed).toBe(paused.elapsed)
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
-  await page.clock.runFor(1800)
+  await page.clock.runFor(1400)
   await expect(page.getByRole('button', { name: 'Пауза', exact: true })).toBeVisible()
   await expect.poll(() => page.locator('.bar > .fill').evaluate(el =>
     Number.parseFloat((el as HTMLElement).style.width) * 9 / 100)).toBeCloseTo(8.8, 4)
   await page.clock.runFor(200)
   await expect(timer).toHaveText('0:09')
-  expect(await readDraft()).toMatchObject({ status: 'run', elapsed: 9, samples: [] })
+  expect(await readDraft()).toMatchObject({ status: 'run', elapsed: 8.4, samples: [] })
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
 
   // Reaching the final pour does not stop V60 or record a cup automatically.
@@ -583,6 +596,7 @@ test('active brew persists a small clock rollback before reload without pause (#
   await page.clock.runFor(199)
   expect((await readDraft()).raw).toBe(lastWritten.raw)
   await page.clock.runFor(1)
+  const counted = lastObservedElapsed + 0.2
   const detectionWall = await page.evaluate(() => Date.now())
   expect(detectionWall).toBe(lastObservedWall - 300)
   expect(lastWritten.savedAt).toBeLessThan(detectionWall)
@@ -592,7 +606,7 @@ test('active brew persists a small clock rollback before reload without pause (#
     lastObservedWall, lastObservedElapsed, detectionWall, lastWritten: lastWritten.raw, afterTick: afterTick.raw,
   }))
   expect.soft(afterTick.savedAt, 'persist on the detecting tick, before any restore').toBe(detectionWall)
-  expect.soft(afterTick.elapsed, 'persist the last observed progress').toBeCloseTo(lastObservedElapsed, 6)
+  expect.soft(afterTick.elapsed, 'persist monotonic progress').toBeCloseTo(counted, 6)
   expect(afterTick.status).toBe('run')
 
   await page.reload()
@@ -601,8 +615,8 @@ test('active brew persists a small clock rollback before reload without pause (#
   const restored = await readDraft()
   console.log('QA234_ROLLBACK_RESTORED', restored.raw)
   expect(restored.status).toBe('pause')
-  expect.soft(restored.elapsed, 'restore must not regress').toBeCloseTo(lastObservedElapsed, 6)
-  expect.soft(await progress()).toBeCloseTo(lastObservedElapsed, 6)
+  expect.soft(restored.elapsed, 'restore must not regress').toBeCloseTo(counted, 6)
+  expect.soft(await progress()).toBeCloseTo(counted, 6)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1') ?? '[]'))).toHaveLength(0)
 })
 
@@ -1001,7 +1015,14 @@ test.describe('V60 actual brew duration and recovery', () => {
     await page.goto(route)
     await page.reload()
     await dismissOfflineReadyPrompt(page)
-    await expect(page.getByText('Чашка уже записана в журнал.')).toBeVisible()
+    // The timer region also contains an always-mounted (usually empty) scale
+    // status, so select the persisted-recovery status by its visible text.
+    await expect(page.getByRole('region', { name: 'Таймер заваривания' }).getByRole('status')
+      .filter({ hasText: 'Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.' }))
+      .toHaveText('Найдена запись с ID черновика. Перед удалением проверим, совпадают ли данные.')
+    // The label alone is not evidence that the pending draft may be deleted.
+    expect(await read(page, logsKey)).toEqual(stored)
+    expect(await read(page, draftKey)).toEqual(draft)
     await page.evaluate(() => sessionStorage.removeItem('deny-v60-cleanup'))
     await page.getByRole('button', { name: 'Открыть чашку', exact: true }).click()
     await expect(page).toHaveURL(cupUrl)

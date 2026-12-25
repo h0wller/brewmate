@@ -1,13 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { hasHiddenRecipeGrindFields } from '../grinders/grind'
 import { emptyData, sanitizeData } from './merge'
-import { syncAll, syncWithStore } from './sync'
+import { syncAll, syncWithStore, SyncJournalUnavailableError } from './sync'
 import type { BrewLog, Recipe } from '../types'
 
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('syncAll request authorization header', () => {
-  it('sends x-sync-code on both pull and upsert', async () => {
+  it.each(['', ' \t '])('rejects a blank code %j before any network request, even with create authorization',async code=>{
+    const fetch=vi.fn(async()=>new Response('[]',{status:200}))
+    vi.stubGlobal('fetch',fetch)
+    await expect(syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code},emptyData(),true)).rejects.toThrow('Введите код подключения')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('does not insert or report completion when SELECT returns no row without explicit create', async () => {
+    const methods:string[]=[]
+    vi.stubGlobal('fetch', vi.fn(async (_input:RequestInfo|URL,init?:RequestInit)=>{
+      methods.push(init?.method ?? 'GET')
+      return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}})
+    }))
+    await expect(syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code:'legacy arbitrary code'},emptyData())).rejects.toBeInstanceOf(SyncJournalUnavailableError)
+    expect(methods).toEqual(['GET'])
+  })
+  it('still updates an existing journal using a non-BM legacy code',async()=>{
+    const code='legacy-code-2024'
+    const version='2026-01-01T00:00:00.000Z'
+    const methods:string[]=[]
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      methods.push(init?.method??'GET')
+      expect(new Headers(init?.headers).get('x-sync-code')).toBe(code)
+      expect(new URL(String(input)).searchParams.get('id')).toBe('eq.'+code)
+      return new Response(JSON.stringify(init?.method==='GET'?[{data:emptyData(),updated_at:version}]:[{id:code}]),{status:200,headers:{'Content-Type':'application/json'}})
+    }))
+    await syncAll({url:'https://brewmate-test.supabase.co',anonKey:'synthetic',code},emptyData())
+    expect(methods).toEqual(['GET','PATCH'])
+  })
+  it('sends x-sync-code on pull and explicitly authorized first insert', async () => {
     const requests: { url: string; method: string; headers: Headers; body: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       requests.push({
@@ -34,7 +63,7 @@ describe('syncAll request authorization header', () => {
       code: 'BM-ABCD-EFGH-JKLM',
     }
 
-    await syncAll(cfg, emptyData())
+    await syncAll(cfg, emptyData(), true)
 
     expect(requests).toHaveLength(2)
     expect(requests[0].method).toBe('GET')
@@ -110,11 +139,50 @@ describe('syncWithStore optimistic concurrency', () => {
       },
     }
 
-    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime)
+    const result = await syncWithStore('BM-CODE', syncDataWith('this-device'), store, () => baseTime, true)
 
     expect(result.recipes.map(item => item.id).sort()).toEqual(['other-device', 'this-device'])
     expect(inserts).toBe(1)
     expect(updates).toBe(1)
+  })
+
+  it.each([false,true])('does not recreate an observed row that disappears during CAS (initial create consent %s)', async allowCreate => {
+    let current: {data:unknown;updatedAt:string}|null={data:syncDataWith('remote'),updatedAt:new Date(baseTime).toISOString()}
+    const insert=vi.fn(async()=>({inserted:true}))
+    const update=vi.fn(async()=>{current=null;return {updated:false}})
+    const store={read:async()=>current,insert,update}
+    await expect(syncWithStore('legacy arbitrary code',syncDataWith('local'),store,()=>baseTime,allowCreate)).rejects.toBeInstanceOf(SyncJournalUnavailableError)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('consumes create consent after one duplicate INSERT, even if the winner remains hidden',async()=>{
+    const read=vi.fn(async()=>null)
+    const insert=vi.fn(async()=>({inserted:false,error:{code:'23505',message:'duplicate key'}}))
+    const update=vi.fn(async()=>({updated:true}))
+    await expect(syncWithStore('code',syncDataWith('local'),{read,insert,update},()=>baseTime,true)).rejects.toThrow(/права SELECT/)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('retries a lost create response by ordinary read/PATCH, not a second INSERT',async()=>{
+    let current:{data:unknown;updatedAt:string}|null=null
+    const insert=vi.fn(async(next:{data:Record<string,unknown>;updated_at:string})=>{
+      current={data:next.data,updatedAt:next.updated_at}
+      throw new Error('synthetic response lost after commit')
+    })
+    const update=vi.fn(async(next:{data:Record<string,unknown>;updated_at:string},version:string|null)=>{
+      if(current?.updatedAt!==version)return {updated:false}
+      current={data:next.data,updatedAt:next.updated_at}
+      return {updated:true}
+    })
+    const store={read:async()=>current,insert,update}
+    await expect(syncWithStore('code',syncDataWith('first-device'),store,()=>baseTime,true)).rejects.toThrow('synthetic response lost')
+    const retry=await syncWithStore('code',syncDataWith('first-device','new-local'),store,()=>baseTime)
+    expect(retry.recipes.map(row=>row.id).sort()).toEqual(['first-device','new-local'])
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledTimes(1)
   })
 
   it('stops after bounded conflicts instead of claiming a successful sync', async () => {
@@ -290,7 +358,7 @@ describe('syncWithStore server error handling', () => {
       update: async () => ({ updated: false }),
     }
 
-    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime)
+    const caught = await syncWithStore('BM-CODE', syncDataWith('local'), store, () => baseTime, true)
       .catch((e: unknown) => e)
     expect(caught).toBeInstanceOf(Error)
     const error = caught as Error
@@ -570,4 +638,116 @@ describe('retained raw grind with opaque provenance (#132 M-01)', () => {
       expect(remoteData.logs[0].grind).toEqual(remote)
     })
   }
+})
+
+describe('opaque grind guard (#469) combined with create consent (#485)', () => {
+  // A numeric grinder id is dropped by normalizeGrind, so a rewrite would lose it.
+  const opaque = () => ({ ...emptyData(), recipes: [{ ...syncRecipe('g'), grind: { setting: '22', grinder: { id: 123 } } } as never] })
+  const spyStore = () => ({
+    read: vi.fn(async (): Promise<{ data: unknown; updatedAt: string | null } | null> => null),
+    insert: vi.fn(async () => ({ inserted: true })),
+    update: vi.fn(async () => ({ updated: true })),
+  })
+
+  it('fixture is rejected by the real helper', () => {
+    expect(hasHiddenRecipeGrindFields(opaque())).toBe(true)
+  })
+  it('T1: local opaque grind stops before any store call, even with create consent', async () => {
+    const store = spyStore()
+    await expect(syncWithStore('c', opaque(), store, Date.now, true)).rejects.toThrow('В локальных рецептах есть несовместимые данные помола')
+    expect(store.read).not.toHaveBeenCalled()
+    expect(store.insert).not.toHaveBeenCalled()
+    expect(store.update).not.toHaveBeenCalled()
+  })
+  it('T2: remote opaque grind stops after one read and leaves the server row untouched', async () => {
+    const store = spyStore()
+    const data = opaque()
+    const before = structuredClone(data)
+    store.read.mockResolvedValue({ data, updatedAt: '2026-01-01T00:00:00.000Z' })
+    await expect(syncWithStore('c', emptyData(), store, Date.now, true)).rejects.toThrow('На сервере есть несовместимые')
+    expect(store.read).toHaveBeenCalledTimes(1)
+    expect(store.insert).not.toHaveBeenCalled()
+    expect(store.update).not.toHaveBeenCalled()
+    expect(data).toEqual(before)
+  })
+  it('T3: the guard also covers the re-read after a duplicate INSERT', async () => {
+    const store = spyStore()
+    store.read.mockResolvedValueOnce(null).mockResolvedValue({ data: opaque(), updatedAt: '2026-01-01T00:00:00.000Z' })
+    store.insert.mockResolvedValue({ inserted: false, error: { code: '23505', message: 'duplicate' } } as never)
+    await expect(syncWithStore('c', emptyData(), store, Date.now, true)).rejects.toThrow('На сервере есть несовместимые')
+    expect(store.read).toHaveBeenCalledTimes(2)
+    expect(store.insert).toHaveBeenCalledTimes(1)
+    expect(store.update).not.toHaveBeenCalled()
+  })
+  it('T4: clean data with an absent row and no consent still reports unavailable', async () => {
+    const store = spyStore()
+    await expect(syncWithStore('c', emptyData(), store)).rejects.toBeInstanceOf(SyncJournalUnavailableError)
+    expect(store.read).toHaveBeenCalledTimes(1)
+    expect(store.insert).not.toHaveBeenCalled()
+  })
+})
+
+describe('Object.prototype record ids are refused before any write', () => {
+  const stored = (data: unknown) => ({ data, updatedAt: '2026-01-01T00:00:00.000Z' })
+  const spyStore = (remote: unknown) => ({
+    read: vi.fn(async (): Promise<{ data: unknown; updatedAt: string | null } | null> => remote === null ? null : stored(remote)),
+    insert: vi.fn(async () => ({ inserted: true })),
+    update: vi.fn(async () => ({ updated: true })),
+  })
+  const bean = (id: string) => ({ id, name: 'QA', createdAt: 100, updatedAt: 100 })
+  // JSON.parse keeps "__proto__" as an own key, like real stored and server bytes.
+  const shapes = ['constructor', 'toString', '__proto__'].flatMap(id => [
+    [id, 'bean', { ...emptyData(), beans: [bean(id)] }],
+    [id, 'tombstone', { ...emptyData(), deleted: JSON.parse(`{"${id}":200}`) }],
+  ] as [string, string, ReturnType<typeof emptyData>][])
+
+  it.each(shapes)('remote %s %s: no insert/update, row untouched', async (_id, _kind, data) => {
+    const store = spyStore(data)
+    const before = JSON.stringify(data)
+    await expect(syncWithStore('c', emptyData(), store, Date.now, true)).rejects.toThrow('несовместимый идентификатор')
+    expect(store.insert).not.toHaveBeenCalled()
+    expect(store.update).not.toHaveBeenCalled()
+    expect(JSON.stringify(data)).toBe(before)
+  })
+  it.each(shapes)('local %s %s: no store call, input untouched', async (_id, _kind, data) => {
+    const store = spyStore(null)
+    const before = JSON.stringify(data)
+    await expect(syncWithStore('c', data, store, Date.now, true)).rejects.toThrow('несовместимый идентификатор')
+    expect(store.read).not.toHaveBeenCalled()
+    expect(store.insert).not.toHaveBeenCalled()
+    expect(store.update).not.toHaveBeenCalled()
+    expect(JSON.stringify(data)).toBe(before)
+  })
+  it('also guards the re-read after a duplicate INSERT', async () => {
+    const store = spyStore({ ...emptyData(), beans: [bean('constructor')] })
+    store.read.mockResolvedValueOnce(null)
+    store.insert.mockResolvedValue({ inserted: false, error: { code: '23505', message: 'duplicate' } } as never)
+    await expect(syncWithStore('c', emptyData(), store, Date.now, true)).rejects.toThrow('несовместимый идентификатор')
+    expect(store.read).toHaveBeenCalledTimes(2)
+    expect(store.update).not.toHaveBeenCalled()
+  })
+  it('keeps an ordinary id and tombstone syncing', async () => {
+    const store = spyStore({ ...emptyData(), beans: [bean('ordinary')], deleted: { gone: 200 } })
+    const merged = await syncWithStore('c', emptyData(), store)
+    expect(merged.beans.map(b => b.id)).toEqual(['ordinary'])
+    expect(merged.deleted).toEqual({ gone: 200 })
+    expect(store.update).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('connection change while reading the journal', () => {
+  it.each([false, true])('rechecks the connection before writing, create=%s', async allowCreate => {
+    const methods: string[] = []
+    let current = true
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      methods.push(init?.method ?? 'GET')
+      current = false
+      return new Response(JSON.stringify(allowCreate ? [] : [{ data: emptyData(), updated_at: '2026-01-01T00:00:00.000Z' }]), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    await expect(syncAll({ url: 'https://brewmate-test.supabase.co', anonKey: 'synthetic', code: 'local-fixture' },
+      emptyData(), allowCreate, () => { if (!current) throw new Error('connection changed') })).rejects.toThrow('connection changed')
+    expect(methods).toEqual(['GET'])
+  })
 })

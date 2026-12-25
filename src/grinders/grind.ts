@@ -30,6 +30,32 @@ export function normalizeGrind(v: unknown): Grind | undefined {
   return g.grinder || g.setting || g.size ? g : undefined
 }
 
+// A display projection is not a lossless copy. Use the same criterion at
+// every boundary that would replace stored recipes with that projection.
+export function hasHiddenGrindFieldsInObject(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const raw = value as Record<string, unknown>
+  const known = normalizeGrind(raw)
+  const hidden = (object: object, projection?: object) =>
+    Object.entries(object).some(([key, child]) => {
+      if (child === undefined) return false
+      if (!projection || !Object.hasOwn(projection, key)) return true
+      // normalizeGrind creates an own label: undefined even for an incompatible
+      // object-valued label. JSON would omit it, so ownership is not retention.
+      // An existing blank string label is intentionally normalized away.
+      return (projection as Record<string, unknown>)[key] === undefined &&
+        !(typeof child === 'string' && !child.trim())
+    })
+  return hidden(raw, known) || (!!raw.grinder && typeof raw.grinder === 'object' && hidden(raw.grinder, known?.grinder))
+}
+
+export function hasHiddenRecipeGrindFields(data: unknown): boolean {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  const recipes = (data as Record<string, unknown>).recipes
+  return Array.isArray(recipes) && recipes.some(recipe =>
+    recipe && typeof recipe === 'object' && hasHiddenGrindFieldsInObject((recipe as Record<string, unknown>).grind))
+}
+
 /* Привести поле grind у записи (рецепт, запись журнала) к актуальному виду */
 /* принимает любой объект: у записи без поля grind возвращает её же */
 export const migrateGrind = <T extends object>(x: T): T =>

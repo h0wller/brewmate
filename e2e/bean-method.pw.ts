@@ -441,3 +441,84 @@ for (const { width, setting } of [{ width: 320, setting: '24 клика' }, { wi
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-before-apply', 'profile-changed-before-save', 'invalid-mass-then-stale'] as const) {
+  test(`new recipe history respects evidence and grinder: ${scenario}`, async ({ page, context }) => {
+    const bean = { id: 'history-lot', name: 'Тестовый лот', roastDate: '2026-05-01', createdAt: 1 }
+    const home = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
+    const other = { ...home, label: 'Работа', profileId: '01234567-1234-4321-8123-456789abcdee' }
+    const cup = { id: 'history-cup', title: 'Чашка из истории', beanId: bean.id, beanRoastDate: bean.roastDate,
+      method: 'v60', doseG: 17, waterG: 270, tempC: 94, grind: { grinder: home, setting: '23 клика' },
+      steps: [{ duration: 90, pourTo: 270 }], startedAt: 1000, createdAt: 91000, durationS: 90 }
+    const rated = updateBrewLogWithProvenance({ ...cup, provenance: createBrewLogProvenance(cup, cup.createdAt) },
+      { rating: 4, taste: scenario === 'sour' ? 'sour' : 'balanced' }, cup.createdAt + 1)
+    await context.addInitScript(({ bean, rated, grinder }) => {
+      if (localStorage.getItem('brewmate.beans.v1') !== null) return
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([rated]))
+      localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+    }, { bean, rated, grinder: scenario === 'other-grinder' ? other : home })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/#/brew/new')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    if (await button('Понятно').isVisible()) await button('Понятно').click()
+    await page.getByLabel('Зерно', { exact: true }).selectOption(bean.id)
+    const offer = page.locator('.recipe-offer')
+    const offeredHistory = scenario !== 'sour' && scenario !== 'other-grinder'
+    if (offeredHistory) {
+      await expect(offer).toContainText('Чашка · Чашка из истории · 4/5')
+      await expect(offer).toContainText('23 клика')
+    } else {
+      await expect(offer).toContainText('Стартовый рецепт BrewMate')
+      await expect(offer).not.toContainText('23 клика')
+    }
+    const changeProfileElsewhere = async () => {
+      const second = await context.newPage()
+      await second.goto('/')
+      await second.evaluate(grinder => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} })), other)
+      await second.close()
+    }
+    if (scenario === 'profile-changed-before-apply') await changeProfileElsewhere()
+    await button('Взять настройки').click()
+    const setting = page.getByLabel('Настройка', { exact: true })
+    if (scenario === 'profile-changed-before-apply') {
+      await expect(setting).toHaveValue('')
+      await expect(offer.getByRole('alert')).toContainText('Профиль кофемолки изменился')
+      return
+    }
+    await expect(setting).toHaveValue(offeredHistory ? '23 клика' : '')
+    await page.getByLabel('Название', { exact: true }).fill('Новый план')
+    if (scenario === 'invalid-mass-then-stale') {
+      const dose = page.getByRole('textbox', { name: 'Кофе, г', exact: true })
+      await dose.fill('')
+      await button('Сохранить').press('Enter')
+      await expect(dose).toBeFocused()
+      await expect(dose).toHaveAttribute('aria-invalid', 'true')
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+      await changeProfileElsewhere()
+      await dose.fill('17')
+      await expect(dose).not.toHaveAttribute('aria-invalid', 'true')
+    }
+    if (scenario === 'profile-changed-before-save') await changeProfileElsewhere()
+    await button('Сохранить').click()
+    if (scenario === 'profile-changed-before-save' || scenario === 'invalid-mass-then-stale') {
+      await expect(page.getByRole('alert')).toContainText('Профиль кофемолки изменился')
+      await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Новый план')
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))).toEqual([])
+      return
+    }
+    await expect(page).toHaveURL(/#\/recipes$/)
+    const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+    expect(saved.grind?.setting).toBe(scenario === 'balanced' ? '23 клика' : undefined)
+    if (scenario === 'other-grinder') {
+      // Selecting Repeat in the original journal is a deliberate action, not an automatic suggestion.
+      await page.goto('/#/journal/history-cup')
+      await button('Повторить').click()
+      await button('Сохранить удачный план').click()
+      await expect(page.locator('.timer-summary')).toContainText('23 клика')
+      await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена')
+      await expect(button('Старт')).toBeEnabled()
+    }
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([rated])
+  })
+}

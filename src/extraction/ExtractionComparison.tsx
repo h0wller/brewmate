@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { compareManualCupMeasurements } from './compareManual'
 import type { CupMeasurementEntry } from './compareManual'
+import { formatMeasurementNumber, formatMeasurementDelta } from './measurementFormat'
 
 const empty: CupMeasurementEntry = { tds: '', dryDose: '', beverageMass: '' }
 const fields = [
@@ -8,8 +9,6 @@ const fields = [
   ['dryDose', 'Фактическая доза сухого кофе, г'],
   ['beverageMass', 'Масса напитка без тары, г'],
 ] as const
-const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
-const signed = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 
 export function ExtractionComparison({ firstTitle, secondTitle }: { firstTitle: string; secondTitle: string }) {
   const id = useId()
@@ -65,11 +64,11 @@ export function ExtractionComparison({ firstTitle, secondTitle }: { firstTitle: 
               <caption>Экстракция по введённым замерам</caption>
               <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
               <tbody>
-                <tr><th scope="row">TDS, %</th><td>{number.format(result.first.tdsPercent)}</td><td>{number.format(result.second.tdsPercent)}</td></tr>
-                <tr><th scope="row">Расчётный выход экстракции (EY), %</th><td>{number.format(result.first.yieldPercent)}</td><td>{number.format(result.second.yieldPercent)}</td></tr>
+                <tr><th scope="row">TDS, %</th><td>{formatMeasurementNumber(result.first.tdsPercent)}</td><td>{formatMeasurementNumber(result.second.tdsPercent)}</td></tr>
+                <tr><th scope="row">Расчётный выход экстракции (EY), %</th><td>{formatMeasurementNumber(result.first.yieldPercent)}</td><td>{formatMeasurementNumber(result.second.yieldPercent)}</td></tr>
               </tbody>
             </table>
-            <p>Вторая минус первая: TDS {signed.format(result.deltaTdsPoints)} п. п.; EY {signed.format(result.deltaYieldPoints)} п. п.</p>
+            <p>Вторая минус первая: TDS {formatMeasurementDelta(result.deltaTdsPoints)} п. п.; EY {formatMeasurementDelta(result.deltaYieldPoints)} п. п.</p>
             <p className="small">EY рассчитан для собранного напитка. Разница сама по себе не доказывает, почему изменился вкус.</p>
           </>
         )}

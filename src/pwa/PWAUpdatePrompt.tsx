@@ -5,6 +5,7 @@ import { hasPendingCvaDraft, subscribeCvaEditor } from '../cupping/CvaForms'
 import { hasRoomActivity, subscribeRoomActivity } from '../cupping/roomActivity'
 import { isBrewTimerActive, subscribeBrewTimerActivity } from './timerActivity'
 import { hasMeasurementDraft, subscribeMeasurementDraft } from '../extraction/measurementDraftActivity'
+import { hasFirstBagDraft, subscribeFirstBagActivity } from './firstBagActivity'
 import './updatePrompt.css'
 
 import type { createBeanEditQueue } from '../beans/editQueue'
@@ -125,12 +126,13 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
   )
   const cvaBusy = useSyncExternalStore(subscribeCvaEditor, hasPendingCvaDraft, hasPendingCvaDraft)
   const roomBusy = useSyncExternalStore(subscribeRoomActivity, hasRoomActivity, hasRoomActivity)
+  const firstBagBusy = useSyncExternalStore(subscribeFirstBagActivity, hasFirstBagDraft, hasFirstBagDraft)
   const measurementBusy = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [reloadController] = useState(() => createDeferredReloadController(
     () => {
       // Read the live queue even before React has rendered the edit.
       const { pending, saving } = beanQueue.state()
-      return pending > 0 || saving || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
+      return pending > 0 || saving || hasFirstBagDraft() || hasPendingCvaDraft() || hasRoomActivity() || hasMeasurementDraft() || isBrewTimerActive()
     },
     () => {
       try { sessionStorage.setItem(UPDATE_RELOADED, '1') } catch { /* Reload still works without storage. */ }
@@ -143,6 +145,7 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
     reloadController.isPending,
   )
   const [offlineReady, setOfflineReady] = useState(false)
+  const readyPreviousFocus = useRef<HTMLElement | null>(null)
 
   /* Keep the current autoUpdate activation policy for installed clients. Only defer
      the final page reload; this avoids a registerType migration for existing SWs. */
@@ -157,45 +160,65 @@ export function PWAUpdatePrompt({ beanQueue, beanBusy, showOfflineReady = true }
 
   useEffect(() => {
     reloadController.onActivityChanged()
-  }, [timerActive, beanBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
+  }, [timerActive, beanBusy, firstBagBusy, cvaBusy, roomBusy, measurementBusy, reloadPending, reloadController])
 
-  if (!reloadPending && (!offlineReady || !showOfflineReady)) return null
+  const readyVisible = offlineReady && showOfflineReady && !reloadPending
 
-  return (
-    <section className="pwa-update" role="status" aria-live="polite" aria-atomic="true">
-      {reloadPending && beanBusy ? (
+  // Offline readiness is informational, not an interruption. Keep its live
+  // region mounted and put its visible controls after the page, in document
+  // flow. A late install must not replace the target of an in-progress click.
+  return <>
+    <div className={readyVisible ? 'pwa-update pwa-update-ready' : undefined}>
+      <div className="pwa-ready-announcement" role={readyVisible ? 'status' : undefined} aria-live="polite" aria-atomic="true">
+        {readyVisible && <strong>BrewMate готов работать офлайн</strong>}
+      </div>
+      {readyVisible && <div className="pwa-update-actions">
+        <button type="button" className="pwa-update-primary" onFocus={event => {
+          readyPreviousFocus.current = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null
+        }} onClick={event => {
+          if (document.activeElement === event.currentTarget) {
+            const previous = readyPreviousFocus.current
+            if (previous?.isConnected && previous.getClientRects().length) previous.focus()
+            if (document.activeElement === event.currentTarget) {
+              document.querySelector<HTMLElement>('.bmux-live-tabs button[aria-current="page"]')?.focus()
+            }
+          }
+          setOfflineReady(false)
+        }}>Понятно</button>
+      </div>}
+    </div>
+    {reloadPending && <section className="pwa-update" role="status" aria-live="polite" aria-atomic="true">
+      {beanBusy ? (
         <>
           <strong>Обновление отложено</strong>
           <p>Сохрани или отмени правку в разделе «Зерно». Черновик пока только в этой вкладке.</p>
         </>
-      ) : reloadPending && cvaBusy ? (
+      ) : firstBagBusy ? (
+        <>
+          <strong>Обновление ожидает подтверждения зерна</strong>
+          <p>Сохрани или отмени новую пачку. Фото и черновик пока только в этой вкладке.</p>
+        </>
+      ) : cvaBusy ? (
         <>
           <strong>Обновление ожидает сохранения пробы</strong>
           <p>Открой «Каппинг» и сохрани пробу CVA. После этого BrewMate обновится сам.</p>
         </>
-      ) : reloadPending && roomBusy ? (
+      ) : roomBusy ? (
         <>
           <strong>Обновление ожидает завершения каппинга</strong>
           <p>Сохраните оценки и выйдите из комнаты. BrewMate обновится после этого.</p>
         </>
-      ) : reloadPending && measurementBusy ? (
+      ) : measurementBusy ? (
         <>
           <strong>Обновление ожидает сохранения замера</strong>
           <p>Сохрани замер на экране чашки. После этого BrewMate обновится сам.</p>
         </>
-      ) : reloadPending ? (
+      ) : (
         <>
           <strong>Обновление ожидает завершения заваривания</strong>
           <p>Текущая чашка останется доступной для записи. Обновление применится после сброса таймера или выхода с экрана заваривания.</p>
         </>
-      ) : (
-        <>
-          <strong>BrewMate готов работать офлайн</strong>
-          <div className="pwa-update-actions">
-            <button className="pwa-update-primary" onClick={() => setOfflineReady(false)}>Понятно</button>
-          </div>
-        </>
       )}
-    </section>
-  )
+    </section>}
+  </>
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
 
 /* Пилот «один журнал на двух устройствах»: два независимых контекста браузера,
    одноразовый QR, слияние журналов с удалениями и безопасные повторы. */
@@ -125,6 +126,118 @@ test('two journals merge both ways, deletions included, and the old phone return
   }
 })
 
+/* #137 × QR: the old projection owns label: undefined, but serialising it
+   drops an object-valued label that a newer client may understand. */
+const futureGrind = {
+  setting: '48 кликов',
+  grinder: { id: 'timemore-c3-esp', label: { name: 'Моя кофемолка', locale: 'ru' }, profileId: '01234567-89ab-4cde-8f01-23456789abcd' },
+}
+const journalKeys = [RECIPES_KEY, LOGS_KEY, DELETED_KEY, DIAL_IN_KEY,
+  'brewmate.cupping.v1', 'brewmate.beans.v1', 'brewmate.grindchecks.v1', 'brewmate.photo-grind-profiles.v1']
+const rawJournal = (page: Page) => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), journalKeys)
+
+async function watchJournalWrites(page: Page) {
+  const before = await rawJournal(page)
+  await page.evaluate(keys => {
+    const writes: string[] = []
+    Object.assign(window, { pairingJournalWrites: writes })
+    const set = Storage.prototype.setItem, remove = Storage.prototype.removeItem, clear = Storage.prototype.clear
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && keys.includes(key)) writes.push(key)
+      return set.call(this, key, value)
+    }
+    Storage.prototype.removeItem = function (key) {
+      if (this === localStorage && keys.includes(key)) writes.push(key)
+      return remove.call(this, key)
+    }
+    Storage.prototype.clear = function () {
+      if (this === localStorage) writes.push('clear')
+      return clear.call(this)
+    }
+  }, journalKeys)
+  return async () => {
+    expect.soft(await rawJournal(page)).toEqual(before)
+    expect.soft(await page.evaluate(() => (window as unknown as { pairingJournalWrites: string[] }).pairingJournalWrites)).toEqual([])
+  }
+}
+
+function pairingTraffic(page: Page) {
+  const calls: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/pairing/')) calls.push(request.method() + ' ' + path)
+  })
+  return calls
+}
+
+test('QR host refuses incompatible local grinder label before relay or journal writes', async ({ browser }, info) => {
+  const host = await devices(browser, info.project.use.viewport ?? null)()
+  try {
+    await seed(host.page, {
+      [RECIPES_KEY]: JSON.stringify([{ ...recipe('future-local', 'Рецепт'), grind: futureGrind }], null, 2),
+      [LOGS_KEY]: JSON.stringify([cup('local-cup', 'Чашка')], null, 2),
+      [DELETED_KEY]: JSON.stringify({ gone: 100 }, null, 2),
+    })
+    await admissionField(host.page).fill(nextAdmission())
+    const unchanged = await watchJournalWrites(host.page)
+    const traffic = pairingTraffic(host.page)
+    await host.page.getByRole('button', { name: 'Создать QR для подключения' }).click()
+    const error = host.page.getByRole('alert').filter({ hasText: 'В рецептах содержатся неизвестные данные помола' })
+    const qr = host.page.locator('.pairing-link')
+    await expect(error.or(qr)).toBeVisible()
+    // The pending-host effect may request status. No publish, merge, or QR issue is allowed.
+    expect.soft(traffic.filter(call => !/^GET \/api\/pairing\/sessions\/[a-f0-9]{32}\/status$/.test(call))).toEqual([])
+    await unchanged()
+    await expect(error).toBeVisible()
+    await expect(qr).toHaveCount(0)
+  } finally { await host.context.close() }
+})
+
+test('QR guest refuses incompatible remote grinder label without replacing either journal', async ({ browser, request, baseURL }, info) => {
+  const guest = await devices(browser, info.project.use.viewport ?? null)()
+  try {
+    await seed(guest.page, {
+      [RECIPES_KEY]: JSON.stringify([recipe('guest-r', 'Гость')], null, 2),
+      [LOGS_KEY]: JSON.stringify([cup('guest-cup', 'Чашка')], null, 2),
+      [DELETED_KEY]: JSON.stringify({ gone: 100 }, null, 2),
+    })
+    const original = await rawJournal(guest.page)
+    // A newer client publishes a raw snapshot through the real loopback relay,
+    // not through this version's UI (which already refuses the incompatible label).
+    const id = randomBytes(16).toString('hex'), hostKey = randomBytes(16).toString('hex'), qrKey = randomBytes(16).toString('hex')
+    const session = '/api/pairing/sessions/' + id
+    const headers = { origin: new URL(baseURL!).origin, authorization: 'Bearer ' + hostKey }
+    const data = { recipes: [{ ...recipe('future-remote', 'Хост'), grind: futureGrind }], logs: [cup('host-cup', 'Хост')], deleted: { old: 90 } }
+    const updatedAt = '2026-01-01T00:00:00.000Z'
+    expect((await request.post('/api/pairing/sessions', { headers: { ...headers, 'x-pairing-admission': nextAdmission() }, data: { id, data, updated_at: updatedAt } })).status()).toBe(201)
+    expect((await request.post(session + '/qr', { headers, data: { qrKey } })).status()).toBe(200)
+    const remoteBefore = await request.get(session, { headers })
+    expect(remoteBefore.status()).toBe(200)
+    expect(await remoteBefore.json()).toEqual({ data, updatedAt })
+    const traffic = pairingTraffic(guest.page)
+    await guest.page.goto('/#/pair/' + id + '/' + qrKey)
+    await expect(guest.page.getByRole('heading', { name: 'Подтвердить объединение журналов?' })).toBeVisible()
+    expect(await rawJournal(guest.page)).toEqual(original)
+    const unchanged = await watchJournalWrites(guest.page)
+    await guest.page.getByRole('button', { name: 'Подтвердить и получить журнал' }).click()
+    const error = guest.page.getByRole('alert').filter({ hasText: 'На сервере есть несовместимые данные помола' })
+    const success = guest.page.getByRole('status').filter({ hasText: 'Журналы объединены' })
+    await expect(error.or(success)).toBeVisible()
+    const allowed = ['POST ' + session + '/preview', 'POST ' + session + '/claim', 'GET ' + session]
+    expect.soft(traffic).toEqual(expect.arrayContaining(allowed))
+    expect.soft(traffic.filter(call => !allowed.includes(call))).toEqual([])
+    await unchanged()
+    const remoteAfter = await request.get(session, { headers })
+    expect(remoteAfter.status()).toBe(200)
+    expect.soft(await remoteAfter.text()).toBe(await remoteBefore.text())
+    const status = await request.get(session + '/status', { headers })
+    expect(status.status()).toBe(200)
+    expect.soft(await status.json()).toMatchObject({ claimed: true, guestDone: false })
+    await expect(error).toBeVisible()
+    await expect(success).toHaveCount(0)
+  } finally { await guest.context.close() }
+})
+
 test('a lost claim response is retried with the same device key without duplicates', async ({ browser }, info) => {
   const make = devices(browser, info.project.use.viewport ?? null)
   const host = await make()
@@ -196,9 +309,28 @@ test('expired QR is refused and a fresh one works; revoked guest is reported to 
     // QA-часы сервера впереди локальных: отменяем QR явно и выпускаем новый.
     await host.page.getByRole('button', { name: 'Отменить QR' }).click()
     await expect(host.page.getByRole('status').filter({ hasText: 'QR отменён' })).toBeVisible()
+    const publishedHost = await stored(host.page, 'brewmate.pairing.host.v1')
+    let createPosts = 0
+    await host.page.route('**/api/pairing/sessions', async route => {
+      if (route.request().method() === 'POST') createPosts++
+      await route.continue()
+    })
+    // Failed renewal does not reclassify a known published session as initial creation.
+    const renewalFailure = async (route: import('@playwright/test').Route) => {
+      if (route.request().method() === 'GET') await route.abort()
+      else await route.continue()
+    }
+    const sessionRoute = /\/api\/pairing\/sessions\/[a-f0-9]{32}$/
+    await host.page.route(sessionRoute, renewalFailure)
+    await host.page.getByRole('button', { name: 'Создать новый QR' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Нет связи с сервером')
+    expect(await stored(host.page, 'brewmate.pairing.host.v1')).toEqual(publishedHost)
+    await expect(admissionField(host.page)).toHaveCount(0)
+    await host.page.unroute(sessionRoute, renewalFailure)
     await host.page.getByRole('button', { name: 'Создать новый QR' }).click()
     const second = host.page.locator('.pairing-link')
     await expect(second).toBeVisible({ timeout: 30_000 })
+    expect(createPosts).toBe(0)
     const href = await second.getAttribute('href')
     await guest.page.goto(href!)
     await guest.page.getByRole('button', { name: 'Подтвердить и получить журнал' }).click()
@@ -287,9 +419,20 @@ test('host retries a rejected admission and recovers a lost create response with
         await route.abort()
       } else await route.continue()
     })
-    await admissionField(host.page).fill(code)
+    // An ordinary retry without fresh admission cannot recreate a missing session.
     await host.page.getByRole('button', { name: 'Повторить публикацию' }).click()
+    await expect(host.page.getByRole('alert')).toContainText('Введите новый одноразовый код допуска')
+    expect(posts).toBe(0)
+    expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
+
+    await admissionField(host.page).fill(code)
+    // Two synchronous dispatches of the same rendered action grant only one POST.
+    await host.page.getByRole('button', { name: 'Повторить публикацию' }).evaluate(button => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
     await expect(host.page.getByRole('alert')).toContainText('Нет связи с сервером')
+    expect(posts).toBe(1)
     expect(await readPending()).toMatchObject({ id: pending.id, hostKey: pending.hostKey })
     expect(JSON.stringify(await readPending())).not.toContain(code)
     await host.page.reload()

@@ -314,6 +314,12 @@ test('V60 keeps different instructions with identical readings through a paused 
   await checkInstruction('Как приготовить воду по плану', 'GH 1000 мг/л CaCO₃ · отмерить 40 мл')
   await checkInstruction('Как приготовить воду чашки', 'GH 2000 мг/л CaCO₃ · отмерить 20 мл')
   await button(page, 'Создать рецепт').click()
+  const waterChoice = page.getByRole('dialog', { name: 'Какую воду взять для повтора?' })
+  await waterChoice.getByText('Инструкция для воды чашки', { exact: true }).click()
+  await expect(waterChoice).toContainText('GH 2000 мг/л CaCO₃ · отмерить 20 мл')
+  await waterChoice.getByText('Инструкция для плановой воды', { exact: true }).click()
+  await expect(waterChoice).toContainText('GH 1000 мг/л CaCO₃ · отмерить 40 мл')
+  await waterChoice.getByRole('button', { name: /^План:/ }).click()
   await expect(page.getByRole('timer')).toHaveText('0:00')
   await expect(chooser(page)).toHaveValue('')
   await checkInstruction('Как приготовить воду по плану', 'GH 1000 мг/л CaCO₃ · отмерить 40 мл')
@@ -433,4 +439,169 @@ test('Switch logs explicitly selected water without changing the saved plan or v
   await page.goto('/#/brew/switch-cup')
   await expect(chooser(page)).toHaveValue('')
   await expect(page.getByRole('timer')).toHaveText('0:00')
+})
+
+const repeatA = { name: 'План A', gh: 0, alkalinity: 25 }
+const repeatB = { name: 'Чашка B', gh: 35, alkalinity: 12 }
+for (const scenario of ['trial-actual','trial-target','ordinary-actual','switch-plan','matched','planned-only','recorded-only','unknown','partial','stale','route-changed'] as const) {
+  test(`repeat water choice: ${scenario}`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width: scenario === 'trial-target' ? 320 : 390, height: 844 })
+    const planned = scenario === 'recorded-only' || scenario === 'unknown' ? undefined : repeatA
+    const actual = scenario === 'planned-only' || scenario === 'unknown' ? undefined
+      : scenario === 'matched' ? repeatA : scenario === 'partial' ? { name: repeatA.name, gh: repeatA.gh } : repeatB
+    const isSwitch = scenario === 'switch-plan'
+    const cup: BrewLog = { ...legacy, id: 'repeat-source', title: 'Исходная чашка', doseG: 17, waterG: 270, tempC: 92,
+      method: isSwitch ? 'hario-switch' : 'v60',
+      steps: isSwitch ? [{ duration: 90, pourTo: 270, valve: 'closed' }, { duration: 45, pourTo: 270, valve: 'open' }] : [{ duration: 135, pourTo: 270 }],
+      grind: { size: 'medium' }, waterPlan: planned, waterSnapshot: actual,
+      ...(scenario.startsWith('trial-') ? { waterTrialTarget: repeatA } : {}) }
+    await context.addInitScript(cup => {
+      if (localStorage.getItem('brewmate.logs.v1') !== null) return
+      localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup]))
+      localStorage.setItem('brewmate.recipes.v1', '[]')
+    }, cup)
+    await page.goto('/#/journal/repeat-source')
+    const notice = button(page, 'Понятно')
+    if (await notice.isVisible()) await notice.click()
+    if (scenario.startsWith('trial-')) await button(page, 'Повторить').click()
+    if (scenario === 'trial-target') {
+      // A refused journal write leaves a visible draft. Dismissing the picker must not remount it.
+      await page.evaluate(() => {
+        const original = Storage.prototype.setItem
+        Storage.prototype.setItem = function(key, value) {
+          if (key === 'brewmate.logs.v1') throw new DOMException('fixture', 'QuotaExceededError')
+          return original.call(this, key, value)
+        }
+      })
+      await page.locator('#log-notes').fill('Незавершённая заметка')
+      await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+    }
+    const repeat = button(page, scenario.startsWith('trial-') ? 'Сохранить удачный план' : 'Создать рецепт')
+    await expect(repeat).toBeVisible()
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+    const original = await logs(page)
+    await repeat.click()
+    const dialog = page.getByRole('dialog', { name: 'Какую воду взять для повтора?' })
+    const needsChoice = ['trial-actual','trial-target','ordinary-actual','switch-plan','stale','route-changed'].includes(scenario)
+    if (needsChoice) {
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Отмена', exact: true })).toBeFocused()
+      expect(await stored()).toEqual([])
+      expect(await logs(page)).toEqual(original)
+      await expect(dialog.getByRole('button', { name: /^Вода чашки: Чашка B/ })).toBeVisible()
+      await expect(dialog.getByRole('button', { name: /^(План|Цель пробы): План A/ })).toBeVisible()
+      if (scenario === 'trial-target') {
+        await expect(dialog.getByRole('button', { name: /^Цель пробы:/ })).toBeVisible()
+        await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+        await expect(dialog).toHaveCount(0)
+        await expect(repeat).toBeFocused()
+        await expect(page.locator('#log-notes')).toHaveValue('Незавершённая заметка')
+        expect(await stored()).toEqual([])
+        await repeat.click()
+        await expect(dialog).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(dialog).toHaveCount(0)
+        expect(await stored()).toEqual([])
+        await repeat.click()
+        await expect(dialog).toBeVisible()
+        await expect(dialog.getByRole('button', { name: 'Отмена', exact: true })).toBeFocused()
+        await page.screenshot({path: info.outputPath('repeat-water-choice-320.png')})
+      }
+      if (scenario === 'route-changed') {
+        await page.goto('/#/journal')
+        await expect(dialog).toHaveCount(0)
+        expect(await stored()).toEqual([])
+        await page.goto('/#/journal/repeat-source')
+        await expect(dialog).toHaveCount(0)
+        await repeat.click()
+        await expect(dialog).toBeVisible()
+      }
+      if (scenario === 'stale') {
+        const other = await context.newPage()
+        await other.goto('/')
+        await other.evaluate(() => {
+          const entries = JSON.parse(localStorage.getItem('brewmate.logs.v1')!)
+          entries[0].waterSnapshot = { name: 'Чашка C' }
+          localStorage.setItem('brewmate.logs.v1', JSON.stringify(entries))
+        })
+        await other.close()
+        await dialog.getByRole('button', { name: /^Вода чашки:/ }).click()
+        await expect(dialog.getByRole('alert')).toBeVisible()
+        await expect(dialog).toBeVisible()
+        expect(await stored()).toEqual([])
+        return
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+      const choice = dialog.getByRole('button', { name: scenario === 'trial-target' || scenario === 'switch-plan' ? /^(План|Цель пробы):/ : /^Вода чашки:/ })
+      // A repeated event on the same button must not create another saved recipe.
+      await choice.evaluate((element: HTMLButtonElement) => { element.click(); element.click() })
+    } else await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    await expect(chooser(page)).toHaveValue('')
+    const saved = await stored()
+    expect(saved).toHaveLength(1)
+    const selected = ['trial-actual','ordinary-actual','recorded-only','route-changed'].includes(scenario) ? repeatB
+      : scenario === 'unknown' ? undefined : repeatA
+    expect(saved[0].waterPlan).toEqual(selected)
+    expect(saved[0]).toMatchObject({ doseG: cup.doseG, waterG: cup.waterG, tempC: cup.tempC, grind: cup.grind, steps: cup.steps,method:cup.method })
+    expect(saved[0]).not.toHaveProperty('waterTrialTarget')
+    expect(saved[0]).not.toHaveProperty('waterSnapshot')
+    expect(await logs(page)).toEqual(original)
+    if (selected) await expect(page.locator('.timer-summary')).toContainText('Плановая вода · ' + selected.name)
+    if (scenario === 'planned-only') await expect(page.getByText('Вода исходной чашки · не указана', { exact: true })).toBeVisible()
+    if (scenario === 'partial') await expect(page.getByText(/Недостаточно данных, чтобы сопоставить/)).toBeVisible()
+    await expect(button(page, 'Старт')).toBeEnabled()
+  })
+}
+
+test('repeat water choice: A/B comparison cannot bypass the picker', async ({page, context}) => {
+  const first: BrewLog = { ...legacy, id:'compare-a', title:'Первая чашка', waterSnapshot:repeatA }
+  const second: BrewLog = { ...legacy, id:'compare-b', title:'Вторая чашка', waterPlan:repeatA, waterSnapshot:repeatB, tempC:92 }
+  await context.addInitScript(cups => {
+    if (localStorage.getItem('brewmate.logs.v1') === null) localStorage.setItem('brewmate.logs.v1', JSON.stringify(cups))
+  }, [first,second])
+  await page.goto('/#/journal')
+  if (await button(page,'Понятно').isVisible()) await button(page,'Понятно').click()
+  await button(page,'Сравнить чашки').click()
+  await page.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption(first.id)
+  await page.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption(second.id)
+  await button(page,'Повторить план Б').click()
+  const dialog=page.getByRole('dialog',{name:'Какую воду взять для повтора?'})
+  await expect(dialog).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))).toEqual([])
+  await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await expect(chooser(page)).toHaveValue('')
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))).toMatchObject([{ waterPlan:repeatB,tempC:second.tempC }])
+  expect(await logs(page)).toEqual([first,second])
+})
+
+
+test('repeat water choice: a delayed series choice rechecks the verdict and never saves an excluded cup', async ({page,context}) => {
+  const water = {...repeatB, tds:85}
+  const grinder = {id:'comandante-c40',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const first: BrewLog = {...legacy,id:'series-a',recipeId:'recipe-a',title:'Исходная',beanId:'lot',beanRoastDate:'2026-05-01',
+    doseG:15,waterSnapshot:water,grind:{size:'medium',setting:'23 клика',grinder}}
+  const second: BrewLog = {...first,id:'series-b',recipeId:'recipe-b',title:'Проба',doseG:16,createdAt:100,startedAt:10,waterPlan:repeatA}
+  await context.addInitScript(({first,second})=>{
+    if(localStorage.getItem('brewmate.logs.v1')!==null)return
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([first,second]))
+    localStorage.setItem('brewmate.trial-source.v1.'+second.recipeId,JSON.stringify([first.id,first.createdAt]))
+    localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([first.id,first.createdAt]),'Доработать')
+    localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([second.id,second.createdAt]),'Повторить')
+  },{first,second})
+  await page.goto('/#/journal/series-a')
+  if(await button(page,'Понятно').isVisible())await button(page,'Понятно').click()
+  await page.locator('summary').filter({hasText:'Серия V60'}).click()
+  await button(page,'Открыть план на завтра').click()
+  const dialog=page.getByRole('dialog',{name:'Какую воду взять для повтора?'})
+  await expect(dialog).toBeVisible()
+  const other=await context.newPage()
+  await other.goto('/')
+  await other.evaluate(second=>localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([second.id,second.createdAt]),'Не повторять'),second)
+  await other.close()
+  await dialog.getByRole('button',{name:/^Вода чашки:/}).click()
+  await expect(dialog.getByRole('alert')).toContainText('Серия изменилась')
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))).toEqual([])
+  expect(await logs(page)).toEqual([first,second])
 })

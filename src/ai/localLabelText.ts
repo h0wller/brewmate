@@ -34,15 +34,66 @@ const SERVICE_WORDS = new Set([
   'packed', 'упаковано', 'best', 'before', 'до',
 ])
 
+// Explicit process claims only: a negative claim never establishes another
+// method. The raw OCR line remains available for the user's confirmation.
+const processTerm = /^(?:washed|natural|honey|anaerobic|experimental|infused|other|(?:полу)?мыт\p{L}*|натураль\p{L}*|хани|анаэроб\p{L}*|эксперименталь\p{L}*|инфьюз|друг(?:ая|ой|ое))$/u
+const negatedTerm = /^(?:не(?:полумыт|мыт|натураль|хани|анаэроб|эксперименталь|инфьюз)\p{L}*|unwashed|unnatural|non(?:washed|natural|anaerobic|experimental|infused|honey))$/u
+const flavorNoun = /^(?:flavou?rs?|flavou?rings?|aromas?|(?:ароматизатор|аромат|вкус)(?:а|у|ом|е|ы|ов|ам|ами|ах)?)$/u
+// "Natural flavors" is an ordinary product phrase, not a process assertion.
+// Exclude its adjective from both positive and negative process matching.
+const isFlavorModifier = (words: string[], i: number) =>
+  (processTerm.test(words[i] ?? '') || negatedTerm.test(words[i] ?? '')) && flavorNoun.test(words[i + 1] ?? '')
+const isTwoWordProcess = (words: string[], i: number) =>
+  (words[i] === 'wet' && words[i + 1] === 'hull') || (words[i] === 'вет' && words[i + 1] === 'халл')
+const isProcessTerm = (words: string[], i: number) =>
+  !isFlavorModifier(words, i) && (processTerm.test(words[i] ?? '') || isTwoWordProcess(words, i))
+
+const negations = new Set(['not', 'non', 'no', 'without', 'не', 'без'])
+const clauseBreak = new Set([',', ';', '.', '!', '?', 'but', 'но'])
+const processWords = (line: string) => line.toLowerCase().match(/[\p{L}\p{N}]+|[,;.!?:]/gu) ?? []
+const conjunctions = new Set(['and', 'or', 'и', 'или'])
+// A punctuation-separated, unlabelled flavor noun can be an OCR-split
+// adjective/noun phrase. An explicitly labelled flavor clause is separate.
+const hasIncompleteFlavorPhrase = (words: string[]) => words.some((word, i) =>
+  (processTerm.test(word) || negatedTerm.test(word)) &&
+  (words[i + 1] === ',' || words[i + 1] === ';') &&
+  flavorNoun.test(words[i + 2] ?? '') && words[i + 3] !== ':')
+// The trailing shorthand ("washed not fully") needs explicit qualifiers.
+// A preceding negation is ambiguous if it reaches a process in the same
+// clause, even when OCR supplies an unfamiliar intervening qualifier.
+const modifiers = new Set(['at', 'all', 'fully', 'completely', 'entirely', 'wholly', 'partially', 'partly', 'semi', 'quite', 'really', 'sufficiently', 'exactly',
+  'and', 'or', 'полностью', 'совсем', 'вполне', 'вовсе', 'частично', 'целиком', 'достаточно', 'совершенно', 'отчасти', 'точно', 'до', 'конца', 'и', 'или'])
+const hasNegatedProcess = (words: string[]) => words.some((word, i) => {
+  if (!isFlavorModifier(words, i) && negatedTerm.test(word)) return true
+  if (!negations.has(word)) return false
+  let end = i + 1
+  while (end < words.length && !clauseBreak.has(words[end])) {
+    if (isProcessTerm(words, end)) return true
+    end++
+  }
+  // Keep the scope local: a separate positive clause or a flavor-noun
+  // phrase does not establish a negated process.
+  if (!words.slice(i + 1, end).every(part => modifiers.has(part))) return false
+  let previous = i - 1
+  while (previous >= 0 && (clauseBreak.has(words[previous]) || conjunctions.has(words[previous]))) previous--
+  // An incomplete negative fragment around OCR punctuation is still
+  // ambiguous when adjacent to a process ("not, washed" / "washed, not fully").
+  let following = end
+  while (following < words.length && clauseBreak.has(words[following])) following++
+  return isProcessTerm(words, previous) || isTwoWordProcess(words, previous - 1) || isProcessTerm(words, following)
+})
+
 /* OCR often keeps only the root of a process word, so map the root to the enum value. */
 const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
-  const words = key.split(/[^\p{L}\p{N}]+/u)
-  const anaerobic = key.includes('анаэроб') || words.includes('anaerobic')
-  const natural = key.includes('натураль') || words.includes('natural')
-  const honey = key.includes('хани') || words.includes('honey')
-  const washed = key.includes('мыт') || words.includes('washed')
+  const words = processWords(key)
+  if (hasNegatedProcess(words) || hasIncompleteFlavorPhrase(words)) return undefined
+  const claims = words.filter((_, i) => !isFlavorModifier(words, i))
+  const anaerobic = claims.some(word => word.includes('анаэроб') || word === 'anaerobic')
+  const natural = claims.some(word => word.includes('натураль') || word === 'natural')
+  const honey = claims.some(word => word.includes('хани') || word === 'honey')
+  const washed = claims.some(word => word.includes('мыт') || word === 'washed')
   if (Number(natural) + Number(honey) + Number(washed) > 1) return
   if (natural) return anaerobic ? 'natural-anaerobic' : 'natural'
   if (honey) return anaerobic ? 'honey-anaerobic' : 'honey'
@@ -182,7 +233,11 @@ const isHeading = (line: string): boolean => {
   if (/[:：]/u.test(line) || /\p{L}[^\S\r\n]+[-–—]|[-–—][^\S\r\n]+\p{L}/u.test(line)) return false
   if (letters(line) / line.replace(/\s+/gu, '').length < 0.5) return false
   if (/^\d[\d\s.,–—-]*(?:m|м|masl|ft|фут[а-я]*)$/iu.test(line) || parseBeanElevation(line)) return false
-  return !processOf(line) && !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
+  const words = processWords(line)
+  const bare = wordsOf(line)
+  const bareProcess = (bare.length === 1 && isProcessTerm(bare, 0)) || (bare.length === 2 && isTwoWordProcess(bare, 0))
+  return !bareProcess && !processOf(line) && !hasNegatedProcess(words) && !hasIncompleteFlavorPhrase(words) && !words.some((_, i) => isFlavorModifier(words, i)) &&
+    !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
 }
 
 const headingName = (text: string): string | undefined => {
