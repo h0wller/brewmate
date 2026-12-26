@@ -75,7 +75,10 @@ export function switchPlanSummary(left: BrewLog, right: BrewLog | Recipe) {
   const next = repeatPlanFromLog(right)
   if (!source || !next) return 'Для проверки изменений не хватает данных плана.'
   switch (switchTrialField(source, next)) {
-    case 'doseG': return 'Масштаб порции. Вода и шаги пересчитаны по исходной пропорции с округлением до грамма.'
+    case 'doseG': return source.waterG === next.waterG && JSON.stringify(source.steps) === JSON.stringify(next.steps)
+      ? 'Масштаб порции: пересчёт пропорции округлён до грамма. Вода и шаги остались прежними.'
+      : 'Масштаб порции. Вода и шаги пересчитаны по исходной пропорции с округлением до грамма.'
+    case 'doseOnlyG': return 'По плану изменено только количество кофе. Вода, время шагов и клапан сохранены; помол по плану не меняется.'
     case 'waterG': return 'Изменена пропорция. Количество кофе сохранено, вода в шагах пересчитана.'
     case 'grind': return `Настройка помола по плану: ${source.grind?.setting ?? 'не указана'} → ${next.grind?.setting}. Сверьте на своей кофемолке.`
   }
