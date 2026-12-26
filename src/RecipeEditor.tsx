@@ -43,7 +43,7 @@ interface AppliedPlan {
 /** A saved origin must describe the plan that was applied, not the suggestion shown later. */
 const samePlanFields = (a: PlanFields, b: PlanFields) =>
   a.doseG === b.doseG && a.waterG === b.waterG && a.tempC === b.tempC && a.waterTdsBand === b.waterTdsBand &&
-  JSON.stringify(a.steps) === JSON.stringify(b.steps) && JSON.stringify(a.grind) === JSON.stringify(b.grind)
+  stableJson(a.steps) === stableJson(b.steps) && stableJson(a.grind) === stableJson(b.grind)
 
 const historyGrindChanged = 'Профиль кофемолки изменился или не подтверждён. Обновите редактор и выберите настройки заново.'
 

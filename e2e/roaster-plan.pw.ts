@@ -50,3 +50,29 @@ for (const stale of [false, true]) {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!).length)).toBe(1)
   })
 }
+
+for (const width of [320, 390]) {
+  for (const edit of [false, true]) {
+    test(`plan origin at ${width} distinguishes normalized grind from a real edit (${edit})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.addInitScript(() => localStorage.setItem('brewmate.grinder.v1', JSON.stringify({
+        grinder: { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }, calibration: {},
+      })))
+      await page.goto('/#/')
+      await page.getByRole('button', { name: 'Ввести вручную', exact: true }).click()
+      await page.getByLabel('Название зерна').fill('Руанда')
+      await page.getByRole('button', { name: 'Подтвердить зерно' }).click()
+      await page.getByLabel('Способ заваривания').selectOption('v60')
+      await page.getByLabel('Настройка помола', { exact: true }).fill('1-4-5')
+      await page.getByRole('button', { name: 'Создать свой рецепт', exact: true }).click()
+      if (edit) await page.getByLabel('Температура, °C', { exact: true }).fill('91')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+      expect(saved.grind.setting).toBe('1-4-5')
+      expect(saved.tempC).toBe(edit ? 91 : 93)
+      expect(saved.planOrigin.source).toBe(edit ? 'На основе базового плана, с правками' : 'Стартовый рецепт BrewMate')
+      await expect(page.getByText(/Откуда:/).first()).toContainText(saved.planOrigin.source)
+    })
+  }
+}
