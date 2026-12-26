@@ -31,6 +31,8 @@
 .extraction-fields .select { display: block; width: 100%; min-height: 44px; margin: 0; font-size: 1rem; }
 .extraction-masses summary { font-size: 14px; }
 .extraction-fields p, .extraction-dose-note { margin-block: 4px 0; }
+.extraction-dose-confirm { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.extraction-dose-confirm > input[type="checkbox"] { box-sizing: border-box; inline-size: 20px; block-size: 20px; flex: none; margin: 0; padding: 0; }
 .extraction-entry .btn { width: auto; margin-block: 6px 0; }
 .extraction-r2 { margin-top: 6px; border-top: 1px solid var(--bmux-border); }
 .extraction-r2 .small { margin-block: 3px 6px; }
