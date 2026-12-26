@@ -105,6 +105,15 @@ it('identifies a unique linked bean and keeps the recipe roast date', () => {
 describe('successful cup context for a new plan', () => {
   const home = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
   const away = { ...home, label: 'Работа', profileId: '01234567-1234-4321-8123-456789abcdee' }
+  it.each([true, false])('guards physical settings on saved suggestions (favorite %s)', favorite => {
+    const recipe = { ...bean, id: 'original', title: 'V60', method: 'v60', ...starter('v60'), favorite, createdAt: 1 }
+    const grind = { grinder: home, setting: '1-4-5' }
+    const saved = { ...recipe, grind, roasterSource: makeRoasterSource({ ...recipe, grind }, 'https://example.org/v60') }
+    const suggest = (grinder?: typeof home) => recipeSuggestion('v60', bean, [saved], [], {}, undefined, { grinder })
+    expect(suggest(home).plan.grind).toEqual(grind)
+    expect(suggest(away).kind).toBe('base')
+    expect(suggest().kind).toBe('base')
+  })
   const makeCup = (id: string, taste?: BrewLog['taste'], rating = 4): BrewLog => {
     const cup: BrewLog = { ...bean, id, title: id, method: 'v60', doseG: 17, waterG: 270, tempC: 94,
       steps: [{ duration: 90, pourTo: 270 }], grind: { grinder: home, setting: '23 клика' },

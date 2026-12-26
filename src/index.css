@@ -145,10 +145,10 @@ input, textarea, select { font-size: 16px; }
 /* ---------- Каппинг + нижние табы ---------- */
 #root { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
-/* The editor must scroll focused controls clear of the fixed tabs and companion. */
-html:has(.recipeEditor) { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
-#root:has(.recipeEditor) { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
-html:has(.recipeEditor):has(.pwa-update:not(.pwa-update-ready)) { scroll-padding-bottom: calc(280px + env(safe-area-inset-bottom)); }
+/* Forms must scroll focused controls clear of the fixed tabs and companion. */
+html:has(:is(.recipeEditor, .log-view)) { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+#root:has(:is(.recipeEditor, .log-view)) { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+html:has(:is(.recipeEditor, .log-view)):has(.pwa-update:not(.pwa-update-ready)) { scroll-padding-bottom: calc(280px + env(safe-area-inset-bottom)); }
 
 /* The fixed PWA update notice must not cover the timer's Reset / Save actions. */
 #root:has(.pwa-update:not(.pwa-update-ready)) {

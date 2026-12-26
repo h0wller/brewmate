@@ -356,3 +356,18 @@ it('does not equate low sweetness with strength or dry astringency with bitter t
   const bitter = proposeTasteTrial(plan, { liked: [], improve: 'bitter' })
   expect(bitter).toMatchObject({ kind: 'none', title: 'Числовой совет по горечи не даю' })
 })
+
+it('offers a conditional single grind experiment without treating taste or total time as a measurement', () => {
+  for (const method of ['v60', 'hario-switch']) {
+    for (const [improve, direction] of [['sour', 'мельче'], ['bitter', 'крупнее']] as const) {
+      const result = proposeTasteTrial({ ...plan, method }, { liked: [], improve, clarify: improve === 'sour' ? 'sharp' : undefined })
+      expect(result.kind).toBe('none')
+      if (result.kind !== 'none') throw new Error('No automatic trial from taste alone')
+      expect(result.reason).toContain(direction)
+      expect(result.reason).toMatch(improve === 'sour' ? /быстр/ : /медлен/)
+      expect(result.reason).not.toMatch(/\d|клик|делени/)
+      if (method === 'hario-switch') expect(result.reason).toMatch(/открытия клапана.*выдержк/)
+    }
+  }
+  expect(proposeTasteTrial(plan, { liked: [], improve: 'sour', clarify: 'soft' })).not.toHaveProperty('reason', expect.stringContaining('мельче'))
+})

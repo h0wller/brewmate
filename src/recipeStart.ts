@@ -47,6 +47,9 @@ export function starter(method: BrewMethod): Settings {
 export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId' | 'beanRoastDate'>,
   recipes: readonly Recipe[], logs: readonly BrewLog[], deleted: Record<string, number>,
   lot?: LotReference, newPlan?: { grinder?: Grind['grinder'] }): RecipeSuggestion {
+  // Opening the original plan is safe. Copying its setting needs the same physical grinder.
+  const canCopyGrind = (grind: Grind | undefined) => !newPlan || (!grind?.setting && !grind?.grinder) ||
+    sameGrinderProfile(grind?.grinder, newPlan.grinder)
   const match = (item: Recipe | BrewLog) => bean.beanId && item.beanId === bean.beanId &&
     item.beanRoastDate === bean.beanRoastDate && item.method === method &&
     !(Object.hasOwn(deleted, item.id) && deleted[item.id] >= (item.updatedAt ?? 0))
@@ -58,7 +61,7 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
   for (const recipe of recipes) {
     if (!match(recipe) || recipe.favorite !== true) continue
     const plan = repeatPlanFromLog(recipe)
-    if (plan) return withLot({
+    if (plan && canCopyGrind(plan.grind)) return withLot({
       historical: true, source: 'Избранный рецепт · ' + recipe.title, plan,
       kind: 'history', reason: 'Избранный рецепт для этой партии и метода.',
       considered: [...considered, `Источник · «${recipe.title}»`],
@@ -73,10 +76,7 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
       (log.rating ?? 0) >= 4 && (log.rating ?? 0) <= 5)) continue
     const plan = repeatPlanFromLog(log)
     if (plan && canRepeatStoredPlan(log)) {
-      // A new plan must not copy a setting from a different/unconfirmed physical grinder.
-      // The bean card, without newPlan context, only links to the original cup.
-      if (newPlan && (plan.grind?.setting || plan.grind?.grinder) &&
-          !sameGrinderProfile(plan.grind?.grinder, newPlan.grinder)) continue
+      if (!canCopyGrind(plan.grind)) continue
       const rating = hasUserReportedBrewLogField(log, 'rating') ? log.rating + '/5' : undefined
       const source = ['Чашка', log.title, decision, rating].filter(Boolean).join(' · ')
       const suggestion = withLot({
@@ -95,12 +95,12 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
     if (!match(recipe)) continue
     const confirmed = confirmedRoasterSource(recipe)
     const plan = confirmed ? repeatPlanFromLog(recipe) : undefined
-    if (!plan || !confirmed) continue
+    if (!plan || !confirmed || !canCopyGrind(plan.grind)) continue
     // historical also marks a reused stored plan: its grind is not re-attributed to today's grinder.
     return withLot({
       historical: true, source: 'Рецепт обжарщика · ' + recipe.title, plan,
       kind: 'roaster',
-      reason: 'Для этой партии и метода есть подтверждённый рецепт обжарщика: ' + confirmed.url,
+      reason: 'Ссылку указал пользователь. BrewMate не проверял рецепт. ' + confirmed.url,
       considered: [...considered, `Источник · «${recipe.title}»`],
     })
   }
