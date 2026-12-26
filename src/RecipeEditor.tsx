@@ -31,7 +31,6 @@ import { PLAN_ORIGIN_LABEL, editedSource } from './planOrigin'
 
 type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 interface AppliedPlan {
-  fromStoredPlan: boolean
   kind: 'history' | 'roaster' | 'base'
   source: string
   reason: string
@@ -121,6 +120,8 @@ export function RecipeEditor({
   const [appliedProfileSetting, setAppliedProfileSetting] = useState<string | undefined>(undefined)
   const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
   const [roasterEdited, setRoasterEdited] = useState(false)
+  // A bean or size edit can clear the suggested origin while retaining the dial setting.
+  const [storedGrind, setStoredGrind] = useState<Grind>()
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [offerError, setOfferError] = useState('')
@@ -213,9 +214,9 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
+    setStoredGrind(historical ? plan.grind : undefined)
     setBorrowedGrind(historical)
     setAppliedPlan({
-      fromStoredPlan: historical,
       kind: suggestion.kind, source: suggestion.source, reason: suggestion.reason,
       considered: suggestion.considered,
       ...(suggestion.lot ? { lotSourceUrl: suggestion.lot.source.url } : {}),
@@ -292,7 +293,8 @@ export function RecipeEditor({
         return
       }
     }
-    if (appliedPlan?.fromStoredPlan && stableJson(r.grind) === stableJson(appliedPlan.plan.grind) &&
+    if (storedGrind && r.grind?.setting === storedGrind.setting &&
+        stableJson(r.grind?.grinder) === stableJson(storedGrind.grinder) &&
         !storedGrindStillCurrent(r.grind)) {
       setErrorMsg(historyGrindChanged)
       return

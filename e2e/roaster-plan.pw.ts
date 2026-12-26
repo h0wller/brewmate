@@ -50,3 +50,25 @@ for (const stale of [false, true]) {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!).length)).toBe(1)
   })
 }
+
+test('stored setting survives a size edit but cannot bypass a changed grinder', async ({ page }) => {
+  const grinder = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  await page.addInitScript(({ grinder, bean, imported }) => {
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{ ...imported, favorite: true, beanId: bean.id,
+      beanRoastDate: bean.roastDate, grind: { grinder, setting: '23', size: 'medium' } }]))
+  }, { grinder, bean, imported })
+  await page.goto('/#/brew/new')
+  await page.getByRole('combobox', { name: 'Зерно', exact: true }).selectOption(bean.id)
+  await page.getByRole('button', { name: 'Взять настройки' }).click()
+  const context = page.locator('details.study-context:not([open]) > summary')
+  if (await context.isVisible()) await context.click()
+  await page.getByRole('button', { name: 'крупный', exact: true }).click()
+  await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('23')
+  await page.getByLabel('Название', { exact: true }).fill('Проба')
+  await page.evaluate(() => localStorage.removeItem('brewmate.grinder.v1'))
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText(/Профиль кофемолки изменился/).first()).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toHaveLength(1)
+})
