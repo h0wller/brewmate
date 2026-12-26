@@ -220,7 +220,8 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
         <div className="attrRow" key={size}>
           <span className="lbl">{SIZE_LABEL[size]}</span>
           <input style={{ width: 150 }} value={profile.calibration[size] ?? ''}
-            onChange={e => setCal(size, e.target.value)} placeholder="напр. 22 клика" />
+            onChange={e => setCal(size, e.target.value)} aria-label={SIZE_LABEL[size]} placeholder={profile.grinder?.id === 'eureka-drogheria'
+              ? 'Деления шкалы' : getGrinderScale(profile.grinder?.id)?.unit === 'кл.' ? 'напр. 22 клика' : 'Своя настройка'} />
         </div>
       ))}
     </div>

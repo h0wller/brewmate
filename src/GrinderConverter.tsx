@@ -17,7 +17,7 @@ export function GrinderConverter({
   onClose?: () => void
 }) {
   const [fromId, setFromId] = useState(defaultFrom)
-  const [fromValue, setFromValue] = useState('24')
+  const [fromValue, setFromValue] = useState('')
   const [fromRedClix, setFromRedClix] = useState(false)
 
   const [toId, setToId] = useState(defaultTo ?? (defaultFrom === 'comandante-c40' ? 'timemore-c3' : 'comandante-c40'))
@@ -67,9 +67,9 @@ export function GrinderConverter({
             style={{ width: 100, textAlign: 'center', fontWeight: 'bold' }}
             value={fromValue}
             onChange={e => setFromValue(e.target.value)}
-            placeholder="24"
+            aria-label="Исходная настройка" placeholder="Значение"
           />
-          <span style={{ fontSize: 13, color: '#98989f' }}>{fromScale?.unit ?? 'кл.'}</span>
+          <span style={{ fontSize: 13, color: '#98989f' }}>{fromScale?.unit ?? (fromId === 'eureka-drogheria' ? 'дел.' : '')}</span>
         </div>
 
         {fromId === 'comandante-c40' && (
@@ -100,7 +100,7 @@ export function GrinderConverter({
                   type="button"
                   className={'chip' + (fromId === g.id ? ' on' : '')}
                   style={{ fontSize: 12, padding: '4px 8px' }}
-                  onClick={() => { setFromId(g.id); setShowSearchFrom(false); setSearchFrom('') }}
+                  onClick={() => { if (fromId !== g.id) { setFromValue(''); setFromRedClix(false) } setFromId(g.id); setShowSearchFrom(false); setSearchFrom('') }}
                 >
                   {g.label}
                 </button>
@@ -129,7 +129,7 @@ export function GrinderConverter({
             onClick={() => {
               // Swap grinders
               const tmpId = fromId
-              const tmpVal = conversion ? String(conversion.targetValue) : fromValue
+              const tmpVal = conversion ? String(conversion.targetValue) : ''
               setFromId(toId)
               setToId(tmpId)
               setFromValue(tmpVal)
@@ -170,7 +170,7 @@ export function GrinderConverter({
                   type="button"
                   className={'chip' + (toId === g.id ? ' on' : '')}
                   style={{ fontSize: 12, padding: '4px 8px' }}
-                  onClick={() => { setToId(g.id); setShowSearchTo(false); setSearchTo('') }}
+                  onClick={() => { if (toId !== g.id) setToRedClix(false); setToId(g.id); setShowSearchTo(false); setSearchTo('') }}
                 >
                   {g.label}
                 </button>
@@ -212,7 +212,10 @@ export function GrinderConverter({
         </div>
       ) : (
         <div className="small" style={{ textAlign: 'center', color: '#ff6961' }}>
-          Не удалось рассчитать: введите корректное число кликов или делений.
+          {fromId === 'eureka-drogheria' || toId === 'eureka-drogheria'
+            ? 'Для Drogheria нет проверенного перевода. Запиши деления своей шкалы вручную.'
+            : !fromScale || !toScale ? 'Для этой модели нет проверенного перевода.'
+            : fromValue.trim() ? 'Проверь формат исходной настройки.' : 'Введи настройку исходной кофемолки.'}
         </div>
       )}
     </div>
