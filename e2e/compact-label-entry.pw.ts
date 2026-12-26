@@ -6,7 +6,7 @@ const bag = (page: Page) => page.getByRole('region', { name:'Новая пачк
 const stored = (page:Page) => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.beans.v1') || '[]'))
 const assertFit = async (page: Page, width: number) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 async function choosePhoto(page:Page, buffer= tinyPng) {
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag(page).getByRole('button',{name:'Сфотографировать пачку',exact:true}).click()])
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag(page).getByRole('button',{name:'Камера',exact:true}).click()])
   await chooser.setFiles({name:'label.png',mimeType:'image/png',buffer})
 }
 async function photoFromText(page:Page, rows:string[]) {
@@ -146,14 +146,24 @@ for(const width of [320,390]) test(`crop editor reads only selected text on-devi
   const region=bag(page)
   await choosePhoto(page,Buffer.from(png,'base64'))
   await region.getByLabel('Страна или регион').fill('Моя страна')
-  await region.getByRole('button',{name:'Обрезать фото',exact:true}).click()
+  // One visible crop action; the thumbnail is a preview, not a hidden duplicate action.
+  const cropButton=region.getByRole('button',{name:'Обрезать фото',exact:true})
+  await expect(cropButton).toHaveCount(1)
+  await expect(cropButton).toHaveText('Обрезать фото')
+  await expect(region.getByRole('button',{name:'Обрезать до текста',exact:true})).toHaveCount(0)
+  expect((await cropButton.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  const secondary=await region.locator('.compact-bag-photo-secondary button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().top))
+  expect(secondary).toHaveLength(3)
+  expect(Math.max(...secondary)-Math.min(...secondary)).toBeLessThan(1)
+  await cropButton.click()
   const stage=region.getByLabel('Область обрезки фото',{exact:true})
   await expect(stage).toBeVisible()
   await stage.press('Shift+ArrowLeft')
   await stage.press('Home')
   await region.getByRole('button',{name:'Назад',exact:true}).click()
+  await expect(cropButton).toBeFocused()
   await expect(region.getByLabel('Страна или регион')).toHaveValue('Моя страна')
-  await region.getByRole('button',{name:'Обрезать фото',exact:true}).click()
+  await cropButton.click()
   await expect(stage.locator('img')).toHaveJSProperty('naturalWidth',1000)
   const box=await stage.boundingBox()
   expect(box).not.toBeNull()
@@ -244,4 +254,123 @@ for(const width of [320,390])test(`replacing a photo cannot mix old OCR facts wi
   await expect.poll(()=>stored(page)).toMatchObject([{name:'Second Lot',origin:'Ethiopia',variety:'Моя ручная разновидность',process:'natural'}])
   expect((await stored(page))[0]).not.toHaveProperty('elevationM')
   expect(cloud).toBe(0)
+})
+
+for(const width of [320,390]) for(const locale of ['ru','en'] as const) test(`photo entry actions fit and keep the two file inputs distinct at ${width}px / ${locale}`,async({page})=>{
+  const en=locale==='en',height=width===320?568:844
+  await page.setViewportSize({width,height})
+  await page.goto(en?'/?lang=en#/':'/#/')
+  const region=page.getByRole('region',{name:en?'New bag of coffee':'Новая пачка кофе'})
+  const camera=region.getByRole('button',{name:en?'Camera':'Камера',exact:true})
+  const gallery=region.getByRole('button',{name:en?'Gallery':'Галерея',exact:true})
+  const manual=region.getByRole('button',{name:en?'Enter manually':'Ввести вручную',exact:true})
+  for(const zoom of [1,1.5]){
+    if(zoom!==1)await region.locator('.compact-bag-photo-actions button').evaluateAll(nodes=>nodes.forEach(node=>{(node as HTMLElement).style.fontSize=getComputedStyle(node).fontSize.replace(/([\d.]+)px/,(_,v)=>String(Number(v)*1.5)+'px')}))
+    const rects=await region.locator('.compact-bag-photo-actions button').evaluateAll(nodes=>nodes.map(node=>{
+      const button=node.getBoundingClientRect(),range=document.createRange()
+      range.selectNodeContents(node)
+      const text=range.getBoundingClientRect()
+      return {fit:text.left>=button.left-.5&&text.right<=button.right+.5&&text.top>=button.top-.5&&text.bottom<=button.bottom+.5,height:button.height,tl:text.left,tr:text.right}
+    }))
+    expect(rects).toHaveLength(2)
+    expect(rects.every(r=>r.fit&&r.height>=44)).toBe(true)
+    expect(rects[0].tr).toBeLessThanOrEqual(rects[1].tl)
+    await assertFit(page,width)
+  }
+  await manual.focus()
+  await page.keyboard.press('Tab')
+  await expect(camera).toBeFocused()
+  const [capture]=await Promise.all([page.waitForEvent('filechooser'),camera.press('Enter')])
+  expect(await capture.element().getAttribute('capture')).toBe('environment')
+  await capture.setFiles([])
+  expect(await stored(page)).toEqual([])
+  const [library]=await Promise.all([page.waitForEvent('filechooser'),gallery.click()])
+  expect(await library.element().getAttribute('capture')).toBeNull()
+  await library.setFiles({name:'label.png',mimeType:'image/png',buffer:tinyPng})
+  await region.getByRole('button',{name:en?'Crop photo':'Обрезать фото',exact:true}).click()
+  await expect(region.getByLabel(en?'Photo crop area':'Область обрезки фото',{exact:true})).toBeVisible()
+  await region.getByRole('button',{name:en?'Back':'Назад',exact:true}).click()
+  await region.getByRole('button',{name:en?'Cancel':'Отмена',exact:true}).click()
+  expect(await stored(page)).toEqual([])
+  await manual.click()
+  await region.getByLabel(en?'Coffee name':'Название зерна').fill('QA lot')
+  expect(await stored(page)).toEqual([])
+  await region.getByRole('button',{name:en?'Confirm coffee':'Подтвердить зерно',exact:true}).click()
+  await expect.poll(()=>stored(page)).toMatchObject([{name:'QA lot'}])
+  expect((await stored(page)).length).toBe(1)
+})
+
+for (const width of [320,390]) {
+  test(`Kivu white title on a dark test image at ${width}`,async({page},info)=>{
+    test.setTimeout(90000)
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const data = await page.evaluate(()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=960
+      canvas.height=1280
+      const ctx=canvas.getContext('2d')!
+      ctx.fillStyle='#192022'
+      ctx.fillRect(0,0,960,1280)
+      ctx.fillStyle='#eee'
+      ctx.font='bold 180px sans-serif'
+      ctx.fillText('FILTER',50,400)
+      ctx.font='bold 36px sans-serif'
+      ctx.fillText('РУАНДА КИВУ',80,746)
+      ctx.fillText('МЫТЫЙ',200,812)
+      return canvas.toDataURL().split(',')[1]!
+    })
+    await choosePhoto(page,Buffer.from(data,'base64'))
+    const region=bag(page)
+    const preview=region.getByRole('button',{name:/Обрезать фото/})
+    await preview.scrollIntoViewIfNeeded()
+    await page.screenshot({path:info.outputPath('preview.png')})
+    await preview.click()
+    const stage=region.locator('.label-crop-stage')
+    await stage.scrollIntoViewIfNeeded()
+    const box=(await stage.boundingBox())!
+    await page.mouse.move(box.x+box.width*.055,box.y+box.height*.545)
+    await page.mouse.down()
+    await page.mouse.move(box.x+box.width*.40,box.y+box.height*.598,{steps:10})
+    await page.mouse.up()
+    await expect(region.locator('.crop-detail')).toBeVisible()
+    await assertFit(page,width)
+    await page.screenshot({path:info.outputPath('selection.png'),fullPage:true})
+    await region.getByRole('button',{name:'Прочитать строку как название'}).click()
+    await expect(region.getByLabel('Название зерна')).toHaveValue(/^руанда киву$/i,{timeout:35000})
+    expect(await stored(page)).toEqual([])
+  })
+}
+
+test('choose a literal name from a coloured bag without overwriting manual origin',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/#/')
+  const data=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=900
+    canvas.height=620
+    const ctx=canvas.getContext('2d')!
+    const paint=ctx.createLinearGradient(0,0,900,620)
+    paint.addColorStop(0,'#ffb196')
+    paint.addColorStop(1,'#ffd966')
+    ctx.fillStyle=paint
+    ctx.fillRect(0,0,900,620)
+    ctx.fillStyle='#153457'
+    ctx.font='bold 54px sans-serif'
+    ctx.fillText('LIMITED EDITION',60,130)
+    ctx.fillText('ETHIOPIA GUJI',60,400)
+    return canvas.toDataURL().split(',')[1]!
+  })
+  await choosePhoto(page,Buffer.from(data,'base64'))
+  const region=bag(page)
+  await region.getByLabel('Страна или регион').fill('Мой регион')
+  await region.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  await region.getByText('Выбрать название с фото').click({timeout:30000})
+  const choice=region.getByRole('button',{name:'ETHIOPIA GUJI',exact:true})
+  await choice.scrollIntoViewIfNeeded()
+  await page.screenshot({path:info.outputPath('choose-line.png')})
+  await choice.click()
+  await expect(region.getByLabel('Название зерна')).toHaveValue('ETHIOPIA GUJI')
+  await expect(region.getByLabel('Страна или регион')).toHaveValue('Мой регион')
+  expect(await stored(page)).toEqual([])
 })

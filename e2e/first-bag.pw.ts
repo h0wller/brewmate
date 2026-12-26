@@ -39,7 +39,7 @@ async function mockLocalOcr(page: Page, outcomes: Array<string | null | { pendin
       }` }))
   return () => expect(cloud).toBe(0)
 }
-async function selectPhoto(page: Page, bag: Locator, label = 'Сфотографировать пачку', file = image) {
+async function selectPhoto(page: Page, bag: Locator, label = 'Камера', file = image) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: label, exact: true }).click()])
   await chooser.setFiles(file)
 }
@@ -207,7 +207,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   await bag.getByLabel('Название зерна').fill('Не сохранять')
   await bag.getByRole('button', { name: 'Отмена' }).click()
   await expect(bag.getByRole('button', { name: 'Ввести вручную' })).toBeFocused()
-  await selectPhoto(page, bag, 'Выбрать фото из галереи')
+  await selectPhoto(page, bag, 'Галерея')
   await assertOneForm(bag)
   const photo = bag.getByRole('img', { name: 'Выбранное фото пачки' })
   const photoUrl = await photo.getAttribute('src')
@@ -220,7 +220,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   await bag.getByRole('button', { name: 'Отмена' }).click()
   await expect(photo).toHaveCount(0)
   expect(await storedBeans(page)).toEqual([])
-  await selectPhoto(page, bag, 'Выбрать фото из галереи')
+  await selectPhoto(page, bag, 'Галерея')
   await bag.getByRole('button', { name: readLocal }).click()
   await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
   await expect(photo).toBeVisible()
@@ -325,7 +325,7 @@ test('reviews and replaces a local photo without sending it', async ({ page }) =
     ])
     await chooser.setFiles({ ...image, name })
   }
-  await select('Сфотографировать пачку', 'first.png')
+  await select('Камера', 'first.png')
   const preview = bag.getByRole('img', { name: 'Выбранное фото пачки' })
   await expect(preview).toBeVisible()
   await expect(preview).toHaveJSProperty('naturalWidth', 16)
@@ -378,7 +378,7 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
     return canvas.toDataURL('image/png').split(',')[1]!
   })
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Камера' }).click()])
   await chooser.setFiles({ name: 'test-label.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await expect(bag.getByRole('img')).toHaveJSProperty('naturalWidth', 900)
   expect(assets).toHaveLength(0)
@@ -454,7 +454,7 @@ test('unclassified local text remains raw and manual edits survive retry', async
     return canvas.toDataURL('image/png').split(',')[1]!
   })
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Камера' }).click()])
   await chooser.setFiles({ name: 'unlabelled.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await bag.getByRole('button', { name: readLocal }).click()
   await expect(bag.getByRole('button', { name: retryLocal })).toBeVisible({ timeout: 60_000 })
@@ -617,7 +617,7 @@ for (const width of [320, 390]) {
     const bag = page.getByRole('region', { name: 'New bag of coffee' })
     await expect(bag).toHaveAttribute('lang', 'en')
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
-    await expect(bag.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+    await expect(bag.getByRole('button', { name: 'Camera' })).toBeVisible()
     await bag.locator('input[type=file]').last().setInputFiles(image)
     await expect(bag.getByRole('img', { name: 'Selected photo of the coffee bag' })).toBeVisible()
     await expect(bag.getByRole('button', { name: 'Scan on this device', exact: true })).toBeVisible()

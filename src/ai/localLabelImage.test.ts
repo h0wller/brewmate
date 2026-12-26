@@ -24,3 +24,14 @@ describe('local label contrast normalization', () => {
     expect([...light]).toEqual([255, 255, 255, 255])
   })
 })
+
+it('preserves white strokes on a dark package during illumination correction', () => {
+  const pixels = new Uint8ClampedArray(100*50*4)
+  for (let i=0;i<5000;i++) {
+    const v = i%100 >= 45 && i%100 <= 50 ? 235 : 22
+    pixels.set([v,v,v,255],i*4)
+  }
+  normalizeLabelPixels(pixels,100,50)
+  expect(pixels[45*4]).toBeLessThan(80)
+  expect(pixels[40*4]).toBeGreaterThan(180)
+})
