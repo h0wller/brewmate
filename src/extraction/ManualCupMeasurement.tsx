@@ -198,7 +198,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
               ? 'Доза по плану, не измеренная. Введите фактическую дозу или подтвердите плановую после ввода массы.'
               : 'Доза подтверждена вами.'}</p>}
           {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
-            style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            className="extraction-dose-confirm">
             <input type="checkbox" checked={doseConfirmed} onChange={event => {
               change()
               setDoseConfirmedFor(event.currentTarget.checked ? suggestedDose : '')
