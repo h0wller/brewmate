@@ -996,3 +996,45 @@ for (const width of [320,390]) {
     })
   }
 }
+
+for (const width of [320,390]) {
+  test('Kivu Moccamaster saves inline water and a recipe-only grinder at '+width, async ({page},info) => {
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const button = (name:string) => page.getByRole('button',{name,exact:true})
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Руанда Киву')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('moccamaster')
+    await page.screenshot({path:info.outputPath('start.png')})
+    await expect(button('Добавить воду')).toBeVisible()
+    await button('Добавить воду').click()
+    await page.getByLabel('Название воды').fill('Домашний фильтр')
+    await button('Сохранить и выбрать').click()
+    await expect(page.getByLabel('Плановая вода',{exact:true})).toHaveValue(/^profile:/)
+    await expect(page.getByText(/Moccamaster USA/).first()).toBeVisible()
+    await button('Выбрать кофемолку').click()
+    await page.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    const field=page.getByLabel('Настройка помола',{exact:true})
+    await expect(field).toHaveValue('')
+    await field.fill('5,8')
+    await expect(field).toHaveAttribute('placeholder','Деления шкалы')
+    await field.evaluate(el=>el.scrollIntoView({block:'center'}))
+    await page.screenshot({path:info.outputPath('plan.png')})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+    await button('Заварить').click()
+    await expect(page.getByRole('timer')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('timer')).toBeVisible()
+    const state=await page.evaluate(()=>({
+      recipe:JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0],
+      active:localStorage.getItem('brewmate.grinder.v1'),
+    }))
+    expect(state.active).toBeNull()
+    expect(state.recipe).toMatchObject({method:'moccamaster',waterPlan:{name:'Домашний фильтр'},
+      grind:{setting:'5,8',grinder:{id:'eureka-drogheria',label:'Eureka Drogheria MCD4'}}})
+    expect(state.recipe.waterPlan.gh).toBeUndefined()
+    expect(state.recipe.grind.grinder.profileId).toBeUndefined()
+  })
+}
