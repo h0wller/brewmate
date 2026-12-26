@@ -19,6 +19,10 @@ const fields = [
   ['beverageMass', 'Масса напитка без тары, г (необязательно)'],
 ] as const
 const empty = { tds: '', beverageMass: '' }
+function revealError(alert: HTMLParagraphElement | null) {
+  alert?.focus({ preventScroll: true })
+  alert?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
 
 export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void
@@ -48,6 +52,32 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
   const [history, setHistory] = useState(() => readExtractionHistory(cup))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const errorAlert = useRef<HTMLParagraphElement>(null)
+  const measurementForm = useRef<HTMLFormElement>(null)
+  useLayoutEffect(() => { if (error) revealError(errorAlert.current) }, [error])
+  useEffect(() => {
+    // The soft keyboard can resize the viewport after the input already has focus.
+    let frame = 0
+    const keepFocusedInputVisible = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const input = document.activeElement
+        if (!(input instanceof HTMLInputElement) || !measurementForm.current?.contains(input) || input.type !== 'text') return
+        const rect = input.getBoundingClientRect()
+        const viewport = window.visualViewport
+        const top = viewport?.offsetTop ?? 0
+        const bottom = Math.min(top + (viewport?.height ?? window.innerHeight), document.querySelector('.tabs')?.getBoundingClientRect().top ?? Infinity)
+        if (rect.top < top || rect.bottom > bottom) input.scrollIntoView({ block: 'center', inline: 'nearest' })
+      })
+    }
+    window.addEventListener('resize', keepFocusedInputVisible)
+    window.visualViewport?.addEventListener('resize', keepFocusedInputVisible)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', keepFocusedInputVisible)
+      window.visualViewport?.removeEventListener('resize', keepFocusedInputVisible)
+    }
+  }, [])
   const [notice, setNotice] = useState('')
   const attempt = useRef<ExtractionRecord | null>(null)
   const r2Attempt = useRef<ExtractionRecord | null>(null)
@@ -89,6 +119,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
       dryDose, beverageMass: values.beverageMass,
     }, Date.now())
     if (!measurement) {
+      if (error) revealError(errorAlert.current)
       setError('Проверьте TDS и фактические массы. Можно использовать точку или запятую.')
       return
     }
@@ -153,7 +184,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
     <p id={title + '-help'} className="small">TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
-    <form aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
+    <form ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
         <legend className="extraction-legend">Ручной замер</legend>
         <div className="extraction-fields">
@@ -238,7 +269,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
         </details>
       </fieldset>
     </form>
-    {error && <p role="alert">{error}</p>}
+    {error && <p ref={errorAlert} role="alert" tabIndex={-1}>{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры">
       {history.records.map((r, i) => {
