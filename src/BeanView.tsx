@@ -1,5 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import './beanEditor.css'
+import { AddPlanWater, PlanGrinder } from './RecipeContext'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
   LEVEL_LABEL, METHODS, WATER_PROFILES, analyzeBeanPhoto, daysSince, recommend, recipeFromBean,
@@ -34,12 +35,11 @@ import { uid } from './storage'
 import { readDecision } from './brewlog/cupDecision'
 import { formatRoute } from './route'
 import type { BeanRecipeSelection } from './companion/types'
-import { safeWrite } from './storageError'
-import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, waterSnapshot, type WaterSnapshot } from './water/profiles'
+import { describeWater, loadWaterProfiles, waterSnapshot, type WaterSnapshot } from './water/profiles'
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { WATER_TDS_BAND_LABEL, waterTdsBandFromKey } from './water/tds'
 import { englishProcessLabels, previewLocale, type Locale } from './i18n/firstBagMessages'
-import { englishCoffeeGrams, englishGrindSizes, englishMethods, englishPlanFacts, englishWaterSources, starterReasonText } from './i18n/starterMessages'
+import { englishCoffeeGrams, englishGrindSizes, englishMethods, englishPlanFacts, starterReasonText } from './i18n/starterMessages'
 import { baseStarterOrigin } from './planOrigin'
 import { stableJson } from './sync/merge'
 
@@ -48,16 +48,7 @@ import { stableJson } from './sync/merge'
 const beanFacts = (bean: BeanProfile) => stableJson({ ...bean, updatedAt: undefined })
 
 const DOSES = [15, 18, 30, 60]
-const WATER_SOURCE_KEY = 'brewmate.starter-water.v1'
-const WATER_SOURCE_OPTIONS = [
-  ['unknown', 'Не знаю'], ...SIMPLE_WATER_OPTIONS,
-] as const
-function loadStarterWater() {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(WATER_SOURCE_KEY) ?? 'null')
-    return WATER_SOURCE_OPTIONS.some(([key]) => key === value) ? value as typeof WATER_SOURCE_OPTIONS[number][0] : 'unknown'
-  } catch { return 'unknown' }
-}
+
 
 function v60Reason(bean: BeanProfile, rec: Recommendation, locale: Locale) {
   const wording = starterReasonText[locale]
@@ -68,7 +59,7 @@ function v60Reason(bean: BeanProfile, rec: Recommendation, locale: Locale) {
   return changes.length ? wording.adjusted(changes) : wording.ratio(rec.ratio)
 }
 
-export function BeanView({ bean, profile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, starterFromLibrary = false, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
+export function BeanView({ bean, profile: personalProfile, history, previousV60, onChange, onBack, onMakeRecipe, onOpenGrinder, onOpenGrindHelp, onOpenAI, onRecommendationChange, selection, recipeBlocked = false, onStarterBrew, onOpenFull, starterFromLibrary = false, onRepeatSameLot, recipes = [], deleted, onOpenRoaster }: {
   bean: BeanProfile
   profile: GrinderProfile
   history: BrewLog[]
@@ -95,7 +86,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const [dose, setDose] = useState<number | null>(selection ? selection.dose : onStarterBrew ? 15 : null)
   const [water, setWater] = useState<WaterKey | null>(selection?.water ?? null)
   const [planWater, setPlanWater] = useState<WaterSnapshot | undefined>(selection?.waterPlan)
-  const [waterChoices] = useState(() => { try { return loadWaterProfiles() } catch { return null } })
+  const [recipeModel, setRecipeModel] = useState<GrinderProfile['grinder']>()
+  const profile: GrinderProfile = recipeModel ? { grinder: recipeModel, calibration: {} } : personalProfile
+  const [waterChoices, setWaterChoices] = useState(() => { try { return loadWaterProfiles() } catch { return null } })
   const waterChoice = planWater && waterChoices?.find(p => sameWaterRecord(p, planWater))
   const [manualGrind, setManualGrind] = useState<{ key: string; setting: string }>()
   const [moccamasterMode, setMoccamasterMode] = useState<MoccamasterMode>(selection?.moccamasterMode ?? (onStarterBrew ? 'standard' : 'manual-prewet'))
@@ -113,7 +106,6 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
   const brewTitle = useId()
   const [elevationText, setElevationText] = useState(() => formatBeanElevation(bean.elevationM))
   const [elevationError, setElevationError] = useState(false)
-  const [starterWater, setStarterWater] = useState(loadStarterWater)
   const [recognition, setRecognition] = useState<'photo' | 'package' | null>(null)
   const busy = recognition === 'photo'
   const busyAI = recognition === 'package'
@@ -226,7 +218,7 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     ? history.find(log => log.id === sourceLogId)
     : undefined
   const grinderName = profile.grinder
-    ? (findGrinder(profile.grinder.id)?.label ?? profile.grinder.label ?? profile.grinder.id)
+    ? (profile.grinder.label || findGrinder(profile.grinder.id)?.label || profile.grinder.id)
     : null
   const days = daysSince(bean.roastDate)
   const lotReference = findLotReference(bean.name)
@@ -268,10 +260,10 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     setWater(next)
     onRecommendationChange?.({ beanId: bean.id, method, dose, water: next, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
   }
-  const choosePlanWater = (value: string) => {
+  const choosePlanWater = (value: string, choices = waterChoices) => {
     if (value === 'saved') return
     invalidateRecognition()
-    const next = waterSnapshot(waterChoices?.find(item => 'profile:' + item.id === value))
+    const next = waterSnapshot(choices?.find(item => 'profile:' + item.id === value))
     setPlanWater(next)
     setWater(null)
     onRecommendationChange?.({ beanId: bean.id, method, dose, water: null, waterPlan: next, ...(method === 'moccamaster' ? { moccamasterMode } : {}) })
@@ -352,8 +344,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     {dose !== null && !doseOk && <div className="small" style={{ color: '#ff6961', marginTop: 0 }}>{english ? 'Enter a dose from 1 to 500 g' : 'Доза от 1 до 500 г'}</div>}
   </>)
   const moccamasterControls = method === 'moccamaster' && (
-    <fieldset disabled={busyAI} lang="ru">
+    <fieldset className="brew-mode" disabled={busyAI} lang="ru">
       <legend>Режим Moccamaster</legend>
+      <p className="small">Для обычного запуска оставь штатный цикл. При ручном режиме часть воды из рецепта сначала идёт на смачивание кофе.</p>
       <div><label><input type="radio" name={moccamasterModeGroup}
         checked={moccamasterMode === 'manual-prewet'} onChange={() => chooseMoccamasterMode('manual-prewet')} />
         {' '}С ручным предсмачиванием</label></div>
@@ -363,41 +356,53 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
     </fieldset>
   )
 
-  const namedWaterControls = (waterChoices === null || !!waterChoices.length || planWater) && (
+  const namedWaterControls = (
     <div className="bean-plan-context">
-      <label htmlFor={fieldId + '-plan-water'}>{english ? 'Planned water' : 'Плановая вода'}</label>
+      {(!!waterChoices?.length || planWater) && <><label htmlFor={fieldId + '-plan-water'}>{english ? 'Planned water' : 'Плановая вода'}</label>
       <select id={fieldId + '-plan-water'} value={waterChoice ? 'profile:' + waterChoice.id : planWater ? 'saved' : ''}
         onChange={event => choosePlanWater(event.target.value)} aria-describedby={fieldId + '-plan-water-help'}>
         <option value="">{english ? 'Not selected' : 'Не выбрана'}</option>
         {planWater && !waterChoice && <option value="saved">{english ? 'Saved composition' : 'Сохранённый состав'}</option>}
         {waterChoices?.map(item => <option key={item.id} value={'profile:' + item.id}>{item.name}</option>)}
-      </select>
+      </select></>}
       <p className="small" id={fieldId + '-plan-water-help'}>
         {waterChoices === null && (english ? 'Water profiles could not be read. ' : 'Не удалось прочитать профили воды. ')}
         {planWater ? describeWater(planWater) + (english
           ? '. Recorded; no automatic adjustment.'
-          : '. Состав сохранится; параметры не меняются.')
-          : (english ? 'Optional.' : 'Необязательно.')}
+          : '. Вода сохранится для повтора. Расчёт не изменится.')
+          : (english ? 'Optional. Save the water you intend to use for repeat brews. It does not change the recipe.' : 'Воду можно записать для повтора чашки. На расчёт рецепта она не влияет.')}
       </p>
+      {waterChoices && <AddPlanWater choices={waterChoices} en={english} onSave={(choices,item) => {
+        setWaterChoices(choices)
+        choosePlanWater('profile:' + item.id, choices)
+      }}/>}
     </div>
   )
   const grindControls = rec && (
     <div className="bean-plan-context">
-      {profile.grinder ? <>
+      <PlanGrinder current={profile.grinder} personal={personalProfile.grinder} en={english} onPick={grinder => {
+        invalidateRecognition()
+        setManualGrind(undefined)
+        setRecipeModel(grinder === personalProfile.grinder ? undefined : grinder)
+      }}/>
+      {profile.grinder && <>
         <label htmlFor={fieldId + '-plan-grind'}>{english ? 'Grind setting' : 'Настройка помола'}</label>
         <input id={fieldId + '-plan-grind'} maxLength={80} value={ownGrind ?? calibratedSetting ?? ''}
           onChange={event => { invalidateRecognition(); setManualGrind({ key: grindKey, setting: event.target.value }) }}
-          aria-describedby={fieldId + '-plan-grind-help'} placeholder={english ? 'e.g. 50 clicks' : 'например, 50 кликов'} />
+          aria-describedby={fieldId + '-plan-grind-help'} placeholder={profile.grinder.id === 'eureka-drogheria'
+            ? (english ? 'Dial divisions' : 'Деления шкалы')
+            : (english ? 'Value on your dial' : 'Значение на твоей шкале')} />
         <p className="small" id={fieldId + '-plan-grind-help'}>
           {ownGrind !== undefined
             ? (english ? 'Only this recipe.' : 'Только этот рецепт.')
             : calibratedSetting
               ? (english ? 'From your calibration.' : 'Из твоей калибровки.')
-              : (english ? 'No confirmed setting yet.' : 'Клики не откалиброваны.')}
-          {onStarterBrew && <> · {grinderName}</>}
-          {!calibratedSetting && profile.grinder && isApproximateSetting(profile.calibration[rec.size]) && <> {english ? 'Unverified reference:' : 'Непроверенный ориентир:'} {profile.calibration[rec.size]}.</>}
+              : (english ? 'No confirmed setting yet.' : 'Введи проверенное значение или оставь пустым.')}
+
+          {profile.grinder.id === 'eureka-drogheria' && (english ? ' No verified conversion for this dial.' : ' Укажи деления Drogheria. Перевод из кликов не подтверждён.')}
+          {!calibratedSetting && profile.grinder.id !== 'eureka-drogheria' && isApproximateSetting(profile.calibration[rec.size]) && <> {english ? 'Unverified reference:' : 'Непроверенный ориентир:'} {profile.calibration[rec.size]}.</>}
         </p>
-      </> : <p className="small">{english ? 'No grinder selected.' : 'Кофемолка не выбрана.'} <button type="button" className="linkBtn" onClick={onOpenGrinder}>{english ? 'Choose grinder' : 'Выбрать кофемолку'}</button></p>}
+      </>}
     </div>
   )
 
@@ -438,6 +443,9 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
             <b>{english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}</b><br />
             {english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}
           </p>
+          {method === 'moccamaster' && <p className="small">
+            <a href={BREW_KNOWLEDGE.moccamaster.sources[0].url} target="_blank" rel="noreferrer">Moccamaster USA</a> советует помол как крупный песок или морская соль. Отметка зависит от кофемолки.
+          </p>}
           {grindControls}
           <div className={method === 'v60' ? 'first-bag-plan-actions' : undefined}>
             <button type="button" className="btn" disabled={recipeBlocked} onClick={() => openStarter('timer')}>{english && method === 'v60' ? 'Brew' : 'Заварить'}</button>
@@ -480,17 +488,6 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       </select></label>
       {method && <>
         {namedWaterControls}
-        {method !== 'v60' && !namedWaterControls && <>
-          <label>{english ? 'Water' : 'Вода'} <select value={starterWater} onChange={e => {
-            const value = WATER_SOURCE_OPTIONS.find(([key]) => key === e.target.value)?.[0]
-            if (!value) return
-            setStarterWater(value)
-            safeWrite(localStorage, WATER_SOURCE_KEY, value)
-          }}>
-            {WATER_SOURCE_OPTIONS.map(([key, text]) => <option key={key} value={key}>{english ? englishWaterSources[key] : text}</option>)}
-          </select></label>
-          <p className="small">{english ? 'Water type does not tell you its mineral content. This choice does not change the recipe.' : 'Тип воды не говорит о её составе. Настройки рецепта от этого выбора не меняются.'}</p>
-        </>}
         <details><summary>{english ? `Coffee dose · ${doseOk ? englishCoffeeGrams(dose) : 'set a dose'}` : `Доза кофе · ${doseOk ? `${dose} г` : 'указать'}`}{method === 'moccamaster' ? (english ? ' and mode' : ' и режим') : ''}</summary>{doseControls}{moccamasterControls}</details>
         {sourceCard}
         {otherDoseHint}
@@ -647,10 +644,10 @@ export function BeanView({ bean, profile, history, previousV60, onChange, onBack
       </>}
       <div className="small">Кофемолка</div>
       <button type="button" className="card beanGrinder" onClick={onOpenGrinder}>
-        <span>🔧 {grinderName ? `Изменить кофемолку: ${grinderName}` : 'Выбрать кофемолку'}</span>
+        <span>🔧 Личный профиль кофемолки</span>
       </button>
       {grinderName && <p className="small">Настройка берётся из твоей калибровки, если она есть.</p>}
-      {grinderName && grindControls}
+      {grindControls}
       </details>
       {sourceCard}
       {otherDoseHint}
