@@ -1,3 +1,4 @@
+import { expectControlContrast } from './control-contrast'
 import { expect,test } from '@playwright/test'
 
 const recipe = {id:'existing',title:'V60',method:'v60',doseG:15,waterG:240,tempC:92,steps:[{duration:30,pourTo:240}],createdAt:1,updatedAt:2}
@@ -70,4 +71,29 @@ test('remote incompatible grind never reaches POST or PATCH',async({page})=>{
   await page.getByRole('button',{name:'Обновить журнал'}).click()
   await expect(page.getByText(/На сервере есть несовместимые данные помола/)).toBeVisible()
   expect(reads).toBe(1);expect(writes).toEqual([]);expect(await snapshot()).toEqual(before)
+})
+
+for (const width of [320,390]) test('Drogheria manual reading without inferred clicks at '+width, async ({page},info)=>{
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.goto('/#/grinder')
+  await page.getByPlaceholder(/Comandante, Timemore/).fill('EDR85023')
+  await page.getByRole('button',{name:'Eureka Drogheria MCD4',exact:true}).click()
+  const manual=page.getByPlaceholder('Деления шкалы').first()
+  await expect(manual).toHaveValue('')
+  await manual.fill('5,8')
+  await page.reload()
+  await expect(manual).toHaveValue('5,8')
+  await page.getByRole('button',{name:/Конвертер помола/}).click()
+  const source=page.getByLabel('Исходная настройка')
+  await expect(source).toHaveValue('')
+  await source.fill('24')
+  await expectControlContrast(source)
+  await expectControlContrast(manual)
+  const note=page.getByText(/Для Drogheria нет проверенного перевода/)
+  await expect(note).toBeVisible()
+  await expect(page.getByText(/3[.,]8 дел/)).toHaveCount(0)
+  await note.evaluate(el=>el.scrollIntoView({block:'center'}))
+  await page.screenshot({path:info.outputPath('dial.png')})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+  await expect(manual).toHaveValue('5,8')
 })
