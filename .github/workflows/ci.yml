@@ -84,6 +84,10 @@ jobs:
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts --output=study-test-results
+      - name: Run V60 offline repeat on the study build (as deployed by Vercel)
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npm run test:e2e -- e2e/v60-offline-repeat.pw.ts --output=study-offline-results
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,6 +96,7 @@ jobs:
           path: |
             test-results/
             study-test-results/
+            study-offline-results/
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7
