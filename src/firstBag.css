@@ -140,12 +140,12 @@ html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-in
 .compact-bag-form { gap: 12px; }
 .compact-bag-form > label { gap: 4px; }
 .compact-bag-form input { font-size: 16px; }
-.compact-bag-photo { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; align-items: center; }
+.compact-bag-photo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: center; }
 .compact-bag-photo:not(:has(img)) { grid-template-columns: 1fr; }
-.compact-bag-photo img { display: block; width: 80px; height: 104px; object-fit: contain; border-radius: 6px; }
+.compact-bag-photo img { display: block; width: 100%; height: clamp(150px, 30svh, 280px); object-fit: contain; border-radius: 6px; }
 .compact-bag-photo-controls { display: grid; gap: 2px; min-width: 0; }
 .compact-bag-photo-secondary { grid-column: 1 / -1; min-block-size: 44px; }
-.compact-bag-crop { text-align: center; }
+
 .compact-bag-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; }
 .compact-bag-inline button, .compact-bag-enhance, .compact-bag-photo-controls .linkBtn { min-height: 44px; }
 .compact-bag-status { border-inline-start: 2px solid var(--accent); padding-inline-start: 8px; }
@@ -156,6 +156,7 @@ html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-in
 .compact-bag-raw > summary { min-block-size: 44px; align-content: center; }
 .compact-bag .compact-bag-save { min-block-size: 48px; }
 .compact-bag-inputs { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.compact-bag-photo-view { background: transparent; border: none; padding: 0; cursor: zoom-in; }
 .compact-bag-brief { display: block; padding: 4px 0 0 13px; color: var(--bmux-muted); overflow-wrap: anywhere; line-height: 1.4; }
 .compact-bag-details[open] .compact-bag-brief { display: none; }
 .compact-bag-read-label { font-weight: 600; font-size: .9rem; }
@@ -181,8 +182,23 @@ html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-in
 .label-crop-editor { display: grid; gap: 6px; min-width: 0; justify-items: stretch; }
 .label-crop-editor h3 { margin: 0; font-size: 1rem; }
 .label-crop-stage { position: relative; justify-self: center; display: inline-block; max-width: 100%; width: fit-content; line-height: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
-.label-crop-stage img { display: block; max-width: 100%; max-height: 43vh; width: auto; height: auto; object-fit: contain; pointer-events: none; user-select: none; }
+.label-crop-stage img { display: block; max-width: 100%; max-height: 58svh; width: auto; height: auto; object-fit: contain; pointer-events: none; user-select: none; }
 .label-crop-selection { position: absolute; border: 2px solid #f4d653; outline: 1px solid #17221f; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .65); pointer-events: none; }
+.compact-bag-photo-view { cursor: zoom-in; position: relative; width: 100%; border: 1px solid currentColor; border-radius: 12px; overflow: hidden; color: inherit; }
+.compact-bag-photo-view span { position: absolute; inset: auto 0 0; background: #101914df; color: white; padding: 10px 4px; font-size: 15px; }
+.label-crop-stage { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.label-crop-selection { box-sizing: border-box; }
+.label-crop-selection [data-corner] { position: absolute; pointer-events: auto; width: 44px; height: 44px; cursor: nwse-resize; }
+.label-crop-selection [data-corner]::before { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #ffda59; border: 2px solid #14221c; top: 14px; left: 14px; }
+.label-crop-selection [data-corner^="n"] { top: -19px; }
+.label-crop-selection [data-corner^="s"] { bottom: -19px; }
+.label-crop-selection [data-corner$="e"] { right: -19px; }
+.label-crop-selection [data-corner$="w"] { left: -19px; }
+.label-crop-selection :is([data-corner="ne"],[data-corner="sw"]) { cursor: nesw-resize; }
+.label-crop-editor .btn { margin: 0; min-height: 44px; }
 .compact-bag-form.editing > :not(.label-crop-editor) { display: none; }
 .label-crop-keyboard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .label-crop-keyboard.shown { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.crop-detail { justify-self: center; position: relative; overflow: hidden; }
+.crop-detail img { position: absolute; max-width: none; max-height: none; }
+.compact-bag .name-choice { display: block; min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }

@@ -44,6 +44,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
   const [raw, setRaw] = useState('')
+  const [suggestions,setSuggestions] = useState<string[]>([])
   const [status, setStatus] = useState('')
   const [scanned, setScanned] = useState(false)
   const [scanHasName, setScanHasName] = useState(false)
@@ -113,7 +114,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
     for (const key of Object.keys(patch) as (keyof PackageLabel)[]) touched.current.add(key)
     setReview(prev => editLabelReview(prev, patch))
   }
-  const scan = async (enhanced = false, region: LabelCrop | null | undefined = crop) => {
+  const scan = async (enhanced = false, region: LabelCrop | null | undefined = crop, titleOnly = false) => {
     if (!photo || run.current || saveLock.current) return
     const request = ++generation.current
     const controller = new AbortController()
@@ -131,23 +132,36 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       }
       const { readLabelOnDevice } = await import('./ai/localLabelOcr')
       const size = photoSize.current
-      const line = region && size && (region.w * size.w) / (region.h * size.h) >= 6
-      const text = await readLabelOnDevice(jpeg, controller.signal, line ? 'line' : 'sparse')
+      const line = titleOnly || region && size && (region.w * size.w) / (region.h * size.h) >= 6
+      let rows: string[] | undefined
+      const text = await readLabelOnDevice(jpeg, controller.signal, line ? 'line' : 'sparse',
+        enhanced ? undefined : async () => (await import('./ai/localLabelImage')).prepareEnhancedLocalLabelImage(photo.file,region ?? undefined),
+        !en && !!line, lines => { rows = lines })
       if (request !== generation.current) return
       setRaw(text)
       setCopyState('idle')
-      const draft = compactLabelDraft(text)
+      const candidates = rows ?? text.split(/\r?\n/)
+      const choices = [...new Set(candidates.map(row => compactLabelDraft(row,'title').name).filter(Boolean))]
+      setSuggestions(choices.slice(0,8))
+      const draft = compactLabelDraft(text, titleOnly ? 'title' : 'facts', rows)
       const found = Object.values(draft).some(Boolean)
       setScanned(true)
       setScanHasName(Boolean(draft.name))
       if (found) {
         // Draft suggestions are only merged into untouched, empty fields.
         const edited = new Set(touched.current)
-        setReview(prev => mergeLabelReview(prev, draft, edited))
+        setReview(prev => {
+          if (titleOnly && draft.name && prev.fromOcr.has('name') && !edited.has('name')) {
+            return { ...prev, label: { ...prev.label, name: draft.name } }
+          }
+          return mergeLabelReview(prev, draft, edited)
+        })
         if (draft.elevationM && !edited.has('elevationM')) setElevationText(prev => prev.trim() ? prev : formatBeanElevation(draft.elevationM))
-        setStatus(en ? 'Check the filled fields, then save.' : 'Проверь заполненные поля и сохрани.')
+        setStatus(titleOnly && edited.has('name')
+          ? (en ? 'Kept your edited name.' : 'Оставил введённое тобой название.')
+          : (en ? 'Check the filled fields, then save.' : 'Проверь заполненные поля и сохрани.'))
       } else {
-        setStatus(en ? 'Couldn’t find reliable details. You can enter them below.' : 'Не нашёл надёжных данных. Заполни поля ниже.')
+        setStatus(en ? 'Couldn’t find reliable details. Select one line or enter the name below.' : 'Не нашёл надёжных данных. Выдели одну строку с названием или введи его вручную.')
       }
     } catch {
       if (request === generation.current) setStatus(en ? 'Could not read the photo. Enter the details below.' : 'Не удалось прочитать фото. Заполни поля ниже.')
@@ -158,6 +172,9 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       }
     }
   }
+  const nameChoices = !busy && !label.name.trim() && raw
+    ? suggestions
+    : []
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
   const brief = [
@@ -212,23 +229,24 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       }
     }}>
       {photo && editingPhoto && !previewFailed && <LabelCropEditor src={photo.url} crop={crop} en={en}
-        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={region => {
+        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={(region, titleOnly) => {
           const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
           setCrop(full ? undefined : region)
           setEditingPhoto(false)
-          void scan(!full, full ? null : region)
+          void scan(false, full ? null : region, titleOnly)
         }} />}
       {photo && !editingPhoto && <div className="compact-bag-photo">
         {previewFailed && !status && <p className="small">{en ? 'Could not preview the photo.' : 'Не удалось показать фото.'}</p>}
-        {!previewFailed && <img src={photo.url} alt={m.photoAlt} onLoad={e=>{photoSize.current={w:e.currentTarget.naturalWidth,h:e.currentTarget.naturalHeight}}} onError={() => setPreviewFailed(true)} />}
+        {!previewFailed && <button type="button" ref={cropButton} className="compact-bag-photo-view" disabled={busy || saving}
+          aria-label={en ? 'Crop photo' : 'Обрезать фото'} onClick={() => setEditingPhoto(true)}>
+          <img src={photo.url} alt={m.photoAlt} onLoad={e=>{photoSize.current={w:e.currentTarget.naturalWidth,h:e.currentTarget.naturalHeight}}} onError={() => setPreviewFailed(true)} />
+          <span>{en ? 'Crop photo' : 'Обрезать фото'}</span>
+        </button>}
         <div className="compact-bag-photo-controls">
           {scanned && scanHasName && !busy ? <p className="compact-bag-read-label">{en ? 'Read on this device' : 'Прочитано на устройстве'}</p>
             : <button type="button" className="btn secondary" disabled={busy || saving} onClick={() => void scan()}>
               {busy ? m.localBusy : scanned || status ? m.localRetry : m.localScan}
             </button>}
-          {!previewFailed && !busy && <button ref={cropButton} type="button" className="linkBtn compact-bag-crop" disabled={saving} onClick={() => setEditingPhoto(true)}>
-            {en ? 'Crop photo' : 'Обрезать фото'}
-          </button>}
         </div>
         {busy ? <button type="button" className="linkBtn compact-bag-photo-secondary" onClick={() => { stopScan(); setStatus('') }}>{en ? 'Stop scanning' : 'Остановить чтение'}</button>
             : <div className="compact-bag-inline compact-bag-photo-secondary">
@@ -241,6 +259,11 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       {status && <p role="status" className="compact-bag-status small">{status}</p>}
       <fieldset className="compact-bag-inputs" disabled={saving}><label>{m.name}<input ref={nameInput} value={label.name} required maxLength={120} autoComplete="off" placeholder={en ? 'e.g. Colombia Geisha' : 'Например, Колумбия Гейша'}
         onChange={e => { e.currentTarget.setCustomValidity(''); update({ name: e.target.value }) }} /></label>
+      {nameChoices.length > 0 && <details className="compact-bag-details">
+        <summary>{en ? 'Choose a name from the photo' : 'Выбрать название с фото'}</summary>
+        {nameChoices.map(row => <button key={row} type="button" className="chip name-choice"
+          onClick={()=>{update({name:row});setStatus('');nameInput.current?.focus()}}>{row}</button>)}
+      </details>}
       <label>{m.origin}<input value={label.origin} maxLength={160} placeholder={en ? 'Optional' : 'Необязательно'}
         onChange={e => update({ origin: e.target.value })} /></label>
       <details ref={details} className="compact-bag-details">

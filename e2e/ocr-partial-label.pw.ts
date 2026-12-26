@@ -24,7 +24,7 @@ for (const width of [320,390]) {
     const name=bag.getByLabel('Название зерна',{exact:true})
     await expect(bag.getByRole('form')).toHaveCount(1)
     await expect(name).toHaveValue('')
-    // Crop by keyboard, then read selected area. The old line picker is gone.
+    // Crop by keyboard, then read selected area. The raw transcript stays separate from the optional name choices.
     await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
     const area=bag.getByLabel('Область обрезки фото')
     await expect(area).toBeFocused()
@@ -34,7 +34,7 @@ for (const width of [320,390]) {
     await expect(bag.getByRole('status')).toContainText('Проверь заполненные поля')
     await expect(name).toHaveValue('')
     await expect(photo).toHaveAttribute('src',url!)
-    const details=bag.locator('.compact-bag-details')
+    const details=bag.locator('details').filter({has:page.getByText(/Ещё о зерне/)})
     await expect(details.locator('summary')).toContainText('2026-10-27')
     await expect(bag.getByLabel('Дата обжарки',{exact:true})).toBeHidden()
     await details.locator('summary').click()

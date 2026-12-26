@@ -18,7 +18,12 @@ export function normalizeLabelPixels(data: Uint8ClampedArray, width: number, hei
   while (lo < hi && lowCount < cutoff) lowCount += histogram[++lo]
   while (hi > lo && highCount < cutoff) highCount += histogram[--hi]
   if (hi > lo) {
-    for (let i = 0; i < count; i++) light[i] = Math.min(255, Math.max(0, Math.round((light[i] - lo) * 255 / (hi - lo))))
+    // White lettering on a dark bag needs inversion before background removal.
+    const invert = hi > 140 && histogram.subarray(0, 100).reduce((a, b) => a + b, 0) > count * 0.55
+    for (let i = 0; i < count; i++) {
+      const value = Math.min(255, Math.max(0, Math.round((light[i] - lo) * 255 / (hi - lo))))
+      light[i] = invert ? 255 - value : value
+    }
   }
   // Three separable box passes approximate a broad local illumination field.
   // Scale radius with image size; cap pixels at the call site.

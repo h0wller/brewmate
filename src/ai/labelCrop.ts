@@ -23,3 +23,20 @@ export function cropSource(width:number, height:number, crop: LabelCrop = fullLa
   const bottom = Math.min(height, Math.max(y + 1, Math.ceil((rect.y + rect.h) * height)))
   return {x,y,width:right-x,height:bottom-y}
 }
+
+export type CropGesture = 'draw' | 'move' | 'nw' | 'ne' | 'se' | 'sw'
+type Point = { x: number; y: number }
+
+export function adjustCrop(previous: LabelCrop, mode: CropGesture, start: Point, end: Point): LabelCrop {
+  if (mode === 'draw') return cropFromPoints(start, end)
+  const { x, y, w, h } = previous
+  const dx = end.x - start.x, dy = end.y - start.y
+  if (mode === 'move') return {
+    x: Math.min(1 - w, unit(x + dx)), y: Math.min(1 - h, unit(y + dy)), w, h,
+  }
+  const left = mode.endsWith('w') ? Math.min(x + w - minCropFraction, unit(x + dx)) : x
+  const top = mode.startsWith('n') ? Math.min(y + h - minCropFraction, unit(y + dy)) : y
+  const right = mode.endsWith('e') ? Math.max(x + minCropFraction, unit(x + w + dx)) : x + w
+  const bottom = mode.startsWith('s') ? Math.max(y + minCropFraction, unit(y + h + dy)) : y + h
+  return {x:left, y:top, w:right-left, h:bottom-top}
+}

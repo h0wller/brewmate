@@ -49,3 +49,25 @@ it('does not turn a short isolated OCR fragment into an unlabelled lot name',()=
   expect(compactLabelDraft('Name: Son').name).toBe('Son')
   expect(compactLabelDraft('Name — Rio').name).toBe('Rio')
 })
+
+it('retains the literal two-word lot title without inventing fields', () => {
+  expect(compactLabelDraft('РУАНДА КИВУ', 'title')).toMatchObject({name:'РУАНДА КИВУ',origin:''})
+})
+
+it('a user-selected title never becomes origin or overwrites other fields', () => {
+  expect(compactLabelDraft('RWANDA KIVU','title')).toMatchObject({name:'RWANDA KIVU',origin:''})
+  expect(compactLabelDraft('RWANDA\nCountry: Kenya','title').name).toBe('')
+  expect(compactLabelDraft('###@@','title').name).toBe('')
+  expect(compactLabelDraft('РУАНДА КИВУ').name).toBe('')
+})
+
+it('ignores a detached frame edge but never edits text inside a title',()=>{
+  expect(compactLabelDraft('FINCA TRANCA |','title').name).toBe('FINCA TRANCA')
+  expect(compactLabelDraft('El | Sol','title').name).toBe('')
+})
+
+it('does not fill a label from two letters or an isolated guess surrounded by debris',()=>{
+  expect(compactLabelDraft('СУ','title').name).toBe('')
+  expect(compactLabelDraft('Ae\n\nGreen Coffe\n\n+]').name).toBe('')
+  expect(compactLabelDraft('Coffee name: Green Hills\n+]').name).toBe('Green Hills')
+})

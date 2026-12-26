@@ -299,3 +299,78 @@ for(const width of [320,390]) for(const locale of ['ru','en'] as const) test(`ph
   await expect.poll(()=>stored(page)).toMatchObject([{name:'QA lot'}])
   expect((await stored(page)).length).toBe(1)
 })
+
+for (const width of [320,390]) {
+  test(`Kivu white title on a dark test image at ${width}`,async({page},info)=>{
+    test.setTimeout(90000)
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const data = await page.evaluate(()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=960
+      canvas.height=1280
+      const ctx=canvas.getContext('2d')!
+      ctx.fillStyle='#192022'
+      ctx.fillRect(0,0,960,1280)
+      ctx.fillStyle='#eee'
+      ctx.font='bold 180px sans-serif'
+      ctx.fillText('FILTER',50,400)
+      ctx.font='bold 36px sans-serif'
+      ctx.fillText('РУАНДА КИВУ',80,746)
+      ctx.fillText('МЫТЫЙ',200,812)
+      return canvas.toDataURL().split(',')[1]!
+    })
+    await choosePhoto(page,Buffer.from(data,'base64'))
+    const region=bag(page)
+    const preview=region.getByRole('button',{name:/Обрезать фото/})
+    await preview.scrollIntoViewIfNeeded()
+    await page.screenshot({path:info.outputPath('preview.png')})
+    await preview.click()
+    const stage=region.locator('.label-crop-stage')
+    await stage.scrollIntoViewIfNeeded()
+    const box=(await stage.boundingBox())!
+    await page.mouse.move(box.x+box.width*.055,box.y+box.height*.545)
+    await page.mouse.down()
+    await page.mouse.move(box.x+box.width*.40,box.y+box.height*.598,{steps:10})
+    await page.mouse.up()
+    await expect(region.locator('.crop-detail')).toBeVisible()
+    await assertFit(page,width)
+    await page.screenshot({path:info.outputPath('selection.png'),fullPage:true})
+    await region.getByRole('button',{name:'Прочитать строку как название'}).click()
+    await expect(region.getByLabel('Название зерна')).toHaveValue(/^руанда киву$/i,{timeout:35000})
+    expect(await stored(page)).toEqual([])
+  })
+}
+
+test('choose a literal name from a coloured bag without overwriting manual origin',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/#/')
+  const data=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=900
+    canvas.height=620
+    const ctx=canvas.getContext('2d')!
+    const paint=ctx.createLinearGradient(0,0,900,620)
+    paint.addColorStop(0,'#ffb196')
+    paint.addColorStop(1,'#ffd966')
+    ctx.fillStyle=paint
+    ctx.fillRect(0,0,900,620)
+    ctx.fillStyle='#153457'
+    ctx.font='bold 54px sans-serif'
+    ctx.fillText('LIMITED EDITION',60,130)
+    ctx.fillText('ETHIOPIA GUJI',60,400)
+    return canvas.toDataURL().split(',')[1]!
+  })
+  await choosePhoto(page,Buffer.from(data,'base64'))
+  const region=bag(page)
+  await region.getByLabel('Страна или регион').fill('Мой регион')
+  await region.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  await region.getByText('Выбрать название с фото').click({timeout:30000})
+  const choice=region.getByRole('button',{name:'ETHIOPIA GUJI',exact:true})
+  await choice.scrollIntoViewIfNeeded()
+  await page.screenshot({path:info.outputPath('choose-line.png')})
+  await choice.click()
+  await expect(region.getByLabel('Название зерна')).toHaveValue('ETHIOPIA GUJI')
+  await expect(region.getByLabel('Страна или регион')).toHaveValue('Мой регион')
+  expect(await stored(page)).toEqual([])
+})
