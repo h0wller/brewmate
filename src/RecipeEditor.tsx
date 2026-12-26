@@ -1,3 +1,4 @@
+import { AddPlanWater, PlanGrinder } from './RecipeContext'
 import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRoasterUrl } from './beans/roasterPlan'
 import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
@@ -92,7 +93,7 @@ export function RecipeEditor({
   )
 
   const waterSelectId = useId()
-  const [waterChoices] = useState(() => {
+  const [waterChoices, setWaterChoices] = useState(() => {
     try { return loadWaterProfiles() }
     catch { return null }
   })
@@ -213,6 +214,7 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
+    setAppliedProfileSetting(undefined)
     setBorrowedGrind(historical)
     setAppliedPlan({
       fromCup: suggestion.logId !== undefined,
@@ -269,10 +271,15 @@ export function RecipeEditor({
     set({ grind: { ...grind, size } })
     setAppliedProfileSetting(undefined)
   }
+  const chosenGrinder = grind.grinder ?? (borrowedGrind ? undefined : profile.grinder)
+  const manualDial = chosenGrinder?.id === 'eureka-drogheria'
+  const offerForSize = !initial && !preset && !borrowedGrind && !grind.setting && !grind.grinder &&
+    profile.grinder && r.method === 'v60' ? grind.size ?? METHODS.v60.size : undefined
+  const personal = offerForSize ? grindFor(profile, offerForSize).setting : profileView.offer
   const applyProfileSetting = () => {
-    if (!profileView.offer) return
-    set({ grind: { ...grind, setting: profileView.offer } })
-    setAppliedProfileSetting(profileView.offer)
+    if (!personal) return
+    set({ grind: { ...grind, size: offerForSize ?? grind.size, grinder: profile.grinder, setting: personal } })
+    setAppliedProfileSetting(personal)
   }
 
   const setStep = (i: number, p: Partial<BrewStep>) =>
@@ -289,6 +296,18 @@ export function RecipeEditor({
         setErrorMsg(session.kind === 'present'
           ? 'У рецепта есть незавершённое заваривание. Вернитесь к таймеру и завершите его перед изменением плана.'
           : 'Не удалось проверить черновик заваривания. План не изменён.')
+        return
+      }
+    }
+    if (appliedProfileSetting) {
+      const confirmed = readConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable)
+      if (confirmed.raw === undefined || !r.grind?.size ||
+          confirmed.value.grinder?.id !== r.grind.grinder?.id ||
+          confirmed.value.grinder?.label !== r.grind.grinder?.label ||
+          confirmed.value.grinder?.profileId !== r.grind.grinder?.profileId ||
+          confirmed.value.redClix !== profile.redClix ||
+          confirmed.value.calibration[r.grind.size]?.trim() !== appliedProfileSetting) {
+        setErrorMsg(historyGrindChanged)
         return
       }
     }
@@ -407,6 +426,8 @@ export function RecipeEditor({
   const studyCompact = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32' && !!initial
   const StudyStepPanel = studyCompact ? 'details' : 'section'
   const StudyContextPanel = studyCompact ? 'details' : 'section'
+  // Keep the panel open after applying a setting, but respect a manual collapse.
+  const [startWithGrind] = useState(() => profileView.hasGrind && profileView.missing)
 
   const originPanel = (!initial || initialOrigin) && <section className="recipe-panel compact-origin">
         <h2>Откуда рецепт</h2>
@@ -604,7 +625,7 @@ export function RecipeEditor({
         </button>
 
       </StudyStepPanel>
-      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
+      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (startWithGrind || protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
         {studyCompact ? <summary>Вода и помол <small>{plannedWater?.name || 'Вода не указана'} · {grind.setting || 'Настройка не указана'}</small></summary> : <h2>Вода и помол</h2>}
         <div className="recipe-panel-water">
           <label htmlFor={waterSelectId}>Плановая вода</label>
@@ -623,7 +644,13 @@ export function RecipeEditor({
         {plannedWater && <p className="small recipe-water-snapshot">{describeWater(plannedWater)}</p>}
         {waterChoices === null
           ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
-          : !waterChoices.length && <p className="small">Профили можно добавить в разделе «Лаборатория → Вода».</p>}
+          : <>
+            {!plannedWater && <p className="small">Можно сохранить воду для повтора чашки. Дозировка и температура от этого не изменятся.</p>}
+            <AddPlanWater choices={waterChoices} onSave={(choices,item) => {
+              setWaterChoices(choices)
+              set({ waterPlan: waterSnapshot(item) })
+            }}/>
+          </>}
         {plannedWater && <p className="small">{supportsCupWater(r.method)
           ? 'План сохранён. Фактическую воду выбери перед стартом.'
           : 'План сохранён. Этот метод не записывает фактическую воду.'}</p>}
@@ -649,6 +676,17 @@ export function RecipeEditor({
 
         </>}
         <div className="small">Помол <HelpTip termId="grind" /></div>
+        {!protectedGrind && <PlanGrinder current={chosenGrinder} personal={profile.grinder} onPick={grinder => {
+          if (stableJson(grinder) === stableJson(chosenGrinder)) return
+          if (grind.setting && !window.confirm('Очистить прежнюю настройку помола для смены кофемолки в рецепте?')) return
+          setShowConverter(false)
+          setAppliedProfileSetting(undefined)
+          set({ grind: { size: grind.size, grinder } })
+        }}/>}
+        {!initial && !protectedGrind && personal && !grind.setting && <>
+          <p>Настройка из твоего профиля кофемолки · {personal}</p>
+          <button type="button" className="chip" onClick={applyProfileSetting}>Применить</button>
+        </>}
         {protectedGrind && <p className="small">В рецепте есть дополнительные данные помола. Помол доступен только для чтения. Остальные настройки можно менять.</p>}
         <div className="lotChips">
           {GRIND_SIZES.map(size => (
@@ -658,9 +696,9 @@ export function RecipeEditor({
         </div>
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-          <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
+          <input id={settingId} aria-describedby={manualDial ? settingId + '-unit' : undefined} readOnly={protectedGrind} value={grind.setting ?? ''}
             onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
-            placeholder={profile.grinder && !borrowedGrind ? 'на твоей кофемолке, напр. 22 клика' : 'напр. 22 клика'} />
+            placeholder={manualDial ? 'Деления шкалы' : 'Значение на твоей шкале'} />
         </div>
         {initial && !protectedGrind && (
           <div aria-live="polite">
@@ -700,40 +738,45 @@ export function RecipeEditor({
           </div>
         )}
 
-        <div style={{ marginBottom: 10 }}>
-          <button
-            type="button"
-            className="chip"
-            style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
-            disabled={protectedGrind}
-            ref={converterToggle}
-            aria-expanded={showConverter}
-            onClick={() => setShowConverter(s => !s)}
-          >
-            {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
-          </button>
-        </div>
-
-        {showConverter && (
-          <div style={{ marginBottom: 12 }}>
-            <GrinderConverter
-              defaultFrom="comandante-c40"
-              defaultTo={grind.grinder?.id ?? profile.grinder?.id}
-              targetRedClix={profile.redClix}
-              onApply={(setting, targetGId) => {
-                set({
-                  grind: {
-                    ...grind,
-                    setting,
-                    grinder: targetGId ? { id: targetGId } : grind.grinder,
-                  },
-                })
-                closeConverter()
-              }}
-              onClose={closeConverter}
-            />
+        {manualDial ? (
+          <p className="small" id={settingId + '-unit'}>Деления Drogheria. Перевод из кликов не подтверждён.</p>
+        ) : <>
+          <div style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className="chip"
+              style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+              disabled={protectedGrind}
+              ref={converterToggle}
+              aria-expanded={showConverter}
+              onClick={() => setShowConverter(s => !s)}
+            >
+              {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
+            </button>
           </div>
-        )}
+
+          {showConverter && (
+            <div style={{ marginBottom: 12 }}>
+              <GrinderConverter
+                defaultFrom="comandante-c40"
+                defaultTo={chosenGrinder?.id}
+                targetRedClix={sameGrinderProfile(chosenGrinder, profile.grinder) && profile.redClix}
+                onApply={(setting, targetGId) => {
+                  setAppliedProfileSetting(undefined)
+                  set({
+                    grind: {
+                      ...grind,
+                      setting,
+                      grinder: targetGId === chosenGrinder?.id ? chosenGrinder : { id: targetGId },
+                    },
+                  })
+                  closeConverter()
+                }}
+                onClose={closeConverter}
+              />
+            </div>
+          )}
+        </>}
 
       </StudyContextPanel>
       {studyCompact && <div className="study-save-row">{saveAction}

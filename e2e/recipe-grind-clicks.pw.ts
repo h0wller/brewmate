@@ -618,3 +618,41 @@ for (const width of [320, 390]) {
     await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена.')
   })
 }
+
+for(const width of [320,390]) test('RecipeEditor keeps personal UUID separate from a chosen Drogheria '+width,async({page},info)=>{
+  await page.setViewportSize({width,height:width===320?568:844})
+  const profile={grinder:{id:'comandante-c40',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium_fine:'23 клика'}}
+  await page.addInitScript(p=>localStorage.setItem('brewmate.grinder.v1',JSON.stringify(p)),profile)
+  await page.goto('/#/brew/new')
+  const context=page.locator('details.study-context')
+  await expect(page.locator('.study-context')).toBeAttached()
+  if(await context.count() && !await context.evaluate(el=>(el as HTMLDetailsElement).open)) await context.locator('summary').click()
+  await page.screenshot({path:info.outputPath('editor-start.png')})
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const setting=page.getByLabel('Настройка',{exact:true})
+  await expect(setting).toHaveValue('')
+  await button('Добавить воду').click()
+  await page.getByLabel('Название воды').fill('Вода дома')
+  await button('Сохранить и выбрать').click()
+  await button('Применить').click()
+  await expect(setting).toHaveValue('23 клика')
+  for (const accept of [false,true]) {
+    await button('Кофемолка · Дом ▾').click()
+    await page.getByLabel('Модель для рецепта').fill('Drogheria')
+    page.once('dialog',dialog=>accept?dialog.accept():dialog.dismiss())
+    await button('Eureka Drogheria MCD4').click()
+    await expect(setting).toHaveValue(accept?'':'23 клика')
+  }
+  await expect(page.getByRole('button',{name:/Перевести из другой кофемолки/})).toHaveCount(0)
+  await setting.fill('6,5')
+  await expect(setting).toHaveAccessibleDescription(/Деления Drogheria/)
+  await setting.evaluate(el=>el.scrollIntoView({block:'center'}))
+  await page.screenshot({path:info.outputPath('editor.png')})
+  await page.getByLabel('Название',{exact:true}).fill('Проба')
+  await button('Сохранить').click()
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]')[0]?.grind)).toEqual({
+    size:'medium_fine',setting:'6,5',grinder:{id:'eureka-drogheria',label:'Eureka Drogheria MCD4'},
+  })
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0].waterPlan)).toEqual({name:'Вода дома'})
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.grinder.v1')!))).toEqual(profile)
+})
