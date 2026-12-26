@@ -119,7 +119,7 @@ export function RecipeEditor({
   // Never attach today's grinder or calibration to a saved setting.
   const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
-  const [appliedProfileSetting, setAppliedProfileSetting] = useState<string | undefined>(undefined)
+  const [appliedProfileSetting, setAppliedProfileSetting] = useState<{ size: GrindSize; value: string }>()
   const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
   const [roasterEdited, setRoasterEdited] = useState(false)
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
@@ -214,7 +214,8 @@ export function RecipeEditor({
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
       title: preset && r.title === firstBrewPlan().title && method !== 'v60' ? '' : r.title })
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
-    setAppliedProfileSetting(undefined)
+    setAppliedProfileSetting(offerSize && offeredGrind?.setting
+      ? { size: offerSize, value: offeredGrind.setting } : undefined)
     setBorrowedGrind(historical)
     setAppliedPlan({
       fromCup: suggestion.logId !== undefined,
@@ -269,7 +270,6 @@ export function RecipeEditor({
   /* Выбор уровня меняет только крупность. Настройку из профиля применяет явная кнопка «Применить». */
   const pickSize = (size: GrindSize | undefined) => {
     set({ grind: { ...grind, size } })
-    setAppliedProfileSetting(undefined)
   }
   const chosenGrinder = grind.grinder ?? (borrowedGrind ? undefined : profile.grinder)
   const manualDial = chosenGrinder?.id === 'eureka-drogheria'
@@ -277,9 +277,10 @@ export function RecipeEditor({
     profile.grinder && r.method === 'v60' ? grind.size ?? METHODS.v60.size : undefined
   const personal = offerForSize ? grindFor(profile, offerForSize).setting : profileView.offer
   const applyProfileSetting = () => {
-    if (!personal) return
-    set({ grind: { ...grind, size: offerForSize ?? grind.size, grinder: profile.grinder, setting: personal } })
-    setAppliedProfileSetting(personal)
+    const size = offerForSize ?? grind.size
+    if (!personal || !size) return
+    set({ grind: { ...grind, size, grinder: profile.grinder, setting: personal } })
+    setAppliedProfileSetting({ size, value: personal })
   }
 
   const setStep = (i: number, p: Partial<BrewStep>) =>
@@ -301,12 +302,12 @@ export function RecipeEditor({
     }
     if (appliedProfileSetting) {
       const confirmed = readConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable)
-      if (confirmed.raw === undefined || !r.grind?.size ||
+      if (confirmed.raw === undefined || !r.grind ||
           confirmed.value.grinder?.id !== r.grind.grinder?.id ||
           confirmed.value.grinder?.label !== r.grind.grinder?.label ||
           confirmed.value.grinder?.profileId !== r.grind.grinder?.profileId ||
           confirmed.value.redClix !== profile.redClix ||
-          confirmed.value.calibration[r.grind.size]?.trim() !== appliedProfileSetting) {
+          confirmed.value.calibration[appliedProfileSetting.size]?.trim() !== appliedProfileSetting.value) {
         setErrorMsg(historyGrindChanged)
         return
       }
@@ -734,7 +735,7 @@ export function RecipeEditor({
               Кофемолка не подтверждена — настройка из профиля не подставляется. Введи значение вручную.
             </p>}
             {!profileView.hasGrind && <p className="small">Настройка не указана. Введи значение для своей кофемолки.</p>}
-            {appliedProfileSetting && <p role="status">Настройка из профиля применена: {appliedProfileSetting}. Сохрани рецепт.</p>}
+            {appliedProfileSetting && <p role="status">Настройка из профиля применена: {appliedProfileSetting.value}. Сохрани рецепт.</p>}
           </div>
         )}
 
