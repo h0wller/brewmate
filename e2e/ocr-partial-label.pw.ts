@@ -17,7 +17,7 @@ for (const width of [320,390]) {
     await page.route('**/api/vision',route=>{cloudReads++;return route.abort()})
     await page.goto('/#/')
     const bag=page.getByRole('region',{name:'Новая пачка кофе'})
-    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:'Сфотографировать пачку'}).click()])
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:'Камера'}).click()])
     await chooser.setFiles({name:'synthetic.png',mimeType:'image/png',buffer:tinyPng})
     const photo=bag.getByRole('img',{name:'Выбранное фото пачки'})
     const url=await photo.getAttribute('src')
@@ -25,7 +25,7 @@ for (const width of [320,390]) {
     await expect(bag.getByRole('form')).toHaveCount(1)
     await expect(name).toHaveValue('')
     // Crop by keyboard, then read selected area. The old line picker is gone.
-    await bag.getByRole('button',{name:'Обрезать до текста',exact:true}).click()
+    await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
     const area=bag.getByLabel('Область обрезки фото')
     await expect(area).toBeFocused()
     await area.press('Shift+ArrowLeft')

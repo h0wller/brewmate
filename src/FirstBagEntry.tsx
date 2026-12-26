@@ -25,6 +25,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   const heightInput = useRef<HTMLInputElement>(null)
   const details = useRef<HTMLDetailsElement>(null)
   const manualButton = useRef<HTMLButtonElement>(null)
+  const cropButton = useRef<HTMLButtonElement>(null)
   const owner = useRef<object>({})
   const generation = useRef(0)
   const run = useRef<AbortController | null>(null)
@@ -179,7 +180,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       <button ref={manualButton} autoFocus={Boolean(onCancel)} type="button" className="btn" onClick={manual}>{m.manual}</button>
       <div className="compact-bag-photo-actions">
         <button type="button" className="btn secondary" onClick={() => capture.current?.click()}>{m.takePhoto}</button>
-        <button type="button" className="btn secondary" aria-label={m.gallery} onClick={() => gallery.current?.click()}>{en ? 'Photo library' : 'Из галереи'}</button>
+        <button type="button" className="btn secondary" onClick={() => gallery.current?.click()}>{m.gallery}</button>
       </div>
       {onCancel && <button type="button" className="linkBtn" onClick={cancel}>{m.cancel}</button>}
     </> : <form className={editingPhoto ? "first-bag-fields compact-bag-form editing" : "first-bag-fields compact-bag-form"} aria-labelledby={id} onSubmit={async e => {
@@ -211,7 +212,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       }
     }}>
       {photo && editingPhoto && !previewFailed && <LabelCropEditor src={photo.url} crop={crop} en={en}
-        onCancel={() => setEditingPhoto(false)} onRead={region => {
+        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={region => {
           const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
           setCrop(full ? undefined : region)
           setEditingPhoto(false)
@@ -219,26 +220,23 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
         }} />}
       {photo && !editingPhoto && <div className="compact-bag-photo">
         {previewFailed && !status && <p className="small">{en ? 'Could not preview the photo.' : 'Не удалось показать фото.'}</p>}
-        {!previewFailed && <button type="button" className="compact-bag-photo-view" disabled={busy || saving}
-          aria-label={en ? 'Crop photo' : 'Обрезать фото'} onClick={() => setEditingPhoto(true)}>
-          <img src={photo.url} alt={m.photoAlt} onLoad={e=>{photoSize.current={w:e.currentTarget.naturalWidth,h:e.currentTarget.naturalHeight}}} onError={() => setPreviewFailed(true)} />
-        </button>}
+        {!previewFailed && <img src={photo.url} alt={m.photoAlt} onLoad={e=>{photoSize.current={w:e.currentTarget.naturalWidth,h:e.currentTarget.naturalHeight}}} onError={() => setPreviewFailed(true)} />}
         <div className="compact-bag-photo-controls">
           {scanned && scanHasName && !busy ? <p className="compact-bag-read-label">{en ? 'Read on this device' : 'Прочитано на устройстве'}</p>
             : <button type="button" className="btn secondary" disabled={busy || saving} onClick={() => void scan()}>
               {busy ? m.localBusy : scanned || status ? m.localRetry : m.localScan}
             </button>}
-          {busy ? <button type="button" className="linkBtn" onClick={() => { stopScan(); setStatus('') }}>{en ? 'Stop scanning' : 'Остановить чтение'}</button>
-            : <div className="compact-bag-inline">
+          {!previewFailed && !busy && <button ref={cropButton} type="button" className="linkBtn compact-bag-crop" disabled={saving} onClick={() => setEditingPhoto(true)}>
+            {en ? 'Crop photo' : 'Обрезать фото'}
+          </button>}
+        </div>
+        {busy ? <button type="button" className="linkBtn compact-bag-photo-secondary" onClick={() => { stopScan(); setStatus('') }}>{en ? 'Stop scanning' : 'Остановить чтение'}</button>
+            : <div className="compact-bag-inline compact-bag-photo-secondary">
               <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.retake}</button>
-              <button type="button" className="linkBtn" aria-label={m.gallery} disabled={saving} onClick={() => gallery.current?.click()}>{en ? 'Library' : 'Галерея'}</button>
+              <button type="button" className="linkBtn" disabled={saving} onClick={() => gallery.current?.click()}>{m.gallery}</button>
               <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); setPhoto(null); setCrop(undefined); setRaw(''); setScanned(false); setScanHasName(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
             </div>}
-        </div>
       </div>}
-      {photo && !editingPhoto && !previewFailed && !busy && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => setEditingPhoto(true)}>
-        {crop ? (en ? 'Change crop' : 'Изменить обрезку') : (en ? 'Crop to the text' : 'Обрезать до текста')}
-      </button>}
       {photo && !editingPhoto && !busy && scanned && !scanHasName && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scan(true)}>{m.localEnhance}</button>}
       {status && <p role="status" className="compact-bag-status small">{status}</p>}
       <fieldset className="compact-bag-inputs" disabled={saving}><label>{m.name}<input ref={nameInput} value={label.name} required maxLength={120} autoComplete="off" placeholder={en ? 'e.g. Colombia Geisha' : 'Например, Колумбия Гейша'}
@@ -270,7 +268,7 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
       <div className="compact-bag-inline">
         {!photo && <>
           <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.takePhoto}</button>
-          <button type="button" className="linkBtn" aria-label={m.gallery} disabled={saving} onClick={() => gallery.current?.click()}>{en ? 'Photo library' : 'Из галереи'}</button>
+          <button type="button" className="linkBtn" disabled={saving} onClick={() => gallery.current?.click()}>{m.gallery}</button>
         </>}
         <button type="button" className="linkBtn" disabled={saving} onClick={cancel}>{m.cancel}</button>
       </div>

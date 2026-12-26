@@ -12,7 +12,7 @@ for (const width of [320, 390]) {
     // The creation action must not persist a placeholder before confirmation.
     expect(await stored()).toEqual([])
     const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-    await expect(bag.getByRole('button', { name: 'Сфотографировать пачку' })).toBeVisible()
+    await expect(bag.getByRole('button', { name: 'Камера' })).toBeVisible()
     await bag.getByRole('button', { name: 'Ввести вручную' }).click()
     await bag.getByLabel('Название зерна').fill('Отменённая пачка')
     expect(await stored()).toEqual([])
