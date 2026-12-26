@@ -656,3 +656,21 @@ for(const width of [320,390]) test('RecipeEditor keeps personal UUID separate fr
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0].waterPlan)).toEqual({name:'Вода дома'})
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.grinder.v1')!))).toEqual(profile)
 })
+
+test('personal calibration remains guarded when only the size chip changes', async ({ page }) => {
+  const grinder = { id: 'comandante-c40', label: 'Дом', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  await page.addInitScript(grinder => localStorage.setItem('brewmate.grinder.v1',
+    JSON.stringify({ grinder, calibration: { medium_fine: '23 клика' } })), grinder)
+  await page.goto('/#/brew/new')
+  await expect(page.locator('.study-context')).toBeAttached()
+  const context = page.locator('details.study-context:not([open]) > summary')
+  if (await context.isVisible()) await context.click()
+  await page.getByRole('button', { name: 'Применить', exact: true }).click()
+  await page.getByRole('button', { name: 'крупный', exact: true }).click()
+  await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('23 клика')
+  await page.getByLabel('Название', { exact: true }).fill('Проба')
+  await page.evaluate(() => localStorage.removeItem('brewmate.grinder.v1'))
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText(/Профиль кофемолки изменился/).first()).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+})
