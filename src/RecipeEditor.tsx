@@ -426,6 +426,8 @@ export function RecipeEditor({
   const studyCompact = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32' && !!initial
   const StudyStepPanel = studyCompact ? 'details' : 'section'
   const StudyContextPanel = studyCompact ? 'details' : 'section'
+  // Keep the panel open after applying a setting, but respect a manual collapse.
+  const [startWithGrind] = useState(() => profileView.hasGrind && profileView.missing)
 
   const originPanel = (!initial || initialOrigin) && <section className="recipe-panel compact-origin">
         <h2>Откуда рецепт</h2>
@@ -623,7 +625,7 @@ export function RecipeEditor({
         </button>
 
       </StudyStepPanel>
-      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
+      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (startWithGrind || protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
         {studyCompact ? <summary>Вода и помол <small>{plannedWater?.name || 'Вода не указана'} · {grind.setting || 'Настройка не указана'}</small></summary> : <h2>Вода и помол</h2>}
         <div className="recipe-panel-water">
           <label htmlFor={waterSelectId}>Плановая вода</label>
