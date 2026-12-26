@@ -349,6 +349,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
     options: [{ value: 'sharp', label: 'Резкая' }, { value: 'soft', label: 'Мягкая' }],
   }
+  // Total brew time cannot distinguish immersion from drawdown. Ask the brewer
+  // to check the flow instead of inferring it from a timer or a taste label.
+  const flow = plan.method === 'hario-switch'
+    ? 'Оцени слив после открытия клапана при той же выдержке. '
+    : ''
+  const filter = plan.method === 'v60' || plan.method === 'hario-switch'
+  const coarser = flow + 'Если слив был медленным и фильтр забивался, попробуй чуть крупнее. Измени только помол. Это гипотеза.'
   // Astringency is a tactile sensation, not a kind of bitterness. Legacy
   // answers from the old guided question still lead to this separate hypothesis.
   if (answers.improve === 'astringent' || (answers.improve === 'bitter' && answers.clarify === 'dry')) {
@@ -359,7 +366,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     }
     return {
       kind: 'manual-grind', field: 'grind', title: 'Проверить чуть более крупный помол',
-      was: plan.grind.setting, next: 'Небольшой шаг крупнее на той же кофемолке',
+      was: plan.grind.setting, next: coarser,
       unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`,
         plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'плановая вода', 'шаги пролива и клапан'],
       compare: 'Сравни, меньше ли вяжет, сохранились ли сладость и фруктовость. Та же вода, похожая температура напитка.',
@@ -374,11 +381,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',
       reason: answers.clarify === 'soft'
         ? 'Мягкая кислота часто относится к сорту и обработке. Не меняй параметры вслепую; сравни две чашки или настрой вручную.'
-        : 'Резкая кислота не доказывает недоэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Выбери другую переменную или настрой вручную.' }
+        : answers.clarify === 'sharp' && filter
+          ? flow + 'Если вода прошла быстро и равномерно, попробуй чуть мельче. Измени только помол. Это гипотеза.'
+          : 'Кислотность сама по себе не доказывает недоэкстракцию.' }
   }
   if (answers.improve === 'bitter') {
     return { kind: 'none', title: 'Числовой совет по горечи не даю',
-      reason: 'Горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Если ощущение сушит рот, выбери «Меньше сухости». Иначе настрой одну переменную вручную.' }
+      reason: filter ? coarser : 'Горечь сама по себе не доказывает переэкстракцию.' }
   }
   return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }
