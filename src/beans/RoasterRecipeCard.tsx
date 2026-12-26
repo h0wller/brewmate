@@ -17,7 +17,7 @@ export function RoasterRecipeCard({ selected, onOpen, blocked, locale = 'ru' }: 
     <button type="button" className="btn" disabled={blocked} onClick={onOpen}>{english ? 'Brew the roaster recipe' : 'Заварить по рецепту обжарщика'}</button>
     <details className="compact-explainer"><summary>{english ? 'Why this plan?' : 'Почему такой план'}</summary>
     <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
-      {english ? 'A roaster recipe confirmed for this lot.' : 'Подтверждённый рецепт обжарщика для этой партии.'}
+      {english ? 'You supplied this link. BrewMate has not verified the recipe.' : 'Источник указан вами. BrewMate не проверял рецепт.'}
     </p>
     <p className="small"><b>{english ? 'Why this recipe?' : 'Почему этот план?'}</b>{' '}{english ? 'You linked a roaster recipe to this lot.' : 'Ты привязал рецепт обжарщика к этой партии.'}</p>
     </details>

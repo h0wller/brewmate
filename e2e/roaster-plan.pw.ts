@@ -8,6 +8,45 @@ const imported = {
 const link = 'https://roaster.example/kivu'
 test.use({ serviceWorkers: 'block' })
 
+for (const width of [320, 390]) {
+  test(`user source at ${width} follows the confirmed snapshot, never a later edit`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(({ bean, imported }) => {
+      if (localStorage.getItem('brewmate.beans.v1')) return
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{ ...imported, beanId: bean.id, beanRoastDate: bean.roastDate,
+        planOrigin: { version: 1, kind: 'manual', source: 'Свой план', reason: 'Вручную', considered: [] } }]))
+    }, { bean, imported })
+    const edit = async () => {
+      await page.goto('/#/brew/from-roaster/edit')
+      await page.getByText('Источник: рецепт обжарщика', { exact: true }).click()
+    }
+    const save = async () => {
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(page).toHaveURL(/#\/recipes$/)
+      return page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+    }
+    await edit()
+    const url = page.getByLabel('Ссылка на рецепт обжарщика')
+    const temp = page.getByLabel('Температура, °C', { exact: true })
+    await url.fill(link)
+    const saved = await save()
+    expect(saved.roasterSource.url).toBe(link)
+    expect(saved.planOrigin.kind).toBe('manual')
+    await expect.soft(page.getByText(/Источник указан вами/)).toBeVisible({ timeout: 1200 })
+    await edit()
+    await temp.fill('94')
+    await page.getByRole('button', { name: 'Подтвердить ссылку для нового плана' }).click()
+    await temp.fill('95')
+    const changed = await save()
+    expect(changed.tempC).toBe(95)
+    expect(changed.roasterSource).toBeUndefined()
+    await expect(page.getByText(/Источник указан вами/)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByText(/Откуда: Свой план/)).toBeVisible()
+  })
+}
+
 for (const stale of [false, true]) {
   test(`binds a saved V60 recipe to an exact lot${stale ? ' and will not open an edited source' : ' without duplicating it'}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 })

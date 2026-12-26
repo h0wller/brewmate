@@ -100,7 +100,7 @@ export function recipeSuggestion(method: BrewMethod, bean: Pick<Recipe, 'beanId'
     return withLot({
       historical: true, source: 'Рецепт обжарщика · ' + recipe.title, plan,
       kind: 'roaster',
-      reason: 'Для этой партии и метода есть подтверждённый рецепт обжарщика: ' + confirmed.url,
+      reason: 'Ссылку указал пользователь. BrewMate не проверял рецепт. ' + confirmed.url,
       considered: [...considered, `Источник · «${recipe.title}»`],
     })
   }

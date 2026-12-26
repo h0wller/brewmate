@@ -119,8 +119,9 @@ export function RecipeEditor({
   const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [appliedProfileSetting, setAppliedProfileSetting] = useState<string | undefined>(undefined)
-  const [roasterUrl, setRoasterUrl] = useState(() => initial ? confirmedRoasterSource(initial)?.url ?? '' : '')
-  const [roasterEdited, setRoasterEdited] = useState(false)
+  const [roasterEdit, setRoasterEdit] = useState<{ url: string; source?: Recipe['roasterSource'] }>()
+  const roasterEdited = roasterEdit !== undefined
+  const roasterUrl = roasterEdit?.url ?? (initial && confirmedRoasterSource(initial)?.url) ?? ''
   const [appliedPlan, setAppliedPlan] = useState<AppliedPlan | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [offerError, setOfferError] = useState('')
@@ -278,6 +279,17 @@ export function RecipeEditor({
   const setStep = (i: number, p: Partial<BrewStep>) =>
     update({ ...r, steps: r.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) })
 
+  // A display-only projection cannot replace the original grind or adopt today's grinder.
+  const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
+    ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
+  })
+  const candidate = { ...r, grind: finalGrind, roasterSource: roasterEdited ? roasterEdit.source : r.roasterSource }
+  const boundSource = confirmedRoasterSource(candidate)
+  const bindSource = (url: string) => {
+    setRoasterEdit({ url, source: makeRoasterSource(candidate, url) })
+    setErrorMsg('')
+  }
+
   const presetSaved = useRef(false)
   const save = async (intent: RecipeSaveIntent = 'normal') => {
     if (switching || savingRef.current) return
@@ -313,10 +325,6 @@ export function RecipeEditor({
       setStepError({ index: invalidStepIndex })
       return
     }
-    // A display-only projection cannot replace the original grind or adopt today's grinder.
-    const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
-      ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
-    })
     // The saved origin describes the applied plan; a shown suggestion that was never taken is not a source.
     const edited = appliedPlan !== null && !samePlanFields(appliedPlan.plan, r)
     const beanChanged = initial ? r.beanId !== initial.beanId || r.beanRoastDate !== initial.beanRoastDate : false
@@ -338,27 +346,22 @@ export function RecipeEditor({
       reason: 'Параметры изменены после сохранения плана.',
     } : initial && !beanChanged ? savedOrigin : manualOrigin
     const finalized = { ...r, title: r.title.trim(), steps, grind: finalGrind, ...(planOrigin ? { planOrigin } : {}) }
-    let source = confirmedRoasterSource(finalized)
-    if (roasterEdited) {
-      source = undefined
-      if (roasterUrl.trim()) {
-        const bean = beans.find(b => b.id === r.beanId)
-        if (!readRoasterUrl(roasterUrl)) {
-          setErrorMsg('Нужна ссылка HTTPS на рецепт обжарщика.')
-          return
-        }
-        if (!bean || (bean.roastDate || undefined) !== r.beanRoastDate) {
-          setErrorMsg('Выбери конкретную партию зерна перед привязкой источника.')
-          return
-        }
-        source = makeRoasterSource(finalized, roasterUrl)
-        if (!source) {
-          setErrorMsg('Проверь, что у V60 заполнены доза, вода, температура и шаги, затем сохрани источник.')
-          return
-        }
+    if (roasterEdited && roasterUrl.trim()) {
+      const bean = beans.find(b => b.id === r.beanId)
+      if (!readRoasterUrl(roasterUrl)) {
+        setErrorMsg('Нужна ссылка HTTPS на рецепт обжарщика.')
+        return
+      }
+      if (!bean || (bean.roastDate || undefined) !== r.beanRoastDate) {
+        setErrorMsg('Выбери конкретную партию зерна перед привязкой источника.')
+        return
+      }
+      if (!roasterEdit.source) {
+        setErrorMsg('Проверь параметры V60 и подтверди ссылку для этого плана.')
+        return
       }
     }
-    const result = onSave({ ...finalized, roasterSource: source }, intent, baseline)
+    const result = onSave({ ...finalized, roasterSource: boundSource }, intent, baseline)
     let saved: boolean | void | RecipeSaveFailure
     if (result instanceof Promise) {
       savingRef.current = true
@@ -408,8 +411,10 @@ export function RecipeEditor({
   const StudyStepPanel = studyCompact ? 'details' : 'section'
   const StudyContextPanel = studyCompact ? 'details' : 'section'
 
-  const originPanel = (!initial || initialOrigin) && <section className="recipe-panel compact-origin">
+  const originPanel = (!initial || initialOrigin || boundSource) && <section className="recipe-panel compact-origin">
         <h2>Откуда рецепт</h2>
+        {boundSource && <p>Источник указан вами · {new URL(boundSource.url).hostname}. BrewMate не проверял рецепт.</p>}
+        {(!boundSource || initialOrigin || appliedPlan) && <>
         {showingUnapplied && <p><b>Текущий план: свой.</b> Подсказка ещё не применена.</p>}
         <p><b>{shownLabel}</b>{' · '}{shownSource}</p>
         <details className="compact-explainer"><summary>Почему и что учтено</summary>
@@ -427,6 +432,7 @@ export function RecipeEditor({
           <p className="small">Это справка о лоте: дозу, температуру и помол она не задаёт. «{suggestion.lot.brewing}» — назначение обжарщика, не степень обжарки.</p>
         </>}
         </details>
+        </>}
         {suggestion.lot && (!initial || initialOrigin?.kind !== 'manual') && <a className="linkBtn" href={suggestion.lot.source.url} target="_blank" rel="noopener noreferrer">Открыть карточку лота</a>}
         {!suggestion.lot && initialOrigin?.lotSourceUrl && <p className="small">
           <a href={initialOrigin.lotSourceUrl} target="_blank" rel="noopener noreferrer">Карточка лота, сохранённая с планом</a>
@@ -748,12 +754,12 @@ export function RecipeEditor({
         {initial && beanChooser}
         <label>Ссылка на рецепт обжарщика
           <input type="url" inputMode="url" maxLength={1000} value={roasterUrl}
-            onChange={event => { setRoasterEdited(true); setRoasterUrl(event.target.value); setErrorMsg('') }}
+            onChange={event => bindSource(event.target.value)}
             placeholder="https://…" />
         </label>
-        {r.roasterSource && !confirmedRoasterSource(r) && !roasterEdited && <p className="small">
+        {readRoasterUrl(roasterUrl) && !boundSource && <p className="small">
           Параметры изменились. Старый источник не закрепится за этим планом. Если новые параметры тоже взяты у обжарщика, подтверди ссылку заново.
-          <button type="button" className="linkBtn" onClick={() => setRoasterEdited(true)}>Подтвердить ссылку для нового плана</button>
+          <button type="button" className="linkBtn" onClick={() => bindSource(roasterUrl)}>Подтвердить ссылку для нового плана</button>
         </p>}
       </details>}
       {!studyCompact && errorMsg && (

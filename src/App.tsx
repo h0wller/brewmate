@@ -1,4 +1,5 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
+import { confirmedRoasterSource } from './beans/roasterPlan'
 import { planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, trialSource, unfinishedTrials } from './brewlog/cupDecision'
@@ -1051,11 +1052,13 @@ export default function App() {
   }
 
   const recipeContext = (recipe: Recipe, allowDetails = false) => {
+    const source = confirmedRoasterSource(recipe)
     const method = typeof recipe.method === 'string' && recipe.method.trim()
       ? METHODS[recipe.method as MethodKey]?.label ?? recipe.method
       : 'Метод неизвестен'
     return <div className="meta" style={{ overflowWrap: 'anywhere' }}>
       {method}{recipe.beanId && ` · ${recipeBeanLabel(recipe, beans)}`}
+      {source && <div>Источник указан вами · {new URL(source.url).hostname}. BrewMate не проверял рецепт.</div>}
       {recipe.planOrigin && (allowDetails
         ? <details className="compact-explainer timer-origin">
           <summary>Откуда: {planOriginText(recipe.planOrigin)}</summary>
