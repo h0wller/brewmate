@@ -138,8 +138,10 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   )
 
   const pickBean = (id: string) => {
+    if (id === (log.beanId ?? '')) return // keep the existing historical snapshot
     const b = beans.find(x => x.id === id)
-    set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined })
+    set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined,
+      beanRoastDate: typeof b?.roastDate === 'string' ? b.roastDate || undefined : undefined })
   }
 
   /* если зерно удалили, запись всё равно показывает сохранённое имя */
