@@ -1,3 +1,4 @@
+import { expectControlContrast } from './control-contrast'
 import { expect,test } from '@playwright/test'
 
 const recipe = {id:'existing',title:'V60',method:'v60',doseG:15,waterG:240,tempC:92,steps:[{duration:30,pourTo:240}],createdAt:1,updatedAt:2}
@@ -86,6 +87,8 @@ for (const width of [320,390]) test('Drogheria manual reading without inferred c
   const source=page.getByLabel('Исходная настройка')
   await expect(source).toHaveValue('')
   await source.fill('24')
+  await expectControlContrast(source)
+  await expectControlContrast(manual)
   const note=page.getByText(/Для Drogheria нет проверенного перевода/)
   await expect(note).toBeVisible()
   await expect(page.getByText(/3[.,]8 дел/)).toHaveCount(0)

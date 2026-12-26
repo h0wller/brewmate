@@ -64,7 +64,7 @@ export function GrinderConverter({
             {fromGrinder?.label ?? fromId} {showSearchFrom ? '▲' : '▼'}
           </button>
           <input
-            style={{ width: 100, textAlign: 'center', fontWeight: 'bold' }}
+            style={{ width: 100, minHeight: 44, color: '#17201d', background: '#fff', textAlign: 'center', fontWeight: 'bold' }}
             value={fromValue}
             onChange={e => setFromValue(e.target.value)}
             aria-label="Исходная настройка" placeholder="Значение"
@@ -211,7 +211,7 @@ export function GrinderConverter({
           )}
         </div>
       ) : (
-        <div className="small" style={{ textAlign: 'center', color: '#ff6961' }}>
+        <div className="small" style={{ textAlign: 'center', color: '#f7e6cb' }}>
           {fromId === 'eureka-drogheria' || toId === 'eureka-drogheria'
             ? 'Для Drogheria нет проверенного перевода. Запиши деления своей шкалы вручную.'
             : !fromScale || !toScale ? 'Для этой модели нет проверенного перевода.'
