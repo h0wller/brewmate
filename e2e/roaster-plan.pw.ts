@@ -89,3 +89,17 @@ for (const stale of [false, true]) {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!).length)).toBe(1)
   })
 }
+
+test('Switch discards a hidden V60 source draft when taking new settings', async ({ page }) => {
+  await page.goto('/#/brew/new')
+  await page.getByText('Источник: рецепт обжарщика', { exact: true }).click()
+  await page.getByLabel('Ссылка на рецепт обжарщика').fill('bad link')
+  await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('hario-switch')
+  await page.getByRole('button', { name: 'Взять настройки' }).click()
+  await page.getByLabel('Название', { exact: true }).fill('Проба Switch')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page).toHaveURL(/#\/recipes$/)
+  const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+  expect(saved.method).toBe('hario-switch')
+  expect(saved.roasterSource).toBeUndefined()
+})

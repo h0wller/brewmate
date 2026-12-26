@@ -209,6 +209,7 @@ export function RecipeEditor({
       return
     }
     setOfferError('')
+    if (method !== 'v60') setRoasterEdit(undefined)
     const { doseG, waterG, tempC, steps, waterTdsBand } = plan
     update({ ...r, method, doseG, waterG, tempC, steps, grind: offeredGrind,
       waterTdsBand: waterTdsBand ?? r.waterTdsBand,
