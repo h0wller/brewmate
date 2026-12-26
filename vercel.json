@@ -24,6 +24,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "checkpoint/*": false,
       "dot/unified-brew-guidance-20261225": false,
       "dot/ocr-partial-label-recovery": false,
       "dot/companion-extraction-context": false,
