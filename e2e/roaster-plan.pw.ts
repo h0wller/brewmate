@@ -24,7 +24,14 @@ for (const stale of [false, true]) {
     await expect(page).toHaveURL(/#\/recipes$/)
     const pick = async (id: string) => {
       await page.goto('/#/beans/' + id)
-      await page.getByRole('button', { name: 'V60', exact: true }).click()
+      await expect(page.locator('.bean-brew-selection')).toBeVisible()
+      const method = page.getByRole('combobox', { name: 'Метод заваривания' })
+      if (await method.isVisible()) {
+        await method.selectOption('v60')
+        await page.getByText('Частые дозы', { exact: true }).click()
+      } else {
+        await page.getByRole('button', { name: 'V60', exact: true }).click()
+      }
       await page.getByRole('button', { name: '15 г', exact: true }).click()
     }
     const card = page.getByRole('region', { name: 'Рецепт обжарщика для этой партии' })

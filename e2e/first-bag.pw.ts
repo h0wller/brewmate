@@ -259,6 +259,8 @@ test('V60 saves a simple water choice without guessing chemistry or adding a pro
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].waterSnapshot))
     .toEqual({ name: 'Бутилированная без газа' })
   expect(await page.evaluate(() => localStorage.getItem('brewmate.water-profiles.v1'))).toBeNull()
+  const mark = page.getByText(/^Отметка чашки ·/)
+  if (await mark.isVisible()) await mark.click()
   await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
   await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
   await expect(water).toHaveValue('')
