@@ -31,7 +31,7 @@ import { PLAN_ORIGIN_LABEL, editedSource } from './planOrigin'
 
 type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 interface AppliedPlan {
-  fromCup: boolean
+  fromStoredPlan: boolean
   kind: 'history' | 'roaster' | 'base'
   source: string
   reason: string
@@ -47,8 +47,8 @@ const samePlanFields = (a: PlanFields, b: PlanFields) =>
 
 const historyGrindChanged = 'Профиль кофемолки изменился или не подтверждён. Обновите редактор и выберите настройки заново.'
 
-// Read only: a stale editor must not copy a cup's old setting after another tab changes the grinder.
-function cupGrindStillCurrent(grind: Grind | undefined) {
+// Read only: a stale editor must not copy a stored setting after another tab changes the grinder.
+function storedGrindStillCurrent(grind: Grind | undefined) {
   if (!grind?.setting && !grind?.grinder) return true
   const confirmed = readConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable)
   return confirmed.raw !== undefined && sameGrinderProfile(grind.grinder, confirmed.value.grinder)
@@ -203,7 +203,7 @@ export function RecipeEditor({
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
 
   const takeSettings = () => {
-    if (suggestion.logId && !cupGrindStillCurrent(plan.grind)) {
+    if (historical && !storedGrindStillCurrent(plan.grind)) {
       setOfferError(historyGrindChanged)
       return
     }
@@ -215,7 +215,7 @@ export function RecipeEditor({
     setLockedRatio(ratioOf(doseG, waterG) ?? 16)
     setBorrowedGrind(historical)
     setAppliedPlan({
-      fromCup: suggestion.logId !== undefined,
+      fromStoredPlan: historical,
       kind: suggestion.kind, source: suggestion.source, reason: suggestion.reason,
       considered: suggestion.considered,
       ...(suggestion.lot ? { lotSourceUrl: suggestion.lot.source.url } : {}),
@@ -292,8 +292,8 @@ export function RecipeEditor({
         return
       }
     }
-    if (appliedPlan?.fromCup && JSON.stringify(r.grind) === JSON.stringify(appliedPlan.plan.grind) &&
-        !cupGrindStillCurrent(r.grind)) {
+    if (appliedPlan?.fromStoredPlan && stableJson(r.grind) === stableJson(appliedPlan.plan.grind) &&
+        !storedGrindStillCurrent(r.grind)) {
       setErrorMsg(historyGrindChanged)
       return
     }
