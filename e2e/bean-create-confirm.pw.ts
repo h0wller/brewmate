@@ -59,7 +59,7 @@ test('library confirms a scanned bag only after review, and retries a refused wr
   await page.goto('/#/beans')
   await page.getByRole('button', { name: 'Добавить зерно' }).click()
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Выбрать фото' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Галерея', exact: true }).click()])
   await chooser.setFiles({ name: 'bag.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64') })
   await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
   await expect(bag.getByLabel('Название зерна')).toHaveValue('Индонезия')
