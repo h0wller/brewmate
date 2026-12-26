@@ -643,7 +643,9 @@ for(const width of [320,390]) test('RecipeEditor keeps personal UUID separate fr
     await button('Eureka Drogheria MCD4').click()
     await expect(setting).toHaveValue(accept?'':'23 клика')
   }
+  await expect(page.getByRole('button',{name:/Перевести из другой кофемолки/})).toHaveCount(0)
   await setting.fill('6,5')
+  await expect(setting).toHaveAccessibleDescription(/Деления Drogheria/)
   await setting.evaluate(el=>el.scrollIntoView({block:'center'}))
   await page.screenshot({path:info.outputPath('editor.png')})
   await page.getByLabel('Название',{exact:true}).fill('Проба')

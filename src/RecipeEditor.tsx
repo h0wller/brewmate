@@ -272,6 +272,7 @@ export function RecipeEditor({
     setAppliedProfileSetting(undefined)
   }
   const chosenGrinder = grind.grinder ?? (borrowedGrind ? undefined : profile.grinder)
+  const manualDial = chosenGrinder?.id === 'eureka-drogheria'
   const offerForSize = !initial && !preset && !borrowedGrind && !grind.setting && !grind.grinder &&
     profile.grinder && r.method === 'v60' ? grind.size ?? METHODS.v60.size : undefined
   const personal = offerForSize ? grindFor(profile, offerForSize).setting : profileView.offer
@@ -693,9 +694,9 @@ export function RecipeEditor({
         </div>
         <div className="row">
           <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-          <input id={settingId} readOnly={protectedGrind} value={grind.setting ?? ''}
+          <input id={settingId} aria-describedby={manualDial ? settingId + '-unit' : undefined} readOnly={protectedGrind} value={grind.setting ?? ''}
             onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
-            placeholder={chosenGrinder?.id === 'eureka-drogheria' ? 'Деления шкалы' : 'Значение на твоей шкале'} />
+            placeholder={manualDial ? 'Деления шкалы' : 'Значение на твоей шкале'} />
         </div>
         {initial && !protectedGrind && (
           <div aria-live="polite">
@@ -735,41 +736,45 @@ export function RecipeEditor({
           </div>
         )}
 
-        <div style={{ marginBottom: 10 }}>
-          <button
-            type="button"
-            className="chip"
-            style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
-            disabled={protectedGrind}
-            ref={converterToggle}
-            aria-expanded={showConverter}
-            onClick={() => setShowConverter(s => !s)}
-          >
-            {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
-          </button>
-        </div>
-
-        {showConverter && (
-          <div style={{ marginBottom: 12 }}>
-            <GrinderConverter
-              defaultFrom="comandante-c40"
-              defaultTo={chosenGrinder?.id}
-              targetRedClix={sameGrinderProfile(chosenGrinder, profile.grinder) && profile.redClix}
-              onApply={(setting, targetGId) => {
-                setAppliedProfileSetting(undefined)
-                set({
-                  grind: {
-                    ...grind,
-                    setting,
-                    grinder: targetGId === chosenGrinder?.id ? chosenGrinder : { id: targetGId },
-                  },
-                })
-                closeConverter()
-              }}
-              onClose={closeConverter}
-            />
+        {manualDial ? (
+          <p className="small" id={settingId + '-unit'}>Деления Drogheria. Перевод из кликов не подтверждён.</p>
+        ) : <>
+          <div style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className="chip"
+              style={{ background: '#2c2c31', color: '#82b4ff', fontSize: 13, padding: '5px 12px' }}
+              disabled={protectedGrind}
+              ref={converterToggle}
+              aria-expanded={showConverter}
+              onClick={() => setShowConverter(s => !s)}
+            >
+              {showConverter ? '▲ Скрыть конвертер помола' : '🔄 Перевести из другой кофемолки'}
+            </button>
           </div>
-        )}
+
+          {showConverter && (
+            <div style={{ marginBottom: 12 }}>
+              <GrinderConverter
+                defaultFrom="comandante-c40"
+                defaultTo={chosenGrinder?.id}
+                targetRedClix={sameGrinderProfile(chosenGrinder, profile.grinder) && profile.redClix}
+                onApply={(setting, targetGId) => {
+                  setAppliedProfileSetting(undefined)
+                  set({
+                    grind: {
+                      ...grind,
+                      setting,
+                      grinder: targetGId === chosenGrinder?.id ? chosenGrinder : { id: targetGId },
+                    },
+                  })
+                  closeConverter()
+                }}
+                onClose={closeConverter}
+              />
+            </div>
+          )}
+        </>}
 
       </StudyContextPanel>
       {studyCompact && <div className="study-save-row">{saveAction}
