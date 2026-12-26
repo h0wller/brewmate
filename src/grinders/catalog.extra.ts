@@ -30,7 +30,7 @@ export const EXTRA_GRINDERS: CatalogGrinder[] = [
   { "id": "df64v", "label": "DF64V" },
   { "id": "df83", "label": "DF83 V2", "aliases": ["turin-df83-v2", "df83v"] },
   { "id": "eureka-atom-75", "label": "Eureka Atom 75" },
-  { "id": "eureka-drogheria", "label": "Eureka Drogheria MCD4" },
+  { "id": "eureka-drogheria", "label": "Eureka Drogheria MCD4", "aliases": ["EDR85023", "Drogheria 85", "MCD4-85"] },
   { "id": "eureka-mignon-crono", "label": "Eureka Mignon Crono / Filtro" },
   { "id": "eureka-mignon-libra", "label": "Eureka Mignon Libra" },
   { "id": "eureka-mignon-silenzio", "label": "Eureka Mignon Silenzio" },
