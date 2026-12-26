@@ -106,9 +106,14 @@ for (const width of [320, 390]) {
     await button('Старт').click()
     await page.clock.fastForward(181000)
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toBeVisible()
     if (width === 320) {
+      const mark = page.locator('details:not([open]) > summary').filter({ hasText: /^Отметка чашки ·/ })
+      if (await mark.isVisible()) await mark.click()
       await button('Повторить').click()
     } else {
+      const rating = page.locator('details:not([open]) > summary').filter({ hasText: /^Оценка ·/ })
+      if (await rating.isVisible()) await rating.click()
       await button('Оценка: 4 из 5').click()
       await button('Баланс').click()
       await expect(button('Баланс')).toHaveAttribute('aria-pressed', 'true')
