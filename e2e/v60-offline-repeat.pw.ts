@@ -5,6 +5,16 @@ import { chromium, expect, test, webkit } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
 
+const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+
+// The study build folds the rating and the stored cup mark into <details>.
+async function reveal(page: Page, block: 'guided-stored-decision' | 'study-rating') {
+  if (!study) return
+  const frame = page.locator('details.' + block)
+  await expect(frame).toBeVisible()
+  if ((await frame.getAttribute('open')) === null) await frame.locator('> summary').click()
+}
+
 async function openManual(page: Page) {
   const field = page.getByRole('combobox', { name: 'Что изменить' })
   if (!(await field.isVisible())) await page.getByText('Настроить вручную', { exact: true }).click()
@@ -75,6 +85,7 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
       beanId: 'lot', beanRoastDate: '2026-05-01', method: 'v60', grind: { setting: '24 клика' },
     })
     const saved = await raw()
+    await reveal(page, 'guided-stored-decision')
     await page.getByRole('button', { name: 'Повторить', exact: true }).click()
     await page.getByRole('button', { name: 'Сохранить удачный план', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
@@ -113,9 +124,12 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
       waterG: second.waterG, doseG: second.doseG, tempC: second.tempC, steps: second.steps,
     })
     await page.goto('/#/journal/' + second.id)
+    await reveal(page, 'guided-stored-decision')
     await expect(page.getByRole('button', { name: 'Повторить', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await reveal(page, 'guided-stored-decision')
     await page.getByRole('button', { name: 'Повторить', exact: true }).click()
     expect(await raw()).toBe(saved)
+    await reveal(page, 'guided-stored-decision')
     await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Старт', exact: true })).toBeEnabled()
     const repeatId = decodeURIComponent(new URL(page.url()).hash.split('/').at(-1)!)
@@ -156,6 +170,7 @@ test('quick local decision → manual dose trial → compare → save plan offli
   }
   await brew()
   const [first] = await logs()
+  await reveal(page, 'guided-stored-decision')
   await button('Не повторять').click()
   await expect(button('Не повторять')).toHaveAttribute('aria-pressed', 'true')
   await button('Доработать').click()
@@ -179,8 +194,10 @@ test('quick local decision → manual dose trial → compare → save plan offli
   expect(both).toHaveLength(2)
   expect(both[1]).toEqual(first)
   for (const key of ['taste', 'rating', 'finalG', 'curve', 'decision']) expect(both[0]).not.toHaveProperty(key)
+  await reveal(page, 'guided-stored-decision')
   await button('Повторить').click()
   await page.reload()
+  await reveal(page, 'guided-stored-decision')
   await expect(button('Повторить')).toHaveAttribute('aria-pressed', 'true')
   await page.getByText('Сравнить с исходной чашкой').press('Enter')
   await expect(page.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
@@ -205,6 +222,7 @@ test('quick local decision → manual dose trial → compare → save plan offli
   expect(await logs()).toEqual(both)
   expect(await recipes()).toEqual(beforeCalculation)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await reveal(page, 'guided-stored-decision')
   await button('Сохранить удачный план').click()
   await expect(button('Старт')).toBeEnabled()
   const [saved] = await recipes()
@@ -212,6 +230,7 @@ test('quick local decision → manual dose trial → compare → save plan offli
   expect(saved.id).not.toBe(candidate.id)
   const savedRecipes = await recipes()
   await page.goto('/#/journal/' + both[0].id)
+  await reveal(page, 'guided-stored-decision')
   await button('Сохранить удачный план').click()
   await expect(button('Старт')).toBeEnabled()
   expect(page.url()).toContain(saved.id)
@@ -233,6 +252,7 @@ test('trial checks fresh source, markers and recipe write before retaining a lin
   await page.reload()
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await reveal(page, 'guided-stored-decision')
   await button('Доработать').click()
   const field = await openManual(page)
   await field.selectOption('doseG')
@@ -307,6 +327,7 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await button('Старт').click()
     await page.clock.fastForward(181_000)
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await reveal(page, 'guided-stored-decision')
     await button('Повторить').click()
     await button('Сохранить удачный план').click()
     await expect(button('Старт')).toBeEnabled()
@@ -404,6 +425,7 @@ test('V60 saved grinder is never inferred from the current profile', async ({ pa
   await page.getByRole('button', { name: 'Старт', exact: true }).click()
   await page.clock.fastForward(91_000)
   await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await reveal(page, 'guided-stored-decision')
   await page.getByRole('button', { name: 'Доработать', exact: true }).click()
   const fields = await openManual(page)
   await expect(fields.locator('option')).toHaveText(['Выберите параметр', 'Дозу кофе', 'Температуру воды', 'Профиль воды'])
@@ -455,6 +477,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     const fromBean = async () => {
       await page.goto('/#/beans/lot')
       await page.getByRole('region', { name: 'Удачная чашка V60' }).getByRole('link', { name: 'Изменить один параметр' }).click()
+      await reveal(page, 'guided-stored-decision')
       await expect(button('Повторить')).toHaveAttribute('aria-pressed', 'true')
     }
     await fromBean()
@@ -546,9 +569,11 @@ for (const width of [320, 390]) test(`rated V60 → choose one change → idle t
   if (await button('Понятно').isVisible()) await button('Понятно').click()
   const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
   const recipes = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]') as Recipe[])
+  await reveal(page, 'study-rating')
   await button('Оценка: 4 из 5').click()
   await expect.poll(async () => (await logs())[0].rating).toBe(4)
   const rated = await logs()
+  await reveal(page, 'guided-stored-decision')
   await button('Доработать').click()
   await expect(page.locator('.taste-guided')).toContainText('Что понравилось?')
   await expect(page.locator('.taste-guided')).toContainText('Что хочется улучшить?')
