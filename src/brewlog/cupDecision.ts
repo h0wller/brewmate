@@ -38,7 +38,8 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export type TrialField = 'doseG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
+/** `doseOnlyG` (Switch) keeps water and steps; `doseG` rescales them by the ratio. */
+export type TrialField = 'doseG' | 'doseOnlyG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
 type TrialValue = number | string | WaterSnapshot | undefined
 
 export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
@@ -61,6 +62,14 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
     return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
       value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
   }
+  if (field === 'doseOnlyG') {
+    // New guided fallback must have a complete readable source plan. The
+    // existing manual doseG scaling contract is intentionally unchanged.
+    if (plan.method !== 'hario-switch' || typeof value !== 'number' || !Number.isFinite(value) ||
+      value <= 0 || value >= plan.doseG) return false
+    const source = repeatPlanFromLog({ ...plan, id: '', createdAt: 0 })
+    return !!source && (plan.waterPlan === undefined || source.waterPlan !== undefined) && largestClosedPour(plan) !== undefined
+  }
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value === plan[field]) return false
   if (plan.method === 'hario-switch') {
     if (field === 'tempC') return false
@@ -82,6 +91,7 @@ export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, creat
     const target = waterSnapshot(value)
     return { ...recipe, waterPlan: target, waterTrialTarget: target }
   }
+  if (field === 'doseOnlyG' && typeof value === 'number') return { ...recipe, doseG: value }
   if (plan.method === 'hario-switch' && typeof value === 'number') {
     const scaled = field === 'doseG'
       ? fromDose({ water: plan.waterG, steps: plan.steps }, plan.waterG / plan.doseG, value)
@@ -95,12 +105,18 @@ export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, creat
 // A linked cup can differ from its source in more than the chosen variable.
 export function switchTrialField(source: RepeatPlan, next: RepeatPlan) {
   if (source.method !== 'hario-switch' || next.method !== source.method) return
-  const field = source.doseG !== next.doseG ? 'doseG' : source.waterG !== next.waterG ? 'waterG' : 'grind'
-  const value = field === 'grind' ? next.grind?.setting : next[field]
-  const expected = makeTrial(source, value, '', 0, field, next.grind?.grinder)
-  if (!expected) return
-  const plan = repeatPlanFromLog(expected)
-  if (plan && JSON.stringify(plan) === JSON.stringify({ ...next, title: plan.title })) return field
+  // A tiny scaled dose can round back to exactly the original water and
+  // steps. Classify the actual unchanged plan, not an unobservable intent.
+  const sameWaterAndSteps = source.waterG === next.waterG && JSON.stringify(source.steps) === JSON.stringify(next.steps)
+  const fields: TrialField[] = source.doseG !== next.doseG
+    ? (sameWaterAndSteps ? ['doseOnlyG', 'doseG'] : ['doseG', 'doseOnlyG'])
+    : source.waterG !== next.waterG ? ['waterG'] : ['grind']
+  return fields.find(field => {
+    const value = field === 'grind' ? next.grind?.setting : field === 'waterG' ? next.waterG : next.doseG
+    const expected = makeTrial(source, value, '', 0, field, next.grind?.grinder)
+    const plan = expected && repeatPlanFromLog(expected)
+    return !!plan && JSON.stringify(plan) === JSON.stringify({ ...next, title: plan.title })
+  })
 }
 
 function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
@@ -295,10 +311,16 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
       const before = largestClosedPour(plan)
       const after = largestClosedPour(next)
       const bothKnown = before !== undefined && after !== undefined
-      if (next.waterG > plan.waterG && (!bothKnown || after > before)) return {
-        kind: 'none', title: 'Не предлагаю увеличивать залив',
-        reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
-          'Вместимость воронки не подтверждена.',
+      if (next.waterG > plan.waterG && (!bothKnown || after > before)) {
+        // More water does not fit for sure; less coffee at the same water adds nothing to the funnel.
+        const dose = round1(plan.doseG * 0.95)
+        if (validChange(plan, 'doseOnlyG', dose)) return trial('doseOnlyG', dose, title,
+          'Залив увеличивать не предлагаю, поэтому меняем только кофе: вода, шаги и клапан те же. Помол по плану не меняется; фактические клики этим не подтверждены. Крепость может снизиться; вкус, тело и экстракция не гарантированы.')
+        return {
+          kind: 'none', title: 'Не предлагаю увеличивать залив',
+          reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
+            'Вместимость воронки не подтверждена.',
+        }
       }
       if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
     }
@@ -310,7 +332,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         ? [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, 'помол', 'шаги пролива']
         : field === 'waterG'
           ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
-          : [`вода ${plan.waterG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'шаги пролива'],
+          : [`вода ${plan.waterG} г`, ...(field === 'doseOnlyG' ? ['шаги и клапан'] : []), plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', field === 'doseOnlyG' ? 'помол по плану не меняется' : 'помол', ...(field === 'doseOnlyG' ? [] : ['шаги пролива'])],
       compare: answers.improve === 'too-weak'
         ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
         : field === 'waterG'

@@ -9,7 +9,9 @@ import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
-import { canRepeatStoredPlan, loadRecipeListSnapshot, readStoredDeleted, uid } from './storage'
+import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
+import { triedCups, triedWitness } from './brewlog/triedTrials'
+import { fmtDate } from './brewlog/format'
 import { navigate } from './useRoute'
 import { SwitchTrialPreview } from './SwitchTrialPreview'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -24,6 +26,18 @@ const trialInput = {
   tempC: { label: 'Новая температура воды, °C', action: 'Создать пробу с новой температурой' },
   waterG: { label: 'Новая масса воды, г', action: 'Создать пробу с новой пропорцией' },
   grind: { label: 'Новая настройка помола', action: 'Создать пробу с новым помолом' },
+}
+
+// Cups the user deleted are not evidence. Throws if the deletion map is unreadable.
+function liveCups(rows: BrewLog[]) {
+  const deleted = readStoredDeleted()
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (!row || typeof row.id !== 'string' || !row.id || ids.has(row.id)) throw new Error('Ambiguous journal identities')
+    ids.add(row.id)
+  }
+  return rows.filter(row => row && typeof row.id === 'string' &&
+    !(Object.hasOwn(deleted, row.id) && deleted[row.id] >= (row.updatedAt ?? 0)))
 }
 
 // A separate, optional tasting experiment. Opening the conditional
@@ -62,7 +76,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   // A transient answer is not a persisted repeat decision. A generic pair
   // intent already means the user wants a new trial.
   const [wantsChange, setWantsChange] = useState<boolean | undefined>()
-  const [field, setField] = useState<TrialField | ''>(chooseField ? '' : 'doseG')
+  const [field, setField] = useState<Exclude<TrialField, 'doseOnlyG'> | ''>(chooseField ? '' : 'doseG')
   const [grinder, setGrinder] = useState(() => loadProfile().grinder)
   const grindAvailable = canAdjustGrind(plan, grinder)
   const temperature = field === 'tempC'
@@ -141,7 +155,23 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const duplicateFor = (f: TrialField, v: typeof value, pendingTrials = resumeTrial?.recipes) => pendingTrials?.find(r =>
     f === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, waterSnapshot(v))
       : f === 'grind' ? sameSetting(r.grind?.setting ?? '', String(v))
-        : f === 'waterG' ? r.doseG === plan.doseG && r.waterG === v : r[f] === v)
+        : f === 'waterG' ? r.doseG === plan.doseG && r.waterG === v
+          : f === 'doseOnlyG' ? r.doseG === v && r.waterG === plan.waterG
+            // Same dose with the water left alone is a different experiment on Switch.
+            : f === 'doseG' && isSwitch ? r.doseG === v && r.waterG === Math.round(Number(v) * (plan.waterG / plan.doseG)) : r[f] === v)
+  // Set when a click finds that the journal moved on since the proposal was shown.
+  const [reread, setReread] = useState<BrewLog[]>()
+  const triedFor = (f: TrialField, v: typeof value, rows: BrewLog[]) => {
+    const next = makeTrial(plan, v, 'preview', 0, f, grinder, sourceWater)
+    const source = rows.find(row => row.id === log.id && row.createdAt === log.createdAt)
+    return next && source ? triedCups(next, source, rows) : []
+  }
+  const shownJournal = () => {
+    try {
+      const entries = reread ?? readJournalForBackup().entries
+      return entries ? liveCups(entries) : []
+    } catch { return [] }
+  }
   const duplicate = showTrial && chooseField && field && valid ? duplicateFor(field, value) : undefined
   const guidedGrindProposal = tasteProposal?.kind === 'manual-grind' ? tasteProposal : undefined
   const guidedValue = guidedGrind.trim()
@@ -149,7 +179,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const guidedDuplicate = guidedValid ? duplicateFor('grind', guidedValue) : undefined
   const pending = duplicate || resumeTrial?.recipes.find(r => r.id === selectedId) || resumeTrial?.recipes[0]
   const trialLabel = (recipe: Recipe) => {
-    if (recipe.doseG !== plan.doseG) return `${recipe.doseG} г`
+    if (recipe.doseG !== plan.doseG)
+      return `${recipe.doseG} г${isSwitch && recipe.waterG === plan.waterG ? ' · вода та же' : ''}`
     if (recipe.waterG !== plan.waterG) return `вода · ${recipe.waterG} г`
     if (recipe.tempC !== plan.tempC) return `${recipe.tempC} °C`
     if (recipe.waterTrialTarget) return `вода · ${recipe.waterTrialTarget.name}`
@@ -169,7 +200,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     setError('')
   }
 
-  function startTrial(override?: { field: TrialField; value: typeof value }) {
+  // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
+  function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -205,9 +237,32 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       setError('Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.')
       return
     }
+    let freshJournal = history
+    if (override) {
+      let fresh: BrewLog[] | null = null
+      try {
+        const entries = readJournalForBackup().entries
+        fresh = entries && liveCups(entries)
+      } catch { /* Unreadable journal: refuse below. */ }
+      if (!fresh) {
+        setError('Не удалось перечитать журнал. Проба не создана.')
+        return
+      }
+      const freshSource = fresh.filter(cup => cup.id === log.id && cup.createdAt === log.createdAt)
+      if (freshSource.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(freshSource) !== triedWitness([log])) {
+        setError('Исходная чашка изменилась. Обновите журнал перед новой пробой.')
+        return
+      }
+      freshJournal = fresh
+      if (triedWitness(triedCups(recipe, freshSource[0], fresh)) !== override.seen) {
+        setReread(fresh)
+        setError('Журнал изменился. Проба не создана: проверь настройки и реши заново.')
+        return
+      }
+    }
     // This tab's recipe list can be behind: name the conflict instead of
     // letting the guarded write report it as a full or broken storage.
-    const elsewhere = unfinishedTrials(log, loadRecipeListSnapshot().recipes, history, currentGrinder)
+    const elsewhere = unfinishedTrials(log, loadRecipeListSnapshot().recipes, freshJournal, currentGrinder)
       .filter(item => !Object.hasOwn(readStoredDeleted(), item.id))
     if (duplicateFor(trialField, trialValue, elsewhere)) {
       setError('Такая проба уже создана в другой вкладке. Обновите страницу, чтобы продолжить её.')
@@ -300,7 +355,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       {isSwitch && !field && <p className="small">Слишком крепко? Попробуйте другую пропорцию. Для другой порции измените дозу кофе.</p>}
       <label>Что изменить
         <select className="select" value={field} onChange={event => {
-          const next = event.target.value as TrialField
+          const next = event.target.value as Exclude<TrialField, 'doseOnlyG'>
           setField(next)
           setDraft('')
           setError('')
@@ -390,6 +445,42 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
 
   const trialProposal = tasteProposal?.kind === 'trial' ? tasteProposal : undefined
   const trialDuplicate = trialProposal ? duplicateFor(trialProposal.field, trialProposal.value) : undefined
+  const journal = trialProposal || guidedValid ? shownJournal() : []
+  const tried = trialProposal ? triedFor(trialProposal.field, trialProposal.value, journal) : []
+  const guidedTried = guidedValid ? triedFor('grind', guidedValue, journal) : []
+  function openTried(cups: BrewLog[], f: TrialField, v: typeof value) {
+    let fresh: BrewLog[] | null = null
+    try {
+      const entries = readJournalForBackup().entries
+      fresh = entries && liveCups(entries)
+    } catch { /* Do not navigate using stale history. */ }
+    if (!fresh) {
+      setError('Не удалось перечитать журнал. Чашка не открыта.')
+      return
+    }
+    const source = fresh.filter(cup => cup.id === log.id && cup.createdAt === log.createdAt)
+    const next = makeTrial(plan, v, 'preview', 0, f, loadProfile().grinder, sourceWater)
+    const matches = next && source.length === 1 && canRepeatStoredPlan(log) &&
+      triedWitness(source) === triedWitness([log]) ? triedCups(next, source[0], fresh) : []
+    if (triedWitness(matches) !== triedWitness(cups)) {
+      setReread(fresh)
+      setError('Прошлая чашка или исходная запись изменилась. Чашка не открыта: проверь журнал.')
+      return
+    }
+    if (history.some(cup => triedWitness([cup]) === triedWitness([cups[0]])))
+      navigate({ name: 'entry', id: cups[0].id })
+    else window.location.reload()
+  }
+  const triedNote = (cups: BrewLog[], f: TrialField, v: typeof value) => cups.length > 0 && <div role="status">
+    <p className="small">Прошлая чашка с такими же записанными настройками: <b>{fmtDate(cups[0].startedAt)}</b>
+      {cups.length > 1 && ` · всего таких: ${cups.length}`}. Повторить можно.</p>
+    <button type="button" className="linkBtn" onClick={() => openTried(cups, f, v)}>
+      {history.some(cup => triedWitness([cup]) === triedWitness([cups[0]]))
+        ? 'Открыть ту чашку' : 'Обновить журнал, чтобы открыть чашку'}
+    </button>
+  </div>
+  const trialAction = tried.length ? 'Всё равно повторить' : 'Попробовать этот вариант'
+  const grindAction = guidedTried.length ? 'Всё равно повторить' : 'Попробовать более крупный помол'
   const startProposed = trialProposal
     ? () => {
       // Recompute against current profile before acting on the displayed hypothesis.
@@ -398,7 +489,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         setError('Предложение изменилось. Выберите цель заново.')
         return
       }
-      startTrial({ field: fresh.field, value: fresh.value })
+      startTrial({ field: fresh.field, value: fresh.value, seen: triedWitness(tried) })
     }
     : undefined
 
@@ -408,11 +499,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
   </div>
   const GoalFrame = guidedFirst ? 'details' : Fragment
-  const numericField = trialProposal?.field === 'doseG' || trialProposal?.field === 'waterG' || trialProposal?.field === 'tempC' ? trialProposal.field : undefined
+  const numericField = trialProposal?.field === 'doseOnlyG' ? 'doseG' : trialProposal?.field === 'doseG' || trialProposal?.field === 'waterG' || trialProposal?.field === 'tempC' ? trialProposal.field : undefined
   const numericSuffix = numericField === 'tempC' ? ' °C' : ' г'
   const numericBefore = numericField ? planValue(plan, numericField, numericSuffix) : undefined
   const briefReason = trialProposal && (effectiveImprove === 'too-strong' || effectiveImprove === 'too-weak')
-    ? numericField === 'doseG' ? (trialProposal.value < plan.doseG ? 'Меньше кофе при той же воде: проверим крепость.' : 'Больше кофе при той же воде: проверим насыщенность и тело.')
+    ? trialProposal.field === 'doseOnlyG' ? 'Меньше кофе, вода и клапан те же: проверим крепость. Залив не растёт. Помол по плану не меняется.'
+      : numericField === 'doseG' ? (trialProposal.value < plan.doseG ? 'Меньше кофе при той же воде: проверим крепость.' : 'Больше кофе при той же воде: проверим насыщенность и тело.')
       : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Меньше воды при той же дозе: проверим насыщенность и тело.' : 'Больше воды при той же дозе: проверим крепость.')
         : trialProposal.why
     : trialProposal?.why
@@ -477,7 +569,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           aria-pressed={clarify === option.value} onClick={() => setClarify(option.value)}>{option.label}</button>)}
       </fieldset>}
       {trialProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"}>
-        <p className="small"><b>Enso предлагает</b></p>
+        <p className="small"><b>{tried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
         <h3>{trialProposal.title}</h3>
         {guidedFirst && numericField ? <div className="guided-parameter">
           <span>{numericField === 'doseG' ? 'Кофе' : numericField === 'waterG' ? 'Вода' : 'Температура'}</span>
@@ -493,10 +585,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </>}
         {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
         {trialDuplicate && <p role="status">Такая проба уже есть.</p>}
+        {triedNote(tried, trialProposal.field, trialProposal.value)}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
           {trialDuplicate
             ? <button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button>
-            : <button type="button" className="btn" onClick={() => startProposed?.()}>Попробовать этот вариант</button>}
+            : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
           {declineAction}
         </div>
         <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
@@ -508,7 +601,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </details>
       </div>}
       {trialProposal && !guidedFirst && <div className="taste-trial">
-        <p className="small"><b>Enso предлагает</b></p>
+        <p className="small"><b>{tried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
         <h3>{trialProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
@@ -521,12 +614,13 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
         </details>
         {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
+        {triedNote(tried, trialProposal.field, trialProposal.value)}
         {trialDuplicate
           ? <><p role="status">Такая проба уже есть.</p><button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button></>
-          : <button type="button" className="btn" onClick={() => startProposed?.()}>Попробовать этот вариант</button>}
+          : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
       </div>}
       {guidedGrindProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"}>
-        <p className="small"><b>Enso предлагает</b></p>
+        <p className="small"><b>{guidedTried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
         <h3>{guidedGrindProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
@@ -541,10 +635,11 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
         </label>
         {guidedDuplicate && <p role="status">Такая проба уже есть. Продолжи её.</p>}
+        {triedNote(guidedTried, 'grind', guidedValue)}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
           {guidedDuplicate
             ? <button type="button" className="btn" onClick={() => resumeExact(guidedDuplicate.id)}>Продолжить этот вариант · {trialLabel(guidedDuplicate)}</button>
-            : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue})}>Попробовать более крупный помол</button>}
+            : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue, seen: triedWitness(guidedTried)})}>{grindAction}</button>}
           {declineAction}
         </div>
         <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
@@ -554,7 +649,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </details>
       </div>}
       {guidedGrindProposal && !guidedFirst && <div className="taste-trial">
-        <p className="small"><b>Enso предлагает</b></p>
+        <p className="small"><b>{guidedTried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
         <h3>{guidedGrindProposal.title}</h3>
         <dl>
           <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
@@ -571,9 +666,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
             onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
         </label>
+        {triedNote(guidedTried, 'grind', guidedValue)}
         {guidedDuplicate
           ? <><p role="status">Такая проба уже есть. Продолжи её.</p><button type="button" className="btn" onClick={() => resumeExact(guidedDuplicate.id)}>Продолжить этот вариант · {trialLabel(guidedDuplicate)}</button></>
-          : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue})}>Попробовать более крупный помол</button>}
+          : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue, seen: triedWitness(guidedTried)})}>{grindAction}</button>}
       </div>}
       {tasteProposal?.kind === 'none' && <>
         <p className="small"><b>{tasteProposal.title}.</b> {tasteProposal.reason}</p>

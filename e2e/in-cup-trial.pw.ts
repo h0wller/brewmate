@@ -47,7 +47,7 @@ for (const width of [320,390]) for (const log of [v60,sw]) test(`in-cup explicit
  await goals(page).getByRole('button',{name:'Меньше крепости',exact:true}).click()
  const next=section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})
  if(log.method==='v60') await expect(next).toBeVisible()
- else { await expect(next).toHaveCount(0);await expect(section(page)).toContainText('383 → 402 г') }
+ else { await expect(next).toBeVisible();await expect(section(page)).toContainText('вода 383 г');await expect(section(page)).not.toContainText('402 г') }
  await expect(now(page)).toBeVisible()
  await expect(instructions(page)).toBeHidden()
  await now(page).press('Enter')

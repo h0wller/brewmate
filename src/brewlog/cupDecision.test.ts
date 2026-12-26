@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial } from './cupDecision'
+import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
+import { switchPlanSummary } from './compare'
 
 const cup: BrewLog = {
   id: 'one', createdAt: 123, startedAt: 123, durationS: 90, title: 'Стартовый V60 · 15 г',
@@ -295,14 +296,103 @@ it('never offers a prohibited Switch temperature change', () => {
   expect(proposeTasteTrial(switchPlan, { liked: [], improve: 'sour', clarify: 'sharp' })).toMatchObject({ kind: 'none' })
 })
 
-it('blocks 383 → 402 g when the actual maximum closed pour is unknown', () => {
-  const fullImmersion = repeatPlanFromLog({
-    ...cup, id: 'switch-383', method: 'hario-switch', doseG: 23, waterG: 383,
-    steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 383, valve: 'open' }],
-  })!
-  const proposal = proposeTasteTrial(fullImmersion, { liked: [], improve: 'too-strong' })
-  expect(proposal).toMatchObject({ kind: 'none', title: 'Не предлагаю увеличивать залив' })
-  if (proposal.kind === 'none') expect(proposal.reason).toContain('383 → 402 г')
+const immersion383 = () => repeatPlanFromLog({
+  ...cup, id: 'switch-383', method: 'hario-switch', doseG: 23, waterG: 383, grind: { size: 'medium' },
+  steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 383, valve: 'open' }],
+})!
+const tooStrong = { liked: [], improve: 'too-strong' as const }
+
+it('offers less coffee only, when a larger closed pour is not allowed', () => {
+  const source = immersion383()
+  const before = JSON.stringify(source)
+  const proposal = proposeTasteTrial(source, tooStrong)
+  expect(proposal).toMatchObject({ kind: 'trial', field: 'doseOnlyG', value: 21.8 })
+  const next = makeTrial(source, 21.8, 'trial', 200, 'doseOnlyG')!
+  expect(next).toMatchObject({ doseG: 21.8, waterG: 383, tempC: source.tempC, grind: source.grind })
+  expect(next.steps).toEqual(source.steps)
+  expect(JSON.stringify(source)).toBe(before)
+})
+
+it.each([
+  ['no valves', [{ duration: 120, pourTo: 383 }, { duration: 60, pourTo: 383 }]],
+  ['one valve unknown', [{ duration: 120, pourTo: 383, valve: 'closed' as const }, { duration: 60, pourTo: 383 }]],
+  ['pours stop short of the planned water', [{ duration: 120, pourTo: 300, valve: 'closed' as const }]],
+])('invents no dose for an unreadable plan: %s', (_, steps) => {
+  const plan = { ...immersion383(), steps }
+  expect(proposeTasteTrial(plan, tooStrong)).toMatchObject({ kind: 'none' })
+  expect(makeTrial(plan, 21.8, 'trial', 200, 'doseOnlyG')).toBeUndefined()
+})
+
+it('accepts only a smaller finite Switch dose as a dose-only trial', () => {
+  for (const value of [23, 24, 0, -1, NaN, Infinity, '21.8'])
+    expect(makeTrial(immersion383(), value, 'trial', 200, 'doseOnlyG')).toBeUndefined()
+  expect(makeTrial(plan, 14, 'trial', 200, 'doseOnlyG')).toBeUndefined()
+  // Rounding to 0.1 g leaves nothing to change.
+  expect(proposeTasteTrial({ ...immersion383(), doseG: 0.5 }, tooStrong)).toMatchObject({ kind: 'none' })
+})
+
+it.each([
+  ['nonfinite source dose', () => ({ ...immersion383(), doseG: Infinity })],
+  ['zero duration', () => ({ ...immersion383(), steps: immersion383().steps.map((step,i) => i ? step : { ...step, duration: 0 }) })],
+  ['negative duration', () => ({ ...immersion383(), steps: immersion383().steps.map((step,i) => i ? step : { ...step, duration: -1 }) })],
+  ['nonfinite duration', () => ({ ...immersion383(), steps: immersion383().steps.map((step,i) => i ? step : { ...step, duration: NaN }) })],
+  ['overflowing total duration', () => ({ ...immersion383(), steps: immersion383().steps.map(step => ({ ...step, duration: Number.MAX_VALUE })) })],
+  ['infinite water', () => ({ ...immersion383(), waterG: Infinity })],
+  ['incomplete final target', () => ({ ...immersion383(), steps: immersion383().steps.map(step => ({ ...step, pourTo: 382 })) })],
+  ['nonfinite target', () => ({ ...immersion383(), steps: immersion383().steps.map(step => ({ ...step, pourTo: Infinity })) })],
+  ['nonfinite planned temperature', () => ({ ...immersion383(), tempC: Infinity })],
+])('rejects invalid complete Switch plans at the exported dose-only boundary: %s', (_, invalid) => {
+  const source = invalid()
+  expect(validChange(source, 'doseOnlyG', 21.8)).toBe(false)
+  expect(makeTrial(source, 21.8, 'trial', 200, 'doseOnlyG')).toBeUndefined()
+})
+
+it('classifies by actual same-water steps after rounding, with no false scale-change claim', () => {
+  const log = { ...cup, ...immersion383(), id: 'switch-rounding' } as BrewLog
+  const source = repeatPlanFromLog(log)!
+  const small = makeTrial(source, 22.99, 'small', 200, 'doseG')!
+  expect(small.waterG).toBe(source.waterG)
+  expect(small.steps).toEqual(source.steps)
+  expect(switchTrialField(source, repeatPlanFromLog(small)!)).toBe('doseOnlyG')
+  expect(switchPlanSummary(log, small)).toContain('Вода, время шагов и клапан сохранены')
+  const tinyIncrease = makeTrial(source, 23.01, 'increase', 200, 'doseG')!
+  expect(tinyIncrease.waterG).toBe(source.waterG)
+  expect(tinyIncrease.steps).toEqual(source.steps)
+  expect(switchTrialField(source, repeatPlanFromLog(tinyIncrease)!)).toBe('doseG')
+  expect(switchPlanSummary(log, tinyIncrease)).toContain('Вода и шаги остались прежними')
+  const scaled = makeTrial(source, 21.8, 'scaled', 200, 'doseG')!
+  const sameWater = makeTrial(source, 21.8, 'same-water', 201, 'doseOnlyG')!
+  expect(scaled.waterG).toBe(363)
+  expect(sameWater.waterG).toBe(383)
+  expect(switchTrialField(source, repeatPlanFromLog(scaled)!)).toBe('doseG')
+  expect(switchTrialField(source, repeatPlanFromLog(sameWater)!)).toBe('doseOnlyG')
+  linkSource(scaled.id, log)
+  linkSource(sameWater.id, log)
+  expect(unfinishedTrials(log, [scaled, sameWater], [log])).toEqual([scaled, sameWater])
+})
+
+it('keeps an unknown or size-only grind as plan information without confirming physical clicks', () => {
+  for (const grind of [undefined, { size: 'medium' as const }]) {
+    const source = { ...immersion383(), grind }
+    const proposal = proposeTasteTrial(source, tooStrong)
+    expect(proposal).toMatchObject({ kind: 'trial', field: 'doseOnlyG', unchanged: expect.arrayContaining(['помол по плану не меняется']) })
+    const next = makeTrial(source, 21.8, 'trial', 200, 'doseOnlyG')!
+    expect(next.grind).toEqual(grind)
+    expect(next.grind?.setting).toBeUndefined()
+  }
+})
+
+it('recognises a dose-only trial for resume and comparison, but not a mixed edit', () => {
+  const log = { ...cup, ...immersion383(), id: 'switch-383' } as BrewLog
+  const source = repeatPlanFromLog(log)!
+  const trial = makeTrial(source, 21.8, 'dose-only', 200, 'doseOnlyG')!
+  expect(switchTrialField(source, repeatPlanFromLog(trial)!)).toBe('doseOnlyG')
+  linkSource(trial.id, log)
+  expect(unfinishedTrials(log, [trial], [log]).map(row => row.id)).toEqual(['dose-only'])
+  for (const edited of [{ ...trial, waterG: 380, steps: trial.steps.map(step => ({ ...step, pourTo: 380 })) },
+    { ...trial, grind: { size: 'coarse' as const } }, { ...trial, tempC: 80 }]) {
+    expect(unfinishedTrials(log, [edited], [log])).toEqual([])
+  }
 })
 
 it('allows a larger total when the plan shows no increase in the largest closed pour', () => {
