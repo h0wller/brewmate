@@ -1211,9 +1211,20 @@ for (const width of [320,390]) {
     const trial=button('Заварить пробу · помол крупнее')
     await page.getByLabel('Настройка для пробного помола').fill('6.3')
     await expect(trial).toBeDisabled()
+    if (study) {
+      // The visible reserved character must not flash out on input.
+      expect(await actor.isVisible()).toBe(true)
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+    }
     await page.getByLabel(/Использую ту же кофемолку/).check()
     await expect(trial).toBeEnabled()
     if (study) {
+      expect(await actor.isVisible()).toBe(true)
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+      await page.emulateMedia({reducedMotion:'no-preference'})
       // The completed suggestion must be operable above the fixed tabs.
       await expect(trial).toBeInViewport({ratio:1})
       expect(await trial.evaluate(el=>{
