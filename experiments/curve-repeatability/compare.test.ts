@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { WeightSample } from '../../src/types'
-import { compareTraces, type Trace } from './compare'
+import { compareSeries, compareTraces, type Trace } from './compare'
 
 const steps = [{ duration: 4, pourTo: 100 }, { duration: 4, pourTo: 200 }]
 const sample = (t: number, g: number, receipt = 10000 + t * 1000): WeightSample => ({
@@ -130,5 +130,60 @@ describe('isolated curve observation comparison', () => {
       expect(w.rangeG).toBeNull()
       expect(w.comparableCups).toBe(0)
     }
+  })
+})
+
+const c = () => ({ ...trace([0, 30, 60, 90, 120, 140, 160, 180, 200]), cupKey: 'c' })
+describe('same-condition repeated-cup series', () => {
+  it('describes three complete cups with the same final mass, no quality ranking', () => {
+    const r=compareSeries([a(),b(),c()],steps,1)
+    expect(r.reason).toBeNull()
+    expect(r.totalCups).toBe(3)
+    expect(r.windows.map(w=>w.massChangesG)).toEqual([[100,80,120],[100,120,80]])
+    expect(r.windows.map(w=>w.medianG)).toEqual([100,100])
+    expect(r.windows.map(w=>w.rangeG)).toEqual([[80,120],[80,120]])
+    expect(r.windows.map(w=>w.spreadG)).toEqual([40,40])
+    expect(r.windows[0].coveredCups).toBe(3)
+    expect(r.windows[0].missingCupIndices).toEqual([])
+  })
+  it('median and spread are invariant to order of cups', () => {
+    const first=compareSeries([a(),b(),c()],steps,1),reordered=compareSeries([c(),a(),b()],steps,1)
+    expect(reordered.windows.map(w=>[w.medianG,w.rangeG,w.spreadG])).toEqual(first.windows.map(w=>[w.medianG,w.rangeG,w.spreadG]))
+  })
+  it('does not present a full-cohort estimate for a subset with missing coverage', () => {
+    const incomplete=c();incomplete.samples=incomplete.samples.filter(s=>s.t!==2)
+    const r=compareSeries([a(),b(),incomplete],steps,1)
+    expect(r.reason).toBeNull()
+    expect(r.windows[0].massChangesG).toEqual([100,80,null])
+    expect(r.windows[0].coveredCups).toBe(2)
+    expect(r.windows[0].missingCupIndices).toEqual([2])
+    expect(r.windows[0].medianG).toBeNull();expect(r.windows[0].rangeG).toBeNull();expect(r.windows[0].spreadG).toBeNull()
+    expect(r.windows[1].coveredCups).toBe(3);expect(r.windows[1].spreadG).toBe(40)
+  })
+  it('never counts a cup twice even if neither duplicate is the first one', () => {
+    const r=compareSeries([a(),b(),{...c(),cupKey:'b'}],steps,1)
+    expect(r.reason).toBe('duplicate-cup');expect(r.windows[0].rangeG).toBeNull()
+  })
+  it('keeps changed grind/other condition separated instead of comparing A and B', () => {
+    const r=compareSeries([a(),b(),{...c(),conditionsKey:'other'}],steps,1)
+    expect(r.reason).toBe('unconfirmed-or-different-context');expect(r.windows[0].massChangesG).toEqual([null,null,null])
+  })
+  it('an invalid evidence member blocks the group rather than dropping it', () => {
+    const invalid={...c(),samples:c().samples.map(({t,g})=>({t,g}))}
+    const r=compareSeries([a(),b(),invalid],steps,1)
+    expect(r.reason).toBe('missing-or-invalid-evidence');expect(r.cups[2].evidenceReason).toBe('missing-or-invalid-evidence');expect(r.windows[0].coveredCups).toBe(0)
+  })
+  it('retains signed kettle mass and never infers brew extraction', () => {
+    const kettle=(t:Trace)=>({...t,placement:'kettle' as const,samples:t.samples.map(s=>sample(s.t,200-s.g))})
+    const r=compareSeries([kettle(a()),kettle(b()),kettle(c())],steps,1)
+    expect(r.placement).toBe('kettle');expect(r.windows[0].rangeG).toEqual([-120,-80]);expect(r.windows[0].medianG).toBe(-100);expect(r.cups.every(t=>t.extraction===null)).toBe(true)
+  })
+  it('requires at least two cups and predeclared valid windows', () => {
+    expect(()=>compareSeries([a()],steps,1)).toThrow();expect(()=>compareSeries([a(),b()],steps,0)).toThrow()
+  })
+  it('same two cups agree with pair and complete zero remains a measured zero', () => {
+    expect(compareSeries([a(),b()],steps,1).windows[0].rangeG).toEqual(compareTraces(a(),b(),steps,1).windows[0].rangeG)
+    const flat={...trace(Array(9).fill(0)),cupKey:'flat'};const r=compareSeries([flat,{...flat,cupKey:'flat-2'}],steps,1)
+    expect(r.windows[0].spreadG).toBe(0);expect(r.windows[0].medianG).toBe(0)
   })
 })

@@ -106,13 +106,17 @@ function windows(obs: Observations, steps: BrewStep[], maxGapS: number, receipts
   })
 }
 
-/** Only scheduled elapsed-time windows, NOT evidence of actual valve moves or pours.
- * No comparison score, best cup, suggested grind, or causal taste inference. */
-export function compareTraces(a: Trace, b: Trace, steps: BrewStep[], maxGapS: number) {
+function validateWindows(steps: BrewStep[], maxGapS: number) {
   if (!Number.isFinite(maxGapS) || maxGapS <= 0 ||
       !steps.length || steps.some(s => !Number.isFinite(s.duration) || s.duration <= 0 ||
         !Number.isFinite(s.pourTo) || s.pourTo < 0) ||
       !Number.isFinite(steps.reduce((sum, s) => sum + s.duration, 0))) throw new Error('Invalid experiment window')
+}
+
+/** Only scheduled elapsed-time windows, NOT evidence of actual valve moves or pours.
+ * No comparison score, best cup, suggested grind, or causal taste inference. */
+export function compareTraces(a: Trace, b: Trace, steps: BrewStep[], maxGapS: number) {
+  validateWindows(steps, maxGapS)
   const first = observations(a), second = observations(b)
   const reason = !compatible(a, b) ? 'unconfirmed-or-different-context' : first.reason ?? second.reason ??
     (a.samples[0]?.evidence?.instrument.driverId !== b.samples[0]?.evidence?.instrument.driverId ? 'different-driver' : null)
@@ -150,6 +154,55 @@ export function compareTraces(a: Trace, b: Trace, steps: BrewStep[], maxGapS: nu
         comparableCups: comparable ? 2 : 0,
         rangeG: comparable ? [Math.min(x.massChangeG!, y.massChangeG!), Math.max(x.massChangeG!, y.massChangeG!)] : null,
         differenceG: comparable ? y.massChangeG! - x.massChangeG! : null,
+      }
+    }),
+  }
+}
+
+/** Descriptive repeated-cup cohort: one confirmed condition at a time.
+ * A/B experiments call separately for A and B. No cross-condition cause or quality score.
+ * Missing coverage remains an explicit missing member; never silently drop it.
+ */
+export function compareSeries(traces: readonly Trace[], steps: BrewStep[], maxGapS: number) {
+  validateWindows(steps, maxGapS)
+  if (traces.length < 2) throw new Error('Series requires at least two recorded cups')
+  const first = traces[0]
+  const obs = traces.map(observations)
+  const duplicate = new Set(traces.map(t => t.cupKey)).size !== traces.length
+  const reason = duplicate ? 'duplicate-cup' :
+    !traces.slice(1).every(t => compatible(first, t)) ? 'unconfirmed-or-different-context' :
+    obs.find(o => o.reason)?.reason ??
+    (traces.some(t => t.samples[0]?.evidence?.instrument.driverId !== first.samples[0]?.evidence?.instrument.driverId) ? 'different-driver' : null)
+  const perCup = traces.map((t, i) => windows(obs[i], steps, maxGapS, t.samples))
+  return {
+    reason,
+    placement: reason ? 'unknown' : first.placement,
+    alignment: 'scheduled-time-windows-only' as const,
+    totalCups: traces.length,
+    maxGapS,
+    cups: traces.map((t, i) => {
+      const measurement = readExtractionMeasurement(t.confirmedMeasurement)
+      const selected = measurement?.readings[measurement.selectedReadingIndex]
+      return { cupKey: t.cupKey, distinctObservations: obs[i].points.length,
+        repeatedNotifications: obs[i].repeated, evidenceReason: obs[i].reason,
+        tds: selected ? { percent: selected.tdsPercent, source: selected.source, instrument: selected.instrument } : null,
+        extraction: calculateCupExtraction(measurement), tasteNote: t.tasteNote }
+    }),
+    windows: perCup[0].map((w, index) => {
+      const values = perCup.map(c => c[index])
+      const massChangesG = values.map(v => reason ? null : v.massChangeG)
+      const known = massChangesG.filter((v): v is number => v !== null).sort((a, b) => a - b)
+      const n = known.length
+      // Require full cohort coverage, not an easier-looking subset of cups.
+      const complete = n === traces.length
+      return { startS: w.startS, endS: w.endS,
+        coveredS: values.map(v => v.coveredS), observations: values.map(v => v.distinctObservations),
+        massChangesG, meanMassChangesGPerS: values.map(v => reason ? null : v.meanMassChangeGPerS),
+        coveredCups: n, totalCups: traces.length,
+        missingCupIndices: massChangesG.flatMap((v, i) => v === null ? [i] : []),
+        medianG: complete ? known[Math.floor((n - 1) / 2)] / 2 + known[Math.floor(n / 2)] / 2 : null,
+        rangeG: complete ? [known[0], known[n - 1]] : null,
+        spreadG: complete ? known[n - 1] - known[0] : null,
       }
     }),
   }
