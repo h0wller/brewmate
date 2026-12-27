@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
@@ -27,6 +28,33 @@ function InviteCode({ invite }: {invite:string}) {
     <rect width="100%" height="100%" fill="white" />
     <path d={squares.join('')} fill="black" />
   </svg>
+}
+
+function RoomInvitation({invite, descriptive, ready, children}:{invite:string;descriptive:boolean;ready:boolean;children:ReactNode}) {
+  const [copyState,setCopyState] = useState<'idle'|'copying'|'copied'|'manual'>('idle')
+  async function copy() {
+    setCopyState('copying')
+    try {
+      await navigator.clipboard.writeText(invite)
+      setCopyState('copied')
+    } catch {
+      setCopyState('manual')
+    }
+  }
+  return <section className="room-invitation" aria-label="Приглашение участников">
+    <button type="button" disabled={copyState === 'copying'} className={ready ? 'btn secondary' : 'btn'} onClick={() => void copy()}>Скопировать ссылку</button>
+    <p className="small" role="status">{copyState === 'copying' ? 'Копируем…'
+      : copyState === 'copied' ? 'Ссылка скопирована.'
+      : copyState === 'manual' ? 'Не удалось скопировать. Выделите ссылку вручную.' : ''}</p>
+    {copyState === 'manual' && <label className="room-invite-manual">Ссылка для копирования
+      <input type="text" readOnly value={invite} onFocus={event => event.currentTarget.select()} />
+    </label>}
+    {ready && children}
+    <InviteCode invite={invite} />
+    <a href={invite}>Ссылка для участника</a>
+    {!ready && children}
+    {descriptive && <p className="small">Если участник не может войти, обновите BrewMate на его устройстве.</p>}
+  </section>
 }
 
 /** Room-only lock may cover a short authenticated command; the global journal
@@ -207,9 +235,12 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     commandState.current = state
     if (!value.revealed && !value.cancelled) setRoomActivity(activityOwner.current,true)
     if (value.revealed && (value.results || value.descriptiveResults)) void archive(value)
-    if (value.cancelled) {
-      try { markRoomEnded(id,'cancelled'); window.dispatchEvent(new Event('brewmate-room-report')) }
-      catch { /* Server has still confirmed cancellation; the room is safe to leave. */ }
+    const withoutReport = value.revealed && !value.progress && !value.submitted && !value.results && !value.descriptiveResults
+    if (value.cancelled || withoutReport) {
+      try {
+        markRoomEnded(id,value.cancelled ? 'cancelled' : 'unsubmitted')
+        window.dispatchEvent(new Event('brewmate-room-report'))
+      } catch { setNotice('Не удалось убрать закрытую комнату из списка. Откройте её снова для повтора.') }
     }
   },[archive,id])
   const finish = async () => {
@@ -462,20 +493,20 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   </section>
   return <section className="room-lobby">
     <button className="back" disabled={draftPending || archiveStatus === 'saving' || busy} onClick={onBack}>← Каппинг</button>
-    <h1 className={view?.phase === 'running' ? 'room-title-compact' : undefined}>Комната каппинга</h1>
-    {view && <p className="small room-method">{view.method === 'sca-103-2024' ? 'Описание чашки · SCA‑103' : 'Оценка качества · SCA‑104'}</p>}
+    <h1 className={view?.phase === 'running' ? 'room-title-compact' : undefined}>{view?.progress && view.phase === 'waiting' && !closed && view.joined < 2 ? 'Пригласить участников' : 'Комната каппинга'}</h1>
+    {view && <p className="small room-method"><strong>{view.progress ? (view.joinedAsParticipant ? 'Ведущий и дегустатор' : 'Ведущий') : 'Участник'}</strong> · {view.method === 'sca-103-2024' ? 'CVA‑103' : 'CVA‑104'}</p>}
     {!view && !connectionNotice && <p>Открываем комнату…</p>}
     {view && <>
       <p className="room-roster">Дегустаторы: {view.joined} из {view.target}</p>
       {view.phase === 'waiting' && !closed && <div className="room-primary-action">
-        {view.progress ? <>
-        <button type="button" className="btn" disabled={busy || view.joined < 2} onClick={() => {
-          if (view.joined === view.target) { void act('start'); return }
-          if (window.confirm(`Начать с теми, кто уже в комнате (${view.joined} из ${view.target})? После старта подключиться нельзя.`))
-            void act('start',false,view.joined)
-        }}>Начать каппинг</button>
-          <p className="small room-start-status">{view.joined < 2 ? 'Нужно минимум два дегустатора.' : 'Можно начать.'}</p>
-        </> : view.joinedAsParticipant ? <p role="status">Вы в комнате. Ожидаем ведущего.</p>
+        {view.progress ? <RoomInvitation invite={invite} descriptive={view.method === 'sca-103-2024'} ready={view.joined >= 2}>
+          <button type="button" className={view.joined < 2 ? 'btn secondary' : 'btn'} disabled={busy || view.joined < 2} onClick={() => {
+            if (view.joined === view.target) { void act('start'); return }
+            if (window.confirm(`Начать с теми, кто уже в комнате (${view.joined} из ${view.target})? После старта подключиться нельзя.`))
+              void act('start',false,view.joined)
+          }}>Начать каппинг</button>
+          <p className="small room-start-status">{view.joined < 2 ? 'Для старта нужны два дегустатора.' : view.joined < view.target ? 'Можно начать с теми, кто уже здесь.' : 'Все в сборе.'}</p>
+        </RoomInvitation> : view.joinedAsParticipant ? <p role="status">Вы в комнате. Ожидаем ведущего.</p>
           : canJoin === true ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
           : <p role="status">{canJoin === false ? 'Совместный режим пока недоступен.' : 'Проверяем доступ к комнате…'}</p>}
       </div>}
@@ -485,16 +516,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             <summary>Лоты · {view.lots.length}</summary>
             <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
           </details>}
-      {view.progress && view.phase === 'waiting' && !closed && <>
-        {view.joinedAsParticipant ? <p>Вы учтены как дегустатор.</p> :
-          <button type="button" className="chip" disabled={busy || view.joined >= view.target}
-            onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
-        <section className="room-invitation" aria-label="Приглашение участников">
-        <InviteCode invite={invite} />
-        <p><a href={invite}>Ссылка для участника</a></p>
-        {view.method === 'sca-103-2024' && <p className="small">Если участник не может войти, обновите BrewMate на его устройстве.</p>}
-        </section>
-      </>}
+      {view.progress && view.phase === 'waiting' && !closed && !view.joinedAsParticipant &&
+        <button type="button" className="chip" disabled={busy || view.joined >= view.target}
+          onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
       {view.progress && !closed && <details>
         <summary>Управление комнатой</summary>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => {
@@ -506,7 +530,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         {view.cancelled && <p role="status">Каппинг отменён ведущим. Оценки не раскрыты.</p>}
         {hasResults && <p className="small" role="status">{archiveStatus === 'saved'
           ? 'Итоги сохранены в истории каппингов на этом устройстве.'
-          : archiveStatus === 'saving' || archiveStatus === undefined ? 'Сохраняем итоги…' : 'Итоги не удалось сохранить. Скачайте их или повторите сохранение.'}</p>}
+          : archiveStatus === 'saving' || archiveStatus === undefined ? 'Сохраняем итоги…' : 'Итоги не удалось сохранить. Скачайте их или нажмите «Завершить и выйти» для повторной попытки.'}</p>}
         <button type="button" className="btn" disabled={archiveStatus === 'saving'} onClick={() => void finish()}>{hasResults ? 'Завершить и выйти' : 'Выйти из комнаты'}</button>
       </section>}
       {hasResults && <div role="group" aria-label="Экран комнаты">

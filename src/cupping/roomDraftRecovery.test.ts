@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blankCva } from './cva'
-import { collectExpiredRoomDrafts, isExpiredRoom, readSavedRoomDraft } from './roomDraftRecovery'
+import { collectClosedRoomDrafts, isExpiredRoom, readSavedRoomDraft } from './roomDraftRecovery'
 import { roomCredential } from './roomClient'
 
 const A='a'.repeat(32)
@@ -39,7 +39,7 @@ describe('local expired room draft recovery',()=>{
       ['bm-room-session:'+B]:credential,['bm-room-draft:'+B]:raw,['bm-room-ended:'+B]:'cancelled',
       ['bm-room-draft:'+C]:raw,['bm-room-ended:'+C]:'expired',
       ['bm-room-session:'+D]:JSON.stringify({kind:'host',key:'f'.repeat(32)}),['bm-room-draft:'+D]:raw,['bm-room-ended:'+D]:'expired'})
-    expect(collectExpiredRoomDrafts()).toEqual([{id:A,names:['Кения']}])
+    expect(collectClosedRoomDrafts()).toEqual([{id:A,names:['Кения'],reason:'expired'}])
     expect(isExpiredRoom(B)).toBe(false)
     expect(isExpiredRoom(C)).toBe(false)
     expect(isExpiredRoom(D)).toBe(false)
@@ -54,7 +54,7 @@ describe('local expired room draft recovery',()=>{
     expect(readSavedRoomDraft(A)).toBeUndefined()
     expect(readSavedRoomDraft(B)).toBeUndefined()
     expect(readSavedRoomDraft(C)).toBeUndefined()
-    expect(collectExpiredRoomDrafts()).toEqual([])
+    expect(collectClosedRoomDrafts()).toEqual([])
     expect([...values]).toEqual(before)
   })
 })

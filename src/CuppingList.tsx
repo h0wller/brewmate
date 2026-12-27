@@ -4,7 +4,7 @@ import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
 import { activeHostedRooms, activeGuestRooms, createRoom, roomAvailability } from './cupping/roomClient'
 import { collectRoomReports } from './cupping/roomReportArchive'
-import { collectExpiredRoomDrafts } from './cupping/roomDraftRecovery'
+import { collectClosedRoomDrafts } from './cupping/roomDraftRecovery'
 import { SavedRoomDraftDownload } from './cupping/SavedRoomDraftDownload'
 import { downloadText } from './download'
 import type { RoomRoster } from './cupping/roomWorkflow'
@@ -50,9 +50,9 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [hosted,setHosted] = useState(activeHostedRooms)
   const [guestRooms,setGuestRooms] = useState(activeGuestRooms)
   const [history,setHistory] = useState(readRoomHistory)
-  const [expiredDrafts,setExpiredDrafts] = useState(collectExpiredRoomDrafts)
+  const [closedDrafts,setClosedDrafts] = useState(collectClosedRoomDrafts)
   useEffect(() => {
-    const refresh = () => { setHosted(activeHostedRooms()); setGuestRooms(activeGuestRooms()); setHistory(readRoomHistory()); setExpiredDrafts(collectExpiredRoomDrafts()) }
+    const refresh = () => { setHosted(activeHostedRooms()); setGuestRooms(activeGuestRooms()); setHistory(readRoomHistory()); setClosedDrafts(collectClosedRoomDrafts()) }
     window.addEventListener('storage',refresh)
     window.addEventListener('brewmate-room-report',refresh)
     return () => { window.removeEventListener('storage',refresh); window.removeEventListener('brewmate-room-report',refresh) }
@@ -187,14 +187,19 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
 
         {sessions.length === 0 && !probes.records.length && !probes.failed && <p className="small">Пока ничего не сохранено.</p>}
       </section>
-      {expiredDrafts.length > 0 && <section aria-label="Черновики просроченных комнат">
-        <h2>Черновики просроченных комнат</h2>
-        <p className="small">Локальные оценки, не общие итоги комнаты.</p>
-        {expiredDrafts.map(item => <details className="card cp-record" key={item.id}>
-          <summary>{item.names.join(', ')}</summary>
-          <SavedRoomDraftDownload id={item.id} />
-        </details>)}
-      </section>}
+      {(['unsubmitted','expired'] as const).map(reason => {
+        const drafts = closedDrafts.filter(item => item.reason === reason)
+        if (!drafts.length) return null
+        const title = reason === 'expired' ? 'Черновики просроченных комнат' : 'Неотправленные карточки'
+        return <section key={reason} aria-label={title}>
+          <h2>{title}</h2>
+          <p className="small">Локальные оценки, не общие итоги комнаты.</p>
+          {drafts.map(item => <details className="card cp-record" key={item.id}>
+            <summary>{item.names.join(', ')}</summary>
+            <SavedRoomDraftDownload id={item.id} />
+          </details>)}
+        </section>
+      })}
       <section aria-label="История групповых каппингов" className="bmux-lab-group">
         <h2>История групповых каппингов</h2>
         {!history.reports.length && <p className="small">Завершённых групповых каппингов пока нет.</p>}
