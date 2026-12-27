@@ -136,6 +136,8 @@ test('stored setting survives a size edit but cannot bypass a changed grinder', 
   await page.getByRole('button', { name: 'Взять настройки' }).click()
   const context = page.locator('details.study-context:not([open]) > summary')
   if (await context.isVisible()) await context.click()
+  // The production look keeps optional sections collapsed.
+  for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
   await page.getByRole('button', { name: 'крупный', exact: true }).click()
   await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('23')
   await page.getByLabel('Название', { exact: true }).fill('Проба')
