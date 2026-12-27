@@ -8,6 +8,11 @@ const grams = (value: number) => ({ value, unit: 'gram' })
 const positive = (n: number) => Number.isFinite(n) && n > 0
 function invalid(): never { throw new Error('Проверьте название, метод, дозу, воду, температуру и шаги рецепта.') }
 
+// Historical starters can carry a generated personal score even after a repeat.
+export function publicTitle(title: string) {
+  return title.replace(/ · проверенный ориентир · [0-9.,]+\/5/g, '')
+}
+
 // This is the entire link allowlist. File export also emits id, grinder and
 // note → instruction, and can infer actions from notes. Never spread a Recipe here.
 export function publicDocument(plan: SharedRecipe) {
@@ -30,7 +35,7 @@ export function publicDocument(plan: SharedRecipe) {
   })
   if (previous !== waterG || !Number.isSafeInteger(seconds)) invalid()
   return { coffeejson: COFFEEJSON_VERSION, recipes: [{
-    title, method: mapped.method, ...(mapped.brewer && { brewer: { id: mapped.brewer } }),
+    title: publicTitle(title), method: mapped.method, ...(mapped.brewer && { brewer: { id: mapped.brewer } }),
     coffee: grams(doseG), water: grams(waterG), water_temp: { value: tempC, unit: 'celsius' },
     steps: timeline, finish_s: seconds,
     ...(method === 'hario-switch' && { ext: { 'org.brewmate': { switch_valves: steps.map(s => s.valve ?? null) } } }),

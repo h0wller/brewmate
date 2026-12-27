@@ -39,3 +39,8 @@ describe('one public recipe', () => {
     expect(readSharedRecipe(JSON.stringify(publicDocument(unknown))).steps).toEqual(unknown.steps)
   })
 })
+
+it('removes generated personal scores even if a historical title has been reused', () => {
+  const title = 'Киву · проверенный ориентир · 5/5 · повтор'
+  expect(publicDocument({ ...source, title }).recipes[0].title).toBe('Киву · повтор')
+})
