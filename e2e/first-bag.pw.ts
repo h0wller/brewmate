@@ -39,7 +39,7 @@ async function mockLocalOcr(page: Page, outcomes: Array<string | null | { pendin
       }` }))
   return () => expect(cloud).toBe(0)
 }
-async function selectPhoto(page: Page, bag: Locator, label = 'Сфотографировать пачку', file = image) {
+async function selectPhoto(page: Page, bag: Locator, label = 'Камера', file = image) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: label, exact: true }).click()])
   await chooser.setFiles(file)
 }
@@ -106,9 +106,14 @@ for (const width of [320, 390]) {
     await button('Старт').click()
     await page.clock.fastForward(181000)
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toBeVisible()
     if (width === 320) {
+      const mark = page.locator('details:not([open]) > summary').filter({ hasText: /^Отметка чашки ·/ })
+      if (await mark.isVisible()) await mark.click()
       await button('Повторить').click()
     } else {
+      const rating = page.locator('details:not([open]) > summary').filter({ hasText: /^Оценка ·/ })
+      if (await rating.isVisible()) await rating.click()
       await button('Оценка: 4 из 5').click()
       await button('Баланс').click()
       await expect(button('Баланс')).toHaveAttribute('aria-pressed', 'true')
@@ -207,7 +212,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   await bag.getByLabel('Название зерна').fill('Не сохранять')
   await bag.getByRole('button', { name: 'Отмена' }).click()
   await expect(bag.getByRole('button', { name: 'Ввести вручную' })).toBeFocused()
-  await selectPhoto(page, bag, 'Выбрать фото из галереи')
+  await selectPhoto(page, bag, 'Галерея')
   await assertOneForm(bag)
   const photo = bag.getByRole('img', { name: 'Выбранное фото пачки' })
   const photoUrl = await photo.getAttribute('src')
@@ -220,7 +225,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   await bag.getByRole('button', { name: 'Отмена' }).click()
   await expect(photo).toHaveCount(0)
   expect(await storedBeans(page)).toEqual([])
-  await selectPhoto(page, bag, 'Выбрать фото из галереи')
+  await selectPhoto(page, bag, 'Галерея')
   await bag.getByRole('button', { name: readLocal }).click()
   await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
   await expect(photo).toBeVisible()
@@ -259,6 +264,8 @@ test('V60 saves a simple water choice without guessing chemistry or adding a pro
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].waterSnapshot))
     .toEqual({ name: 'Бутилированная без газа' })
   expect(await page.evaluate(() => localStorage.getItem('brewmate.water-profiles.v1'))).toBeNull()
+  const mark = page.getByText(/^Отметка чашки ·/)
+  if (await mark.isVisible()) await mark.click()
   await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
   await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
   await expect(water).toHaveValue('')
@@ -325,7 +332,7 @@ test('reviews and replaces a local photo without sending it', async ({ page }) =
     ])
     await chooser.setFiles({ ...image, name })
   }
-  await select('Сфотографировать пачку', 'first.png')
+  await select('Камера', 'first.png')
   const preview = bag.getByRole('img', { name: 'Выбранное фото пачки' })
   await expect(preview).toBeVisible()
   await expect(preview).toHaveJSProperty('naturalWidth', 16)
@@ -378,7 +385,7 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
     return canvas.toDataURL('image/png').split(',')[1]!
   })
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Камера' }).click()])
   await chooser.setFiles({ name: 'test-label.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await expect(bag.getByRole('img')).toHaveJSProperty('naturalWidth', 900)
   expect(assets).toHaveLength(0)
@@ -454,7 +461,7 @@ test('unclassified local text remains raw and manual edits survive retry', async
     return canvas.toDataURL('image/png').split(',')[1]!
   })
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Сфотографировать пачку' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Камера' }).click()])
   await chooser.setFiles({ name: 'unlabelled.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await bag.getByRole('button', { name: readLocal }).click()
   await expect(bag.getByRole('button', { name: retryLocal })).toBeVisible({ timeout: 60_000 })
@@ -617,7 +624,7 @@ for (const width of [320, 390]) {
     const bag = page.getByRole('region', { name: 'New bag of coffee' })
     await expect(bag).toHaveAttribute('lang', 'en')
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
-    await expect(bag.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+    await expect(bag.getByRole('button', { name: 'Camera' })).toBeVisible()
     await bag.locator('input[type=file]').last().setInputFiles(image)
     await expect(bag.getByRole('img', { name: 'Selected photo of the coffee bag' })).toBeVisible()
     await expect(bag.getByRole('button', { name: 'Scan on this device', exact: true })).toBeVisible()
@@ -995,4 +1002,46 @@ for (const width of [320,390]) {
       }
     })
   }
+}
+
+for (const width of [320,390]) {
+  test('Kivu Moccamaster saves inline water and a recipe-only grinder at '+width, async ({page},info) => {
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const button = (name:string) => page.getByRole('button',{name,exact:true})
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Руанда Киву')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('moccamaster')
+    await page.screenshot({path:info.outputPath('start.png')})
+    await expect(button('Добавить воду')).toBeVisible()
+    await button('Добавить воду').click()
+    await page.getByLabel('Название воды').fill('Домашний фильтр')
+    await button('Сохранить и выбрать').click()
+    await expect(page.getByLabel('Плановая вода',{exact:true})).toHaveValue(/^profile:/)
+    await expect(page.getByText(/Moccamaster USA/).first()).toBeVisible()
+    await button('Выбрать кофемолку').click()
+    await page.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    const field=page.getByLabel('Настройка помола',{exact:true})
+    await expect(field).toHaveValue('')
+    await field.fill('5,8')
+    await expect(field).toHaveAttribute('placeholder','Деления шкалы')
+    await field.evaluate(el=>el.scrollIntoView({block:'center'}))
+    await page.screenshot({path:info.outputPath('plan.png')})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+    await button('Заварить').click()
+    await expect(page.getByRole('timer')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('timer')).toBeVisible()
+    const state=await page.evaluate(()=>({
+      recipe:JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0],
+      active:localStorage.getItem('brewmate.grinder.v1'),
+    }))
+    expect(state.active).toBeNull()
+    expect(state.recipe).toMatchObject({method:'moccamaster',waterPlan:{name:'Домашний фильтр'},
+      grind:{setting:'5,8',grinder:{id:'eureka-drogheria',label:'Eureka Drogheria MCD4'}}})
+    expect(state.recipe.waterPlan.gh).toBeUndefined()
+    expect(state.recipe.grind.grinder.profileId).toBeUndefined()
+  })
 }

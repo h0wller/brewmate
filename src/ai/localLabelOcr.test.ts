@@ -31,6 +31,25 @@ describe('local OCR lifetime', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
+  it('uses the same worker to compare a weak reading with a second image', async () => {
+    const reader = fakeReader()
+    const result = (text:string,confidence:number) => ({data:{text,confidence}})
+    reader.recognize.mockResolvedValueOnce(result('b1?',22)).mockResolvedValueOnce(result('Amber Hill',91))
+    createWorker.mockResolvedValue(reader)
+    const retry = vi.fn(async () => 'higher contrast')
+    expect(await readLabelOnDevice('original',new AbortController().signal,'sparse',retry)).toBe('Amber Hill')
+    expect(createWorker).toHaveBeenCalledTimes(1)
+    expect(retry).toHaveBeenCalledOnce()
+  })
+  it('leaves a confident original alone', async () => {
+    const reader = fakeReader()
+    const original = {data:{text:'Coffee name: Golden Hill',confidence:95}}
+    reader.recognize.mockResolvedValueOnce(original)
+    createWorker.mockResolvedValue(reader)
+    const retry = vi.fn(async () => 'higher contrast')
+    expect(await readLabelOnDevice('original',new AbortController().signal,'sparse',retry)).toBe(original.data.text)
+    expect(retry).not.toHaveBeenCalled()
+  })
   it('does not create a worker with a pre-aborted signal', async () => {
     const controller = new AbortController()
     controller.abort()
@@ -114,4 +133,15 @@ describe('local OCR lifetime', () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1)
     expect(worker.setParameters).not.toHaveBeenCalled()
   })
+})
+
+it('offers readable contiguous text from one line without joining separate labels',async()=>{
+  const { labelChoices } = await import('./localLabelOcr')
+  const word = (line:number,confidence:number,value:string) =>
+    [5,1,1,1,line,1,1,1,123,40,confidence,value].join('\t')
+  expect(labelChoices([
+    word(1,10,'rr'),word(1,95,'Blue'),word(1,89,'River'),
+    word(2,20,'ll'),word(3,95,'oo'),word(4,4,'XXX'),
+    word(5,98,'Blue'),word(5,95,'River'),
+  ].join('\n'))).toEqual(['Blue River'])
 })

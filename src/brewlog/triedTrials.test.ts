@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { BrewLog, Recipe } from '../types'
+import { linkSource, makeTrial, proposeTasteTrial } from './cupDecision'
+import { repeatPlanFromLog } from './repeatPlan'
+import { createBrewLogProvenance } from './provenance'
+import { triedCups } from './triedTrials'
+
+beforeEach(() => {
+  const values = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value) },
+    removeItem: (key: string) => { values.delete(key) },
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const grinder = { id: 'comandante-c40', label: 'Моя кухонная', profileId: '11111111-1111-4111-8111-111111111111' }
+function recorded(log: BrewLog): BrewLog {
+  const row = {...log,recipeId:log.recipeId ?? 'root-'+log.id,startedAt:log.createdAt-log.durationS*1000}
+  return {...row,provenance:createBrewLogProvenance(row,row.createdAt)}
+}
+const base: BrewLog = recorded({
+  id: 'a', title: 'V60', method: 'v60', beanId: 'bean', beanRoastDate: '2026-12-01', doseG: 15, waterG: 250, tempC: 93,
+  grind: { grinder, setting: '22' }, waterSnapshot: { name: 'Своя', gh: 60, alkalinity: 40, tds: 100 }, waterPlan: { name: 'Своя', gh: 60, alkalinity: 40, tds: 100 },
+  steps: [{ duration: 45, pourTo: 45 }, { duration: 60, pourTo: 150 }, { duration: 60, pourTo: 250 }],
+  startedAt: 1699999835000, createdAt: 1700000000000, durationS: 165,
+})
+const sw: BrewLog = recorded({
+  ...base, id: 's', method: 'hario-switch',
+  steps: [{ duration: 45, pourTo: 45, valve: 'closed' }, { duration: 60, pourTo: 150, valve: 'closed' },
+    { duration: 60, pourTo: 250, valve: 'open' }],
+})
+/** A cup brewed from a one-variable trial of `from`, linked the way the app links it. */
+function brewed(from: BrewLog, id: string, value: number, field: 'doseG' | 'waterG' = 'doseG', extra: Partial<BrewLog> = {}) {
+  const recipe = makeTrial(repeatPlanFromLog(from)!, value, 'r-' + id, 3, field) as Recipe
+  linkSource(recipe.id, from)
+  return recorded({ ...from, ...recipe, id, recipeId: recipe.id, title: from.title, createdAt: from.createdAt + 10,
+    startedAt: from.startedAt + 10, ...extra } as BrewLog)
+}
+/** Ids of the cups that match Enso's "less strong" step taken from `from`. */
+function match(from: BrewLog, journal: BrewLog[]) {
+  const plan = repeatPlanFromLog(from)!
+  const proposal = proposeTasteTrial(plan, { liked: [], improve: from.method === 'v60' && from.doseG < 15 ? 'too-weak' : 'too-strong' })
+  if (proposal.kind !== 'trial') throw new Error(proposal.kind)
+  return triedCups(makeTrial(plan, proposal.value, 'p', 0, proposal.field)!, from, journal).map(cup => cup.id)
+}
+
+it('V60: 15 → 14.3 → 15 g is recognised as the cup already brewed', () => {
+  const b = brewed(base, 'b', 14.3)
+  expect(match(b, [base, b])).toEqual(['a'])
+})
+
+it('Switch: the same return survives water and pour rounding', () => {
+  // Water 262 → 250 → 262: less water first, then the way back up is not what Enso offers,
+  // so compare the projected plan directly.
+  const b = brewed(sw, 'b', 238, 'waterG')
+  const back = makeTrial(repeatPlanFromLog(b)!, 250, 'p', 0, 'waterG')!
+  expect(triedCups(back, b, [sw, b]).map(cup => cup.id)).toEqual(['s'])
+})
+
+it('the same dose with another middle pour, step time, valve or note is a different cup', () => {
+  for (const [from, patch] of [
+    [base, { pourTo: 160 }], [base, { duration: 50 }], [base, { note: 'крутить' }], [sw, { valve: 'open' }],
+  ] as const) {
+    const b = brewed(from, 'b', 14.3)
+    const next = makeTrial(repeatPlanFromLog(b)!, 15, 'p', 0, 'doseG')!
+    expect(triedCups(next, b, [from, b]).length).toBe(1)
+    const other = { ...from, steps: from.steps.map((step, i) => i === 1 ? { ...step, ...patch } : step) } as BrewLog
+    expect(triedCups(next, b, [other, b])).toEqual([])
+    localStorage.removeItem('brewmate.trial-source.v1.r-b')
+  }
+})
+
+it('an unknown value never proves two cups equal', () => {
+  for (const patch of [
+    { waterSnapshot: undefined }, { grind: undefined }, { grind: { setting: '22' } },
+    { grind: { grinder } }, { beanId: undefined }, { beanRoastDate: undefined }, { tempC: 0 },
+  ] as Partial<BrewLog>[]) {
+    const from = { ...base, ...patch }
+    const b = brewed(from, 'b', 14.3)
+    const next = makeTrial(repeatPlanFromLog(b)!, 15, 'p', 0, 'doseG')!
+    expect(triedCups(next, b, [from, b]), JSON.stringify(patch)).toEqual([])
+    localStorage.removeItem('brewmate.trial-source.v1.r-b')
+  }
+})
+
+it('another lot, water or grind setting is not the same experiment', () => {
+  const b = brewed(base, 'b', 14.3)
+  for (const patch of [
+    { beanRoastDate: '2026-11-01' }, { waterSnapshot: { name: 'Другая' } }, { grind: { grinder, setting: '23' } }, { tempC: 91 },
+  ]) expect(match(b, [{ ...base, ...patch }, b]), JSON.stringify(patch)).toEqual([])
+})
+
+it('lists every completed match across the series, newest first', () => {
+  const b = brewed(base, 'b', 14.3)
+  const c = brewed(b, 'c', 15, 'doseG', { createdAt: base.createdAt + 99 })
+  const d = brewed(base, 'd', 14.3, 'doseG', { createdAt: base.createdAt + 50 })
+  expect(match(b, [base, b, c, d])).toEqual(['c', 'a'])
+  expect(match(base, [base, b, c, d])).toEqual(['d', 'b'])
+})
+
+it('an unlinked look-alike is another series', () => {
+  const b = brewed(base, 'b', 14.3)
+  expect(match(b, [{ ...base, id: 'stranger' }, b])).toEqual([])
+})
+
+it('duplicate ids and link cycles give no match', () => {
+  const b = brewed(base, 'b', 14.3)
+  expect(match(b, [base, base, b])).toEqual([])
+  expect(match(b, [base, b, b])).toEqual([])
+  const x = recorded({ ...base, recipeId: 'loop-x' })
+  const y = recorded({ ...base, id: 'y', recipeId: 'loop-y', doseG: 14.3 })
+  linkSource('loop-x', y)
+  linkSource('loop-y', x)
+  expect(match(y, [x, y])).toEqual([])
+})
+
+it('does not equate exact same-water dose-only with a different planned dose or target', () => {
+  const full = { ...sw, waterG: 383, doseG: 23, steps: [{duration: 120, pourTo: 383, valve: 'closed' as const}, {duration:60,pourTo:383,valve:'open' as const}] }
+  const plan = repeatPlanFromLog(full)!
+  const next = makeTrial(plan, 21.8, 'preview', 0, 'doseOnlyG')!
+  const prior = recorded({ ...full, ...next, id: 'prior', createdAt: full.createdAt + 1000, startedAt: full.startedAt + 1000, recipeId:'prior-r' })
+  linkSource('prior-r', full)
+  expect(triedCups(next, full, [full, prior])).toEqual([prior])
+  const scaled = makeTrial(plan, 21.8, 's', 0, 'doseG')!
+  for (const other of [{...prior,doseG:21.9}, {...prior,waterG:382,steps: prior.steps.map(step=>({...step,pourTo:382}))}, {...prior,waterG:scaled.waterG,steps:scaled.steps}])
+    expect(triedCups(next, full, [full, other])).toEqual([])
+})
+
+it('rejects name-only or damaged water and unknown planned water, even on both sides', () => {
+  for (const patch of [{waterPlan:undefined},{waterSnapshot:{name:'Своя'}},{waterSnapshot:{name:'Своя',gh:60,alkalinity:40,mix:{wrong:true}}}] as unknown as Partial<BrewLog>[]) {
+    const source={...base,...patch}, child=brewed(source,'b',14.3)
+    expect(match(child,[source,child])).toEqual([])
+    localStorage.removeItem('brewmate.trial-source.v1.r-b')
+  }
+})
+
+it('invalid, missing or cross-lot intermediate parent is never a new family root', () => {
+  const b=brewed(base,'b',14.3)
+  const c=brewed(b,'c',15)
+  expect(match(b,[b,c])).toEqual([])
+  expect(match(b,[base,b,{...c,reference:{sourceLogId:'missing',sourceRating:5}}])).toEqual(['a'])
+  const foreign={...b,beanRoastDate:'2026-10-01'}
+  expect(match(foreign,[base,foreign,c])).toEqual([])
+})
+
+it('requires known volume TDS, distinguishes zero from absent, and refuses unknown plan provenance',()=>{
+  const b=brewed(base,'b',14.3)
+  for(const patch of [
+    {waterSnapshot:{name:'Своя',gh:60,alkalinity:40}},
+    {waterPlan:{name:'Своя',gh:60,alkalinity:40}},
+    {provenance:undefined}, {provenance:{version:2}}, {provenance:{version:1,fields:{doseG:{kind:'recipe_snapshot',recipeId:'wrong',capturedAtMs:1}}}}
+  ] as unknown as Partial<BrewLog>[]) {
+    expect(match(b,[{...base,...patch},b])).toEqual([])
+  }
+  const both={...base,waterSnapshot:{name:'Своя',gh:0,alkalinity:0,tds:0},waterPlan:{name:'Своя',gh:0,alkalinity:0,tds:0}}
+  localStorage.removeItem('brewmate.trial-source.v1.r-b')
+  const other=brewed(both,'b',14.3)
+  expect(match(other,[both,other])).toEqual(['a'])
+  expect(match(other,[{...both,waterSnapshot:{name:'Своя',gh:0,alkalinity:0}},other])).toEqual([])
+})
+it('legacy reference alone cannot supply an exact historical link',()=>{
+  const b=brewed(base,'b',14.3)
+  localStorage.removeItem('brewmate.trial-source.v1.r-b')
+  expect(match({...b,reference:{sourceLogId:'a',sourceRating:5}},[base,{...b,reference:{sourceLogId:'a',sourceRating:5}}])).toEqual([])
+})

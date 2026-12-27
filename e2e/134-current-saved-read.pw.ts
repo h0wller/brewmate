@@ -890,3 +890,53 @@ test('measurement UX · instrument-less legacy remains unsupported without byte 
   expect(await page.evaluate(key=>localStorage.getItem(key),measurements)).toBe(existing)
   expect(await page.evaluate(key=>localStorage.getItem(key),journal)).toBe(before)
 })
+
+// Native focus and invalid submission must not disappear behind fixed tabs.
+for (const [width, height, keyboardHeight] of [[320,568,300],[390,844,420]]) {
+  const visibleAboveTabs = async (target: import('@playwright/test').Locator) => target.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    const tabs = document.querySelector('.tabs')!.getBoundingClientRect()
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), limit: Math.round(Math.min(innerHeight, tabs.top)), visible: r.top >= -1 && r.bottom <= Math.min(innerHeight,tabs.top) + 1 }
+  })
+  const setup = async (page: import('@playwright/test').Page) => {
+    await page.setViewportSize({width,height})
+    await seed(page, '[]')
+    await page.goto('/#/journal/A')
+    const consent = page.getByRole('button', {name:'Понятно', exact:true})
+    if (await consent.isVisible()) await consent.click()
+    await openMeasurements(page)
+    return page.getByRole('region',{name:'Экстракция',exact:true})
+  }
+  test(`measurement mobile invalid alert above tabs ${width}`, async ({page},testInfo) => {
+    const panel = await setup(page)
+    const tds = panel.locator('[name=tds]')
+    await tds.fill('0')
+    await tds.press('Enter')
+    const alert = panel.getByRole('alert')
+    await expect(alert).toContainText('Проверьте TDS')
+    await page.screenshot({path:testInfo.outputPath('measurement-enter.png')})
+    await expect.poll(async()=> (await visibleAboveTabs(alert)).visible).toBe(true)
+    await panel.getByRole('button',{name:'Сохранить замер'}).click()
+    await page.screenshot({path:testInfo.outputPath('measurement-save.png')})
+    await expect.poll(async()=> (await visibleAboveTabs(alert)).visible).toBe(true)
+    expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]').length,measurements)).toBe(0)
+    await tds.fill('1,30')
+    await panel.getByRole('button',{name:'Сохранить замер'}).click()
+    await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('1,3%')
+  })
+  test(`measurement mobile focused inputs above tabs ${width}`, async ({page},testInfo) => {
+    const panel = await setup(page)
+    await panel.getByText(/^Рассчитать EY/).click()
+    const first = panel.locator('[name=tds]')
+    await first.focus()
+    await page.setViewportSize({width,height:keyboardHeight})
+    await expect.poll(async()=> (await visibleAboveTabs(first)).visible).toBe(true)
+    for (const name of ['tds','dryDose','beverageMass']) {
+      const field=panel.locator(`[name=${name}]`)
+      await field.focus()
+      await expect(field).toBeFocused()
+      await page.screenshot({path:testInfo.outputPath(`${name}-keyboard.png`)})
+      await expect.poll(async()=> (await visibleAboveTabs(field)).visible).toBe(true)
+    }
+  })
+}

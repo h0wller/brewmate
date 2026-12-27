@@ -21,3 +21,22 @@
 .share-steps { padding-inline-start: 22px; }
 .share-steps li { padding-block: 4px; }
 .share-preview .btn { min-block-size: 44px; margin: 0; }
+
+.received .back { display: flex; align-items: center; min-height: 44px; text-decoration: none; }
+.received h1 { font-size: clamp(24px, 7vw, 32px); line-height: 1.12; letter-spacing: -.035em; }
+.received .share-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 6px;
+  margin: 0;
+  padding-block: 14px;
+  border-block: 1px solid var(--bmux-border);
+}
+.received .btn { text-decoration: none; text-align: center; }
+.received section { border-radius: var(--bmux-radius-lg); }
+.received h2 { font-size: 18px; }
+.received ol { margin: 6px 0 0; padding: 0; }
+.received li { display: flex; gap: 16px; padding-block: 10px; align-items: baseline; }
+.received li + li { border-top: 1px solid var(--bmux-border); }
+.received strong { min-width: 5ch; font-variant-numeric: tabular-nums; }
+.received small { display: block; color: var(--bmux-muted); }

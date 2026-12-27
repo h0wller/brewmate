@@ -38,7 +38,8 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
   } catch { return false }
 }
 
-export type TrialField = 'doseG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
+/** `doseOnlyG` (Switch) keeps water and steps; `doseG` rescales them by the ratio. */
+export type TrialField = 'doseG' | 'doseOnlyG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
 type TrialValue = number | string | WaterSnapshot | undefined
 
 export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
@@ -61,6 +62,14 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
     return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
       value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
   }
+  if (field === 'doseOnlyG') {
+    // New guided fallback must have a complete readable source plan. The
+    // existing manual doseG scaling contract is intentionally unchanged.
+    if (plan.method !== 'hario-switch' || typeof value !== 'number' || !Number.isFinite(value) ||
+      value <= 0 || value >= plan.doseG) return false
+    const source = repeatPlanFromLog({ ...plan, id: '', createdAt: 0 })
+    return !!source && (plan.waterPlan === undefined || source.waterPlan !== undefined) && largestClosedPour(plan) !== undefined
+  }
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value === plan[field]) return false
   if (plan.method === 'hario-switch') {
     if (field === 'tempC') return false
@@ -82,6 +91,7 @@ export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, creat
     const target = waterSnapshot(value)
     return { ...recipe, waterPlan: target, waterTrialTarget: target }
   }
+  if (field === 'doseOnlyG' && typeof value === 'number') return { ...recipe, doseG: value }
   if (plan.method === 'hario-switch' && typeof value === 'number') {
     const scaled = field === 'doseG'
       ? fromDose({ water: plan.waterG, steps: plan.steps }, plan.waterG / plan.doseG, value)
@@ -95,12 +105,18 @@ export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, creat
 // A linked cup can differ from its source in more than the chosen variable.
 export function switchTrialField(source: RepeatPlan, next: RepeatPlan) {
   if (source.method !== 'hario-switch' || next.method !== source.method) return
-  const field = source.doseG !== next.doseG ? 'doseG' : source.waterG !== next.waterG ? 'waterG' : 'grind'
-  const value = field === 'grind' ? next.grind?.setting : next[field]
-  const expected = makeTrial(source, value, '', 0, field, next.grind?.grinder)
-  if (!expected) return
-  const plan = repeatPlanFromLog(expected)
-  if (plan && JSON.stringify(plan) === JSON.stringify({ ...next, title: plan.title })) return field
+  // A tiny scaled dose can round back to exactly the original water and
+  // steps. Classify the actual unchanged plan, not an unobservable intent.
+  const sameWaterAndSteps = source.waterG === next.waterG && JSON.stringify(source.steps) === JSON.stringify(next.steps)
+  const fields: TrialField[] = source.doseG !== next.doseG
+    ? (sameWaterAndSteps ? ['doseOnlyG', 'doseG'] : ['doseG', 'doseOnlyG'])
+    : source.waterG !== next.waterG ? ['waterG'] : ['grind']
+  return fields.find(field => {
+    const value = field === 'grind' ? next.grind?.setting : field === 'waterG' ? next.waterG : next.doseG
+    const expected = makeTrial(source, value, '', 0, field, next.grind?.grinder)
+    const plan = expected && repeatPlanFromLog(expected)
+    return !!plan && JSON.stringify(plan) === JSON.stringify({ ...next, title: plan.title })
+  })
 }
 
 function sourceIdentity(log: BrewLog, kind: 'trial' | 'repeat' = 'trial') {
@@ -295,10 +311,16 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
       const before = largestClosedPour(plan)
       const after = largestClosedPour(next)
       const bothKnown = before !== undefined && after !== undefined
-      if (next.waterG > plan.waterG && (!bothKnown || after > before)) return {
-        kind: 'none', title: 'Не предлагаю увеличивать залив',
-        reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
-          'Вместимость воронки не подтверждена.',
+      if (next.waterG > plan.waterG && (!bothKnown || after > before)) {
+        // More water does not fit for sure; less coffee at the same water adds nothing to the funnel.
+        const dose = round1(plan.doseG * 0.95)
+        if (validChange(plan, 'doseOnlyG', dose)) return trial('doseOnlyG', dose, title,
+          'Залив увеличивать не предлагаю, поэтому меняем только кофе: вода, шаги и клапан те же. Помол по плану не меняется; фактические клики этим не подтверждены. Крепость может снизиться; вкус, тело и экстракция не гарантированы.')
+        return {
+          kind: 'none', title: 'Не предлагаю увеличивать залив',
+          reason: (bothKnown ? `Закрытый залив: ${before} → ${after} г. ` : '') +
+            'Вместимость воронки не подтверждена.',
+        }
       }
       if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
     }
@@ -310,7 +332,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         ? [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, 'помол', 'шаги пролива']
         : field === 'waterG'
           ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
-          : [`вода ${plan.waterG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'шаги пролива'],
+          : [`вода ${plan.waterG} г`, ...(field === 'doseOnlyG' ? ['шаги и клапан'] : []), plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', field === 'doseOnlyG' ? 'помол по плану не меняется' : 'помол', ...(field === 'doseOnlyG' ? [] : ['шаги пролива'])],
       compare: answers.improve === 'too-weak'
         ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
         : field === 'waterG'
@@ -349,6 +371,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
     options: [{ value: 'sharp', label: 'Резкая' }, { value: 'soft', label: 'Мягкая' }],
   }
+  // Total brew time cannot distinguish immersion from drawdown. Ask the brewer
+  // to check the flow instead of inferring it from a timer or a taste label.
+  const flow = plan.method === 'hario-switch'
+    ? 'Оцени слив после открытия клапана при той же выдержке. '
+    : ''
+  const filter = plan.method === 'v60' || plan.method === 'hario-switch'
+  const coarser = flow + 'Если слив был медленным и фильтр забивался, попробуй чуть крупнее. Измени только помол. Это гипотеза.'
   // Astringency is a tactile sensation, not a kind of bitterness. Legacy
   // answers from the old guided question still lead to this separate hypothesis.
   if (answers.improve === 'astringent' || (answers.improve === 'bitter' && answers.clarify === 'dry')) {
@@ -359,7 +388,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     }
     return {
       kind: 'manual-grind', field: 'grind', title: 'Проверить чуть более крупный помол',
-      was: plan.grind.setting, next: 'Небольшой шаг крупнее на той же кофемолке',
+      was: plan.grind.setting, next: coarser,
       unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`,
         plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'плановая вода', 'шаги пролива и клапан'],
       compare: 'Сравни, меньше ли вяжет, сохранились ли сладость и фруктовость. Та же вода, похожая температура напитка.',
@@ -374,11 +403,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',
       reason: answers.clarify === 'soft'
         ? 'Мягкая кислота часто относится к сорту и обработке. Не меняй параметры вслепую; сравни две чашки или настрой вручную.'
-        : 'Резкая кислота не доказывает недоэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Выбери другую переменную или настрой вручную.' }
+        : answers.clarify === 'sharp' && filter
+          ? flow + 'Если вода прошла быстро и равномерно, попробуй чуть мельче. Измени только помол. Это гипотеза.'
+          : 'Кислотность сама по себе не доказывает недоэкстракцию.' }
   }
   if (answers.improve === 'bitter') {
     return { kind: 'none', title: 'Числовой совет по горечи не даю',
-      reason: 'Горечь не доказывает переэкстракцию, и менять температуру на ±2 °C из одного вкуса нельзя. Если ощущение сушит рот, выбери «Меньше сухости». Иначе настрой одну переменную вручную.' }
+      reason: filter ? coarser : 'Горечь сама по себе не доказывает переэкстракцию.' }
   }
   return { kind: 'none', title: 'Уточни запрос', reason: 'Не хватает данных для одного безопасного шага.' }
 }

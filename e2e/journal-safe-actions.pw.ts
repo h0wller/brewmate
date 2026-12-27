@@ -81,3 +81,40 @@ for (const width of [320, 390]) {
     await context.setOffline(false)
   })
 }
+
+for (const width of [320,390]) test(`journal bean selection updates roast date as one association ${width}`,async({page},testInfo)=>{
+  const linked: BrewLog={...a,beanId:'bean-1',beanName:'Ethiopia Guji',beanRoastDate:'2026-12-01',notes:'Preserve notes',rating:4,
+    provenance:{version:1,fields:{beanRoastDate:{kind:'user_selected',capturedAtMs:1,context:'bean_association'},notes:{kind:'user_reported',capturedAtMs:1}}}}
+  const beans=[{id:'bean-1',name:'Ethiopia Guji',roastDate:'2026-12-01',createdAt:1},{id:'bean-2',name:'Kenya AA',roastDate:'2026-12-15',createdAt:2},{id:'bean-3',name:'No date',createdAt:3}]
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.addInitScript(({linked,beans,b,journal})=>{
+    if(localStorage.getItem('qa-roastdate-seeded'))return
+    localStorage.setItem(journal,JSON.stringify([linked,b]))
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify(beans))
+    localStorage.setItem('qa-roastdate-seeded','true')
+  },{linked,beans,b,journal})
+  await page.goto('/#/journal/a')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  await page.getByText('Детали заваривания',{exact:true}).click()
+  const select=page.locator('#log-bean')
+  await expect(select).toHaveValue('bean-1')
+  const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)!) as BrewLog[],journal)
+  await select.selectOption('bean-2')
+  await expect.poll(async()=>{const c=(await stored()).find(c=>c.id==='a');return [c?.beanId,c?.beanName,c?.beanRoastDate]}).toEqual(['bean-2','Kenya AA','2026-12-15'])
+  await page.screenshot({path:testInfo.outputPath('bean-dated.png')})
+  expect((await stored()).find(c=>c.id==='a')?.provenance?.fields?.beanRoastDate).toMatchObject({kind:'user_selected',context:'bean_association'})
+  await select.selectOption('bean-3')
+  await expect.poll(async()=>{const c=(await stored()).find(c=>c.id==='a');return [c?.beanId,c?.beanName,c?.beanRoastDate]}).toEqual(['bean-3','No date',undefined])
+  expect((await stored()).find(c=>c.id==='a')?.provenance?.fields?.beanRoastDate).toBeUndefined()
+  await select.selectOption('bean-2')
+  await expect.poll(async()=> (await stored()).find(c=>c.id==='a')?.beanRoastDate).toBe('2026-12-15')
+  await select.selectOption('')
+  await expect.poll(async()=>{const c=(await stored()).find(c=>c.id==='a');return [c?.beanId,c?.beanName,c?.beanRoastDate]}).toEqual([undefined,undefined,undefined])
+  const persisted=await stored();const edited=persisted.find(c=>c.id==='a')!
+  expect(edited.provenance?.fields?.beanRoastDate).toBeUndefined()
+  expect(edited).toMatchObject({notes:linked.notes,rating:linked.rating,doseG:linked.doseG,waterG:linked.waterG,createdAt:linked.createdAt,startedAt:linked.startedAt})
+  expect(persisted.find(c=>c.id==='b')).toEqual(b)
+  expect(edited.provenance?.fields?.notes).toEqual(linked.provenance?.fields?.notes)
+  await page.reload();await page.getByText('Детали заваривания',{exact:true}).click();await expect(select).toHaveValue('')
+  expect((await stored()).find(c=>c.id==='a')?.beanRoastDate).toBeUndefined()
+})
