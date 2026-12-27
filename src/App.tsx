@@ -770,6 +770,13 @@ export default function App() {
         const guidedTimer = !!r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
           ['v60','hario-switch','moccamaster'].includes(r.method)
         const compactOrigin = guidedTimer
+        // The title often already contains the bean and method. Keep context
+        // for custom titles without repeating the same information above Start.
+        const titleKey = (studyTitle ?? '').toLocaleLowerCase()
+        const guidedContext = r ? [METHODS[r.method as MethodKey]?.label ?? r.method,
+          r.beanId ? recipeBeanLabel(r, beans) : undefined]
+          .filter((part): part is string => !!part && !titleKey.includes(part.toLocaleLowerCase()))
+          .join(' · ') : ''
         const planOrigin = r && <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
         return r ? (
           <div className={guidedTimer ? "timer-page guided-timer-page" : "timer-page"}>
@@ -785,9 +792,7 @@ export default function App() {
               }
             }}>{studyTitle}</h1>
             <div className="timer-summary">
-              {compactOrigin ? <div className="meta guided-method-context">
-                {METHODS[r.method as MethodKey]?.label ?? r.method}{r.beanId && ` · ${recipeBeanLabel(r, beans)}`}
-              </div> : (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
+              {compactOrigin ? (guidedContext && <div className="meta guided-method-context">{guidedContext}</div>) : (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {!guidedTimer && (r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
@@ -795,7 +800,7 @@ export default function App() {
               </div>}
               {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
               {!sharedCopy && grindView && !grindView.hasGrind &&
-                <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
+                <div className="small">{guidedTimer ? 'Помол не указан. Настройка — в редакторе.' : 'Помол не указан в плане. Настройка не указана — укажи её в редакторе.'}</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
                 <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
               {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}

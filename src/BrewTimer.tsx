@@ -291,7 +291,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             <p className="small">
               {closedPour === undefined ? 'Объём залива при закрытом клапане неизвестен.' : <>
                 При закрытом клапане — <strong>{closedPour.toLocaleString('ru-RU')} г воды</strong>.
-              </>} Проверьте вместимость воронки с учётом {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} и запаса до края.
+              </>} {ensoClock ? <>Проверьте вместимость: {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} + запас до края.</>
+                : <>Проверьте вместимость воронки с учётом {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} и запаса до края.</>}
             </p>
             {onEditDose && <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
           </div>}
@@ -415,12 +416,12 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               <div><span>Цель · долить до</span><strong>{cur.pourTo} <small>г</small></strong></div>
               <div className="study-target-remaining">
                 {liveG !== null && <span>Сейчас {liveG.toFixed(1)} г</span>}
-                <span>{ensoClock ? 'До конца шага по плану' : 'Осталось'}</span><b>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</b>
+                <span>{ensoClock ? 'Осталось по плану' : 'Осталось'}</span><b>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</b>
               </div>
             </div> : <div className={ensoClock ? "guided-step-end" : "sub"}>
               {cur.pour && <>долить до {cur.pourTo} г{liveG !== null ? ` · сейчас ${liveG.toFixed(1)} г` : ''} · </>}
               {cur.tankG > 0 && <>В резервуар · {cur.tankG} г воды · </>}
-              {ensoClock ? <><div className="guided-step-end-label">До конца шага по плану</div><strong>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</strong></> : <>осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</>}
+              {ensoClock ? <><div className="guided-step-end-row"><span className="guided-step-end-label">Осталось по плану</span><strong>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</strong></div></> : <>осталось {fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</>}
             </div>}
             {!showLiveChart && cur.pour && flow !== null && (
               <div className="sub">
