@@ -68,3 +68,10 @@ describe('repeatPlanFromLog', () => {
     expect(repeatPlanFromLog({ ...log, ...patch } as BrewLog)).toBeUndefined()
   })
 })
+
+it('keeps Moccamaster water in the plan without inventing a cup measurement', () => {
+  const waterPlan = { name: 'Фильтр дома' }
+  const plan = repeatPlanFromLog({ ...log, method: 'moccamaster', waterPlan })
+  expect(plan?.waterPlan).toEqual(waterPlan)
+  expect(plan).not.toHaveProperty('waterSnapshot')
+})

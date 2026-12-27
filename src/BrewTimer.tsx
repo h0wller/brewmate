@@ -1,6 +1,6 @@
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { MixInstruction } from './water/MixInstruction'
-import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, waterSnapshot } from './water/profiles'
+import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { switchPlanSummary } from './brewlog/compare'
 import { isRepeatOf, trialSource } from './brewlog/cupDecision'
@@ -72,7 +72,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
   const sourceCup = canRecordWater && status === 'idle' && history
     ? trialSource({ recipeId: recipe.id }, history) : undefined
   const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
-  const planned = canRecordWater ? waterSnapshot(recipe.waterPlan) : undefined
+  const planned = supportsWaterPlan(recipe.method) ? waterSnapshot(recipe.waterPlan) : undefined
   const previous = waterSnapshot(sourceCup?.waterSnapshot)
   const sourceRepeatWater = (() => {
     try { return sourceCup && isRepeatOf(recipe.id, sourceCup) ? repeatWaterContext(sourceCup) : undefined }

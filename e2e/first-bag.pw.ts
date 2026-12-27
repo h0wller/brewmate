@@ -1063,6 +1063,9 @@ for (const width of [320,390]) {
     const dose=page.getByLabel('Своя доза, г')
     if (!await dose.isVisible()) await page.locator('summary').filter({hasText:/Доза кофе ·/}).click()
     await dose.fill('75')
+    await button('Добавить воду').click()
+    await page.getByLabel('Название воды').fill('Фильтр дома')
+    await button('Сохранить и выбрать').click()
     await button('Выбрать кофемолку').click()
     await page.getByLabel('Модель для рецепта').fill('Drogheria')
     await button('Eureka Drogheria MCD4').click()
@@ -1133,12 +1136,15 @@ for (const width of [320,390]) {
     await expect(trial).toBeEnabled()
     await capture('06-enso-proposal')
     const original=(await logs())[0]
+    expect(original.waterPlan).toEqual({ name: 'Фильтр дома' })
+    expect(original.waterSnapshot).toBeUndefined()
     await trial.click()
     await expect(button('Старт')).toBeEnabled()
     await expect.poll(async()=> (await savedRecipes())[0]?.id).not.toBe(recipe.id)
     const next=(await savedRecipes())[0]
     expect(next).toMatchObject({method:recipe.method,doseG:recipe.doseG,waterG:recipe.waterG,tempC:recipe.tempC,steps:recipe.steps,grind:{...recipe.grind,setting:'6.3'}})
     expect(next.id).not.toBe(recipe.id)
+    expect(next.waterPlan).toEqual(original.waterPlan)
     await capture('07-trial-plan')
     await button('Старт').click()
     await page.clock.fastForward((planS+5)*1000)
@@ -1149,6 +1155,10 @@ for (const width of [320,390]) {
     await page.getByText('Сравнить с исходной чашкой',{exact:true}).click()
     const cups=await logs()
     expect(cups.length).toBe(2)
+    for (const cup of cups) {
+      expect(cup.waterPlan).toEqual(original.waterPlan)
+      expect(cup.waterSnapshot).toBeUndefined()
+    }
     expect(cups.find((row:{id:string})=>row.id===original.id)).toEqual(original)
     expect(cups.find((row:{id:string})=>row.id!==original.id)).toMatchObject({grind:{...recipe.grind,setting:'6.3'}})
     if (study) {
