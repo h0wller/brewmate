@@ -921,7 +921,7 @@ export default function App() {
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
-            doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
+            doseTrialIntent={route.intent === 'dose-trial' && ['v60','hario-switch','moccamaster'].includes(l.method)}
             resumeTrial={trials?.length ? {
               recipes: trials,
               open: id => {

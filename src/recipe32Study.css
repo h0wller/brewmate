@@ -383,3 +383,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .guided-plan-facts {grid-column:1/-1;border-block:1px solid var(--bmux-border);padding:8px 0}
 [data-recipe-study] .guided-plan-facts .timer-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:start;font-size:13px;font-weight:650}
 [data-recipe-study] .guided-plan-facts .timer-facts span {gap:4px;line-height:1.2}
+
+[data-recipe-study] .study-time-delta strong{display:block}
+[data-recipe-study] .study-time-delta span{display:block;margin-top:3px}
+[data-recipe-study] .study-plan-change li small{color:#c6d0c3;font-size:12px;line-height:1.35}

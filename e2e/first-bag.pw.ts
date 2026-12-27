@@ -1048,6 +1048,10 @@ for (const width of [320,390]) {
 
 for (const width of [320,390]) {
   test('Moccamaster pack to two cups with one Enso grind trial '+width, async ({page},info) => {
+    test.setTimeout(60_000)
+    page.setDefaultTimeout(7500)
+    const pageErrors:string[]=[]
+    page.on('pageerror',error=>pageErrors.push(error.message))
     await page.setViewportSize({width,height:width===320?568:844})
     await page.goto('/#/')
     const button=(name:string)=>page.getByRole('button',{name,exact:true})
@@ -1056,7 +1060,9 @@ for (const width of [320,390]) {
     await page.getByLabel('Название зерна').fill('Руанда Киву QA')
     await button('Подтвердить зерно').click()
     await page.getByLabel('Способ заваривания').selectOption('moccamaster')
-    await page.getByLabel('Своя доза, г').fill('75')
+    const dose=page.getByLabel('Своя доза, г')
+    if (!await dose.isVisible()) await page.locator('summary').filter({hasText:/Доза кофе ·/}).click()
+    await dose.fill('75')
     await button('Выбрать кофемолку').click()
     await page.getByLabel('Модель для рецепта').fill('Drogheria')
     await button('Eureka Drogheria MCD4').click()
@@ -1065,10 +1071,21 @@ for (const width of [320,390]) {
     await button('Заварить').click()
     const recipe=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
     await expect(button('Старт')).toBeEnabled()
+    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+    const actor = page.locator('[data-living-enso]')
+    if (study) {
+      // The authored gesture must actually appear in the real app, not just
+      // exist as an offscreen/invisible SVG or a static screenshot.
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await capture('02a-ready-enso-pointer')
+    }
     await capture('02-ready')
     await page.clock.install()
     await button('Старт').click()
     await page.clock.runFor(2500)
+    if (study) await expect(actor).toBeHidden()
     await capture('03-active')
     await button('Пауза').click()
     const paused=await page.getByRole('timer').innerText()
@@ -1114,6 +1131,11 @@ for (const width of [320,390]) {
     expect(cups.length).toBe(2)
     expect(cups.find((row:{id:string})=>row.id===original.id)).toEqual(original)
     expect(cups.find((row:{id:string})=>row.id!==original.id)).toMatchObject({grind:{...recipe.grind,setting:'6.3'}})
+    if (study) {
+      await expect(page.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
+      await expect(page.getByRole('region',{name:'Записанные настройки помола'})).toContainText('6.3')
+    }
     await capture('08-comparison')
+    expect(pageErrors).toEqual([])
   })
 }

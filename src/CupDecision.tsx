@@ -18,6 +18,7 @@ import { hasUserReportedBrewLogField } from './brewlog/provenance'
 import { TASTE_LABEL } from './brewlog/taste'
 import { findGrinder } from './grinders/catalog'
 import { LivingEnsoCue } from './companion/LivingEnsoCue'
+import { CupComparisonSummary } from './CupComparisonSummary'
 import './cupDecision.css'
 
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
@@ -345,7 +346,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   </div> : null
 
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
-  const compactTrial = study && doseTrialIntent && plan.method === 'v60'
+  const compactTrial = study && doseTrialIntent && guidedFirst
   const ManualFrame = study ? 'div' : Fragment
   const oldValue = field === 'grind' ? plan.grind?.setting : field && field !== 'waterPlan' ? planValue(plan, field, field === 'tempC' ? ' °C' : ' г') : undefined
   const manualTrial = showTrial ? <ManualFrame {...(study ? {className: 'study-trial-panel'} : {})}>
@@ -517,7 +518,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
   return <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
-      {doseTrialIntent ? 'Новая проба V60: один параметр' : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочется ли что-то изменить?') : 'Что дальше?'}
+      {doseTrialIntent ? (plan.method === 'v60' ? 'Новая проба V60: один параметр' : 'Новая проба: один параметр') : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочется ли что-то изменить?') : 'Что дальше?'}
     </h2>
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&
@@ -706,7 +707,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       </p>}
       {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
       {!waterTrial && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
-      {comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
+      {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparing && !guidedOpen} />}
+      {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}
       <table>

@@ -2,11 +2,10 @@ import { supportsCupWater, waterSnapshot } from './water/profiles'
 import { METHODS, type MethodKey } from './beans/engine'
 import './recipeJournal.css'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { EnsoActor } from './companion/EnsoActor'
-import { initialEnsoGesture } from './companion/ensoGesture'
+import { CupComparisonSummary } from './CupComparisonSummary'
 import type { BrewLog } from './types'
-import { fmt } from './useBrewTimer'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
+import { fmt } from './useBrewTimer'
 import { linkedSeries } from './brewlog/series'
 import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
@@ -137,15 +136,8 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const PickerFrame = study ? 'details' : Fragment
   const FilterFrame = study && comparing ? 'details' : Fragment
-  const recordedTime = comparison?.rows.find(row => row.label === 'Длительность по таймеру')
-  const knownTimeA = recordedTime?.first !== undefined && first ? first.durationS : undefined
-  const knownTimeB = recordedTime?.second !== undefined && second ? second.durationS : undefined
-  const plannedTime = comparison?.rows.find(row => row.label === 'Шаги по плану (длительность / вода накопительно)')
-  const planA = plannedTime?.first !== undefined && first ? first.steps.reduce((sum, step) => sum + step.duration, 0) : undefined
-  const planB = plannedTime?.second !== undefined && second ? second.steps.reduce((sum, step) => sum + step.duration, 0) : undefined
-  const timeScale = Math.max(1, knownTimeA ?? 0, knownTimeB ?? 0, planA ?? 0, planB ?? 0)
   const taste = comparison?.rows.find(row => row.label === 'Отметка вкуса')
-  const repeatB = second?.method === 'v60' ? repeatPlanFromLog(second) : undefined
+  const repeatB = second && ['v60','hario-switch','moccamaster'].includes(second.method) ? repeatPlanFromLog(second) : undefined
   const clearDetails = () => {
     onExpandedPair?.(undefined)
     setRepeatError(undefined)
@@ -313,29 +305,8 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           </PickerFrame>
           {comparison && first && second ? (
             <>
-              {study && planChanges}
+              {study && <CupComparisonSummary first={first} second={second} comparison={comparison} />}
               {study && comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
-              {study && <section className="study-time-pair" aria-label="Длительность по таймеру">
-                <h3>Время чашек</h3>
-                <div className="study-paired-readings">
-                  {([knownTimeA, knownTimeB] as const).map((value,index) => <div key={index}>
-                    <span>Чашка {index === 0 ? 'А' : 'Б'}</span>
-                    <strong data-extended-time={value !== undefined && fmt(value).length > 5 ? '' : undefined}>{value === undefined ? '—' : fmt(value)}</strong>
-                    <small>{value === undefined ? 'Нет данных' : 'По таймеру'}</small>
-                  </div>)}
-                </div>
-                {(planA !== undefined || planB !== undefined) && <p className="study-pair-plan">{planA !== undefined && planA === planB ? 'План обеих · ' + fmt(planA) : 'План · А ' + (planA === undefined ? '—' : fmt(planA)) + ' · Б ' + (planB === undefined ? '—' : fmt(planB))}</p>}
-                {([knownTimeA,knownTimeB] as const).some(value => value !== undefined) && <div className="study-pair-bars" aria-hidden="true">
-                  {([knownTimeA,knownTimeB] as const).map((value,index) => {
-                    const plan = index === 0 ? planA : planB
-                    return <div key={index}><b>{index===0?'А':'Б'}</b><span><i style={{width: value === undefined ? '0%' : (value / timeScale * 100) + '%'}} />{plan !== undefined && <em style={{left: (plan / timeScale * 100) + '%'}} />}</span></div>
-                  })}
-                </div>}
-                {knownTimeA !== undefined && knownTimeB !== undefined && <p className="study-time-delta">
-                  <strong>{Math.abs(knownTimeA-knownTimeB)} с</strong>
-                  {knownTimeA === knownTimeB ? ' · Одинаковое время' : knownTimeA < knownTimeB ? ' · Чашка Б дольше' : ' · Чашка А дольше'}
-                </p>}
-              </section>}
               {!study && comparison.context.length > 0 && <p className="small">Важный контекст: {comparison.context.join('; ')}.</p>}
               {!study && planChanges}
               {study ? <p className="study-taste-pair"><strong>Вкус</strong> · А — {taste?.first ?? 'не отмечен'} · Б — {taste?.second ?? 'не отмечен'}</p> : pairCards}
@@ -343,7 +314,6 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                 <strong>Вода</strong> · А — {comparison.water.first} · Б — {comparison.water.second}
               </p>}
               <p className={study ? 'small study-compare-hint' : 'small'}>
-                {study && <EnsoActor enabled quiet={false} open={false} busy={false} gesture={initialEnsoGesture} savedCupSequence={0} sceneKey={pairKey} />}
                 Одной пробы мало, чтобы подтвердить, что повлияло на вкус.
               </p>
               {repeatB && onRepeat && (
@@ -352,12 +322,12 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                 </button>
               )}
               {repeatError && <p className="small" role="status">{repeatError}</p>}
-              {([first, second] as const).some(cup => cup.method === 'v60' && repeatPlanFromLog(cup)) && (
+              {([first, second] as const).some(cup => ['v60','hario-switch','moccamaster'].includes(cup.method) && repeatPlanFromLog(cup)) && (
                 <section className="journal-trial-actions" aria-label="Новая проба: выбери исходную чашку">
                   <h3>Новая проба · один параметр</h3>
                   <div>
                     {([first, second] as const).map((cup, index) =>
-                      cup.method === 'v60' && repeatPlanFromLog(cup) && (
+                      ['v60','hario-switch','moccamaster'].includes(cup.method) && repeatPlanFromLog(cup) && (
                         <a className="btn secondary" key={cup.id}
                           aria-label={'Изменить один параметр · ' + (index === 0 ? 'первая чашка' : 'вторая чашка')}
                           href={formatRoute({ name: 'entry', id: cup.id, intent: 'dose-trial' })}>
