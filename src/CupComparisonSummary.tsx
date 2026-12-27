@@ -18,7 +18,12 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
   const planB = planned?.second !== undefined ? second.steps.reduce((sum,step)=>sum+step.duration,0) : undefined
   const scale = Math.max(1,a??0,b??0,planA??0,planB??0)
   const delta = a !== undefined && b !== undefined ? b-a : undefined
-  const scene = active && delta !== undefined && delta !== 0 ? JSON.stringify([first.id,first.createdAt,second.id,second.createdAt,a,b]) : ''
+  // One observation per pair: a measured time difference, otherwise a single
+  // documented plan difference. An unknown time is not a zero or a diagnosis.
+  const timeCue = active && delta !== undefined && delta !== 0
+  const planCue = active && !timeCue && first.method === second.method && comparison.keyChanges.length === 1
+  const change = planCue ? comparison.keyChanges[0] : undefined
+  const scene = timeCue || change ? JSON.stringify([first.id,first.createdAt,second.id,second.createdAt, timeCue ? ['time',a,b] : ['plan',change?.label,change?.first,change?.second]]) : ''
   // Differing unverified physical grinder settings may be read, but must not
   // be treated as an established comparable grind change (see compareCups).
   const manualGrind = comparison.rows.find(row=>row.label==='Помол по плану'&&row.differs)
@@ -29,7 +34,7 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
   const compactSetting = unconfirmedGrind && typeof first.grind?.setting==='string' && typeof second.grind?.setting==='string'
   const otherPlan = knownOtherPlan.length>0 ? <p className="study-other-plan"><span>Без изменений по плану</span><strong>{knownOtherPlan.join(' · ')}</strong></p> : null
   return <>
-    <section className="study-time-pair" aria-label="Длительность по таймеру" ref={cue} data-enso-cue>
+    <section className="study-time-pair" aria-label="Длительность по таймеру" ref={timeCue ? cue : undefined} data-enso-cue={timeCue ? '' : undefined}>
       <h3>Время чашек</h3>
       <div className="study-paired-readings">
         {([a,b] as const).map((value,index)=><div key={index}>
@@ -45,15 +50,14 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
           return <div key={index}><b>{index===0?'А':'Б'}</b><span><i style={{width:value===undefined?'0%':value/scale*100+'%'}}/>{plan!==undefined&&<em style={{left:plan/scale*100+'%'}}/>}</span></div>
         })}
       </div>}
-      {delta!==undefined&&<div className="study-time-delta"><strong data-enso-target>{delta===0?'0':Math.abs(delta)} с</strong>
+      {delta!==undefined&&<div className="study-time-delta"><strong data-enso-target={timeCue ? '' : undefined}>{delta===0?'0':Math.abs(delta)} с</strong>
         <span>{delta===0?'Одинаковое время':delta>0?'Чашка Б дольше':'Чашка А дольше'}</span>
       </div>}
-      {scene&&<LivingEnsoCue anchor={cue} scene={scene} enabled={active}/>}
     </section>
-    {comparison.keyChanges.length>0&&<section className="study-plan-change" aria-label="Что изменилось в плане">
+    {comparison.keyChanges.length>0&&<section className="study-plan-change" aria-label="Что изменилось в плане" ref={planCue ? cue : undefined} data-enso-cue={planCue ? '' : undefined}>
       <h3>Что изменилось в плане</h3>
       <ul aria-label="Что изменилось в плане">{comparison.keyChanges.map(row=><li key={row.label}>
-        <strong>{row.label}: </strong><span className="study-compare-values"><span>{row.first}</span>{' '}<b aria-hidden="true">→</b>{' '}<span>{row.second}</span></span>
+        <strong data-enso-target={planCue ? '' : undefined}>{row.label}: </strong><span className="study-compare-values"><span>{row.first}</span>{' '}<b aria-hidden="true">→</b>{' '}<span>{row.second}</span></span>
       </li>)}</ul>
       {otherPlan}
     </section>}
@@ -64,5 +68,6 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
       {otherPlan}
       <p className="small">Физический профиль не подтверждён: это записи, а не сопоставимые шкалы.</p>
     </section>}
+    <LivingEnsoCue anchor={cue} scene={scene} enabled={!!scene}/>
   </>
 }

@@ -1220,3 +1220,49 @@ for (const width of [320,390]) {
     expect(pageErrors).toEqual([])
   })
 }
+
+// A linked cup can have the same measured duration while the plan changes.
+// This is an observation of saved values, not an extraction diagnosis.
+for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso points to recorded plan when duration agrees ${width}`, async ({page},info) => {
+  test.skip(process.env.VITE_BM_RECIPE_STUDY !== '1', 'Production Recipe32 observation')
+  const {createBrewLogProvenance} = await import('../src/brewlog/provenance')
+  const {sourceKey} = await import('../src/brewlog/cupDecision')
+  const first: import('../src/types').BrewLog = {
+    id:'equal-time-a', recipeId:'equal-recipe-a', title:'Руанда · Moccamaster',method:'moccamaster',
+    beanId:'equal-bean',beanName:'Руанда',doseG:75,waterG:1250,tempC:94,
+    steps:[{duration:20,pourTo:0,note:'Подготовь фильтр и кофе'},{duration:280,pourTo:1250,note:'Налей воду в резервуар'}],
+    startedAt:1000,createdAt:301000,durationS:300,
+  }
+  const second = {...first,id:'equal-time-b',recipeId:'equal-recipe-b',doseG:77,startedAt:401000,createdAt:701000}
+  const journal = JSON.stringify([first,second].map(cup=>({...cup,provenance:createBrewLogProvenance(cup,cup.createdAt)})))
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.addInitScript(({journal,key,link})=>{
+    localStorage.setItem('brewmate.logs.v1',journal)
+    localStorage.setItem(key,link)
+  },{journal,key:sourceKey(second.recipeId),link:JSON.stringify([first.id,first.createdAt])})
+  await page.goto('/#/journal/'+second.id)
+  const panel=page.locator('details.study-linked-comparison')
+  await expect(panel).toHaveAttribute('open','')
+  await expect(panel.getByText('Одинаковое время',{exact:true})).toBeVisible()
+  await expect(panel.locator('.study-paired-readings strong')).toHaveText(['5:00','5:00'])
+  const changes=panel.getByRole('region',{name:'Что изменилось в плане'})
+  await expect(changes).toContainText('75 г')
+  await expect(changes).toContainText('77 г')
+  const target=changes.locator('[data-enso-target]')
+  await expect(target).toHaveText('Доза по плану:')
+  await target.scrollIntoViewIfNeeded()
+  const actor=page.locator('[data-living-enso]')
+  await expect(actor).toHaveCount(1)
+  await expect(actor).toHaveAttribute('data-on-dark','')
+  const pointer=actor.locator('#held-pointer')
+  await expect(pointer).toBeVisible()
+  await expect.poll(()=>pointer.evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+  // The actual pointer targets the text in the changed-parameter card.
+  const expected=await target.evaluate(el=>{const r=new Range();r.selectNodeContents(el);const b=r.getBoundingClientRect();return {x:b.right+2,y:b.top+b.height/2}})
+  const actual=await pointer.evaluate(el=>({x:Number((el as SVGElement).dataset.targetX),y:Number((el as SVGElement).dataset.targetY)}))
+  expect(Math.abs(actual.x-expected.x)).toBeLessThan(3)
+  expect(Math.abs(actual.y-expected.y)).toBeLessThan(3)
+  await page.screenshot({path:info.outputPath('equal-time-plan-enso.png')})
+  await expect(actor).toBeHidden({timeout:8000})
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})
