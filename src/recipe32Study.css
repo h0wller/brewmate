@@ -602,16 +602,20 @@ html[data-bmux][data-recipe-study="recipe32"] {
   display:flex;
   align-items:flex-start;
   flex-wrap:wrap;
-  gap:4px 12px;
-  margin-block:8px;
+  gap:4px 8px;
+  margin-block:4px;
   min-inline-size:0;
 }
 [data-recipe-study] .study-cup-actions > .cup-save {
   flex:1 1 124px;
   min-inline-size:0;
   min-block-size:44px;
+  min-height:44px;
   width:auto;
   margin:0;
+  padding:6px 5px;
+  font-size:14px;
+  line-height:1.2;
 }
 [data-recipe-study] .study-cup-actions > .taste-manual {
   flex:1 1 124px;
@@ -621,16 +625,22 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-cup-actions > .taste-manual[open] {flex-basis:100%}
 [data-recipe-study] .log-view .study-cup-actions > .taste-manual > summary {
   border:0;background:transparent;
-  padding-inline:4px;
+  padding:6px 4px;
   min-block-size:44px;
+  font-size:13px;
+  line-height:1.2;
   text-align:center;
   text-decoration:underline;
   text-underline-offset:3px;
   color:var(--bmux-text);
 }
-[data-recipe-study] .study-cup-actions > .taste-manual > summary::after {content:none}
+[data-recipe-study] .log-view .study-cup-actions > .taste-manual > summary:not([hidden])::after {content:none}
 [data-recipe-study] .study-cup-record {margin-block-start:5px;border-block-start:0}
 [data-recipe-study] .study-cup-record > summary {font-weight:600}
 [data-recipe-study] .study-cup-feedback-fields {display:grid;gap:6px;margin-block-start:10px;padding-block-start:8px;border-block-start:1px solid var(--bmux-border)}
 [data-recipe-study] .study-cup-feedback-fields .log-view-ratings {margin:0}
 [data-recipe-study] .study-cup-feedback-fields textarea {display:block;min-block-size:52px;inline-size:100%;margin:0}
+
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .log-view:has(.study-cup-actions) {gap:4px}
+}

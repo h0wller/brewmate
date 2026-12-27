@@ -1147,8 +1147,19 @@ for (const width of [320,390]) {
       await expect(page.locator('details.guided-stored-decision')).toHaveCount(1)
       await expect(feedback).toHaveClass(/guided-stored-decision/)
       await expect(page.locator('details.study-notes')).toHaveCount(0)
-      await expect(page.locator('.study-cup-actions').getByRole('button',{name:'Создать рецепт',exact:true})).toBeVisible()
-      await expect(page.locator('.study-cup-actions summary')).toHaveText('Настроить вручную')
+      const save=page.locator('.study-cup-actions').getByRole('button',{name:'Создать рецепт',exact:true})
+      const manual=page.locator('.study-cup-actions summary')
+      await expect(manual).toHaveText('Настроить вручную')
+      expect(await manual.evaluate(el=>getComputedStyle(el,'::after').content)).toBe('none')
+      // Both direct actions must be usable on entry, not clipped by fixed tabs.
+      for (const action of [save,manual]) {
+        await expect(action).toBeInViewport({ratio:1})
+        expect(await action.evaluate(el=>{
+          const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+          return (!nav||r.bottom<=nav.top-2) && r.height>=44 &&
+            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+        })).toBe(true)
+      }
       const disclosure=feedback.locator('> summary')
       await expect(disclosure).toHaveCSS('list-style-type','none')
       await disclosure.click()
