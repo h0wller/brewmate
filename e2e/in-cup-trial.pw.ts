@@ -243,7 +243,7 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     await expect(button('Пауза')).toBeVisible()
     if (method === 'hario-switch' && await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
       await expect(other.getByRole('progressbar', {name:'Время по плану'})).toBeVisible()
-      await expect(other.getByText('Клапан: закрой вручную',{exact:true})).toBeVisible()
+      await expect(other.getByRole('region',{name:'Таймер заваривания'}).locator('.now').getByText('Клапан: закрой вручную',{exact:true})).toBeVisible()
     }
     await shot('07-running-next-trial')
   } finally { await recipient.close() }
