@@ -121,6 +121,8 @@ for (const width of [320, 390]) {
     const offer = page.locator('.recipe-offer')
     await expect(offer).toContainText('В профиле нет настройки для этой крупности')
     await button(page, 'Взять настройки').click()
+    // The production look keeps optional sections collapsed.
+    for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('')
     await page.getByLabel('Настройка', { exact: true }).fill('22 клика')
     await page.getByLabel('Название', { exact: true }).fill('Switch вручную')
@@ -629,6 +631,10 @@ for(const width of [320,390]) test('RecipeEditor keeps personal UUID separate fr
   const context=page.locator('details.study-context')
   await expect(page.locator('.study-context')).toBeAttached()
   if(await context.count() && !await context.evaluate(el=>(el as HTMLDetailsElement).open)) await context.locator('summary').click()
+  // The production look keeps optional sections collapsed.
+  for (const more of await page.getByRole('button', { name: 'Изменить воду', exact: true }).all()) await more.click()
+  // The production look keeps optional sections collapsed.
+  for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
   await page.screenshot({path:info.outputPath('editor-start.png')})
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
   const setting=page.getByLabel('Настройка',{exact:true})
