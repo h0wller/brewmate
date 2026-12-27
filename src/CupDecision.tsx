@@ -145,13 +145,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const tasteProposal = guidedOpen ? proposeTasteTrial(plan, tasteAnswers, grinder) : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  // A verified experimental child returns directly to its actual comparison,
+  // after its taste controls. The explicit new-trial route stays focused.
+  const comparisonNearTaste = study && !doseTrialIntent && !!comparison
   const waterTrial = source && assessWaterTrial(source, log)
   const pickedWater = field === 'waterPlan' ? waterSnapshot(waterProfiles?.find(item => item.id === draft)) : undefined
   const value = field === 'waterPlan' ? pickedWater : field === 'grind' ? draft.trim() : /^\d+(?:[.,]\d+)?$/.test(draft.trim()) ? Number(draft.replace(',', '.')) : NaN
   const valid = field !== '' && validChange(plan, field, value, grinder, sourceWater)
   const [selectedId, setSelectedId] = useState('')
   const [picked, setPicked] = useState<[string, string]>(['', ''])
-  const [comparing, setComparing] = useState(false)
+  const [comparing, setComparing] = useState(comparisonNearTaste)
   const duplicateFor = (f: TrialField, v: typeof value, pendingTrials = resumeTrial?.recipes) => pendingTrials?.find(r =>
     f === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, waterSnapshot(v))
       : f === 'grind' ? sameSetting(r.grind?.setting ?? '', String(v))
@@ -347,7 +351,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     <button type="button" className="btn secondary" onClick={startNewBaseCup}>Новая базовая чашка с текущей кофемолкой</button>
   </div> : null
 
-  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const ComparisonDetail = study ? 'details' : Fragment
   const compactTrial = study && doseTrialIntent && guidedFirst
   const ManualFrame = study ? 'div' : Fragment
@@ -520,7 +523,50 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const storedLocked = decision === 'Не повторять' || decision === undefined
   const StoredFrame = compactStored ? 'details' : Fragment
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
-  return <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
+  const comparisonPanel = comparison && source && <details className={comparisonNearTaste ? "journal-comparison study-linked-comparison" : "journal-comparison"} open={comparing} onToggle={event => setComparing(event.currentTarget.open)}>
+      <summary>Сравнить с исходной чашкой</summary>
+      {waterTrial && <p className="small">
+        {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
+      </p>}
+      {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
+      {!waterTrial && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
+      {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparing && !guidedOpen} />}
+      {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
+        {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
+      </ul>}
+      {study && <p className="study-taste-pair"><strong>Вкус</strong> · А — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.first ?? 'не отмечен'} · Б — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.second ?? 'не отмечен'}</p>}
+      <ComparisonDetail {...(study ? {className:"study-comparison-detail"} : {})}>
+        {study && <summary>Подробнее · все параметры чашек</summary>}
+      <table>
+        <caption>{source.title} → {log.title}</caption>
+        <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Сейчас</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
+          {comparison.water && <tr style={{ overflowWrap: 'anywhere' }}>
+            <th scope="row">Вода</th><td>{comparison.water.first}</td><td>{comparison.water.second}</td>
+          </tr>}
+          {(hasUserReportedBrewLogField(source, 'notes') || hasUserReportedBrewLogField(log, 'notes')) && <tr style={{ overflowWrap: 'anywhere' }}>
+            <th scope="row">Заметка о вкусе</th>
+            <td>{hasUserReportedBrewLogField(source, 'notes') ? source.notes : '—'}</td>
+            <td>{hasUserReportedBrewLogField(log, 'notes') ? log.notes : '—'}</td>
+          </tr>}
+          {comparison.rows.map(row => <tr key={row.label}>
+            <th scope="row">{row.label}</th><td>{row.first ?? '—'}</td><td>{row.second ?? '—'}</td>
+          </tr>)}
+        </tbody>
+      </table>
+      </ComparisonDetail>
+      {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
+      {comparing && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
+        setPicked(prev => index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />}
+      {source.method === 'v60' && log.method === 'v60' && (
+        <ExtractionComparison key={JSON.stringify([source.id, log.id])}
+          firstTitle={source.title} secondTitle={log.title} />
+      )}
+    </details>
+  return <>
+    {comparisonNearTaste && comparisonPanel}
+    <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
       {doseTrialIntent ? (plan.method === 'v60' ? 'Новая проба V60: один параметр' : 'Новая проба: один параметр') : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочешь улучшить?') : 'Что дальше?'}
     </h2>
@@ -709,47 +755,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       </div>
       {compactStored && saveRecipe}
     </StoredFrame>
-    {comparison && source && <details className="journal-comparison" onToggle={event => setComparing(event.currentTarget.open)}>
-      <summary>Сравнить с исходной чашкой</summary>
-      {waterTrial && <p className="small">
-        {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
-      </p>}
-      {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
-      {!waterTrial && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
-      {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparing && !guidedOpen} />}
-      {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
-        {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
-      </ul>}
-      {study && <p className="study-taste-pair"><strong>Вкус</strong> · А — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.first ?? 'не отмечен'} · Б — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.second ?? 'не отмечен'}</p>}
-      <ComparisonDetail {...(study ? {className:"study-comparison-detail"} : {})}>
-        {study && <summary>Подробнее · все параметры чашек</summary>}
-      <table>
-        <caption>{source.title} → {log.title}</caption>
-        <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Сейчас</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Мой выбор</th><td>{readDecision(source) ?? '—'}</td><td>{decision ?? '—'}</td></tr>
-          {comparison.water && <tr style={{ overflowWrap: 'anywhere' }}>
-            <th scope="row">Вода</th><td>{comparison.water.first}</td><td>{comparison.water.second}</td>
-          </tr>}
-          {(hasUserReportedBrewLogField(source, 'notes') || hasUserReportedBrewLogField(log, 'notes')) && <tr style={{ overflowWrap: 'anywhere' }}>
-            <th scope="row">Заметка о вкусе</th>
-            <td>{hasUserReportedBrewLogField(source, 'notes') ? source.notes : '—'}</td>
-            <td>{hasUserReportedBrewLogField(log, 'notes') ? log.notes : '—'}</td>
-          </tr>}
-          {comparison.rows.map(row => <tr key={row.label}>
-            <th scope="row">{row.label}</th><td>{row.first ?? '—'}</td><td>{row.second ?? '—'}</td>
-          </tr>)}
-        </tbody>
-      </table>
-      </ComparisonDetail>
-      {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
-      {comparing && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
-        setPicked(prev => index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />}
-      {source.method === 'v60' && log.method === 'v60' && (
-        <ExtractionComparison key={JSON.stringify([source.id, log.id])}
-          firstTitle={source.title} secondTitle={log.title} />
-      )}
-    </details>}
+    {!comparisonNearTaste && comparisonPanel}
     {!compactStored && saveRecipe}
-  </section>
+    </section>
+  </>
 }

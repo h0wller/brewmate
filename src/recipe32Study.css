@@ -6,6 +6,9 @@ html[data-bmux][data-recipe-study="recipe32"] {
   --bmux-accent:#33443e; --bmux-on-accent:#f9f6ec; --bmux-error:#952e22;
   --study-yellow:#f4d653; --study-dark:#18211f; --study-reading:#f7f5ea;
   --study-track:#d5b94c; --study-track-fill:#202719;
+  --study-reading-radius:4px 28px 4px 4px; --study-panel-radius:4px 22px 4px 4px;
+  --study-dark-muted:#c6d0c3; --study-dark-rule:#68776c;
+  --study-accent-border:#bca23a; --study-title-font:400 clamp(23px,6.8vw,30px)/1.08 Georgia,serif;
   --bmux-radius-md:4px; --bmux-radius-lg:4px; color-scheme:light;
 }
 [data-recipe-study] body { background:var(--bmux-bg);color:var(--bmux-text) }
@@ -204,7 +207,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 /* Pair reading: same typed evidence as compareCups, never inferred missing time. */
 [data-recipe-study] .study-pair-picker {border-bottom:1px solid var(--bmux-border);padding-bottom:4px;margin-bottom:8px}
 [data-recipe-study] .study-pair-picker summary{font-size:13px;font-weight:650;min-height:44px;align-content:center}
-[data-recipe-study] .study-time-pair {background:var(--study-yellow);color:#18211f;border-radius:4px 28px 4px 4px;padding:12px 18px;margin:6px -9px 8px}
+[data-recipe-study] .study-time-pair {background:var(--study-yellow);color:var(--study-dark);border-radius:var(--study-reading-radius);padding:12px 18px;margin:6px -9px 8px}
 [data-recipe-study] .study-time-pair h3 {font-size:13px;letter-spacing:0;margin:0 0 8px}
 [data-recipe-study] .study-paired-readings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 [data-recipe-study] .study-paired-readings > div {display:grid;gap:3px;min-width:0}
@@ -218,7 +221,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-pair-bars i {display:block;height:100%;background:var(--study-track-fill)}
 [data-recipe-study] .study-time-delta {border-top:1px solid #bca23a;padding-top:8px;margin:8px 0 0;font-size:12px}
 [data-recipe-study] .study-time-delta strong {font-size:24px;line-height:1;font-variant-numeric:tabular-nums}
-[data-recipe-study] .study-plan-change{background:#18211f;color:#f7f5ea;border-radius:4px 22px 4px 4px;padding:12px 18px;margin:8px -9px}
+[data-recipe-study] .study-plan-change{background:var(--study-dark);color:var(--study-reading);border-radius:var(--study-panel-radius);padding:12px 18px;margin:8px -9px}
 [data-recipe-study] .study-plan-change h3{margin:0 0 8px;font-size:13px}
 [data-recipe-study] .study-plan-change ul{padding:0!important;margin:0;list-style:none}
 [data-recipe-study] .study-plan-change li{display:grid;gap:4px;border-top:1px solid #68776c;padding-top:6px;font-size:12px}
@@ -350,11 +353,11 @@ html[data-bmux][data-recipe-study="recipe32"] {
 
 /* Owner-reviewed Living Enso timer scaffold, 26 Dec (not the older clock-as-face concept).
    The clock and current real action have independent jobs. The actor is a finite cue. */
-[data-recipe-study] .guided-clock {--living-panel:#1b2a21;--living-ink:#e8eee1;--living-muted:#aec0b0;--living-accent:#b4d2a4;text-align:start;padding:13px 15px}
+[data-recipe-study] .guided-clock {--living-panel:var(--study-dark);--living-ink:var(--study-reading);--living-muted:var(--study-dark-muted);--living-accent:var(--study-yellow);text-align:start;padding:13px 15px}
 [data-recipe-study] .guided-clock-main {display:flex;justify-content:space-between;align-items:end;gap:10px;margin:6px 0 10px}
-[data-recipe-study] .guided-clock .guided-clock-main .time {font:650 clamp(48px,14vw,62px)/1 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.06em;margin:0}
+[data-recipe-study] .guided-clock .guided-clock-main .time {font:400 clamp(48px,14vw,62px)/1 Georgia,serif;font-variant-numeric:tabular-nums;letter-spacing:-.06em;margin:0}
 [data-recipe-study] .guided-clock-total {text-align:right;color:var(--living-muted);font-size:10px}
-[data-recipe-study] .guided-clock-total strong {display:block;font-size:21px;color:var(--living-ink);font-variant-numeric:tabular-nums}
+[data-recipe-study] .guided-clock-total strong {display:block;font:400 23px/1.1 Georgia,serif;color:var(--living-ink);font-variant-numeric:tabular-nums}
 [data-recipe-study] .guided-clock .bar {height:4px;margin:6px 0;background:#425548}
 [data-recipe-study] .guided-clock .fill {background:var(--living-accent)}
 [data-recipe-study] .guided-clock-foot {display:flex;justify-content:space-between;gap:6px;color:var(--living-muted);font-size:9px;margin:3px 0 13px}
@@ -364,8 +367,8 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .guided-clock .now :is(.small,.sub) {color:var(--living-muted);text-align:start;margin:5px 0;font-size:13px;line-height:1.35}
 [data-recipe-study] .guided-clock .study-target {border-color:#425548;color:var(--living-ink);max-width:none}
 [data-recipe-study] .guided-clock .study-target :is(span,small) {color:var(--living-muted)}
-[data-recipe-study] main[data-study-cycle] .guided-clock .btn:not(.secondary) {background:var(--living-accent);color:#141f19;border-color:var(--living-accent)}
-[data-recipe-study] main[data-study-cycle] .guided-clock .btn.secondary {background:transparent;color:var(--living-ink);border-color:#425548}
+[data-recipe-study] main[data-study-cycle] .guided-clock .btn:not(.secondary) {background:var(--study-yellow);color:var(--study-dark);border-color:var(--study-accent-border)}
+[data-recipe-study] main[data-study-cycle] .guided-clock .btn.secondary {background:transparent;color:var(--bmux-text);border-color:#69766a}
 [data-recipe-study] .guided-clock .btn {margin-block-start:6px;min-height:45px}
 [data-recipe-study] .guided-clock .clock-label {color:var(--living-muted);font-size:10px}
 [data-recipe-study] .living-enso[data-on-dark] .ring-core {fill:#b5c5a1}
@@ -388,41 +391,62 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-time-delta span{display:block;margin-top:3px}
 [data-recipe-study] .study-plan-change li small{color:#c6d0c3;font-size:12px;line-height:1.35}
 
-/* Timer focus screen: exact palette, separate dial and action, compact facts
-   from the approved 26 Dec Living Enso 320/390 reference. The app navigation
-   stays available; all context and safety messages stay in DOM. */
-html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
-  --bmux-bg:#141f19;--bmux-surface:#233229;--bmux-panel:#1b2a21;
-  --bmux-text:#e8eee1;--bmux-muted:#aec0b0;--bmux-accent:#b4d2a4;
-  --bmux-on-accent:#141f19;--bmux-border:#425548;--bmux-error:#e5c798;
-  --study-yellow:#b4d2a4; color-scheme:dark;
+/* One visual grammar for the complete cup cycle: the comparison's paper
+   shell, yellow reading and dark instrument. The timer never changes the
+   application's global theme; only the actionable card has a dark surface. */
+[data-recipe-study] :is(.clean-starter-passport,.guided-timer-page,.log-view) h1 {
+  font:var(--study-title-font);letter-spacing:-.045em;text-wrap:balance
 }
+[data-recipe-study] .clean-starter-passport {background:var(--bmux-surface);border-radius:var(--study-panel-radius)}
+[data-recipe-study] .clean-starter-instrument {background:var(--study-dark);color:var(--study-reading);border-radius:var(--study-panel-radius)}
+[data-recipe-study] .clean-starter-instrument .starter-plan {font-variant-numeric:tabular-nums}
 [data-recipe-study] main:has(.guided-timer-page) {max-width:520px;padding-block-start:8px}
 [data-recipe-study] main:has(.guided-timer-page) .study-masthead {display:none}
-[data-recipe-study] .guided-timer-page .timer-links {border-bottom:1px solid #425548;margin-block-end:6px;min-height:44px}
-[data-recipe-study] .guided-timer-page .timer-links .back {color:#b4d2a4}
-[data-recipe-study] .guided-timer-page .timer-links .chip {background:transparent;color:#aec0b0;border:1px solid #425548}
-[data-recipe-study] .guided-timer-page h1 {font-size:clamp(21px,6.6vw,29px);line-height:1.04;margin:6px 0}
-[data-recipe-study] .guided-timer-page .timer-summary {margin:0 0 4px;font-size:12px;line-height:1.2;color:#aec0b0}
+[data-recipe-study] .guided-timer-page .timer-links {border-bottom:1px solid var(--bmux-border);margin-block-end:6px;min-height:44px}
+[data-recipe-study] .guided-timer-page .timer-links .back {color:var(--bmux-text)}
+[data-recipe-study] .guided-timer-page .timer-links .chip {background:transparent;color:var(--bmux-text);border:1px solid var(--bmux-border)}
+[data-recipe-study] .guided-timer-page h1 {margin:6px 0}
+[data-recipe-study] .guided-timer-page .timer-summary {margin:0 0 4px;font-size:12px;line-height:1.2;color:var(--bmux-muted)}
 [data-recipe-study] .guided-timer-page .timer-summary .meta {font-size:12px}
 [data-recipe-study] .guided-timer-page .brew-console{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
-[data-recipe-study] .guided-plan-facts {padding:5px 0;border-color:#425548}
+[data-recipe-study] .guided-plan-facts {padding:5px 0;border-color:var(--bmux-border)}
 [data-recipe-study] .guided-plan-facts .timer-facts {gap:6px;grid-template-columns:repeat(3,minmax(0,1fr));font-size:13px;font-weight:650;}
 [data-recipe-study] .guided-plan-facts .timer-facts span {display:block;min-inline-size:0;line-height:1.15;text-align:start}
-[data-recipe-study] .guided-timer-page .guided-clock {border:0;background:transparent;padding:0}
-[data-recipe-study] .guided-dial {background:#0e1712;border:1px solid #425548;border-radius:8px;padding:8px 11px 7px;margin:0 0 7px}
+[data-recipe-study] .guided-timer-page .guided-clock {
+  --bmux-text:#18211f;--bmux-muted:#56615a;--bmux-panel:#e2e4d9;--bmux-border:#cbcabe;
+  color:var(--bmux-text);border:0;background:transparent;padding:0
+}
+[data-recipe-study] .guided-dial {
+  --living-ink:var(--study-dark);--living-muted:#46503b;--living-accent:var(--study-track-fill);
+  background:var(--study-yellow);color:var(--study-dark);border:1px solid var(--study-accent-border);
+  border-radius:var(--study-reading-radius);padding:8px 11px 7px;margin:0 0 7px
+}
 [data-recipe-study] .guided-dial .guided-clock-main {margin:3px 0 5px}
+[data-recipe-study] .guided-dial .guided-clock-main .time {color:var(--study-dark)}
+[data-recipe-study] .guided-clock .guided-dial .bar {background:var(--study-track)}
+[data-recipe-study] .guided-clock .guided-dial .bar .fill {background:var(--study-track-fill)}
 [data-recipe-study] .guided-dial .guided-clock-foot {margin:2px 0 0}
-[data-recipe-study] .guided-timer-page .guided-clock .now {margin:0 0 5px;padding:8px 10px}
+[data-recipe-study] .guided-timer-page .guided-clock .now {
+  background:var(--study-dark);color:var(--study-reading);border-color:var(--study-yellow);
+  border-radius:var(--study-panel-radius);margin:0 0 5px;padding:8px 10px
+}
 [data-recipe-study] .guided-timer-page .guided-action-kicker {margin-block-end:4px}
 [data-recipe-study] .guided-timer-page .guided-clock .now .note {font-size:clamp(19px,6vw,25px);line-height:1.1}
 [data-recipe-study] .guided-timer-page .guided-clock .now :is(.small,.sub) {font-size:12px;line-height:1.25;margin:3px 0}
 [data-recipe-study] .guided-timer-page .guided-clock .btn {margin-block-start:4px}
-[data-recipe-study] .guided-timer-page .pour-plan {padding:8px 0;border:0;border-top:1px solid #425548;background:transparent;color:#e8eee1}
+[data-recipe-study] .guided-timer-page .pour-plan {padding:8px 0;border:0;border-top:1px solid var(--bmux-border);background:transparent;color:var(--bmux-text)}
 [data-recipe-study] .guided-timer-page .pour-plan h2{padding:0;border:0;margin:6px 0;font-size:16px}
 [data-recipe-study] .guided-timer-page .pour-plan .steps li{font-size:12px}
 [data-recipe-study] .guided-timer-page .study-timer-origin{margin-top:8px}
-[data-recipe-study]:has(.guided-timer-page) .tabs.bmux-live-tabs {background:#141f19;border-color:#425548;color:#e8eee1}
+[data-recipe-study] .guided-timer-page .guided-clock .select {background:var(--bmux-surface);color:var(--bmux-text)}
+[data-recipe-study] .guided-timer-page .guided-clock .chip {color:var(--bmux-text);background:var(--bmux-surface);border-color:var(--bmux-border)}
+[data-recipe-study] .log-view-plan.with-plan-time {
+  background:var(--study-yellow);color:var(--study-dark);border:1px solid var(--study-accent-border);border-radius:var(--study-reading-radius)
+}
+[data-recipe-study] .log-view-plan.with-plan-time dt {color:#46503b}
+[data-recipe-study] .log-view-plan.with-plan-time > div {border-color:var(--study-track)}
+[data-recipe-study] .study-linked-comparison {margin-block:4px 12px}
+[data-recipe-study] .study-linked-comparison > summary {font-weight:650;min-block-size:44px;align-content:center}
 [data-recipe-study] .study-plan-change .small {color:#c6d0c3}
 [data-recipe-study] .study-other-plan {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;padding-block-start:6px;border-top:1px solid #68776c;margin:8px 0 0;font-size:12px;color:#c6d0c3}
 [data-recipe-study] .study-other-plan strong {color:#f7f5ea}
@@ -450,16 +474,16 @@ html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
 [data-recipe-study] .guided-dial-status {color:var(--living-accent)}
 [data-recipe-study] .guided-step-end {border-block-start:1px solid #425548;padding-block-start:5px;margin-block-start:6px;color:var(--living-muted);font-size:12px}
 [data-recipe-study] .guided-step-end-label {font-size:11px}
-[data-recipe-study] .guided-step-end strong {display:block;font:650 22px/1.1 system-ui;color:var(--living-ink);font-variant-numeric:tabular-nums}
-[data-recipe-study] .guided-preparation-details {margin-block-start:12px;padding-block-start:8px;border-block-start:1px solid #425548;color:var(--living-muted)}
-[data-recipe-study] .guided-preparation-details h2 {margin:0 0 6px;font-size:14px;color:var(--living-ink)}
+[data-recipe-study] .guided-step-end strong {display:block;font:500 22px/1.1 Georgia,serif;color:var(--living-ink);font-variant-numeric:tabular-nums}
+[data-recipe-study] .guided-preparation-details {margin-block-start:12px;padding-block-start:8px;border-block-start:1px solid var(--bmux-border);color:var(--bmux-muted)}
+[data-recipe-study] .guided-preparation-details h2 {margin:0 0 6px;font-size:14px;color:var(--bmux-text)}
 [data-recipe-study] .guided-preparation-details p {margin-block:5px}
 [data-recipe-study] .guided-preparation-details label {display:block;margin-block:8px}
-[data-recipe-study] .guided-plan-sheet {border-block-start:1px solid #425548}
-[data-recipe-study] .guided-plan-sheet > summary {cursor:pointer;min-block-size:44px;align-content:center;color:#b4d2a4;font-weight:650;font-size:14px}
+[data-recipe-study] .guided-plan-sheet {border-block-start:1px solid var(--bmux-border)}
+[data-recipe-study] .guided-plan-sheet > summary {cursor:pointer;min-block-size:44px;align-content:center;color:var(--bmux-text);font-weight:650;font-size:14px}
 [data-recipe-study] .guided-plan-sheet[open] .pour-plan {border:0}
-[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] {padding:5px 8px;border-inline-start:2px solid #e5c798;margin-block:4px;text-align:start}
-[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] p {margin:0;color:#e5c798;line-height:1.2}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] {padding:5px 8px;border-inline-start:2px solid #a17326;background:#f8eed0;margin-block:4px;text-align:start}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] p {margin:0;color:#6b4310;line-height:1.2}
 [data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] button {margin-block:2px 0}
 [data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] button,
 [data-recipe-study] .guided-grinder-edit {min-block-size:44px}

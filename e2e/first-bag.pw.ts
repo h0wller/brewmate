@@ -1172,8 +1172,22 @@ for (const width of [320,390]) {
     await button('Завершить заваривание').click()
     await button('📓 Записать в журнал').click()
     await expect(page).toHaveURL(/#\/journal\//)
-    await expect(page.getByText('Сравнить с исходной чашкой',{exact:true})).toBeVisible()
-    await page.getByText('Сравнить с исходной чашкой',{exact:true}).click()
+    const compareNow=page.getByText('Сравнить с исходной чашкой',{exact:true})
+    await expect(compareNow).toBeVisible()
+    if (study) {
+      // A linked second cup exposes its actual comparison as soon as it is saved.
+      const linked=page.locator('details.study-linked-comparison')
+      await expect(linked).toHaveAttribute('open','')
+      await expect(linked.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
+      expect(await linked.evaluate(el=>{
+        const tasting=document.querySelector('[aria-labelledby="log-tasting"]')
+        const decision=document.querySelector('.cup-decision')
+        return !!tasting && !!decision &&
+          !!(tasting.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) &&
+          !!(el.compareDocumentPosition(decision)&Node.DOCUMENT_POSITION_FOLLOWING)
+      })).toBe(true)
+      await page.screenshot({path:info.outputPath('080-comparison-open.png')})
+    } else await compareNow.click()
     const cups=await logs()
     expect(cups.length).toBe(2)
     for (const cup of cups) {
