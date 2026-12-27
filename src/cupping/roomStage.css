@@ -118,6 +118,10 @@
 .room-lot-picker > .chip { min-block-size:44px; max-inline-size:100%; overflow-wrap:anywhere; white-space:normal; }
 .room-lobby .room-ballot .cva-intensity-fields select,
 .room-lobby .room-ballot .cva-quality-fields select { min-block-size:48px; }
+/* Keep the full unscored label plus native picker affordance on compact ballots. */
+.room-lobby .room-ballot .cp-scale-control { inline-size:9.5rem; }
+.room-lobby .room-ballot .cp-scale select { padding-inline-end:28px; }
+
 .room-stage-confirm h2,.room-stage-confirm p { margin-block:.3rem; }
 
 /* Waiting room: the invite is a block of its own, so the code never touches the line above it. */

@@ -1503,6 +1503,7 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
       await guest.goto(invite)
       const field=guest.getByRole('textbox',{name:'Имя или псевдоним'})
       const join=guest.getByRole('button',{name:'Войти участником'})
+      await expect(field).toBeVisible()
       await shot(guest,`03-guest-entry-${index}`)
       await aboveNav(field)
       await aboveNav(join)
@@ -1537,7 +1538,26 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     await reachFinal(host)
     await shot(host,'06-host-final-stage')
     await ballot(host,'4',undefined,['Кения'])
-    await ballot(guests[0],'5',undefined,['Кения'],study ? ()=>shot(guests[0],'07-guest-ballot') : undefined)
+    await ballot(guests[0],'5',undefined,['Кения'],study ? async ()=>{
+      await shot(guests[0],'07-guest-ballot')
+      // Measure the actual selected label against the space left by the borders
+      // and the native-select arrow padding; a DOM visibility check alone misses clipping.
+      const widths = await scoreScales(guests[0]).evaluateAll(async elements=>{
+        await document.fonts.ready
+        const ctx=document.createElement('canvas').getContext('2d')!
+        return elements.map(element=>{
+          const select=element as HTMLSelectElement, style=getComputedStyle(select)
+          ctx.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+          const available=select.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+          const label=select.selectedOptions[0].text
+          return {label,available,required:ctx.measureText(label).width}
+        })
+      })
+      for(const field of widths) {
+        expect(field.label).toBe('Не оценено')
+        expect.soft(field.available, 'Full unscored label must fit beside the select arrow').toBeGreaterThanOrEqual(field.required+2)
+      }
+    } : undefined)
     await ballot(guests[1],'7',undefined,['Кения'])
     for(const page of [host,...guests]) await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
     await shot(host,'08-host-before-reveal')
