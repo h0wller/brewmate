@@ -1,0 +1,72 @@
+import { memo, useEffect, useRef, useState } from 'react'
+import qr from '../cupping/vendor/qrcode.js'
+import { publicTitle, recipeLink, type SharedRecipe } from './recipeShare'
+
+const Code = memo(function Code({ url }: { url: string }) {
+  if (url.length > 1000) return <p>Для QR рецепт слишком длинный. Отправьте ссылку.</p>
+  const code = qr(0, 'M')
+  code.addData(url, 'Byte')
+  code.make()
+  const size = code.getModuleCount()
+  const squares: string[] = []
+  for (let row = 0; row < size; row++) for (let col = 0; col < size; col++)
+    if (code.isDark(row, col)) squares.push(`M${col + 4} ${row + 4}h1v1h-1z`)
+  // Whole CSS pixels per module avoid uneven edges on low-density screens.
+  const width = (size + 8) * Math.floor(284 / (size + 8))
+  return <svg className="recipe-code" width={width} viewBox={`0 0 ${size + 8} ${size + 8}`} role="img"
+    aria-label="QR-код рецепта" shapeRendering="crispEdges">
+    <path d={squares.join('')} fill="black" />
+  </svg>
+})
+
+export default function RecipeSheet({ recipe, close }: { recipe: SharedRecipe; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  const [manual, setManual] = useState(false)
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    let current = true
+    void recipeLink(recipe, location.origin).then(
+      value => { if (current) setUrl(value) },
+      reason => { if (current) setError(reason instanceof Error ? reason.message : 'Не удалось создать ссылку.') },
+    )
+    return () => { current = false }
+  }, [recipe])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setStatus('Ссылка скопирована')
+    } catch {
+      setManual(true)
+      setStatus('Выделите ссылку и скопируйте вручную.')
+    }
+  }
+  async function send() {
+    setStatus('')
+    try { await navigator.share({ url }) }
+    catch (e) {
+      if (!(e instanceof Error && e.name === 'AbortError')) setStatus('Не удалось отправить. Скопируйте ссылку.')
+    }
+  }
+
+  return <dialog ref={dialog} onClose={close} className="recipe-sheet" aria-labelledby="share-title">
+    <div className="header">
+      <h2 id="share-title">Поделиться</h2>
+      <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть">×</button>
+    </div>
+    <p className="recipe-sheet-name">{publicTitle(recipe.title)}</p>
+    {error ? <p role="alert">{error}</p> : !url ? <p role="status">Готовлю ссылку…</p> : <>
+      <Code url={url} />
+      <p className="small">В ссылке только название, способ, доза, вода, температура и шаги. Без заметок и помола.</p>
+      <button type="button" className="btn" onClick={copy}>Скопировать ссылку</button>
+      {typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ url })) &&
+        <button type="button" className="btn secondary" onClick={send}>Отправить…</button>}
+      {status && <p role="status">{status}</p>}
+      {manual && <input readOnly aria-label="Ссылка на рецепт" value={url} onFocus={e => e.currentTarget.select()} />}
+    </>}
+  </dialog>
+}

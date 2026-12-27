@@ -1,0 +1,51 @@
+.card.recipe-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 2px 8px;
+}
+.recipe-card .heart { grid-area: 1 / 2; }
+.recipe-share-trigger {
+  grid-column: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  padding: 0;
+  min-height: 44px;
+  background: none;
+  border: none;
+  color: var(--bmux-accent);
+  font: 600 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+.recipe-sheet {
+  width: min(100%, 420px);
+  max-width: 100%;
+  max-height: 94dvh;
+  margin: auto auto 0;
+  padding: 12px 18px calc(18px + env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  text-align: center;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.recipe-sheet::backdrop { background: rgb(10 20 15 / .58); }
+.recipe-sheet h2 { font-size: 21px; margin: 0; }
+.recipe-sheet .header button {
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  background: var(--bmux-panel);
+  border-radius: 50%;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+}
+.recipe-sheet p { margin: 10px 0; }
+.recipe-sheet-name { text-align: left; font-weight: 600; }
+.recipe-sheet input { width: 100%; min-height: 44px; font-size: 16px; }
+.recipe-code { display: block; max-width: 100%; margin: 16px auto; background: white; }

@@ -29,7 +29,7 @@ export class CoffeeJSONError extends Error {
 
 /* ---------- методы: наш ключ ↔ значение CoffeeJSON ---------- */
 
-const METHOD_OUT: Record<string, { method: string; brewer?: string }> = {
+export const METHOD_OUT: Record<string, { method: string; brewer?: string }> = {
   v60: { method: 'pour_over', brewer: 'hario-v60' },
   'hario-switch': { method: 'immersion', brewer: 'hario-switch' },
   drip: { method: 'drip' },

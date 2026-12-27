@@ -1,6 +1,6 @@
 import { SIZE_LABEL } from '../grinders/size'
 
-const MAX_BYTES = 8192
+export const MAX_BYTES = 8192
 const MAX_QUERY_CHARS = 32_768
 type Obj = Record<string, unknown>
 const object = (value: unknown): Obj | undefined =>
