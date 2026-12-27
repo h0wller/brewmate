@@ -3,6 +3,7 @@ import { canMarkAsRoasterPlan, confirmedRoasterSource, makeRoasterSource, readRo
 import { findLotReference } from './beans/lotReference'
 import { planValue } from './brewlog/repeatPlan'
 import './recipeJournal.css'
+import './recipeEditor.css'
 import { canDeferRecipeBackConfirmation, registerRecipeExitGuard } from './useRoute'
 import { stableJson } from './sync/merge'
 import { useMemo, useId, useRef, useState, useLayoutEffect } from 'react'
@@ -162,6 +163,10 @@ export function RecipeEditor({
   const validDuration = (step: BrewStep) => Number.isFinite(step.duration) && step.duration > 0
   const [stepError, setStepError] = useState<{ index: number }>()
   const stepErrorId = useId()
+  // Presentation only: which editor parts are expanded.
+  const [openSteps, setOpenSteps] = useState<ReadonlySet<number>>(() => new Set())
+  const [grindToggle, setGrindToggle] = useState<boolean>()
+  const [waterToggle, setWaterToggle] = useState<boolean>()
   const durationInputs = useRef<Array<HTMLInputElement | null>>([])
   const showStepError = stepError !== undefined && r.steps.some(step => !validDuration(step))
   useLayoutEffect(() => {
@@ -300,6 +305,7 @@ export function RecipeEditor({
     const size = offerForSize ?? grind.size
     if (!personal || !size) return
     set({ grind: { ...grind, size, grinder: profile.grinder, setting: personal } })
+    setGrindToggle(true)
     setAppliedProfileSetting({ size, value: personal })
   }
 
@@ -371,6 +377,7 @@ export function RecipeEditor({
     if (invalidStepIndex !== -1) {
       setErrorMsg('')
       setStepError({ index: invalidStepIndex })
+      setOpenSteps(prev => new Set([...prev, ...steps.flatMap((step, i) => validDuration(step) ? [] : [i])]))
       return
     }
     // The saved origin describes the applied plan; a shown suggestion that was never taken is not a source.
@@ -435,6 +442,7 @@ export function RecipeEditor({
     if (preset && saved === true) presetSaved.current = true
   }
 
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const grinderPicker = <>
         {!protectedGrind && <PlanGrinder current={chosenGrinder} personal={profile.grinder} onPick={grinder => {
           if (stableJson(grinder) === stableJson(chosenGrinder)) return
@@ -446,7 +454,7 @@ export function RecipeEditor({
   </>
   const settingInput = <>
         <div className="row">
-          <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
+          <span><label htmlFor={settingId}>Настройка</label> {!study && <HelpTip termId="calibration" />}</span>
           <input id={settingId} aria-describedby={manualDial ? settingId + '-unit' : undefined} readOnly={protectedGrind} value={grind.setting ?? ''}
             onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
             placeholder={manualDial ? 'Деления шкалы' : 'Значение на твоей шкале'} />
@@ -475,11 +483,15 @@ export function RecipeEditor({
           {!beans.length && <p id={beanId + '-hint'} className="small">Можно начать без зерна.</p>}
   </>
 
-  const studyCompact = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32' && !!initial
-  const StudyStepPanel = studyCompact ? 'details' : 'section'
-  const StudyContextPanel = studyCompact ? 'details' : 'section'
+  const studyCompact = study && !!initial
   // Keep the panel open after applying a setting, but respect a manual collapse.
   const [startWithGrind] = useState(() => profileView.hasGrind && profileView.missing)
+
+  const grindOpen = !study || (grindToggle ?? (startWithGrind || protectedGrind || profileView.grinderMismatch ||
+    (!initial && !!personal && !grind.setting)))
+  const waterOpen = !study || (waterToggle ?? waterChoices === null)
+  // The summary never borrows today's grinder for a saved or protected plan.
+  const summaryGrinder = grind.grinder ?? (initial || protectedGrind ? undefined : chosenGrinder)
 
   const originPanel = (!initial || initialOrigin || boundSource) && <section className="recipe-panel compact-origin">
         <h2>Откуда рецепт</h2>
@@ -583,7 +595,6 @@ export function RecipeEditor({
       <section className="recipe-panel study-parameters">
         <h2>Параметры · {methodLabel}</h2>
         {!shared && initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
-        {studyCompact ? <details className="study-title-edit" open={!r.title.trim() ? true : undefined}><summary>Название · {r.title || 'не указано'}</summary>
         <div className="row">
           <label htmlFor={titleId}>Название</label>
           <input
@@ -593,31 +604,22 @@ export function RecipeEditor({
             placeholder={r.method === 'v60' ? 'V60 15 г' : methodLabel}
           />
         </div>
-        </details> :         <div className="row">
-          <label htmlFor={titleId}>Название</label>
-          <input
-            id={titleId}
-            value={r.title}
-            onChange={(e) => set({ title: e.target.value })}
-            placeholder={r.method === 'v60' ? 'V60 15 г' : methodLabel}
-          />
-        </div>}
 
         <div className="numGrid">
           <label>
-            <span>Кофе, г{requiresAmounts && <span aria-hidden="true">*</span>} <HelpTip termId="dose" /></span>
+            <span>Кофе, г{requiresAmounts && <span aria-hidden="true">*</span>} {!study && <HelpTip termId="dose" />}</span>
             <NumField value={r.doseG} decimal onValue={n => setDose(n ?? 0)} label="Кофе, г"
               inputRef={doseInput} required={requiresAmounts} invalid={requiresAmounts ? invalidAmount === 'doseG' : undefined}
               describedBy={invalidAmount === 'doseG' ? amountErrorId : undefined} />
           </label>
           <label>
-            <span>Вода, г{requiresAmounts && <span aria-hidden="true">*</span>} <HelpTip termId="water" /></span>
+            <span>Вода, г{requiresAmounts && <span aria-hidden="true">*</span>} {!study && <HelpTip termId="water" />}</span>
             <NumField value={r.waterG} decimal onValue={n => setWater(n ?? 0)} label="Вода, г"
               inputRef={waterInput} required={requiresAmounts} invalid={requiresAmounts ? invalidAmount === 'waterG' : undefined}
               describedBy={invalidAmount === 'waterG' ? amountErrorId : undefined} />
           </label>
           <label>
-            <span>Темп., °C <HelpTip termId="temp" /></span>
+            <span>{study ? 'Температура' : 'Темп.'}, °C {!study && <HelpTip termId="temp" />}</span>
             <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
           </label>
         </div>
@@ -628,23 +630,41 @@ export function RecipeEditor({
         </p>}
 
         <div className="row">
-          <label>Пропорция 1: <HelpTip termId="ratio" /></label>
+          <label>Пропорция 1: {!study && <HelpTip termId="ratio" />}</label>
           <NumField value={ratio === undefined ? undefined : Math.round(ratio * 10) / 10} decimal
             onValue={n => setRatio(n ?? 0)} label="Пропорция воды к кофе" />
           <button className={'chip' + (locked ? ' on' : '')} onClick={toggleLock}>
-            {locked ? '🔗 связаны' : '🔓 независимо'}
+            {study ? (locked ? '🔗 Доза и вода связаны' : '🔓 Доза и вода независимы') : locked ? '🔗 связаны' : '🔓 независимо'}
           </button>
         </div>
 
       </section>
       {!studyCompact && originPanel}
-      <StudyStepPanel className="recipe-panel recipe-steps" open={studyCompact && showStepError ? true : undefined}>
-        {studyCompact ? <summary>Шаги заваривания · {r.steps.length} · {r.steps.reduce((sum, step) => sum + step.duration, 0)} с</summary> : <h2>Шаги заваривания</h2>}
+      <section className="recipe-panel recipe-steps">
+        <h2>Шаги заваривания{study && ` · ${r.steps.reduce((sum, step) => sum + step.duration, 0)} с`}</h2>
+        {study && r.method === 'hario-switch' && <p className="small">Клапан переключается вручную. Не превышай вместимость воронки.</p>}
         {showStepError && <p className="small recipe-amount-error" id={stepErrorId} role="alert">
           Укажи время каждого шага больше нуля или удали ненужный шаг.
         </p>}
         {r.steps.map((s, i) => (
-          <div className="stepRow" key={i}>
+          <div className="re-step" key={i}>
+          {study && <div className="re-summary">
+            <div>
+              <b>{i + 1} · {validDuration(s) ? `${s.duration} с` : 'время не указано'} · до {s.pourTo} г</b>
+              {r.method === 'hario-switch' && <span className="re-valve">
+                {s.valve === 'open' ? 'Клапан открыт' : s.valve === 'closed' ? 'Клапан закрыт' : 'Клапан не указан'}
+              </span>}
+              {s.note && <span>{s.note}</span>}
+            </div>
+            <button type="button" className="chip" aria-expanded={openSteps.has(i)}
+              aria-label={`${openSteps.has(i) ? 'Свернуть' : 'Изменить'} шаг ${i + 1}`}
+              onClick={() => setOpenSteps(prev => {
+                const next = new Set(prev)
+                if (!next.delete(i)) next.add(i)
+                return next
+              })}>{openSteps.has(i) ? 'Готово' : 'Изменить'}</button>
+          </div>}
+          <div className="stepRow" hidden={study && !openSteps.has(i)}>
             <label><span>Время, с</span><NumField className="dur" value={s.duration} label={`Шаг ${i + 1}: секунды`}
               inputRef={input => { durationInputs.current[i] = input }}
               required invalid={showStepError && !validDuration(s)}
@@ -676,14 +696,16 @@ export function RecipeEditor({
               </label>
             )}
             <button className="x" aria-label={`Удалить шаг ${i + 1}`}
-              onClick={() => update({ ...r, steps: r.steps.filter((_, j) => j !== i) })}>
+              onClick={() => { setOpenSteps(new Set()); update({ ...r, steps: r.steps.filter((_, j) => j !== i) }) }}>
               ×
             </button>
+          </div>
           </div>
         ))}
 
         <button className="btn secondary"
-          onClick={() =>
+          onClick={() => {
+            setOpenSteps(prev => new Set(prev).add(r.steps.length))
             update({
               ...r,
               steps: [
@@ -695,13 +717,26 @@ export function RecipeEditor({
                 },
               ],
             })
-          }>
+          }}>
           + Шаг
         </button>
 
-      </StudyStepPanel>
-      <StudyContextPanel className="recipe-panel study-context" open={studyCompact && (startWithGrind || protectedGrind || profileView.grinderMismatch || waterChoices === null) ? true : undefined}>
-        {studyCompact ? <summary>Вода и помол <small>{plannedWater?.name || 'Вода не указана'} · {grind.setting || 'Настройка не указана'}</small></summary> : <h2>Вода и помол</h2>}
+      </section>
+      <section className="recipe-panel study-context">
+        <h2>Вода и помол</h2>
+        {study && <div className="re-summary">
+          <div>
+            <b>Плановая вода · {plannedWater ? plannedWater.name || 'Сохранённый состав' : 'не указана'}</b>
+            {plannedWater && <span>{supportsCupWater(r.method)
+              ? 'Фактическую воду выбери перед стартом.'
+              : 'Этот метод не записывает фактическую воду.'}</span>}
+            {r.waterTdsBand && <span>TDS: {WATER_TDS_BAND_LABEL[r.waterTdsBand]} (не измерение)</span>}
+          </div>
+          <button type="button" className="chip" aria-expanded={waterOpen} aria-label={waterOpen ? 'Свернуть воду' : 'Изменить воду'} onClick={() => setWaterToggle(!waterOpen)}>
+            {waterOpen ? 'Готово' : 'Изменить'}
+          </button>
+        </div>}
+        <div hidden={!waterOpen}>
         <div className="recipe-panel-water">
           <label htmlFor={waterSelectId}>Плановая вода</label>
           <select id={waterSelectId} className="select recipe-bean-select" value={waterChoice ? 'profile:' + waterChoice.id : plannedWater ? 'saved' : ''}
@@ -726,11 +761,11 @@ export function RecipeEditor({
               set({ waterPlan: waterSnapshot(item) })
             }}/>
           </>}
-        {plannedWater && <p className="small">{supportsCupWater(r.method)
+        {plannedWater && !study && <p className="small">{supportsCupWater(r.method)
           ? 'План сохранён. Фактическую воду выбери перед стартом.'
           : 'План сохранён. Этот метод не записывает фактическую воду.'}</p>}
         {(!plannedWater || r.waterTdsBand) && <>
-        <div className="small">Контекст воды · выбранная категория TDS (не измерение)</div>
+        <div className="small">{study ? 'Категория TDS (не измерение)' : 'Контекст воды · выбранная категория TDS (не измерение)'}</div>
         <div className="lotChips">
           {(['low', 'medium', 'high'] as const).map(band => (
             <button key={band} type="button"
@@ -747,10 +782,22 @@ export function RecipeEditor({
             Не выбрано
           </button>
         </div>
-        <div className="small">Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.</div>
+        <div className="small">{study ? 'GH, щёлочность и ионный состав неизвестны из этой категории.' : 'Это только сохранённая категория TDS. Она не показывает GH, KH/щёлочность или ионный состав воды.'}</div>
 
         </>}
-        <div className="small">Помол <HelpTip termId="grind" /></div>
+        </div>
+        {study && <div className="re-summary">
+          <div>
+            <b>Помол · {grind.setting || 'настройка не указана'}</b>
+            <span>{[summaryGrinder ? summaryGrinder.label || summaryGrinder.id : 'кофемолка не указана',
+              grind.size && SIZE_LABEL[grind.size]].filter(Boolean).join(' · ')}</span>
+          </div>
+          <button type="button" className="chip" aria-expanded={grindOpen} aria-label={grindOpen ? 'Свернуть помол' : 'Изменить помол'} onClick={() => setGrindToggle(!grindOpen)}>
+            {grindOpen ? 'Готово' : 'Изменить'}
+          </button>
+        </div>}
+        <div hidden={!grindOpen}>
+        {!study && <div className="small">Помол <HelpTip termId="grind" /></div>}
         {!shared && grinderPicker}
         {!initial && !protectedGrind && personal && !grind.setting && <>
           <p>Настройка из твоего профиля кофемолки · {personal}</p>
@@ -842,7 +889,8 @@ export function RecipeEditor({
           )}
         </>}
 
-      </StudyContextPanel>
+        </div>
+      </section>
       {studyCompact && !shared && <div className="study-save-row">{saveAction}
         {errorMsg && <p role="alert" className="small study-save-error">{errorMsg}</p>}
       </div>}

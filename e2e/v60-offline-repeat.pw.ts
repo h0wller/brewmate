@@ -51,6 +51,8 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await page.getByRole('button', { name: 'Начать с V60', exact: true }).click()
     await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
     await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('v60')
+    // The production look keeps optional sections collapsed.
+    for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
     await page.getByLabel('Настройка', { exact: true }).fill('24 клика')
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     const initial = (await recipes())[0]

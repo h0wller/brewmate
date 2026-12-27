@@ -216,7 +216,36 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     const trial=updated.find(r=>r.id!==local.id)!
     expect(trial).toMatchObject({method,beanId:local.beanId,waterG:local.waterG,steps:local.steps})
     expect(await other.evaluate(k=>localStorage.getItem(k),sourceKey(trial.id))).toBe(JSON.stringify([cup.id,cup.createdAt]))
+    const startNext = button('Старт')
+    await expect(startNext).toBeEnabled()
+    if (method === 'hario-switch' && await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+      const capacity = other.getByRole('note', {name:'Вместимость Switch'})
+      await expect(capacity).toContainText('250 г воды')
+      await expect(capacity).toContainText('14.3 г кофе')
+      await expect(capacity.getByRole('button', {name:'Изменить дозу'})).toBeVisible()
+      // Do not scroll or use force: the warning and Start must fit and be hittable together.
+      const viewportFit = async () => {
+        const [startBox, capacityBox, navigationBox] = await Promise.all([
+          startNext.boundingBox(), capacity.boundingBox(), other.getByRole('navigation', {name:'Основная навигация'}).boundingBox(),
+        ])
+        if (!startBox || !capacityBox || !navigationBox) return false
+        const hit = await startNext.evaluate(el => {
+          const box = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2))
+        })
+        return hit && startBox.height >= 44 && capacityBox.y >= 0 && capacityBox.y + capacityBox.height <= startBox.y + 1
+          && startBox.y + startBox.height <= navigationBox.y + 1
+      }
+      await expect.poll(viewportFit).toBe(true)
+    }
     await shot('06-next-trial')
+    await startNext.click()
+    await expect(button('Пауза')).toBeVisible()
+    if (method === 'hario-switch' && await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+      await expect(other.getByRole('progressbar', {name:'Время по плану'})).toBeVisible()
+      await expect(other.getByRole('region',{name:'Таймер заваривания'}).locator('.now').getByText('Клапан: закрой вручную',{exact:true})).toBeVisible()
+    }
+    await shot('07-running-next-trial')
   } finally { await recipient.close() }
 })
 

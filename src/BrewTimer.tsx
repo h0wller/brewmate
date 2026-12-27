@@ -328,7 +328,8 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
   return (
     <div className="brew-console">
       {ensoClock && <div className="guided-plan-facts" aria-label="Плановые параметры">{timerFacts}</div>}
-      <section className={ensoClock ? "brew-clock guided-clock" : "brew-clock"} aria-label="Таймер заваривания">
+      <section className={ensoClock ? "brew-clock guided-clock" : "brew-clock"} aria-label="Таймер заваривания"
+        data-compact-switch-ready={ensoClock && status === 'idle' && recipe.method === 'hario-switch' && canControl && closedPour !== 0 ? '' : undefined}>
         {lockState === 'pending' && (
           <div className="small" role="status" aria-live="polite">
             Проверяем, не открыто ли это заваривание в другой вкладке…
