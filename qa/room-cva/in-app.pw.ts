@@ -1,6 +1,6 @@
 import { readInvite } from './readInvite'
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 
 async function downloadResults(page:Page) {
   // A disclosed snapshot should still be exportable if the connection drops.
@@ -19,8 +19,8 @@ const nextStage = (page:Page) => page.getByRole('button',{name:'Подтверд
 const scoreScales = (page:Page) => page.getByRole('combobox',{name:/^Качество:/})
 const timer = (page:Page) => page.getByRole('timer',{name:'Время этапа'})
 
-async function reachFinal(host:Page) {
-  await nextStage(host).click()
+async function reachFinal(host:Page, advanceFirst = () => nextStage(host).click()) {
+  await advanceFirst()
   const prompt = host.getByRole('dialog',{name:'Разрушить корку?'})
   await expect(prompt).toBeVisible()
   await prompt.getByRole('button',{name:'Разрушить корку'}).click()
@@ -39,7 +39,9 @@ async function ballot(page: Page, score: string, beforeComplete?: () => Promise<
   const open = page.getByRole('button',{name:'Открыть мою карточку'})
   if (await open.isVisible()) await open.click()
   for (const [index,lot] of lots.entries()) {
-    await page.getByRole('button',{name: (index + 1) + '. ' + lot}).click()
+    const choice = page.getByRole('button',{name: (index + 1) + '. ' + lot})
+    if (lots.length > 1) await choice.click()
+    else await expect(choice).toHaveCount(0)
     await expect(page.getByRole('group',{name:lot,exact:true})).toBeVisible()
     await expect(scoreScales(page)).toHaveCount(8)
     await onVisible?.()
@@ -1474,6 +1476,26 @@ test('readiness passes wait for everyone and survive reload, offline, undo and h
   } finally { await Promise.all(contexts.map(context => context.close())) }
 })
 
+// Measure before any action that might move the target. In particular, locator.click()
+// could scroll a hidden button into view and mask an obstructed first screen.
+async function stageTarget(control:Locator, clearance:number) {
+  await expect(control).toBeEnabled()
+  const box=await control.evaluate(async el=>{
+    await document.fonts.ready
+    const r=el.getBoundingClientRect(), nav=document.querySelector('.tabs')!.getBoundingClientRect()
+    const x=r.left+r.width/2, y=r.top+r.height/2
+    return {x,y,width:r.width,height:r.height,top:r.top,left:r.left,right:innerWidth-r.right,
+      gap:Math.min(innerHeight,nav.top)-r.bottom,
+      hit:[r.top+2,y,r.bottom-2].every(py=>el.contains(document.elementFromPoint(x,py)))}
+  })
+  expect(box.width).toBeGreaterThanOrEqual(44)
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  expect(Math.min(box.top,box.left,box.right)).toBeGreaterThanOrEqual(0)
+  expect(box.gap).toBeGreaterThanOrEqual(clearance)
+  expect(box.hit).toBe(true)
+  return box
+}
+
 for (const width of [320,390]) test(`named room blind until reveal at ${width}px`,async({page:host,browser,baseURL},info)=>{
   const viewport={width,height:width===320?568:844}
   const study = process.env.VITE_BM_RECIPE_STUDY === '1'
@@ -1556,15 +1578,37 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
       await shot(guests[0],'05-guest-first-stage')
       await aboveNav(timer(host))
       await aboveNav(timer(guests[0]))
+      const guest=guests[0]
+      const first=scoreScales(guest).first()
+      await expect(guest.getByRole('button',{name:'1. Кения'})).toHaveCount(0)
+      await stageTarget(nextStage(host),8)
+      await stageTarget(first,0)
+      const before=await guest.evaluate(()=>window.scrollY)
+      await first.selectOption('5')
+      await expect(first).toHaveValue('5')
+      expect(await guest.evaluate(()=>window.scrollY)).toBe(before)
+      await expect.poll(()=>guest.evaluate(()=>{
+        const key='bm-room-draft:'+location.href.split('/').at(-1)
+        return JSON.parse(localStorage.getItem(key) ?? 'null')?.[0].quality[0]
+      })).toBe(5)
+      await shot(guest,'05-guest-first-score')
     }
-    await reachFinal(host)
+    await reachFinal(host,study ? async ()=>{
+      const {x,y}=await stageTarget(nextStage(host),8)
+      await host.mouse.click(x,y)
+      await expect(stageTimer(host).getByRole('heading',{name:'Заливка и аромат настоя'})).toBeVisible()
+    } : undefined)
     await shot(host,'06-host-final-stage')
     await ballot(host,'4',undefined,['Кения'])
     await ballot(guests[0],'5',undefined,['Кения'],study ? async ()=>{
+      await expect(scoreScales(guests[0]).first()).toHaveValue('5')
       await shot(guests[0],'07-guest-ballot')
+    } : undefined)
+    await ballot(guests[1],'7',undefined,['Кения'],study ? async ()=>{
+      await shot(guests[1],'07-unscored-guest-ballot')
       // Measure the actual selected label against the space left by the borders
       // and the native-select arrow padding; a DOM visibility check alone misses clipping.
-      const widths = await scoreScales(guests[0]).evaluateAll(async elements=>{
+      const widths = await scoreScales(guests[1]).evaluateAll(async elements=>{
         await document.fonts.ready
         const ctx=document.createElement('canvas').getContext('2d')!
         return elements.map(element=>{
@@ -1580,7 +1624,6 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
         expect.soft(field.available, 'Full unscored label must fit beside the select arrow').toBeGreaterThanOrEqual(field.required+2)
       }
     } : undefined)
-    await ballot(guests[1],'7',undefined,['Кения'])
     for(const page of [host,...guests]) await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
     await shot(host,'08-host-before-reveal')
     await host.getByRole('button',{name:'Открыть результаты'}).click()
@@ -1607,4 +1650,47 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     await guests[0].screenshot({path:info.outputPath('revealed-guest.png')})
     expect(await downloadResults(host)).not.toMatch(/Ведущий|Лис|Мята/)
   } finally {await Promise.all(contexts.map(ctx=>ctx.close()))}
+})
+
+test('named room blind until reveal · long names and two lots at 320px',async({page:host,browser,baseURL},info)=>{
+  const viewport={width:320,height:568}
+  await host.setViewportSize(viewport)
+  const context=await browser.newContext({baseURL,viewport,hasTouch:true})
+  try {
+    const longLot='Кофе'.repeat(20)
+    await host.goto('/#/cupping')
+    const entry=host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('2')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill(longLot)
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('2')
+    await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const guest=await context.newPage()
+    await guest.goto(await readInvite(host))
+    await guest.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Мята'.repeat(20))
+    await guest.getByRole('button',{name:'Войти участником'}).click()
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    const ballot=guest.getByRole('region',{name:'Ваши оценки'})
+    await expect(ballot.getByRole('group',{name:longLot,exact:true})).toBeVisible()
+    const noOverflow=async()=>expect(await guest.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+    await noOverflow()
+    await guest.screenshot({path:info.outputPath('two-lots-arrival.png')})
+    const first=scoreScales(guest).first()
+    // A real wheel gesture is allowed only in this long multi-lot case.
+    await guest.mouse.move(160,240)
+    await guest.mouse.wheel(0,260)
+    await expect.poll(()=>guest.evaluate(()=>scrollY)).toBeGreaterThan(0)
+    await stageTarget(first,0)
+    await guest.screenshot({path:info.outputPath('two-lots-after-scroll.png')})
+    await first.selectOption('6')
+    await ballot.getByRole('button',{name:'2. Руанда'}).click()
+    await first.selectOption('7')
+    await ballot.getByRole('button',{name:'1. '+longLot}).click()
+    await expect(first).toHaveValue('6')
+    await noOverflow()
+  } finally {await context.close()}
 })
