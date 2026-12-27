@@ -714,3 +714,46 @@ for (const width of [320, 390]) test(`custom V60 from the first bag survives a c
     await context.close()
   }
 })
+
+for (const width of [320,390]) for (const method of ['v60','hario-switch'] as const) {
+  test('guided timer focus keeps action, safety and Start in view · '+method+' '+width, async ({page},info) => {
+    test.skip(process.env.VITE_BM_RECIPE_STUDY !== '1', 'Production Recipe32 timer presentation')
+    const recipe = {id:'focus-ready',title:method==='v60'?'V60':'Hario Switch',method,doseG:15,waterG:250,tempC:93,
+      steps:method==='v60'
+        ? [{duration:45,pourTo:45,note:'Блюминг'},{duration:45,pourTo:150,note:'Первое вливание'},{duration:90,pourTo:250,note:'Последнее вливание'}]
+        : [{duration:80,pourTo:250,note:'Залей воду',valve:'closed'},{duration:50,pourTo:250,note:'Дождись слива',valve:'open'}],
+      createdAt:1,updatedAt:1}
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+    await page.goto('/#/brew/focus-ready')
+    const start=page.getByRole('button',{name:'Старт',exact:true})
+    const action=page.locator('.guided-clock [data-enso-target]')
+    const plan=page.locator('.guided-plan-sheet')
+    await expect(start).toBeEnabled()
+    await expect(action).toBeInViewport({ratio:1})
+    await expect(page.getByRole('timer')).toBeInViewport({ratio:1})
+    const checkStart=await start.evaluate(el=>{
+      const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
+    })
+    expect(checkStart).toBe(true)
+    if (method==='hario-switch') await expect(page.getByRole('note',{name:'Вместимость Switch'})).toBeInViewport({ratio:.8})
+    await expect(plan).not.toHaveAttribute('open','')
+    const actor=page.locator('[data-living-enso]')
+    await expect(actor.locator('#held-pointer')).toBeVisible()
+    await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+    await page.screenshot({path:info.outputPath(method+'-'+width+'-ready.png')})
+    await plan.locator('summary').click()
+    await expect(plan.getByRole('region',{name:'План рецепта'})).toBeVisible()
+    await plan.locator('summary').click()
+    await page.getByLabel('Вода для этой чашки (необязательно)').selectOption('type:filter')
+    // The value remains selectable in the secondary pre-start section;
+    // no actual water is silently inferred from the plan.
+    await page.clock.install()
+    await start.click()
+    await page.clock.fastForward((method==='v60'?46:81)*1000)
+    await expect(action).toContainText(method==='v60'?'Первое вливание':'Открой клапан')
+    if(method==='hario-switch') await expect(page.locator('.now')).toContainText('Клапан: открой вручную')
+    await page.screenshot({path:info.outputPath(method+'-'+width+'-next-step.png')})
+  })
+}

@@ -1,5 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import './beanEditor.css'
+import { StarterPlanSurface } from './beans/StarterPlanSurface'
 import { AddPlanWater, PlanGrinder } from './RecipeContext'
 import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import {
@@ -436,25 +437,18 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
       else onStarterBrew(plan)
     }
     const starterCard = rec && ready && (
-        <section className="starter-recipe" lang={method === 'v60' ? locale : 'ru'} aria-label={starterTitle}>
-          <h2>{starterTitle}</h2>
-          <p className="small">{english ? 'Starting guide' : 'Базовый план · ориентир'}</p>
-          <p className="starter-plan">
-            <b>{english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}</b><br />
-            {english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}
-          </p>
-          {method === 'moccamaster' && <p className="small">
-            <a href={BREW_KNOWLEDGE.moccamaster.sources[0].url} target="_blank" rel="noreferrer">Moccamaster USA</a> советует помол как крупный песок или морская соль. Отметка зависит от кофемолки.
-          </p>}
+        <StarterPlanSurface title={starterTitle} locale={method === 'v60' ? locale : 'ru'}
+          subtitle={english ? 'Starting guide' : 'Базовый план · ориентир'}
+          facts={english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}
+          grind={<>{english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}</>}
+          water={planWater ? describeWater(planWater) : undefined}
+          mode={method === 'moccamaster' ? (moccamasterMode === 'standard' ? 'Штатный цикл' : 'С ручным предсмачиванием') : undefined}
+          primaryDisabled={recipeBlocked} onBrew={() => openStarter('timer')}
+          onEdit={method === 'v60' ? () => openStarter('edit') : undefined}>
           {grindControls}
-          <div className={method === 'v60' ? 'first-bag-plan-actions' : undefined}>
-            <button type="button" className="btn" disabled={recipeBlocked} onClick={() => openStarter('timer')}>{english && method === 'v60' ? 'Brew' : 'Заварить'}</button>
-            {method === 'v60' && (
-              <button type="button" className="btn secondary" disabled={recipeBlocked} onClick={() => openStarter('edit')}>
-                {english ? 'Create my own recipe' : 'Создать свой рецепт'}
-              </button>
-            )}
-          </div>
+          {method === 'moccamaster' && <p className="small">
+            Ориентир помола: крупный песок или морская соль · <a href={BREW_KNOWLEDGE.moccamaster.sources[0].url} target="_blank" rel="noreferrer">Moccamaster USA</a>.
+          </p>}
           <details>
             <summary>{english && method === 'v60' ? 'About this recipe' : 'Подробнее о рецепте'}</summary>
           {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
@@ -472,12 +466,19 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
             {rec.tips.map((tip, index) => <p className="small" key={index} lang="ru">{tip}</p>)}
             {PRESET_EVIDENCE[method].source && <p className="small"><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{english && method === 'v60' ? 'Hario UK V60 guide' : PRESET_EVIDENCE[method].source?.label}</a></p>}
           </details>
-        </section>
+        </StarterPlanSurface>
     )
-    return <div className="beanEditor starter-recipe" lang={locale}>
+    const contextControls = <>
+      {namedWaterControls}
+      <details><summary>{english ? `Coffee dose · ${doseOk ? englishCoffeeGrams(dose) : 'set a dose'}` : `Доза кофе · ${doseOk ? `${dose} г` : 'указать'}`}{method === 'moccamaster' ? (english ? ' and mode' : ' и режим') : ''}</summary>{doseControls}{moccamasterControls}</details>
+    </>
+    return <div className="beanEditor starter-recipe clean-starter-page" lang={locale}>
       <button type="button" className="back" onClick={onBack}>{starterFromLibrary ? (english ? '← Beans' : '← Зерно') : (english ? '← Today' : '← Сегодня')}</button>
-      <h1 tabIndex={-1} ref={heading => { if (heading && document.activeElement === document.body) heading.focus() }}>{bean.name}</h1>
-      {lotFacts && <p className="small">{lotFacts}</p>}
+      <header className="clean-starter-passport">
+        <p className="small">{english ? 'Coffee for this brew' : 'Зерно для чашки'}</p>
+        <h1 tabIndex={-1} ref={heading => { if (heading && document.activeElement === document.body) heading.focus() }}>{bean.name}</h1>
+        {lotFacts && <p className="small">{lotFacts}</p>}
+      </header>
       <label>{english ? 'Brew method' : 'Способ заваривания'}<select value={method ?? ''} onChange={e => {
         const value = e.target.value as MethodKey
         if (Object.hasOwn(METHODS, value)) chooseMethod(value)
@@ -487,11 +488,11 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
         {(Object.keys(METHODS) as MethodKey[]).map(key => <option key={key} value={key}>{english ? englishMethods[key] : METHODS[key].label}</option>)}
       </select></label>
       {method && <>
-        {namedWaterControls}
-        <details><summary>{english ? `Coffee dose · ${doseOk ? englishCoffeeGrams(dose) : 'set a dose'}` : `Доза кофе · ${doseOk ? `${dose} г` : 'указать'}`}{method === 'moccamaster' ? (english ? ' and mode' : ' и режим') : ''}</summary>{doseControls}{moccamasterControls}</details>
+        {sourceCard && contextControls}
         {sourceCard}
         {otherDoseHint}
         {sourceCard ? <details><summary>{english ? 'View the starting recipe' : 'Посмотреть стартовый рецепт'}</summary>{starterCard}</details> : starterCard}
+        {!sourceCard && <section className="clean-starter-context" aria-label={english ? 'Recipe settings' : 'Настройки рецепта'}>{contextControls}</section>}
       </>}
       <button type="button" className="btn secondary" onClick={() => { focusPassport.current = true; setPassportOpen(true); onOpenFull?.() }}>{english ? 'All coffee details' : 'Все настройки зерна'}</button>
     </div>

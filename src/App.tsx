@@ -769,7 +769,7 @@ export default function App() {
           ? r.title.replace(/^(?:Проба · ){2,}/, 'Проба · ') : r?.title
         const guidedTimer = !!r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
           ['v60','hario-switch','moccamaster'].includes(r.method)
-        const compactOrigin = guidedTimer && !grindCaveat
+        const compactOrigin = guidedTimer
         const planOrigin = r && <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
         return r ? (
           <div className={guidedTimer ? "timer-page guided-timer-page" : "timer-page"}>
@@ -785,9 +785,11 @@ export default function App() {
               }
             }}>{studyTitle}</h1>
             <div className="timer-summary">
-              {!compactOrigin && (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
+              {compactOrigin ? <div className="meta guided-method-context">
+                {METHODS[r.method as MethodKey]?.label ?? r.method}{r.beanId && ` · ${recipeBeanLabel(r, beans)}`}
+              </div> : (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
-              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              {!guidedTimer && (r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
                 Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
               </div>}
@@ -800,7 +802,7 @@ export default function App() {
               {grindView?.savedApprox && !grindView.saved &&
                 <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
               {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {!sharedCopy && canSetGrind &&
+              {!guidedTimer && !sharedCopy && canSetGrind &&
                 <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
@@ -808,7 +810,11 @@ export default function App() {
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}
               history={logs} />
-            {compactOrigin && planOrigin}
+            {compactOrigin && <>
+              {canSetGrind && !sharedCopy && <button type="button" className="chip guided-grinder-edit" onClick={editRecipe}>Указать настройку</button>}
+              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              {planOrigin}
+            </>}
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }
