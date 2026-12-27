@@ -17,7 +17,7 @@ const recipe = (method: string) => ({
 })
 
 for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
-  test(`compact editor ${method} ${width}px guards amounts and keeps the transferred plan`, async ({ page }) => {
+  test(`compact editor ${method} ${width}px guards amounts and keeps the transferred plan`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
     await page.addInitScript(({ r, mine }) => {
       if (localStorage.getItem('brewmate.recipes.v1')) return
@@ -69,7 +69,14 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
     await expect(editor.getByText('В профиле другая кофемолка. Число в поле')).toBeVisible()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('6,5')
     await page.getByRole('button', { name: 'Изменить воду' }).click()
-    await expect(page.getByLabel('Плановая вода')).toBeVisible()
+    const waterSelect = page.getByLabel('Плановая вода', { exact: true })
+    await expect(waterSelect).toBeVisible()
+    await expect(waterSelect).toHaveCSS('appearance', 'none')
+    await expect(waterSelect).toHaveCSS('color-scheme', 'dark')
+    await expect(waterSelect).toHaveCSS('color', 'rgb(247, 245, 234)')
+    await expect(waterSelect).toHaveCSS('background-color', 'rgb(37, 52, 46)')
+    await waterSelect.scrollIntoViewIfNeeded()
+    await page.screenshot({path: info.outputPath('editor-water-select.png')})
     expect(await fits()).toBeLessThanOrEqual(width)
 
     await page.getByLabel('Название', { exact: true }).fill('Изменённый')

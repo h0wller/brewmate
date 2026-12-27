@@ -5,6 +5,20 @@
   --bmux-error:#ffb4a6;
   background:var(--study-dark); color:var(--study-reading); border-color:var(--study-dark);
 }
+/* Keep the native picker; suppress the platform's light surface on these dark cards. */
+[data-recipe-study] .recipeEditor :is(.recipe-steps, .study-context) select:not([multiple]) {
+  color-scheme:dark; appearance:none; -webkit-appearance:none;
+  color:var(--bmux-text); background-color:var(--bmux-surface);
+  background-image:linear-gradient(45deg, transparent 50%, #f7f5ea 50%),linear-gradient(135deg, #f7f5ea 50%, transparent 50%);
+  background-position:right 15px center,right 10px center;
+  background-size:5px 5px,5px 5px; background-repeat:no-repeat;
+  padding-inline-end:32px; min-height:44px;
+}
+@media (forced-colors:active) {
+  [data-recipe-study] .recipeEditor :is(.recipe-steps, .study-context) select:not([multiple]) {
+    appearance:auto; -webkit-appearance:auto; background-image:none; padding-inline-end:12px;
+  }
+}
 [data-recipe-study] .recipeEditor :is(.recipe-steps, .study-context) :is(.linkBtn, a) { color:var(--study-yellow); min-height:44px; }
 [data-recipe-study] .recipeEditor .re-summary {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
