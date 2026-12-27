@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
 import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
+import { largestClosedPour } from './switchCapacity'
 import { switchPlanSummary } from './compare'
 
 const cup: BrewLog = {
@@ -301,6 +302,26 @@ const immersion383 = () => repeatPlanFromLog({
   steps: [{ duration: 120, pourTo: 383, valve: 'closed' }, { duration: 60, pourTo: 383, valve: 'open' }],
 })!
 const tooStrong = { liked: [], improve: 'too-strong' as const }
+
+it('never increases the largest closed pour when suggesting a weaker Switch cup', () => {
+  const full = immersion383()
+  const split = { ...full, steps: [
+    { duration: 30, pourTo: 83, valve: 'open' as const },
+    { duration: 90, pourTo: 383, valve: 'closed' as const },
+    { duration: 60, pourTo: 383, valve: 'open' as const },
+  ] }
+  for (const source of [full, split]) {
+    const original = largestClosedPour(source)!
+    // Control: naive scaling to 402 g would increase the closed pour.
+    expect(largestClosedPour(makeTrial(source, 402, 'scaled', 0, 'waterG')!)!).toBeGreaterThan(original)
+    const result = proposeTasteTrial(source, tooStrong)
+    if (result.kind !== 'trial') throw new Error('Expected a safe alternative')
+    const next = makeTrial(source, result.value, 'safe', 0, result.field)!
+    expect(largestClosedPour(next)).toBe(original)
+    expect(next.steps).toEqual(source.steps)
+    expect(next.waterG).toBe(source.waterG)
+  }
+})
 
 it('offers less coffee only, when a larger closed pour is not allowed', () => {
   const source = immersion383()
