@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
@@ -113,8 +113,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const goalSummary = useRef<HTMLElement>(null)
   const goalHeading = useRef<HTMLHeadingElement>(null)
   const focusGoal = useRef(false)
-  const storedSummary = useRef<HTMLElement>(null)
-  const focusStoredSummary = useRef(false)
+  const [storedOpen, setStoredOpen] = useState(false)
   useEffect(() => {
     if (!focusGoal.current) return
     focusGoal.current = false
@@ -125,11 +124,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       goalSummary.current?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' })
     } else goalHeading.current?.focus()
   }, [effectiveImprove])
-  useEffect(() => {
-    if (!focusStoredSummary.current) return
-    focusStoredSummary.current = false
-    storedSummary.current?.focus()
-  }, [decision])
   useEffect(() => {
     if (!doseTrialIntent) return
     heading.current?.focus({ preventScroll: true })
@@ -193,7 +187,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       setError('Не удалось сохранить выбор. Проверьте хранилище и заново откройте чашку.')
       return
     }
-    if (study && guidedFirst && decision === 'Не повторять' && next !== 'Не повторять') focusStoredSummary.current = true
     setDecision(next)
     if (guidedFirst) setWantsChange(undefined)
     onDecisionChange?.()
@@ -681,8 +674,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         <summary>Настроить вручную</summary>
         {manualTrial}
       </details>}
-    <StoredFrame {...(compactStored ? {className: 'guided-stored-decision', open: storedLocked ? true : undefined} : {})}>
-      {compactStored && <summary ref={storedSummary} hidden={storedLocked}>Отметка чашки · {decision ?? 'не указана'}</summary>}
+    <StoredFrame {...(compactStored ? {className: 'guided-stored-decision', open: storedLocked || storedOpen,
+      // A forced-open block also reports here, so it stays open once the mark unlocks it.
+      onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => setStoredOpen(event.currentTarget.open)} : {})}>
+      {compactStored && <summary hidden={storedLocked}>Отметка чашки · {decision ?? 'не указана'}</summary>}
       {guidedFirst && <p className="small">Отметка для чашки — отдельный выбор:</p>}
       <div className="cup-options cup-stored-options" role="group" aria-label="Отметка для чашки">
         {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
