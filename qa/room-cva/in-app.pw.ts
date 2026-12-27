@@ -34,7 +34,7 @@ async function reachFinal(host:Page) {
   await expect(host.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
 }
 
-async function ballot(page: Page, score: string, beforeComplete?: () => Promise<void>, lots = ['Кения','Руанда']) {
+async function ballot(page: Page, score: string, beforeComplete?: () => Promise<void>, lots = ['Кения','Руанда'], onVisible?: () => Promise<void>) {
   await expect(page.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible()
   const open = page.getByRole('button',{name:'Открыть мою карточку'})
   if (await open.isVisible()) await open.click()
@@ -42,6 +42,7 @@ async function ballot(page: Page, score: string, beforeComplete?: () => Promise<
     await page.getByRole('button',{name: (index + 1) + '. ' + lot}).click()
     await expect(page.getByRole('group',{name:lot,exact:true})).toBeVisible()
     await expect(scoreScales(page)).toHaveCount(8)
+    await onVisible?.()
     for (const scale of await scoreScales(page).all()) await scale.selectOption(score)
     if (lot === 'Кения') await beforeComplete?.()
     await page.getByRole('checkbox',{name:'Я проверил все пять чашек'}).check()
@@ -1460,13 +1461,30 @@ test('readiness passes wait for everyone and survive reload, offline, undo and h
 
 for (const width of [320,390]) test(`named room blind until reveal at ${width}px`,async({page:host,browser,baseURL},info)=>{
   const viewport={width,height:width===320?568:844}
+  const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+  // Use the ordinary room route and production visual flag, not a mockup.
+  const shot = async (page:Page,name:string) => {
+    if(study) await page.screenshot({path:info.outputPath(name+'.png')})
+  }
+  const aboveNav = async (control:import('@playwright/test').Locator) => {
+    if(!study)return
+    await expect(control).toBeVisible()
+    // Record all frames even when this visual condition fails; no scroll to hide it.
+    await expect.soft.poll(()=>control.evaluate(el=>{
+      const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      return r.top>=0 && r.bottom<=(nav?.top??innerHeight) && r.left>=0 && r.right<=innerWidth &&
+        el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+    }),{message:'The primary room control is visible and unobscured on arrival',timeout:1500}).toBe(true)
+  }
   const longName='Мята'.repeat(20) // 80 unbroken characters; must wrap after reveal
   await host.setViewportSize(viewport)
   const contexts=await Promise.all([browser.newContext({baseURL,viewport,hasTouch:true}),browser.newContext({baseURL,viewport,hasTouch:true})])
   try {
     await host.goto('/#/cupping')
+    if(study) await expect(host.locator('html')).toHaveAttribute('data-recipe-study','recipe32')
     const entry=host.getByRole('region',{name:'Начать каппинг'})
     await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await shot(host,'01-room-entry')
     await entry.getByRole('button',{name:'Настроить комнату'}).click()
     await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
     await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
@@ -1477,11 +1495,17 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     await name.fill('   ');await create.click();await expect(name).toBeFocused()
     await name.fill(' Ведущий ');await create.click()
     const invite=await readInvite(host)
+    await shot(host,'02-host-invitation')
+    await aboveNav(host.getByRole('img',{name:'QR-код для входа в комнату'}))
+    await aboveNav(host.getByRole('button',{name:'Скопировать ссылку',exact:true}))
     const guests=await Promise.all(contexts.map(ctx=>ctx.newPage()))
     for(const [index,guest] of guests.entries()) {
       await guest.goto(invite)
       const field=guest.getByRole('textbox',{name:'Имя или псевдоним'})
       const join=guest.getByRole('button',{name:'Войти участником'})
+      await shot(guest,`03-guest-entry-${index}`)
+      await aboveNav(field)
+      await aboveNav(join)
       await join.click();await expect(field).toBeFocused()
       await field.fill('   ');await join.click()
       await expect(host.getByText(`Дегустаторы: ${index+1} из 3`)).toBeVisible()
@@ -1499,12 +1523,24 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
       await expect(page.getByText('Карточки участников',{exact:true})).toHaveCount(0)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     }
+    await shot(host,'04-host-all-ready')
+    await aboveNav(host.getByRole('button',{name:'Начать каппинг'}))
     await host.getByRole('button',{name:'Начать каппинг'}).click()
+    if(study) {
+      await expect(host.getByRole('region',{name:'Общий таймер'})).toBeVisible()
+      await expect(guests[0].getByRole('region',{name:'Общий таймер'})).toBeVisible()
+      await shot(host,'05-host-first-stage')
+      await shot(guests[0],'05-guest-first-stage')
+      await aboveNav(timer(host))
+      await aboveNav(timer(guests[0]))
+    }
     await reachFinal(host)
+    await shot(host,'06-host-final-stage')
     await ballot(host,'4',undefined,['Кения'])
-    await ballot(guests[0],'5',undefined,['Кения'])
+    await ballot(guests[0],'5',undefined,['Кения'],study ? ()=>shot(guests[0],'07-guest-ballot') : undefined)
     await ballot(guests[1],'7',undefined,['Кения'])
     for(const page of [host,...guests]) await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
+    await shot(host,'08-host-before-reveal')
     await host.getByRole('button',{name:'Открыть результаты'}).click()
     for(const page of [host,...guests]) {
       await expect(page.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 3 из 3 карточек.')
