@@ -131,7 +131,7 @@ for (const width of [320, 390]) {
     await page.getByLabel('Название зерна').fill('Проверка выбора')
     await b('Подтвердить зерно').click()
     await page.getByLabel('Способ заваривания').selectOption('v60')
-    await page.getByText('Доза кофе · 15 г', {exact:true}).click()
+    if (!await b('18 г').isVisible()) await page.getByText('Доза кофе · 15 г', {exact:true}).click()
     await b('18 г').click()
     await expect(page.getByRole('region',{name:'Стартовый рецепт'})).toContainText('18 г кофе · 288 г воды')
     await page.screenshot({path:info.outputPath('starter.png'),fullPage:true})

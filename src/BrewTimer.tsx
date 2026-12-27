@@ -6,7 +6,7 @@ import { switchPlanSummary } from './brewlog/compare'
 import { isRepeatOf, trialSource } from './brewlog/cupDecision'
 import { repeatWaterContext } from './brewlog/repeatWater'
 import { planValue } from './brewlog/repeatPlan'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
@@ -37,8 +37,9 @@ function availableWater() {
   try { return loadWaterProfiles() } catch { return null }
 }
 
-export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: {
+export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, planDetails }: {
   onEditDose?: () => void
+  planDetails?: ReactNode
   recipe: Recipe
   history?: BrewLog[]
   checkGrinder?: () => boolean
@@ -511,8 +512,9 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           : <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />)}
         {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
-      {ensoClock ? <details className="guided-plan-sheet"><summary>План · шаги заваривания ({rows.length})</summary>
+      {ensoClock ? <details className="guided-plan-sheet"><summary>План заваривания · шагов {rows.length}</summary>
         {planSection}
+        {planDetails}
       </details> : planSection}
 
     </div>

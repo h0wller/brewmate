@@ -112,7 +112,7 @@ for (const width of [320, 390]) {
       if (await mark.isVisible()) await mark.click()
       await button('Повторить').click()
     } else {
-      const rating = page.locator('details:not([open]) > summary').filter({ hasText: /^Оценка ·/ })
+      const rating = page.locator('details.study-rating:not([open]) > summary')
       if (await rating.isVisible()) await rating.click()
       await button('Оценка: 4 из 5').click()
       await button('Баланс').click()
@@ -1068,8 +1068,12 @@ for (const width of [320,390]) {
       return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
     })).toBe(true)
     await page.screenshot({path:info.outputPath('01a-plan-ready.png')})
+    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
     const dose=page.getByLabel('Своя доза, г')
-    if (!await dose.isVisible()) await page.locator('summary').filter({hasText:/Доза кофе ·/}).click()
+    if (study) {
+      await expect(dose).toBeVisible()
+      await expect(page.getByRole('region',{name:'Настроить рецепт'})).toContainText('Доза кофе')
+    } else if (!await dose.isVisible()) await page.locator('summary').filter({hasText:/Доза кофе ·/}).click()
     await dose.fill('75')
     await button('Добавить воду').click()
     await page.getByLabel('Название воды').fill('Фильтр дома')
@@ -1084,7 +1088,6 @@ for (const width of [320,390]) {
     const savedRecipes=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))
     await expect.poll(async()=> (await savedRecipes()).length).toBeGreaterThan(0)
     const recipe=(await savedRecipes())[0]
-    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
     const actor = page.locator('[data-living-enso]')
     if (study) {
       // The authored gesture must actually appear in the real app, not just
@@ -1107,6 +1110,16 @@ for (const width of [320,390]) {
       await page.screenshot({path:info.outputPath('02a-ready-enso-pointer.png')})
     }
     await capture('02-ready')
+    if (study) {
+      const planPanel=page.locator('details.guided-plan-sheet')
+      await expect(planPanel).toHaveCount(1)
+      await expect(page.locator('.study-timer-origin')).toHaveCount(0)
+      await planPanel.locator('> summary').click()
+      await expect(planPanel.getByRole('region',{name:'План рецепта'})).toBeVisible()
+      await expect(planPanel.locator('.study-plan-source')).toBeVisible()
+      await capture('02b-unified-plan')
+      await planPanel.locator('> summary').click()
+    }
     await page.clock.install()
     await button('Старт').click()
     await page.clock.runFor(2500)
@@ -1128,6 +1141,18 @@ for (const width of [320,390]) {
     const logs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
     expect((await logs())[0].durationS).toBeGreaterThan(planS)
     await capture('05-receipt')
+    if (study) {
+      const feedback=page.locator('details.study-cup-feedback')
+      await expect(feedback).toHaveCount(1)
+      await expect(page.locator('details.study-notes')).toHaveCount(0)
+      const disclosure=feedback.locator('> summary')
+      await expect(disclosure).toHaveCSS('list-style-type','none')
+      await disclosure.click()
+      await expect(feedback.getByRole('button',{name:'Оценка: 4 из 5'})).toBeVisible()
+      await expect(feedback.getByLabel('Заметка о вкусе или следующей пробе')).toBeVisible()
+      await capture('05a-cup-feedback')
+      await disclosure.click()
+    }
     await button('Горько').click()
     await button('Да').click()
     // The recorded taste is an explicit next-experiment goal after Yes.
@@ -1172,12 +1197,12 @@ for (const width of [320,390]) {
     await button('Завершить заваривание').click()
     await button('📓 Записать в журнал').click()
     await expect(page).toHaveURL(/#\/journal\//)
-    const compareNow=page.getByText('Сравнить с исходной чашкой',{exact:true})
+    const compareNow=page.getByText(study?'Сравнение с исходной чашкой':'Сравнить с исходной чашкой',{exact:true})
     await expect(compareNow).toBeVisible()
     if (study) {
       // A linked second cup exposes its actual comparison as soon as it is saved.
-      const linked=page.locator('details.study-linked-comparison')
-      await expect(linked).toHaveAttribute('open','')
+      const linked=page.locator('section.study-linked-comparison')
+      await expect(linked.getByRole('heading',{name:'Сравнение с исходной чашкой'})).toBeVisible()
       await expect(linked.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
       const firstReading=linked.locator('.study-paired-readings strong').first()
       // The first real time reading is already on screen on arrival, without scrolling.
@@ -1251,8 +1276,8 @@ for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso point
     observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']})
   },{journal,key:sourceKey(second.recipeId),link:JSON.stringify([first.id,first.createdAt])})
   await page.goto('/#/journal/'+second.id)
-  const panel=page.locator('details.study-linked-comparison')
-  await expect(panel).toHaveAttribute('open','')
+  const panel=page.locator('section.study-linked-comparison')
+  await expect(panel.getByRole('heading',{name:'Сравнение с исходной чашкой'})).toBeVisible()
   await expect(panel.getByText('Одинаковое время',{exact:true})).toBeVisible()
   await expect(panel.locator('.study-paired-readings strong')).toHaveText(['5:00','5:00'])
   const changes=panel.getByRole('region',{name:'Что изменилось в плане'})

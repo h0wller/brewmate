@@ -450,7 +450,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-linked-comparison {
   margin-block:4px 12px;padding:0;border:0;border-block-start:1px solid var(--bmux-border);border-radius:0;background:transparent
 }
-[data-recipe-study] .study-linked-comparison > summary {font-size:14px;font-weight:650;min-block-size:44px;align-content:center}
+[data-recipe-study] .study-linked-comparison > h2 {font-size:14px;font-weight:650;margin:0;padding-block:10px;min-block-size:38px;align-content:center}
 [data-recipe-study] .study-linked-comparison :is(.study-time-pair,.study-plan-change) {margin-inline:0}
 [data-recipe-study] .study-linked-comparison > .study-time-pair {margin-block-start:0}
 @media (max-width:350px) {
@@ -540,3 +540,57 @@ html[data-bmux][data-recipe-study="recipe32"] {
   }
   [data-recipe-study] .guided-timer-page .guided-clock .btn {margin-block-start:2px}
 }
+
+/* One visual action vocabulary, not a row of tiny browser triangles. Native
+   disclosure is retained only for optional work; linked readings are headings. */
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden]) {
+  list-style:none;
+  display:block;
+  position:relative;
+  min-block-size:44px;
+  padding-inline:10px 38px;
+  padding-block:10px;
+  border:1px solid var(--bmux-border);
+  border-radius:4px;
+  font-size:14px;
+  line-height:1.35;
+  align-content:center;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary::-webkit-details-marker {display:none}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden])::before {content:none}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden])::after {
+  content:"";
+  position:absolute;
+  inline-size:14px;
+  block-size:14px;
+  inset-inline-end:12px;
+  inset-block-start:50%;
+  translate:0 -50%;
+  background:linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat,
+             linear-gradient(currentColor,currentColor) center / 2px 100% no-repeat;
+  pointer-events:none;
+}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details[open] > summary:not([hidden])::after {
+  background:linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat;
+}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+[data-recipe-study] .study-plan-inputs {
+  display:grid;gap:8px;
+  padding:10px;
+  background:var(--bmux-surface);
+  border:1px solid var(--bmux-border);
+  border-radius:var(--study-panel-radius);
+  min-inline-size:0;
+}
+[data-recipe-study] .study-plan-dose h2 {font-size:14px;margin:0 0 6px}
+[data-recipe-study] .study-plan-dose .doseRow {margin:0}
+[data-recipe-study] .study-plan-inputs .brew-mode {margin:0;min-inline-size:0}
+[data-recipe-study] .study-cup-feedback > summary small {display:block;color:var(--bmux-muted);font-size:12px}
+[data-recipe-study] .study-cup-feedback[open] > :is(label,.small) {margin-block-start:8px}
+[data-recipe-study] .study-trial-check {border-block-start:1px solid var(--bmux-border);padding-block-start:5px;margin-block:8px 0}
+[data-recipe-study] .study-trial-check p {margin-block:4px}
+
+[data-recipe-study] .study-plan-source {border-block-start:1px solid var(--bmux-border);padding-block:8px;min-inline-size:0}
+[data-recipe-study] .study-plan-source > .meta {font-size:13px;font-weight:600}

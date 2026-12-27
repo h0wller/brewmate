@@ -523,14 +523,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const storedLocked = decision === 'Не повторять' || decision === undefined
   const StoredFrame = compactStored ? 'details' : Fragment
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
-  const comparisonPanel = comparison && source && <details className={comparisonNearTaste ? "journal-comparison study-linked-comparison" : "journal-comparison"} open={comparing} onToggle={event => setComparing(event.currentTarget.open)}>
-      <summary>Сравнить с исходной чашкой</summary>
+  const ComparisonFrame = comparisonNearTaste ? 'section' : 'details'
+  const comparisonVisible = comparisonNearTaste || comparing
+  const comparisonPanel = comparison && source && <ComparisonFrame className={comparisonNearTaste ? "journal-comparison study-linked-comparison" : "journal-comparison"}
+      {...(comparisonNearTaste ? {'aria-label':'Сравнение с исходной чашкой'} : {open:comparing,onToggle:(event:SyntheticEvent<HTMLDetailsElement>)=>setComparing(event.currentTarget.open)})}>
+      {comparisonNearTaste ? <h2>Сравнение с исходной чашкой</h2> : <summary>Сравнить с исходной чашкой</summary>}
       {waterTrial && <p className="small">
         {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
       </p>}
       {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
       {!waterTrial && !comparisonNearTaste && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
-      {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparing && !guidedOpen} />}
+      {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparisonVisible && !guidedOpen} />}
       {!waterTrial && comparisonNearTaste && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
       {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
@@ -558,13 +561,13 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       </table>
       </ComparisonDetail>
       {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
-      {comparing && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
+      {comparisonVisible && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
         setPicked(prev => index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />}
       {source.method === 'v60' && log.method === 'v60' && (
         <ExtractionComparison key={JSON.stringify([source.id, log.id])}
           firstTitle={source.title} secondTitle={log.title} />
       )}
-    </details>
+    </ComparisonFrame>
   return <>
     {comparisonNearTaste && comparisonPanel}
     <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
@@ -647,13 +650,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
           {declineAction}
         </div>
-        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+        {study ? <div className="study-trial-check">
+          {trialProposal.unchanged.length > 2 && <p className="small"><b>Так же:</b> {trialProposal.unchanged.slice(2).join(' · ')}.</p>}
+          {briefReason !== trialProposal.why && <p className="small">{trialProposal.why}</p>}
+          <p className="small">{trialProposal.compare}</p>
+        </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           {guidedFirst && <><dl><div><dt>Было</dt><dd>{trialProposal.was}</dd></div><div><dt>Проба</dt><dd>{trialProposal.next}</dd></div></dl>
             <p className="small">{trialProposal.why}</p>
             <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
             <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p></>}
           <p className="small"><b>Не изменится:</b> {trialProposal.unchanged.join(' · ')}.</p>
-        </details>
+        </details>}
       </div>}
       {trialProposal && !guidedFirst && <div className="taste-trial">
         <p className="small"><b>{tried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
@@ -705,12 +712,17 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue, seen: triedWitness(guidedTried)})}>{grindAction}</button>}
           {declineAction}
         </div>
-        <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+        {study ? <div className="study-trial-check">
+          {guidedGrindProposal.unchanged.length > 2 && <p className="small"><b>Так же:</b> {guidedGrindProposal.unchanged.slice(2).join(' · ')}.</p>}
+          {plan.method !== 'moccamaster' && <p className="small">{guidedGrindProposal.next}</p>}
+          <p className="small">{guidedGrindProposal.why}</p>
+          <p className="small">{guidedGrindProposal.compare}</p>
+        </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           <p className="small"><b>Шаг:</b> {guidedGrindProposal.next}</p>
           <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
           <p className="small">{guidedGrindProposal.why}</p>
           <p className="small"><b>Что сравнить:</b> {guidedGrindProposal.compare}</p>
-        </details>
+        </details>}
       </div>}
       {guidedGrindProposal && !guidedFirst && <div className="taste-trial">
         <p className="small"><b>{guidedTried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>

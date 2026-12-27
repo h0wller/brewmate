@@ -161,7 +161,6 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   })
 
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
-  const NotesFrame = study ? 'details' : Fragment
   const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
     && (log.method === 'v60' || log.method === 'hario-switch' || log.method === 'moccamaster')
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
@@ -197,13 +196,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           ))}
         </div>
   </>
-  const optionalFeedback = <>
-        {study && <details className="study-rating" open={log.rating !== undefined && reportedRating === undefined ? true : undefined}>
-          <summary>Оценка · {reportedRating === undefined ? 'не указана' : reportedRating + '/5'}</summary>
-          {ratingGroup}
-        </details>}
-        <NotesFrame {...(study ? {className:'study-notes', ...(notesDraft !== null ? {open:true} : {})} : {})}>
-        {study && <summary>Заметка · {log.notes ? 'есть запись' : 'необязательно'}</summary>}
+  const notesFields = <>
         <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
         <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
           disabled={pendingDeletion}
@@ -214,8 +207,14 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
             <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
           </div>
         )}
-        </NotesFrame>
   </>
+  // One secondary task: add a rating and/or note to the saved cup.
+  // Never hide a provenance warning or unsaved note behind a closed control.
+  const optionalFeedback = study ? <details className="study-rating study-cup-feedback" open={notesDraft !== null || (log.rating !== undefined && reportedRating === undefined) ? true : undefined}>
+    <summary>Оценка и заметка <small>{reportedRating !== undefined ? reportedRating + '/5' : 'без оценки'}{log.notes ? ' · есть заметка' : ''}</small></summary>
+    {ratingGroup}
+    {notesFields}
+  </details> : notesFields
   const planFacts = <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
       {study && timerReading}{study && plannedTime}
       <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>

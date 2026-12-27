@@ -814,12 +814,13 @@ export default function App() {
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}
-              history={logs} />
-            {compactOrigin && <>
-              {canSetGrind && !sharedCopy && <button type="button" className="chip guided-grinder-edit" onClick={editRecipe}>Указать настройку</button>}
-              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
-              {planOrigin}
-            </>}
+              history={logs}
+              planDetails={compactOrigin ? <div className="study-plan-source">
+                {recipeContext(r,false)}
+                {r.planOrigin && <p className="small">{r.planOrigin.reason}</p>}
+                {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              </div> : undefined} />
+            {compactOrigin && canSetGrind && !sharedCopy && <button type="button" className="chip guided-grinder-edit" onClick={editRecipe}>Указать настройку</button>}
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }

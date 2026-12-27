@@ -330,6 +330,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
       ))}
     </div>
   )
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const doseControls = (<>
     <div className="doseRow">
       {DOSES.map(d => (
@@ -450,7 +451,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
             Ориентир помола: крупный песок или морская соль · <a href={BREW_KNOWLEDGE.moccamaster.sources[0].url} target="_blank" rel="noreferrer">Moccamaster USA</a>.
           </p>}
           <details>
-            <summary>{english && method === 'v60' ? 'About this recipe' : 'Подробнее о рецепте'}</summary>
+            <summary>{english && method === 'v60' ? 'About this recipe' : study ? 'Почему такой рецепт' : 'Подробнее о рецепте'}</summary>
           {starterOrigin && <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
             {starterOrigin.source} · {english ? 'used' : 'учтено'}: {starterOrigin.considered.join(' · ')}.
           </p>}
@@ -460,7 +461,10 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
             <p className="small">{english && method === 'v60'
               ? 'BrewMate’s starting settings are a guide, not a measurement or a standard. Hario UK suggests a ratio of 1:15–1:17, water at 92–94 °C, and a 30–45 s bloom. That guidance does not verify every BrewMate step or its total brew time.'
               : `${PRESET_DISCLAIMER} ${PRESET_EVIDENCE[method].boundary}`}</p>
-            <p className="small">{english && method === 'v60'
+            <p className="small">{study ? (english && method === 'v60'
+              ? 'Origin and processing describe the lot, not its required grind or temperature.'
+              : 'Происхождение и обработка описывают зерно, но не определяют помол или температуру.')
+              : english && method === 'v60'
               ? 'Method, dose, roast level, and sometimes roast date affect the plan. Origin, variety, processing, and elevation describe the lot; they do not automatically set the temperature or grind.'
               : 'Что меняет план: способ, доза, обжарка и, для некоторых методов, её дата. Происхождение, разновидность, обработка и высота описывают лот: по ним не назначаем градусы или помол автоматически.'}</p>
             {rec.tips.map((tip, index) => <p className="small" key={index} lang="ru">{tip}</p>)}
@@ -468,7 +472,14 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
           </details>
         </StarterPlanSurface>
     )
-    const contextControls = <>
+    const contextControls = study ? <section className="study-plan-inputs" aria-label={english ? 'Adjust recipe' : 'Настроить рецепт'}>
+      <div className="study-plan-dose">
+        <h2>{english ? 'Coffee dose' : 'Доза кофе'}</h2>
+        {doseControls}
+      </div>
+      {moccamasterControls}
+      {namedWaterControls}
+    </section> : <>
       {namedWaterControls}
       <details><summary>{english ? `Coffee dose · ${doseOk ? englishCoffeeGrams(dose) : 'set a dose'}` : `Доза кофе · ${doseOk ? `${dose} г` : 'указать'}`}{method === 'moccamaster' ? (english ? ' and mode' : ' и режим') : ''}</summary>{doseControls}{moccamasterControls}</details>
     </>
@@ -488,8 +499,9 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
         {(Object.keys(METHODS) as MethodKey[]).map(key => <option key={key} value={key}>{english ? englishMethods[key] : METHODS[key].label}</option>)}
       </select></label>
       {method && <>
-        {sourceCard && contextControls}
+        {sourceCard && !study && contextControls}
         {sourceCard}
+        {sourceCard && study && contextControls}
         {otherDoseHint}
         {sourceCard ? <details><summary>{english ? 'View the starting recipe' : 'Посмотреть стартовый рецепт'}</summary>{starterCard}</details> : starterCard}
         {!sourceCard && <section className="clean-starter-context" aria-label={english ? 'Recipe settings' : 'Настройки рецепта'}>{contextControls}</section>}
@@ -504,7 +516,6 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
       : 'Базовый план BrewMate для выбранного метода и дозы.')
     : undefined
 
-  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const PassportFrame = study ? 'div' : Fragment
   const identity = [bean.origin?.trim(), bean.process && beanProcessLabel(bean.process), bean.roastLevel && LEVEL_LABEL[bean.roastLevel],
     bean.roastDate && (days !== null ? `Обжарке ${days} дн.` : 'Проверь дату обжарки')].filter(Boolean).join(' · ')
