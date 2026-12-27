@@ -243,7 +243,13 @@ test('revoked organizer cannot create again but can finish existing room with tw
     for (const page of [host,...guests]) {
       const results=page.getByRole('region',{name:'Итоги сессии'})
       await expect(results).toBeVisible()
-      for(const lot of ['Кения','Руанда']) await expect(results.getByText(lot+':',{exact:false}).filter({hasText:'карточек 2 из 2'})).toBeVisible()
+      for (const lot of ['Кения','Руанда']) {
+        const card = results.getByRole('article').filter({has:page.getByRole('heading',{name:lot + ':',exact:true})})
+        await expect(card).toBeVisible()
+        const meta = card.locator('.room-result-meta')
+        await expect(meta).toBeVisible()
+        await expect(meta).toHaveText('карточек 2 из 2 · разброс ' + '10,5')
+      }
       await button(page,'Завершить и выйти').click()
       await expect(page.getByRole('heading',{name:'История групповых каппингов'})).toBeVisible()
       await expect(button(page,'Вернуться в мою комнату')).toHaveCount(0)

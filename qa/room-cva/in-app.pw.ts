@@ -1172,7 +1172,13 @@ test('stage clock is not physical cup rest, waiting preserves two lots and final
       const results = page.getByRole('region',{name:'Итоги сессии'})
       await expect(results).toBeVisible()
       await expect(results).toContainText('В итогах 2 из 2 карточек.')
-      for (const lot of lots) await expect(results.getByText(lot+':',{exact:false}).filter({hasText:'карточек 2 из 2'})).toBeVisible()
+      for (const [index,lot] of lots.entries()) {
+        const card = results.getByRole('article').filter({has:page.getByRole('heading',{name:lot + ':',exact:true})})
+        await expect(card).toBeVisible()
+        const meta = card.locator('.room-result-meta')
+        await expect(meta).toBeVisible()
+        await expect(meta).toHaveText('карточек 2 из 2 · разброс ' + (index ? '1,25' : '0'))
+      }
       const report = await downloadResults(page)
       for (const [index,lot] of lots.entries()) expect(report).toContain('Лот '+(index+1)+': '+lot+' · карточек: 2 из 2')
       await page.getByRole('button',{name:'Завершить и выйти'}).click()
