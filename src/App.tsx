@@ -1,6 +1,6 @@
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { confirmedRoasterSource } from './beans/roasterPlan'
-import { planOriginText } from './planOrigin'
+import { isSharedCopy, planOriginText } from './planOrigin'
 import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, trialSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
@@ -268,7 +268,8 @@ export default function App() {
     const saved = saveRecipeListChange(basis, next)
     if (!saved) return failure()
     setRecipeSnapshot(saved)
-    navigate({ name: 'recipes' }, { replace: true, recipeWriteConfirmed: true })
+    navigate(isSharedCopy(value) ? { name: 'timer', id: value.id } : { name: 'recipes' },
+      { replace: true, recipeWriteConfirmed: true })
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
@@ -426,7 +427,7 @@ export default function App() {
     }
   }
 
-  const createBean = async (label: PackageLabel): Promise<boolean> => {
+  const createBean = async (label: PackageLabel, select?: (id: string) => void): Promise<boolean> => {
     setBeanCommandError('')
     const originHash = window.location.hash
     try {
@@ -451,6 +452,10 @@ export default function App() {
         return bean.id
       })
       if (id && window.location.hash === originHash) {
+        if (select) {
+          select(id)
+          return true
+        }
         setFirstBagOrigin(route.name === 'beans' ? 'beans' : 'brew')
         setFirstBagBeanId(id)
         navigate({ name: 'bean', id })
@@ -734,6 +739,7 @@ export default function App() {
 
       case 'timer': {
         const r = recipes.find(x => x.id === route.id)
+        const sharedCopy = isSharedCopy(r)
         const editRecipe = () => navigate({ name: 'edit', id: route.id })
         const grindView = r && (r.method === 'v60' || r.method === 'hario-switch') ? recipeGrindView(r.grind, profile) : undefined
         const grind = r && (grindView || r.method === 'moccamaster') ? formatGrind(r.grind, { withGrinder: true }) : ''
@@ -756,7 +762,7 @@ export default function App() {
           <div className="timer-page">
             <div className="timer-links">
               <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
-              <button className="chip" onClick={editRecipe}>✏️ Изменить рецепт</button>
+              <button className="chip" onClick={editRecipe}>{sharedCopy ? 'Зерно и кофемолка' : '✏️ Изменить рецепт'}</button>
             </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
@@ -774,7 +780,8 @@ export default function App() {
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
                 Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
               </div>}
-              {grindView && !grindView.hasGrind &&
+              {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
+              {!sharedCopy && grindView && !grindView.hasGrind &&
                 <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
                 <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
@@ -782,7 +789,7 @@ export default function App() {
               {grindView?.savedApprox && !grindView.saved &&
                 <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
               {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {canSetGrind &&
+              {!sharedCopy && canSetGrind &&
                 <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
@@ -808,7 +815,16 @@ export default function App() {
             beans={beans}
             profile={profile}
             editSnapshot={recipeSnapshot}
+            onAddBean={(name, select) => createBean({ name, notes: '', origin: '' }, select)}
             onSave={(recipe, intent, baseline) => {
+              if (isSharedCopy(r) && recipe.beanId) {
+                const selected = beans.find(b => b.id === recipe.beanId)
+                try {
+                  if (!selected || checkBeanRecipeSource(selected) !== 'current') {
+                    return { kind: 'storage', message: 'Зерно изменилось или удалено. Обнови рецепт и выбери зерно заново.' }
+                  }
+                } catch { return { kind: 'storage', message: 'Не удалось проверить зерно. Попробуй ещё раз.' } }
+              }
               return draft ? saveBeanRecipeDraft(draft, recipe, intent, baseline) : upsertRecipe(recipe, intent, baseline)
             }}
             onCancel={() => goBack({ name: 'recipes' })}

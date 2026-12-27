@@ -28,7 +28,7 @@ import { WATER_TDS_BAND_LABEL } from './water/tds'
 import type { WaterTdsBand } from './water/tds'
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, supportsCupWater, waterSnapshot } from './water/profiles'
-import { PLAN_ORIGIN_LABEL, editedSource } from './planOrigin'
+import { PLAN_ORIGIN_LABEL, editedSource, isSharedCopy } from './planOrigin'
 
 type PlanFields = Pick<Recipe, 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps' | 'waterTdsBand'>
 interface AppliedPlan {
@@ -62,6 +62,7 @@ export function RecipeEditor({
   profile,
   onSave,
   editSnapshot,
+  onAddBean,
   onCancel,
   onDelete,
 }: {
@@ -74,6 +75,7 @@ export function RecipeEditor({
   beans: readonly BeanProfile[]
   profile: GrinderProfile
   editSnapshot?: RecipeListSnapshot
+  onAddBean?: (name: string, select: (id: string) => void) => Promise<boolean>
   onSave: (r: Recipe, intent?: RecipeSaveIntent, baseline?: RecipeListSnapshot) => boolean | void | RecipeSaveFailure | Promise<boolean | void | RecipeSaveFailure>
   onCancel: () => void
   onDelete?: (id: string, baseline?: RecipeListSnapshot) => boolean | void
@@ -252,10 +254,25 @@ export function RecipeEditor({
 
   const grind: Grind = r.grind ?? {}
   const initialOrigin = initial?.planOrigin
+  const shared = isSharedCopy(initial)
+  const [newBean, setNewBean] = useState<string>()
+  const [addingBean, setAddingBean] = useState(false)
+  const addBean = async () => {
+    if (!newBean?.trim() || !onAddBean || addingBean) return
+    setAddingBean(true)
+    try {
+      const ok = await onAddBean(newBean.trim(), id => {
+        setRecipe(prev => ({ ...prev, beanId: id, beanRoastDate: undefined }))
+        setNewBean(undefined)
+        setErrorMsg('')
+      })
+      if (!ok) setErrorMsg('Не удалось добавить зерно. Проверь хранилище и повтори попытку.')
+    } finally { setAddingBean(false) }
+  }
   const appliedEdited = appliedPlan !== null && !samePlanFields(appliedPlan.plan, r)
   const initialEdited = initial !== undefined && !samePlanFields(initial, r)
   const shownKind = appliedPlan?.kind ?? initialOrigin?.kind ?? suggestion.kind
-  const shownLabel = appliedPlan ? 'Применено' : PLAN_ORIGIN_LABEL[shownKind]
+  const shownLabel = shared ? 'Личная копия' : appliedPlan ? 'Применено' : PLAN_ORIGIN_LABEL[shownKind]
   const shownSource = appliedPlan
     ? (appliedEdited ? editedSource(appliedPlan.kind) : appliedPlan.source)
     : initialOrigin
@@ -274,7 +291,7 @@ export function RecipeEditor({
   const pickSize = (size: GrindSize | undefined) => {
     set({ grind: { ...grind, size } })
   }
-  const chosenGrinder = grind.grinder ?? (borrowedGrind ? undefined : profile.grinder)
+  const chosenGrinder = grind.grinder ?? (shared || borrowedGrind ? undefined : profile.grinder)
   const manualDial = chosenGrinder?.id === 'eureka-drogheria'
   const offerForSize = !initial && !preset && !borrowedGrind && !grind.setting && !grind.grinder &&
     profile.grinder && r.method === 'v60' ? grind.size ?? METHODS.v60.size : undefined
@@ -291,7 +308,7 @@ export function RecipeEditor({
 
   // A display-only projection cannot replace the original grind or adopt today's grinder.
   const finalGrind = initial && protectedGrind ? initial.grind : normalizeGrind({
-    ...r.grind, grinder: r.grind?.grinder ?? (borrowedGrind ? undefined : profile.grinder),
+    ...r.grind, grinder: r.grind?.grinder ?? (shared || borrowedGrind ? undefined : profile.grinder),
   })
   const candidate = { ...r, grind: finalGrind, roasterSource: roasterEdited ? roasterEdit.source : r.roasterSource }
   const boundSource = confirmedRoasterSource(candidate)
@@ -311,6 +328,14 @@ export function RecipeEditor({
         setErrorMsg(session.kind === 'present'
           ? 'У рецепта есть незавершённое заваривание. Вернитесь к таймеру и завершите его перед изменением плана.'
           : 'Не удалось проверить черновик заваривания. План не изменён.')
+        return
+      }
+    }
+    if (shared && r.grind?.grinder?.profileId && stableJson(r.grind) !== stableJson(initial?.grind)) {
+      const confirmed = readConfirmedSection(GRINDER_KEY, loadProfile, assertProfileWritable)
+      if (confirmed.raw === undefined || stableJson(confirmed.value.grinder) !== stableJson(r.grind.grinder) ||
+          confirmed.value.redClix !== profile.redClix) {
+        setErrorMsg(historyGrindChanged)
         return
       }
     }
@@ -355,7 +380,7 @@ export function RecipeEditor({
       version: 1, kind: 'manual', source: 'Свой план',
       reason: 'Подсказка не применялась: параметры введены вручную.', considered: [],
     }
-    const savedOrigin = initial && !beanChanged ? initial.planOrigin : undefined
+    const savedOrigin = initial && (!beanChanged || shared) ? initial.planOrigin : undefined
     const savedPlanEdited = initial && !samePlanFields(initial, { ...r, steps, grind: finalGrind })
     const planOrigin: Recipe['planOrigin'] = appliedPlan ? {
       version: 1, kind: appliedPlan.kind,
@@ -363,6 +388,9 @@ export function RecipeEditor({
       reason: edited ? 'Параметры изменены после применения подсказки.' : appliedPlan.reason,
       considered: appliedPlan.considered,
       ...(appliedPlan.lotSourceUrl ? { lotSourceUrl: appliedPlan.lotSourceUrl } : {}),
+    } : shared && savedOrigin ? {
+      ...savedOrigin,
+      reason: savedPlanEdited || beanChanged ? 'Рецепт получен по ссылке. Изменения сохранены только в этой копии.' : savedOrigin.reason,
     } : savedPlanEdited && savedOrigin?.version === 1 && savedOrigin.kind !== 'manual' ? {
       ...savedOrigin,
       source: editedSource(savedOrigin.kind),
@@ -407,6 +435,23 @@ export function RecipeEditor({
     if (preset && saved === true) presetSaved.current = true
   }
 
+  const grinderPicker = <>
+        {!protectedGrind && <PlanGrinder current={chosenGrinder} personal={profile.grinder} onPick={grinder => {
+          if (stableJson(grinder) === stableJson(chosenGrinder)) return
+          if (grind.setting && !window.confirm('Очистить прежнюю настройку помола для смены кофемолки в рецепте?')) return
+          setShowConverter(false)
+          setAppliedProfileSetting(undefined)
+          set({ grind: { size: grind.size, grinder } })
+        }}/>}
+  </>
+  const settingInput = <>
+        <div className="row">
+          <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
+          <input id={settingId} aria-describedby={manualDial ? settingId + '-unit' : undefined} readOnly={protectedGrind} value={grind.setting ?? ''}
+            onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
+            placeholder={manualDial ? 'Деления шкалы' : 'Значение на твоей шкале'} />
+        </div>
+  </>
   const beanChooser = <>
           <div className="row">
             <label htmlFor={beanId}>Зерно</label>
@@ -464,14 +509,16 @@ export function RecipeEditor({
           {' '}· на числа плана она не влияла.
         </p>}
       </section>
-  const saveAction = <button className="btn" ref={saveButton} disabled={switching || saving} onClick={() => void save()}>Сохранить</button>
+  const saveAction = <button className="btn" ref={saveButton} disabled={switching || saving || addingBean || !!newBean?.trim()} onClick={() => void save()}>
+    {shared ? 'Сохранить и открыть' : 'Сохранить'}
+  </button>
 
   return <>
     {saving && <p role="status">Сохраняем рецепт…</p>}
     <div className="recipeEditor" inert={saving} aria-busy={saving}>
       {/* Defer dirty confirmation only on a proven app Back; keep the failed-save warning otherwise. */}
       <button className="back" onClick={() => { if (!saveFailure || (dirtyRef.current && canDeferRecipeBackConfirmation()) || window.confirm('Правки не сохранены. Выйти без сохранения?')) onCancel() }}>← Назад</button>
-      <h1>{initial && onDelete ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
+      <h1>{shared ? 'Зерно и кофемолка' : initial && onDelete ? 'Редактирование рецепта' : 'Новый рецепт'}</h1>
 
       <div className="recipe-panels">
       {!initial && (
@@ -515,9 +562,27 @@ export function RecipeEditor({
           </div>
         </section>
       )}
+      {shared && <section className="recipe-panel shared-setup">
+        <h2>{r.title}</h2>
+        <p className="small">{methodLabel} · {r.doseG} г кофе · {r.waterG} г воды</p>
+        {newBean === undefined ? <>
+          {beans.length > 0 && beanChooser}
+          {onAddBean && <button className="linkBtn context-action" type="button" onClick={() => setNewBean('')}>Добавить зерно</button>}
+        </> : <div className="context-edit">
+          <label>Название зерна<input maxLength={120} value={newBean} disabled={addingBean}
+            onChange={e => setNewBean(e.target.value)} /></label>
+          <button type="button" disabled={addingBean || !newBean.trim()} className="btn secondary" onClick={addBean}>Добавить и выбрать</button>
+          <button type="button" disabled={addingBean} className="linkBtn" onClick={() => setNewBean(undefined)}>Отмена</button>
+        </div>}
+        {grinderPicker}
+        {settingInput}
+        {manualDial && <p id={settingId + '-unit'} className="small">Деления Drogheria</p>}
+        {saveAction}
+        {errorMsg && <p role="alert" className="small study-save-error">{errorMsg}</p>}
+      </section>}
       <section className="recipe-panel study-parameters">
         <h2>Параметры · {methodLabel}</h2>
-        {initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
+        {!shared && initial && r.method === 'v60' && selectedBean && <p>Зерно · {recipeBeanLabel(r, beans)}</p>}
         {studyCompact ? <details className="study-title-edit" open={!r.title.trim() ? true : undefined}><summary>Название · {r.title || 'не указано'}</summary>
         <div className="row">
           <label htmlFor={titleId}>Название</label>
@@ -686,13 +751,7 @@ export function RecipeEditor({
 
         </>}
         <div className="small">Помол <HelpTip termId="grind" /></div>
-        {!protectedGrind && <PlanGrinder current={chosenGrinder} personal={profile.grinder} onPick={grinder => {
-          if (stableJson(grinder) === stableJson(chosenGrinder)) return
-          if (grind.setting && !window.confirm('Очистить прежнюю настройку помола для смены кофемолки в рецепте?')) return
-          setShowConverter(false)
-          setAppliedProfileSetting(undefined)
-          set({ grind: { size: grind.size, grinder } })
-        }}/>}
+        {!shared && grinderPicker}
         {!initial && !protectedGrind && personal && !grind.setting && <>
           <p>Настройка из твоего профиля кофемолки · {personal}</p>
           <button type="button" className="chip" onClick={applyProfileSetting}>Применить</button>
@@ -704,12 +763,7 @@ export function RecipeEditor({
               onClick={() => pickSize(grind.size === size ? undefined : size)}>{SIZE_LABEL[size]}</button>
           ))}
         </div>
-        <div className="row">
-          <span><label htmlFor={settingId}>Настройка</label> <HelpTip termId="calibration" /></span>
-          <input id={settingId} aria-describedby={manualDial ? settingId + '-unit' : undefined} readOnly={protectedGrind} value={grind.setting ?? ''}
-            onChange={(e) => { setAppliedProfileSetting(undefined); set({ grind: { ...grind, setting: e.target.value } }) }}
-            placeholder={manualDial ? 'Деления шкалы' : 'Значение на твоей шкале'} />
-        </div>
+        {!shared && settingInput}
         {initial && !protectedGrind && (
           <div aria-live="polite">
             {profileView.saved && profileView.grinderMismatch && <p className="small">
@@ -748,7 +802,7 @@ export function RecipeEditor({
           </div>
         )}
 
-        {manualDial ? (
+        {manualDial ? (!shared &&
           <p className="small" id={settingId + '-unit'}>Деления Drogheria. Перевод из кликов не подтверждён.</p>
         ) : <>
           <div style={{ marginBottom: 10 }}>
@@ -789,7 +843,7 @@ export function RecipeEditor({
         </>}
 
       </StudyContextPanel>
-      {studyCompact && <div className="study-save-row">{saveAction}
+      {studyCompact && !shared && <div className="study-save-row">{saveAction}
         {errorMsg && <p role="alert" className="small study-save-error">{errorMsg}</p>}
       </div>}
       {studyCompact && originPanel}
@@ -798,7 +852,7 @@ export function RecipeEditor({
       {canMarkAsRoasterPlan(r) && !switching && <details className="recipe-panel first-bag-fields">
         <summary>Источник: рецепт обжарщика</summary>
         <p className="small">Укажи партию и ссылку только если параметры совпадают с опубликованным рецептом. BrewMate не скачивает рецепт по ссылке.</p>
-        {initial && beanChooser}
+        {initial && !shared && beanChooser}
         <label>Ссылка на рецепт обжарщика
           <input type="url" inputMode="url" maxLength={1000} value={roasterUrl}
             onChange={event => bindSource(event.target.value)}
@@ -809,14 +863,14 @@ export function RecipeEditor({
           <button type="button" className="linkBtn" onClick={() => bindSource(roasterUrl)}>Подтвердить ссылку для нового плана</button>
         </p>}
       </details>}
-      {!studyCompact && errorMsg && (
+      {!studyCompact && !shared && errorMsg && (
         <div className="small" role="alert" style={{ color: '#ff6961', margin: '8px 0' }}>
           {errorMsg}
         </div>
       )}
 
       {switching && <p role="status">Подтверди выбор метода в начале формы.</p>}
-      {!studyCompact && saveAction}
+      {!studyCompact && !shared && saveAction}
       {saveFailure?.kind === 'other' && <button className="btn secondary" onClick={() => save('rebase')}>Обновить список и сохранить</button>}
       {(saveFailure?.kind === 'conflict' || saveFailure?.kind === 'deleted') && <button className="btn secondary" onClick={() => save('copy')}>Сохранить как новый</button>}
 

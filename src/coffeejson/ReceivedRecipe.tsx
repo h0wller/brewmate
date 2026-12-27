@@ -6,7 +6,7 @@ import { brewTime, decodeSharePreview } from './sharePreview'
 import { readSharedRecipe, type SharedRecipe } from './recipeShare'
 import { saveSharedRecipe } from './saveSharedRecipe'
 
-function Saved({ id, repeated }: { id: string; repeated: boolean }) {
+function Saved({ id, repeated, setup }: { id: string; repeated: boolean; setup: boolean }) {
   const [ready, setReady] = useState(false)
   useRegisterSW()
   useEffect(() => {
@@ -19,7 +19,8 @@ function Saved({ id, repeated }: { id: string; repeated: boolean }) {
   return <>
     <p role="status">{repeated ? 'Уже в вашей библиотеке. Вторую копию не создавали.' : 'Копия сохранена в рецептах.'}</p>
     {ready && <p className="small">Можно открыть без интернета.</p>}
-    <a className="btn" href={'/' + formatRoute({ name: 'timer', id })}>Открыть рецепт</a>
+    {setup && <a className="btn" href={'/' + formatRoute({ name: 'edit', id })}>Зерно и кофемолка</a>}
+    <a className={setup ? 'btn secondary' : 'btn'} href={'/' + formatRoute({ name: 'timer', id })}>Открыть рецепт</a>
   </>
 }
 
@@ -65,11 +66,11 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
           <div><dt>Нагрев</dt><dd>{plan.tempC} °C</dd></div>
           <div><dt>Время</dt><dd>{brewTime(plan.steps.reduce((total, step) => total + step.duration, 0))}</dd></div>
         </dl>
-        {saved ? <Saved {...saved} /> : <>
+        {saved ? <Saved {...saved} setup={plan.method === 'v60' || plan.method === 'hario-switch'} /> : <>
           <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить себе'}</button>
           {failed && <p role="alert">Не удалось сохранить. Проверьте доступ к хранилищу и повторите попытку.</p>}
         </>}
-        <p className="small">Помол выберите на своей кофемолке. В ссылке его нет.</p>
+        {!saved && <p className="small">Помол выберите на своей кофемолке. В ссылке его нет.</p>}
         <section>
           <h2>Шаги и длительность</h2>
           <ol aria-label="Шаги заваривания">

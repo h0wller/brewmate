@@ -1,3 +1,4 @@
+import { SHARED_RECIPE_SOURCE } from '../planOrigin'
 import { withBeanRecipeCreation } from '../journalMutation'
 import { loadRecipeListSnapshot, readStoredDeleted, saveRecipeListChange, uid } from '../storage'
 import { prepareRecipeListChange } from '../recipeListStorage'
@@ -6,7 +7,7 @@ import type { Recipe } from '../types'
 import type { SharedRecipe } from './recipeShare'
 
 const origin: NonNullable<Recipe['planOrigin']> = {
-  version: 1, kind: 'manual', source: 'Рецепт по ссылке',
+  version: 1, kind: 'manual', source: SHARED_RECIPE_SOURCE,
   reason: 'Личная копия без настроек оборудования.', considered: [],
 }
 

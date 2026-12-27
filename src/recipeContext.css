@@ -16,3 +16,9 @@ button.context-action { justify-self:start; text-align:start; }
   color: var(--bmux-muted);
   opacity: 1;
 }
+.shared-setup { overflow-wrap: anywhere; }
+.shared-setup h2, .shared-setup p { margin: 0; }
+.shared-setup .row { margin: 0; }
+.shared-setup .context-action { display: block; padding-block: 8px; }
+.shared-setup :is(input, select) { min-height: 44px; min-width: 0; max-width: 100%; }
+.shared-setup .btn { margin-top: 8px; }
