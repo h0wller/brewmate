@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
-import { grinderLabel, sameGrinderProfile } from './grinders/grind'
+import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
 import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
@@ -249,7 +249,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         return
       }
       const freshSource = fresh.filter(cup => cup.id === log.id && cup.createdAt === log.createdAt)
-      if (freshSource.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(freshSource) !== triedWitness([log])) {
+      if (freshSource.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(freshSource.map(migrateGrind)) !== triedWitness([log])) {
         setError('Исходная чашка изменилась. Обновите журнал перед новой пробой.')
         return
       }
@@ -461,7 +461,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     const source = fresh.filter(cup => cup.id === log.id && cup.createdAt === log.createdAt)
     const next = makeTrial(plan, v, 'preview', 0, f, loadProfile().grinder, sourceWater)
     const matches = next && source.length === 1 && canRepeatStoredPlan(log) &&
-      triedWitness(source) === triedWitness([log]) ? triedCups(next, source[0], fresh) : []
+      triedWitness(source.map(migrateGrind)) === triedWitness([log]) ? triedCups(next, source[0], fresh) : []
     if (triedWitness(matches) !== triedWitness(cups)) {
       setReread(fresh)
       setError('Прошлая чашка или исходная запись изменилась. Чашка не открыта: проверь журнал.')

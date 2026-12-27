@@ -192,3 +192,24 @@ for (const width of [320,390]) {
   })
 
 }
+
+test('legacy string grind permits a dose trial but a new journal change still blocks it', async ({ page, context }) => {
+  const legacy = { ...v60, grind: '23 клика' }
+  await context.addInitScript(row => {
+    if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([row]))
+  }, legacy)
+  await page.goto('/#/journal/' + legacy.id)
+  await button(page, 'Да').click()
+  await button(page, 'Меньше крепости').click()
+  const original = await raw(page)
+  await page.evaluate(row => localStorage.setItem('brewmate.logs.v1', JSON.stringify([{ ...row, notes: 'Изменено в другой вкладке' }])), legacy)
+  await button(page, 'Попробовать этот вариант').click()
+  await expect(section(page).getByRole('alert')).toContainText('Исходная чашка изменилась')
+  expect((await raw(page)).recipes).toEqual([])
+  await page.evaluate(logs => localStorage.setItem('brewmate.logs.v1', logs!), original.logs)
+  await button(page, 'Попробовать этот вариант').click()
+  await expect(page).toHaveURL(/#\/brew\//)
+  const after = await raw(page)
+  expect(after.logs).toBe(original.logs)
+  expect(after.recipes).toMatchObject([{ doseG: 14.3, waterG: 250, grind: { setting: '23 клика' } }])
+})
