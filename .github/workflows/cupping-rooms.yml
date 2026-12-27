@@ -1,8 +1,6 @@
 name: Cupping rooms
 
 on:
-  push:
-    branches: [checkpoint/claude-cupping-readiness] # temporary: the agent cannot open a PR
   pull_request:
     paths:
       - '.github/workflows/cupping-rooms.yml'
