@@ -12,7 +12,7 @@ import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } fr
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
 import { BOTTLES_KEY } from './water/bottles'
-import { supportsCupWater, WATER_KEY } from './water/profiles'
+import { supportsWaterPlan, WATER_KEY } from './water/profiles'
 
 const RKEY = 'brewmate.recipes.v1'
 export const CKEY = 'brewmate.cupping.v1'
@@ -205,7 +205,7 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
       waterPlan: cup.waterPlan, waterSnapshot: cup.waterSnapshot, waterTrialTarget: cup.waterTrialTarget,
     })
     return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
-      (!supportsCupWater(log.method) || (current.createdAt === log.createdAt && waterWitness(current) === waterWitness(log)))
+      (!supportsWaterPlan(log.method) || (current.createdAt === log.createdAt && waterWitness(current) === waterWitness(log)))
   } catch { return false }
 }
 

@@ -1,5 +1,5 @@
 import type { BrewLog, BrewStep, Recipe } from '../types'
-import { supportsCupWater, waterSnapshot } from '../water/profiles'
+import { supportsWaterPlan, waterSnapshot } from '../water/profiles'
 import { isWaterTdsBand } from '../water/tds'
 import { readSnapshotGrind } from '../grinders/grind'
 
@@ -46,7 +46,7 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
     : title
   return {
     title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
-    waterPlan: supportsCupWater(method) ? waterSnapshot(log.waterPlan) : undefined,
+    waterPlan: supportsWaterPlan(method) ? waterSnapshot(log.waterPlan) : undefined,
     grind: snapshotGrind,
     steps: steps.map(({ duration, pourTo, note, valve }) => ({ duration, pourTo, note, ...(valve ? { valve } : {}) })),
   }

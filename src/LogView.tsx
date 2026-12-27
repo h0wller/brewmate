@@ -1,5 +1,5 @@
 import { MixInstruction } from './water/MixInstruction'
-import { describeWater, supportsCupWater, waterSnapshot } from './water/profiles'
+import { describeWater, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
@@ -285,7 +285,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
         <V60Series log={log} history={history} beans={beans} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
-      {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
+      {supportsWaterPlan(log.method) && waterSnapshot(log.waterPlan) && <>
         <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
         <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
       </>}

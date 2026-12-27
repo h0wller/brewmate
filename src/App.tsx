@@ -64,7 +64,7 @@ import { formatRoute, shellSectionOf } from './route'
 import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
-import { goBack, navigate, useRoute } from './useRoute'
+import { getAcceptedNavigationKind, goBack, navigate, useRoute } from './useRoute'
 import { LazyVisionBench } from './LazyVisionBench'
 import { EnsoGuidance, beanHint, seedHint, cupHint } from './companion/EnsoGuidance'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
@@ -134,6 +134,15 @@ export default function App() {
   }
   const repeatDestination = useRef<string | null>(null)
   const routeKey = formatRoute(route)
+  // A new brew should begin at its own controls, not inherit the scroll
+  // position of the pack or the previous cup (WebKit retains it across hashes).
+  useLayoutEffect(() => {
+    if (route.name !== 'timer' || getAcceptedNavigationKind() !== 'internal' ||
+        !document.querySelector('.guided-timer-page')) return
+    window.scrollTo(0, 0)
+    const frame = requestAnimationFrame(() => window.scrollTo(0, 0))
+    return () => cancelAnimationFrame(frame)
+  }, [route.name, routeKey])
   const [repeatWaterChoice, setRepeatWaterChoice] = useState<RepeatWaterChoiceRequest>()
   const repeatWaterRequest = useRef<RepeatWaterChoiceRequest | undefined>(undefined)
   // Discard the pending choice only when leaving its originating route.
@@ -772,7 +781,7 @@ export default function App() {
               if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
                 repeatDestination.current = null
                 prebrewDestination.current = null
-                heading.focus()
+                heading.focus({preventScroll:guidedTimer})
               }
             }}>{studyTitle}</h1>
             <div className="timer-summary">

@@ -429,3 +429,16 @@ html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
 [data-recipe-study] .study-comparison-detail {border-top:1px solid var(--bmux-border);padding-block:3px}
 [data-recipe-study] .study-comparison-detail > summary {min-height:44px;align-content:center;font-size:13px;font-weight:650}
 [data-recipe-study] .log-view .log-view-tastes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Preserve a usable initial viewport even with a named water profile. */
+@media(max-width:350px) and (max-height:650px) {
+  [data-recipe-study] main:has(.guided-timer-page) {padding-block-start:1px}
+  [data-recipe-study] .guided-timer-page .timer-links {margin-block-end:3px}
+  [data-recipe-study] .guided-timer-page h1 {margin:3px 0}
+  [data-recipe-study] .guided-timer-page .timer-summary {margin-block-end:2px}
+  [data-recipe-study] .guided-timer-page .brew-console{gap:5px}
+  [data-recipe-study] .guided-plan-facts {padding:3px 0}
+  [data-recipe-study] .guided-plan-facts .timer-facts {grid-template-columns:1fr 1.15fr .85fr;gap:8px;font-size:12px}
+  [data-recipe-study] .guided-dial {padding:6px 10px 6px;margin-block-end:5px}
+  [data-recipe-study] .guided-timer-page .guided-clock .now {margin-block-end:4px;padding-block:6px}
+}
