@@ -532,6 +532,12 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const storedLocked = decision === 'Не повторять' || decision === undefined
   const StoredFrame = compactStored ? 'details' : Fragment
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
+  const proposalHeader = (title: string, alreadyTried: boolean) => study
+    ? <div ref={proposalAnchor} className="study-proposal-heading" data-enso-hero={showHints(loadSkillLevel()) ? '' : undefined}>
+        <p className="small"><b>{alreadyTried ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
+        <h3 data-enso-target>{title}</h3>
+      </div>
+    : <><p className="small"><b>{alreadyTried ? 'Уже заваривали' : 'Enso предлагает'}</b></p><h3>{title}</h3></>
   const ComparisonFrame = comparisonNearTaste ? 'section' : 'details'
   const comparisonVisible = comparisonNearTaste || comparing
   const comparisonPanel = comparison && source && <ComparisonFrame className={comparisonNearTaste ? "journal-comparison study-linked-comparison" : "journal-comparison"}
@@ -640,9 +646,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           className={'chip' + (clarify === option.value ? ' on' : '')}
           aria-pressed={clarify === option.value} onClick={() => setClarify(option.value)}>{option.label}</button>)}
       </fieldset>}
-      {trialProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"} ref={proposalAnchor} data-enso-cue={study ? '' : undefined}>
-        <p className="small"><b>{tried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
-        <h3 data-enso-target>{trialProposal.title}</h3>
+      {trialProposal && guidedFirst && <div className="taste-trial guided-proposal">
+        {proposalHeader(trialProposal.title, tried.length > 0)}
         {guidedFirst && numericField ? <div className="guided-parameter">
           <span>{numericField === 'doseG' ? 'Кофе' : numericField === 'waterG' ? 'Вода' : 'Температура'}</span>
           <div className="guided-values"><div><small>Было</small><strong>{numericBefore ?? '—'}</strong></div><span aria-hidden="true">→</span><div><small>Проба</small><strong>{trialProposal.value}{numericSuffix}</strong></div></div>
@@ -651,7 +656,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>}
         <p className="small">{briefReason}</p>
-        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {trialProposal.unchanged.slice(0, 2).join(' · ')}. <b>Проба, не гарантия.</b></p> : <>
+        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p> : <>
           <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
           <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
         </>}
@@ -665,7 +670,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           {declineAction}
         </div>
         {study ? <div className="study-trial-check">
-          {trialProposal.unchanged.length > 2 && <p className="small"><b>Так же:</b> {trialProposal.unchanged.slice(2).join(' · ')}.</p>}
           {briefReason !== trialProposal.why && <p className="small">{trialProposal.why}</p>}
           <p className="small">{trialProposal.compare}</p>
         </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
@@ -695,9 +699,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           ? <><p role="status">Такая проба уже есть.</p><button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button></>
           : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
       </div>}
-      {guidedGrindProposal && guidedFirst && <div className="taste-trial guided-proposal guided-grind-proposal" ref={proposalAnchor} data-enso-cue={study ? '' : undefined}>
-        <p className="small"><b>{guidedTried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
-        <h3 data-enso-target>{guidedGrindProposal.title}</h3>
+      {guidedGrindProposal && guidedFirst && <div className="taste-trial guided-proposal guided-grind-proposal">
+        {proposalHeader(guidedGrindProposal.title, guidedTried.length > 0)}
         <div className="guided-parameter">
           <span>Помол</span>
           <div className="guided-values guided-grind-values">
@@ -717,7 +720,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <input type="checkbox" checked={confirmedSameGrinder} onChange={event => setConfirmedSameGrinder(event.target.checked)} />
           Использую ту же кофемолку: {grinderLabel(plan.grind)}
         </label>}
-        <p className="small guided-locked-essential">Без изменений: {guidedGrindProposal.unchanged.slice(0, 2).join(' · ')}. <b>Проба, не гарантия.</b></p>
+        <p className="small guided-locked-essential">Без изменений: {(study ? guidedGrindProposal.unchanged : guidedGrindProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p>
         {guidedDuplicate && <p role="status">Такая проба уже есть. Продолжи её.</p>}
         {triedNote(guidedTried, 'grind', guidedValue)}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
@@ -727,7 +730,6 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           {declineAction}
         </div>
         {study ? <div className="study-trial-check">
-          {guidedGrindProposal.unchanged.length > 2 && <p className="small"><b>Так же:</b> {guidedGrindProposal.unchanged.slice(2).join(' · ')}.</p>}
           {plan.method !== 'moccamaster' && <p className="small">{guidedGrindProposal.next}</p>}
           <p className="small">{guidedGrindProposal.why}</p>
           <p className="small">{guidedGrindProposal.compare}</p>

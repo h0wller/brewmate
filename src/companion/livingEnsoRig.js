@@ -161,7 +161,7 @@ function tryShow(){
   // Wait for the real action to be on-screen (and above fixed navigation).
   // Never consume an off-screen cue; show it once when the user reaches it.
   if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question'));companion.hidden=false;placeCompare();
+  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question,.guided-proposal'));companion.hidden=false;placeCompare();
   if(reduced.matches||typeof companion.animate!=='function'){if(!stay)endTimer=setTimeout(stop,1800);return;}
   if(again)return;
   noticeCompare();if(!stay)endTimer=setTimeout(stop,4900);

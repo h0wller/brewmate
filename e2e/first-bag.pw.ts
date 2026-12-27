@@ -1199,6 +1199,11 @@ for (const width of [320,390]) {
     if (study) {
       await proposal.scrollIntoViewIfNeeded()
       await expect(proposal).toBeInViewport({ratio:.8})
+      await expect(page.locator('.guided-proposal')).toHaveCSS('background-color','rgb(24, 33, 31)')
+      await expect(page.locator('.guided-proposal .guided-locked-essential')).toContainText('цикл кофеварки')
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toBeVisible()
+      expect((await actor.locator('.ring-core').boundingBox())?.width??0).toBeGreaterThanOrEqual(45)
       await expect(actor.locator('#held-pointer')).toBeVisible()
       await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
       await page.screenshot({path:info.outputPath('06a-proposal-enso-pointer.png')})
