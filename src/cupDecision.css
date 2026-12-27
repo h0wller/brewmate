@@ -79,3 +79,18 @@
 .guided-goal-choice > summary:not([hidden]) {scroll-margin-top:12px}
 .guided-grinder-confirm {display:flex;align-items:center;gap:8px;min-height:44px}
 .guided-grinder-confirm input {flex:none;inline-size:20px;block-size:20px;margin:0}
+
+/* Same before/after grammar as numeric trials, without inventing a grind setting. */
+.guided-grind-proposal .guided-grind-values {align-items:center;gap:6px}
+.guided-grind-proposal .guided-grind-value {
+  display:grid;gap:2px;min-inline-size:0;margin:0;text-align:end
+}
+.guided-grind-proposal .guided-grind-value input {
+  inline-size:100%;min-inline-size:0;min-block-size:48px;margin:0;padding:6px 8px;
+  font-size:1rem;font-variant-numeric:tabular-nums;text-align:start
+}
+.guided-grind-proposal .guided-grind-values strong {overflow-wrap:anywhere}
+[data-recipe-study] .guided-grind-proposal .guided-grind-value input {
+  background:#f6dfa0;color:#18211f;border:1px solid #9a893d
+}
+.guided-grind-proposal .guided-grinder-confirm {margin:4px 0}

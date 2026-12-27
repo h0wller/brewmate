@@ -1146,6 +1146,15 @@ for (const width of [320,390]) {
     await expect(trial).toBeDisabled()
     await page.getByLabel(/Использую ту же кофемолку/).check()
     await expect(trial).toBeEnabled()
+    if (study) {
+      // The completed suggestion must be operable above the fixed tabs.
+      await expect(trial).toBeInViewport({ratio:1})
+      expect(await trial.evaluate(el=>{
+        const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
+      })).toBe(true)
+      await page.screenshot({path:info.outputPath('06b-grind-ready.png')})
+    }
     await capture('06-enso-proposal')
     const original=(await logs())[0]
     expect(original.waterPlan).toEqual({ name: 'Фильтр дома' })

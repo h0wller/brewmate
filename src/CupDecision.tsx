@@ -627,25 +627,29 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           ? <><p role="status">Такая проба уже есть.</p><button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button></>
           : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
       </div>}
-      {guidedGrindProposal && guidedFirst && <div className={guidedFirst ? "taste-trial guided-proposal" : "taste-trial"} ref={proposalAnchor} data-enso-cue={study ? '' : undefined}>
+      {guidedGrindProposal && guidedFirst && <div className="taste-trial guided-proposal guided-grind-proposal" ref={proposalAnchor} data-enso-cue={study ? '' : undefined}>
         <p className="small"><b>{guidedTried.length ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
         <h3 data-enso-target>{guidedGrindProposal.title}</h3>
-        <dl>
-          <div><dt>Было</dt><dd>{guidedGrindProposal.was}</dd></div>
-          <div><dt>Шаг</dt><dd>{guidedGrindProposal.next}</dd></div>
-        </dl>
-        <p className="small">{plan.method === 'moccamaster' ? guidedGrindProposal.why : 'Сухость не доказывает переэкстракцию.'} <b>Проба, не гарантия.</b></p>
-        <p className="small guided-locked-essential">Без изменений: {guidedGrindProposal.unchanged.slice(0, 2).join(' · ')}.</p>
-        <p className="small" id={guidedHelpId}>{!sameGrinder ? 'Профиль не подтверждён: сверь ту же кофемолку. ' : 'Та же кофемолка. '}{guidedValue && !guidedValid ? 'Укажи другую настройку.' : 'Введи свою настройку.'}</p>
+        <div className="guided-parameter">
+          <span>Помол</span>
+          <div className="guided-values guided-grind-values">
+            <div><small>Было</small><strong>{guidedGrindProposal.was}</strong></div>
+            <span aria-hidden="true">→</span>
+            <label className="guided-grind-value">
+              <small>Проба</small>
+              <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind}
+                placeholder="Укажи" aria-label="Настройка для пробного помола"
+                aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
+                onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
+            </label>
+          </div>
+        </div>
+        <p className="small" id={guidedHelpId}>{!sameGrinder && 'Профиль не подтверждён. '}{guidedValue && !guidedValid ? 'Укажи другую настройку.' : 'Укажи новое значение по своей шкале.'}</p>
         {guidedGrindProposal.confirmSameGrinder && <label className="guided-grinder-confirm">
           <input type="checkbox" checked={confirmedSameGrinder} onChange={event => setConfirmedSameGrinder(event.target.checked)} />
           Использую ту же кофемолку: {grinderLabel(plan.grind)}
         </label>}
-        <label>Настройка для пробного помола
-          <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind} placeholder={guidedGrindProposal.was}
-            aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
-            onChange={event => { setGuidedGrind(event.target.value); setError('') }} />
-        </label>
+        <p className="small guided-locked-essential">Без изменений: {guidedGrindProposal.unchanged.slice(0, 2).join(' · ')}. <b>Проба, не гарантия.</b></p>
         {guidedDuplicate && <p role="status">Такая проба уже есть. Продолжи её.</p>}
         {triedNote(guidedTried, 'grind', guidedValue)}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
@@ -655,6 +659,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           {declineAction}
         </div>
         <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+          <p className="small"><b>Шаг:</b> {guidedGrindProposal.next}</p>
           <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
           <p className="small">{guidedGrindProposal.why}</p>
           <p className="small"><b>Что сравнить:</b> {guidedGrindProposal.compare}</p>
