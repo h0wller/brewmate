@@ -185,7 +185,15 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     await other.clock.install()
     await button('Старт').click()
     await shot('03-offline-timer')
-    await other.clock.fastForward(181000)
+    if(method==='hario-switch') {
+      await expect(other.getByText('Клапан: закрой вручную',{exact:true})).toBeVisible()
+      await other.clock.fastForward(81000)
+      await expect(other.getByText('Клапан: открой вручную',{exact:true})).toBeVisible()
+      await other.clock.fastForward(100000)
+      // Switch measures the actual drain until the user's explicit finish.
+      await expect(button('Завершить заваривание')).toBeEnabled()
+      await button('Завершить заваривание').click()
+    } else await other.clock.fastForward(181000)
     await other.getByRole('button',{name:/Записать в журнал/}).click()
     await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
     const [cup]=await logs()
