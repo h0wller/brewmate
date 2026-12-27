@@ -118,7 +118,7 @@ function AffectiveDiscussion({results}:{results:NonNullable<LobbyView['results']
   const compared = results.filter(result => result.count >= 2 && result.spread !== null)
   if (!compared.length) return <p>Для сравнения нужно хотя бы две карточки на лот.</p>
   const topics = largestDifferences(compared, item => item.spread ?? 0)
-  return topics.length ? <div>
+  return topics.length ? <div className="room-discussion">
     <h3>Что обсудить</h3>
     <p>По этим лотам итоговые оценки разошлись сильнее всего:</p>
     <ul>{topics.map(item => item.spread !== null && <li key={item.name}>
@@ -221,6 +221,14 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const affectiveFields = reviewAffective ? {indices:[0,1,2,3,4,5,6,7],showReview:true} : fields
   const hasFields = stage === undefined || fields !== undefined
   const showResults = hasResults && openPanel !== 'stages'
+  const resultsHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!showResults) return
+    const heading = resultsHeading.current
+    heading?.focus({preventScroll:true})
+    heading?.scrollIntoView({block:'start',behavior:'instant'})
+  },[showResults])
+
   const [notice,setNotice] = useState('')
   const blockedWrite = useRef(false)
   const commandState = useRef('')
@@ -507,6 +515,14 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     }}>Открыть сохранённые оценки</button>}
   </section>
 
+  const finishBlock = view && closed && <section aria-label="Завершение каппинга">
+        {view.cancelled && <p role="status">Каппинг отменён ведущим. Оценки не раскрыты.</p>}
+        {hasResults && <p className="small" role="status">{archiveStatus === 'saved'
+          ? 'Итоги сохранены в истории каппингов на этом устройстве.'
+          : archiveStatus === 'saving' || archiveStatus === undefined ? 'Сохраняем итоги…' : 'Итоги не удалось сохранить. Скачайте их или нажмите «Завершить и выйти» для повторной попытки.'}</p>}
+        <button type="button" className="btn" disabled={archiveStatus === 'saving'} onClick={() => void finish()}>{hasResults ? 'Завершить и выйти' : 'Выйти из комнаты'}</button>
+      </section>
+
   if (expired) return <section className="room-lobby">
     <h1>Комната больше недоступна</h1>
     <p>Срок комнаты истёк или она больше не существует. Локальные черновики не удалены.</p>
@@ -536,12 +552,12 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
           : canJoin === true ? <RoomNameForm label="Войти участником" busy={busy} onJoin={name=>void act('join',false,undefined,undefined,name)} />
           : <p role="status">{canJoin === false ? 'Совместный режим пока недоступен.' : 'Проверяем доступ к комнате…'}</p>}
       </div>}
-      {view.phase === 'waiting' || closed
+      {!showResults && (view.phase === 'waiting' || closed
         ? <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
         : <details className="room-roster-details">
             <summary>Лоты · {view.lots.length}</summary>
             <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
-          </details>}
+          </details>)}
       {view.progress && view.phase === 'waiting' && !closed && !view.joinedAsParticipant &&
         (view.joined < view.target ? <RoomNameForm label="Я тоже оцениваю кофе" busy={busy} onJoin={name=>void act('join-host',false,undefined,undefined,name)} /> : <p className="small">Все места дегустаторов заняты.</p>)}
       {view.ownNameMissing && !closed && <RoomNameForm label="Сохранить имя" busy={busy}
@@ -553,13 +569,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             void act('cancel')
         }}>Отменить каппинг</button>
       </details>}
-      {closed && <section aria-label="Завершение каппинга">
-        {view.cancelled && <p role="status">Каппинг отменён ведущим. Оценки не раскрыты.</p>}
-        {hasResults && <p className="small" role="status">{archiveStatus === 'saved'
-          ? 'Итоги сохранены в истории каппингов на этом устройстве.'
-          : archiveStatus === 'saving' || archiveStatus === undefined ? 'Сохраняем итоги…' : 'Итоги не удалось сохранить. Скачайте их или нажмите «Завершить и выйти» для повторной попытки.'}</p>}
-        <button type="button" className="btn" disabled={archiveStatus === 'saving'} onClick={() => void finish()}>{hasResults ? 'Завершить и выйти' : 'Выйти из комнаты'}</button>
-      </section>}
+      {!showResults && finishBlock}
       {hasResults && <div role="group" aria-label="Экран комнаты">
         <button type="button" className={'chip' + (!showResults ? ' on' : '')} aria-pressed={!showResults}
           onClick={() => setPanel('stages')}>К этапам</button>
@@ -649,7 +659,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       {view.submitted && !closed && <p>Оценки приняты. Ждём раскрытия ведущим.</p>}
       {/* The outcome leads; who took part, what to discuss and the share actions follow. */}
       {view.descriptiveResults && showResults && <section aria-label="Итоги сессии">
-        <h2>Описание по лотам</h2>
+        <h2 className="room-results-heading" ref={resultsHeading} tabIndex={-1}>Описание по лотам</h2>
         {view.descriptiveResults.map(lot => <section className="room-result-lot" key={lot.name}>
           <h3>{lot.name} · карточек {roomLotCardCount(view.joined,lot.count)}</h3>
           <DescriptiveDiscussion lot={lot} />
@@ -667,14 +677,19 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         <RoomResultsShare view={view} />
       </section>}
       {view.results && showResults && <section aria-label="Итоги сессии">
-        <h2>Итоги по лотам</h2>
+        <h2 className="room-results-heading" ref={resultsHeading} tabIndex={-1}>Итоги по лотам</h2>
         <ul className="room-result-lots">{view.results.map(result => <li key={result.name}>
-          <strong className="room-result-name">{result.name}</strong>: <strong className="room-result-mean">{result.mean?.toLocaleString('ru-RU') ?? 'нет данных'}</strong> · карточек {roomLotCardCount(view.joined,result.count)} · разброс {result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}
+          <article className="room-result-score">
+            <h3 className="room-result-name">{result.name}:</h3>{' '}
+            <p className="room-result-reading">Средняя оценка <strong className="room-result-mean" data-known={result.mean !== null && result.mean !== undefined}>{result.mean?.toLocaleString('ru-RU') ?? 'нет данных'}</strong></p>{' '}
+            <p className="room-result-meta">карточек {roomLotCardCount(view.joined,result.count)} · разброс <strong>{result.spread?.toLocaleString('ru-RU') ?? 'нет данных'}</strong></p>
+          </article>
         </li>)}</ul>
-        <RoomResultsParticipation view={view} />
         <AffectiveDiscussion results={view.results} />
+        <RoomResultsParticipation view={view} />
         <RoomResultsShare view={view} />
       </section>}
+      {showResults && finishBlock}
     </>}
     {message && !readyBlock && <p role="status">{message}</p>}
   </section>

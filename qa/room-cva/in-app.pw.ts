@@ -268,7 +268,11 @@ test('group room guides stages, synchronizes pause and closes unsubmitted guest 
       await expect(results).toContainText('карточек 2 из 3 · разброс 10,5')
       await expect(results.getByRole('heading',{name:'Что обсудить'})).toBeVisible()
       await expect(results).toContainText('разница в баллах: 10,5 · ответов 2')
-      for (const lot of lots) await expect(results.getByText(lot + ':',{exact:false}).filter({hasText:'карточек 2 из 3'})).toBeVisible()
+      for (const lot of lots) {
+        const card=results.getByRole('article').filter({has:page.getByRole('heading',{name:lot + ':',exact:true})})
+        await expect(card).toBeVisible()
+        await expect(card).toContainText('карточек 2 из 3 · разброс 10,5')
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
     }
     await host.getByText('Карточки участников',{exact:true}).click()
@@ -865,7 +869,7 @@ for (const width of [320,390]) {
       await expect(results.getByText(/В итогах 1 из 2 карточек/)).toBeVisible()
       await expect(results.getByText('Для сравнения нужно хотя бы две карточки на лот.')).toBeVisible()
       for (const name of ['Кения','Руанда'])
-        await expect(results.getByText(new RegExp(name + ': .*карточек 1 из 2 · разброс нет данных'))).toBeVisible()
+        await expect(results.getByRole('article').filter({has:host.getByRole('heading',{name:name + ':',exact:true})})).toContainText('карточек 1 из 2 · разброс нет данных')
       expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       await host.screenshot({path:info.outputPath('one-of-two-results.png')})
       await expect(pending.getByText('Ваша карточка не была отправлена до завершения.')).toBeVisible()
@@ -1562,8 +1566,14 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     for(const page of [host,...guests]) await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
     await shot(host,'08-host-before-reveal')
     await host.getByRole('button',{name:'Открыть результаты'}).click()
-    for(const page of [host,...guests]) {
-      await expect(page.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 3 из 3 карточек.')
+    for(const [index,page] of [host,...guests].entries()) {
+      const results=page.getByRole('region',{name:'Итоги сессии'})
+      await expect(results).toContainText('В итогах 3 из 3 карточек.')
+      const score=results.getByRole('article').filter({has:page.getByRole('heading',{name:'Кения:',exact:true})})
+      await expect(score.locator('.room-result-mean')).toHaveText('80,75')
+      await expect(score.locator('.room-result-meta')).toHaveText('карточек 3 из 3 · разброс 15,75')
+      await aboveNav(score)
+      await shot(page,`09-results-arrival-${index}`)
       await page.getByText('Карточки участников',{exact:true}).click()
       for(const [i,n] of ['Ведущий','Лис',longName].entries()) await expect(page.getByText(`Участник ${i+1} · ${n}: в итогах`,{exact:false})).toBeVisible()
       if(page !==host) await expect(page.getByText(/· среднее/).filter({hasText:'Участник'})).toHaveCount(0)

@@ -137,10 +137,6 @@
 }
 
 /* Results: lot scores first, in tasting order. */
-.room-result-lots { margin-block:.4rem .2rem; padding-inline-start:1.25rem; line-height:1.45; }
-.room-result-lots > li + li { margin-block-start:.3rem; }
-.room-result-name { font-weight:650; }
-.room-result-mean { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
 
 /* Stable waiting-room action immediately after live roster; QR/lots support it. */
 .room-lobby .room-primary-action {
@@ -224,3 +220,49 @@
 
 /* A participant may choose an uninterrupted 80-character display name. */
 .room-participant-result { overflow-wrap: anywhere; }
+
+/* Results read like the cup comparison: score first, sample count and spread
+   next; no chart or number when the server does not report it. */
+.room-results-heading { scroll-margin-block-start:12px; }
+.room-result-lots { list-style:none; padding-inline:0; margin-block:.4rem .2rem; display:grid; gap:.65rem; }
+.room-result-lots > li { min-inline-size:0; }
+.room-result-score {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+  padding:.8rem;
+  border:1px solid var(--bmux-border);
+  border-radius:var(--bmux-radius-md);
+  background:var(--bmux-surface);
+}
+.room-result-score :is(h3,p) { margin:0; }
+.room-result-reading { font-size:.875rem; }
+.room-result-score .room-result-mean {
+  display:block;
+  font:400 clamp(2.4rem,12cqi,3.8rem)/1.05 Georgia,serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.04em;
+  margin-block:.15rem .4rem;
+}
+.room-result-score .room-result-mean[data-known="false"] {
+  font:600 1.125rem/1.3 system-ui,sans-serif;
+  letter-spacing:normal;
+}
+.room-result-meta { border-block-start:1px solid var(--bmux-border); padding-block-start:.45rem; font-size:.875rem; }
+[data-recipe-study="recipe32"] .room-lobby .room-result-score {
+  --bmux-border:#b7a345;
+  background:var(--study-yellow);
+  color:var(--study-dark);
+  border-color:var(--study-yellow);
+  border-radius:4px 24px 4px 4px;
+}
+
+[data-recipe-study="recipe32"] .room-lobby .room-discussion {
+  background:var(--study-dark);
+  color:var(--study-reading);
+  border-radius:4px 24px 4px 4px;
+  padding:.8rem;
+  margin-block:.65rem;
+  overflow-wrap:anywhere;
+}
+.room-discussion :is(h3,p) { margin-block:0 .4rem; }
+.room-discussion ul { margin-block:0; padding-inline-start:1.2rem; }
