@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react'
 import { brewTime, decodeSharePreview, type SharePreview } from './sharePreview'
+import { ReceivedRecipe } from './ReceivedRecipe'
 import './sharePreview.css'
 
 export function SharePreviewPage() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const update = () => setHash(location.hash)
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  return hash ? <ReceivedRecipe key={hash} hash={hash} /> : <LegacyPreview />
+}
+
+function LegacyPreview() {
   const [preview, setPreview] = useState<SharePreview>()
   const [error, setError] = useState('')
   useEffect(() => {

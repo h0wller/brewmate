@@ -3,7 +3,6 @@
   grid-template-columns: minmax(0, 1fr) 44px;
   align-items: start;
   gap: 2px 8px;
-  padding-bottom: 4px;
 }
 .recipe-card .heart { grid-area: 1 / 2; }
 .recipe-share-trigger {
