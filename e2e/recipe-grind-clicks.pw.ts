@@ -519,6 +519,8 @@ for (const width of [320, 390]) {
       await current.clock.install()
       await button(current, 'Старт').click()
       await current.clock.fastForward((initial.steps.reduce((sum, step) => sum + step.duration, 0) + 1) * 1000)
+      await expect(button(current, '📓 Записать в журнал')).toHaveCount(0)
+      await button(current, 'Завершить заваривание').click()
       await button(current, '📓 Записать в журнал').click()
       await expect(current).toHaveURL(/#\/journal\/[^/]+$/)
       const records = () => current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])

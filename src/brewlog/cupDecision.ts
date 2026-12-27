@@ -42,12 +42,19 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
 export type TrialField = 'doseG' | 'doseOnlyG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
 type TrialValue = number | string | WaterSnapshot | undefined
 
-export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
+// A catalogue model is not a physical grinder identity. The brewer can
+// explicitly confirm the same device for a manual Moccamaster experiment.
+export function needsManualMoccamasterGrinder(plan: RepeatPlan) {
+  return plan.method === 'moccamaster' && !!plan.grind?.setting?.trim() &&
+    !!plan.grind.grinder?.id && !plan.grind.grinder.profileId
+}
+
+export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder'], confirmedSameGrinder = false) {
   // A Switch setting can be recorded by hand without attaching today's grinder.
   if (plan.method === 'hario-switch')
     return !plan.grind?.grinder || sameGrinderProfile(plan.grind.grinder, grinder)
-  return plan.method === 'v60' && !!plan.grind?.setting?.trim() &&
-    sameGrinderProfile(plan.grind.grinder, grinder)
+  return (plan.method === 'v60' || plan.method === 'moccamaster') && !!plan.grind?.setting?.trim() &&
+    (sameGrinderProfile(plan.grind.grinder, grinder) || (confirmedSameGrinder && needsManualMoccamasterGrinder(plan)))
 }
 
 export function sameSetting(left: string, right: string) {
@@ -56,10 +63,10 @@ export function sameSetting(left: string, right: string) {
 }
 
 export function validChange(plan: RepeatPlan, field: TrialField, value: TrialValue,
-  grinder?: Grind['grinder'], sourceWater?: WaterSnapshot) {
+  grinder?: Grind['grinder'], sourceWater?: WaterSnapshot, confirmedSameGrinder = false) {
   if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
-    return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
+    return canAdjustGrind(plan, grinder, confirmedSameGrinder) && typeof value === 'string' && value.trim().length > 0 &&
       value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
   }
   if (field === 'doseOnlyG') {
@@ -80,12 +87,12 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
 }
 
 export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, createdAt: number,
-  field: TrialField, grinder?: Grind['grinder'], sourceWater?: WaterSnapshot): Recipe | undefined {
-  if (!validChange(plan, field, value, grinder, sourceWater)) return
+  field: TrialField, grinder?: Grind['grinder'], sourceWater?: WaterSnapshot, confirmedSameGrinder = false): Recipe | undefined {
+  if (!validChange(plan, field, value, grinder, sourceWater, confirmedSameGrinder)) return
   const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
   const recipe = { ...plan, id, createdAt, title: 'Проба · ' + name }
   if (field === 'grind' && typeof value === 'string') {
-    return { ...recipe, ...(plan.grind?.grinder ? { grindTrial: true } : {}), grind: { ...plan.grind, setting: value.trim() } }
+    return { ...recipe, ...(plan.grind?.grinder && !needsManualMoccamasterGrinder(plan) ? { grindTrial: true } : {}), grind: { ...plan.grind, setting: value.trim() } }
   }
   if (field === 'waterPlan') {
     const target = waterSnapshot(value)
@@ -145,7 +152,7 @@ export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repe
 
 // Timer routes also open from Today, Recipes and bookmarks, bypassing the journal.
 export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
-  if (recipe.method === 'hario-switch') return recipe.grindTrial === true
+  if (recipe.method === 'hario-switch' || recipe.method === 'moccamaster') return recipe.grindTrial === true
   if (recipe.method !== 'v60') return false
   // New recipes keep the safety requirement even after importing a backup or
   // losing the source cup. The older two-part link can only classify a trial
@@ -223,7 +230,7 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
     }
     const field = next.doseG !== plan.doseG ? 'doseG' : next.tempC !== plan.tempC ? 'tempC' : 'grind'
     const value = field === 'grind' ? next.grind?.setting : next[field]
-    if (value === undefined || !validChange(plan, field, value, grinder)) continue
+    if (value === undefined || !validChange(plan, field, value, grinder, undefined, field === 'grind' && needsManualMoccamasterGrinder(plan))) continue
     // Restore only the setting, so a change of grinder or grind size also rejects the trial.
     const restored = field === 'grind'
       ? { ...next, grind: { ...next.grind, setting: plan.grind?.setting } }
@@ -265,7 +272,7 @@ export type TasteProposal =
       capacity?: string
     }
   | { kind: 'question'; question: string; options: { value: TasteClarify; label: string }[] }
-  | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string }
+  | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string; actionLabel?: string; confirmSameGrinder?: boolean }
   | { kind: 'none'; title: string; reason: string; needsGrinder?: boolean }
 
 /** A sensory comparison in a finished portion, independent of the next-brew
@@ -378,6 +385,25 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     : ''
   const filter = plan.method === 'v60' || plan.method === 'hario-switch'
   const coarser = flow + 'Если слив был медленным и фильтр забивался, попробуй чуть крупнее. Измени только помол. Это гипотеза.'
+  if (plan.method === 'moccamaster' &&
+      (answers.improve === 'bitter' || answers.improve === 'astringent' ||
+       (answers.improve === 'sour' && answers.clarify === 'sharp'))) {
+    const finer = answers.improve === 'sour'
+    const confirmSameGrinder = needsManualMoccamasterGrinder(plan)
+    if (!plan.grind?.setting?.trim() || (!confirmSameGrinder && !canAdjustGrind(plan, grinder))) {
+      return { kind: 'none', title: 'Сначала нужна исходная настройка помола',
+        reason: 'Запиши настройку той же кофемолки в исходной чашке. Не переношу число на чужую шкалу.', needsGrinder: true }
+    }
+    const direction = finer ? 'мельче' : 'крупнее'
+    return { kind: 'manual-grind', field: 'grind',
+      title: 'Попробуй помол чуть ' + direction, was: plan.grind.setting,
+      next: 'На своей кофемолке настрой чуть ' + direction + '. Введи новое значение по её шкале.',
+      actionLabel: 'Заварить пробу · помол ' + direction, confirmSameGrinder,
+      unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, 'температура', 'цикл кофеварки'],
+      compare: finer ? 'Сравни кислотность и сладость двух чашек.' : 'Сравни горечь, сухость и сладость двух чашек.',
+      why: finer ? 'Резкая кислота может быть признаком недостаточной экстракции. Проверь одной пробой, не меняя остальное.'
+        : 'Горечь или сухость могут усиливаться при слишком мелком помоле, но также зависят от крепости и зерна. Это обратимая проба, не диагноз.' }
+  }
   // Astringency is a tactile sensation, not a kind of bitterness. Legacy
   // answers from the old guided question still lead to this separate hypothesis.
   if (answers.improve === 'astringent' || (answers.improve === 'bitter' && answers.clarify === 'dry')) {

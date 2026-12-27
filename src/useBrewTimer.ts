@@ -48,7 +48,8 @@ export function beep(times = 1) {
 export function useBrewTimer(recipe: Recipe) {
   const total = recipe.steps.reduce((s, x) => s + x.duration, 0)
   // The end of the last timed step does not say when the coffee finished draining.
-  const manualFinish = recipe.method === 'hario-switch' || recipe.method === 'v60'
+  const supportsLiveTrace = recipe.method === 'hario-switch' || recipe.method === 'v60'
+  const manualFinish = supportsLiveTrace || recipe.method === 'moccamaster'
   const [storage] = useState<Storage | null>(() => {
     try { return typeof window === 'undefined' ? null : window.localStorage }
     catch { return null }
@@ -146,7 +147,7 @@ export function useBrewTimer(recipe: Recipe) {
   }, [clearLive, setGaps, gapEdge])
 
   const setLiveReading = useCallback((reading: WeightSampleReading | null) => {
-    if (!manualFinish) {
+    if (!supportsLiveTrace) {
       liveRef.current = reading
       setLiveGState(reading?.g ?? null)
       return
@@ -177,7 +178,7 @@ export function useBrewTimer(recipe: Recipe) {
     }
     liveRef.current = reading
     setLiveGState(reading.g)
-  }, [clearLive, manualFinish, observe])
+  }, [clearLive, supportsLiveTrace, observe])
 
 
   // Other methods keep wall time: a backwards jump must not erase observed brew time.
@@ -306,7 +307,7 @@ export function useBrewTimer(recipe: Recipe) {
       const e = elapsedAt(now)
       const reading = liveRef.current
       const receipt = reading?.evidence?.receivedAtMs
-      if (manualFinish) {
+      if (supportsLiveTrace) {
         if (clockRolledBack || receipt === undefined || receipt > now || now - receipt > LIVE_MAX_GAP_MS) clearLive()
       } else if (reading !== null) {
         recordSample(samples.current, e, reading)
@@ -327,7 +328,7 @@ export function useBrewTimer(recipe: Recipe) {
       }
     }, 200)
     return () => clearInterval(id)
-  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus, clearLive, canControl])
+  }, [status, total, elapsedAt, manualFinish, persistSession, transitionStatus, clearLive, canControl, supportsLiveTrace])
 
   /* Экран не гаснет, пока таймер идёт. Браузер отпускает блокировку,
      когда вкладка скрыта, поэтому берём её заново на visibilitychange. */

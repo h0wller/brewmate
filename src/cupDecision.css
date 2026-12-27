@@ -77,3 +77,5 @@
 [data-recipe-study] .guided-proposal-actions .btn.secondary {background:transparent;color:var(--bmux-text);border:1px solid #69766a}
 
 .guided-goal-choice > summary:not([hidden]) {scroll-margin-top:12px}
+.guided-grinder-confirm {display:flex;align-items:center;gap:8px;min-height:44px}
+.guided-grinder-confirm input {flex:none;inline-size:20px;block-size:20px;margin:0}

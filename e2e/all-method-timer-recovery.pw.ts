@@ -68,6 +68,8 @@ for(const width of [320,390]) for(const item of cases){
     if(item.method==='moccamaster') {
       await button(page,'Старт').click()
       await page.clock.fastForward((recipe.steps.reduce((sum,step)=>sum+step.duration,0)+1)*1000)
+      await expect(button(page,/Записать в журнал/)).toHaveCount(0)
+      await button(page,'Завершить заваривание').click()
     } else await paused(page)
     // Only removal of this active-draft key is refused; journal writes succeed.
     await page.evaluate(key=>{const remove=Storage.prototype.removeItem;Storage.prototype.removeItem=function(name){if(name===key)throw new DOMException('qa remove failure','QuotaExceededError');return remove.call(this,name)}},key)

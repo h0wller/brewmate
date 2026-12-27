@@ -482,3 +482,23 @@ it('offers a conditional single grind experiment without treating taste or total
   }
   expect(proposeTasteTrial(plan, { liked: [], improve: 'sour', clarify: 'soft' })).not.toHaveProperty('reason', expect.stringContaining('мельче'))
 })
+
+it('offers a one-variable Moccamaster grind trial without inventing a dial conversion', () => {
+  const original = {...plan, method:'moccamaster' as const,doseG:75,waterG:1250,
+    steps:[{duration:30,pourTo:0},{duration:30,pourTo:1250},{duration:240,pourTo:1250}],
+    grind:{setting:'6.1',grinder:{id:'eureka-drogheria',label:'Eureka Drogheria MCD4'}}}
+  const other = {id:'timemore-c3',label:'Foreign profile'}
+  expect(proposeTasteTrial(original,{liked:[],improve:'bitter'},other))
+    .toMatchObject({kind:'manual-grind',was:'6.1',confirmSameGrinder:true,actionLabel:'Заварить пробу · помол крупнее'})
+  expect(makeTrial(original,'6.3','new',456,'grind',other)).toBeUndefined()
+  expect(makeTrial(original,'6,1','new',456,'grind',other,undefined,true)).toBeUndefined()
+  const next=makeTrial(original,'6.3','new',456,'grind',other,undefined,true)!
+  expect(next).toMatchObject({...original,id:'new',createdAt:456,title:'Проба · Стартовый V60',grind:{...original.grind,setting:'6.3'}})
+  expect(next.grindTrial).toBeUndefined()
+  expect(proposeTasteTrial(original,{liked:[],improve:'sour',clarify:'sharp'},other))
+    .toMatchObject({kind:'manual-grind',actionLabel:'Заварить пробу · помол мельче'})
+  expect(proposeTasteTrial(original,{liked:[],improve:'sour',clarify:'soft'},other).kind).toBe('none')
+  const known={...original,grind:{...original.grind,grinder:{...original.grind.grinder,profileId:'01234567-1234-4321-8123-456789abcdef',label:'Моя Drogheria'}}}
+  expect(makeTrial(known,'6.3','new',456,'grind',other,undefined,true)).toBeUndefined()
+  expect(makeTrial(known,'6.3','new',456,'grind',known.grind.grinder)?.grindTrial).toBe(true)
+})

@@ -347,3 +347,39 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-explicit-trial .study-trial-panel .btn {margin-block:4px 0;min-block-size:48px}
 [data-recipe-study] .study-trial-locked {border-block-start:1px solid #68776c;margin-block:4px 0}
 [data-recipe-study] .study-trial-locked summary {font-size:12px;min-height:44px;align-content:center;padding-block:4px;color:#c6d0c3}
+
+/* Owner-reviewed Living Enso timer scaffold, 26 Dec (not the older clock-as-face concept).
+   The clock and current real action have independent jobs. The actor is a finite cue. */
+[data-recipe-study] .guided-clock {--living-panel:#1b2a21;--living-ink:#e8eee1;--living-muted:#aec0b0;--living-accent:#b4d2a4;text-align:start;padding:13px 15px}
+[data-recipe-study] .guided-clock-main {display:flex;justify-content:space-between;align-items:end;gap:10px;margin:6px 0 10px}
+[data-recipe-study] .guided-clock .guided-clock-main .time {font:650 clamp(48px,14vw,62px)/1 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.06em;margin:0}
+[data-recipe-study] .guided-clock-total {text-align:right;color:var(--living-muted);font-size:10px}
+[data-recipe-study] .guided-clock-total strong {display:block;font-size:21px;color:var(--living-ink);font-variant-numeric:tabular-nums}
+[data-recipe-study] .guided-clock .bar {height:4px;margin:6px 0;background:#425548}
+[data-recipe-study] .guided-clock .fill {background:var(--living-accent)}
+[data-recipe-study] .guided-clock-foot {display:flex;justify-content:space-between;gap:6px;color:var(--living-muted);font-size:9px;margin:3px 0 13px}
+[data-recipe-study] .guided-clock .now {border-left:2px solid var(--living-accent);background:var(--living-panel);color:var(--living-ink);border-radius:2px 6px 6px 2px;padding:13px 14px 12px;text-align:start}
+[data-recipe-study] .guided-action-kicker {display:block;color:var(--living-muted);font-size:10px;font-weight:750;letter-spacing:.11em;margin-block-end:7px}
+[data-recipe-study] .guided-clock .now .note {display:block;text-align:start;font:690 clamp(22px,6vw,27px)/1.13 system-ui;letter-spacing:-.035em}
+[data-recipe-study] .guided-clock .now :is(.small,.sub) {color:var(--living-muted);text-align:start;margin:5px 0;font-size:13px;line-height:1.35}
+[data-recipe-study] .guided-clock .study-target {border-color:#425548;color:var(--living-ink);max-width:none}
+[data-recipe-study] .guided-clock .study-target :is(span,small) {color:var(--living-muted)}
+[data-recipe-study] main[data-study-cycle] .guided-clock .btn:not(.secondary) {background:var(--living-accent);color:#141f19;border-color:var(--living-accent)}
+[data-recipe-study] main[data-study-cycle] .guided-clock .btn.secondary {background:transparent;color:var(--living-ink);border-color:#425548}
+[data-recipe-study] .guided-clock .btn {margin-block-start:6px;min-height:45px}
+[data-recipe-study] .guided-clock .clock-label {color:var(--living-muted);font-size:10px}
+[data-recipe-study] .living-enso[data-on-dark] .ring-core {fill:#b5c5a1}
+[data-recipe-study] .living-enso[data-on-dark] #compare-eyes path {fill:#c9d5bd}
+[data-recipe-study] .living-enso[data-on-dark] #pointer-tool {filter:brightness(1.7)}
+[data-recipe-study] .living-enso[data-on-dark] #walking-legs {filter:brightness(1.5)}
+@media(max-width:350px) {
+  [data-recipe-study] .guided-clock {padding:8px 11px 7px}
+  [data-recipe-study] .guided-clock .now {padding:8px 10px}
+  [data-recipe-study] .guided-clock .guided-clock-main .time {font-size:49px}
+  [data-recipe-study] .guided-clock .now .note {font-size:23px}
+  [data-recipe-study] .guided-clock .now :is(.small,.sub) {font-size:12px}
+}
+
+[data-recipe-study] .guided-plan-facts {grid-column:1/-1;border-block:1px solid var(--bmux-border);padding:8px 0}
+[data-recipe-study] .guided-plan-facts .timer-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:start;font-size:13px;font-weight:650}
+[data-recipe-study] .guided-plan-facts .timer-facts span {gap:4px;line-height:1.2}

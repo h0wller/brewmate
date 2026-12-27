@@ -163,7 +163,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const NotesFrame = study ? 'details' : Fragment
   const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
-    && (log.method === 'v60' || log.method === 'hario-switch')
+    && (log.method === 'v60' || log.method === 'hario-switch' || log.method === 'moccamaster')
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
     && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
   const TrialSourceFrame = compactTrialSource ? 'details' : Fragment

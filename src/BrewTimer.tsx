@@ -10,8 +10,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
-import { EnsoActor } from './companion/EnsoActor'
-import { initialEnsoGesture } from './companion/ensoGesture'
+import { LivingEnsoCue } from './companion/LivingEnsoCue'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { LiveBrewChart } from './LiveBrewChart'
@@ -53,9 +52,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const [actionError, setActionError] = useState('')
   const recording = useRef(false)
   const isV60 = recipe.method === 'v60'
+  const isMoccamaster = recipe.method === 'moccamaster'
   const showLiveChart = isV60 || recipe.method === 'hario-switch'
   const saveAfterPlan = isV60 && !!onLog && status === 'run' && elapsed >= total
-  const finishAfterPlan = showLiveChart && status === 'run' && elapsed >= total && !saveAfterPlan
+  const finishAfterPlan = (showLiveChart || isMoccamaster) && status === 'run' && elapsed >= total && !saveAfterPlan
   // The journal writer rechecks persisted storage; this only chooses the label.
   const alreadyRecorded = !!entryId && !!history?.some(cup => cup.id === entryId
     && cup.recipeId === recipe.id && cup.method === recipe.method && cup.durationS === Math.round(elapsed))
@@ -225,15 +225,32 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   // прогресс по граммам, если подключены весы
   const inProgress = status === 'run' || status === 'pause'
-  const beyondPlan = (recipe.method === 'hario-switch' || isV60) && inProgress && elapsed >= total
+  const beyondPlan = (showLiveChart || isMoccamaster) && inProgress && elapsed >= total
   const byWeight = inProgress && !beyondPlan && liveG !== null && cur?.pour && cur.pourTo > 0
   const progressPct = byWeight
     ? Math.min(100, Math.max(0, (liveG / cur.pourTo) * 100))
     : total ? Math.min(100, (elapsed / total) * 100) : 0
 
+  const ensoClock = study && (showLiveChart || isMoccamaster)
+  const cueAnchor = useRef<HTMLDivElement>(null)
+  const cueScene = !canControl || status === 'pause' ? '' : status === 'done' ? 'save' : beyondPlan ? 'finish' : 'step'+stepIndex
+  const timePct = total > 0 ? Math.min(100, Math.max(0, elapsed / total * 100)) : 0
+  const machineAction = isMoccamaster && tankIndex >= 0 && cur
+    ? cur.i === 0 ? 'Подготовь фильтр и кофе'
+      : cur.i === tankIndex ? 'Налей воду в резервуар'
+      : prewet && cur.i === 1 ? 'Предсмочи кофе вручную'
+      : 'Включи Moccamaster'
+    : undefined
+
+  const timerFacts = <div className="timer-facts">
+          <span><Icon name="bean" />{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
+          <span><Icon name="water" />{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
+          <span><Icon name="heat" />{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
+        </div>
   return (
     <div className="brew-console">
-      <section className="brew-clock" aria-label="Таймер заваривания">
+      {ensoClock && <div className="guided-plan-facts" aria-label="Плановые параметры">{timerFacts}</div>}
+      <section className={ensoClock ? "brew-clock guided-clock" : "brew-clock"} aria-label="Таймер заваривания">
         {lockState === 'pending' && (
           <div className="small" role="status" aria-live="polite">
             Проверяем, не открыто ли это заваривание в другой вкладке…
@@ -296,17 +313,24 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             : status === 'pause' ? 'На паузе' : 'Заваривание'}
           {inProgress && !beyondPlan && cur && ` · Шаг ${cur.i + 1} из ${rows.length}`}
         </div>
-        <div className="time" role="timer" aria-label="Прошло времени">{fmt(elapsed)}</div>
-        <div className="clock-caption">
+        {ensoClock ? <div className="guided-clock-main">
+          <div className="time" role="timer" aria-label="Прошло времени">{fmt(elapsed)}</div>
+          <div className="guided-clock-total"><span>По плану</span><strong>{fmt(total)}</strong></div>
+        </div> : <div className="time" role="timer" aria-label="Прошло времени">{fmt(elapsed)}</div>}
+        {!ensoClock && <div className="clock-caption">
           {byWeight ? `Вес на шаге · цель ${cur.pourTo} г` : `План · ${fmt(total)}`}
+        </div>}
+        <div className="bar" role="progressbar" aria-label={ensoClock ? 'Время по плану' : byWeight ? 'Вес на шаге' : 'Время заваривания'}
+          aria-valuenow={Math.round(ensoClock ? timePct : progressPct)}>
+          <div className="fill" style={{ width: `${ensoClock ? timePct : progressPct}%` }} />
         </div>
-        <div className="bar" role="progressbar" aria-label={byWeight ? 'Вес на шаге' : 'Время заваривания'}
-          aria-valuenow={Math.round(progressPct)}>
-          <div className="fill" style={{ width: `${progressPct}%` }} />
-        </div>
-        {inProgress && !beyondPlan && cur && (
-          <div className="now">
-            <div className="note">{study && <EnsoActor enabled quiet={false} open={false} busy={false} gesture={initialEnsoGesture} savedCupSequence={0} sceneKey={recipe.id + ':' + status + ':' + stepIndex} />}{cur.note || `Шаг ${cur.i + 1}`}</div>
+        {ensoClock && <div className="guided-clock-foot"><span>0:00</span><span>{beyondPlan ? 'План закончился' : 'Шкала времени по плану'}</span><span>{fmt(total)}</span></div>}
+        {ensoClock && <LivingEnsoCue anchor={cueAnchor} scene={cueScene} enabled={ensoClock && canControl} />}
+        {(inProgress || (ensoClock && status === 'idle')) && !beyondPlan && cur && (
+          <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}>
+            {ensoClock && <span className="guided-action-kicker">{status === 'idle' ? 'ПЕРВЫЙ ШАГ' : status === 'pause' ? 'НА ПАУЗЕ' : `ШАГ ${cur.i + 1} ИЗ ${rows.length}`}</span>}
+            <div className="note" data-enso-target>{machineAction || cur.note || `Шаг ${cur.i + 1}`}</div>
+            {machineAction && cur.note && <p className="small">{cur.note}</p>}
             {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             {study && cur.pour ? <div className="study-target">
@@ -329,15 +353,16 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         )}
 
         {beyondPlan && (
-          <div className="now" role="status">
-            <div className="note">{status === 'run' ? 'План закончился. Таймер продолжает идти.' : 'План закончился. Таймер на паузе.'}</div>
+          <div className="now" role="status" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}>
+            <div className="note" data-enso-target>{status === 'run' ? 'План закончился. Таймер продолжает идти.' : 'План закончился. Таймер на паузе.'}</div>
             <p className="small">{isV60
               ? 'Запишите чашку, когда кофе стечёт.'
+              : isMoccamaster ? 'Заверши, когда кофеварка закончит цикл и кофе стечёт.'
               : 'Если клапан закрыт, откройте его вручную. Завершите, когда кофе стечёт.'}</p>
           </div>
         )}
         {canControl && status === 'done' && (
-          <div className="now"><div className="note">Готово ☕️</div></div>
+          <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}><div className="note" data-enso-target>Чашка готова к записи</div></div>
         )}
         {canControl && status === 'idle' && canRecordWater && <>
           {sourceCup && <p className="small" style={{ overflowWrap: 'anywhere' }}>
@@ -415,6 +440,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
               : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
           </button>
         )}
+        {canControl && isMoccamaster && status === 'run' && !beyondPlan && cur?.i === rows.length - 1 && <button type="button" className="btn secondary" onClick={finish}>Завершить заваривание</button>}
         {canControl && (saveAfterPlan || finishAfterPlan) && <button type="button" className="btn secondary" onClick={pause}>Пауза</button>}
         {canControl && status === 'pause' && <>
           {onLog && <button className="btn secondary" onClick={logBrew}>📓 Закончить и записать в журнал</button>}
@@ -431,11 +457,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
       <section className="pour-plan" aria-label="План рецепта">
-        <div className="timer-facts">
-          <span><Icon name="bean" />{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
-          <span><Icon name="water" />{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
-          <span><Icon name="heat" />{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
-        </div>
+        {!ensoClock && timerFacts}
         <h2>Шаги заваривания</h2>
         <div className="pour-head"><span>До</span><span>Цель</span><span>Действие</span></div>
         <ul className="steps">

@@ -1,0 +1,6 @@
+/* Original owner-reviewed rig is transient and never steals input. */
+.living-enso {position:fixed;left:0;top:0;z-index:6;width:58px;height:58px;pointer-events:none;transform-origin:50% 50%;overflow:visible}
+.living-enso[hidden] {display:none}
+.living-enso svg {width:100%;height:100%;overflow:visible;display:block}
+[data-enso-cue] [data-enso-target] {max-width:calc(100% - 78px)}
+@media(max-width:350px) {[data-enso-cue] [data-enso-target]{max-width:calc(100% - 67px)}}
