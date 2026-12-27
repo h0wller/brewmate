@@ -18,7 +18,7 @@ const recipe = (method: string) => ({
 
 for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
   test(`compact editor ${method} ${width}px guards amounts and keeps the transferred plan`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 780 })
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
     await page.addInitScript(({ r, mine }) => {
       if (localStorage.getItem('brewmate.recipes.v1')) return
       localStorage.setItem('brewmate.recipes.v1', JSON.stringify([r]))
@@ -33,7 +33,8 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
 
     await expect(editor.locator('.helptip')).toHaveCount(0)
     await expect(editor.getByText('Помол · 6,5')).toBeVisible()
-    await expect(editor.getByText('Вода · Вода дома')).toBeVisible()
+    await expect(editor.getByText('Плановая вода · Вода дома')).toBeVisible()
+    await expect(editor.getByText('Фактическую воду выбери перед стартом.')).toBeVisible()
     if (method === 'hario-switch') {
       await expect(editor.getByText('Клапан закрыт')).toBeVisible()
       await expect(editor.getByText('Клапан не указан')).toBeVisible()
@@ -79,5 +80,28 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
     expect(after.waterPlan).toEqual(recipe(method).waterPlan)
     expect(after.tempC).toBe(0)
     expect(after.steps.map((s: { duration: number }) => s.duration)).toEqual([120, 75])
+  })
+}
+
+for (const width of [320, 390]) {
+  test(`compact Moccamaster editor ${width}px distinguishes planned from actual water`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.addInitScript(r => {
+      if (!localStorage.getItem('brewmate.recipes.v1')) localStorage.setItem('brewmate.recipes.v1', JSON.stringify([r]))
+    }, recipe('moccamaster'))
+    await page.goto('/#/brew/r/edit')
+    const editor = page.locator('.recipeEditor')
+    await expect(editor.getByText('Плановая вода · Вода дома')).toBeVisible()
+    await expect(editor.getByText('Этот метод не записывает фактическую воду.')).toBeVisible()
+    await expect(editor.getByText('Фактическую воду выбери перед стартом.')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Изменить воду' }).click()
+    await expect(page.getByLabel('Плановая вода', { exact: true })).toBeVisible()
+    await expect(editor.getByText('Этот метод не записывает фактическую воду.')).toBeVisible()
+    await page.getByRole('button', { name: 'Свернуть воду' }).click()
+    await page.getByLabel('Название', { exact: true }).fill('Сохранённый план Moccamaster')
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+    await expect.poll(async () => (await stored()).title).toBe('Сохранённый план Moccamaster')
+    expect((await stored()).waterPlan).toEqual(recipe('moccamaster').waterPlan)
   })
 }

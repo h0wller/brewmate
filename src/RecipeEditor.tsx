@@ -726,7 +726,10 @@ export function RecipeEditor({
         <h2>Вода и помол</h2>
         {study && <div className="re-summary">
           <div>
-            <b>Вода · {plannedWater ? plannedWater.name || 'Сохранённый состав' : 'не указана'}</b>
+            <b>Плановая вода · {plannedWater ? plannedWater.name || 'Сохранённый состав' : 'не указана'}</b>
+            {plannedWater && <span>{supportsCupWater(r.method)
+              ? 'Фактическую воду выбери перед стартом.'
+              : 'Этот метод не записывает фактическую воду.'}</span>}
             {r.waterTdsBand && <span>TDS: {WATER_TDS_BAND_LABEL[r.waterTdsBand]} (не измерение)</span>}
           </div>
           <button type="button" className="chip" aria-expanded={waterOpen} aria-label={waterOpen ? 'Свернуть воду' : 'Изменить воду'} onClick={() => setWaterToggle(!waterOpen)}>
@@ -752,7 +755,7 @@ export function RecipeEditor({
         {waterChoices === null
           ? <p className="small">Не удалось прочитать профили воды. Сохранённый состав рецепта не меняется.</p>
           : <>
-            {!study && !plannedWater && <p className="small">Можно сохранить воду для повтора чашки. Дозировка и температура от этого не изменятся.</p>}
+            {!plannedWater && <p className="small">Можно сохранить воду для повтора чашки. Дозировка и температура от этого не изменятся.</p>}
             <AddPlanWater choices={waterChoices} onSave={(choices,item) => {
               setWaterChoices(choices)
               set({ waterPlan: waterSnapshot(item) })
