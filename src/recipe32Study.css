@@ -387,3 +387,13 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-time-delta strong{display:block}
 [data-recipe-study] .study-time-delta span{display:block;margin-top:3px}
 [data-recipe-study] .study-plan-change li small{color:#c6d0c3;font-size:12px;line-height:1.35}
+
+/* On a short phone, expose the actual current instruction ahead of the
+   passive clock scale without hiding recipe facts or moving interactive controls. */
+@media(max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .guided-clock {display:flex;flex-direction:column}
+  [data-recipe-study] .guided-clock > :is(.clock-label,.guided-clock-main,.bar,.guided-clock-foot){order:1}
+  [data-recipe-study] .guided-clock > :not(.now,.clock-label,.guided-clock-main,.bar,.guided-clock-foot,[role=alert],[role=status]){order:2}
+  [data-recipe-study] .guided-clock > :is([role=alert],[role=status]):not(.now){order:-1}
+}
+[data-recipe-study] .study-plan-change .small {color:#c6d0c3}

@@ -1069,17 +1069,22 @@ for (const width of [320,390]) {
     await page.getByLabel('Настройка помола',{exact:true}).fill('6.1')
     await capture('01-plan')
     await button('Заварить').click()
-    const recipe=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
     await expect(button('Старт')).toBeEnabled()
+    const savedRecipes=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))
+    await expect.poll(async()=> (await savedRecipes()).length).toBeGreaterThan(0)
+    const recipe=(await savedRecipes())[0]
     const study = process.env.VITE_BM_RECIPE_STUDY === '1'
     const actor = page.locator('[data-living-enso]')
     if (study) {
       // The authored gesture must actually appear in the real app, not just
       // exist as an offscreen/invisible SVG or a static screenshot.
       await expect(actor).toHaveCount(1)
+      // The first action must be usable without scrolling on the tested phones.
+      const firstAction=page.locator('.guided-clock [data-enso-target]')
+      await expect(firstAction).toBeInViewport({ratio:.8})
       await expect(actor).toBeVisible()
       await expect(actor.locator('#held-pointer')).toBeVisible()
-      await capture('02a-ready-enso-pointer')
+      await page.screenshot({path:info.outputPath('02a-ready-enso-pointer.png')})
     }
     await capture('02-ready')
     await page.clock.install()
@@ -1116,7 +1121,8 @@ for (const width of [320,390]) {
     const original=(await logs())[0]
     await trial.click()
     await expect(button('Старт')).toBeEnabled()
-    const next=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!)[0])
+    await expect.poll(async()=> (await savedRecipes())[0]?.id).not.toBe(recipe.id)
+    const next=(await savedRecipes())[0]
     expect(next).toMatchObject({method:recipe.method,doseG:recipe.doseG,waterG:recipe.waterG,tempC:recipe.tempC,steps:recipe.steps,grind:{...recipe.grind,setting:'6.3'}})
     expect(next.id).not.toBe(recipe.id)
     await capture('07-trial-plan')

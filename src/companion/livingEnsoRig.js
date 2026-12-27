@@ -66,7 +66,7 @@ function drawWalk(a,ms,staticDock=false){
 }
 function clearPointer(){pointerRig.style.display='none';if(app.route!=='compare')clearWalk();for(const p of [brace,braceFoot,arm,rod,rodDetail,handle,collar,finger,crease,gripPalm,gripFold,impactMark,tipShadow,glassReflection])p.setAttribute('d','');toolLength=0;}
 function textRect(node){let r=new Range();r.selectNodeContents(node);return r.getBoundingClientRect()}
-function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const dock=p.right-23,workX=Math.min(dock-17,target.x+63);if(p.top<0||target.y<0||target.y>innerHeight-30||dock>innerWidth||target.x+30>dock)return null;return {x:dock,y:target.y,scale:small?.82:.97,left:0,top:0,bottom:p.bottom,workX,workY:target.y,target,small,delta:target};}
+function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const dock=p.right-23,workX=Math.min(dock-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<28||target.y>innerHeight-58||dock>innerWidth||target.x+30>dock)return null;return {x:dock,y:target.y,scale:small?.82:.97,left:0,top:0,bottom:p.bottom,workX,workY:target.y,target,small,delta:target};}
 function placeCompare(){const a=compareAnchor();if(!a)return;const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();}
 const mix=(a,b,t)=>a+(b-a)*t;
 function gapAt(t){const keys=[[.30,68],[.37,30],[.45,8],[.49,0],[.525,0],[.56,8],[.62,8],[.66,0],[.69,0],[.73,9],[.80,35],[.86,80]];if(t<=keys[0][0])return keys[0][1];for(let i=1;i<keys.length;i++)if(t<=keys[i][0])return mix(keys[i-1][1],keys[i][1],ease((t-keys[i-1][0])/(keys[i][0]-keys[i-1][0])));return 80;}
@@ -150,23 +150,26 @@ if(ms>=4700&&ms<RECOVER_END){const lead=ease((ms-4700)/135),relax=1-ease((ms-WAL
 drawWalk(a,ms);
 // No pointer tracking: this is a finite authored eye movement towards the viewer.
 compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();companion.hidden=true}},()=>{});}
-let previous="",endTimer=0,disposed=false;
-function stop(){clearTimeout(endTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();companion.hidden=true;}
+let previous="",endTimer=0,pendingTimer=0,disposed=false;
 const seen=new Set();
-function update(key){
-  if(disposed||key===previous)return;
-  previous=key;stop();
-  if(!key||seen.has(key)||document.hidden)return;
-  // Do not play an offscreen gesture; a missing target is not a new event.
+function stop(){clearTimeout(endTimer);clearTimeout(pendingTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();companion.hidden=true;}
+function tryShow(){
+  if(disposed||!previous||seen.has(previous)||document.hidden)return;
+  // Wait for the real action to be on-screen (and above fixed navigation).
+  // Never consume an off-screen cue; show it once when the user reaches it.
   if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  seen.add(key);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock'));companion.hidden=false;placeCompare();
-  if(reduced.matches||typeof companion.animate!=='function'||typeof DOMPoint==='undefined'){endTimer=setTimeout(stop,1800);return;}
+  seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock'));companion.hidden=false;placeCompare();
+  if(reduced.matches||typeof companion.animate!=='function'){endTimer=setTimeout(stop,1800);return;}
   noticeCompare();endTimer=setTimeout(stop,4900);
 }
-const events=["pointerdown","wheel","touchstart","scroll","keydown"];
+function schedule(){clearTimeout(pendingTimer);if(previous&&!seen.has(previous)&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
+function update(key){if(disposed||key===previous)return;previous=key;stop();schedule();}
+function onScroll(){stop();schedule();}
+const events=["pointerdown","wheel","touchstart","keydown"];
 for(const name of events)document.addEventListener(name,stop,{capture:true,passive:true});
-window.addEventListener("resize",stop);
-const visibility=()=>{if(document.hidden)stop()};
+document.addEventListener("scroll",onScroll,{capture:true,passive:true});
+window.addEventListener("resize",onScroll);
+const visibility=()=>{if(document.hidden)stop();else schedule()};
 document.addEventListener("visibilitychange",visibility);reduced.addEventListener("change",stop);
-return {update,dispose(){if(disposed)return;disposed=true;stop();for(const name of events)document.removeEventListener(name,stop,true);window.removeEventListener("resize",stop);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",stop);companion.remove();}};
+return {update,dispose(){if(disposed)return;disposed=true;stop();for(const name of events)document.removeEventListener(name,stop,true);document.removeEventListener("scroll",onScroll,true);window.removeEventListener("resize",onScroll);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",stop);companion.remove();}};
 }
