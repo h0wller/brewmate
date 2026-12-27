@@ -150,9 +150,21 @@
 .room-lobby .room-primary-action > p { margin-block: .25rem; }
 .room-lobby .room-start-status { line-height: 1.35; min-block-size: 1.35em; }
 .room-lobby .room-invitation {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  gap:4px;
   border-block-start: 1px solid var(--bmux-border);
   margin-block-start: .65rem;
   padding-block-start: .35rem;
+}
+.room-invitation .btn { margin:0; min-height:44px; width:100%; }
+.room-invitation p:empty { display:none; }
+.room-invitation a { display:inline-flex; align-items:center; min-block-size:44px; }
+.room-invite-manual, .room-invite-manual input { width:100%; min-width:0; }
+.room-invitation .room-invite-qr { max-inline-size:100%; height:auto; }
+@media (max-height:620px) {
+  .room-lobby .room-invite-qr { inline-size:184px; margin-block:0; }
 }
 /* The current timer is the instrument; readiness is a quieter status list. */
 .room-lobby .room-progress {
@@ -198,13 +210,9 @@
   border:1px solid var(--bmux-border);
   border-radius:4px 24px 4px 4px;
   padding:12px;
-  display:grid;
-  justify-items:center;
-  gap:4px;
 }
-[data-recipe-study="recipe32"] .room-invitation .room-invite-qr {margin:0;border-radius:4px;max-inline-size:100%;height:auto}
+[data-recipe-study="recipe32"] .room-invitation .room-invite-qr {margin:0;border-radius:4px}
 [data-recipe-study="recipe32"] .room-invitation p {margin:0;text-align:center}
-[data-recipe-study="recipe32"] .room-invitation a {display:inline-flex;align-items:center;min-block-size:44px}
 [data-recipe-study="recipe32"] .room-lobby h1 {font:600 1.5rem/1.12 system-ui;letter-spacing:-.035em;margin-block:.5rem}
 [data-recipe-study="recipe32"] .room-lobby .room-title-compact {font-size:1.125rem}
 [data-recipe-study="recipe32"] .room-lobby .room-method {font-size:.875rem}

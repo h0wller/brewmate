@@ -192,12 +192,12 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         if (!drafts.length) return null
         const title = reason === 'expired' ? 'Черновики просроченных комнат' : 'Неотправленные карточки'
         return <section key={reason} aria-label={title}>
-        <h2>{title}</h2>
-        <p className="small">Локальные оценки, не общие итоги комнаты.</p>
-        {drafts.map(item => <details className="card cp-record" key={item.id}>
-          <summary>{item.names.join(', ')}</summary>
-          <SavedRoomDraftDownload id={item.id} />
-        </details>)}
+          <h2>{title}</h2>
+          <p className="small">Локальные оценки, не общие итоги комнаты.</p>
+          {drafts.map(item => <details className="card cp-record" key={item.id}>
+            <summary>{item.names.join(', ')}</summary>
+            <SavedRoomDraftDownload id={item.id} />
+          </details>)}
         </section>
       })}
       <section aria-label="История групповых каппингов" className="bmux-lab-group">
