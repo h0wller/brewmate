@@ -442,6 +442,7 @@ export function RecipeEditor({
     if (preset && saved === true) presetSaved.current = true
   }
 
+  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const grinderPicker = <>
         {!protectedGrind && <PlanGrinder current={chosenGrinder} personal={profile.grinder} onPick={grinder => {
           if (stableJson(grinder) === stableJson(chosenGrinder)) return
@@ -486,7 +487,6 @@ export function RecipeEditor({
   // Keep the panel open after applying a setting, but respect a manual collapse.
   const [startWithGrind] = useState(() => profileView.hasGrind && profileView.missing)
 
-  const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const grindOpen = !study || (grindToggle ?? (startWithGrind || protectedGrind || profileView.grinderMismatch ||
     (!initial && !!personal && !grind.setting)))
   const waterOpen = !study || (waterToggle ?? waterChoices === null)
