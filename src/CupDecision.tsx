@@ -111,7 +111,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   }, [tasteKey, liked, improve, clarify, guidedGrind, guidedFirst, decision, wantsChange])
   const recordedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
   // Guided flow: a concrete recorded taste is the goal once the user asks to improve; «Баланс» stays a choice.
-  const autoGoal = !guidedFirst || (!doseTrialIntent && (wantsChange ?? decision === 'Доработать'))
+  const autoGoal = !guidedFirst || (!doseTrialIntent && wantsChange === true)
   const effectiveImprove = improve ?? (autoGoal ? improveFromTaste(recordedTaste) : undefined)
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify }
   const heading = useRef<HTMLHeadingElement>(null)

@@ -197,24 +197,15 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     } else await other.clock.fastForward(181000)
     await other.getByRole('button',{name:/Записать в журнал/}).click()
     await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
-    // Switch: a concrete taste becomes the goal; V60 keeps the unmarked cup and chooses it by hand.
-    if(method==='hario-switch') await button('Водянисто').click()
     const [cup]=await logs()
     expect(cup).toMatchObject({recipeId:local.id,beanId:local.beanId,method,grind:{setting:'6.1',grinder:{id:'eureka-drogheria'}}})
     await shot('04-saved-cup')
     await expect(section(other)).toBeVisible()
     await section(other).getByRole('button',{name:'Да',exact:true}).click()
-    if(method==='v60') {
-      await openGoalChoice(other)
-      await goals(other).getByRole('button',{name:'Меньше крепости',exact:true}).click()
-    } else await expect(section(other)).toContainText('Цель: Плотнее тело')
+    await openGoalChoice(other)
+    await goals(other).getByRole('button',{name:'Меньше крепости',exact:true}).click()
     const next=section(other).getByRole('button',{name:'Попробовать этот вариант',exact:true})
     await expect(next).toBeVisible()
-    // Recipe-study builds keep Enso beside the proposal after his gesture ends.
-    if(await other.evaluate(()=>document.documentElement.dataset.recipeStudy==='recipe32')) {
-      await other.waitForTimeout(7000)
-      await expect(other.locator('.living-enso')).toBeVisible()
-    }
     await shot('05-enso')
     await next.click()
     await expect(other).toHaveURL(/#\/brew\//)
@@ -223,12 +214,33 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     expect(updated.find(r=>r.id===local.id)).toEqual(local)
     expect(await logs()).toEqual([cup])
     const trial=updated.find(r=>r.id!==local.id)!
-    if(method==='v60') expect(trial).toMatchObject({method,beanId:local.beanId,waterG:local.waterG,steps:local.steps})
-    else { // «Плотнее тело» is the existing same-dose, less-water trial.
-      expect(trial).toMatchObject({method,beanId:local.beanId,doseG:local.doseG})
-      expect(trial.waterG).toBeLessThan(local.waterG)
-    }
+    expect(trial).toMatchObject({method,beanId:local.beanId,waterG:local.waterG,steps:local.steps})
     expect(await other.evaluate(k=>localStorage.getItem(k),sourceKey(trial.id))).toBe(JSON.stringify([cup.id,cup.createdAt]))
     await shot('06-next-trial')
   } finally { await recipient.close() }
+})
+
+// A marked taste becomes the goal only on an explicit «Да», and Enso stays beside that advice.
+for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${width}`,async({page,context,baseURL},info)=>{
+ const forbidden=await open(page,context,baseURL!,sw,width)
+ await section(page).getByRole('button',{name:'Нет',exact:true}).click()
+ await page.getByRole('button',{name:'Водянисто',exact:true}).click()
+ await section(page).getByRole('button',{name:'Да',exact:true}).click()
+ await expect(section(page)).toContainText('Цель: Плотнее тело')
+ const next=section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})
+ await expect(next).toBeInViewport({ratio:1})
+ const bottom=async()=>{const box=(await next.boundingBox())!;return box.y+box.height}
+ expect(await bottom()).toBeLessThanOrEqual((await page.getByRole('navigation').last().boundingBox())!.y)
+ // Enso is drawn only in recipe-study builds.
+ if(await page.evaluate(()=>document.documentElement.dataset.recipeStudy==='recipe32')){
+   await page.waitForTimeout(7000)
+   await expect(page.locator('.living-enso')).toBeInViewport()
+ }
+ await page.screenshot({path:info.outputPath('weak-advice.png')})
+ await section(page).getByText(/^Отметка чашки/).click()
+ await section(page).getByRole('button',{name:'Доработать',exact:true}).click()
+ await page.reload()
+ await expect(goals(page)).toBeVisible()
+ await expect(section(page).locator('.guided-goal-choice > summary')).toBeHidden()
+ expect(forbidden).toEqual([])
 })
