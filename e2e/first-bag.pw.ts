@@ -1239,6 +1239,16 @@ for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso point
   await page.addInitScript(({journal,key,link})=>{
     localStorage.setItem('brewmate.logs.v1',journal)
     localStorage.setItem(key,link)
+    // Reproduce a late layout/scroll event in the intro before the pointer has
+    // appeared. Real WebKit 390 evidence showed the ring vanish at this point.
+    const observer = new MutationObserver(() => {
+      const actor=document.querySelector('[data-living-enso]:not([hidden])')
+      if(!actor)return
+      observer.disconnect()
+      document.documentElement.dataset.qaEnsoEarlyScroll='1'
+      document.dispatchEvent(new Event('scroll'))
+    })
+    observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']})
   },{journal,key:sourceKey(second.recipeId),link:JSON.stringify([first.id,first.createdAt])})
   await page.goto('/#/journal/'+second.id)
   const panel=page.locator('details.study-linked-comparison')
@@ -1254,6 +1264,7 @@ for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso point
   const actor=page.locator('[data-living-enso]')
   await expect(actor).toHaveCount(1)
   await expect(actor).toHaveAttribute('data-on-dark','')
+  await expect(page.locator('html')).toHaveAttribute('data-qa-enso-early-scroll','1')
   const pointer=actor.locator('#held-pointer')
   await expect(pointer).toBeVisible()
   await expect.poll(()=>pointer.evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)

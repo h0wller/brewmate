@@ -145,6 +145,9 @@ for(let k=0;k<4;k++){const x=a.workX+3+walkSpan*k/4,next=x+walkSpan/4;
  const mid=frontPose(WALK_START+k*WALK_MS+WALK_MS/2,(x+next)/2,a.y-3.4,184+(k%2?5:-3),1,1.01),end=frontPose(WALK_START+(k+1)*WALK_MS,next,a.y-2.4,181,1,1);mid.easing='linear';end.easing='linear';keys.push(mid,end);}
 keys.push(frontPose(RECOVER_END,a.x,a.y-1.4,179,1,1),frontPose(6840,a.x,a.y,175,1,1));
 compareGesture=companion.animate(keys,{duration:gestureDuration,fill:'both'});const anim=compareGesture;anim.playbackRate=1.48;function tick(){if(compareGesture!==anim)return;const ms=Number(anim.currentTime||0),t=ms/2900;drawPointer(a,t);
+// Do not consume a transient scene until the pointing gesture is actually visible.
+// WebKit can deliver a scroll event after route focus/first layout has already shown the ring.
+if(pointerRig.style.display!=='none'&&Number(pointerRig.style.opacity)>=.7)seen.add(previous);
 const audience=ease((ms-2260)/245)*(1-ease((ms-4700)/200)),attention=ease(t/.08)*(1-ease((ms-4700)/200));
 if(ms>=4700&&ms<RECOVER_END){const lead=ease((ms-4700)/135),relax=1-ease((ms-WALK_END)/270);drawCompareEyes({x:a.left+a.x+14,y:a.top+a.y},.72*lead*relax,0,0)}else drawCompareEyes(a.target,attention,0,audience,ease((ms-3880)/55)*(1-ease((ms-3980)/90)));
 drawWalk(a,ms);
@@ -158,7 +161,7 @@ function tryShow(){
   // Wait for the real action to be on-screen (and above fixed navigation).
   // Never consume an off-screen cue; show it once when the user reaches it.
   if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  const again=seen.has(previous);seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change'));companion.hidden=false;placeCompare();
+  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change'));companion.hidden=false;placeCompare();
   if(reduced.matches||typeof companion.animate!=='function'){if(!stay)endTimer=setTimeout(stop,1800);return;}
   if(again)return;
   noticeCompare();if(!stay)endTimer=setTimeout(stop,4900);
@@ -167,7 +170,12 @@ function schedule(){clearTimeout(pendingTimer);if(previous&&(stay||!seen.has(pre
 function update(key){if(disposed||key===previous)return;previous=key;stop();schedule();}
 // A resting companion steps aside for input or layout changes and returns to the anchor's new place.
 function onScroll(){stop();schedule();}
-const onInput=stay?onScroll:stop;
+const onInput=stay?onScroll:()=>{
+  // Deliberate user input dismisses a visible cue. Layout-only movement before
+  // the pointer appears may retry once the anchor settles; never replay afterward.
+  if(!companion.hidden&&previous)seen.add(previous);
+  stop();
+};
 const events=["pointerdown","wheel","touchstart","keydown"];
 for(const name of events)document.addEventListener(name,onInput,{capture:true,passive:true});
 document.addEventListener("scroll",onScroll,{capture:true,passive:true});
