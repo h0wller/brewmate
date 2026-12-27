@@ -392,3 +392,58 @@ it('cancels a waiting or running room only by its host and never loses previousl
   expect(await revealed.api.room(id,hostKey,'cancel')).toMatchObject({status:409,body:{code:'room-closed'}})
   expect(revealed.record()).toEqual(before)
 })
+
+it('requires valid named seats in opted-in rooms and discloses only after authorized reveal',async()=>{
+  const f=fixture(), unnamed='1'.repeat(32), stranger='2'.repeat(32)
+  const request={...setup,target:4,hostTastes:true,namesRequired:true,creation:{id,key:hostKey}}
+  expect(await f.api.create(request,true)).toMatchObject({status:422,body:{code:'invalid-name'}})
+  expect(f.record()).toBeNull()
+  expect((await f.api.create({...request,participantName:'  Ведущий  '},true)).status).toBe(201)
+  expect((await f.api.create({...request,participantName:'Ведущий'},true)).status).toBe(200)
+  expect((await f.api.create({...request,participantName:'Другое'},true)).status).toBe(503)
+  const initial=f.record()
+  for (const bad of [undefined,'','  ','x'.repeat(81),'a\nb','\u200B','\u0085']) {
+    expect(await f.api.room(id,a,'join',bad===undefined?undefined:{participantName:bad})).toMatchObject({status:422,body:{code:'invalid-name'}})
+    expect(f.record()).toEqual(initial)
+  }
+  expect((await f.api.room(id,a,'join',{participantName:'  Лис  '})).status).toBe(200)
+  expect((await f.api.room(id,b,'join',{participantName:'Лис'})).status).toBe(200)
+  expect((await f.api.room(id,unnamed,'join',{participantName:'Не отправил'})).status).toBe(200)
+  const joined=f.record()
+  expect((await f.api.room(id,a,'join',{participantName:'Лис'})).status).toBe(200)
+  expect((await f.api.room(id,a,'join',{participantName:'Переименовать'})).status).toBe(409)
+  expect(f.record()).toEqual(joined)
+  const api=f.restart()
+  for (const key of [hostKey,a,b,unnamed,stranger]) {
+    const before=(await api.room(id,key,'read')).body
+    expect(before).not.toHaveProperty('revealedRoster')
+    expect(JSON.stringify(before)).not.toMatch(/Ведущий|Лис|Не отправил/)
+  }
+  await api.room(id,hostKey,'start')
+  const card=(score:number)=>({quality:Array(8).fill(score),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true})
+  for (const [key,score] of [[hostKey,4],[a,5],[b,7]] as const) {
+    expect((await api.room(id,key,'submit',[card(score),card(score)])).status).toBe(200)
+  }
+  expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('revealedRoster')
+  expect((await api.room(id,hostKey,'reveal',{partialConfirmed:true})).status).toBe(200)
+  const host=(await api.room(id,hostKey,'read')).body
+  expect(host).toMatchObject({revealedRoster:[{number:1,name:'Ведущий',submitted:true},{number:2,name:'Лис',submitted:true},{number:3,name:'Лис',submitted:true},{number:4,name:'Не отправил',submitted:false}],participantResults:[{number:1,count:2},{number:2,count:2},{number:3,count:2},{number:4,count:0}]})
+  const guest=(await api.room(id,a,'read')).body
+  expect(guest).toHaveProperty('revealedRoster')
+  expect(guest).not.toHaveProperty('participantResults')
+  for (const key of [unnamed,stranger]) expect((await api.room(id,key,'read')).body).not.toHaveProperty('revealedRoster')
+})
+
+it('allows legacy unnamed seats to explicitly set a display name without new seats or rewriting historical results',async()=>{
+  const f=fixture()
+  await f.api.create({...setup,hostTastes:true},true)
+  await f.api.room(id,a,'join')
+  await f.api.room(id,hostKey,'start')
+  expect((await f.api.room(id,a,'read')).body).toMatchObject({joined:2,ownNameMissing:true})
+  expect((await f.api.room(id,a,'join',{participantName:'Гость'})).body).toMatchObject({joined:2,joinedAsParticipant:true})
+  expect((await f.api.room(id,a,'read')).body).not.toHaveProperty('ownNameMissing')
+  const card={quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
+  await f.api.room(id,a,'submit',[card,card]);await f.api.room(id,hostKey,'submit',[card,card])
+  expect((await f.api.room(id,hostKey,'reveal')).body).toMatchObject({revealedRoster:[{number:1,name:null,submitted:true},{number:2,name:'Гость',submitted:true}]})
+  expect((await f.api.room(id,hostKey,'join-host',{participantName:'Позднее'})).status).toBe(409)
+})

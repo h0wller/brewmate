@@ -723,7 +723,7 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save', 'crop-cancel
       })
       const [chooser] = await Promise.all([
         page.waitForEvent('filechooser'),
-        bag.getByRole('button', { name: 'Сфотографировать пачку', exact: true }).click(),
+        bag.getByRole('button', { name: 'Камера', exact: true }).click(),
       ])
       await chooser.setFiles({ name: 'qa.png', mimeType: 'image/png', buffer: Buffer.from(raw, 'base64') })
       await expect(photo).toHaveJSProperty('naturalWidth', 1000)

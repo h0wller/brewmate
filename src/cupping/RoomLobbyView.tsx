@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { normalizeParticipantName, PARTICIPANT_NAME_MAX } from './participantName'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { RoomStageTimer } from './RoomStageTimer'
 import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
@@ -129,19 +130,44 @@ function AffectiveDiscussion({results}:{results:NonNullable<LobbyView['results']
 function RoomResultsParticipation({view}:{view:LobbyView}) {
   const coverage = roomResultsCoverage(view)
   if (view.revealed !== true) return null
+  const people = view.revealedRoster ?? view.progress?.people.map(person => ({...person,name:null}))
   return <>
     {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.
       {coverage.included < coverage.joined && ' Неотправленные карточки не учитываются.'}</p>}
-    {view.progress && <details>
+    {people && <details>
       <summary>Карточки участников</summary>
-      <ul>{view.progress.people.map(person => {
+      <ul>{people.map(person => {
         const quality = view.participantResults?.find(item => item.number === person.number)
-        return <li key={person.number}>Участник {person.number}: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}
+        return <li className="room-participant-result" key={person.number}>Участник {person.number}{person.name ? ` · ${person.name}` : ''}: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}
           {person.submitted && quality?.mean != null ? ` · среднее ${resultNumber(quality.mean)}` : ''}
         </li>
       })}</ul>
     </details>}
   </>
+}
+
+function RoomNameForm({label,busy,onJoin}:{label:string;busy:boolean;onJoin:(name:string)=>void}) {
+  const [name,setName] = useState('')
+  const [invalid,setInvalid] = useState(false)
+  const hint = useId()
+  return <form onSubmit={event => {
+    event.preventDefault()
+    const value = normalizeParticipantName(name)
+    if (!value) {
+      setInvalid(true)
+      event.currentTarget.querySelector('input')?.focus()
+      return
+    }
+    onJoin(value)
+  }}>
+    <label>Имя или псевдоним
+      <input required maxLength={PARTICIPANT_NAME_MAX} name="participant-name" autoComplete="off" value={name}
+        aria-describedby={hint} aria-invalid={invalid || undefined}
+        onChange={event=>{setName(event.target.value);setInvalid(false)}} />
+    </label>
+    <p id={hint} className="small">{invalid ? 'Введите имя или псевдоним (до 80 символов).' : 'Имя будет видно участникам после раскрытия итогов.'}</p>
+    <button type="submit" className="btn" disabled={busy}>{label}</button>
+  </form>
 }
 
 function RoomResultsShare({view}:{view:LobbyView}) {
@@ -356,7 +382,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     try { sessionStorage.setItem(selectedLotKey,lotId) } catch { /* The lot still opens if storage is unavailable. */ }
   }
 
-  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', partialConfirmed = false, expectedParticipants?:number, expectedReady?:number) {
+  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', partialConfirmed = false, expectedParticipants?:number, expectedReady?:number, participantName?:string) {
     const needsCurrentDraft = action === 'submit' || (action === 'ready' && partialConfirmed)
     if (working.current || (needsCurrentDraft && (pendingWrite.current || blockedWrite.current))) return
     working.current = true
@@ -364,7 +390,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     setBusy(true)
     setNotice('')
     try {
-      const command = (cards?:RoomCvaDraft[]) => roomCommand(id,roomCredential(id).key,action,cards,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants,expectedReady)
+      const command = (cards?:RoomCvaDraft[]) => roomCommand(id,roomCredential(id).key,action,cards,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants,expectedReady,participantName)
       const next = needsCurrentDraft ? await withRoomDraftLock(id,async () => {
         let cards:RoomCvaDraft[]|undefined
         try {
@@ -507,7 +533,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
           }}>Начать каппинг</button>
           <p className="small room-start-status">{view.joined < 2 ? 'Для старта нужны два дегустатора.' : view.joined < view.target ? 'Можно начать с теми, кто уже здесь.' : 'Все в сборе.'}</p>
         </RoomInvitation> : view.joinedAsParticipant ? <p role="status">Вы в комнате. Ожидаем ведущего.</p>
-          : canJoin === true ? <button type="button" className="btn" disabled={busy} onClick={() => void act('join')}>Войти участником</button>
+          : canJoin === true ? <RoomNameForm label="Войти участником" busy={busy} onJoin={name=>void act('join',false,undefined,undefined,name)} />
           : <p role="status">{canJoin === false ? 'Совместный режим пока недоступен.' : 'Проверяем доступ к комнате…'}</p>}
       </div>}
       {view.phase === 'waiting' || closed
@@ -517,8 +543,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
           </details>}
       {view.progress && view.phase === 'waiting' && !closed && !view.joinedAsParticipant &&
-        <button type="button" className="chip" disabled={busy || view.joined >= view.target}
-          onClick={() => void act('join-host')}>Я тоже оцениваю кофе</button>}
+        (view.joined < view.target ? <RoomNameForm label="Я тоже оцениваю кофе" busy={busy} onJoin={name=>void act('join-host',false,undefined,undefined,name)} /> : <p className="small">Все места дегустаторов заняты.</p>)}
+      {view.ownNameMissing && !closed && <RoomNameForm label="Сохранить имя" busy={busy}
+        onJoin={name=>void act(view.progress ? 'join-host' : 'join',false,undefined,undefined,name)} />}
       {view.progress && !closed && <details>
         <summary>Управление комнатой</summary>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => {

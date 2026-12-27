@@ -1,3 +1,4 @@
+import { normalizeParticipantName } from './participantName'
 import type { HostAuth } from './hostAuth'
 import type { RoomRoster } from './roomWorkflow'
 import type { LobbyView } from './roomViewTypes'
@@ -34,6 +35,10 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     cache:'no-store', signal:signal ?? AbortSignal.timeout(6000),
   })
   if (!response.ok) {
+    if (response.status === 422) {
+      const problem = await response.clone().json().catch(() => null)
+      if (problem?.code === 'invalid-name') throw new RoomCreationError('Введите имя или псевдоним дегустатора (до 80 символов).')
+    }
     if (method === 'POST' && path === base) {
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'host-session-required') throw new HostSessionExpired()
@@ -45,6 +50,7 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     }
     if (response.status === 409) {
       const problem = await response.json().catch(() => null)
+      if (problem?.code === 'name-already-set') throw new Error('Имя уже сохранено в этой комнате. Обновите экран.')
       if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
       if (problem?.code === 'stage-readiness-client-required') throw new Error('В этой комнате нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
       if (problem?.code === 'stage-not-ready') throw new Error('Не все готовы или готовность изменилась. Проверьте участников.')
@@ -97,7 +103,9 @@ export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boo
     return {hostAuth,enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
   } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }
-export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, organizerCode?:string, accessToken?:string) {
+export async function createRoom(roster: RoomRoster & {hostTastes?:boolean;participantName?:string}, organizerCode?:string, accessToken?:string) {
+  const name = normalizeParticipantName(roster.participantName)
+  if (roster.hostTastes && !name) throw new RoomCreationError('Введите имя или псевдоним дегустатора.')
   const pendingSlot = 'bm-room-pending-create'
   const setup = JSON.stringify(roster)
   const pending = JSON.parse(localStorage.getItem(pendingSlot) ?? 'null')
@@ -105,7 +113,7 @@ export async function createRoom(roster: RoomRoster & {hostTastes?:boolean}, org
     validToken(pending.id) && validToken(pending.key) ? {id:pending.id,key:pending.key} : {id:randomToken(),key:randomToken()}
   localStorage.setItem(pendingSlot,JSON.stringify({...creation,setup,until:Date.now()+4*60*60_000}))
   localStorage.setItem(slot(creation.id),JSON.stringify({kind:'host',key:creation.key}))
-  const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true},undefined,organizerCode)
+  const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true,namesRequired:true},undefined,organizerCode)
   if (id !== creation.id || hostKey !== creation.key) throw new Error('Сервер не подтвердил создание комнаты.')
   const hosted = {id,until:Date.now()+4*60*60_000,lots:roster.lots}
   localStorage.setItem(hostedPrefix+id,JSON.stringify(hosted))
@@ -178,8 +186,8 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number): Promise<LobbyView> {
-  return request(base + '/' + id + '/' + action, 'POST', key, action === 'ready' ? {stageIndex,ready:partialConfirmed} : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number, participantName?:string): Promise<LobbyView> {
+  return request(base + '/' + id + '/' + action, 'POST', key, (action === 'join' || action === 'join-host') && participantName !== undefined ? {participantName} : action === 'ready' ? {stageIndex,ready:partialConfirmed} : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
     intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
   } : ({
     quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,

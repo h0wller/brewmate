@@ -1,4 +1,5 @@
 import { supportsCupWater, waterSnapshot } from './water/profiles'
+import { METHODS, type MethodKey } from './beans/engine'
 import './recipeJournal.css'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { EnsoActor } from './companion/EnsoActor'
@@ -198,6 +199,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
     log,
     inSeries: log.method === 'v60' && series.has(log),
     confirmedRating: hasUserReportedBrewLogField(log, 'rating') ? log.rating : undefined,
+    methodLabel: typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен',
   })).filter(({ confirmedRating }) => ratingFilter === 'all' || (ratingFilter === 'rated') === (confirmedRating !== undefined))
   const pairCards = first && second ? <div className="journal-comparison-pair">
                 {([first, second] as const).map((cup, index) => {
@@ -419,7 +421,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
           setRatingFilter('all')
         }}>Показать все чашки</button>
       )}
-      {cards.map(({ log: l, confirmedRating, inSeries }) => (
+      {cards.map(({ log: l, confirmedRating, inSeries, methodLabel }) => (
         <div className="card library-record" key={l.id}>
           <button type="button" className="library-record-primary grow" onClick={() => onOpen(l.id)}>
             <span className="library-record-title">{l.title}{cupNumbers && ` · №${cupNumbers.get(l.id)}`}{confirmedRating !== undefined ? (
@@ -435,6 +437,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
             <span className="meta">
               {[
                 fmtDate(l.startedAt),
+                !inSeries && methodLabel,
                 l.beanName,
                 supportsCupWater(l.method) && waterSnapshot(l.waterSnapshot)?.name,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,

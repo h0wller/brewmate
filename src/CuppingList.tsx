@@ -65,7 +65,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
     return () => controller.abort()
   },[attempt])
   const retryRooms = () => { setAvailability(null); setAttempt(value => value + 1) }
-  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string, accessToken?:string) => {
+  const createShared = async (roster: RoomRoster & {hostTastes?:boolean;participantName?:string}, code?:string, accessToken?:string) => {
     navigate({name:'cupping-room',id:await createRoom(roster,code,accessToken)})
   }
   const guests = guestRooms.filter(id => !hosted.some(room => room.id === id))

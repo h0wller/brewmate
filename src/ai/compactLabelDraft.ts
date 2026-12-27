@@ -9,7 +9,12 @@ const readable = (s: string) => {
     !/[^\p{L}\p{N}\s.,'’()\-–—/]/u.test(text)
 }
 
-export function compactLabelDraft(text: string): PackageLabel {
+export function compactLabelDraft(text: string, purpose: 'facts' | 'title' = 'facts', trustedLines?: string[]): PackageLabel {
+  if (purpose === 'title') {
+    // Only the user can designate a single line as the lot title.
+    const line = text.trim().replace(/^\|[ \t]+|[ \t]+\|$/g,'')
+    return { ...EMPTY_PACKAGE_LABEL, name: line.length <= 120 && (line.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/[\r\n]/.test(line) && readable(line) ? line : '' }
+  }
   const parsed = localLabelFields(text)
   const draft = { ...parsed }
   const distinct = (keys: string) => [...new Set([...text.matchAll(new RegExp(
@@ -39,6 +44,9 @@ export function compactLabelDraft(text: string): PackageLabel {
   if (/^(?:limited edition|special edition|specialty coffee|лимитированная серия)$/iu.test(draft.name)) draft.name = ''
   const explicitName = /^\s*(?:name|coffee name|название)[^\S\r\n]*(?:[:：–—]|-(?=[^\S\r\n]))/imu.test(text)
   if (!explicitName) {
+    // A single plausible heading among short fragments can be a logo.
+    const fragments = text.split(/\r?\n/).filter(row => row.trim() && (row.match(/\p{L}/gu)?.length ?? 0) < 3)
+    if (fragments.length >= 2 || (trustedLines && !trustedLines.includes(draft.name))) draft.name = ''
     // An isolated short OCR token (e.g. a logo fragment) is not reliable evidence
     // of a lot name. Explicitly labelled short names still remain editable.
     if (/^\p{L}{1,4}$/u.test(draft.name.trim())) draft.name = ''

@@ -12,6 +12,8 @@ export type LobbyView = {
   submitted?:boolean
   canSubmit?:boolean
   stageReadiness?:{stageIndex:number;ownReady:boolean;ownNumber?:number;ready?:number;people?:{number:number;ready:boolean}[]}
+  ownNameMissing?:boolean
+  revealedRoster?:{number:number;name:string|null;submitted:boolean}[]
   cancelled?:boolean
   revealed?:boolean
   progress?:{submitted:number;people:{number:number;completed:number;submitted:boolean}[]}

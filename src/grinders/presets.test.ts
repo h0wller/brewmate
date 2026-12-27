@@ -166,6 +166,10 @@ describe('конвертер: числовой результат и разбо�
     expect(convertGrindSetting('fellow-ode-gen-2', '4.8', 'comandante-c40', false, true)?.targetValue).toBe(48)
   })
 
+  it('does not truncate a compound dial on a model without one', () => {
+    expect(convertGrindSetting('comandante-c40', '1-4-5', 'timemore-c3')).toBeUndefined()
+  })
+
   it('«1.5» на кликовой шкале — дробь, а не оборот.цифра; «1-4-5» и «1.4.5» — формат CoffeeOS', () => {
     const scale = getGrinderScale('1zpresso-zp6')
     expect(parseDialValue('1.5', scale)).toBe(1.5)
@@ -282,4 +286,10 @@ describe('physical profile identity on grinder selection', () => {
     expect(withGrinder({ ...profile, grinder: { id, label: 'Comandante C40', profileId } }, id, 'Comandante C40').grinder?.profileId).toBeUndefined()
     expect(withGrinder({ ...profile, grinder: { id: 'custom', label: 'Дом', profileId } }, 'custom', 'Дом').grinder?.profileId).toBeUndefined()
   })
+})
+
+it('Drogheria has a manual dial, without a verified cross-model conversion', () => {
+  expect(convertGrindSetting('comandante-c40', '24', 'eureka-drogheria')).toBeUndefined()
+  expect(convertGrindSetting('eureka-drogheria', '5,8', 'comandante-c40')).toBeUndefined()
+  expect(factoryCalibration('eureka-drogheria')).toEqual({})
 })

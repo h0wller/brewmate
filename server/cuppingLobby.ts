@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { normalizeParticipantName } from '../src/cupping/participantName.js'
 import { actOnLobby, lobbyView } from '../src/cupping/roomLobby.js'
 import { parseDescriptiveBallots, descriptiveRoomSummary, type DescriptiveBallot } from './cuppingRoomDescription.js'
 import { parseRoomAffectiveCards, roomScoreSummary, participantScoreSummary, type RoomAffectiveCard } from './cuppingRoomScores.js'
@@ -8,6 +9,9 @@ export type LobbyRecord = {
   kind: 'brewmate-lobby-v1'
   hostDigest: string
   hostTastesAtCreation?: boolean
+  hostNameAtCreation?: string
+  namesRequired?: boolean
+  participantNames?: Record<string,string>
   expiresAt: number
   workflow: RoomWorkflow
   scores?: Record<string, RoomAffectiveCard[]>
@@ -75,6 +79,11 @@ export function createCuppingLobbyService({
     const hostDigest = digest(id, hostKey, 'host')
     const hostTastes = data && typeof data === 'object' && 'hostTastes' in data ? data.hostTastes : undefined
     if (hostTastes !== undefined && typeof hostTastes !== 'boolean') return fail(422,'invalid-setup')
+    const namesRequired = data && typeof data === 'object' && 'namesRequired' in data ? data.namesRequired : undefined
+    if (namesRequired !== undefined && typeof namesRequired !== 'boolean') return fail(422,'invalid-setup')
+    const rawName = data && typeof data === 'object' && 'participantName' in data ? data.participantName : undefined
+    const name = normalizeParticipantName(rawName)
+    if ((hostTastes && namesRequired && !name) || (rawName !== undefined && (!hostTastes || !name))) return fail(422,'invalid-name')
     const joined = hostTastes ? joinRoom(result.room,digest(id,hostKey,'host-taster')) : result
     if (!joined.ok) return fail(422,'invalid-setup')
     const expected = joined.room.setup
@@ -84,6 +93,8 @@ export function createCuppingLobbyService({
     const saved = await store.create(id, {
       kind:'brewmate-lobby-v1', hostDigest, hostTastesAtCreation:hostTastes === true,
       expiresAt:now() + ttl, workflow:joined.room,
+      ...(namesRequired ? {namesRequired:true} : {}),
+      ...(name ? {hostNameAtCreation:name,participantNames:{[digest(id,hostKey,'host-taster')]:name}} : {}),
       ...(supportsReadiness ? {stageReady:[]} : {}),
     }, typeof hostAuthorized === 'string' ? hostAuthorized : undefined)
     if (saved) return { status:201, body:{ id, hostKey } }
@@ -94,6 +105,8 @@ export function createCuppingLobbyService({
       if (existing && existing.expiresAt > now() &&
           timingSafeEqual(Buffer.from(existing.hostDigest,'hex'),Buffer.from(hostDigest,'hex')) &&
           Boolean(existing.hostTastesAtCreation) === Boolean(hostTastes) &&
+          Boolean(existing.namesRequired) === Boolean(namesRequired) &&
+          ((existing.hostNameAtCreation ?? null) === name) &&
           existing.workflow.setup.method === expected.method && existing.workflow.setup.target === expected.target &&
           JSON.stringify(existing.workflow.setup.lots) === JSON.stringify(expected.lots))
         return {status:200,body:{id,hostKey}}
@@ -132,6 +145,8 @@ export function createCuppingLobbyService({
           ...(current.cancelled ? {cancelled:true} : {}),
           ...(stageReadiness ? {stageReadiness} : {}),
           canSubmit:!current.revealed && !current.cancelled && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
+          ...(own && !current.cancelled && !current.revealed && !normalizeParticipantName(current.participantNames?.[scoringId]) ? {ownNameMissing:true} : {}),
+          ...(current.revealed && accepted ? {revealedRoster:current.workflow.members.map((member,index) => ({number:index+1, name:normalizeParticipantName(current.participantNames?.[member.id]), submitted:member.submitted}))} : {}),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted
             ? descriptive ? { descriptiveResults:descriptiveRoomSummary(current.workflow.setup.lots,Object.values(current.descriptions ?? {})) } : {
@@ -154,12 +169,21 @@ export function createCuppingLobbyService({
         if (state.revealed) return fail(409,'room-closed')
         const stopped = setRoomTimerPaused(state.workflow,true,time)
         next = {...state,cancelled:true,cancelledAt:time,workflow:stopped.ok ? stopped.room : state.workflow}
-      } else if (action === 'join-host') {
-        if (!host) return fail(403,'host-required')
+      } else if (action === 'join-host' || action === 'join') {
+        if (host !== (action === 'join-host')) return fail(403,'host-required')
+        const rawName = data && typeof data === 'object' && 'participantName' in data ? data.participantName : undefined
+        const name = normalizeParticipantName(rawName)
+        const previous = normalizeParticipantName(state.participantNames?.[scoringId])
+        const member = state.workflow.members.find(person => person.id === scoringId)
+        if (rawName !== undefined && !name) return fail(422,'invalid-name')
+        if (previous && name && previous !== name) return fail(409,'name-already-set')
+        if (!member && state.namesRequired && !name) return fail(422,'invalid-name')
+        if (state.revealed) return member && (!name || name === previous) ? {status:200,body:view(state)} : fail(409,'room-closed')
         const result = joinRoom(state.workflow,scoringId)
         if (!result.ok) return fail(409,result.reason)
-        if (result.room === state.workflow) return {status:200,body:view(state)}
-        next = {...state,workflow:result.room}
+        if (result.room === state.workflow && (!name || previous)) return {status:200,body:view(state)}
+        next = {...state,workflow:result.room,
+          ...(name && !previous ? {participantNames:{...state.participantNames,[scoringId]:name}} : {})}
       } else if (action === 'ready') {
         if (state.revealed) return fail(409,'room-closed')
         const member = state.workflow.members.find(entry => entry.id === scoringId)

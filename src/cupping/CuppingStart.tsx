@@ -1,3 +1,4 @@
+import { normalizeParticipantName, PARTICIPANT_NAME_MAX } from './participantName'
 import { useEffect, useId, useState } from 'react'
 import './cuppingStart.css'
 import { navigate } from '../useRoute'
@@ -32,7 +33,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
   hostAuth?: HostAuth
   onSolo: (method: CuppingMethod, action: HTMLButtonElement) => void
   /** Optional until an authenticated room transport is available. */
-  onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean}, organizerCode?:string, accessToken?:string) => Promise<void>
+  onCreateRoom?: (setup: RoomRoster & {hostTastes?:boolean;participantName?:string}, organizerCode?:string, accessToken?:string) => Promise<void>
   requiresOrganizerCode?:boolean
   groupMethods?:readonly RoomMethod[]
   checkingRooms?:boolean
@@ -52,6 +53,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
   const [error, setError] = useState('')
   const [code, setCode] = useState('')
   const [hostTastes,setHostTastes] = useState(true)
+  const [participantName,setParticipantName] = useState('')
   const roomMethod = method === 'sca-103-2024' || method === 'sca-104-2024' ? method : null
   const canCreate = Boolean(roomMethod && onCreateRoom && groupMethods.includes(roomMethod))
 
@@ -113,6 +115,8 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     const setup = normalizeRoomRoster({ method: roomMethod, lots, target: Number(target) })
     if (!setup) { setError('Введите разные названия лотов и число дегустаторов от 2 до 24.'); return }
     if (needsCode && !/^[a-f0-9]{64}$/.test(code.trim())) { setError('Введите одноразовый код ведущего.'); return }
+    const name = normalizeParticipantName(participantName)
+    if (hostTastes && !name) { setError('Введите имя или псевдоним дегустатора.'); return }
     setCreating(true)
     setError('')
     try {
@@ -123,7 +127,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
         if (error || !data.session || data.session.user.email !== account) throw new HostSessionExpired()
         token = data.session.access_token
       }
-      await onCreateRoom({...setup,hostTastes}, needsCode ? code.trim() : undefined, token)
+      await onCreateRoom({...setup,hostTastes,...(hostTastes && name ? {participantName:name} : {})}, needsCode ? code.trim() : undefined, token)
       setCode('')
     } catch (failure) {
       if (failure instanceof HostSessionExpired) { setAccount(''); setShowLogin(true) }
@@ -209,6 +213,10 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
         <p className="small">{hostTastes
           ? 'Вы займёте одно место из указанного числа дегустаторов.'
           : 'Вы ведёте сессию, но не занимаете место дегустатора.'}</p>
+        {hostTastes && <label>Имя или псевдоним
+          <input required name="participant-name" autoComplete="off" maxLength={PARTICIPANT_NAME_MAX} pattern={String.raw`.*\S.*`} value={participantName} onChange={event => {setParticipantName(event.target.value);setError('')}} />
+          <span className="small">Имя будет видно участникам после раскрытия итогов.</span>
+        </label>}
       </fieldset>
       {needsCode && <fieldset disabled={creating || signing}>
         <legend>Доступ ведущего</legend>

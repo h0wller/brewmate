@@ -135,3 +135,33 @@ for (const width of [320,390]) test('saved weak taste is not explicit trial goal
  await g.getByRole('button',{name:'Не сейчас',exact:true}).click()
  expect(await read(page,log)).toEqual(raw)
 })
+
+for (const width of [320, 390]) for (const next of ['Повторить', 'Доработать']) test(`stored mark stays usable: Не повторять → ${next} at ${width}px`, async ({ page, browserName }) => {
+  await page.setViewportSize({ width, height: 844 })
+  await page.addInitScript(log => { if (!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1', JSON.stringify([log])) }, v60)
+  await page.goto('/#/journal/' + v60.id)
+  const g = guide(page), block = g.locator('.guided-stored-decision'), study = process.env.VITE_BM_RECIPE_STUDY === '1'
+  const button = (name: string) => g.getByRole('button', { name, exact: true })
+  const change = async () => {
+    await button(next).click()
+    await expect(button(next)).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(next)).toBeVisible()
+    // WebKit does not focus a button on click.
+    if (browserName !== 'webkit') await expect(button(next)).toBeFocused()
+    if (study) await expect(block).toHaveAttribute('open', '')
+    if (next === 'Повторить') await expect(button('Сохранить удачный план')).toBeVisible()
+    else await expect(button('Да')).toBeEnabled()
+  }
+  if (study) await block.locator('> summary').click()
+  await button('Не повторять').click()
+  await change()
+  // After a reload the block is forced open without the user touching it.
+  await button('Не повторять').click()
+  await page.reload()
+  await expect(button('Не повторять')).toHaveAttribute('aria-pressed', 'true')
+  await change()
+  if (study) {
+    await block.locator('> summary').click()
+    await expect(button(next)).toBeHidden()
+  }
+})

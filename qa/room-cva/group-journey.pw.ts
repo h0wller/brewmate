@@ -30,6 +30,7 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
     for (const [i,lot] of lots.entries()) await entry.getByRole('textbox',{name:'Лот '+(i+1),exact:true}).fill(lot)
     await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('2')
     await expect(entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'})).toBeChecked()
+    if (await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).isChecked()) await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     const invite=await readInvite(host)
     const guest=await context.newPage()
@@ -50,6 +51,7 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
       await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible()
       return {context,guest,invite}
     }
+    await guest.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Гость тест')
     await guest.getByRole('button',{name:'Войти участником'}).click()
     await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
     await host.getByRole('button',{name:'Начать каппинг'}).click()
@@ -333,6 +335,7 @@ test('@invite-pending invitation cannot leave while room creation is in flight',
     await entry.locator('.cp-invite > summary').click()
     const invitation=entry.getByLabel('Ссылка на комнату',{exact:true})
     await invitation.fill(new URL('/#/cupping-room/'+'a'.repeat(32),page.url()).href)
+    if (await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).isChecked()) await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     await pending
     await expect(invitation).toBeDisabled()

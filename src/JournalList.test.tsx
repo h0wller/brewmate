@@ -35,6 +35,23 @@ describe('JournalList weight display', () => {
     expect(html).toContain('239 г')
     expect(html).not.toContain('план 240 г')
   })
+
+  it('показывает метод заваривания в карточке несерийной чашки', () => {
+    const html = renderLogs([log({ id: 'switch', title: 'Утренняя чашка', method: 'hario-switch' })])
+
+    expect(html).toContain('Hario Switch')
+  })
+
+  it('не дублирует V60 в карточке серии', () => {
+    const root = log({ id: 'root', title: 'Основа', createdAt: 1 })
+    const child = log({
+      id: 'child', title: 'Проба', startedAt: 60_000, createdAt: 2,
+      trial: { sourceLogId: 'root', variable: 'dose', baselineTaste: 'balanced' },
+    })
+    const html = renderLogs([root, child])
+
+    expect(html.match(/V60/g)).toHaveLength(2)
+  })
 })
 
 it('не выдаёт пустую массу старой записи за измеренный ноль и не подставляет нулевой план V60', () => {
