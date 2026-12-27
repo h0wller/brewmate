@@ -192,9 +192,12 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     setSnapshot({ view:value, receivedAt:performance.now() })
     if (!value.revealed && !value.cancelled) setRoomActivity(activityOwner.current,true)
     if (value.revealed && (value.results || value.descriptiveResults)) void archive(value)
-    if (value.cancelled) {
-      try { markRoomEnded(id,'cancelled'); window.dispatchEvent(new Event('brewmate-room-report')) }
-      catch { /* Server has still confirmed cancellation; the room is safe to leave. */ }
+    const withoutReport = value.revealed && !value.progress && !value.submitted && !value.results && !value.descriptiveResults
+    if (value.cancelled || withoutReport) {
+      try {
+        markRoomEnded(id,value.cancelled ? 'cancelled' : 'unsubmitted')
+        window.dispatchEvent(new Event('brewmate-room-report'))
+      } catch { setNotice('Не удалось убрать закрытую комнату из списка. Откройте её снова для повтора.') }
     }
   },[archive,id])
   const finish = async () => {

@@ -82,3 +82,20 @@ it('lists only valid unended local guest seats without writing or creating a cre
     expect(activeGuestRooms()).toEqual([])
   } finally { vi.unstubAllGlobals() }
 })
+
+it('retires only the unsubmitted invitation without archiving a report or removing the seat', () => {
+  const {storage,rows} = fixture()
+  vi.stubGlobal('localStorage',storage)
+  try {
+    const other = 'b'.repeat(32)
+    const seat = JSON.stringify({kind:'guest',key:'c'.repeat(32)})
+    for (const room of [id,other]) storage.setItem('bm-room-session:'+room,seat)
+    storage.setItem('bm-room-draft:'+id,'unchanged')
+    markRoomEnded(id,'unsubmitted')
+    markRoomEnded(id,'unsubmitted')
+    expect(activeGuestRooms()).toEqual([other])
+    expect(rows.get('bm-room-session:'+id)).toBe(seat)
+    expect(rows.get('bm-room-draft:'+id)).toBe('unchanged')
+    expect(collectRoomReports(storage).reports).toEqual([])
+  } finally { vi.unstubAllGlobals() }
+})

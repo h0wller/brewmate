@@ -67,7 +67,7 @@ const slotPrefix = 'bm-room-session:'
 const slot = (id: string) => slotPrefix + id
 const hostedPrefix = 'bm-room-hosted:'
 const endedSlot = (id:string) => 'bm-room-ended:'+id
-export function markRoomEnded(id:string,reason:'cancelled'|'expired'|'archived') { localStorage.setItem(endedSlot(id),reason) }
+export function markRoomEnded(id:string,reason:'cancelled'|'expired'|'archived'|'unsubmitted') { localStorage.setItem(endedSlot(id),reason) }
 export function roomCredential(id: string): Credential {
   const previous = localStorage.getItem(slot(id))
   if (previous !== null) {
@@ -166,7 +166,7 @@ export function activeGuestRooms():string[] {
         const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
         if (saved?.kind !== 'guest' || !validToken(saved.key)) continue
         const ended = localStorage.getItem(endedSlot(id))
-        if (ended === 'cancelled' || ended === 'expired' || (ended === 'archived' && readRoomReport(id))) continue
+        if (ended === 'cancelled' || ended === 'expired' || ended === 'unsubmitted' || (ended === 'archived' && readRoomReport(id))) continue
         ids.push(id)
       } catch { /* A malformed seat never authorizes a new one. */ }
     }
