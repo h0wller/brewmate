@@ -278,3 +278,39 @@ test('cancelled system share, clipboard and failed save are recoverable', async 
     await expect(other.getByRole('link', { name: 'Открыть рецепт' })).toBeVisible()
   } finally { await other.close() }
 })
+
+// Physical iPhone regression #535: check the visible cross, not only its click target.
+for (const [width, height] of [[320,568],[390,844]]) test(`share sheet close icon centered · Moccamaster · ${width}px`, async ({page},info) => {
+  await page.setViewportSize({width,height})
+  const recipe = {id:'moccamaster-close-fixture',title:'Руанда Киву · Moccamaster',method:'moccamaster',
+    doseG:77,waterG:1250,tempC:94,createdAt:1,steps:[{duration:30,pourTo:0},{duration:30,pourTo:1250},{duration:240,pourTo:1250}]}
+  await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+  await page.goto('/#/recipes')
+  const share=page.getByRole('button',{name:'Поделиться',exact:true})
+  await share.click()
+  const dialog=page.getByRole('dialog',{name:'Поделиться'})
+  const close=dialog.getByRole('button',{name:'Закрыть'})
+  await expect(close).toBeVisible()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  const geometry=await close.evaluate(button=>{
+    const b=button.getBoundingClientRect()
+    const graphic=button.querySelector('svg')
+    const range=window.document.createRange();range.selectNodeContents(button)
+    const i=graphic?.getBoundingClientRect()??range.getBoundingClientRect()
+    return {width:b.width,height:b.height,dx:i.x+i.width/2-b.x-b.width/2,dy:i.y+i.height/2-b.y-b.height/2,svg:!!graphic}
+  })
+  expect(geometry.width).toBeGreaterThanOrEqual(44)
+  expect(geometry.height).toBeGreaterThanOrEqual(44)
+  expect(Math.abs(geometry.dx)).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.dy)).toBeLessThanOrEqual(1)
+  expect(geometry.svg).toBe(true)
+  await page.screenshot({path:info.outputPath('share-moccamaster-close.png')})
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  await share.press('Enter')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
+})
