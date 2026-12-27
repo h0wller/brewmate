@@ -46,3 +46,14 @@
 }
 .clean-starter-page .brew-mode input[type="radio"] { flex: none; inline-size: 18px; block-size: 18px; min-block-size: 0; }
 html:has(.clean-starter-page) { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+
+/* Keep each value with its unit and the actual start control above mobile tabs. */
+.clean-starter-instrument .starter-plan span { white-space: nowrap; }
+@media (max-width: 360px) {
+  .clean-starter-page, .clean-starter-plan { gap: 5px; }
+  .clean-starter-passport { padding-block: 6px; gap: 2px; }
+  .clean-starter-instrument { padding: 9px 10px; gap: 3px; }
+  .clean-starter-instrument h2 { font-size: 1.03rem; }
+  .clean-starter-instrument .starter-plan { font-size: .96rem; }
+  .clean-starter-instrument p { line-height: 1.3; }
+}

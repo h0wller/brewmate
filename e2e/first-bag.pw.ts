@@ -1130,7 +1130,8 @@ for (const width of [320,390]) {
     await capture('05-receipt')
     await button('Горько').click()
     await button('Да').click()
-    await button('Меньше горечи').click()
+    // The recorded taste is an explicit next-experiment goal after Yes.
+    await expect(page.getByRole('region',{name:'Быстрая оценка'})).toContainText('Цель: Меньше горечи')
     const proposal=page.getByText('Попробуй помол чуть крупнее',{exact:true})
     await expect(proposal).toBeVisible()
     if (study) {

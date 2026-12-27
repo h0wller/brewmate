@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import './starterPlanSurface.css'
 
 type Props = {
@@ -22,10 +22,9 @@ export function StarterPlanSurface({ title, locale, subtitle, facts, grind, wate
     <div className="clean-starter-instrument">
       <p className="clean-starter-eyebrow">{subtitle}</p>
       <h2>{title}</h2>
-      <p className="starter-plan"><b>{facts}</b></p>
+      <p className="starter-plan"><b>{facts.split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{part}</span></Fragment>)}</b></p>
       <p className="clean-starter-grind">{grind}</p>
-      {mode && <p className="clean-starter-meta">{mode}</p>}
-      <p className="clean-starter-meta">{en ? 'Planned water: ' : 'Вода: '}{water ?? (en ? 'not selected' : 'не выбрана')}</p>
+      <p className="clean-starter-meta">{mode && <>{mode} · </>}{en ? 'Planned water: ' : 'Вода: '}{water ?? (en ? 'not selected' : 'не выбрана')}</p>
     </div>
     <div className="clean-starter-actions">
       <button type="button" className="btn" disabled={primaryDisabled} onClick={onBrew}>{en ? 'Brew' : 'Заварить'}</button>
