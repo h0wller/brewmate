@@ -124,3 +124,157 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(() => window.document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+// Two isolated browser stores. Optional local QA decodes the rendered PNG,
+// not the URL from a DOM attribute or a second call to the encoder.
+for (const width of [320, 390]) for (const method of ['v60', 'hario-switch']) {
+  test(`one recipe · ${method} · ${width}px`, async ({ page, browser, baseURL }, info) => {
+    const viewport = { width, height: 844 }
+    await page.setViewportSize(viewport)
+    const sw = method === 'hario-switch'
+    const plan = {
+      title: sw ? 'Руанда Киву · сладкая чашка с долгой выдержкой и мягким послевкусием' : 'Эфиопия · утренний фильтр',
+      method, doseG: 15, waterG: 250, tempC: 93,
+      steps: sw ? [{ duration: 80, pourTo: 250, valve: 'closed' }, { duration: 50, pourTo: 250, valve: 'open' }]
+        : [{ duration: 30, pourTo: 45 }, { duration: 120, pourTo: 250 }],
+    }
+    const original = {
+      ...plan, id: 'private-id', createdAt: 1,
+      steps: plan.steps.map(step => ({ ...step, note: 'private note' })), grind: { setting: '5,8' },
+    }
+    await page.addInitScript(recipe => {
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe]))
+      Object.defineProperty(navigator, 'share', { value: undefined })
+      Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    }, original)
+    await page.goto('/#/recipes')
+    const share = page.getByRole('button', { name: 'Поделиться', exact: true })
+    await expect(share).toBeVisible()
+    await page.screenshot({ path: info.outputPath('library.png') })
+    await share.click()
+    const img = page.getByRole('img', { name: 'QR-код рецепта' })
+    await expect(img).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Отправить…' })).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('sheet.png') })
+    const pixels = await img.screenshot()
+    await page.getByText('Скопировать ссылку', { exact: true }).click()
+    const url = await page.getByLabel('Ссылка на рецепт').inputValue()
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/r#d=[A-Za-z0-9_-]+$/)
+    let target = url
+    if (process.env.BM_QA_JSQR) {
+      await page.addScriptTag({ path: process.env.BM_QA_JSQR })
+      target = await page.evaluate(async data => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + data
+        await image.decode()
+        const canvas = window.document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(image, 0, 0)
+        const rgba = ctx.getImageData(0, 0, image.width, image.height)
+        const decode = (window as unknown as { jsQR: (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null }).jsQR
+        return decode(rgba.data, rgba.width, rgba.height)?.data ?? ''
+      }, pixels.toString('base64'))
+      expect(target).toBe(url)
+    }
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([original])
+    const recipient = await browser.newContext({ baseURL, viewport })
+    try {
+      const other = await recipient.newPage()
+      const shot = async (name: string) => {
+        expect(await other.evaluate(() => window.document.documentElement.scrollWidth)).toBe(width)
+        await other.screenshot({ path: info.outputPath(name + '.png') })
+      }
+      const records = () => other.evaluate(() => JSON.parse(localStorage.getItem('brewmate.recipes.v1') ?? '[]'))
+      const save = other.getByRole('button', { name: 'Сохранить себе' })
+      await other.goto(target)
+      await expect(save).toBeInViewport()
+      await expect(other.getByRole('heading', { name: plan.title })).toBeVisible()
+      if (sw) await expect(other.getByText('Клапан открыт')).toBeVisible()
+      await shot('preview')
+      expect(await records()).toEqual([])
+      await other.goto('/r#d=bad')
+      await expect(other.getByRole('alert')).toBeVisible()
+      await expect(save).toHaveCount(0)
+      expect(await records()).toEqual([])
+      await other.goto(url)
+      await save.click()
+      const open = other.getByRole('link', { name: 'Открыть рецепт' })
+      await expect(open).toBeVisible()
+      const stored = await records()
+      expect(stored).toHaveLength(1)
+      expect(stored[0].id).not.toBe(original.id)
+      expect(stored[0]).toEqual({ ...plan, id: expect.any(String), createdAt: expect.any(Number),
+        updatedAt: expect.any(Number), planOrigin: expect.objectContaining({ source: 'Рецепт по ссылке' }) })
+      await expect(other.getByText('Можно открыть без интернета.')).toBeVisible({ timeout: 15000 })
+      await shot('saved')
+      await recipient.setOffline(true)
+      await other.reload()
+      await save.click()
+      await expect(other.getByText(/Уже в вашей библиотеке/)).toBeVisible()
+      expect(await records()).toEqual(stored)
+      await open.click()
+      const start = other.getByRole('button', { name: 'Старт', exact: true })
+      await expect(start).toBeEnabled()
+      await other.reload()
+      await expect(start).toBeEnabled()
+      await shot('offline')
+      await start.click()
+      await expect(other.getByRole('button', { name: 'Пауза', exact: true })).toBeVisible()
+      await shot('timer')
+      expect(await records()).toEqual(stored)
+    } finally { await recipient.close() }
+  })
+}
+
+test('cancelled system share, clipboard and failed save are recoverable', async ({ page, browser, baseURL }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{
+      id: 'keep', title: 'Киву · проверенный ориентир · 5/5', method: 'v60', doseG: 15, waterG: 250,
+      tempC: 93, createdAt: 1, steps: [{ duration: 90, pourTo: 250, note: 'private' }],
+    }]))
+    Object.defineProperty(navigator, 'share', { value: async (data: ShareData) => {
+      sessionStorage.setItem('sent', JSON.stringify(data))
+      throw new DOMException('cancelled', 'AbortError')
+    } })
+    Object.defineProperty(navigator, 'canShare', { value: () => true })
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async (url: string) => sessionStorage.setItem('copied', url),
+    } })
+  })
+  await page.goto('/#/recipes')
+  await page.getByRole('button', { name: 'Поделиться' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Киву', { exact: true })).toBeVisible()
+  await dialog.getByText('Отправить…').click()
+  await expect(dialog.getByRole('status')).toHaveCount(0)
+  await dialog.getByText('Скопировать ссылку').click()
+  await expect(dialog.getByRole('status')).toHaveText('Ссылка скопирована')
+  const url = await page.evaluate(() => sessionStorage.getItem('copied')!)
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sent')!))).toEqual({ url })
+  await dialog.getByRole('button', { name: 'Закрыть' }).click()
+  await expect(dialog).toHaveCount(0)
+  const other = await browser.newPage({ baseURL, viewport: { width: 320, height: 844 } })
+  try {
+    await other.goto(url)
+    await other.evaluate(() => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'brewmate.recipes.v1') throw new DOMException('Full', 'QuotaExceededError')
+        write.call(this, key, value)
+      }
+    })
+    await other.getByRole('button', { name: 'Сохранить себе' }).click()
+    await expect(other.getByRole('alert')).toContainText('Не удалось сохранить')
+    await expect(other.getByRole('link', { name: 'Открыть рецепт' })).toHaveCount(0)
+    expect(await other.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+    await other.screenshot({ path: info.outputPath('quota.png') })
+    await other.reload()
+    await other.getByRole('button', { name: 'Сохранить себе' }).click()
+    await expect(other.getByRole('link', { name: 'Открыть рецепт' })).toBeVisible()
+  } finally { await other.close() }
+})

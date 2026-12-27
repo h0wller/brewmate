@@ -48,4 +48,4 @@
 .recipe-sheet p { margin: 10px 0; }
 .recipe-sheet-name { text-align: left; font-weight: 600; }
 .recipe-sheet input { width: 100%; min-height: 44px; font-size: 16px; }
-.recipe-code { display: block; width: min(100%, 260px); margin: 16px auto; background: white; }
+.recipe-code { display: block; max-width: 100%; margin: 16px auto; background: white; }

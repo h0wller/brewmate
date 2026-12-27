@@ -7,16 +7,25 @@ import { readSharedRecipe, type SharedRecipe } from './recipeShare'
 import { saveSharedRecipe } from './saveSharedRecipe'
 
 function Saved({ id, repeated }: { id: string; repeated: boolean }) {
+  const [ready, setReady] = useState(false)
   useRegisterSW()
+  useEffect(() => {
+    let current = true
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready.then(() => { if (current) setReady(true) }).catch(() => undefined)
+    }
+    return () => { current = false }
+  }, [])
   return <>
     <p role="status">{repeated ? 'Уже в вашей библиотеке. Вторую копию не создавали.' : 'Копия сохранена в рецептах.'}</p>
+    {ready && <p className="small">Можно открыть без интернета.</p>}
     <a className="btn" href={'/' + formatRoute({ name: 'timer', id })}>Открыть рецепт</a>
   </>
 }
 
 export function ReceivedRecipe({ hash }: { hash: string }) {
   const [plan, setPlan] = useState<SharedRecipe>()
-  const [invalid, setInvalid] = useState(false)
+  const [invalid, setInvalid] = useState(() => new URLSearchParams(location.search).has('d'))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [saved, setSaved] = useState<Awaited<ReturnType<typeof saveSharedRecipe>>>()
@@ -24,13 +33,13 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
 
   useEffect(() => {
     let current = true
-    if (new URLSearchParams(location.search).has('d')) setInvalid(true)
-    else void decodeSharePreview(hash.slice(1)).then(({ original }) => readSharedRecipe(original)).then(
+    if (invalid) return
+    void decodeSharePreview(hash.slice(1)).then(({ original }) => readSharedRecipe(original)).then(
       result => { if (current) setPlan(result) },
       () => { if (current) setInvalid(true) },
     )
     return () => { current = false; pending.current?.abort() }
-  }, [hash])
+  }, [hash, invalid])
 
   async function save() {
     if (!plan || pending.current || hash !== location.hash) return
@@ -62,7 +71,7 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
         </>}
         <p className="small">Помол выберите на своей кофемолке. В ссылке его нет.</p>
         <section>
-          <h2>Заваривание</h2>
+          <h2>Шаги и длительность</h2>
           <ol aria-label="Шаги заваривания">
             {plan.steps.map((step, i) => <li key={i}>
               <strong>{brewTime(step.duration)}</strong>

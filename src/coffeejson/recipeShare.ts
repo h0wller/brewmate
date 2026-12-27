@@ -10,6 +10,7 @@ function invalid(): never { throw new Error('Проверьте название
 
 // Historical starters can carry a generated personal score even after a repeat.
 export function publicTitle(title: string) {
+  if (typeof title !== 'string') return ''
   return title.replace(/ · проверенный ориентир · [0-9.,]+\/5/g, '')
 }
 
@@ -17,7 +18,7 @@ export function publicTitle(title: string) {
 // note → instruction, and can infer actions from notes. Never spread a Recipe here.
 export function publicDocument(plan: SharedRecipe) {
   const { title, method, doseG, waterG, tempC, steps } = plan
-  if (typeof title !== 'string' || !title.trim() || typeof method !== 'string' ||
+  if (!publicTitle(title).trim() || typeof method !== 'string' ||
       !Object.hasOwn(METHOD_OUT, method) || !positive(doseG) || !positive(waterG) ||
       !positive(tempC) || tempC > 100 || !Array.isArray(steps) || !steps.length) invalid()
   const mapped = METHOD_OUT[method]

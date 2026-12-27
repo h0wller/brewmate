@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import qr from '../cupping/vendor/qrcode.js'
-import { recipeLink, type SharedRecipe } from './recipeShare'
+import { publicTitle, recipeLink, type SharedRecipe } from './recipeShare'
 
 const Code = memo(function Code({ url }: { url: string }) {
   if (url.length > 1000) return <p>Для QR рецепт слишком длинный. Отправьте ссылку.</p>
@@ -11,7 +11,9 @@ const Code = memo(function Code({ url }: { url: string }) {
   const squares: string[] = []
   for (let row = 0; row < size; row++) for (let col = 0; col < size; col++)
     if (code.isDark(row, col)) squares.push(`M${col + 4} ${row + 4}h1v1h-1z`)
-  return <svg className="recipe-code" viewBox={`0 0 ${size + 8} ${size + 8}`} role="img"
+  // Whole CSS pixels per module avoid uneven edges on low-density screens.
+  const width = (size + 8) * Math.floor(284 / (size + 8))
+  return <svg className="recipe-code" width={width} viewBox={`0 0 ${size + 8} ${size + 8}`} role="img"
     aria-label="QR-код рецепта" shapeRendering="crispEdges">
     <path d={squares.join('')} fill="black" />
   </svg>
@@ -56,10 +58,10 @@ export default function RecipeSheet({ recipe, close }: { recipe: SharedRecipe; c
       <h2 id="share-title">Поделиться</h2>
       <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть">×</button>
     </div>
-    <p className="recipe-sheet-name">{recipe.title}</p>
+    <p className="recipe-sheet-name">{publicTitle(recipe.title)}</p>
     {error ? <p role="alert">{error}</p> : !url ? <p role="status">Готовлю ссылку…</p> : <>
       <Code url={url} />
-      <p className="small">В ссылке только название, способ, пропорции, температура и шаги. Без заметок и помола.</p>
+      <p className="small">В ссылке только название, способ, доза, вода, температура и шаги. Без заметок и помола.</p>
       <button type="button" className="btn" onClick={copy}>Скопировать ссылку</button>
       {typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ url })) &&
         <button type="button" className="btn secondary" onClick={send}>Отправить…</button>}
