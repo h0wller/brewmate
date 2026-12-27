@@ -237,8 +237,12 @@ for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${wid
    await expect(page.locator('.living-enso')).toBeInViewport()
  }
  await page.screenshot({path:info.outputPath('weak-advice.png')})
- await section(page).getByText(/^Отметка чашки/).click()
- await section(page).getByRole('button',{name:'Доработать',exact:true}).click()
+ // The deployed variant has a disclosure; the baseline build exposes the
+ // same action directly. Exercise the real control in either build.
+ const changeMark=section(page).getByRole('button',{name:'Доработать',exact:true})
+ if(!(await changeMark.isVisible())) await section(page).getByText(/^Отметка чашки/).click()
+ await expect(changeMark).toBeVisible()
+ await changeMark.click()
  await page.reload()
  await expect(goals(page)).toBeVisible()
  await expect(section(page).locator('.guided-goal-choice > summary')).toBeHidden()
