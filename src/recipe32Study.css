@@ -445,8 +445,20 @@ html[data-bmux][data-recipe-study="recipe32"] {
 }
 [data-recipe-study] .log-view-plan.with-plan-time dt {color:#46503b}
 [data-recipe-study] .log-view-plan.with-plan-time > div {border-color:var(--study-track)}
-[data-recipe-study] .study-linked-comparison {margin-block:4px 12px}
-[data-recipe-study] .study-linked-comparison > summary {font-weight:650;min-block-size:44px;align-content:center}
+/* A saved trial leads directly to its reading. No second wrapper card
+   around the comparison; the time reading itself is the first surface. */
+[data-recipe-study] .study-linked-comparison {
+  margin-block:4px 12px;padding:0;border:0;border-block-start:1px solid var(--bmux-border);border-radius:0;background:transparent
+}
+[data-recipe-study] .study-linked-comparison > summary {font-size:14px;font-weight:650;min-block-size:44px;align-content:center}
+[data-recipe-study] .study-linked-comparison :is(.study-time-pair,.study-plan-change) {margin-inline:0}
+[data-recipe-study] .study-linked-comparison > .study-time-pair {margin-block-start:0}
+@media (max-width:350px) {
+  [data-recipe-study] .log-view:has(> .study-linked-comparison) {gap:4px}
+  [data-recipe-study] .log-view:has(> .study-linked-comparison) > h1 {margin-block:0 2px}
+  [data-recipe-study] .log-view:has(> .study-linked-comparison) .log-view-section {padding-block-start:6px}
+  [data-recipe-study] .log-view:has(> .study-linked-comparison) .log-view-tastes {margin-block:2px 4px}
+}
 [data-recipe-study] .study-plan-change .small {color:#c6d0c3}
 [data-recipe-study] .study-other-plan {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;padding-block-start:6px;border-top:1px solid #68776c;margin:8px 0 0;font-size:12px;color:#c6d0c3}
 [data-recipe-study] .study-other-plan strong {color:#f7f5ea}

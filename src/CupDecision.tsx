@@ -529,8 +529,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         {waterTrialMessage[waterTrial]} Одна проба не объясняет разницу во вкусе.
       </p>}
       {comparison.switchSummary && <p>{comparison.switchSummary}</p>}
-      {!waterTrial && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
+      {!waterTrial && !comparisonNearTaste && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
       {study && <CupComparisonSummary first={source} second={log} comparison={comparison} active={comparing && !guidedOpen} />}
+      {!waterTrial && comparisonNearTaste && <p className="small">Одна проба не доказывает причину различия вкуса.</p>}
       {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}

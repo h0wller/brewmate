@@ -1179,6 +1179,13 @@ for (const width of [320,390]) {
       const linked=page.locator('details.study-linked-comparison')
       await expect(linked).toHaveAttribute('open','')
       await expect(linked.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
+      const firstReading=linked.locator('.study-paired-readings strong').first()
+      // The first real time reading is already on screen on arrival, without scrolling.
+      await expect(firstReading).toBeInViewport({ratio:1})
+      expect(await firstReading.evaluate(el=>{
+        const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return !nav||r.bottom<=nav.top-2
+      })).toBe(true)
       expect(await linked.evaluate(el=>{
         const tasting=document.querySelector('[aria-labelledby="log-tasting"]')
         const decision=document.querySelector('.cup-decision')

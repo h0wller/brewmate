@@ -175,7 +175,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const timerReading = <div className="study-time-fact"><dt>Время по таймеру</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
   const plannedTime = hasPlanTime && <div className="study-time-plan"><dt>Время по плану</dt><dd data-extended-time={study && fmt(planSeconds).length > 5 ? '' : undefined}>{fmt(planSeconds)}</dd>{timeTrack(planSeconds)}</div>
   const methodLabel = typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'
-  const exactIdentityTitle = study && typeof log.beanName === 'string' && log.title === `${log.beanName} · ${methodLabel}`
+  const exactIdentityTitle = study && typeof log.beanName === 'string' && typeof log.title === 'string' &&
+    log.title.replace(/^(?:Проба · )+/, '') === `${log.beanName} · ${methodLabel}`
   const ratingGroup = <>
 <div className="small" id="log-rating">Оценка</div>
         {log.rating !== undefined && reportedRating === undefined && (
