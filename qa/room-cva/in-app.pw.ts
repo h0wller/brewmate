@@ -1543,6 +1543,12 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     await shot(host,'04-host-all-ready')
     await aboveNav(host.getByRole('button',{name:'Начать каппинг'}))
     await host.getByRole('button',{name:'Начать каппинг'}).click()
+    const stageTimer = (page:Page) => page.getByRole('region',{name:'Общий таймер'})
+    await expect(stageTimer(host).getByText('Оцените сухой аромат. Подтвердите заливку.',{exact:true})).toBeVisible()
+    for (const guest of guests) {
+      await expect(stageTimer(guest).getByText('Оцените сухой аромат. Заливку подтвердит ведущий.',{exact:true})).toBeVisible()
+      await expect(stageTimer(guest)).not.toContainText('Подтвердите заливку.')
+    }
     if(study) {
       await expect(host.getByRole('region',{name:'Общий таймер'})).toBeVisible()
       await expect(guests[0].getByRole('region',{name:'Общий таймер'})).toBeVisible()

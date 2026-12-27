@@ -216,6 +216,10 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const submitHintId = useId()
   const ballotBox = useRef<HTMLDivElement>(null)
   const stage = view?.clock?.stageIndex
+  const hint = view?.clock?.current.hint
+  const stageHint = stage === 0 && !view?.progress && hint === 'Оцените сухой аромат. Подтвердите заливку.'
+    ? 'Оцените сухой аромат. Заливку подтвердит ведущий.'
+    : hint
   const readiness = view?.stageReadiness
   const waitingForParticipants = readiness?.ready !== undefined && readiness.ready !== view?.target
   const canSubmit = view?.canSubmit ?? (stage === undefined)
@@ -588,7 +592,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         <RoomStageTimer clock={view.clock} receivedAt={snapshot!.receivedAt} stopped={closed}
           canControl={Boolean(view.progress)} busy={busy} nextBlocked={waitingForParticipants} onAdvance={() => void act('advance')}
           onPause={() => void act(view.clock?.paused ? 'resume' : 'pause')} />
-        {view.clock.current.hint && <p>{view.clock.current.hint}</p>}
+        {stageHint && <p>{stageHint}</p>}
         {view.clock.next && !closed && <p className="small room-next-hint">Далее: {view.clock.next.label}</p>}
         {closed && stage !== undefined && <details>
           <summary>Пройденные этапы</summary>
