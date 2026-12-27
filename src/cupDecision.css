@@ -94,3 +94,37 @@
   background:#f6dfa0;color:#18211f;border:1px solid #9a893d
 }
 .guided-grind-proposal .guided-grinder-confirm {margin:4px 0}
+
+/* A real question, not a mascot badge. Reserve the right-hand stage so that
+   the same living rig can rest beside the decision without covering controls. */
+[data-recipe-study] .study-cup-question {
+  background:var(--study-dark);color:var(--study-reading);
+  border-radius:var(--study-panel-radius);padding:8px 10px;
+  min-inline-size:0;
+}
+[data-recipe-study] .study-cup-question[data-enso-hero] {
+  padding-inline-end:88px;
+}
+[data-recipe-study] .study-cup-question h2 {
+  font-size:clamp(15px,4.6vw,19px);line-height:1.2;margin:0 0 5px;
+  color:var(--study-reading);
+}
+[data-recipe-study] .study-cup-question .guided-answer {gap:5px}
+[data-recipe-study] .study-cup-question .guided-answer button {
+  min-block-size:44px;min-height:44px;border-radius:4px;
+  border:1px solid var(--study-dark-rule);color:var(--study-reading);
+  background:transparent;font-weight:650;
+}
+[data-recipe-study] .study-cup-question .guided-answer button:first-child:not(:disabled) {
+  background:var(--study-yellow);color:var(--study-dark);border-color:var(--study-accent-border);
+}
+[data-recipe-study] .study-cup-question .guided-answer button[aria-pressed=true]:last-child {
+  background:var(--study-reading);color:var(--study-dark);
+}
+[data-recipe-study] .study-cup-question .guided-answer button:focus-visible {
+  outline:2px solid var(--study-yellow);outline-offset:2px;
+}
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .log-view:has(.study-cup-question) > h1 {margin-block:0 2px}
+  [data-recipe-study] .log-view:has(.study-cup-question) > .cup-decision {padding-block-start:4px}
+}

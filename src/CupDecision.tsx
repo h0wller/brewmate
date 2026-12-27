@@ -18,6 +18,7 @@ import { hasUserReportedBrewLogField } from './brewlog/provenance'
 import { TASTE_LABEL } from './brewlog/taste'
 import { findGrinder } from './grinders/catalog'
 import { LivingEnsoCue } from './companion/LivingEnsoCue'
+import { loadSkillLevel, showHints } from './companion/level'
 import { CupComparisonSummary } from './CupComparisonSummary'
 import './cupDecision.css'
 
@@ -102,6 +103,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const [clarify, setClarify] = useState<TasteClarify | undefined>(() =>
     (['sharp', 'soft'] as const).find(value => value === storedTaste?.clarify))
   const proposalAnchor = useRef<HTMLDivElement>(null)
+  const questionAnchor = useRef<HTMLDivElement>(null)
   const [confirmedSameGrinder, setConfirmedSameGrinder] = useState(false)
   const [guidedGrind, setGuidedGrind] = useState(() => typeof storedTaste?.grindDraft === 'string' ? storedTaste.grindDraft.slice(0, 200) : '')
   const guidedHelpId = useId()
@@ -506,6 +508,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
   </div>
+  // One actor owns the current decision. A linked comparison owns its own
+  // observation; a concrete proposal takes over after the user chooses Yes.
+  const questionCard = study && !!feedback && guidedFirst && !doseTrialIntent && !comparisonNearTaste && !guidedOpen && showTrial
+  const questionHero = questionCard && wantsChange !== false && showHints(loadSkillLevel())
   const GoalFrame = guidedFirst ? 'details' : Fragment
   const numericField = trialProposal?.field === 'doseOnlyG' ? 'doseG' : trialProposal?.field === 'doseG' || trialProposal?.field === 'waterG' || trialProposal?.field === 'tempC' ? trialProposal.field : undefined
   const numericSuffix = numericField === 'tempC' ? ' °C' : ' г'
@@ -574,13 +580,18 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   return <>
     {comparisonNearTaste && comparisonPanel}
     <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
-    <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
+    {questionCard ? <div ref={questionAnchor} className="study-cup-question" data-enso-hero={questionHero ? '' : undefined}>
+      <h2 ref={heading} data-enso-target={questionHero ? '' : undefined}>Хочешь улучшить?</h2>
+      {answerRow}
+    </div> : <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
       {doseTrialIntent ? (plan.method === 'v60' ? 'Новая проба V60: один параметр' : 'Новая проба: один параметр') : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочешь улучшить?') : 'Что дальше?'}
-    </h2>
+    </h2>}
+    {study && guidedFirst && <LivingEnsoCue anchor={questionAnchor} stay
+      enabled={questionHero} scene={questionHero ? 'cup-question' : ''} />}
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&
       <p className="small">Для этой чашки выбрано «Не повторять». Чтобы всё же сделать пробу, сначала измените свой выбор.</p>}
-    {!selectedGoal && answerRow}
+    {!questionCard && !selectedGoal && answerRow}
     {guidedFirst && doseTrialIntent && wantsChange === false && showTrial && <button type="button" className="btn secondary" onClick={() => answerChange(true)}>Выбрать другую цель</button>}
     {guidedFirst && decision === 'Не повторять' && !doseTrialIntent &&
       <p className="small">Выбрано «Не повторять». Чтобы открыть новую пробу, сначала измени этот выбор.</p>}

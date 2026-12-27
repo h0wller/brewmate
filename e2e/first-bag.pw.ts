@@ -1140,6 +1140,25 @@ for (const width of [320,390]) {
     await expect(page).toHaveURL(/#\/journal\//)
     const logs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
     expect((await logs())[0].durationS).toBeGreaterThan(planS)
+    if (study) {
+      const question=page.locator('.study-cup-question')
+      await expect(question).toBeInViewport({ratio:1})
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+      const actorBox=await actor.locator('.ring-core').boundingBox()
+      expect(actorBox?.width??0).toBeGreaterThanOrEqual(45)
+      await page.screenshot({path:info.outputPath('05-enso-question.png')})
+      for (const answer of ['Да','Нет']) {
+        const control=question.getByRole('button',{name:answer,exact:true})
+        await expect(control).toBeInViewport({ratio:1})
+        expect(await control.evaluate(el=>{
+          const r=el.getBoundingClientRect()
+          return r.height>=44 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+        })).toBe(true)
+      }
+    }
     await capture('05-receipt')
     if (study) {
       const feedback=page.locator('details.study-cup-feedback')
@@ -1168,6 +1187,8 @@ for (const width of [320,390]) {
       await expect(feedback.getByLabel('Заметка о вкусе или следующей пробе')).toBeVisible()
       await capture('05a-cup-feedback')
       await disclosure.click()
+      await button('Нет').click()
+      await expect(actor).toHaveCount(0)
     }
     await button('Горько').click()
     await button('Да').click()

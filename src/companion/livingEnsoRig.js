@@ -66,7 +66,7 @@ function drawWalk(a,ms,staticDock=false){
 }
 function clearPointer(){pointerRig.style.display='none';if(app.route!=='compare')clearWalk();for(const p of [brace,braceFoot,arm,rod,rodDetail,handle,collar,finger,crease,gripPalm,gripFold,impactMark,tipShadow,glassReflection])p.setAttribute('d','');toolLength=0;}
 function textRect(node){let r=new Range();r.selectNodeContents(node);return r.getBoundingClientRect()}
-function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const dock=p.right-23,workX=Math.min(dock-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<28||target.y>innerHeight-58||dock>innerWidth||target.x+30>dock)return null;return {x:dock,y:target.y,scale:small?.82:.97,left:0,top:0,bottom:p.bottom,workX,workY:target.y,target,small,delta:target};}
+function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const hero=card.hasAttribute('data-enso-hero'),dock=p.right-(hero?42:23),workX=hero?dock:Math.min(dock-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<28||target.y>innerHeight-58||dock>innerWidth||target.x+(hero?35:30)>dock)return null;const y=hero?p.top+p.height/2:target.y;if(hero&&(y-39<0||y+39>innerHeight-58))return null;return {x:dock,y,scale:hero?(small?1.25:1.35):(small?.82:.97),left:0,top:0,bottom:p.bottom,workX,workY:hero?y:target.y,target,small,delta:target};}
 function placeCompare(){const a=compareAnchor();if(!a)return;const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();}
 const mix=(a,b,t)=>a+(b-a)*t;
 function gapAt(t){const keys=[[.30,68],[.37,30],[.45,8],[.49,0],[.525,0],[.56,8],[.62,8],[.66,0],[.69,0],[.73,9],[.80,35],[.86,80]];if(t<=keys[0][0])return keys[0][1];for(let i=1;i<keys.length;i++)if(t<=keys[i][0])return mix(keys[i-1][1],keys[i][1],ease((t-keys[i-1][0])/(keys[i][0]-keys[i-1][0])));return 80;}
@@ -161,7 +161,7 @@ function tryShow(){
   // Wait for the real action to be on-screen (and above fixed navigation).
   // Never consume an off-screen cue; show it once when the user reaches it.
   if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change'));companion.hidden=false;placeCompare();
+  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question'));companion.hidden=false;placeCompare();
   if(reduced.matches||typeof companion.animate!=='function'){if(!stay)endTimer=setTimeout(stop,1800);return;}
   if(again)return;
   noticeCompare();if(!stay)endTimer=setTimeout(stop,4900);
