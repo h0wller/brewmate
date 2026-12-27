@@ -158,3 +158,79 @@ Pinned v7 actual terminate() calls terminateWorker directly and resolves; an
 opaque never-returning initialization handle is still a documented blocker.
 This proof is restricted to the isolated benchmark and its measured desktop
 environment. The production library and application lifetime have not changed.
+
+## Private corpus intake (27 Dec; real labels NOT RUN)
+
+The fixed synthetic baseline above is unchanged. The new pilot mode lets an
+operator evaluate authorized package photos without committing images,
+transcriptions, raw results or filenames. It does **not** make a real dataset
+and does not clear the production STOP. Use the same computer for runner and
+corpus. The server binds to loopback only; images are not copied into Vite
+public/dist or uploaded; each read checks the original SHA-256. Playwright
+contexts (including the lab cache) are ephemeral. Do not expose this lab on a
+LAN, static host or Preview. Do not upload the raw evidence.
+
+Put a private `manifest.json` beside the JPEG/PNG files outside the repository.
+For each **distinct physical label** choose a pseudonymous `id` and `labelKey`;
+multiple photos of one label do not increase the count. Record owner-photo or
+permission-granted before using a real photo. Transcribe the visible text and
+mark `textComplete: false` if not complete (excluded from CER). Annotate all five
+fields explicitly; an ambiguous field must stay blank, not be guessed. Date
+values use the parser's ISO date, process uses its canonical label. No metadata
+inferred from a roaster's product listing if not printed on the selected label.
+
+Manifest example (illustrative, not a real corpus, hash intentionally omitted):
+
+```json
+{
+  "version": 1,
+  "kind": "real",
+  "labels": [{
+    "id": "label-001", "labelKey": "physical-001", "file": "001.jpg",
+    "sha256": "REPLACE_WITH_FILE_SHA256", "permission": "owner-photo",
+    "script": "mixed", "conditions": ["glare", "small-print"],
+    "text": "Visible label text", "textComplete": false,
+    "annotation": {
+      "name": {"state": "present", "value": "Visible label text"},
+      "origin": {"state": "absent", "value": null},
+      "variety": {"state": "ambiguous", "value": null},
+      "process": {"state": "absent", "value": null},
+      "roastDate": {"state": "absent", "value": null}
+    }
+  }]
+}
+```
+
+Real mode requires 50–200 independently annotated distinct labels, unique
+photo SHA-256, RU/EN/mixed and glare/small-print coverage; this is a minimum,
+not proof of a statistically representative sample. Synthetic mode accepts
+2–200 and is always tagged synthetic. Allowed conditions: clear/glare/
+small-print/curved/low-contrast/rotation. Never reclassify synthetic as real.
+Actual photo rights/identity and annotation accuracy require separate review.
+
+```sh
+npm run prepare-assets
+npm test
+npm run build
+PILOT_MANIFEST=/absolute/private/manifest.json WARM_REPEATS=2 npm run bench
+npm run pilot-summary
+```
+
+`private-pilot/evidence.json` is ignored and local only, with raw fields,
+transcription-derived grades and detailed errors. `pilot-summary` prints a
+redacted aggregate without label IDs, raw text, hashes or values, including
+failed/missing/duplicate trials, pairwise exactness, CER on complete
+transcriptions, ambiguous false fill separately, median/p95 of successful
+reads and network counters. A runtime comparison with errors is not a speed
+success. Report is not release acceptance. Run original synthetic benchmark
+separately for the lifecycle checks; private corpus mode does not repeat those
+synthetic-only tests. No physical phone/memory/idle or actual 50-label result
+claimed here.
+
+`npm run pilot-smoke` exercises the new intake and actual browser OCR on three
+existing **synthetic** fixtures, one warm repetition and one offline pass per
+engine; it refuses missing, unequal or failed observations. It uses a temporary
+corpus, then removes the images. Local validation on this change: 31/31 Node
+checks, experiment build and diff-check PASS. Browser smoke NOT RUN: local
+Chromium wrapper binary missing, Playwright pinned browser download HTTP 403.
+Do not treat the previous browser benchmark as proof of this new intake path.

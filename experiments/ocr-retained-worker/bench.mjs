@@ -16,7 +16,7 @@ const sha=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-
 async function fileFor(id){
  const f=manifest.find(s=>s.id===id);if(!f)throw Error('Unknown fixture');
  const raw=await (await fetch(f.url)).arrayBuffer();
- return {f,file:new File([raw],id+'.png',{type:'image/png'})};
+ return {f,file:new File([raw],id+(f.mime==='image/jpeg'?'.jpg':'.png'),{type:f.mime??'image/png'})};
 }
 async function run(id,which,signal){
  const {f,file}=await fileFor(id);const start=performance.now();
@@ -27,7 +27,7 @@ async function run(id,which,signal){
   const ocrMs=performance.now()-ocrStart;
   const t=performance.now(),fields=localLabelFields(rawResult.text),parserMs=performance.now()-t,totalMs=performance.now()-start;
   const jpegHash=await sha(new TextEncoder().encode(jpeg));
-  return {id,engine:which,status:'ok',jpegHash,prepMs,ocrMs,parserMs,totalMs,rawResult,fields,fieldScores:scoreFields(f.expected,fields),textScore:scoreText(f.text,rawResult.text),readerStatus:which==='retained'?reader.status():null};
+  return {id,engine:which,status:'ok',jpegHash,prepMs,ocrMs,parserMs,totalMs,rawResult,fields,fieldScores:scoreFields(f.expected,fields),textScore:f.textComplete===false?null:scoreText(f.text,rawResult.text),readerStatus:which==='retained'?reader.status():null};
  }catch(e){return {id,engine:which,status:'error',name:e?.name,error:String(e?.message??e)+'\n'+String(e?.stack??''),totalMs:performance.now()-start,readerStatus:which==='retained'?reader.status():null};}
 }
 button.onclick=async()=>{
