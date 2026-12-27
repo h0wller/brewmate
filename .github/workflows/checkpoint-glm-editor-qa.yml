@@ -1,0 +1,133 @@
+# One-time, branch-only QA. Do not integrate this workflow into main or #537.
+name: Checkpoint editor targeted QA
+on:
+  push:
+    branches: [checkpoint/glm-core-editor-integration]
+    paths: ['.github/workflows/checkpoint-glm-editor-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: checkpoint-glm-editor-qa
+  cancel-in-progress: false
+jobs:
+  off-repro:
+    name: OFF PWA (${{ matrix.revision.name }})
+    runs-on: windows-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        revision:
+          - { name: baseline, sha: '43803bccaaba04b49b4db089cb2415d9309d109e', tree: '47870e4b46f9f4893eed4bd674a744537067bf26' }
+          - { name: candidate, sha: 'b027831d9fa7dee6bb78952e1b5eaadd1b238759', tree: '9fd5f8f5c08dd0595bae2f1ad6d9af4a7e6da82f' }
+    env:
+      VITE_BM_RECIPE_STUDY: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision.sha }}
+          persist-credentials: false
+      - name: Confirm exact source identity
+        shell: pwsh
+        run: |
+          $head = git rev-parse HEAD
+          $tree = git rev-parse 'HEAD^{tree}'
+          Write-Host "Source $head / tree $tree"
+          if ($head -ne '${{ matrix.revision.sha }}' -or $tree -ne '${{ matrix.revision.tree }}') { throw 'Unexpected source identity' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install chromium
+      - name: Reproduce only seven archived failures
+        shell: pwsh
+        run: |
+          $files = @('e2e/first-bag.pw.ts','e2e/switch-next.pw.ts','e2e/v60-offline-repeat.pw.ts','e2e/v60-series.pw.ts')
+          $grep = 'updated bean glossary survives a cold offline launch|Switch two cups without a bean, compare and cold offline repeat|three paused V60 trials keep separate clocks and plans across cold offline restart|custom V60 from the first bag survives a cold offline restart|linked V60 series counts comparable choices offline and reopens one idle plan'
+          $listed = & npx.cmd playwright test @files --grep $grep --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $listed | Write-Host
+          if (($listed | Out-String) -notmatch 'Total: 7 tests in 4 files') { throw 'Expected exactly 7 tests' }
+          & npx.cmd playwright test @files --grep $grep --output=t
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: off-${{ matrix.revision.name }}-failure-evidence
+          path: |
+            t/**/test-failed-*.png
+            t/**/error-context.md
+            t/**/trace.zip
+          retention-days: 1
+          if-no-files-found: ignore
+  on-editor:
+    name: ON editor and Enso (Chromium/WebKit)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VITE_BM_RECIPE_STUDY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b027831d9fa7dee6bb78952e1b5eaadd1b238759
+          persist-credentials: false
+      - name: Confirm exact source identity
+        shell: pwsh
+        run: |
+          $head = git rev-parse HEAD
+          $tree = git rev-parse 'HEAD^{tree}'
+          Write-Host "Source $head / tree $tree"
+          if ($head -ne 'b027831d9fa7dee6bb78952e1b5eaadd1b238759' -or $tree -ne '9fd5f8f5c08dd0595bae2f1ad6d9af4a7e6da82f') { throw 'Unexpected source identity' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - id: browsers
+        run: npx playwright install chromium webkit
+      - name: Compact editor, planned water, native select at both widths
+        shell: pwsh
+        run: |
+          $listed = & npx.cmd playwright test --config playwright.recipe-clicks.config.ts e2e/recipe-editor-form.pw.ts --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $listed | Write-Host
+          if (($listed | Out-String) -notmatch 'Total: 12 tests in 1 file') { throw 'Expected exactly 12 editor tests' }
+          & npx.cmd playwright test --config playwright.recipe-clicks.config.ts e2e/recipe-editor-form.pw.ts --output=e
+          exit $LASTEXITCODE
+      - name: Independent existing cup paths in both browser engines
+        if: always() && !cancelled() && steps.browsers.outcome == 'success'
+        shell: pwsh
+        run: |
+          @'
+          import { defineConfig, devices } from '@playwright/test'
+          import config from './playwright.config'
+          export default defineConfig({
+            ...config,
+            testMatch: '**/in-cup-trial.pw.ts',
+            projects: [
+              { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+              { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+            ],
+          })
+          '@ | Set-Content -Encoding utf8 playwright.checkpoint-flow.config.ts
+          Get-Content playwright.checkpoint-flow.config.ts
+          $grep = 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice'
+          $listed = & npx.cmd playwright test --config playwright.checkpoint-flow.config.ts --grep $grep --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $listed | Write-Host
+          if (($listed | Out-String) -notmatch 'Total: 12 tests in 1 file') { throw 'Expected exactly 12 cup tests' }
+          & npx.cmd playwright test --config playwright.checkpoint-flow.config.ts --grep $grep --output=f
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: exact-b027831-editor-cup-evidence
+          path: |
+            playwright.checkpoint-flow.config.ts
+            e/**/*.png
+            e/**/error-context.md
+            e/**/trace.zip
+            f/**/*.png
+            f/**/error-context.md
+            f/**/trace.zip
+          retention-days: 1
+          if-no-files-found: error
