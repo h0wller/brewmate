@@ -110,7 +110,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     catch { /* Session storage can be unavailable; the cup itself is still saved. */ }
   }, [tasteKey, liked, improve, clarify, guidedGrind, guidedFirst, decision, wantsChange])
   const recordedTaste = hasUserReportedBrewLogField(log, 'taste') ? log.taste : undefined
-  const effectiveImprove = improve ?? (guidedFirst ? undefined : improveFromTaste(recordedTaste))
+  // Guided flow: a concrete recorded taste is the goal once the user asks to improve; «Баланс» stays a choice.
+  const autoGoal = !guidedFirst || (!doseTrialIntent && (wantsChange ?? decision === 'Доработать'))
+  const effectiveImprove = improve ?? (autoGoal ? improveFromTaste(recordedTaste) : undefined)
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify }
   const heading = useRef<HTMLHeadingElement>(null)
   const goalDetails = useRef<HTMLDetailsElement>(null)
@@ -436,6 +438,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const answerChange = (yes: boolean) => {
     setWantsChange(yes)
     setError('')
+    if (yes && guidedFirst && improveFromTaste(recordedTaste)) focusGoal.current = true
     if (yes && decision !== 'Доработать') {
       setImprove(undefined)
       setClarify(undefined)
@@ -544,7 +547,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </select>
       </label>}
     {resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => resumeExact(pending.id)}>Продолжить пробу · {trialLabel(pending)}</button>}
-    {study && guidedFirst && <LivingEnsoCue anchor={proposalAnchor}
+    {study && guidedFirst && <LivingEnsoCue anchor={proposalAnchor} stay
       enabled={guidedOpen && !!(trialProposal || guidedGrindProposal)}
       scene={guidedOpen && (trialProposal || guidedGrindProposal) ? `proposal:${effectiveImprove}:${clarify ?? ''}` : ''} />}
     {guidedOpen && <div className="taste-guided" aria-label="Следующая проба">

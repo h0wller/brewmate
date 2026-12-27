@@ -2,7 +2,7 @@
 // SHA256 of source archive: ef35fd98330df3018c6ce689fa2ce6f5e77d4919fcff2fe6d72638c292564b33.
 // Authored rig geometry, gaze, glass taps and hand-walk timeline retained.
 // The caller supplies real app state and an explicit mounted action anchor.
-export function mountLivingEnso(anchor, instanceId) {
+export function mountLivingEnso(anchor, instanceId, stay = false) {
 const app={route:"compare",initiative:true,breathe:true}, reduced=matchMedia("(prefers-reduced-motion: reduce)"); const svgNS="http://www.w3.org/2000/svg", ensoSize=58; const clamp01=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clamp01(x);return x*x*(3-2*x)}; const pose=(x,y,r=0,sx=1,sy=sx)=>`translate(${(x-ensoSize/2).toFixed(2)}px,${(y-ensoSize/2).toFixed(2)}px) scale(${sx},${sy}) rotate(${r}deg)`;
 const companion=document.createElement("div");companion.className="living-enso"; companion.dataset.livingEnso="";companion.hidden=true;companion.setAttribute("aria-hidden","true");document.body.append(companion);
 const ringPath=(()=>{const a=[];for(let i=0;i<120;i++){let t=i/119,th=(70+327*t)*Math.PI/180,w=5.5+17*Math.sin(Math.PI*t)+4*t;a.push({x:150+72*Math.cos(th),y:150+71*Math.sin(th),dx:Math.cos(th)*w*.62,dy:Math.sin(th)*w*.62,tx:-Math.sin(th)*w*.62,ty:Math.cos(th)*w*.62})};const fmt=(x,y)=>x.toFixed(2)+','+y.toFixed(2);const first=a[0],last=a.at(-1),outer=a.map(p=>fmt(p.x+p.dx,p.y+p.dy)),inner=a.slice().reverse().map(p=>fmt(p.x-p.dx,p.y-p.dy));return 'M'+outer.join(' L')+' Q'+fmt(last.x+last.tx,last.y+last.ty)+' '+inner.join(' L')+' Q'+fmt(first.x-first.tx,first.y-first.ty)+' '+outer[0]+' Z'})();
@@ -149,27 +149,30 @@ const audience=ease((ms-2260)/245)*(1-ease((ms-4700)/200)),attention=ease(t/.08)
 if(ms>=4700&&ms<RECOVER_END){const lead=ease((ms-4700)/135),relax=1-ease((ms-WALK_END)/270);drawCompareEyes({x:a.left+a.x+14,y:a.top+a.y},.72*lead*relax,0,0)}else drawCompareEyes(a.target,attention,0,audience,ease((ms-3880)/55)*(1-ease((ms-3980)/90)));
 drawWalk(a,ms);
 // No pointer tracking: this is a finite authored eye movement towards the viewer.
-compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();companion.hidden=true}},()=>{});}
+compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();if(stay)placeCompare();else companion.hidden=true}},()=>{});}
 let previous="",endTimer=0,pendingTimer=0,disposed=false;
 const seen=new Set();
 function stop(){clearTimeout(endTimer);clearTimeout(pendingTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();companion.hidden=true;}
 function tryShow(){
-  if(disposed||!previous||seen.has(previous)||document.hidden)return;
+  if(disposed||!previous||(seen.has(previous)&&!stay)||document.hidden)return;
   // Wait for the real action to be on-screen (and above fixed navigation).
   // Never consume an off-screen cue; show it once when the user reaches it.
   if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock'));companion.hidden=false;placeCompare();
-  if(reduced.matches||typeof companion.animate!=='function'){endTimer=setTimeout(stop,1800);return;}
-  noticeCompare();endTimer=setTimeout(stop,4900);
+  const again=seen.has(previous);seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock'));companion.hidden=false;placeCompare();
+  if(reduced.matches||typeof companion.animate!=='function'){if(!stay)endTimer=setTimeout(stop,1800);return;}
+  if(again)return;
+  noticeCompare();if(!stay)endTimer=setTimeout(stop,4900);
 }
-function schedule(){clearTimeout(pendingTimer);if(previous&&!seen.has(previous)&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
+function schedule(){clearTimeout(pendingTimer);if(previous&&(stay||!seen.has(previous))&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
 function update(key){if(disposed||key===previous)return;previous=key;stop();schedule();}
+// A resting companion steps aside for input or layout changes and returns to the anchor's new place.
 function onScroll(){stop();schedule();}
+const onInput=stay?onScroll:stop;
 const events=["pointerdown","wheel","touchstart","keydown"];
-for(const name of events)document.addEventListener(name,stop,{capture:true,passive:true});
+for(const name of events)document.addEventListener(name,onInput,{capture:true,passive:true});
 document.addEventListener("scroll",onScroll,{capture:true,passive:true});
 window.addEventListener("resize",onScroll);
 const visibility=()=>{if(document.hidden)stop();else schedule()};
 document.addEventListener("visibilitychange",visibility);reduced.addEventListener("change",stop);
-return {update,dispose(){if(disposed)return;disposed=true;stop();for(const name of events)document.removeEventListener(name,stop,true);document.removeEventListener("scroll",onScroll,true);window.removeEventListener("resize",onScroll);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",stop);companion.remove();}};
+return {update,dispose(){if(disposed)return;disposed=true;stop();for(const name of events)document.removeEventListener(name,onInput,true);document.removeEventListener("scroll",onScroll,true);window.removeEventListener("resize",onScroll);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",stop);companion.remove();}};
 }
