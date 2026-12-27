@@ -542,7 +542,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
   /* Idle Switch already displays 0:00 and the planned duration. On short
      phones omit the duplicate ruler only until Start, so the real action,
      capacity check and primary control can stay together without overlap. */
-  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial {padding-block:3px 4px;margin-block-end:3px}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial {padding-block:2px 3px;margin-block-end:3px}
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-clock-main {margin:0}
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-clock-main .time {font-size:35px}
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial-heading {line-height:1.15}
@@ -550,6 +550,9 @@ html[data-bmux][data-recipe-study="recipe32"] {
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .now {padding-block:5px;margin-block-end:3px}
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-action-kicker {margin-block-end:2px}
   [data-recipe-study] .guided-clock[data-compact-switch-ready] .study-target {margin-block-start:3px;padding-block-start:3px}
+  /* Leave real clearance above fixed navigation across platform font metrics.
+     Keep the full safety text and a touch target of at least 44px. */
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] > .btn {padding-block:10px;min-block-size:45px;margin-block-start:0}
 }
 
 /* One visual action vocabulary, not a row of tiny browser triangles. Native

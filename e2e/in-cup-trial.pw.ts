@@ -234,7 +234,7 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
           return el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2))
         })
         return hit && startBox.height >= 44 && capacityBox.y >= 0 && capacityBox.y + capacityBox.height <= startBox.y + 1
-          && startBox.y + startBox.height <= navigationBox.y + 1
+          && startBox.y + startBox.height <= navigationBox.y - 4
       }
       await expect.poll(viewportFit).toBe(true)
     }
