@@ -4,6 +4,7 @@ import { selectSeries } from './brewlog/series'
 import { isLinkedGrindTrial, isRepeatOf, linkSource, readDecision, trialSource, unfinishedTrials } from './brewlog/cupDecision'
 import { PWAUpdatePrompt } from './pwa/PWAUpdatePrompt'
 import { Icon } from './ui/shell/Icon'
+import { ShareRecipe } from './coffeejson/ShareRecipe'
 import './today.css'
 import { StudyMasthead } from './StudyMasthead'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -1035,6 +1036,7 @@ export default function App() {
                   <div className="meta">{planValue(r, 'doseG', ' г') ?? 'Доза не указана'} · {planValue(r, 'waterG', ' г воды') ?? 'Вода не указана'} · {planValue(r, 'tempC', '°C') ?? 'Температура не указана'}{r.grind ? ` · ${formatGrind(r.grind)}` : ''}</div>
                   {plannedWater && <div className="meta">Вода по плану: {plannedWater.name}</div>}
                 </a>
+                <ShareRecipe recipe={r} />
                 <button type="button" className={'heart library-record-action' + (r.favorite ? ' on' : '')}
                   aria-label={r.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!r.favorite}
                   onClick={() => {
