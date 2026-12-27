@@ -142,6 +142,10 @@ function RoomResultsShare({view}:{view:LobbyView}) {
   </div>
 }
 
+// fetch rejects with TypeError offline and with TimeoutError/AbortError on a slow link.
+const isNetworkError = (error:unknown) => !(error instanceof Error) || error instanceof TypeError ||
+  error.name === 'TimeoutError' || error.name === 'AbortError'
+
 export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;canJoin?:boolean}) {
   const activityOwner = useRef({})
   const [snapshot,setSnapshot] = useState<{view: LobbyView; receivedAt: number}>()
@@ -165,7 +169,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const showResults = hasResults && openPanel !== 'stages'
   const [notice,setNotice] = useState('')
   const blockedWrite = useRef(false)
-  const noticeStage = useRef<number|undefined>(undefined)
+  const commandState = useRef('')
+  const commandError = useRef('')
   const [archiveStatus,setArchiveStatus] = useState<'saving'|'saved'|'failed'>()
   const archiveQueue = useRef<Promise<boolean>|undefined>(undefined)
   const archiveFailed = useRef(false)
@@ -193,9 +198,13 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   },[id])
   const acceptSnapshot = useCallback((value: LobbyView) => {
     setSnapshot({ view:value, receivedAt:performance.now() })
-    // A command error belongs to the stage it happened on.
-    if (value.clock?.stageIndex !== noticeStage.current && !blockedWrite.current) setNotice('')
-    noticeStage.current = value.clock?.stageIndex
+    // A command error stays until the room or this taster's state moves on; draft errors are not touched.
+    const state = [value.clock?.stageIndex,value.stageReadiness?.ownReady,value.submitted,value.phase].join()
+    if (state !== commandState.current) {
+      const stale = commandError.current
+      setNotice(current => current === stale ? '' : current)
+    }
+    commandState.current = state
     if (!value.revealed && !value.cancelled) setRoomActivity(activityOwner.current,true)
     if (value.revealed && (value.results || value.descriptiveResults)) void archive(value)
     if (value.cancelled) {
@@ -283,7 +292,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
           }
         } catch (error) {
           if (!stopped && revision === generation.current && error instanceof RoomExpiredError) { expire(); return }
-          if (!stopped && revision === generation.current) setConnectionNotice(error instanceof Error && !(error instanceof TypeError) ? error.message : 'Нет связи с комнатой. Подключитесь к интернету, комната откроется автоматически.')
+          if (!stopped && revision === generation.current) setConnectionNotice(!isNetworkError(error) ? (error as Error).message : 'Нет связи с комнатой. Подключитесь к интернету, комната откроется автоматически.')
         }
       }
       if (!stopped) next = setTimeout(() => void poll(),document.visibilityState === 'visible' ? 3500 : 8000)
@@ -347,10 +356,10 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     }
     catch (error) {
       if (error instanceof RoomExpiredError) expire()
-      // A network failure clears itself on the next successful poll.
-      else if (!(error instanceof Error) || error instanceof TypeError || error.name === 'TimeoutError')
-        setConnectionNotice('Нет связи с комнатой. Действие не подтверждено — повторите, когда связь вернётся.')
-      else setNotice(error.message)
+      else {
+        commandError.current = isNetworkError(error) ? 'Нет связи с комнатой. Действие не подтверждено — повторите, когда связь вернётся.' : (error as Error).message
+        setNotice(commandError.current)
+      }
     }
     finally { working.current = false; setBusy(false) }
   }

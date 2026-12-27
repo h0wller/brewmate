@@ -324,7 +324,8 @@ it('requires explicit current-pass readiness in newly created rooms, without exp
   expect(await f.api.room(id,hostKey,'read')).toMatchObject({body:{stageReadiness:{stageIndex:4,ownReady:false,ready:0,people:[{number:1,ready:false},{number:2,ready:false}]}}})
   expect(await f.api.room(id,hostKey,'advance',{stageIndex:4})).toMatchObject({status:409,body:{code:'stage-not-ready'}})
   // Each seat learns only its own number, so "участник 2 готов" means something.
-  expect(await f.api.room(id,a,'read')).toMatchObject({body:{stageReadiness:{ownNumber:expect.any(Number)}}})
+  expect(await f.api.room(id,a,'read')).toMatchObject({body:{stageReadiness:{ownNumber:2}}})
+  expect(await f.api.room(id,hostKey,'read')).toMatchObject({body:{stageReadiness:{ownNumber:1}}})
   expect(await f.api.room(id,b,'ready',{stageIndex:4,ready:true})).toMatchObject({status:403})
   expect(await f.api.room(id,a,'ready',{stageIndex:3,ready:true})).toMatchObject({status:409})
   const [host,guest] = await Promise.all([

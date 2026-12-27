@@ -1321,7 +1321,7 @@ test('readiness passes wait for everyone and survive reload, offline, undo and h
     await readyButton(a).click()
     await expect(count(1)).toBeVisible()
 
-    // Lost connection: Russian message next to the button, gone once the room is reachable again.
+    // Lost connection: Russian message next to the button, kept until the taster acts.
     await b.context().setOffline(true)
     await readyButton(b).click()
     const lost = b.getByRole('status').filter({hasText:'Нет связи с комнатой'})
@@ -1331,7 +1331,14 @@ test('readiness passes wait for everyone and survive reload, offline, undo and h
     await b.screenshot({path:info.outputPath('3-b-offline-viewport.png')})
     await expect(count(1)).toBeVisible()
     await b.context().setOffline(false)
-    await expect(lost).toHaveCount(0,{timeout:12_000})
+    // A later successful poll must not erase the only sign that the press failed.
+    await b.waitForTimeout(5_000)
+    await expect(lost).toBeVisible()
+    await readyButton(b).click()
+    await expect(count(2)).toBeVisible()
+    await expect(lost).toHaveCount(0)
+    await undo(b).click()
+    await expect(count(1)).toBeVisible()
 
     // A press that reaches the server after the host moved on must not mark the new pass.
     let release = () => {}
@@ -1358,7 +1365,17 @@ test('readiness passes wait for everyone and survive reload, offline, undo and h
     await expect(nextStage(host)).toBeEnabled()
     await scoresHidden()
     await shot('5-pass2-all-ready')
+    // An unreadable draft is not a command error: a new stage must not hide it.
+    const draftKey = 'bm-room-draft:' + a.url().split('/').at(-1)
+    const saved = await a.evaluate(key => { const raw = localStorage.getItem(key); localStorage.setItem(key,'broken'); return raw },draftKey)
+    await a.reload()
+    const unreadable = a.getByText('Не удалось прочитать черновик.',{exact:false})
+    await expect(unreadable).toBeVisible()
     await nextStage(host).click()
+    await expect(a.getByRole('heading',{name:'Дегустация · третий проход'})).toBeVisible({timeout:12_000})
+    await expect(unreadable).toBeVisible()
+    await a.evaluate(([key,raw]) => raw === null ? localStorage.removeItem(key!) : localStorage.setItem(key!,raw),[draftKey,saved] as const)
+    await a.getByRole('button',{name:'Открыть мою карточку'}).click()
 
     for (const page of [host,a,b]) await ballot(page,'7')
     await host.getByRole('button',{name:'Открыть результаты'}).click()
