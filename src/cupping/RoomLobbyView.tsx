@@ -163,6 +163,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const affectiveFields = reviewAffective ? {indices:[0,1,2,3,4,5,6,7],showReview:true} : fields
   const hasFields = stage === undefined || fields !== undefined
   const showResults = hasResults && openPanel !== 'stages'
+  const [notice,setNotice] = useState('')
+  const blockedWrite = useRef(false)
+  const noticeStage = useRef<number|undefined>(undefined)
   const [archiveStatus,setArchiveStatus] = useState<'saving'|'saved'|'failed'>()
   const archiveQueue = useRef<Promise<boolean>|undefined>(undefined)
   const archiveFailed = useRef(false)
@@ -190,6 +193,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   },[id])
   const acceptSnapshot = useCallback((value: LobbyView) => {
     setSnapshot({ view:value, receivedAt:performance.now() })
+    // A command error belongs to the stage it happened on.
+    if (value.clock?.stageIndex !== noticeStage.current && !blockedWrite.current) setNotice('')
+    noticeStage.current = value.clock?.stageIndex
     if (!value.revealed && !value.cancelled) setRoomActivity(activityOwner.current,true)
     if (value.revealed && (value.results || value.descriptiveResults)) void archive(value)
     if (value.cancelled) {
@@ -213,7 +219,6 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     if (stage !== undefined && stage !== previousStage.current && !closed) stageHeading.current?.focus()
     previousStage.current = stage
   },[stage,closed])
-  const [notice,setNotice] = useState('')
   const [connectionNotice,setConnectionNotice] = useState('')
   const [busy,setBusy] = useState(false)
   const [draft,setDraft] = useState<RoomCvaDraft[]>()
@@ -221,7 +226,6 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const draftRaw = useRef<string|null>(null)
   const draftAttempted = useRef(false)
   const draftQueue = useRef<Promise<void>>(Promise.resolve())
-  const blockedWrite = useRef(false)
   const [draftPending,setDraftPending] = useState(false)
   const pendingWrite = useRef(false)
   const [draftFailed,setDraftFailed] = useState(false)
@@ -341,7 +345,13 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       setConnectionNotice('')
       if (action === 'reveal') setPanel('results')
     }
-    catch (error) { if (error instanceof RoomExpiredError) expire(); else setNotice(error instanceof Error ? error.message : 'Нет связи с комнатой.') }
+    catch (error) {
+      if (error instanceof RoomExpiredError) expire()
+      // A network failure clears itself on the next successful poll.
+      else if (!(error instanceof Error) || error instanceof TypeError || error.name === 'TimeoutError')
+        setConnectionNotice('Нет связи с комнатой. Действие не подтверждено — повторите, когда связь вернётся.')
+      else setNotice(error.message)
+    }
     finally { working.current = false; setBusy(false) }
   }
 
@@ -419,6 +429,9 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     })
   }
 
+  const message = notice || connectionNotice
+  // While the readiness button is on screen the message sits beside it, not under the tab bar.
+  const readyBlock = Boolean(view?.joinedAsParticipant && view.phase === 'running' && !showResults && draft && hasFields && readiness && !view.submitted && !closed)
   const draftRecovery = draftFailed && draft && <section aria-label="Восстановление черновика">
     <p>Текущая карточка не подтверждена в хранилище. Скачайте её, повторите сохранение или откройте сохранённые оценки.</p>
     <button type="button" className="btn secondary" disabled={draftPending} onClick={retryDraft}>Повторить сохранение</button>
@@ -512,7 +525,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       </section>}
       {readiness?.people && !closed && <section className="room-progress" aria-label="Готовность участников">
         <p role="status">Готовы к следующему проходу: {readiness.ready} из {view.target}</p>
-        <ul>{readiness.people.map(person => <li key={person.number}>Участник {person.number}: {person.ready ? 'готов' : 'ещё оценивает'}</li>)}</ul>
+        <ul>{readiness.people.map(person => <li key={person.number}>Участник {person.number}{person.number === readiness.ownNumber && ' (вы)'}: {person.ready ? 'готов' : 'ещё оценивает'}</li>)}</ul>
         {waitingForParticipants && <button type="button" className="btn secondary" disabled={busy || Boolean(view.clock?.paused)}
           onClick={() => {
             if (window.confirm(`Продолжить без готовности всех участников? Готовы ${readiness.ready} из ${view.target}.`))
@@ -554,6 +567,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
           descriptiveFinal={fields?.showReview} disabled={busy || draftFailed || Boolean(view.submitted || closed || readiness?.ownReady)} onChange={update} />
         </div>
         {readiness && !view.submitted && !closed && <>
+          {readiness.ownNumber && !readiness.people && <p className="small">Вы — участник {readiness.ownNumber}.</p>}
+          {message && <p role="status">{message}</p>}
           {readiness.ownReady && <p role="status">Вы готовы. Ожидаем следующий проход.</p>}
           <button type="button" className="btn" disabled={busy || draftPending || (draftFailed && !readiness.ownReady)} onClick={() => void act('ready',!readiness.ownReady)}>
             {readiness.ownReady ? 'Вернуться к оценке' : 'Готов к следующему проходу'}
@@ -601,7 +616,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         <RoomResultsShare view={view} />
       </section>}
     </>}
-    {(notice || connectionNotice) && <p role="status">{notice || connectionNotice}</p>}
+    {message && !readyBlock && <p role="status">{message}</p>}
   </section>
 }
 

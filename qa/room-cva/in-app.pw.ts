@@ -1261,3 +1261,109 @@ test('expired SCA-104 guest can download exact saved own draft and recover from 
     expect(posts).toBe(0)
   } finally { await context.close() }
 })
+
+test('readiness passes wait for everyone and survive reload, offline, undo and host override (#456)', async ({page:host,browser},info) => {
+  await host.setViewportSize({width:320,height:740})
+  const contexts = await Promise.all([320,390].map(width => browser.newContext({viewport:{width,height:740},hasTouch:true})))
+  const readyButton = (page:Page) => page.getByRole('button',{name:'Готов к следующему проходу'})
+  const undo = (page:Page) => page.getByRole('button',{name:'Вернуться к оценке'})
+  const count = (n:number) => host.getByText('Готовы к следующему проходу: ' + n + ' из 3')
+  try {
+    const [a,b] = await Promise.all(contexts.map(context => context.newPage()))
+    const shot = async (name:string) => {
+      for (const [who,page] of [['host',host],['a',a],['b',b]] as const) {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+        await page.screenshot({path:info.outputPath(name + '-' + who + '.png'),fullPage:true})
+      }
+    }
+    const scoresHidden = async () => {
+      for (const page of [host,a,b]) await expect(page.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+      await expect(host.getByRole('region',{name:'Готовность участников'})).not.toContainText(/балл|оценк[аи]:/)
+    }
+    await host.goto('/#/cupping')
+    const entry = host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('textbox',{name:'Лот 2',exact:true}).fill('Руанда')
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('3')
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite = await readInvite(host)
+    for (const page of [a,b]) {
+      await page.goto(invite)
+      await page.getByRole('button',{name:'Войти участником'}).click()
+      await expect(page.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    }
+    await expect(host.getByText('Дегустаторы: 3 из 3')).toBeVisible()
+    await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await nextStage(host).click()
+    await host.getByRole('dialog',{name:'Разрушить корку?'}).getByRole('button',{name:'Разрушить корку'}).click()
+    await nextStage(host).click()
+    await nextStage(host).click()
+
+    // First pass: host waits, and everyone can tell which row is theirs.
+    for (const page of [a,b]) await expect(readyButton(page)).toBeVisible()
+    await expect(nextStage(host)).toBeDisabled()
+    await expect(host.getByText('Участник 1 (вы): ещё оценивает')).toBeVisible()
+    await expect(a.getByText(/Вы — участник [23]\./)).toBeVisible()
+    const numberA = Number((await a.getByText(/Вы — участник \d/).textContent())!.match(/\d/)![0])
+    await shot('1-pass1')
+
+    await readyButton(a).click()
+    await expect(count(1)).toBeVisible()
+    await expect(host.getByText('Участник ' + numberA + ': готов')).toBeVisible()
+    await a.reload()
+    await expect(undo(a)).toBeVisible()
+    await expect(count(1)).toBeVisible()
+    await shot('2-a-ready-after-reload')
+    await undo(a).click()
+    await expect(count(0)).toBeVisible()
+    await readyButton(a).click()
+    await expect(count(1)).toBeVisible()
+
+    // Lost connection: Russian message next to the button, gone once the room is reachable again.
+    await b.context().setOffline(true)
+    await readyButton(b).click()
+    const lost = b.getByRole('status').filter({hasText:'Нет связи с комнатой'})
+    await expect(lost).toBeVisible()
+    await expect(b.getByText('Failed to fetch')).toHaveCount(0)
+    expect((await lost.boundingBox())!.y).toBeLessThan((await readyButton(b).boundingBox())!.y)
+    await b.screenshot({path:info.outputPath('3-b-offline-viewport.png')})
+    await expect(count(1)).toBeVisible()
+    await b.context().setOffline(false)
+    await expect(lost).toHaveCount(0,{timeout:12_000})
+
+    // A press that reaches the server after the host moved on must not mark the new pass.
+    let release = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    await b.route(/ready/,async route => { await held; await route.continue() })
+    await readyButton(b).click()
+    await readyButton(host).click()
+    await expect(count(2)).toBeVisible()
+    await scoresHidden()
+    host.once('dialog',dialog => void dialog.accept())
+    await host.getByRole('button',{name:'Продолжить без всех'}).click()
+    await expect(count(0)).toBeVisible()
+    release()
+    await expect(b.getByRole('heading',{name:'Дегустация · второй проход'})).toBeVisible({timeout:12_000})
+    await expect(b.getByText('Этап уже изменился',{exact:false})).toHaveCount(0)
+    await expect(count(0)).toBeVisible()
+    await b.unroute(/ready/)
+    await shot('4-pass2')
+
+    // Second pass: all three ready enables the normal button, no override needed.
+    for (const page of [a,b,host]) await readyButton(page).click()
+    await expect(count(3)).toBeVisible()
+    await expect(host.getByRole('button',{name:'Продолжить без всех'})).toHaveCount(0)
+    await expect(nextStage(host)).toBeEnabled()
+    await scoresHidden()
+    await shot('5-pass2-all-ready')
+    await nextStage(host).click()
+
+    for (const page of [host,a,b]) await ballot(page,'7')
+    await host.getByRole('button',{name:'Открыть результаты'}).click()
+    for (const page of [host,a,b])
+      await expect(page.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 3 из 3 карточек.',{timeout:12_000})
+    await shot('6-results')
+  } finally { await Promise.all(contexts.map(context => context.close())) }
+})

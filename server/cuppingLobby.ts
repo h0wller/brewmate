@@ -122,6 +122,7 @@ export function createCuppingLobbyService({
         const ready = current.stageReady
         const stageReadiness = !current.revealed && !current.cancelled && ready && (stage === 4 || stage === 5) ? {
           stageIndex:stage, ownReady: Boolean(own && ready.includes(own.id)),
+          ...(own ? {ownNumber:current.workflow.members.indexOf(own)+1} : {}),
           ...(host ? {ready:current.workflow.members.filter(member => ready.includes(member.id)).length,
             people:current.workflow.members.map((member,index) => ({number:index+1,ready:ready.includes(member.id)}))} : {}),
         } : undefined
