@@ -758,8 +758,12 @@ export default function App() {
         const studyTitle = r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
           r.title.startsWith('Проба · Проба · ') && (r.trial || trialSource({ recipeId: r.id }, logs))
           ? r.title.replace(/^(?:Проба · ){2,}/, 'Проба · ') : r?.title
+        const guidedTimer = !!r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
+          ['v60','hario-switch','moccamaster'].includes(r.method)
+        const compactOrigin = guidedTimer && !grindCaveat
+        const planOrigin = r && <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
         return r ? (
-          <div className="timer-page">
+          <div className={guidedTimer ? "timer-page guided-timer-page" : "timer-page"}>
             <div className="timer-links">
               <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
               <button className="chip" onClick={editRecipe}>{sharedCopy ? 'Зерно и кофемолка' : '✏️ Изменить рецепт'}</button>
@@ -772,9 +776,7 @@ export default function App() {
               }
             }}>{studyTitle}</h1>
             <div className="timer-summary">
-              {document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat
-                ? <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
-                : recipeContext(r,true)}
+              {!compactOrigin && (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
               {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
@@ -797,6 +799,7 @@ export default function App() {
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}
               history={logs} />
+            {compactOrigin && planOrigin}
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }

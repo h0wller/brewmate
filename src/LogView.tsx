@@ -273,11 +273,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         {!study && ratingGroup}
         {optionalFeedback}
       </section>}
-      {guidedReceipt && studyObservation}
 
       <details className="log-view-disclosure">
         <summary>Измерения TDS и EY</summary>
         <div className="log-view-disclosure-body">
+          {guidedReceipt && studyObservation}
           <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
             onSaved={() => setDecisionRevision(revision => revision + 1)} />
         </div>

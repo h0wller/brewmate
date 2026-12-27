@@ -23,6 +23,11 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
   // be treated as an established comparable grind change (see compareCups).
   const manualGrind = comparison.rows.find(row=>row.label==='Помол по плану'&&row.differs)
   const unconfirmedGrind = manualGrind && !comparison.keyChanges.some(row=>row.label===manualGrind.label)
+  const sharedPlan = ['Доза по плану','Вода по плану','Температура по плану'].map(label =>
+    comparison.rows.find(row=>row.label===label && !row.differs && row.first!==undefined && row.first===row.second)?.first)
+  const knownOtherPlan = sharedPlan.filter((value): value is string => typeof value === 'string')
+  const compactSetting = unconfirmedGrind && typeof first.grind?.setting==='string' && typeof second.grind?.setting==='string'
+  const otherPlan = knownOtherPlan.length>0 ? <p className="study-other-plan"><span>Без изменений по плану</span><strong>{knownOtherPlan.join(' · ')}</strong></p> : null
   return <>
     <section className="study-time-pair" aria-label="Длительность по таймеру" ref={cue} data-enso-cue>
       <h3>Время чашек</h3>
@@ -50,10 +55,13 @@ export function CupComparisonSummary({first,second,comparison,active=true}:{
       <ul aria-label="Что изменилось в плане">{comparison.keyChanges.map(row=><li key={row.label}>
         <strong>{row.label}: </strong><span className="study-compare-values"><span>{row.first}</span>{' '}<b aria-hidden="true">→</b>{' '}<span>{row.second}</span></span>
       </li>)}</ul>
+      {otherPlan}
     </section>}
     {unconfirmedGrind&&manualGrind&&<section className="study-plan-change" aria-label="Записанные настройки помола">
       <h3>Записанные настройки помола</h3>
-      <div className="study-compare-values"><span>А · {manualGrind.first}</span><b aria-hidden="true">→</b><span>Б · {manualGrind.second}</span></div>
+      <div className="study-compare-values"><span>{compactSetting?first.grind?.setting:manualGrind.first}</span><b aria-hidden="true">→</b><span>{compactSetting?second.grind?.setting:manualGrind.second}</span></div>
+      {compactSetting && <p className="small">{manualGrind.first} → {manualGrind.second}</p>}
+      {otherPlan}
       <p className="small">Физический профиль не подтверждён: это записи, а не сопоставимые шкалы.</p>
     </section>}
   </>

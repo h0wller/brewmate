@@ -6,7 +6,7 @@ import { switchPlanSummary } from './brewlog/compare'
 import { isRepeatOf, trialSource } from './brewlog/cupDecision'
 import { repeatWaterContext } from './brewlog/repeatWater'
 import { planValue } from './brewlog/repeatPlan'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
@@ -242,10 +242,11 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
       : 'Включи Moccamaster'
     : undefined
 
+  const ClockFrame = ensoClock ? 'div' : Fragment
   const timerFacts = <div className="timer-facts">
-          <span><Icon name="bean" />{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
-          <span><Icon name="water" />{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
-          <span><Icon name="heat" />{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
+          <span>{!ensoClock && <Icon name="bean" />}{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
+          <span>{!ensoClock && <Icon name="water" />}{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
+          <span>{!ensoClock && <Icon name="heat" />}{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
         </div>
   return (
     <div className="brew-console">
@@ -308,6 +309,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             } catch { setActionError('Не удалось прочитать черновик. Проверьте хранилище.') }
           }}>Скачать черновик</button>}
         </div>}
+        <ClockFrame {...(ensoClock ? {className:"guided-dial"} : {})}>
         <div className="clock-label">
           {status === 'idle' ? 'План заваривания' : status === 'done' ? 'Заваривание завершено'
             : status === 'pause' ? 'На паузе' : 'Заваривание'}
@@ -325,6 +327,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
           <div className="fill" style={{ width: `${ensoClock ? timePct : progressPct}%` }} />
         </div>
         {ensoClock && <div className="guided-clock-foot"><span>0:00</span><span>{beyondPlan ? 'План закончился' : 'Шкала времени по плану'}</span><span>{fmt(total)}</span></div>}
+        </ClockFrame>
         {ensoClock && <LivingEnsoCue anchor={cueAnchor} scene={cueScene} enabled={ensoClock && canControl} />}
         {(inProgress || (ensoClock && status === 'idle')) && !beyondPlan && cur && (
           <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}>

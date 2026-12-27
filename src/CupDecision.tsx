@@ -346,6 +346,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   </div> : null
 
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
+  const ComparisonDetail = study ? 'details' : Fragment
   const compactTrial = study && doseTrialIntent && guidedFirst
   const ManualFrame = study ? 'div' : Fragment
   const oldValue = field === 'grind' ? plan.grind?.setting : field && field !== 'waterPlan' ? planValue(plan, field, field === 'tempC' ? ' °C' : ' г') : undefined
@@ -711,6 +712,9 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       {!study && comparison.keyChanges.length > 0 && <ul aria-label="Что изменилось в плане">
         {comparison.keyChanges.map(row => <li key={row.label}>{row.label}: {row.first} → {row.second}</li>)}
       </ul>}
+      {study && <p className="study-taste-pair"><strong>Вкус</strong> · А — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.first ?? 'не отмечен'} · Б — {comparison.rows.find(row=>row.label==='Отметка вкуса')?.second ?? 'не отмечен'}</p>}
+      <ComparisonDetail {...(study ? {className:"study-comparison-detail"} : {})}>
+        {study && <summary>Подробнее · все параметры чашек</summary>}
       <table>
         <caption>{source.title} → {log.title}</caption>
         <thead><tr><th scope="col">Параметр</th><th scope="col">Было</th><th scope="col">Сейчас</th></tr></thead>
@@ -729,6 +733,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           </tr>)}
         </tbody>
       </table>
+      </ComparisonDetail>
       {comparison.context.length > 0 && <p className="small">{comparison.context.join(' · ')}</p>}
       {comparing && <SavedExtractionComparison first={source} second={log} picked={picked} onPick={(index, recordId) =>
         setPicked(prev => index === 0 ? [recordId, prev[1]] : [prev[0], recordId])} />}

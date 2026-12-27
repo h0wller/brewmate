@@ -1082,6 +1082,13 @@ for (const width of [320,390]) {
       // The first action must be usable without scrolling on the tested phones.
       const firstAction=page.locator('.guided-clock [data-enso-target]')
       await expect(firstAction).toBeInViewport({ratio:.8})
+      await expect(page.getByRole('timer')).toBeInViewport({ratio:1})
+      await expect(button('Старт')).toBeInViewport({ratio:1})
+      // A fixed bottom bar must not cover the main start control.
+      expect(await button('Старт').evaluate(el=>{
+        const r=el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+      })).toBe(true)
       await expect(actor).toBeVisible()
       await expect(actor.locator('#held-pointer')).toBeVisible()
       await page.screenshot({path:info.outputPath('02a-ready-enso-pointer.png')})
@@ -1111,7 +1118,14 @@ for (const width of [320,390]) {
     await button('Горько').click()
     await button('Да').click()
     await button('Меньше горечи').click()
-    await expect(page.getByText('Попробуй помол чуть крупнее',{exact:true})).toBeVisible()
+    const proposal=page.getByText('Попробуй помол чуть крупнее',{exact:true})
+    await expect(proposal).toBeVisible()
+    if (study) {
+      await proposal.scrollIntoViewIfNeeded()
+      await expect(proposal).toBeInViewport({ratio:.8})
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await page.screenshot({path:info.outputPath('06a-proposal-enso-pointer.png')})
+    }
     const trial=button('Заварить пробу · помол крупнее')
     await page.getByLabel('Настройка для пробного помола').fill('6.3')
     await expect(trial).toBeDisabled()
@@ -1140,6 +1154,14 @@ for (const width of [320,390]) {
     if (study) {
       await expect(page.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
       await expect(page.getByRole('region',{name:'Записанные настройки помола'})).toContainText('6.3')
+      const detail=page.getByText('Подробнее · все параметры чашек',{exact:true})
+      await expect(detail).toBeVisible()
+      await expect(detail.locator('..')).not.toHaveAttribute('open','')
+      const delta=page.locator('.study-time-delta [data-enso-target]')
+      await delta.scrollIntoViewIfNeeded()
+      await expect(delta).toBeInViewport({ratio:.8})
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await page.screenshot({path:info.outputPath('08a-comparison-enso-pointer.png')})
     }
     await capture('08-comparison')
     expect(pageErrors).toEqual([])
