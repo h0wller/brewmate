@@ -105,9 +105,9 @@ function DescriptiveDiscussion({lot}:{lot:NonNullable<LobbyView['descriptiveResu
   const compared = lot.intensity.filter(item => item.count >= 2 && item.range)
   if (!compared.length) return null
   const topics = largestDifferences(compared, item => item.range ? item.range.max-item.range.min : 0)
-  return topics.length ? <div>
+  return topics.length ? <div className="room-discussion">
     <h4>Что обсудить</h4>
-    <p>Здесь оценки интенсивности разошлись сильнее всего (шкала 0–15):</p>
+    <p>Наибольшая разница интенсивности (0–15):</p>
     <ul>{topics.map(item => item.range && <li key={item.section}>
       {item.section}: от {item.range.min} до {item.range.max} · ответов {item.count}
     </li>)}</ul>
@@ -115,16 +115,23 @@ function DescriptiveDiscussion({lot}:{lot:NonNullable<LobbyView['descriptiveResu
 }
 
 function AffectiveDiscussion({results}:{results:NonNullable<LobbyView['results']>}) {
-  const compared = results.filter(result => result.count >= 2 && result.spread !== null)
-  if (!compared.length) return <p>Для сравнения нужно хотя бы две карточки на лот.</p>
-  const topics = largestDifferences(compared, item => item.spread ?? 0)
-  return topics.length ? <div className="room-discussion">
+  const compared = results.flatMap(({name,count,spread}) => count >= 2 && spread != null ? [{name,count,spread}] : [])
+  if (!compared.length) return <p>{results.some(result => result.count >= 2)
+    ? 'Для сравнения нет данных.' : 'Для сравнения нужно хотя бы две карточки на лот.'}</p>
+  const topics = largestDifferences(compared, item => item.spread)
+  if (!topics.length) return <p>{results.length === 1 ? 'Оценки дегустаторов совпали.'
+    : 'На лотах с двумя или более карточками итоговые оценки совпали.'}</p>
+  return <div className="room-discussion">
     <h3>Что обсудить</h3>
-    <p>По этим лотам итоговые оценки разошлись сильнее всего:</p>
-    <ul>{topics.map(item => item.spread !== null && <li key={item.name}>
-      {item.name}: разница в баллах: {resultNumber(item.spread)} · ответов {item.count}
-    </li>)}</ul>
-  </div> : <p>На лотах с двумя или более карточками итоговые оценки совпали.</p>
+    {results.length === 1
+      ? <p>Разница между высшей и низшей оценками: {resultNumber(topics[0].spread)}. Что вы заметили во вкусе?</p>
+      : <>
+        <p>Наибольший разброс:</p>
+        <ul>{topics.map(item => <li key={item.name}>
+          {item.name}: разница в баллах: {resultNumber(item.spread)} · ответов {item.count}
+        </li>)}</ul>
+      </>}
+  </div>
 }
 
 function RoomResultsParticipation({view}:{view:LobbyView}) {
@@ -132,17 +139,14 @@ function RoomResultsParticipation({view}:{view:LobbyView}) {
   if (view.revealed !== true) return null
   const people = view.revealedRoster ?? view.progress?.people.map(person => ({...person,name:null}))
   return <>
-    {coverage && <p>В итогах {coverage.included} из {coverage.joined} карточек.
+    {coverage && <p className="room-result-coverage">В итогах {coverage.included} из {coverage.joined} карточек.
       {coverage.included < coverage.joined && ' Неотправленные карточки не учитываются.'}</p>}
-    {people && <details>
-      <summary>Карточки участников</summary>
-      <ul>{people.map(person => {
+    {people && <ul className="room-participants" aria-label="Карточки участников">{people.map(person => {
         const quality = view.participantResults?.find(item => item.number === person.number)
-        return <li className="room-participant-result" key={person.number}>Участник {person.number}{person.name ? ` · ${person.name}` : ''}: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}
+        return <li className="room-participant-result" key={person.number}>Участник {person.number}{person.name && <> · <strong>{person.name}</strong></>}: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}
           {person.submitted && quality?.mean != null ? ` · среднее ${resultNumber(quality.mean)}` : ''}
         </li>
-      })}</ul>
-    </details>}
+      })}</ul>}
   </>
 }
 

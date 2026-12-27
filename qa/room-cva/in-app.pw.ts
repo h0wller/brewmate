@@ -275,9 +275,7 @@ test('group room guides stages, synchronizes pause and closes unsubmitted guest 
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
     }
-    await host.getByText('Карточки участников',{exact:true}).click()
     await expect(host.getByText('Участник 3 · Гость тест: не вошёл в итоги',{exact:true})).toBeVisible()
-    await guestA.getByText('Карточки участников',{exact:true}).click()
     await expect(guestA.getByText('Участник 3 · Гость тест: не вошёл в итоги',{exact:true})).toBeVisible()
     const report = await downloadResults(host)
     expect(report).toContain('В итогах 2 из 3 карточек.')
@@ -492,6 +490,10 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
       await page.getByRole('button',{name:'Отправить оценки'}).click()
       await expect(page.getByText('Оценки приняты. Ждём раскрытия ведущим.')).toBeVisible()
     }
+    for (const page of [host,guest]) {
+      await expect(page.getByRole('list',{name:'Карточки участников'})).toHaveCount(0)
+      await expect(page.locator('.room-lobby')).not.toContainText(page === host ? 'Гость тест' : 'Ведущий тест')
+    }
     await expect(host.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
     await host.evaluate(() => {
       const set = Storage.prototype.setItem
@@ -526,10 +528,13 @@ test('group SCA-103 reveals descriptor counts and intensities without a quality 
     await expect(outcome).toContainText('Аромат сухого кофе: 4 · ответов 2')
     await expect(outcome).toContainText('Ягоды: 1 из 2')
     await expect(outcome).toContainText('В итогах 2 из 2 карточек.')
-    await host.getByText('Карточки участников',{exact:true}).click()
     await expect(host.getByText('Участник 1 · Ведущий тест: в итогах',{exact:true})).toBeVisible()
-    await guest.getByText('Карточки участников',{exact:true}).click()
     await expect(guest.getByText('Участник 1 · Ведущий тест: в итогах',{exact:true})).toBeVisible()
+    for (const page of [host,guest]) {
+      const roster = page.getByRole('list',{name:'Карточки участников'})
+      await expect(roster.getByText('Участник 2 · Гость тест: в итогах',{exact:true})).toBeVisible()
+      await expect(roster).not.toContainText('· среднее')
+    }
     await expect(outcome.getByRole('heading',{name:'Что обсудить'})).toBeVisible()
     await expect(outcome).toContainText('Аромат сухого кофе: от 0 до 8 · ответов 2')
     await expect(outcome).not.toContainText('Итог SCA-104')
@@ -1532,6 +1537,7 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     for(const page of [host,...guests]) {
       await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
       await expect(page.getByText('Карточки участников',{exact:true})).toHaveCount(0)
+      await expect(page.getByRole('list',{name:'Карточки участников'})).toHaveCount(0)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     }
     await shot(host,'04-host-all-ready')
@@ -1578,11 +1584,17 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
       const score=results.getByRole('article').filter({has:page.getByRole('heading',{name:'Кения:',exact:true})})
       await expect(score.locator('.room-result-mean')).toHaveText('80,75')
       await expect(score.locator('.room-result-meta')).toHaveText('карточек 3 из 3 · разброс 15,75')
+      await expect(results).toContainText('Разница между высшей и низшей оценками: 15,75')
+      await expect(results).not.toContainText('сильнее всего')
       await aboveNav(score)
       await shot(page,`09-results-arrival-${index}`)
-      await page.getByText('Карточки участников',{exact:true}).click()
       for(const [i,n] of ['Ведущий','Лис',longName].entries()) await expect(page.getByText(`Участник ${i+1} · ${n}: в итогах`,{exact:false})).toBeVisible()
-      if(page !==host) await expect(page.getByText(/· среднее/).filter({hasText:'Участник'})).toHaveCount(0)
+      const roster = results.getByRole('list',{name:'Карточки участников'})
+      await expect(roster.getByRole('listitem')).toHaveCount(3)
+      if(page === host) {
+        for (const [i,mean] of ['73,75','79','89,5'].entries())
+          await expect(roster.getByRole('listitem').nth(i)).toContainText('· среднее '+mean)
+      } else await expect(results).not.toContainText('· среднее')
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     }
     await host.screenshot({path:info.outputPath('revealed-host.png')})
