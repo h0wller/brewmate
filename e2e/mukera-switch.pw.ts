@@ -642,7 +642,7 @@ test.describe('Taste-first next trial', () => {
       const logs = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
       expect(await recipes()).toEqual([])
       await proposal.evaluate(el => el.scrollIntoView({ block: 'start' }))
-      await page.screenshot({ path: info.outputPath('switch-dose-only.png') })
+      await page.screenshot({ path: info.outputPath('mukera-switch-dose-only.png') })
       await button('Попробовать этот вариант').click()
       await expect(page.getByRole('timer')).toHaveText('0:00')
       const expected = { method: cup.method, beanId: cup.beanId, doseG: 21.8, waterG: 383, tempC: cup.tempC }
