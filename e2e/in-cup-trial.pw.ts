@@ -240,7 +240,7 @@ for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${wid
  // The deployed variant has a disclosure; the baseline build exposes the
  // same action directly. Exercise the real control in either build.
  const changeMark=section(page).getByRole('button',{name:'Доработать',exact:true})
- if(!(await changeMark.isVisible())) await section(page).getByText(/^Отметка чашки/).click()
+ if(!(await changeMark.isVisible())) await section(page).locator('.guided-stored-decision > summary').click()
  await expect(changeMark).toBeVisible()
  await changeMark.click()
  await page.reload()

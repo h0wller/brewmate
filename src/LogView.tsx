@@ -210,8 +210,14 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   </>
   // One secondary task: add a rating and/or note to the saved cup.
   // Never hide a provenance warning or unsaved note behind a closed control.
-  const optionalFeedback = study ? <details className="study-rating study-cup-feedback" open={notesDraft !== null || (log.rating !== undefined && reportedRating === undefined) ? true : undefined}>
-    <summary>Оценка и заметка <small>{reportedRating !== undefined ? reportedRating + '/5' : 'без оценки'}{log.notes ? ' · есть заметка' : ''}</small></summary>
+  const feedbackNeedsAttention = notesDraft !== null || (log.rating !== undefined && reportedRating === undefined)
+  const feedbackSummary = (reportedRating !== undefined ? reportedRating + '/5' : 'без оценки') + (log.notes ? ' · есть заметка' : '')
+  // Ordinary guided cups have one place to edit the saved record. Keep the
+  // fallback on damaged, deleted, explicit trial and other-method records.
+  const combinedFeedback = study && guidedReceipt && !!repeatPlan &&
+    ['v60','hario-switch','moccamaster'].includes(repeatPlan.method)
+  const optionalFeedback = study ? <details className="study-rating study-cup-feedback" open={feedbackNeedsAttention ? true : undefined}>
+    <summary>Оценка и заметка <small>{feedbackSummary}</small></summary>
     {ratingGroup}
     {notesFields}
   </details> : notesFields
@@ -267,10 +273,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       {!pendingDeletion && (repeatPlan
         ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
-            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
+            onSave={() => setRepeatError(onRepeat(log, repeatPlan))}
+            feedback={combinedFeedback ? {content:<>{ratingGroup}{notesFields}</>,summary:feedbackSummary,forceOpen:feedbackNeedsAttention} : undefined} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
-      {guidedReceipt && <section className="log-view-optional-feedback log-view-section" aria-label="Дополнительная оценка чашки">
+      {guidedReceipt && !combinedFeedback && <section className="log-view-optional-feedback log-view-section" aria-label="Дополнительная оценка чашки">
         {!study && ratingGroup}
         {optionalFeedback}
       </section>}

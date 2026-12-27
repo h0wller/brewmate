@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, type RepeatPlan } from './brewlog/repeatPlan'
 import { loadProfile, grindFor } from './grinders/profile'
@@ -61,7 +61,7 @@ function InCupTasteOption({ answers }: { answers: TasteAnswers }) {
   </div>
 }
 
-export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false }: {
+export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false, feedback }: {
   log: BrewLog
   history: BrewLog[]
   plan: RepeatPlan
@@ -70,6 +70,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   onMakeTrial: (recipe: Recipe) => boolean | void
   onSave: () => void
   onDecisionChange?: () => void
+  feedback?: { content: ReactNode; summary: string; forceOpen: boolean }
 }) {
   const [decision, setDecision] = useState(() => readDecision(log))
   const isSwitch = plan.method === 'hario-switch'
@@ -520,6 +521,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
     </button>
   const compactStored = study && guidedFirst
+  const combinedRecord = compactStored && !doseTrialIntent && feedback
+  const ActionFrame = combinedRecord ? 'div' : Fragment
   const storedLocked = decision === 'Не повторять' || decision === undefined
   const StoredFrame = compactStored ? 'details' : Fragment
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
@@ -753,20 +756,25 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       </>}
       {guidedFirst && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
-    {showTrial && <details className="taste-manual">
+    <ActionFrame {...(combinedRecord ? {className:"study-cup-actions"} : {})}>
+      {combinedRecord && !guidedOpen && saveRecipe}
+      {showTrial && <details className="taste-manual">
         <summary>Настроить вручную</summary>
         {manualTrial}
       </details>}
-    <StoredFrame {...(compactStored ? {className: 'guided-stored-decision', open: storedLocked || storedOpen,
+    </ActionFrame>
+    <StoredFrame {...(compactStored ? {className: combinedRecord ? 'guided-stored-decision study-rating study-cup-feedback study-cup-record' : 'guided-stored-decision',
+      open: storedLocked || storedOpen || (combinedRecord && combinedRecord.forceOpen),
       // A forced-open block also reports here, so it stays open once the mark unlocks it.
       onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => setStoredOpen(event.currentTarget.open)} : {})}>
-      {compactStored && <summary hidden={storedLocked}>Отметка чашки · {decision ?? 'не указана'}</summary>}
-      {guidedFirst && <p className="small">Отметка для чашки — отдельный выбор:</p>}
+      {compactStored && <summary hidden={storedLocked}>{combinedRecord ? <>Дополнить запись <small>{decision ?? 'без отметки'} · {combinedRecord.summary}</small></> : <>Отметка чашки · {decision ?? 'не указана'}</>}</summary>}
+      {guidedFirst && <p className="small">{combinedRecord ? 'Отметка для чашки' : 'Отметка для чашки — отдельный выбор:'}</p>}
       <div className="cup-options cup-stored-options" role="group" aria-label="Отметка для чашки">
         {decisions.map(option => <button key={option} type="button" aria-pressed={option === decision}
           disabled={decision === undefined} onClick={() => choose(option)}>{option}</button>)}
       </div>
-      {compactStored && saveRecipe}
+      {combinedRecord && <div className="study-cup-feedback-fields">{combinedRecord.content}</div>}
+      {compactStored && (!combinedRecord || guidedOpen) && saveRecipe}
     </StoredFrame>
     {!comparisonNearTaste && comparisonPanel}
     {!compactStored && saveRecipe}

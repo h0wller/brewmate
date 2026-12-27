@@ -594,3 +594,43 @@ html[data-bmux][data-recipe-study="recipe32"] {
 
 [data-recipe-study] .study-plan-source {border-block-start:1px solid var(--bmux-border);padding-block:8px;min-inline-size:0}
 [data-recipe-study] .study-plan-source > .meta {font-size:13px;font-weight:600}
+
+/* After tasting: two real tasks, not three identical disclosure cards.
+   The recipe action is independent of the recorded mark. The manual path
+   stays an optional link which expands in place, never a modal. */
+[data-recipe-study] .study-cup-actions {
+  display:flex;
+  align-items:flex-start;
+  flex-wrap:wrap;
+  gap:4px 12px;
+  margin-block:8px;
+  min-inline-size:0;
+}
+[data-recipe-study] .study-cup-actions > .cup-save {
+  flex:1 1 124px;
+  min-inline-size:0;
+  min-block-size:44px;
+  width:auto;
+  margin:0;
+}
+[data-recipe-study] .study-cup-actions > .taste-manual {
+  flex:1 1 124px;
+  min-inline-size:0;
+  margin:0;
+}
+[data-recipe-study] .study-cup-actions > .taste-manual[open] {flex-basis:100%}
+[data-recipe-study] .log-view .study-cup-actions > .taste-manual > summary {
+  border:0;background:transparent;
+  padding-inline:4px;
+  min-block-size:44px;
+  text-align:center;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  color:var(--bmux-text);
+}
+[data-recipe-study] .study-cup-actions > .taste-manual > summary::after {content:none}
+[data-recipe-study] .study-cup-record {margin-block-start:5px;border-block-start:0}
+[data-recipe-study] .study-cup-record > summary {font-weight:600}
+[data-recipe-study] .study-cup-feedback-fields {display:grid;gap:6px;margin-block-start:10px;padding-block-start:8px;border-block-start:1px solid var(--bmux-border)}
+[data-recipe-study] .study-cup-feedback-fields .log-view-ratings {margin:0}
+[data-recipe-study] .study-cup-feedback-fields textarea {display:block;min-block-size:52px;inline-size:100%;margin:0}
