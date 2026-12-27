@@ -1,3 +1,4 @@
+import { isApproximateSetting } from '../grind/setting'
 import { fromDose, scaleSteps } from '../recipeScale'
 import { sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog, Grind, Recipe } from '../types'
@@ -46,10 +47,11 @@ type TrialValue = number | string | WaterSnapshot | undefined
 // explicitly confirm the same device for a manual Moccamaster experiment.
 export function needsManualMoccamasterGrinder(plan: RepeatPlan) {
   return plan.method === 'moccamaster' && !!plan.grind?.setting?.trim() &&
-    !!plan.grind.grinder?.id && !plan.grind.grinder.profileId
+    !isApproximateSetting(plan.grind.setting) && !!plan.grind.grinder?.id && !plan.grind.grinder.profileId
 }
 
 export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder'], confirmedSameGrinder = false) {
+  if (isApproximateSetting(plan.grind?.setting)) return false
   // A Switch setting can be recorded by hand without attaching today's grinder.
   if (plan.method === 'hario-switch')
     return !plan.grind?.grinder || sameGrinderProfile(plan.grind.grinder, grinder)
@@ -67,7 +69,7 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
   if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
     return canAdjustGrind(plan, grinder, confirmedSameGrinder) && typeof value === 'string' && value.trim().length > 0 &&
-      value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
+      value.length <= 200 && !isApproximateSetting(value) && !sameSetting(plan.grind?.setting ?? '', value)
   }
   if (field === 'doseOnlyG') {
     // New guided fallback must have a complete readable source plan. The

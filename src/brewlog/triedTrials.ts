@@ -1,3 +1,4 @@
+import { isApproximateSetting } from '../grind/setting'
 import { hasHiddenGrindFieldsInObject, sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog } from '../types'
 import { waterSnapshot } from '../water/profiles'
@@ -31,7 +32,7 @@ function completePlan(cup: BrewLog | RepeatPlan) {
   const plan = repeatPlanFromLog(cup as BrewLog)
   if (!plan || !['v60','hario-switch'].includes(plan.method) || !plan.beanId?.trim() ||
       !validRoastDate(plan.beanRoastDate) || plan.tempC <= 0 || plan.tempC > 100 ||
-      !plan.grind?.setting || !sameGrinderProfile(plan.grind.grinder,plan.grind.grinder) ||
+      !plan.grind?.setting || isApproximateSetting(plan.grind.setting) || !sameGrinderProfile(plan.grind.grinder,plan.grind.grinder) ||
       hasHiddenGrindFieldsInObject(cup.grind) || !knownWater(cup.waterPlan) ||
       plan.steps.at(-1)?.pourTo !== plan.waterG ||
       (plan.method === 'hario-switch' && plan.steps.some(step => !step.valve))) return

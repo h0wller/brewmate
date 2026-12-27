@@ -165,3 +165,9 @@ it('legacy reference alone cannot supply an exact historical link',()=>{
   localStorage.removeItem('brewmate.trial-source.v1.r-b')
   expect(match({...b,reference:{sourceLogId:'a',sourceRating:5}},[base,{...b,reference:{sourceLogId:'a',sourceRating:5}}])).toEqual([])
 })
+
+it.each(['≈ 22', '~22'])('does not equate two guides %s with a confirmed setting', setting => {
+  const a = recorded({ ...base, grind: { grinder, setting } })
+  const b = brewed(a, 'b', 14.3)
+  expect(match(b, [a, b])).toEqual([])
+})

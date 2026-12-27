@@ -502,3 +502,18 @@ it('offers a one-variable Moccamaster grind trial without inventing a dial conve
   expect(makeTrial(known,'6.3','new',456,'grind',other,undefined,true)).toBeUndefined()
   expect(makeTrial(known,'6.3','new',456,'grind',known.grind.grinder)?.grindTrial).toBe(true)
 })
+
+it.each(['≈ 5,8', ' ~5,8'])('does not use a reference %s as the baseline or target of a grind trial', setting => {
+  for (const method of ['v60', 'hario-switch', 'moccamaster']) {
+    const plan = { ...groundPlan, method }
+    const estimate = { ...plan, grind: { grinder, setting } }
+    expect(proposeTasteTrial(estimate, { liked: [], improve: 'astringent' }, grinder))
+      .toMatchObject({ kind: 'none', needsGrinder: true })
+    expect(makeTrial(estimate, '25', 'new', 2, 'grind', grinder)).toBeUndefined()
+    expect(makeTrial(plan, setting, 'new', 2, 'grind', grinder)).toBeUndefined()
+    expect(makeTrial(plan, '1-4-5', 'new', 2, 'grind', grinder)?.grind?.setting).toBe('1-4-5')
+  }
+  const manual = { ...groundPlan, method: 'moccamaster', grind: { grinder: { id: 'eureka-drogheria' }, setting } }
+  expect(makeTrial(manual, '6', 'new', 2, 'grind', undefined, undefined, true)).toBeUndefined()
+  expect(proposeTasteTrial(manual, { liked: [], improve: 'bitter' })).toMatchObject({ kind: 'none' })
+})
