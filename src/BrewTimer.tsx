@@ -409,8 +409,15 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
             {ensoClock && <span className="guided-action-kicker">{status === 'idle' ? 'ПЕРВЫЙ ШАГ' : status === 'pause' ? 'НА ПАУЗЕ' : `ШАГ ${cur.i + 1} ИЗ ${rows.length}`}</span>}
             <div className="note" data-enso-target>{machineAction || (ensoClock && recipe.method === 'hario-switch' && cur.valve === 'open' ? 'Открой клапан'
               : ensoClock && recipe.method === 'hario-switch' && cur.valve === 'closed' ? 'Закрой клапан' : cur.note || `Шаг ${cur.i + 1}`)}</div>
-            {(machineAction || (ensoClock && recipe.method === 'hario-switch' && (cur.valve === 'open' || cur.valve === 'closed'))) && cur.note && <p className="small">{cur.note}</p>}
-            {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
+            {ensoClock && recipe.method === 'hario-switch' && (cur.valve === 'open' || cur.valve === 'closed')
+              ? <p className="small guided-switch-instructions">
+                  {cur.note && <span>{cur.note}</span>}
+                  <span>{valveCue(cur.valve)}</span>
+                </p>
+              : <>
+                  {machineAction && cur.note && <p className="small">{cur.note}</p>}
+                  {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
+                </>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
             {(study && cur.pour) ? <div className="study-target">
               <div><span>Цель · долить до</span><strong>{cur.pourTo} <small>г</small></strong></div>
