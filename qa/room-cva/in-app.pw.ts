@@ -1496,6 +1496,21 @@ async function stageTarget(control:Locator, clearance:number) {
   return box
 }
 
+// A native smooth-scroll gesture keeps moving after its first pixel; wait until scrollY
+// stays unchanged across consecutive frames (bounded) before measuring geometry.
+async function waitForScrollSettle(page:Page, maxMs=3_000) {
+  await page.evaluate(async maxMs=>{
+    const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
+    const deadline=performance.now()+maxMs
+    let last=window.scrollY, stable=0
+    while(stable<5 && performance.now()<deadline) {
+      await frame()
+      const y=window.scrollY
+      if(y===last) stable++; else { last=y; stable=0 }
+    }
+  },maxMs)
+}
+
 for (const width of [320,390]) test(`named room blind until reveal at ${width}px`,async({page:host,browser,baseURL},info)=>{
   const viewport={width,height:width===320?568:844}
   const study = process.env.VITE_BM_RECIPE_STUDY === '1'
@@ -1687,6 +1702,7 @@ test('named room blind until reveal · long names and two lots at 320px',async({
     // A page-down gesture is allowed only in this long multi-lot case.
     await guest.keyboard.press('PageDown')
     await expect.poll(()=>guest.evaluate(()=>scrollY)).toBeGreaterThan(0)
+    await waitForScrollSettle(guest)
     await stageTarget(first,0)
     await guest.screenshot({path:info.outputPath('two-lots-after-scroll.png')})
     await first.selectOption('6')
