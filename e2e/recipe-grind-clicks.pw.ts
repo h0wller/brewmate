@@ -251,7 +251,7 @@ for (const width of [320, 390]) {
 
     await openTimer(current, exact.id)
     await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана')
-    await expect(current.locator('.timer-summary')).toContainText('В профиле другая кофемолка. Не переносите настройку напрямую.')
+    await expect(current.locator('.timer-grind-warning')).toContainText('В профиле другая кофемолка. Не переносите настройку напрямую.')
     await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
     await expect(current.getByText(/В профиле другая кофемолка\. Число в поле осталось из сохранённого плана/)).toBeVisible()
@@ -263,7 +263,7 @@ for (const width of [320, 390]) {
     for (const item of [categoryV60, categorySwitch]) {
       await openTimer(current, item.id)
       await expect(current.locator('.timer-summary')).toContainText('Клики в этом плане не записаны.')
-      await expect(current.locator('.timer-summary')).toContainText('В профиле другая кофемолка. Не переносите настройку напрямую.')
+      await expect(current.locator('.timer-grind-warning')).toContainText('В профиле другая кофемолка. Не переносите настройку напрямую.')
       await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
       await button(current, 'Указать настройку').click()
       await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('')
@@ -340,7 +340,7 @@ for (const width of [320, 390]) {
 
     await openTimer(current, empty.id)
     await expect(current.locator('.timer-summary')).toContainText('Клики в этом плане не записаны.')
-    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('51')
     await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('')
@@ -353,7 +353,7 @@ for (const width of [320, 390]) {
 
     await openTimer(current, manual.id)
     await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана · Comandante C40 · 48 · средний')
-    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('51')
     await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('48')
@@ -391,7 +391,7 @@ for (const width of [320, 390]) {
     const current = await coldOffline(context, page, '/#/recipes')
     await openTimer(current, legacy.id)
     await expect(current.locator('.timer-summary')).toContainText('Настройка из исходного плана · Comandante C40 · 24 клика · средний')
-    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
     await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('24 клика')
@@ -419,7 +419,7 @@ for (const width of [320, 390]) {
     await expect(current.locator('.timer-summary')).toContainText('≈ 22 клика')
     await expect(current.locator('.timer-summary')).toContainText('В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.')
     await expect(current.locator('.timer-summary')).not.toContainText('Настройка сохранена в плане.')
-    await expect(current.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+    await expect(current.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
     await expect(current.locator('.timer-summary')).not.toContainText('18 кликов')
     await button(current, 'Указать настройку').click()
     await expect(current.getByLabel('Настройка', { exact: true })).toHaveValue('≈ 22 клика')
@@ -617,7 +617,7 @@ for (const width of [320, 390]) {
     expect(changed.calibration).toEqual({})
     expect((await raw())[1]).toBe(before[1])
     await openTimer(page, saved.id)
-    await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена.')
+    await expect(page.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена.')
   })
 }
 

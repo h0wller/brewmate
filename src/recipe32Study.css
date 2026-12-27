@@ -403,7 +403,7 @@ html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
 [data-recipe-study] .guided-timer-page .timer-links .back {color:#b4d2a4}
 [data-recipe-study] .guided-timer-page .timer-links .chip {background:transparent;color:#aec0b0;border:1px solid #425548}
 [data-recipe-study] .guided-timer-page h1 {font-size:clamp(21px,6.6vw,29px);line-height:1.04;margin:6px 0}
-[data-recipe-study] .guided-timer-page .timer-summary {margin:0 0 4px;font-size:12px;line-height:1.2;color:#aec0b0}
+[data-recipe-study] .guided-timer-page :is(.timer-summary,.timer-grind-warning) {margin:0 0 4px;font-size:12px;line-height:1.2;color:#aec0b0}
 [data-recipe-study] .guided-timer-page .timer-summary .meta {font-size:12px}
 [data-recipe-study] .guided-timer-page .brew-console{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
 [data-recipe-study] .guided-plan-facts {padding:5px 0;border-color:#425548}
@@ -429,3 +429,25 @@ html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
 [data-recipe-study] .study-comparison-detail {border-top:1px solid var(--bmux-border);padding-block:3px}
 [data-recipe-study] .study-comparison-detail > summary {min-height:44px;align-content:center;font-size:13px;font-weight:650}
 [data-recipe-study] .log-view .log-view-tastes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+
+@media (max-height: 640px) {
+  [data-recipe-study] #root:has(.guided-timer-page) {padding-top:calc(4px + env(safe-area-inset-top))}
+  [data-recipe-study] main:has(.guided-timer-page) {padding-block-start:0}
+  [data-recipe-study] .guided-timer-page .guided-dial {padding:4px 10px;margin-bottom:4px}
+  [data-recipe-study] .guided-timer-page .guided-clock-foot {display:none}
+  [data-recipe-study] .guided-timer-page .guided-clock-main {margin:0}
+  [data-recipe-study] .guided-timer-page .guided-clock-main .time {font-size:42px}
+  [data-recipe-study] .guided-timer-page .guided-clock .bar {margin:3px 0}
+  [data-recipe-study] .guided-timer-page .guided-clock .clock-label {margin:0}
+  [data-recipe-study] .guided-timer-page .timer-links {margin-block-end:3px}
+  [data-recipe-study] .guided-timer-page .brew-console {gap:4px}
+  [data-recipe-study] .guided-clock [role="note"] p {margin:3px 0;font-size:12px;line-height:1.2}
+  [data-recipe-study] .guided-timer-page .guided-clock .btn {padding-block:8px}
+  [data-recipe-study] .guided-timer-page .guided-clock .now .note {font-size:18px}
+  [data-recipe-study] .guided-timer-page .guided-clock .study-target {padding-top:4px;margin-top:4px}
+}
+[data-recipe-study] .guided-water-link {
+  position:relative;padding:0;border:0;background:transparent;color:var(--living-accent,#b4d2a4);
+  text-align:start;font:inherit;line-height:1.15;text-decoration:underline;text-underline-offset:2px
+}
+[data-recipe-study] .guided-water-link::after {content:"";position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}

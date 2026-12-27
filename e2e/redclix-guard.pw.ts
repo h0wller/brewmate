@@ -93,7 +93,7 @@ for(const width of [320,390]) {
       await expect(page.locator('.recipe-offer')).not.toContainText(n+' клика')
       await openHistoricalTimer()
       await expect(page.locator('.timer-summary')).toContainText(n+' клика')
-      await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
+      await expect(page.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
       await page.goto('/#/grinder')
       await name.fill('Новый режим')
       await page.getByRole('button',{name:'Применить имя',exact:true}).click()

@@ -36,7 +36,8 @@ function availableWater() {
   try { return loadWaterProfiles() } catch { return null }
 }
 
-export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: {
+export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, planDetails }: {
+  planDetails?: React.ReactNode
   onEditDose?: () => void
   recipe: Recipe
   history?: BrewLog[]
@@ -242,10 +243,45 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
       : 'Включи Moccamaster'
     : undefined
 
+  const waterSelect = useRef<HTMLSelectElement>(null)
+  const waterControls = canControl && status === 'idle' && canRecordWater && <>
+    {sourceCup && <p className="small" style={{ overflowWrap: 'anywhere' }}>
+      Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
+      {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
+    </p>}
+    {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
+    {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+    {sourceRepeatWater?.kind === 'planned-only' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Фактическая вода исходной чашки неизвестна. Повтор использует плановую воду.</p>}
+    {sourceRepeatWater?.kind === 'unconfirmed' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Недостаточно данных, чтобы сопоставить плановую воду и воду исходной чашки. Для повтора сохранена плановая вода.</p>}
+    {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
+    <label>Вода для этой чашки (необязательно)
+      <select ref={waterSelect} className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
+        value={waterChoice} onChange={event => { setWaterChoice(event.currentTarget.value); setActionError('') }}>
+        <option value="">Не указывать</option>
+        {(planned?.mix || planned?.massMix) && <option value="plan">Смесь по плану · {planned.name}</option>}
+        {(previous?.mix || previous?.massMix) && !sameWaterRecord(planned, previous) &&
+          <option value="previous">Смесь исходной чашки · {previous.name}</option>}
+        {!!profiles?.length && <optgroup label="Сохранённые профили">
+          {profiles.map(p => <option key={p.id} value={'profile:' + p.id}>
+            {profileNameCounts.get(p.name) === 1 ? p.name : describeWater(p)}
+          </option>)}
+        </optgroup>}
+        <optgroup label="Без данных о составе">
+          {SIMPLE_WATER_OPTIONS.map(([key, label]) => <option key={key} value={'type:' + key}>{label}</option>)}
+        </optgroup>
+      </select>
+    </label>
+    {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
+  </>
   const ClockFrame = ensoClock ? 'div' : Fragment
   const timerFacts = <div className="timer-facts">
           <span>{!ensoClock && <Icon name="bean" />}{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
-          <span>{!ensoClock && <Icon name="water" />}{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
+          {ensoClock && waterControls
+            ? <button className="guided-water-link" type="button" onClick={() => {
+                waterSelect.current?.scrollIntoView({block:'center'})
+                waterSelect.current?.focus({preventScroll:true})
+              }}>{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'} ↓</button>
+            : <span>{!ensoClock && <Icon name="water" />}{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>}
           <span>{!ensoClock && <Icon name="heat" />}{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
         </div>
   return (
@@ -367,43 +403,15 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && status === 'done' && (
           <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}><div className="note" data-enso-target>Чашка готова к записи</div></div>
         )}
-        {canControl && status === 'idle' && canRecordWater && <>
-          {sourceCup && <p className="small" style={{ overflowWrap: 'anywhere' }}>
-            Исходная чашка · {typeof sourceCup.title === 'string' && sourceCup.title.trim() || 'Без названия'}
-            {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
-          </p>}
-          {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
-          {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
-          {sourceRepeatWater?.kind === 'planned-only' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Фактическая вода исходной чашки неизвестна. Повтор использует плановую воду.</p>}
-          {sourceRepeatWater?.kind === 'unconfirmed' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Недостаточно данных, чтобы сопоставить плановую воду и воду исходной чашки. Для повтора сохранена плановая вода.</p>}
-          {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
-          <label>Вода для этой чашки (необязательно)
-            <select className="select" style={{ display: 'block', width: '100%', minHeight: 44, color: 'var(--bmux-text)' }}
-              value={waterChoice} onChange={event => { setWaterChoice(event.currentTarget.value); setActionError('') }}>
-              <option value="">Не указывать</option>
-              {(planned?.mix || planned?.massMix) && <option value="plan">Смесь по плану · {planned.name}</option>}
-              {(previous?.mix || previous?.massMix) && !sameWaterRecord(planned, previous) &&
-                <option value="previous">Смесь исходной чашки · {previous.name}</option>}
-              {!!profiles?.length && <optgroup label="Сохранённые профили">
-                {profiles.map(p => <option key={p.id} value={'profile:' + p.id}>
-                  {profileNameCounts.get(p.name) === 1 ? p.name : describeWater(p)}
-                </option>)}
-              </optgroup>}
-              <optgroup label="Без данных о составе">
-                {SIMPLE_WATER_OPTIONS.map(([key, label]) => <option key={key} value={'type:' + key}>{label}</option>)}
-              </optgroup>
-            </select>
-          </label>
-          {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
-          {closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
+        {!ensoClock && waterControls}
+        {waterControls && closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
             <p className="small">
               {closedPour === undefined ? 'Объём залива при закрытом клапане неизвестен.' : <>
                 При закрытом клапане — <strong>{closedPour.toLocaleString('ru-RU')} г воды</strong>.
               </>} Проверьте вместимость воронки с учётом {planValue(recipe, 'doseG', ' г кофе') ?? 'кофе'} и запаса до края.
             </p>
-            {onEditDose && <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
-          </div>}
-        </>}
+            {!ensoClock && onEditDose && <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
+        </div>}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from
             another control when a brew finishes automatically. */}
@@ -452,6 +460,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose }: 
         {canControl && status === 'done' && onLog && (
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
+        {ensoClock && waterControls}
+        {ensoClock && waterControls && closedPour !== 0 && onEditDose &&
+          <button className="chip" onClick={onEditDose}>Изменить дозу</button>}
+        {planDetails}
         {canControl && showLiveChart && inProgress && (study
           ? <details className="study-live-chart" open={liveG !== null ? true : undefined}><summary>Кривая пролива · {liveG === null ? 'нет показаний' : 'показания весов'}</summary>
               <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />

@@ -762,6 +762,25 @@ export default function App() {
           ['v60','hario-switch','moccamaster'].includes(r.method)
         const compactOrigin = guidedTimer && !grindCaveat
         const planOrigin = r && <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
+        const timerSummary = r && <div className="timer-summary">
+          {!compactOrigin && (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
+          {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
+          {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+          {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
+            Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
+          </div>}
+          {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
+          {!sharedCopy && grindView && !grindView.hasGrind &&
+            <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
+          {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
+            <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
+          {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}
+          {grindView?.savedApprox && !grindView.saved &&
+            <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
+          {!guidedTimer && grindCaveat && <div className="small timer-grind-warning">{grindCaveat}</div>}
+          {!sharedCopy && canSetGrind &&
+            <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
+        </div>
         return r ? (
           <div className={guidedTimer ? "timer-page guided-timer-page" : "timer-page"}>
             <div className="timer-links">
@@ -775,26 +794,9 @@ export default function App() {
                 heading.focus()
               }
             }}>{studyTitle}</h1>
-            <div className="timer-summary">
-              {!compactOrigin && (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
-              {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
-              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
-              {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
-                Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
-              </div>}
-              {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
-              {!sharedCopy && grindView && !grindView.hasGrind &&
-                <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
-              {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
-                <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
-              {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}
-              {grindView?.savedApprox && !grindView.saved &&
-                <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
-              {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {!sharedCopy && canSetGrind &&
-                <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
-            </div>
-            <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
+            {guidedTimer && grindCaveat && <div className="timer-grind-warning">{grindCaveat}</div>}
+            {!guidedTimer && timerSummary}
+            <BrewTimer key={r.id} recipe={r} planDetails={guidedTimer && timerSummary} onLog={addLog} onEditDose={editRecipe}
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}

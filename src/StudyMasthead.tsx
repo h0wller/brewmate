@@ -28,7 +28,7 @@ export function StudyMasthead({ route, routeKey }: { route: Route; routeKey: str
     // pair return and trial-specific heading autofocus entirely untouched.
     const handoff = (fromPage.name === 'bean' && route.name === 'edit') ||
       (fromPage.name === 'edit' && route.name === 'recipes') ||
-      (fromPage.name === 'recipes' && route.name === 'timer') ||
+      ((fromPage.name === 'recipes' || fromPage.name === 'bean') && route.name === 'timer') ||
       (fromPage.name === 'timer' && route.name === 'entry' && !route.intent) ||
       (fromPage.name === 'entry' && route.name === 'timer')
     if (handoff && getAcceptedNavigationKind() === 'internal' &&

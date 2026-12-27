@@ -526,7 +526,7 @@ for (const scenario of ['sour', 'other-grinder', 'balanced', 'profile-changed-be
       await button('Повторить').click()
       await button('Сохранить удачный план').click()
       await expect(page.locator('.timer-summary')).toContainText('23 клика')
-      await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена')
+      await expect(page.locator('.timer-grind-warning')).toContainText('Кофемолка не подтверждена')
       await expect(button('Старт')).toBeEnabled()
     }
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([rated])

@@ -1167,3 +1167,29 @@ for (const width of [320,390]) {
     expect(pageErrors).toEqual([])
   })
 }
+
+for (const method of ['v60', 'hario-switch']) {
+  test('guided first action clears mobile navigation · ' + method, async ({page}) => {
+    test.skip(process.env.VITE_BM_RECIPE_STUDY !== '1', 'Recipe32 timer layout')
+    await page.setViewportSize({width:320,height:568})
+    await page.goto('/#/')
+    const button = (name:string) => page.getByRole('button',{name,exact:true})
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Руанда Киву')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption(method)
+    await button('Выбрать кофемолку').click()
+    await page.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    await page.getByLabel('Настройка помола',{exact:true}).fill('6,1')
+    await button('Заварить').click()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(page.getByText('Кофемолка не подтверждена.', {exact:false})).toBeVisible()
+    for (const control of [page.getByRole('timer'), page.locator('.now .note'), page.locator('.study-target'), button('Старт')]) {
+      await expect(control).toBeInViewport({ratio:1})
+      const {top,bottom} = await control.evaluate(el=>el.getBoundingClientRect().toJSON())
+      expect(top).toBeGreaterThanOrEqual(0)
+      expect(bottom).toBeLessThanOrEqual(await page.locator('.bmux-live-tabs').evaluate(el=>el.getBoundingClientRect().top))
+    }
+  })
+}
