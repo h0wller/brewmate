@@ -539,6 +539,17 @@ html[data-bmux][data-recipe-study="recipe32"] {
     grid-template-columns:minmax(0,1fr) minmax(0,76px);margin-block:0
   }
   [data-recipe-study] .guided-timer-page .guided-clock .btn {margin-block-start:2px}
+  /* Idle Switch already displays 0:00 and the planned duration. On short
+     phones omit the duplicate ruler only until Start, so the real action,
+     capacity check and primary control can stay together without overlap. */
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial {padding-block:3px 4px;margin-block-end:3px}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-clock-main {margin:0}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-clock-main .time {font-size:35px}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial-heading {line-height:1.15}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-dial :is(.bar,.guided-clock-foot) {display:none}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .now {padding-block:5px;margin-block-end:3px}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .guided-action-kicker {margin-block-end:2px}
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] .study-target {margin-block-start:3px;padding-block-start:3px}
 }
 
 /* One visual action vocabulary, not a row of tiny browser triangles. Native
