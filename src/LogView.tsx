@@ -215,6 +215,12 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         )}
         </NotesFrame>
   </>
+  const planFacts = <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
+      {study && timerReading}{study && plannedTime}
+      <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
+      <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
+      {!study && plannedTime}{!study && timerReading}
+    </dl>
   return (
     <div className="log-view">
       <button className="back" onClick={onBack}>← Журнал</button>
@@ -230,12 +236,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       <TrialSourceFrame {...(compactTrialSource ? {className: 'study-trial-source', ...(notesDraft !== null ? {open: true} : {})} : {})}>
       {compactTrialSource && <summary>Запись и оценка исходной чашки</summary>}
-      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
-        {study && timerReading}{study && plannedTime}
-        <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
-        <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
-        {!study && plannedTime}{!study && timerReading}
-      </dl>
+      {!guidedReceipt && planFacts}
       {!guidedReceipt && studyObservation}
       <section className="log-view-section" aria-labelledby="log-tasting">
         <h2 id="log-tasting">Как получилась чашка?</h2>
@@ -273,6 +274,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         {!study && ratingGroup}
         {optionalFeedback}
       </section>}
+
+      {guidedReceipt && planFacts}
 
       <details className="log-view-disclosure">
         <summary>Измерения TDS и EY</summary>

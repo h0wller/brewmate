@@ -98,7 +98,7 @@ test('compares two saved journal cups offline without writing their data', async
   await expect(page).toHaveURL(/#\/journal\/compare-first$/)
   await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeFocused()
   const decision = page.getByRole('region', { name: 'Быстрая оценка' })
-  await expect(decision.getByRole('heading', { name: 'Хочется ли что-то изменить?' })).toBeVisible()
+  await expect(decision.getByRole('heading', { name: 'Хочешь улучшить?' })).toBeVisible()
   await expect(decision.getByRole('button', { name: 'Создать рецепт', exact: true })).toBeVisible()
   const size = await decision.boundingBox()
   expect(size?.height).toBeLessThan(300)

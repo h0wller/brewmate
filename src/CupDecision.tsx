@@ -495,7 +495,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     : undefined
 
   const selectedGoal = guidedFirst && guidedOpen ? improveOptions.find(item => item.value === effectiveImprove) : undefined
-  const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочется ли что-то изменить?">
+  const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
   </div>
@@ -519,7 +519,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
   return <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
     <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
-      {doseTrialIntent ? (plan.method === 'v60' ? 'Новая проба V60: один параметр' : 'Новая проба: один параметр') : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочется ли что-то изменить?') : 'Что дальше?'}
+      {doseTrialIntent ? (plan.method === 'v60' ? 'Новая проба V60: один параметр' : 'Новая проба: один параметр') : guidedFirst ? (selectedGoal ? 'Следующая проба' : 'Хочешь улучшить?') : 'Что дальше?'}
     </h2>
     {doseTrialIntent && <p className="small">Исходная чашка: <strong>{log.title}</strong>. Оценка чашки останется прежней.</p>}
     {doseTrialIntent && decision === 'Не повторять' &&

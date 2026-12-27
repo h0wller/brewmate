@@ -27,7 +27,7 @@ for(const width of [320,390]) for(const log of [v60,sw]) test('guided '+log.meth
  await page.setViewportSize({width,height:844})
  await page.goto('/#/journal/'+log.id)
  const g=guide(page),raw=await read(page,log)
- await expect(g.getByRole('heading',{name:'Хочется ли что-то изменить?'})).toBeVisible()
+ await expect(g.getByRole('heading',{name:'Хочешь улучшить?'})).toBeVisible()
  await expect(g.getByRole('combobox',{name:'Что изменить'})).toBeHidden()
  await g.getByRole('button',{name:'Нет',exact:true}).click()
  expect(await read(page,log)).toEqual(raw)
