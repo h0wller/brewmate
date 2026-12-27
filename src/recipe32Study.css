@@ -442,3 +442,34 @@ html[data-bmux][data-recipe-study="recipe32"]:has(.guided-timer-page) {
   [data-recipe-study] .guided-dial {padding:6px 10px 6px;margin-block-end:5px}
   [data-recipe-study] .guided-timer-page .guided-clock .now {margin-block-end:4px;padding-block:6px}
 }
+
+/* Unified focus hierarchy: one dial, one actionable step, then the
+   primary control. Optional preparation and the detailed plan follow. */
+[data-recipe-study] .guided-dial-heading {display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:10px;font-weight:650;color:var(--living-muted)}
+[data-recipe-study] .guided-dial-heading > :first-child {text-transform:uppercase;letter-spacing:.08em}
+[data-recipe-study] .guided-dial-status {color:var(--living-accent)}
+[data-recipe-study] .guided-step-end {border-block-start:1px solid #425548;padding-block-start:5px;margin-block-start:6px;color:var(--living-muted);font-size:12px}
+[data-recipe-study] .guided-step-end-label {font-size:11px}
+[data-recipe-study] .guided-step-end strong {display:block;font:650 22px/1.1 system-ui;color:var(--living-ink);font-variant-numeric:tabular-nums}
+[data-recipe-study] .guided-preparation-details {margin-block-start:12px;padding-block-start:8px;border-block-start:1px solid #425548;color:var(--living-muted)}
+[data-recipe-study] .guided-preparation-details h2 {margin:0 0 6px;font-size:14px;color:var(--living-ink)}
+[data-recipe-study] .guided-preparation-details p {margin-block:5px}
+[data-recipe-study] .guided-preparation-details label {display:block;margin-block:8px}
+[data-recipe-study] .guided-plan-sheet {border-block-start:1px solid #425548}
+[data-recipe-study] .guided-plan-sheet > summary {cursor:pointer;min-block-size:44px;align-content:center;color:#b4d2a4;font-weight:650;font-size:14px}
+[data-recipe-study] .guided-plan-sheet[open] .pour-plan {border:0}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] {padding:5px 8px;border-inline-start:2px solid #e5c798;margin-block:4px;text-align:start}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] p {margin:0;color:#e5c798;line-height:1.2}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] button {margin-block:2px 0}
+[data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] button,
+[data-recipe-study] .guided-grinder-edit {min-block-size:44px}
+[data-recipe-study] .guided-method-context {color:var(--bmux-muted)}
+[data-recipe-study] .guided-grinder-edit {margin-block-start:8px}
+
+@media (max-width:390px) {
+  [data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,94px);gap:6px;align-items:center
+  }
+  [data-recipe-study] .guided-clock [aria-label="Вместимость Switch"] button {margin:0;white-space:normal;padding-inline:5px;line-height:1.15}
+  [data-recipe-study] .guided-clock [aria-label="Вместимость Switch"]:not(:has(button)) {display:block}
+}
