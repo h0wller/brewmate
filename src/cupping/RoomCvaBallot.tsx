@@ -46,7 +46,7 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
   return <section className="room-ballot" aria-label="Ваши оценки">
     <h2>Ваши оценки</h2>
     <p role="status">{stageOnly || descriptiveStageOnly ? 'Лоты с заполненными полями' : 'Заполнено лотов'}: {completed(lots)} из {lots.length}</p>
-    <div className="room-lot-picker" role="group" aria-label="Лоты">
+    {lots.length > 1 && <div className="room-lot-picker" role="group" aria-label="Лоты">
       {lots.map((lot, index) => <button key={lot.id} type="button"
         className={'chip' + (lot.id === selected.id ? ' on' : '')}
         aria-controls={panel} aria-pressed={lot.id === selected.id}
@@ -54,7 +54,7 @@ export function RoomCvaBallot({ method, lots, disabled = false, affectiveFields,
         {index + 1}. {lot.name}
         {completed([lot]) === 1 ? ' · заполнен' : ''}
       </button>)}
-    </div>
+    </div>}
     <fieldset id={panel} className="cva-editor" style={{ minInlineSize: 0 }} disabled={disabled}>
       <legend>{selected.name}</legend>
       <CvaAssessmentFields key={selected.id} draft={selected} affectiveFields={affectiveFields} descriptiveIndices={descriptiveIndices}

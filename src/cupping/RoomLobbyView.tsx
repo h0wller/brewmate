@@ -541,13 +541,17 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     </section>}
     <button type="button" className="btn" disabled={draftPending || busy} onClick={onBack}>Вернуться к каппингам</button>
   </section>
-  return <section className="room-lobby">
+  const activeStage = view?.phase === 'running' && !closed && stage !== undefined
+  const showBallot = view?.joinedAsParticipant && view.phase === 'running' && !showResults && draft && (hasFields || view.submitted)
+  return <section className="room-lobby" data-active-stage={activeStage}>
     <button className="back" disabled={draftPending || archiveStatus === 'saving' || busy} onClick={onBack}>← Каппинг</button>
     <h1 className={view?.phase === 'running' ? 'room-title-compact' : undefined}>{view?.progress && view.phase === 'waiting' && !closed && view.joined < 2 ? 'Пригласить участников' : 'Комната каппинга'}</h1>
-    {view && <p className="small room-method"><strong>{view.progress ? (view.joinedAsParticipant ? 'Ведущий и дегустатор' : 'Ведущий') : 'Участник'}</strong> · {view.method === 'sca-103-2024' ? 'CVA‑103' : 'CVA‑104'}</p>}
+    {view && <div className="room-context">
+      <p className="small room-method"><strong>{view.progress ? (view.joinedAsParticipant ? 'Ведущий и дегустатор' : 'Ведущий') : 'Участник'}</strong> · {view.method === 'sca-103-2024' ? 'CVA‑103' : 'CVA‑104'}</p>
+      <p className="room-roster">Дегустаторы: {view.joined} из {view.target}</p>
+    </div>}
     {!view && !connectionNotice && <p>Открываем комнату…</p>}
     {view && <>
-      <p className="room-roster">Дегустаторы: {view.joined} из {view.target}</p>
       {view.phase === 'waiting' && !closed && <div className="room-primary-action">
         {view.progress ? <RoomInvitation invite={invite} descriptive={view.method === 'sca-103-2024'} ready={view.joined >= 2}>
           <button type="button" className={view.joined < 2 ? 'btn secondary' : 'btn'} disabled={busy || view.joined < 2} onClick={() => {
@@ -562,7 +566,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       </div>}
       {!showResults && (view.phase === 'waiting' || closed
         ? <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
-        : <details className="room-roster-details">
+        : (view.lots.length > 1 || !showBallot) && <details className="room-roster-details">
             <summary>Лоты · {view.lots.length}</summary>
             <ol className="room-lots" aria-label="Лоты комнаты">{view.lots.map(name => <li key={name}>{name}</li>)}</ol>
           </details>)}
@@ -587,8 +591,10 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       {view.clock && !showResults && <section className="room-stage" aria-label="Общий таймер">
         {closed && !view.cancelled && <p>Каппинг завершён. Оценки больше не меняются.</p>}
         {closed && !view.cancelled && !hasResults && view.joinedAsParticipant && <p>Ваша карточка не была отправлена до завершения.</p>}
-        {stage !== undefined && !closed && <p className="small room-step-count">Этап {stage+1} из 7</p>}
-        <h2 ref={stageHeading} tabIndex={-1}>{view.clock.current.label}</h2>
+        <div className="room-stage-heading">
+          {stage !== undefined && !closed && <p className="small room-step-count">Этап {stage+1} из 7</p>}
+          <h2 ref={stageHeading} tabIndex={-1}>{view.clock.current.label}</h2>
+        </div>
         <RoomStageTimer clock={view.clock} receivedAt={snapshot!.receivedAt} stopped={closed}
           canControl={Boolean(view.progress)} busy={busy} nextBlocked={waitingForParticipants} onAdvance={() => void act('advance')}
           onPause={() => void act(view.clock?.paused ? 'resume' : 'pause')} />
@@ -628,7 +634,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         <button type="button" className="btn" onClick={() => startDraft(view)}>Открыть мою карточку</button>}
       {view.joinedAsParticipant && view.phase === 'running' && !showResults && !view.submitted && !closed && !hasFields &&
         <p className="small">Дождитесь следующего этапа. Уже внесённые оценки сохранены.</p>}
-      {view.joinedAsParticipant && view.phase === 'running' && !showResults && draft && (hasFields || view.submitted) && <>
+      {showBallot && draft && <>
         {view.submitted && <p className="small">Локальная копия карточки. Если оценки отправлены из другой вкладки, значения могут различаться. Принятая сервером карточка уже не меняется.</p>}
         {!view.submitted && !closed && reviewAffective && <p className="small">Перед отправкой проверьте все восемь оценок каждого лота. Пропущенные можно заполнить здесь.</p>}
         {view.method === 'sca-103-2024' && !view.submitted && !closed && stage !== undefined && canSubmit && <div role="group" aria-label="Дозаполнить ранние оценки">
