@@ -729,8 +729,8 @@ export function RecipeEditor({
             <b>Вода · {plannedWater ? plannedWater.name || 'Сохранённый состав' : 'не указана'}</b>
             {r.waterTdsBand && <span>TDS: {WATER_TDS_BAND_LABEL[r.waterTdsBand]} (не измерение)</span>}
           </div>
-          <button type="button" className="chip" aria-expanded={waterOpen} onClick={() => setWaterToggle(!waterOpen)}>
-            {waterOpen ? 'Свернуть воду' : 'Изменить воду'}
+          <button type="button" className="chip" aria-expanded={waterOpen} aria-label={waterOpen ? 'Свернуть воду' : 'Изменить воду'} onClick={() => setWaterToggle(!waterOpen)}>
+            {waterOpen ? 'Готово' : 'Изменить'}
           </button>
         </div>}
         <div hidden={!waterOpen}>
@@ -789,8 +789,8 @@ export function RecipeEditor({
             <span>{[summaryGrinder ? summaryGrinder.label || summaryGrinder.id : 'кофемолка не указана',
               grind.size && SIZE_LABEL[grind.size]].filter(Boolean).join(' · ')}</span>
           </div>
-          <button type="button" className="chip" aria-expanded={grindOpen} onClick={() => setGrindToggle(!grindOpen)}>
-            {grindOpen ? 'Свернуть помол' : 'Изменить помол'}
+          <button type="button" className="chip" aria-expanded={grindOpen} aria-label={grindOpen ? 'Свернуть помол' : 'Изменить помол'} onClick={() => setGrindToggle(!grindOpen)}>
+            {grindOpen ? 'Готово' : 'Изменить'}
           </button>
         </div>}
         <div hidden={!grindOpen}>
