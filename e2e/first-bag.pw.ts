@@ -1191,7 +1191,9 @@ for (const width of [320,390]) {
       await capture('05a-cup-feedback')
       await disclosure.click()
       await button('Нет').click()
-      await expect(actor).toHaveCount(0)
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toHaveAttribute('data-enso-placement','dock')
+      await expect(actor.locator('#held-pointer')).toBeHidden()
     }
     await button('Горько').click()
     await button('Да').click()
