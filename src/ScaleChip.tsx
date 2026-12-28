@@ -6,6 +6,7 @@ import type { ScaleDriver, ScaleReading } from './bt/driver'
 import type { WeightSampleReading } from './types'
 import { LIVE_MAX_GAP_MS } from './brewlog/liveTrace'
 import { downloadText } from './download'
+import './scaleInstrument.css'
 
 const BLUEFY_APP_STORE = 'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055'
 
@@ -219,7 +220,7 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
     setConnecting(false); setReconnecting(false); setConnected(false); setDriver(null); setSelectionStatus('')
     setOn(false); setRawG(null); offsetRef.current = 0; unitRef.current = 'г'
     latestReading.current = null
-    setOffset(0); setLog([])
+    setOffset(0); setLog([]); setDebug(false)
     cbRef.current?.(null)
   }
 
@@ -238,79 +239,112 @@ export function ScaleChip({ onWeight, receiptTrace = false }: {
     }
   }
 
+  // Named actions keep device vs local tare separate. A future command adapter
+  // must use these same guards; it cannot synthesize a user gesture for BLE selection.
+  const connectOrRetry = () => {
+    if (connecting || reconnecting || connected) return
+    if (on) disconnect()
+    return connect()
+  }
+  const cancelConnection = () => {
+    if (!connecting) return
+    disconnect()
+    setSelectionStatus('Подключение отменено. Можно продолжать без весов.')
+  }
+  const tareDevice = () => {
+    if (connected && driver?.tare) return send(driver.tare(), 'tare (весы)')
+  }
+  const tareDisplay = () => {
+    if (connected && raw !== null) setSiteTare(raw)
+  }
+  const changeUnit = (next: 'g' | 'ml') => {
+    if (connected && driver?.setUnit) return send(driver.setUnit(next), 'unit')
+  }
+  const exportDiagnostics = () => downloadText(
+    `scale-log-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
+    [`device: ${name}`, `driver: ${driver?.label ?? 'не выбран'}`, ...log].join('\n'), 'text/plain')
+
   if (!on && !btSupported()) return (
-    <div className="scaleBox">
-      <p className="small">Bluetooth-весы недоступны в этом браузере. Таймер можно использовать без них.</p>
+    <div className="scaleBox scale-instrument" role="group" aria-label="Весы">
+      <div className="scale-heading">Весы <span className="scale-state">Не подключены</span></div>
+      <p className="scale-message">Bluetooth-весы недоступны в этом браузере. Таймер можно использовать без них.</p>
       {appleMobile() && <ScaleBluetoothHelp />}
     </div>
   )
 
-  const tare = driver?.tare
-  const setUnitCmd = driver?.setUnit
+  const connectionState = connecting ? 'Подключение…'
+    : reconnecting ? 'Переподключение…'
+    : on && connected ? 'Подключены'
+    : on ? 'Связь потеряна' : 'Не подключены'
 
   return (
-    <div className="scaleBox">
-      <div className="scaleRow">
-        <button className={'chip' + (on ? ' on' : '')}
-          disabled={connecting || reconnecting}
-          onClick={() => {
-            if (connecting || reconnecting) return
-            if (on && connected) return disconnect()
-            if (on) disconnect()
-            return connect()
-          }}>
-          {connecting ? 'Подключение…' : reconnecting ? `⚖️ ${name} · переподключение…`
-            : on && !connected ? 'Подключить заново' : on ? `⚖️ ${name}` : '⚖️ Подключить весы'}
-        </button>
-        {on && !connected && <button type="button" className="chip" onClick={disconnect}>Отключить весы</button>}
-        {on && (
-          <>
-            {tare && <button className="chip" disabled={!connected} onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}
-            <button className="chip" disabled={!connected || raw === null} onClick={() => setSiteTare(raw ?? 0)}>Tare (сайт)</button>
-            {setUnitCmd && (
-              <>
-                <button className="chip" disabled={!connected} onClick={() => send(setUnitCmd('g'), 'unit')}>г</button>
-                <button className="chip" disabled={!connected} onClick={() => send(setUnitCmd('ml'), 'unit')}>мл</button>
-              </>
-            )}
-            <button className="chip" onClick={() => setDebug(d => !d)}>
-              {debug ? 'скрыть лог' : 'лог'}
-            </button>
-          </>
-        )}
+    <div className="scaleBox scale-instrument" role="group" aria-label="Весы">
+      <div className="scale-heading">
+        <span>Весы</span>
+        <span className="scale-state" role="status">{connectionState}</span>
       </div>
-      <div className="small" role="status">{selectionStatus}</div>
-      {error && <div role="alert" className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
+      {on && <div className="scale-device">{name}</div>}
       {on && net !== null && (
         <div className="scaleWeight">
-          <span className="val">{net.toFixed(1)}</span>
-          <span className="unit"> {unit}</span>
-          <span className={'stab' + (stable ? ' ok' : '')}>{stable ? 'стабильно' : '…'}</span>
-          {offset !== 0 && <div className="small">тар: {offset.toFixed(1)} {unit}</div>}
+          <div className="scale-measurement">
+            <span className="val">{net.toFixed(1)}</span>
+            <span className="unit"> {unit}</span>
+          </div>
+          <div className={'scale-stability' + (stable ? ' ok' : '')}>{stable ? 'Стабильно' : 'Вес меняется'}</div>
+          {offset !== 0 && <div className="scale-message">Тара приложения: {offset.toFixed(1)} {unit}</div>}
         </div>
       )}
+      {on && net === null && <p className="scale-message scale-reading-empty">Нет свежего показания</p>}
       {on && raw !== null && unit !== 'г' && (
-        <div className="small" role="status" aria-live="polite">
+        <p className="scale-message" role="status">
           Весы передают {unit}. Для записи фактической массы и кривой переключите единицы на граммы (г).
           Показания в других единицах не записываются как граммы.
+        </p>
+      )}
+      {!on && !connecting && <p className="scale-message">Таймер работает и без весов.</p>}
+      <div className="scale-status-message" role="status">{selectionStatus}</div>
+      {error && <div role="alert" className="scale-error">{error}</div>}
+      {!on && !connecting && <button type="button" className="scale-control" onClick={connectOrRetry}>Подключить весы</button>}
+      {connecting && <button type="button" className="scale-control" onClick={cancelConnection}>Отменить подключение</button>}
+      {on && !connected && (
+        <div className="scale-actions">
+          {!reconnecting && <button type="button" className="scale-control" onClick={connectOrRetry}>Подключить заново</button>}
+          <button type="button" className="scale-control" onClick={disconnect}>Отключить весы</button>
         </div>
       )}
-      {on && debug && (
-        <>
-          <div className="scaleRow" style={{ margin: '8px 0' }}>
-            <button className="chip" onClick={() => downloadText(
-              `scale-log-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
-              [`device: ${name}`, `driver: ${driver?.label ?? 'не выбран'}`, ...log].join('\n'), 'text/plain')}>
-              ⬇️ Скачать лог
-            </button>
-          </div>
-          <div className="rawLog">
-            <div>драйвер: {driver?.label ?? 'не выбран'} · raw: {raw?.toFixed(1) ?? '—'} {unit} · net: {net?.toFixed(1) ?? '—'} {unit} · offset: {offset.toFixed(1)}</div>
-            {log.length === 0 && '—'}
-            {log.map((l, i) => <div key={i}>{l}</div>)}
-          </div>
-        </>
-      )}
+      {on && connected && (driver?.tare
+        ? <button type="button" className="scale-control scale-primary" onClick={tareDevice}>Обнулить весы</button>
+        : <>
+          <button type="button" className="scale-control" disabled={raw === null} onClick={tareDisplay}>Обнулить в приложении</button>
+          <p className="scale-message">Меняет показание только в BrewMate, не на самих весах.</p>
+        </>)}
+      {on && <details className="scale-options">
+        <summary>Настройки весов</summary>
+        <div className="scale-options-body">
+          {(!connected || driver?.tare) && <>
+            <button type="button" className="scale-control" disabled={!connected || raw === null} onClick={tareDisplay}>Обнулить в приложении</button>
+            <p className="scale-message">Меняет показание только в BrewMate, не на самих весах.</p>
+          </>}
+          {driver?.setUnit && (
+            <div className="scale-units" role="group" aria-label="Единицы весов">
+              <button type="button" className="scale-control" aria-pressed={raw !== null && unit === 'г'} disabled={!connected} onClick={() => changeUnit('g')}>Граммы</button>
+              <button type="button" className="scale-control" aria-pressed={raw !== null && unit === 'мл'} disabled={!connected} onClick={() => changeUnit('ml')}>Миллилитры</button>
+            </div>
+          )}
+          <button type="button" className="scale-control" aria-expanded={debug} onClick={() => setDebug(d => !d)}>
+            {debug ? 'Скрыть диагностику' : 'Диагностика весов'}
+          </button>
+          {debug && <>
+            <button type="button" className="scale-control" onClick={exportDiagnostics}>Скачать лог</button>
+            <div className="rawLog">
+              <div>драйвер: {driver?.label ?? 'не выбран'} · raw: {raw?.toFixed(1) ?? '—'} {unit} · net: {net?.toFixed(1) ?? '—'} {unit} · offset: {offset.toFixed(1)}</div>
+              {log.length === 0 && '—'}
+              {log.map((l, i) => <div key={i}>{l}</div>)}
+            </div>
+          </>}
+          {connected && <button type="button" className="scale-control" onClick={disconnect}>Отключить весы</button>}
+        </div>
+      </details>}
     </div>
   )
 }

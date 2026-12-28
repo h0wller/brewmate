@@ -1,0 +1,103 @@
+/* Live instrument: reading is the subject; connection and service controls are separate. */
+.scale-instrument {
+  min-inline-size: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bmux-border);
+  border-radius: var(--bmux-radius-md);
+  background: var(--bmux-surface);
+  color: var(--bmux-text);
+  text-align: start;
+  display: grid;
+  gap: 6px;
+}
+.scale-instrument .scale-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-weight: 650;
+}
+.scale-instrument .scale-state,
+.scale-instrument .scale-device,
+.scale-instrument .scale-message,
+.scale-instrument .scale-status-message {
+  color: var(--bmux-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.scale-instrument .scale-error { color: var(--bmux-error); font-size: 13px; overflow-wrap: anywhere; }
+.scale-instrument .scaleWeight {
+  margin: 0;
+  padding: 5px 0 7px;
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+  border-block-end: 1px solid var(--bmux-border);
+}
+.scale-instrument .scale-measurement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.scale-instrument .scaleWeight .val { font-size: clamp(36px, 11vw, 48px); line-height: 1.13; }
+.scale-instrument .scaleWeight .unit { font-size: 16px; }
+.scale-instrument .scale-stability { font-size: 13px; color: var(--bmux-muted); }
+.scale-instrument .scale-stability.ok { color: var(--bmux-text); }
+.scale-instrument .scale-control {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: 8px;
+  margin: 0;
+  color: var(--bmux-text);
+  border: 1px solid var(--bmux-muted);
+  background: transparent;
+  border-radius: var(--bmux-radius-md);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.scale-instrument .scale-primary,
+.scale-instrument .scale-control[aria-pressed="true"] {
+  background: var(--bmux-accent);
+  color: var(--bmux-on-accent);
+  border-color: var(--bmux-accent);
+}
+.scale-instrument .scale-control:disabled { opacity: .58; cursor: default; }
+.scale-instrument :is(button, summary):focus-visible {
+  outline: 2px solid var(--bmux-text);
+  outline-offset: 2px;
+}
+.scale-instrument .scale-actions,
+.scale-instrument .scale-options-body { display: grid; gap: 8px; }
+.scale-instrument .scale-units { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 6px; }
+.scale-instrument .scale-options { margin: 0; border-top: 1px solid var(--bmux-border); }
+.scale-instrument .scale-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 44px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.scale-instrument .scale-options > summary::-webkit-details-marker { display: none; }
+.scale-instrument .scale-options > summary::after { content: "+" / ""; font: 1.3em/1 system-ui; }
+.scale-instrument .scale-options[open] > summary::after { content: "−" / ""; }
+.scale-instrument .rawLog { margin: 0; min-inline-size: 0; }
+[data-recipe-study] .scale-instrument {
+  border-radius: var(--study-panel-radius);
+  background: var(--bmux-surface);
+}

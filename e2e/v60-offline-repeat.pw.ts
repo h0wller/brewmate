@@ -923,7 +923,7 @@ for (const width of [320, 390]) {
 
     // Existing LFSmart protocol fixture; this is simulated transport, not BLE hardware.
     await page.getByRole('button', { name: /Подключить весы/ }).click()
-    await expect(page.getByRole('button', { name: /LFSmart Scale/ })).toBeVisible()
+    await expect(page.locator('.scale-device')).toHaveText('LFSmart Scale')
     await resume.click()
     const notify = (g: number) => page.evaluate(g => {
       (window as unknown as { liveScaleWitness: { notify(g: number): void } }).liveScaleWitness.notify(g)
