@@ -325,6 +325,42 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
         </ul>
       </section>
   )
+  const primaryControl = canControl ? (
+    <button
+      ref={primaryButton}
+      className={(status === 'run' && !saveAfterPlan && !finishAfterPlan) || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && event.repeat) event.preventDefault()
+        if (event.key === ' ') {
+          if (event.repeat) {
+            event.preventDefault()
+          } else {
+            spacePress.current = { action: primaryAction, button: event.currentTarget }
+          }
+        }
+      }}
+      onKeyUp={event => {
+        if (event.key !== ' ') return
+        const press = spacePress.current
+        spacePress.current = null
+        if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
+      }}
+      onBlur={() => { spacePress.current = null }}
+      onClick={() => {
+        spacePress.current = null
+        if ((status === 'idle' || status === 'pause') && checkGrinder && !checkGrinder()) {
+          setActionError('Профиль пробы изменился. Для этой кофемолки создайте новый рецепт.')
+          return
+        }
+        setActionError('')
+        const act = saveAfterPlan ? logBrew : finishAfterPlan ? finish : status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
+        act()
+      }}
+    >
+      {saveAfterPlan ? '📓 Записать в журнал' : finishAfterPlan ? 'Завершить заваривание' : status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза'
+        : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
+    </button>
+  ) : null
   return (
     <div className="brew-console">
       {ensoClock && <div className="guided-plan-facts" aria-label="Плановые параметры">{timerFacts}</div>}
@@ -457,42 +493,13 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from
             another control when a brew finishes automatically. */}
-        {canControl && (
-          <button
-            ref={primaryButton}
-            className={(status === 'run' && !saveAfterPlan && !finishAfterPlan) || (status === 'done' && !onLog) ? 'btn secondary' : 'btn'}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && event.repeat) event.preventDefault()
-              if (event.key === ' ') {
-                if (event.repeat) {
-                  event.preventDefault()
-                } else {
-                  spacePress.current = { action: primaryAction, button: event.currentTarget }
-                }
-              }
-            }}
-            onKeyUp={event => {
-              if (event.key !== ' ') return
-              const press = spacePress.current
-              spacePress.current = null
-              if (press?.action !== primaryAction || press.button !== event.currentTarget) event.preventDefault()
-            }}
-            onBlur={() => { spacePress.current = null }}
-            onClick={() => {
-              spacePress.current = null
-              if ((status === 'idle' || status === 'pause') && checkGrinder && !checkGrinder()) {
-                setActionError('Профиль пробы изменился. Для этой кофемолки создайте новый рецепт.')
-                return
-              }
-              setActionError('')
-              const act = saveAfterPlan ? logBrew : finishAfterPlan ? finish : status === 'idle' ? startCup : status === 'run' ? pause : status === 'pause' ? resume : onLog ? logBrew : resetTimer
-              act()
-            }}
-          >
-            {saveAfterPlan ? '📓 Записать в журнал' : finishAfterPlan ? 'Завершить заваривание' : status === 'idle' ? 'Старт' : status === 'run' ? 'Пауза'
-              : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
-          </button>
-        )}
+        {ensoClock && canControl
+          ? <div className="guided-timer-controls" data-wide-action={saveAfterPlan || finishAfterPlan || status === 'done' ? '' : undefined}>
+              {primaryControl}
+              <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart}
+                inline={{ massInAction: !beyondPlan && (inProgress || status === 'idle') && !!cur?.pour, liveMass: liveG }} />
+            </div>
+          : primaryControl}
         {canControl && isMoccamaster && status === 'run' && !beyondPlan && cur?.i === rows.length - 1 && <button type="button" className="btn secondary" onClick={finish}>Завершить заваривание</button>}
         {canControl && (saveAfterPlan || finishAfterPlan) && <button type="button" className="btn secondary" onClick={pause}>Пауза</button>}
         {canControl && status === 'pause' && <>
@@ -511,7 +518,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
               <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />
             </details>
           : <LiveBrewChart steps={recipe.steps} elapsed={elapsed} trace={liveTrace} current={liveStatus} restored={restored} paused={status === 'pause'} />)}
-        {canControl && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
+        {canControl && !ensoClock && <ScaleChip onWeight={setLiveReading} receiptTrace={showLiveChart} />}
       </section>
       {ensoClock ? <details className="guided-plan-sheet"><summary>План заваривания · шагов {rows.length}</summary>
         {planSection}

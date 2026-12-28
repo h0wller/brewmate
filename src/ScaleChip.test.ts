@@ -7,11 +7,16 @@ const harness = vi.hoisted(() => ({
   refs: [] as any[],
   onData: undefined as ((uuid: string, bytes: Uint8Array) => void) | undefined,
   onDisconnect: undefined as (() => void) | undefined,
+  gate: undefined as Promise<void> | undefined,
+  writes: [] as number[][],
+  disconnects: 0,
   onConnect: undefined as (() => void) | undefined,
   driver: {
     id: 'futula-test',
     label: 'FUTULA test scale',
     parse: () => ({ rawG: 25.4, stable: true, unit: 'г' }),
+    tare: () => [1],
+    setUnit: (unit: 'g' | 'ml') => [unit === 'g' ? 2 : 3],
   },
   reset() {
     this.stateIndex = 0
@@ -21,6 +26,9 @@ const harness = vi.hoisted(() => ({
     this.onData = undefined
     this.onDisconnect = undefined
     this.onConnect = undefined
+    this.gate = undefined
+    this.writes = []
+    this.disconnects = 0
   },
 }))
 
@@ -59,11 +67,12 @@ vi.mock('./bt/bt', () => ({
     harness.onData = onData
     harness.onDisconnect = onDisconnect
     harness.onConnect = () => onConnect('FUTULA test scale', harness.driver)
+    await harness.gate
     harness.onConnect()
     return {
       name: 'FUTULA test scale',
-      write: async () => {},
-      disconnect: vi.fn(),
+      write: async (bytes: Uint8Array) => { harness.writes.push([...bytes]) },
+      disconnect: () => { harness.disconnects++ },
     }
   },
   hex: () => '',
@@ -97,10 +106,10 @@ function findButton(node: any, text: string): any | undefined {
   return findButton(node.props?.children, text)
 }
 
-function render(onWeight: (reading: unknown) => void, receiptTrace = false) {
+function render(onWeight: (reading: unknown) => void, receiptTrace = false, inline?: Parameters<typeof ScaleChip>[0]['inline']) {
   harness.stateIndex = 0
   harness.refIndex = 0
-  return ScaleChip({ onWeight, receiptTrace })
+  return ScaleChip({ onWeight, receiptTrace, inline })
 }
 
 describe('ScaleChip BLE disconnect integration', () => {
@@ -155,4 +164,50 @@ describe('ScaleChip BLE disconnect integration', () => {
       evidence: { deviceValueG: 25.4, siteTareOffsetG: 25.4 },
     })
   })
+  it('guided scales defer grams to the current action and keep explicit tares independent', async () => {
+    const onWeight = vi.fn()
+    const frame = (liveMass: number | null, massInAction = true) => render(onWeight, true, { liveMass, massInAction })
+    await findButton(frame(null), 'Подключить весы').props.onClick()
+    let tree = frame(null)
+    expect(tree.type).toBe('details')
+    expect(findButton(tree, 'FUTULA test scale')).toBeUndefined()
+    expect(findText(tree)).toContain('нет данных')
+    expect(findButton(tree, 'Обнулить в приложении').props.disabled).toBe(true)
+    harness.onData?.('0000', new Uint8Array())
+    tree = frame(25.4)
+    expect(findText(tree)).toContain('на связи')
+    expect(findText(tree)).not.toContain('25.4 г')
+    expect(findText(frame(25.4, false))).toContain('25.4 г')
+    await findButton(tree, 'Обнулить весы').props.onClick()
+    expect(harness.writes).toEqual([[1]])
+    expect(onWeight).toHaveBeenLastCalledWith(null)
+    harness.onData?.('0000', new Uint8Array())
+    findButton(frame(25.4), 'Обнулить в приложении').props.onClick()
+    expect(harness.writes).toEqual([[1]])
+    expect(onWeight).toHaveBeenLastCalledWith(null)
+    expect(findText(frame(null))).toContain('нет данных')
+    await findButton(frame(null), 'Миллилитры').props.onClick()
+    expect(harness.writes).toEqual([[1],[3]])
+    findButton(frame(null), 'Отключить весы').props.onClick()
+    expect(harness.disconnects).toBe(1)
+    expect(findButton(frame(null), 'Подключить весы')).toBeDefined()
+  })
+
+  it('guided scales cancel a pending selection without accepting its late result', async () => {
+    let finish!: () => void
+    harness.gate = new Promise<void>(resolve => { finish = resolve })
+    const onWeight = vi.fn()
+    const frame = () => render(onWeight, true, { liveMass: null, massInAction: true })
+    const connecting = findButton(frame(), 'Подключить весы').props.onClick()
+    findButton(frame(), 'Отменить подключение').props.onClick()
+    expect(findText(frame())).toContain('Подключение отменено')
+    finish()
+    await connecting
+    expect(harness.disconnects).toBe(1)
+    harness.onData?.('0000', new Uint8Array())
+    expect(onWeight).toHaveBeenCalledTimes(1)
+    expect(onWeight).toHaveBeenLastCalledWith(null)
+    expect(findButton(frame(), 'Подключить весы')).toBeDefined()
+  })
+
 })
