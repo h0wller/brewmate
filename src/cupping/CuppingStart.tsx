@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react'
 import './cuppingStart.css'
 import { navigate } from '../useRoute'
 import { readRoomInvite } from './roomInvite'
-import type { HostAuth } from './hostAuth'
+import type { HostAuth, HostProvider } from './hostAuth'
 import { HostSessionExpired, HostEntitlementRequired, RoomCreationError } from './roomClient'
 import { discardHostOAuthReturn, hostOAuthArrival } from './hostOAuthReturn'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
@@ -61,7 +61,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
   const canCreate = Boolean(roomMethod && onCreateRoom && groupMethods.includes(roomMethod))
 
   const [useCode, setUseCode] = useState(false)
-  const [account, setAccount] = useState('')
+  const [account, setAccount] = useState<{id:string;label:string}>()
   const [signing, setSigning] = useState(oauth?.waiting === true)
   const [showLogin, setShowLogin] = useState(false)
   const withAccount = hostAuth && !useCode
@@ -71,10 +71,11 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     if (!hostAuth || !together) return
     let disposed = false
     let unsubscribe: (() => void) | undefined
-    void authFor(hostAuth).then(auth => {
+    void import('./hostAuth').then(({roomAuth,hostAccount}) => {
       if (disposed) return
+      const auth = roomAuth(hostAuth)
       const { data } = auth.onAuthStateChange((_event, session) => {
-        setAccount(session?.user.email ?? '')
+        setAccount(hostAccount(session?.user))
       })
       unsubscribe = () => data.subscription.unsubscribe()
     }).catch(() => { if (!disposed) setError('Вход недоступен. Можно использовать код ведущего.') })
@@ -87,28 +88,28 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     void (async()=>{
       if (!hostAuth?.selfServiceGoogle) {
         discardHostOAuthReturn()
-        return {message:'Вход через Google сейчас недоступен. Настройки комнаты сохранены.'}
+        return {message:'Вход сейчас недоступен. Настройки комнаты сохранены.'}
       }
       const module=await import('./hostAuth')
-      const email=await module.finishRoomGoogle(hostAuth)
-      return email ? {email} : {message:'Вход через Google не завершён. Попробуйте ещё раз. Настройки комнаты сохранены.'}
+      const signedIn=await module.finishRoomOAuth(hostAuth)
+      return signedIn ? {signedIn} : {message:'Вход не завершён. Попробуйте ещё раз. Настройки комнаты сохранены.'}
     })().then(result=>{
       if (disposed) return
-      if (result.email) { setAccount(result.email); setError(''); setShowLogin(false) }
-      else setError(result.message ?? 'Вход через Google не завершён.')
-    }).catch(()=>{if(!disposed) setError('Вход через Google недоступен. Попробуйте ещё раз.')})
+      if (result.signedIn) { setAccount(result.signedIn); setError(''); setShowLogin(false) }
+      else setError(result.message ?? 'Вход не завершён.')
+    }).catch(()=>{if(!disposed) setError('Вход недоступен. Попробуйте ещё раз.')})
       .finally(()=>{if(!disposed){setSigning(false);setOAuthReturning(false)}})
     return ()=>{disposed=true}
   },[hostAuth,checkingRooms,oauthReturning])
 
-  async function googleLogin() {
-    if (!hostAuth?.selfServiceGoogle || !roomMethod || signing) return
+  async function providerLogin(provider:HostProvider) {
+    if (!hostAuth || !roomMethod || signing) return
     setSigning(true)
     setError('')
     try {
       const module=await import('./hostAuth')
-      await module.beginRoomGoogle(hostAuth,{method:roomMethod,lots,target,hostTastes,participantName})
-    } catch {setError('Не удалось открыть вход через Google. Проверьте соединение и попробуйте снова.');setSigning(false)}
+      await module.beginRoomOAuth(hostAuth,provider,{method:roomMethod,lots,target,hostTastes,participantName})
+    } catch {setError(`Не удалось открыть вход через ${provider === 'google' ? 'Google' : 'Telegram'}. Проверьте соединение и попробуйте снова.`);setSigning(false)}
   }
 
   async function login(form: HTMLFormElement) {
@@ -125,7 +126,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
         setError('Не удалось войти. Проверьте почту и пароль участника пилота.')
         return
       }
-      setAccount(result.data.session.user.email ?? '')
+      setAccount((await import('./hostAuth')).hostAccount(result.data.session.user))
       setShowLogin(false)
     } catch { setError('Вход недоступен. Проверьте соединение и попробуйте снова.') }
     finally { setSigning(false) }
@@ -138,7 +139,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     try {
       const auth = await authFor(hostAuth)
       if ((await auth.signOut({scope:'local'})).error) throw new Error()
-      setAccount('')
+      setAccount(undefined)
     } catch { setError('Не удалось выйти. Проверьте соединение.') }
     finally { setSigning(false) }
   }
@@ -157,15 +158,15 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
       if (hostAuth && withAccount) {
         const auth = await authFor(hostAuth)
         const { data, error } = await auth.getSession()
-        if (error || !data.session || data.session.user.email !== account) throw new HostSessionExpired()
+        if (error || !data.session || data.session.user.id !== account?.id) throw new HostSessionExpired()
         token = data.session.access_token
       }
       await onCreateRoom({...setup,hostTastes,...(hostTastes && name ? {participantName:name} : {})}, needsCode ? code.trim() : undefined, token)
       setCode('')
     } catch (failure) {
-      if (failure instanceof HostSessionExpired) { setAccount(''); setShowLogin(true) }
+      if (failure instanceof HostSessionExpired) { setAccount(undefined); setShowLogin(true) }
       setError(failure instanceof HostEntitlementRequired && hostAuth?.selfServiceGoogle ?
-        'У аккаунта нет действующего права создавать комнаты. Войдите через Google или используйте допуск пилота.' : failure instanceof RoomCreationError ? failure.message :
+        'У аккаунта нет действующего права создавать комнаты. Войдите через Google или Telegram либо используйте допуск пилота.' : failure instanceof RoomCreationError ? failure.message :
         'Не удалось создать комнату. Проверьте соединение и попробуйте снова. Введённые данные сохранены на экране.')
     }
     finally { setCreating(false) }
@@ -266,17 +267,18 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     {hostAuth && <fieldset disabled={creating || signing}>
       <legend>Доступ ведущего</legend>
       {withAccount && <>
-        <p className="small">{hostAuth.selfServiceGoogle ? 'Создайте комнату через аккаунт Google.' : 'Только для ведущих пилота.'} Вход не включает синхронизацию журнала. Гости входят по QR без аккаунта.</p>
+        <p className="small">{hostAuth.selfServiceTelegram ? 'Создайте комнату через Google или Telegram.' : hostAuth.selfServiceGoogle ? 'Создайте комнату через аккаунт Google.' : 'Только для ведущих пилота.'} Вход не включает синхронизацию журнала. Гости входят по QR без аккаунта.</p>
         {account ? <>
-          <p>Вход выполнен · {account}</p>
+          <p>Вход выполнен · {account.label}</p>
           <button type="button" className="chip" onClick={() => void logout()}>Выйти</button>
-        </> : oauthReturning ? <p role="status">Завершаем вход через Google…</p> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
+        </> : oauthReturning ? <p role="status">Завершаем вход…</p> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
           <label>Почта ведущего<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="btn" type="submit">{signing ? 'Входим…' : 'Войти'}</button>
           <button type="button" className="chip" onClick={() => { setShowLogin(false); setError('') }}>Отмена</button>
         </form> : <>
-          {hostAuth.selfServiceGoogle && <button type="button" className="btn" onClick={()=>void googleLogin()}>Войти через Google</button>}
+          {hostAuth.selfServiceGoogle && <button type="button" className="btn" onClick={()=>void providerLogin('google')}>Войти через Google</button>}
+          {hostAuth.selfServiceTelegram && <button type="button" className="btn" onClick={()=>void providerLogin('custom:telegram')}>Войти через Telegram</button>}
           <button type="button" className={hostAuth.selfServiceGoogle ? 'chip' : 'btn'} onClick={() => setShowLogin(true)}>Войти как ведущий</button>
         </>}
       </>}

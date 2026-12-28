@@ -102,7 +102,7 @@ export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boo
       auth.publishableKey.startsWith('sb_publishable_') &&
       (/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(auth.url) ||
         (import.meta.env.DEV && auth.url === location.origin && location.hostname === '127.0.0.1'))
-      ? {url:auth.url,publishableKey:auth.publishableKey,...(auth.selfServiceGoogle === true ? {selfServiceGoogle:true} : {})} : undefined
+      ? {url:auth.url,publishableKey:auth.publishableKey,...(auth.selfServiceGoogle === true ? {selfServiceGoogle:true} : {}),...(auth.selfServiceTelegram === true ? {selfServiceTelegram:true} : {})} : undefined
     return {hostAuth,enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
   } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }

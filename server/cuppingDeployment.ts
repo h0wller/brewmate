@@ -30,6 +30,19 @@ function verifiedGoogleSubject(user:Record<string,unknown>) {
 }
 
 
+// Telegram has no email or UserInfo. Trust only what GoTrue wrote from the
+// verified ID token: identity id == sub, plus issuer. A second linked identity
+// is ambiguous: providers are never merged.
+function verifiedTelegramSubject(user:Record<string,unknown>) {
+  if (user.is_anonymous !== false || !Array.isArray(user.identities) || user.identities.length !== 1) return
+  const identity = obj(user.identities[0])
+  const data = obj(identity?.identity_data)
+  const subject = identity?.provider_id ?? identity?.id
+  return identity?.provider === 'custom:telegram' && identity.user_id === user.id &&
+    typeof subject === 'string' && providerSubject.test(subject) && data?.sub === subject &&
+    data.iss === 'https://oauth.telegram.org' ? subject : undefined
+}
+
 function strictOrigin(value: unknown): string|undefined {
   if (typeof value !== 'string') return
   try { const url = new URL(value); if (url.protocol === 'https:' && url.origin === value) return url.origin }
@@ -53,7 +66,9 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
       !key?.startsWith('sb_publishable_') || !token || !opaque.test(token)) return OFF
 
   const selfServiceGoogle = env.CUPPING_HOST_SELF_SERVICE_ENABLED === '1'
-  const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key, ...(selfServiceGoogle ? {selfServiceGoogle:true} : {})} : undefined
+  // Needs host-telegram.sql and the custom:telegram provider; see host-self-service.md.
+  const selfServiceTelegram = selfServiceGoogle && env.CUPPING_HOST_TELEGRAM_ENABLED === '1'
+  const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key, ...(selfServiceGoogle ? {selfServiceGoogle:true} : {}), ...(selfServiceTelegram ? {selfServiceTelegram:true} : {})} : undefined
   const store = lobbyRpcStore(async (action,args) => {
     const response = await fetcher(data + '/rest/v1/rpc/bm_cupping_v1_' + action,{
       method:'POST',headers:{apikey:key,'content-type':'application/json'},
@@ -80,7 +95,10 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
         if (response.status >= 500 || response.status === 429) throw new Error('Auth unavailable')
         if (!response.ok) return false
         const user = obj(await response.json())
-        if (!user?.email || !user.email_confirmed_at || user.is_anonymous || typeof user.id !== 'string' || !uuid.test(user.id)) return false
+        if (!user || typeof user.id !== 'string' || !uuid.test(user.id)) return false
+        const telegram = selfServiceTelegram ? verifiedTelegramSubject(user) : undefined
+        if (telegram) return 'host-telegram:' + user.id.toLowerCase() + ':' + telegram
+        if (!user.email || !user.email_confirmed_at || user.is_anonymous) return false
         const subject = selfServiceGoogle ? verifiedGoogleSubject(user) : undefined
         return subject ? 'host-google:' + user.id.toLowerCase() + ':' + subject : 'host:' + user.id
       }

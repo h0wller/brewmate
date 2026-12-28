@@ -11,3 +11,15 @@ Global 6 unfinished/24 retained rooms and 4-hour TTL are unchanged. Self-service
 Validation layers are independent: synthetic SDK browser tests exercise the real PKCE client and QR guest path; SQL QA runs in a disposable isolated database, including parallel connections when Docker is available; none constitute a real hosted Google sign-in or physical iOS verified return. Do not enable the flag in production without exact candidate review, hosted provider testing, privacy/retention review and owner approval.
 
 References: [Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), [PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow), [pinned GoTrue identity REST shape](https://github.com/supabase/auth/blob/v2.180.0/internal/models/identity.go).
+
+## Telegram (second self-service provider, OFF by default)
+
+The button appears only with `CUPPING_HOST_AUTH_ENABLED=1`, `CUPPING_HOST_SELF_SERVICE_ENABLED=1` and `CUPPING_HOST_TELEGRAM_ENABLED=1`. The server cannot see whether the SQL or the Auth provider is ready: set the last flag only after all of these.
+
+1. Hosted Auth must support custom providers and `email_optional` (absent in v2.180.0, which the local host QA harness pins; require >= 2.196.0 and record the actual version).
+2. Apply `host-telegram.sql` after `host-self-service.sql`.
+3. Custom OIDC provider `custom:telegram`, issuer `https://oauth.telegram.org`, scopes `openid profile` only, `email_optional=true`, PKCE on, **no attribute mapping** (it could overwrite `sub`/`iss`). No `phone` or `telegram:bot_access`. New accounts need signup allowed; review that separately.
+
+Identity contract (GoTrue v2.196.0 source): identity `id` equals `identity_data.sub` from the verified ID token, with `identity_data.iss`; no UserInfo call. `sub` is an opaque string, not the numeric Telegram user id (the `id` claim is not stored). Its stability rests on the OIDC requirement; it has not been observed with real Telegram. Google and Telegram accounts stay separate; an account with more than one identity gets no Telegram proof. `profile` stores name, username and picture URL in Auth.
+
+Not run: hosted Auth, real Telegram, native Telegram app, physical iPhone.

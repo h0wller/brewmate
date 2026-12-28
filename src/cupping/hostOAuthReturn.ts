@@ -6,7 +6,7 @@ type Arrival = { pending?:Pending; code?:string; message?:string }
 const pendingKey = 'bm-room-host-oauth-pending'
 const marker = 'bm_room_host'
 const ttl = 15 * 60_000
-const interrupted = 'Вход через Google не завершён. Попробуйте ещё раз.'
+const interrupted = 'Вход не завершён. Попробуйте ещё раз.'
 
 function pendingValue(raw:string|null, now:number):Pending|undefined {
   try {
