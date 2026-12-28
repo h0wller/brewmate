@@ -1204,7 +1204,15 @@ for (const width of [320,390]) {
     if (study) {
       await proposal.scrollIntoViewIfNeeded()
       await expect(proposal).toBeInViewport({ratio:.8})
-      await expect(page.locator('.guided-proposal')).toHaveCSS('background-color','rgb(24, 33, 31)')
+      await expect(page.locator('.guided-proposal')).toHaveCSS('background-color','rgb(249, 246, 236)')
+      await expect(page.locator('.study-proposal-heading')).toHaveCSS('background-color','rgb(24, 33, 31)')
+      const arrow=page.locator('.guided-grind-values > span')
+      const input=page.getByLabel('Настройка для пробного помола')
+      expect(await arrow.evaluate((el) => {
+        const a=el.getBoundingClientRect(), b=el.parentElement!.querySelector('input')!.getBoundingClientRect()
+        return Math.abs(a.top+a.height/2-b.top-b.height/2)
+      })).toBeLessThanOrEqual(2)
+      await expect(input).toBeVisible()
       await expect(page.locator('.guided-proposal .guided-locked-essential')).toContainText('цикл кофеварки')
       await expect(actor).toHaveCount(1)
       await expect(actor).toBeVisible()
@@ -1213,7 +1221,7 @@ for (const width of [320,390]) {
       await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
       await page.screenshot({path:info.outputPath('06a-proposal-enso-pointer.png')})
     }
-    const trial=button('Заварить пробу · помол крупнее')
+    const trial=button(study?'Заварить пробу':'Заварить пробу · помол крупнее')
     await page.getByLabel('Настройка для пробного помола').fill('6.3')
     await expect(trial).toBeDisabled()
     if (study) {

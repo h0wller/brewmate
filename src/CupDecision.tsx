@@ -490,7 +490,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
     </button>
   </div>
   const trialAction = tried.length ? 'Всё равно повторить' : 'Попробовать этот вариант'
-  const grindAction = guidedTried.length ? 'Всё равно повторить' : guidedGrindProposal?.actionLabel ?? 'Попробовать более крупный помол'
+  const grindAction = guidedTried.length ? 'Всё равно повторить' : study && guidedGrindProposal?.actionLabel ? 'Заварить пробу' : guidedGrindProposal?.actionLabel ?? 'Попробовать более крупный помол'
   const startProposed = trialProposal
     ? () => {
       // Recompute against current profile before acting on the displayed hypothesis.
@@ -727,7 +727,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             </label>
           </div>
         </div>
-        <p className="small" id={guidedHelpId}>{!sameGrinder && 'Профиль не подтверждён. '}{guidedValue && !guidedValid ? 'Укажи другую настройку.' : 'Укажи новое значение по своей шкале.'}</p>
+        <p className="small" id={guidedHelpId}>{!sameGrinder && !study && 'Профиль не подтверждён. '}{guidedValue && !guidedValid ? (study && guidedGrindProposal.confirmSameGrinder && !confirmedSameGrinder ? 'Подтверди ту же кофемолку.' : 'Укажи другую настройку.') : 'Укажи новое значение по своей шкале.'}</p>
         {guidedGrindProposal.confirmSameGrinder && <label className="guided-grinder-confirm">
           <input type="checkbox" checked={confirmedSameGrinder} onChange={event => setConfirmedSameGrinder(event.target.checked)} />
           Использую ту же кофемолку: {grinderLabel(plan.grind)}
@@ -743,8 +743,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
         </div>
         {study ? <div className="study-trial-check">
           {plan.method !== 'moccamaster' && <p className="small">{guidedGrindProposal.next}</p>}
-          <p className="small">{guidedGrindProposal.why}</p>
-          <p className="small">{guidedGrindProposal.compare}</p>
+          <p className="small">{guidedGrindProposal.why} {guidedGrindProposal.compare}</p>
         </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           <p className="small"><b>Шаг:</b> {guidedGrindProposal.next}</p>
           <p className="small"><b>Не изменится:</b> {guidedGrindProposal.unchanged.join(' · ')}.</p>
