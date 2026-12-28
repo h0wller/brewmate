@@ -1123,7 +1123,10 @@ for (const width of [320,390]) {
     await page.clock.install()
     await button('Старт').click()
     await page.clock.runFor(2500)
-    if (study) await expect(actor).toBeHidden()
+    if (study) {
+      await expect(actor).toBeVisible()
+      await expect(actor).toHaveAttribute('data-enso-placement', /dock|anchor/)
+    }
     await capture('03-active')
     await button('Пауза').click()
     const paused=await page.getByRole('timer').innerText()
@@ -1352,6 +1355,8 @@ for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso point
   expect(Math.abs(actual.x-expected.x)).toBeLessThan(3)
   expect(Math.abs(actual.y-expected.y)).toBeLessThan(3)
   await page.screenshot({path:info.outputPath('equal-time-plan-enso.png')})
-  await expect(actor).toBeHidden({timeout:8000})
+  await expect(actor).toBeVisible()
+  await expect(actor).toHaveAttribute('data-enso-placement','dock',{timeout:8000})
+  await expect(pointer).toBeHidden()
   expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
 })
