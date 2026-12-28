@@ -1,4 +1,4 @@
-name: QA exact source grind adjacency
+name: QA cup decision WebKit
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -9,27 +9,15 @@ jobs:
   webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - candidate: baseline
-            sha: '7b7d9b105bbb5355d0cf17ff5e98f1aac6809ae3'
-            tree: '5d167d861d8ce4095d9893a38e1394050cc2d7c3'
-            filter: 'journal grind stays with the selected brew through start at 320px'
-          - candidate: fixed
-            sha: 'd1102682fd74893307c3ed90c989a981307336f3'
-            tree: 'b4c2114a14c4395b1f4998163d1d03d2097690c9'
-            filter: 'journal grind stays with the selected brew|roaster'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.sha }}
+          ref: '8106d3d72be746294bb524019d52d652200b6595'
           persist-credentials: false
       - name: Verify fixed source
         run: |
-          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
-          test "$(git rev-parse HEAD^{tree})" = "${{ matrix.tree }}"
+          test "$(git rev-parse HEAD)" = "8106d3d72be746294bb524019d52d652200b6595"
+          test "$(git rev-parse HEAD^{tree})" = "40c3e9b247eb9cb489d3d3c2a5784e62bcf768ea"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,24 +31,46 @@ jobs:
       - name: Targeted WebKit scenarios
         env:
           VITE_BM_RECIPE_STUDY: '1'
-          TEST_FILTER: ${{ matrix.filter }}
         run: |
-          cat > playwright.qa-source-cta.config.ts <<'EOF'
+          cat > playwright.qa-cup.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e',
-            testMatch: ['**/same-lot-recipe.pw.ts','**/roaster-plan.pw.ts'],
-            workers: 1,retries:0,reporter:'list',
+            testDir: './e2e', testMatch: '**/in-cup-trial.pw.ts', workers: 1,retries:0,reporter:'list',
             use:{baseURL:'http://127.0.0.1:4173',browserName:'webkit',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          npx playwright test -c playwright.qa-source-cta.config.ts --grep "$TEST_FILTER" --output=qa-source-cta
+          cat >> e2e/in-cup-trial.pw.ts <<'EOF'
+          for (const width of [320,390]) test('qa positive taste accent without automatic action '+width, async({page},info)=>{
+            await page.setViewportSize({width,height:width===320?568:844})
+            await page.addInitScript(log=>{
+              if(localStorage.getItem('brewmate.logs.v1')) return
+              localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
+              localStorage.setItem('brewmate.recipes.v1','[]')
+            },sw)
+            await page.goto('/#/journal/'+sw.id)
+            const notice=page.getByRole('button',{name:'Понятно',exact:true})
+            if(await notice.isVisible())await notice.click()
+            const yes=section(page).getByRole('button',{name:'Да',exact:true}),no=section(page).getByRole('button',{name:'Нет',exact:true})
+            await expect(yes).toBeEnabled()
+            await expect(no).toBeEnabled()
+            const color=(x:typeof yes)=>x.evaluate(el=>getComputedStyle(el).backgroundColor)
+            expect(await color(yes)).toBe(await color(no))
+            await page.getByRole('group',{name:'Вкус'}).getByRole('button',{name:'Водянисто',exact:true}).click()
+            await expect.poll(()=>color(yes)).not.toBe(await color(no))
+            await expect(section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})).toHaveCount(0)
+            expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))).toEqual([])
+            await page.screenshot({path:info.outputPath('taste-selected-accent.png')})
+            await yes.click()
+            await expect(section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})).toBeVisible()
+          })
+          EOF
+          npx playwright test -c playwright.qa-cup.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|in-cup explicit intensity|qa positive taste accent' --output=qa-cup-webkit
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-source-cta-${{ matrix.candidate }}
-          path: qa-source-cta/
+          name: qa-cup-webkit-8106d3d
+          path: qa-cup-webkit/
           retention-days: 1
           if-no-files-found: ignore
