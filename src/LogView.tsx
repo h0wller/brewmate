@@ -19,7 +19,7 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { Fragment, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -57,7 +57,12 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
   const [deleting, setDeleting] = useState(false)
   const deleteInFlight = useRef(false)
   const measurement = useRef<(() => MeasurementStatus) | null>(null)
-  const [deleteBlocked, setDeleteBlocked] = useState('')
+  const [blocked, setBlocked] = useState<{message: string}>()
+  const clearBlocked = useCallback(() => setBlocked(undefined), [])
+  const blockedAlert = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (blocked && !document.querySelector('dialog[open]')) blockedAlert.current?.focus()
+  }, [blocked])
   const isDeleting = () => deleteInFlight.current
   const readDraft = () => {
     const status = measurement.current?.() ?? 'clean'
@@ -70,7 +75,12 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
     return { busy: false, message: 'Сначала сохраните или сбросьте черновик ' + fields + '.' + warning,
       question: 'Выйти без сохранения черновика ' + fields + '?' + warning }
   }
-  const preflight = () => readDraft()?.message
+  // Keep one warning on the cup, not stale errors on every command button.
+  const preflight = () => {
+    const draft = readDraft()
+    if (draft) setBlocked({ message: draft.message })
+    return draft?.message
+  }
   useImperativeHandle(preflightRef, () => preflight)
   useLayoutEffect(() => {
     const unregister = registerDraftExitGuard('cup', () => {
@@ -91,9 +101,7 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
   const safeDeletionAvailable = canUseJournalMutation() || hasNoStoredExtractionRecords()
   const deleteEntry = async () => {
     if (deleteInFlight.current || !safeDeletionAvailable) return
-    const blocked = preflight()
-    if (blocked) return setDeleteBlocked(blocked)
-    setDeleteBlocked('')
+    if (preflight()) return
     const name = typeof log.title === 'string' && log.title.trim() ? log.title.trim() : 'Без названия'
     if (!window.confirm(`Удалить чашку «${name}» из журнала? Это действие нельзя отменить.`)) return
     const originHash = window.location.hash
@@ -104,7 +112,7 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
     try {
       removed = await onDelete(log.id)
       if (!removed) setDeleteWarning(true)
-    } finally { deleteInFlight.current = false; setDeleting(false) }
+    } finally { deleteInFlight.current = false; setDeleting(false); clearBlocked() }
     if (removed && window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
   }
   const [decisionRevision, setDecisionRevision] = useState(0)
@@ -141,7 +149,7 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
       return false
     }
     if (!onChange(updated)) {
-      setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+      if (!Object.hasOwn(p, 'notes')) setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
       return false
     }
     setProvenanceWarning('')
@@ -150,7 +158,9 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
   // An empty string is a real draft. Retry only the note against the current
   // committed log, never a captured copy of the other fields.
   const saveNotes = (value: string) => {
-    if (!deleteInFlight.current && !pendingDeletion) setNotesDraft(set({ notes: value }) ? null : value)
+    if (deleteInFlight.current || pendingDeletion) return
+    clearBlocked()
+    setNotesDraft(set({ notes: value }) ? null : value)
   }
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
@@ -251,7 +261,7 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
             <button className="btn secondary" disabled={pendingDeletion || deleting} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
             <button type="button" className="btn secondary" disabled={deleting} onClick={() => {
               setNotesDraft(null)
-              setProvenanceWarning('')
+              clearBlocked()
             }}>Сбросить черновик заметки</button>
           </div>
         )}
@@ -332,15 +342,16 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
 
       {guidedReceipt && planFacts}
 
+      {blocked && <p ref={blockedAlert} role="alert" tabIndex={-1} className="small">{blocked.message}</p>}
       {measurementSurface && observation}
       {measurementSurface
-        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
+        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} onDraftChange={clearBlocked} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
             studySurface onSaved={() => setDecisionRevision(revision => revision + 1)} />
         : <details className="log-view-disclosure">
           <summary>Измерения TDS и EY</summary>
           <div className="log-view-disclosure-body">
             {guidedReceipt && observation}
-            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
+            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} onDraftChange={clearBlocked} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
               onSaved={() => setDecisionRevision(revision => revision + 1)} />
           </div>
         </details>}
@@ -567,7 +578,6 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
 
       <div className="log-view-record-actions">
         {!safeDeletionAvailable && <p className="small" role="status">Этот браузер не поддерживает безопасное удаление чашки. Журнал и резервная копия остаются доступны.</p>}
-        {deleteBlocked && <p role="alert" className="small">{deleteBlocked}</p>}
         <button type="button" className="btn danger" disabled={deleting || !safeDeletionAvailable} onClick={() => void deleteEntry()}>{deleting ? 'Удаление…' : 'Удалить запись'}</button>
       </div>
     </div>

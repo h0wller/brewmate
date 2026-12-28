@@ -465,7 +465,7 @@ for (const scenario of ['trial-actual','trial-target','ordinary-actual','switch-
     if (await notice.isVisible()) await notice.click()
     if (scenario.startsWith('trial-')) await button(page, 'Повторить').click()
     if (scenario === 'trial-target') {
-      // A refused journal write leaves a visible draft. Dismissing the picker must not remount it.
+      // A failed note must be resolved before opening a picker that can commit a repeat.
       await page.evaluate(() => {
         const original = Storage.prototype.setItem
         Storage.prototype.setItem = function(key, value) {
@@ -482,6 +482,17 @@ for (const scenario of ['trial-actual','trial-target','ordinary-actual','switch-
     const original = await logs(page)
     await repeat.click()
     const dialog = page.getByRole('dialog', { name: 'Какую воду взять для повтора?' })
+    if (scenario === 'trial-target') {
+      await expect(dialog).toHaveCount(0)
+      await expect(page.getByText(/Сначала сохраните или сбросьте черновик заметки/)).toBeVisible()
+      await expect(page.locator('#log-notes')).toHaveValue('Незавершённая заметка')
+      expect(await stored()).toEqual([])
+      expect(await logs(page)).toEqual(original)
+      await button(page, 'Сбросить черновик заметки').click()
+      await expect(page.locator('#log-notes')).toHaveValue('')
+      await expect(page.getByText(/Сначала сохраните или сбросьте/)).toHaveCount(0)
+      await repeat.click()
+    }
     const needsChoice = ['trial-actual','trial-target','ordinary-actual','switch-plan','stale','route-changed'].includes(scenario)
     if (needsChoice) {
       await expect(dialog).toBeVisible()
@@ -495,7 +506,7 @@ for (const scenario of ['trial-actual','trial-target','ordinary-actual','switch-
         await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
         await expect(dialog).toHaveCount(0)
         await expect(repeat).toBeFocused()
-        await expect(page.locator('#log-notes')).toHaveValue('Незавершённая заметка')
+        await expect(page.locator('#log-notes')).toHaveValue('')
         expect(await stored()).toEqual([])
         await repeat.click()
         await expect(dialog).toBeVisible()

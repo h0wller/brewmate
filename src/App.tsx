@@ -285,8 +285,7 @@ export default function App() {
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
-    const blocked = cupPreflight.current?.()
-    if (blocked) return blocked
+    if (cupPreflight.current?.()) return
     if (repeatDestination.current || repeatWaterRequest.current) return
     const water = repeatWaterContext(log)
     if (water.kind === 'different') {

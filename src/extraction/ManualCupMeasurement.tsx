@@ -26,7 +26,8 @@ function revealError(alert: HTMLParagraphElement | null) {
 
 export type MeasurementStatus = 'clean' | 'dirty' | 'uncertain' | 'busy'
 
-export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusRef, onSaved, studySurface = false }: {
+export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusRef, onDraftChange, onSaved, studySurface = false }: {
+  onDraftChange: () => void
   isDeleting: () => boolean
   statusRef: Ref<() => MeasurementStatus>
   cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void; studySurface?: boolean
@@ -139,6 +140,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
   const capturingR2 = r2State.kind === 'arming' || r2State.kind === 'waiting' || r2State.kind === 'measuring'
   const draftActive = busy || capturingR2 || manualUnconfirmed || r2Unconfirmed ||
     Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null || doseConfirmedFor)
+  useLayoutEffect(onDraftChange, [onDraftChange, draftActive, busy])
   useImperativeHandle(statusRef, () => (): MeasurementStatus => {
     // A synchronous command may run before React has committed setBusy(true).
     if (inflight.current || busy) return 'busy'

@@ -210,8 +210,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
   // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
-    const blocked = preflight()
-    if (blocked) return setError(blocked)
+    if (preflight()) return
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -322,8 +321,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   const startNewBaseCup = () => {
-    const blocked = preflight()
-    if (blocked) return setError(blocked)
+    if (preflight()) return
     const current = loadProfile()
     const size = plan.grind?.size
     const grind = current.grinder
@@ -441,8 +439,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   </ManualFrame> : null
 
   function resumeExact(id: string) {
-    const blocked = preflight()
-    if (blocked) return setError(blocked)
+    if (preflight()) return
     const current = readDecision(log)
     if (!mayResume(current)) {
       setDecision(current)
