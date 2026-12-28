@@ -130,20 +130,11 @@
   [data-recipe-study] .log-view:has(.study-cup-question) > .cup-decision {padding-block-start:4px}
 }
 
-/* A proposal is the working instrument of the second cup, like comparison:
-   the paper background remains outside, the known and proposed values stay
-   together, the yellow reading and native action distinguish the change. */
-[data-recipe-study] .guided-proposal {
-  --bmux-text:var(--study-reading);
-  --bmux-muted:var(--study-dark-muted);
-  --bmux-panel:#25342e;
-  --bmux-border:var(--study-dark-rule);
-  background:var(--study-dark);color:var(--study-reading);
-  border-color:var(--study-dark);border-radius:var(--study-panel-radius);
-}
+/* Keep the living guide on its small ink header; the editable plan stays on paper. */
 [data-recipe-study] .study-proposal-heading {
   display:grid;align-content:center;min-block-size:0;min-inline-size:0;
-  margin-block-end:6px;
+  background:var(--study-dark);color:var(--study-reading);
+  border-radius:var(--study-panel-radius);padding:8px 10px;margin-block-end:6px;
 }
 [data-recipe-study] .study-proposal-heading[data-enso-hero] {
   padding-inline-end:86px;min-block-size:64px;
@@ -156,18 +147,14 @@
   margin:0;overflow-wrap:break-word;
 }
 [data-recipe-study] .guided-proposal .guided-parameter {padding-block:5px}
-[data-recipe-study] .guided-proposal .guided-parameter > span {color:var(--study-dark-muted)}
+[data-recipe-study] .guided-proposal .guided-parameter > span {color:var(--bmux-muted)}
+[data-recipe-study] .guided-proposal .guided-values > span {display:grid;place-items:center;min-block-size:32px}
+[data-recipe-study] .guided-grind-proposal .guided-grind-values {align-items:end}
+[data-recipe-study] .guided-grind-proposal .guided-grind-values > span,
+[data-recipe-study] .guided-grind-proposal .guided-grind-values strong {min-block-size:48px;display:grid;align-content:center}
 [data-recipe-study] .guided-proposal .guided-grinder-confirm {
   font-size:13px;line-height:1.35;min-block-size:44px;
 }
-[data-recipe-study] .guided-proposal .guided-grind-value input {color:#18211f}
-[data-recipe-study] .guided-proposal .guided-proposal-actions .btn.secondary {
-  color:var(--study-reading);border-color:var(--study-dark-rule)
-}
-[data-recipe-study] .guided-proposal :is(button,input):focus-visible {
-  outline:2px solid var(--study-yellow);outline-offset:2px;
-}
-[data-recipe-study] .guided-proposal .study-trial-check {color:var(--study-dark-muted)}
 /* Edit is already written in the label. Keep the native disclosure but
    remove the duplicate affordance and bulky surrounding border. */
 [data-recipe-study] .log-view .guided-goal-choice > summary:not([hidden]) {
