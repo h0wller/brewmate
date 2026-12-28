@@ -1,9 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
-import { clearHostOAuth, hostOAuthRedirect, prepareHostOAuth, takeHostOAuthCode, type HostOAuthDraft } from './hostOAuthReturn'
+import { clearHostOAuth, hostOAuthRedirect, prepareHostOAuth, takeHostOAuthCode, type HostOAuthDraft, type HostProvider } from './hostOAuthReturn'
 
 export type HostAuth = { url: string; publishableKey: string; selfServiceGoogle?: boolean; selfServiceTelegram?: boolean }
-export type HostProvider = 'google' | 'custom:telegram'
-const offered = (config:HostAuth,provider:HostProvider) => (provider === 'google' ? config.selfServiceGoogle : config.selfServiceTelegram) === true
+export type { HostProvider } from './hostOAuthReturn'
+export const hostProviderAvailable = (config:HostAuth,provider:HostProvider) => (provider === 'google' ? config.selfServiceGoogle : config.selfServiceTelegram) === true
 
 /** Display only; the room server verifies the identity itself. */
 export function hostAccount(user:{id:string;email?:string;identities?:{provider:string}[]}|undefined) {
@@ -27,8 +27,8 @@ export function roomAuth(config: HostAuth) {
 
 
 export async function beginRoomOAuth(config:HostAuth,provider:HostProvider,draft:HostOAuthDraft) {
-  if (!offered(config,provider)) throw new Error('Provider unavailable.')
-  prepareHostOAuth(config.url,draft)
+  if (!hostProviderAvailable(config,provider)) throw new Error('Provider unavailable.')
+  prepareHostOAuth(config.url,provider,draft)
   try {
     const {data,error} = await roomAuth(config).signInWithOAuth({
       provider,options:{redirectTo:hostOAuthRedirect(location.origin),skipBrowserRedirect:true},
@@ -47,11 +47,11 @@ let callback:Promise<ReturnType<typeof hostAccount>>|undefined
 // precedes the asynchronous exchange; reload cannot reuse it from the URL.
 export function finishRoomOAuth(config:HostAuth) {
   if (callback) return callback
-  const code = takeHostOAuthCode(config.url)
-  if (!code || (!offered(config,'google') && !offered(config,'custom:telegram'))) {clearHostOAuth();return Promise.resolve(undefined)}
+  const pending = takeHostOAuthCode(config.url)
+  if (!pending || !hostProviderAvailable(config,pending.provider)) {clearHostOAuth();return Promise.resolve(undefined)}
   callback = (async()=>{
     try {
-      const {data,error} = await roomAuth(config).exchangeCodeForSession(code)
+      const {data,error} = await roomAuth(config).exchangeCodeForSession(pending.code)
       const account = error ? undefined : hostAccount(data.session?.user)
       if (account) {clearHostOAuth();return account}
       // Preserve the nonsecret returning draft until the next reload/retry.

@@ -5,7 +5,7 @@ import { navigate } from '../useRoute'
 import { readRoomInvite } from './roomInvite'
 import type { HostAuth, HostProvider } from './hostAuth'
 import { HostSessionExpired, HostEntitlementRequired, RoomCreationError } from './roomClient'
-import { discardHostOAuthReturn, hostOAuthArrival } from './hostOAuthReturn'
+import { discardHostOAuthReturn, hostOAuthArrival, hostProviderLabel } from './hostOAuthReturn'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
 
 type CuppingMethod = RoomMethod | 'coe'
@@ -86,13 +86,13 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     if (!oauthReturning || checkingRooms) return
     let disposed = false
     void (async()=>{
-      if (!hostAuth?.selfServiceGoogle) {
-        discardHostOAuthReturn()
-        return {message:'Вход сейчас недоступен. Настройки комнаты сохранены.'}
-      }
       const module=await import('./hostAuth')
+      if (!hostAuth || !oauth?.provider || !module.hostProviderAvailable(hostAuth,oauth.provider)) {
+        discardHostOAuthReturn()
+        return {message:'Выбранный способ входа сейчас недоступен. Настройки комнаты сохранены.'}
+      }
       const signedIn=await module.finishRoomOAuth(hostAuth)
-      return signedIn ? {signedIn} : {message:'Вход не завершён. Попробуйте ещё раз. Настройки комнаты сохранены.'}
+      return signedIn ? {signedIn} : {message:'Вход через '+hostProviderLabel(oauth.provider)+' не завершён. Попробуйте ещё раз. Настройки комнаты сохранены.'}
     })().then(result=>{
       if (disposed) return
       if (result.signedIn) { setAccount(result.signedIn); setError(''); setShowLogin(false) }
@@ -100,7 +100,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     }).catch(()=>{if(!disposed) setError('Вход недоступен. Попробуйте ещё раз.')})
       .finally(()=>{if(!disposed){setSigning(false);setOAuthReturning(false)}})
     return ()=>{disposed=true}
-  },[hostAuth,checkingRooms,oauthReturning])
+  },[hostAuth,checkingRooms,oauthReturning,oauth?.provider])
 
   async function providerLogin(provider:HostProvider) {
     if (!hostAuth || !roomMethod || signing) return
@@ -166,7 +166,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     } catch (failure) {
       if (failure instanceof HostSessionExpired) { setAccount(undefined); setShowLogin(true) }
       setError(failure instanceof HostEntitlementRequired && hostAuth?.selfServiceGoogle ?
-        'У аккаунта нет действующего права создавать комнаты. Войдите через Google или Telegram либо используйте допуск пилота.' : failure instanceof RoomCreationError ? failure.message :
+        'У аккаунта нет действующего права создавать комнаты. Войдите через '+(hostAuth.selfServiceTelegram ? 'Google или Telegram' : 'Google')+' либо используйте допуск пилота.' : failure instanceof RoomCreationError ? failure.message :
         'Не удалось создать комнату. Проверьте соединение и попробуйте снова. Введённые данные сохранены на экране.')
     }
     finally { setCreating(false) }
