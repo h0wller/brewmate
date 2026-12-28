@@ -1,4 +1,4 @@
-name: QA integrated core candidate 3fcd4dd
+name: QA integrated core candidate d3c520c
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -20,17 +20,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '3fcd4ddf27d540e4b3750f37e2f386283c5e3850'
+          ref: 'd3c520c89522f5c0f8b3535741e2cacdf7694b2f'
           persist-credentials: false
       - name: Confirm exact integrated source
         run: |
-          test "$(git rev-parse HEAD)" = "3fcd4ddf27d540e4b3750f37e2f386283c5e3850"
-          test "$(git rev-parse HEAD^{tree})" = "00e0be8447964e4e220609e3bb9366ba94ac5478"
+          test "$(git rev-parse HEAD)" = "d3c520c89522f5c0f8b3535741e2cacdf7694b2f"
+          test "$(git rev-parse HEAD^{tree})" = "4d899287c01769f797aaa32060ea698a398adf02"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Changed component units
+        if: matrix.browser == 'chromium' && matrix.study == '1'
+        run: npx vitest run src/LogView.test.tsx src/extraction src/companion
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Exact production runtime and update guard
         run: |
@@ -45,9 +48,9 @@ jobs:
             workers: 1,retries:0,reporter:'list',outputDir:'qa-core-results'
           })
           EOF
-          common='PWA update from another tab waits for the unsaved extraction measurement'
+          common='two actual manual measurements save offline|simulated R2 Bluetooth|R2 lost acknowledgement and edited mass|R2 failed write and edited mass|PWA update from another tab waits for the unsaved extraction measurement|PWA waits for an unsaved complete R2 reading'
           if [ "$VITE_BM_RECIPE_STUDY" = '1' ]; then
-            grep="$common|weak Switch cup gets automatic advice|shared recipe to local cup and Enso"
+            grep="$common|Today workspace|one living Enso on every visited|explicit Pro & reduced-motion choices|parked original Enso fits|study saved cup measurement|Moccamaster pack to two cups — Enso points to recorded plan|shared recipe to local cup and Enso"
           else
             grep="$common"
           fi
@@ -56,7 +59,7 @@ jobs:
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-core-3fcd4dd-${{ matrix.browser }}-study-${{ matrix.study }}
+          name: qa-core-d3c520c-${{ matrix.browser }}-study-${{ matrix.study }}
           path: qa-core-results/
           retention-days: 1
           if-no-files-found: warn
