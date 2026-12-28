@@ -326,6 +326,18 @@ for(const width of [320,390]) test(`grinder calibration controls have honest lab
   const notice=page.getByRole('button',{name:'Понятно'})
   if(await notice.isVisible())await notice.click()
   const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  if(study){
+    const summary=page.locator('.grinder-settings details.grinder-rename > summary')
+    await expect(summary).toHaveCSS('list-style-type','none')
+    const closedMark=await summary.evaluate(el=>getComputedStyle(el,'::after').backgroundImage)
+    expect(closedMark).toContain('linear-gradient')
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(summary.locator('..')).toHaveAttribute('open','')
+    expect(await summary.evaluate(el=>getComputedStyle(el,'::after').backgroundImage)).not.toBe(closedMark)
+    await page.keyboard.press('Enter')
+    await expect(summary.locator('..')).not.toHaveAttribute('open','')
+  }
   const name=page.getByLabel('Имя профиля кофемолки')
   await expect(name).toHaveValue('Домашняя C40')
   await expect(page.getByRole('heading',{name:'Домашняя C40'})).toBeVisible()

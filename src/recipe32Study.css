@@ -557,7 +557,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 
 /* One visual action vocabulary, not a row of tiny browser triangles. Native
    disclosure is retained only for optional work; linked readings are headings. */
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden]) {
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details > summary:not([hidden]) {
   list-style:none;
   display:block;
   position:relative;
@@ -572,9 +572,9 @@ html[data-bmux][data-recipe-study="recipe32"] {
   cursor:pointer;
   overflow-wrap:anywhere;
 }
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary::-webkit-details-marker {display:none}
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden])::before {content:none}
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:not([hidden])::after {
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details > summary::-webkit-details-marker {display:none}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details > summary:not([hidden])::before {content:none}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details > summary:not([hidden])::after {
   content:"";
   position:absolute;
   inline-size:14px;
@@ -586,10 +586,10 @@ html[data-bmux][data-recipe-study="recipe32"] {
              linear-gradient(currentColor,currentColor) center / 2px 100% no-repeat;
   pointer-events:none;
 }
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details[open] > summary:not([hidden])::after {
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details[open] > summary:not([hidden])::after {
   background:linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat;
 }
-[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor) details > summary:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+[data-recipe-study] :is(.clean-starter-page,.bean-brew-first,.guided-timer-page,.log-view,.recipeEditor,.grinder-settings) details > summary:focus-visible {outline:2px solid currentColor;outline-offset:2px}
 [data-recipe-study] .study-plan-inputs {
   display:grid;gap:8px;
   padding:10px;

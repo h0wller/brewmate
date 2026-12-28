@@ -34,6 +34,9 @@
 [data-recipe-study] .grinder-settings .grinder-profile {padding-block:8px 0;border-radius:4px 24px 4px 4px}
 [data-recipe-study] .grinder-settings .grinder-profile label {display:block;margin-block:8px 4px}
 [data-recipe-study] .grinder-settings .grinder-more[open] {padding-bottom:12px}
+/* Use the shared native +/− disclosure without drawing a second border inside the card. */
+[data-recipe-study] .grinder-settings .grinder-more > summary {border:0;padding-inline:0 28px}
+[data-recipe-study] .grinder-settings .grinder-more > summary::after {inset-inline-end:0}
 [data-recipe-study] .grinder-settings .grinder-calibration {
   --bmux-text:#f7f5ea;--bmux-muted:#c6d0c3;--bmux-surface:#25342e;--bmux-border:#68776c;
   background:var(--study-dark);color:var(--bmux-text);border-radius:4px 24px 4px 4px;
