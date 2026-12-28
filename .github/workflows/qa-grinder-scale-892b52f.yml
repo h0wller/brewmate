@@ -1,4 +1,4 @@
-name: QA continuous Enso verified route witness matrix
+name: QA Today workspace and stable navigation
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '79bc3f1db55d3ccb2e30c857ce88931936b3ccd9'
+          ref: '9cdee107091cd0a00dbc9712c4a3ab69fc03f1d4'
           persist-credentials: false
       - name: Verify fixed source
         run: |
-          test "$(git rev-parse HEAD)" = "79bc3f1db55d3ccb2e30c857ce88931936b3ccd9"
-          test "$(git rev-parse HEAD^{tree})" = "54040eb7fcc29eb4fab3d8044a93214b54e2ab9f"
+          test "$(git rev-parse HEAD)" = "9cdee107091cd0a00dbc9712c4a3ab69fc03f1d4"
+          test "$(git rev-parse HEAD^{tree})" = "a8faf3f902fefc2bb52b46554e71da50ce5e3dd0"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -40,18 +40,20 @@ jobs:
           cat > playwright.qa-enso.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/{living-enso-continuity,first-bag}.pw.ts',
+            testDir: './e2e', testMatch: '**/{living-enso-continuity,first-bag,today-workspace,in-cup-trial,v60-offline-repeat}.pw.ts',
             workers: 1,retries:0,reporter:'list',
             use:{baseURL:'http://127.0.0.1:4173',browserName:process.env.QA_BROWSER as 'webkit'|'chromium',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          npx playwright test -c playwright.qa-enso.config.ts --grep 'one living Enso on every visited|explicit Pro & reduced-motion choices|Moccamaster pack to two cups.*Enso' --output=qa-enso-route
+          npx playwright test -c playwright.qa-enso.config.ts e2e/today-workspace.pw.ts e2e/living-enso-continuity.pw.ts --output=qa-today; npx playwright test -c playwright.qa-enso.config.ts --grep 'Moccamaster pack to two cups.*Enso|shared recipe to local cup and Enso|guided timer focus keeps' --output=qa-today-regression
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-enso-route-79bc3f1-${{ matrix.browser }}
-          path: qa-enso-route/
+          name: qa-today-9cdee10-${{ matrix.browser }}
+          path: |
+            qa-today/
+            qa-today-regression/
           retention-days: 1
           if-no-files-found: ignore
