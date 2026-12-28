@@ -112,14 +112,16 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
     setNameDraft({ label, profile: stableJson(profile), raw: confirmedRaw })
   }
   const applyName = () => {
-    if (!model || !nameDraft) return
-    const label = nameDraft.label.trim()
+    // A stored label without a profileId is a valid draft as it stands.
+    const draft = nameDraft ?? (connected ? undefined : { label: profile.grinder?.label ?? '', profile: stableJson(profile), raw: confirmedRaw })
+    if (!model || !draft) return
+    const label = draft.label.trim()
     if (!label) return
-    if (label === profile.grinder?.label?.trim()) { cancelName(); return }
+    if (connected && label === profile.grinder?.label?.trim()) { cancelName(); return }
     let stillCurrent = false
     try {
-      stillCurrent = nameDraft.raw !== undefined && confirmedRaw === nameDraft.raw &&
-        localStorage.getItem(GRINDER_KEY) === nameDraft.raw && stableJson(profile) === nameDraft.profile
+      stillCurrent = draft.raw !== undefined && confirmedRaw === draft.raw &&
+        localStorage.getItem(GRINDER_KEY) === draft.raw && stableJson(profile) === draft.profile
     } catch { /* unreadable storage cannot confirm a rename */ }
     if (!stillCurrent) {
       setNameError('Профиль кофемолки изменился. Отмени правку. Если данные изменены в другой вкладке, обнови страницу.')
@@ -168,7 +170,7 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
     </div>
   </>
 
-  const draftName = nameDraft?.label.trim() ?? ''
+  const draftName = (nameDraft?.label ?? (connected ? '' : profile.grinder?.label ?? '')).trim()
   const genericName = !!draftName && isModelName(draftName)
   const nameForm = <>
     <label>Имя профиля кофемолки
@@ -242,7 +244,8 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
             <span className="grinder-unit" id={`${sizeId}-unit`}>{scaleWord}</span>
           </label>
         </div>
-        <p className="small" aria-live="polite">{!value ? 'Пока пусто. Впиши свою настройку, как считаешь её на кофемолке.'
+        <p className="small" aria-live="polite">{!current ? 'Кофемолка не выбрана: значения сохранены, но в рецепты не подставляются. Выбор модели их сбросит.'
+          : !value ? 'Пока пусто. Впиши свою настройку, как считаешь её на кофемолке.'
           : isApproximateSetting(value) ? '«≈» или «~» — ориентир без замеров: в рецепт не подставляется.'
             : 'Твоя настройка: BrewMate предлагает её в рецептах этого уровня.'}</p>
         {filled.length > 0 && <>
