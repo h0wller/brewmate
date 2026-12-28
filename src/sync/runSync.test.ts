@@ -3,6 +3,7 @@ import { runSync } from './runSync'
 import { applyLocalData } from './applyLocal'
 import { emptyData, type AppData } from './merge'
 import { assertLocalJournalWritable } from '../storage'
+import { GRIND_CHECKS_KEY, GRIND_CHECKS_PROTECTED } from '../grind/store'
 
 const success = '✅ Готово: данные синхронизированы с сервером и сохранены на устройстве.'
 const localFailureWarning = 'Серверная синхронизация завершена, но локально не сохранены'
@@ -160,6 +161,29 @@ describe('runSync', () => {
     }
   })
 
+  it('preserves every local key if unknown grinder quality arrives before confirmed cloud apply', async () => {
+    const store: Record<string,string> = { 'brewmate.logs.v1':'[]', 'brewmate.deleted.v1':'{}', [GRIND_CHECKS_KEY]:'[]' }
+    const writes=vi.fn((key:string,value:string)=>{store[key]=value})
+    vi.stubGlobal('localStorage',{getItem:(key:string)=>store[key]??null,setItem:writes})
+    try {
+      let resolveFetch!: (value:AppData)=>void
+      const fetchMerged=vi.fn(()=>new Promise<AppData>(resolve=>{resolveFetch=resolve}))
+      const onMerged=vi.fn(),saveConfig=vi.fn(()=>true)
+      const pending=runSync({fetchMerged,applyLocal:applyLocalData,onMerged,saveConfig})
+      store[GRIND_CHECKS_KEY]=JSON.stringify([{id:'future',at:1,setting:20,size:'medium',d10:100,d50:500,d90:900,n:300,source:'photo',flags:['clumps','future_flag']}],null,2)
+      const before={...store}
+      resolveFetch(emptyData())
+      const result=await pending
+      expect(result.apply).toBe(false)
+      expect(result.message).toContain('Серверная синхронизация завершена, но локальное применение остановлено:')
+      expect(result.message).toContain(GRIND_CHECKS_PROTECTED)
+      expect(writes).not.toHaveBeenCalled()
+      expect(store).toEqual(before)
+      expect(fetchMerged).toHaveBeenCalledTimes(1)
+      expect(onMerged).not.toHaveBeenCalled()
+      expect(saveConfig).not.toHaveBeenCalled()
+    } finally {vi.unstubAllGlobals()}
+  })
   it('reports a local application exception after cloud success without retrying', async () => {
     const fetchMerged = vi.fn(async () => ({ n: 7 }))
     const saveConfig = vi.fn(() => true)

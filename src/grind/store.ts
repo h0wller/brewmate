@@ -5,7 +5,7 @@ import { SIEVE_REFERENCES } from './target'
 import type { SieveBracket } from './target'
 import { GRIND_SIZES } from '../grinders/size'
 import type { Taste } from './advise'
-import type { QualityFlag } from './analyze'
+import { MIN_PARTICLES, type QualityFlag } from './analyze'
 import type { CurvePoint } from './curve'
 import { assertNotProtectedRaw, reportStorageError, safeWrite } from '../storageError'
 
@@ -70,13 +70,14 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 
 const QUALITY_FLAGS: readonly QualityFlag[] = ['few_particles', 'too_dense', 'low_resolution', 'clumps']
 
-/* Только известные флаги, без дублей. Не-массив → поле отсутствует (старая запись).
-   Пустой массив сохраняем: это записанное «флагов нет», а не пропуск. */
+/* Только полностью известный набор флагов, без дублей. Неизвестный флаг
+   или не-массив не доказывает качество. Настоящий [] означает «флагов нет». */
 const cleanFlags = (v: unknown): QualityFlag[] | undefined => {
   if (!Array.isArray(v)) return undefined
   const out: QualityFlag[] = []
   for (const f of v) {
-    if (QUALITY_FLAGS.includes(f as QualityFlag) && !out.includes(f as QualityFlag)) out.push(f as QualityFlag)
+    if (!QUALITY_FLAGS.includes(f as QualityFlag)) return undefined
+    if (!out.includes(f as QualityFlag)) out.push(f as QualityFlag)
   }
   return out
 }
@@ -121,8 +122,16 @@ export function sieveReferences(checks: GrindCheck[]): GrindCheck[] {
     c.calibrationFactor >= 0.55 && c.calibrationFactor <= 1.45)
 }
 
+// Unknown older quality, too few retained particles and blocking warnings
+// stay visible in history but cannot supply numerical evidence. Clumps alone
+// are permitted because they were excluded from the retained-particle statistics.
+function usablePhotoEvidence(c: GrindCheck): boolean {
+  return Number.isInteger(c.n) && c.n >= MIN_PARTICLES &&
+    Array.isArray(c.flags) && c.flags.every(flag => flag === 'clumps')
+}
+
 export function confirmedSieveReferences(checks: GrindCheck[], witness?: GrindProfileWitness): GrindCheck[] {
-  return sieveReferences(checks).filter(c => c.grinderId === witness?.id && sameGrindWitness(c.grinderProfile, witness))
+  return sieveReferences(checks).filter(c => c.grinderId === witness?.id && sameGrindWitness(c.grinderProfile, witness) && usablePhotoEvidence(c))
 }
 
 /** No model-wide or cross-profile fallback. An unknown optical correction is 1. */
@@ -141,7 +150,10 @@ export const GRIND_CHECKS_PROTECTED = 'Исходные данные замер�
 const isValidChecksArray = (v: unknown): boolean =>
   Array.isArray(v) && new Set(v.map(x => x?.id)).size === v.length && v.every(x =>
     x && typeof x.id === 'string' && x.id.length > 0 && sanitizeChecks([x]).length === 1 &&
-    (x.grinderProfile === undefined || readWitness(x.grinderProfile, x.grinderId) !== undefined))
+    (x.grinderProfile === undefined || readWitness(x.grinderProfile, x.grinderId) !== undefined) &&
+    // Unknown/future flags may be displayed as unknown quality, but writing
+    // the normalized projection would destroy their original raw evidence.
+    (x.flags === undefined || cleanFlags(x.flags) !== undefined))
 
 export function assertGrindChecksWritable(): void {
   assertNotProtectedRaw(localStorage, KEY, isValidChecksArray, GRIND_CHECKS_PROTECTED)
@@ -161,15 +173,17 @@ export const saveChecks = (list: GrindCheck[]): boolean => {
   }
 }
 
-/* Точки кривой: только фотооценки подтверждённого физического профиля.
-   Ситовой D50 — номинал таблицы, а не наблюдение конкретной настройки. По одной
-   настройке берём самую свежую допустимую фотооценку. */
-export function curvePoints(list: GrindCheck[], witness?: GrindProfileWitness): CurvePoint[] {
+/* Точки кривой: только пригодные фото одного физического профиля и одной
+   оптической поправки. Ситовой D50 — номинал, не наблюдение настройки. Старые
+   оценки остаются в истории без пересчёта; по настройке берём свежую из этой группы. */
+export function curvePoints(list: GrindCheck[], witness?: GrindProfileWitness, factor = activeCalibrationFactor(list, witness)): CurvePoint[] {
+  if (!num(factor) || factor < 0.55 || factor > 1.45) return []
   const bySetting = new Map<number, GrindCheck>()
   for (const c of list) {
-    if (c.grinderId !== witness?.id || !sameGrindWitness(c.grinderProfile, witness) || typeof c.setting !== 'number') continue
-    // Even a complete sieve reference stores the assumed table D50, not the observed photo D50.
-    if (c.source !== 'photo' || c.flags?.some(flag => flag !== 'clumps')) continue
+    if (c.grinderId !== witness?.id || !sameGrindWitness(c.grinderProfile, witness) || !num(c.setting)) continue
+    // Stored D50 already includes its captured correction; do not combine or
+    // retrospectively rescale observations from different/unknown corrections.
+    if (c.source !== 'photo' || c.calibrationFactor !== factor || !usablePhotoEvidence(c) || !num(c.d50) || c.d50 <= 0) continue
     const prev = bySetting.get(c.setting)
     if (!prev || prev.at <= c.at) bySetting.set(c.setting, c)
   }

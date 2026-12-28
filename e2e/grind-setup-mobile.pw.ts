@@ -167,7 +167,7 @@ for (const width of [320,390]) {
     await page.goto('/#/grind')
     await expect(page.getByRole('textbox', { name: 'Настройка кофемолки', exact: true })).toHaveValue('24')
     await page.getByText('Вкус и подсказки', { exact: true }).click()
-    await expect(page.getByText(/Применяется калибровка по ситам/)).toHaveCount(0)
+    await expect(page.getByText(/Применяется условная поправка по ситам/)).toHaveCount(0)
     await expect(page.getByText(/Для совета по настройке используются прошлые замеры/)).toHaveCount(0)
     const history = page.getByRole('region',{name:'История замеров'})
     await expect(history.locator('[data-check-id="legacy-sieve"]')).toContainText(/справочно/i)
@@ -175,11 +175,75 @@ for (const width of [320,390]) {
     await expect(history.locator('[data-check-id]')).toHaveCount(legacy.length)
     expect(await page.evaluate(([a,b])=>[localStorage.getItem(a),localStorage.getItem(b)],[profileKey,grindKey])).toEqual([rawProfile,rawChecks])
   })
+  test(`mixed correction photos remain visible but cannot form a personal curve at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({width,height:844})
+    const mixed = [
+      check('correction-old-a',{grinderProfile:physicalB,setting:10,d50:500,calibrationFactor:.7}),
+      check('correction-old-b',{grinderProfile:physicalB,setting:20,d50:700,calibrationFactor:1}),
+      check('correction-current',{grinderProfile:physicalB,setting:30,d50:980,calibrationFactor:1.3}),
+      check('correction-sieve',{grinderProfile:physicalB,source:'sieve',sieveBracket:'600-900',rawD50:565.38,d50:735,calibrationFactor:1.3}),
+    ]
+    const {rawChecks} = await seed(page,physicalB,mixed)
+    await page.goto('/#/grind')
+    await page.getByText('Вкус и подсказки', {exact:true}).click()
+    await expect(page.getByText(/Применяется условная поправка по ситам/)).toContainText('×1.30')
+    await expect(page.getByText(/Для совета по настройке используются прошлые замеры/)).toHaveCount(0)
+    const history=page.getByRole('region',{name:'История замеров'})
+    await expect(history.locator('[data-check-id]')).toHaveCount(mixed.length)
+    expect(await page.evaluate(key=>localStorage.getItem(key),grindKey)).toBe(rawChecks)
+  })
+  test(`a second-tab physical profile change hides a displayed numeric photo suggestion at ${width}px`, async ({page,context},info) => {
+    await page.setViewportSize({width,height:844})
+    const checks=[
+      check('curve-1',{grinderProfile:physicalB,setting:12,d50:500}),
+      check('curve-2',{grinderProfile:physicalB,setting:18,d50:750}),
+      check('curve-3',{grinderProfile:physicalB,setting:24,d50:1125}),
+    ]
+    const {rawChecks}=await seed(page,physicalB,checks)
+    await page.goto('/#/grind')
+    const notice=page.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible())await notice.click()
+    const png=await page.evaluate(()=>{
+      const c=document.createElement('canvas');c.width=900;c.height=1200
+      const g=c.getContext('2d')!;g.fillStyle='#f5f5f5';g.fillRect(0,0,900,1200)
+      g.fillStyle='#707070';g.beginPath();g.arc(648,264,150,0,Math.PI*2);g.fill()
+      g.fillStyle='#483c39';for(let y=0;y<17;y++)for(let x=0;x<23;x++){g.beginPath();g.arc(94+x*31,566+y*31,7,0,Math.PI*2);g.fill()}
+      return c.toDataURL('image/png').split(',')[1]
+    })
+    const chooser=page.waitForEvent('filechooser')
+    await page.getByRole('button',{name:'Сфотографировать помол'}).click()
+    await (await chooser).setFiles({name:'synthetic-curve.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+    await page.getByRole('button',{name:'Измерить помол'}).click()
+    const suggestion=page.getByText(/Пробная настройка по твоим замерам/)
+    await expect(suggestion).toBeVisible()
+    await suggestion.scrollIntoViewIfNeeded()
+    await page.screenshot({path:info.outputPath('current-suggestion.png')})
+    // Record a genuine storage event in the old tab, without interacting
+    // with its result. The second tab changes only the physical profile.
+    await page.evaluate(key=>window.addEventListener('storage',event=>{
+      if(event.key===key)document.documentElement.dataset.qaProfileEvent='seen'
+    }),profileKey)
+    const writer=await context.newPage()
+    await writer.goto('/#/grinder')
+    const changedRaw=JSON.stringify({grinder:physicalA,redClix:false,calibration:{medium:'24 клика'}})
+    await writer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:profileKey,value:changedRaw})
+    await expect(page.locator('html')).toHaveAttribute('data-qa-profile-event','seen')
+    await expect(suggestion).toHaveCount(0)
+    const stale=page.getByText('Профиль кофемолки изменился. Открой помощь с помолом заново.',{exact:true})
+    await expect(stale).toBeVisible()
+    await stale.scrollIntoViewIfNeeded()
+    await page.screenshot({path:info.outputPath('stale-suggestion-hidden.png')})
+    expect(await page.evaluate(key=>localStorage.getItem(key),grindKey)).toBe(rawChecks)
+    await page.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+    await expect(page.getByText('Профиль кофемолки изменился. Вернись к настройке и пересними.',{exact:true})).toBeVisible()
+    expect(await page.evaluate(([a,b])=>[localStorage.getItem(a),localStorage.getItem(b)],[profileKey,grindKey])).toEqual([changedRaw,rawChecks])
+    await writer.close()
+  })
   test(`only matching confirmed physical profile and RedClix contribute optics at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height:844 })
     const matching = [
-      check('current-photo-a',{grinderProfile:physicalB,setting:12,d50:500}),
-      check('current-photo-b',{grinderProfile:physicalB,setting:22,d50:810}),
+      check('current-photo-a',{grinderProfile:physicalB,setting:12,d50:500,calibrationFactor:.875}),
+      check('current-photo-b',{grinderProfile:physicalB,setting:22,d50:810,calibrationFactor:.875}),
       check('current-sieve',{grinderProfile:physicalB,source:'sieve',sieveBracket:'600-900',rawD50:840,d50:735,calibrationFactor:.875}),
       check('different-axle',{grinderProfile:{...physicalB,redClix:true},source:'sieve',sieveBracket:'600-900',rawD50:600,d50:735,calibrationFactor:1.225}),
     ]
@@ -187,7 +251,7 @@ for (const width of [320,390]) {
     const {rawChecks} = await seed(page,physicalB,all)
     await page.goto('/#/grind')
     await page.getByText('Вкус и подсказки', {exact:true}).click()
-    await expect(page.getByText(/Применяется калибровка по ситам/)).toContainText('×0.88')
+    await expect(page.getByText(/Применяется условная поправка по ситам/)).toContainText('×0.88')
     await expect(page.getByText(/Для совета по настройке используются прошлые замеры на этом физическом профиле/)).toBeVisible()
     // Real browser synthetic optical sample; no physical calibration is claimed.
     const png = await page.evaluate(() => {

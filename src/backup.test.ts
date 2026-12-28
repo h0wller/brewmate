@@ -180,7 +180,7 @@ describe('замеры помола в резервной копии', () => {
     expect(twice.grindChecks).toEqual(once.grindChecks)
   })
 
-  it('битые flags отбрасываются при импорте, старые записи остаются без поля', () => {
+  it('неизвестные flags при импорте означают неизвестное качество, все записи остаются', () => {
     const raw = {
       ...emptyData(),
       grindChecks: [
@@ -191,7 +191,8 @@ describe('замеры помола в резервной копии', () => {
     }
     const d = sanitizeData(parseBackupJson(JSON.stringify(raw)))
     expect(Object.hasOwn(d.grindChecks[0], 'flags')).toBe(false)
-    expect(d.grindChecks[1].flags).toEqual(['clumps'])
+    expect(Object.hasOwn(d.grindChecks[1], 'flags')).toBe(false)
+    expect(d.grindChecks.map(c=>c.id)).toEqual([oldCheck.id,'mixed','legacy'])
     expect(Object.hasOwn(d.grindChecks[2], 'flags')).toBe(false)
   })
 })
