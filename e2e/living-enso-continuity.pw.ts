@@ -20,12 +20,16 @@ async function verifyActor(page: Page) {
   })).toBe(true)
   const buttons = page.getByRole('navigation',{name:'Основная навигация'}).getByRole('button')
   await expect(buttons).toHaveCount(4)
-  expect(await buttons.evaluateAll(els=>els.every(el=>{
+  await expect(page.locator('.tabs [data-enso-dock]')).toHaveCount(0)
+  await expect(page.locator('[data-enso-dock]')).toHaveCount(1)
+  expect(await buttons.evaluateAll(els=>{
+    const widths=els.map(el=>el.getBoundingClientRect().width)
+    return Math.max(...widths)-Math.min(...widths)<=1 && els.every(el=>{
     const r=el.getBoundingClientRect()
     const label=el.querySelector('.bmux-nav-label')?.getBoundingClientRect()
     return r.width>=44 && r.height>=44 && !!label && label.left>=r.left-1 && label.right<=r.right+1 &&
       el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
-  }))).toBe(true)
+  })})).toBe(true)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth))
 }
 for(const width of [320,390]) {

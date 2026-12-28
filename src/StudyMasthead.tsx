@@ -1,3 +1,4 @@
+import { LivingEnsoDock } from './companion/LivingEnsoCue'
 import { useLayoutEffect, useRef } from 'react'
 import type { Route } from './route'
 import { getAcceptedNavigationKind } from './useRoute'
@@ -15,7 +16,7 @@ function stageOf(route: Route) {
   }
 }
 
-export function StudyMasthead({ route, routeKey }: { route: Route; routeKey: string }) {
+export function StudyMasthead({ route, routeKey, showDock = true }: { route: Route; routeKey: string; showDock?: boolean }) {
   const stage = stageOf(route)
   const context = route.name === 'lab' ? 'Лаборатория' : ['cupping','session','cupping-room'].includes(route.name) ? 'Каппинг' : route.name === 'settings' ? 'Настройки' : 'Рабочее пространство'
   const previous = useRef({ stage, name: route.name })
@@ -48,10 +49,12 @@ export function StudyMasthead({ route, routeKey }: { route: Route; routeKey: str
     preference.addEventListener('change', stop)
     return () => { animation.cancel(); preference.removeEventListener('change', stop) }
   }, [stage, routeKey, route.name])
+  if (route.name === 'brew') return <span className="study-masthead today-study-badge"><small>БЕТА</small><LivingEnsoDock /></span>
   return <header className="study-masthead" data-stage={stage ?? 'other'}>
     <strong>BrewMate</strong>
     <span className="study-stage-label">{stage === null ? context : STAGES[stage]}</span>
     <small>БЕТА</small>
+    {showDock && <LivingEnsoDock />}
     <div className="study-stage-track" aria-hidden="true"><i /></div>
   </header>
 }

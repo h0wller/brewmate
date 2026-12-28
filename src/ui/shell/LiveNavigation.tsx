@@ -1,4 +1,3 @@
-import { LivingEnsoDock } from '../../companion/LivingEnsoCue'
 import { useRoute } from '../../useRoute'
 import { GlossaryBrowser } from '../../beans/GlossaryBrowser'
 import { previewLocale } from '../../i18n/firstBagMessages'
@@ -40,7 +39,6 @@ export function LiveNavigation({ section, onOpen, onBrew }: {
         </svg>
         <span className="bmux-nav-label">Рецепты</span>
       </button>
-      <LivingEnsoDock />
     </nav>
   )
 }

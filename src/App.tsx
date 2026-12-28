@@ -1,4 +1,4 @@
-import { LivingEnsoProvider } from './companion/LivingEnsoCue'
+import { LivingEnsoProvider, LivingEnsoDock } from './companion/LivingEnsoCue'
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { confirmedRoasterSource } from './beans/roasterPlan'
 import { isSharedCopy, planOriginText } from './planOrigin'
@@ -43,6 +43,7 @@ import { BeanView } from './BeanView'
 import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { TodayBagEntry } from './ui/shell/TodayBagEntry'
+import { TodayFocus } from './ui/shell/TodayFocus'
 import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
@@ -784,6 +785,7 @@ export default function App() {
             <div className="timer-links">
               <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
               <button className="chip" onClick={editRecipe}>{sharedCopy ? 'Зерно и кофемолка' : '✏️ Изменить рецепт'}</button>
+              {guidedTimer && <LivingEnsoDock />}
             </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
@@ -988,14 +990,24 @@ export default function App() {
         const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string'
           ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: sessionPresence })
           : null
+        const study = document.documentElement.dataset.recipeStudy === 'recipe32'
         const firstBagPrimary = !active.length && !prepared && sessionPresence === 'none' &&
-          !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length
+          !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length && (!study || !recipes.length)
+        const mayChooseBean = sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0
+        const chooseBeanFirst = mayChooseBean && (!study || !recipes.length)
+        const focus = active.length ? {title: 'Текущая чашка', detail: 'Продолжи или сохрани заваривание.', scene: 'today-active'}
+          : prepared ? {title: 'Сохранённый план', detail: 'Открой свой V60.', scene: 'today-prepared'}
+          : firstBagPrimary ? {title: 'Начнём с зерна', detail: 'Добавь пачку для первой чашки.', scene: 'today-first-bag'}
+          : sessionPresence !== 'none' || prebrewBlocked || recipesUnavailable ? {title: 'Проверь рецепт', detail: 'Данные не изменены.', scene: 'today-review'}
+          : chooseBeanFirst ? {title: 'Выбери зерно', detail: 'Найди план для своей пачки.', scene: 'today-bean'}
+          : {title: 'Выбери рецепт', detail: 'Открой свой план или создай новый.', scene: 'today-recipe'}
         return (
-        <div className="today">
+        <div className={study ? "today today-workspace" : "today"}>
           <div className="today-title">
             <h1>Сегодня</h1>
-            <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            {study ? <StudyMasthead route={route} routeKey={routeKey} /> : <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
           </div>
+          {study && <TodayFocus {...focus} />}
           {active.length > 0 ? (
             <section aria-labelledby="today-active-brews">
               <h2 id="today-active-brews">Текущие чашки</h2>
@@ -1033,11 +1045,19 @@ export default function App() {
             <p role="status">Незавершённое заваривание не удалось прочитать. Проверьте рецепт, исходные данные не изменены.</p>
           )}
           {!active.length && !prepared && !firstBagPrimary && (
-            sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0
+            chooseBeanFirst
               ? <button type="button" className="btn" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>
               : <button type="button" className="btn" onClick={openBrew}>Выбрать рецепт</button>
           )}
+          {study && !active.length && !prepared && !firstBagPrimary && mayChooseBean && !chooseBeanFirst &&
+            <button type="button" className="btn secondary today-secondary" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>}
           <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
+          {study && firstBagPrimary &&
+            <button type="button" className="btn secondary today-secondary" onClick={openBrew}>Выбрать рецепт без пачки</button>}
+          {study && <div className="today-shortcuts">
+            <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'cupping' })}><Icon name="cup" size={22} />Каппинг с друзьями<Icon name="arrow" size={18} /></button>
+            <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'journal' })}><span>История чашек</span><Icon name="arrow" size={18} /></button>
+          </div>}
           <WeeklySummary logs={logs} />
         </div>
         )
@@ -1150,7 +1170,7 @@ export default function App() {
       </header>
       <main data-study-cycle={document.documentElement.dataset.recipeStudy === 'recipe32' &&
         (['brew','beans','bean','recipes','edit','timer','journal','entry'].includes(route.name) || (route.name === 'lab' && !route.tool)) ? '' : undefined}>
-        {document.documentElement.dataset.recipeStudy === 'recipe32' && <StudyMasthead route={route} routeKey={routeKey} />}
+        {document.documentElement.dataset.recipeStudy === 'recipe32' && route.name !== 'brew' && <StudyMasthead route={route} routeKey={routeKey} showDock={!(route.name === 'timer' && recipes.some(recipe => recipe.id === route.id && ['v60','hario-switch','moccamaster'].includes(recipe.method)))} />}
         <StorageWarning
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
