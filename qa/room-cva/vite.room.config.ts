@@ -36,6 +36,23 @@ function loopbackRoomFixture(): Plugin {
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
         const requested = new URL(req.url ?? '/',origin)
+        // QA-only fake provider. Real HTTP redirect is required for WebKit
+        // navigation; never accept an arbitrary return URL or remote request.
+        if (requested.pathname === '/auth/v1/authorize') {
+          const outcome = requested.searchParams.get('qa_outcome')
+          const expected = origin+'/?bm_room_host=1'
+          if (req.method !== 'GET' || req.headers.host !== new URL(origin).host ||
+              req.socket.remoteAddress !== '127.0.0.1' ||
+              requested.searchParams.get('provider') !== 'google' ||
+              requested.searchParams.get('redirect_to') !== expected ||
+              requested.searchParams.get('code_challenge_method') !== 's256' ||
+              !requested.searchParams.get('code_challenge') ||
+              (outcome !== 'cancel' && outcome !== 'success')) {
+            res.writeHead(400);res.end();return
+          }
+          res.writeHead(302,{location:expected+(outcome==='cancel'?'&error=access_denied':'&code=synthetic-code'),'cache-control':'no-store'})
+          res.end();return
+        }
         if (requested.pathname !== '/api/cupping-room') { next(); return }
         if (req.headers.host !== new URL(origin).host || req.socket.remoteAddress !== '127.0.0.1') {
           res.writeHead(403);res.end();return

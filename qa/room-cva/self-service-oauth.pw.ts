@@ -24,7 +24,10 @@ async function fixture(page:Page, baseURL:string, outcome:'success'|'cancel'|'in
     expect(redirect).toBe(baseURL+'/?bm_room_host=1')
     expect(url.searchParams.get('code_challenge_method')).toBe('s256');challenge=url.searchParams.get('code_challenge')??''
     expect(challenge.length).toBeGreaterThan(30)
-    await route.fulfill({status:302,headers:{location:redirect+(outcome==='cancel'?'&error=access_denied':'&code=synthetic-code')}})
+    // WebKit cannot synthesize 302 via route.fulfill; send the original
+    // SDK-generated authorize request to the actual local HTTP fixture.
+    url.searchParams.set('qa_outcome', outcome==='cancel'?'cancel':'success')
+    await route.continue({url:url.href})
   })
   await page.route('**/auth/v1/token?grant_type=pkce',async route=>{
     exchangeCount++
