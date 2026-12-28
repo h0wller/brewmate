@@ -60,6 +60,7 @@ for(const width of [320,390]) {
       await expect(actor(page)).toHaveAttribute('data-enso-placement','anchor')
       const bag=page.getByRole('region',{name:'Новая пачка кофе'})
       await hit(page,bag.getByRole('button',{name:'Ввести вручную',exact:true}))
+      await hit(page,page.getByRole('button',{name:'Каппинг с друзьями',exact:true}))
       await page.screenshot({path:info.outputPath('01-empty.png')})
       await page.getByRole('button',{name:'Выбрать рецепт без пачки',exact:true}).click()
       await expect(page.getByRole('heading',{name:'Рецепты',exact:true})).toBeVisible()
