@@ -709,7 +709,7 @@ test.describe('Taste-first next trial', () => {
       await expect(grinderNote).toContainText('Точный ID профиля нельзя переактивировать')
       await page.screenshot({ path: info.outputPath('mukera-taste-02-v60-grinder.png') })
       await grinderNote.getByRole('button', { name: 'Открыть настройки кофемолки' }).click()
-      await expect(page.getByRole('heading', { name: 'Моя кофемолка 🔧' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Моя кофемолка' })).toBeVisible()
       await page.goBack()
       await expect(page.getByRole('button', { name: 'Доработать', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.taste-guided')).toContainText('Числовой совет по кислоте не даю')

@@ -1,3 +1,4 @@
+import { calibrationField, openSection } from './grinder-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../src/brewlog/provenance'
@@ -291,10 +292,11 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await page.getByRole('button', { name: 'Comandante C40', exact: true }).click()
   const profile = page.getByLabel('Имя профиля кофемолки')
-  const setting = page.getByPlaceholder('напр. 22 клика').first()
+  const setting = page.getByPlaceholder('как на шкале')
   await profile.fill('Профиль A')
   const apply = page.getByRole('button', { name: 'Применить имя', exact: true })
-  await apply.click()
+  await page.getByRole('button', { name: 'Создать профиль', exact: true }).click()
+  await openSection(page, 'rename')
   const identity = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder.profileId)
   const original = await identity()
   expect(original).toBeTruthy()
@@ -317,10 +319,12 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.reload()
   await expect(profile).toHaveValue('Профиль B')
   expect(await identity()).not.toBe(original)
+  await openSection(page, 'rename')
   await profile.fill('Профиль A')
   await apply.click()
   expect(await identity()).not.toBe(original)
   await expect(setting).toHaveValue('')
+  await openSection(page, 'tools')
   await page.getByRole('button', { name: /Red Clix/ }).click()
   await expect(profile).toHaveValue('Comandante C40')
 })
@@ -336,7 +340,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await button('Comandante C40').click()
   await profile.fill('Дом')
-  await button('Применить имя').click()
+  await button('Создать профиль').click()
   const cup = await page.evaluate(async () => {
     await navigator.serviceWorker.ready
     const {grinder} = JSON.parse(localStorage.getItem('brewmate.grinder.v1')!)
@@ -367,6 +371,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await expect(resume).toBeVisible()
   for (const name of ['Офис','Дом']) {
     await page.goto('/#/grinder')
+    await openSection(page, 'rename')
     await profile.fill(name)
     await button('Применить имя').click()
     await page.reload()
@@ -565,6 +570,7 @@ test.describe('grinder name draft', () => {
     }, { key, raw, recipeRaw, historyRaw })
     await page.goto('/#/grinder')
     await expect(input(page)).toHaveValue('Дом')
+    await openSection(page, 'rename')
     await page.evaluate(key => {
       const set = Storage.prototype.setItem
       const uuid = crypto.randomUUID.bind(crypto)
@@ -657,7 +663,7 @@ test.describe('grinder name draft', () => {
       let confirms = 0
       page.on('dialog', async d => { confirms++; await d.accept() })
       await input(page).fill('Офис')
-      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      const setting = await calibrationField(page, 'fine')
       await setting.fill('21 клик')
       const changed = await stored(page)
       expect(JSON.parse(changed!).calibration.fine).toBe('21 клик')
@@ -678,7 +684,7 @@ test.describe('grinder name draft', () => {
       await setup(page, width)
       let confirms = 0
       page.on('dialog', async d => { confirms++; await d.accept() })
-      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      const setting = await calibrationField(page, 'fine')
       await setting.fill(' 21 клика ')
       expect(JSON.parse((await stored(page))!).calibration.fine).toBe(' 21 клика ')
       await input(page).fill('Офис')

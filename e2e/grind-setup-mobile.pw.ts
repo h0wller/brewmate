@@ -1,3 +1,4 @@
+import { calibrationField, openSection } from './grinder-helpers'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 390]) {
@@ -145,7 +146,10 @@ for (const width of [320,390]) {
     await page.goto('/#/grinder')
     const prompt = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await prompt.isVisible()) await prompt.click()
+    await openSection(page, 'catalog')
+    page.once('dialog', d => d.accept())
     await page.getByRole('button', { name: 'Сбросить кофемолку' }).click()
+    await openSection(page, 'tools')
     await page.getByText(/Проверить помол по фото/).click()
     const field = page.getByRole('textbox', { name: 'Настройка кофемолки', exact: true })
     await expect(field).toHaveValue('')
@@ -308,3 +312,147 @@ for (const width of [320,390]) {
     })
   }
 }
+
+for(const width of [320,390]) test(`grinder calibration controls have honest labels and retain the physical profile at ${width}px`,async({page,context,baseURL})=>{
+  const key='brewmate.grinder.v1',logKey='brewmate.logs.v1'
+  const raw=JSON.stringify({grinder:{id:'comandante-c40',label:'Домашняя C40',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'24 клика',medium_fine:'≈ 20 кликов'}},null,2)
+  await page.setViewportSize({width,height:width===320?568:844})
+  await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===new URL(baseURL!).origin&&!url.pathname.startsWith('/api/')?route.continue():route.abort()})
+  await page.addInitScript(({key,raw,logKey})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,raw)
+    if(!localStorage.getItem(logKey))localStorage.setItem(logKey,'[]')
+  },{key,raw,logKey})
+  await page.goto('/#/grinder')
+  const notice=page.getByRole('button',{name:'Понятно'})
+  if(await notice.isVisible())await notice.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const name=page.getByLabel('Имя профиля кофемолки')
+  await expect(name).toHaveValue('Домашняя C40')
+  await expect(page.getByRole('heading',{name:'Домашняя C40'})).toBeVisible()
+  const select=page.getByLabel('Что настраиваем')
+  const value=page.getByPlaceholder('как на шкале')
+  for(const [size,label] of [['extra_fine','очень мелкий'],['fine','мелкий'],['medium_fine','средне-мелкий'],['medium','средний'],['medium_coarse','средне-крупный'],['coarse','крупный'],['extra_coarse','очень крупный']]){
+    await select.selectOption(size)
+    await expect(page.getByLabel(label,{exact:true})).toHaveCount(1)
+    if(study)expect((await value.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await select.selectOption('medium')
+  await expect(value).toHaveValue('24 клика')
+  await page.locator('.attrRow .lbl').click()
+  await expect(value).toBeFocused()
+  await select.selectOption('medium_fine')
+  await expect(value).toHaveValue('≈ 20 кликов')
+  await expect(page.getByText(/ориентир без замеров: в рецепт не подставляется/)).toBeVisible()
+  // A saved row is the shortcut back to its range.
+  await page.getByRole('button',{name:/24 клика/}).click()
+  await expect(value).toBeFocused()
+  await expect(value).toHaveValue('24 клика')
+  const search=page.getByLabel('Найти в каталоге',{exact:true})
+  await expect(search).toBeHidden()
+  await openSection(page,'catalog')
+  await search.fill('Timemore')
+  await page.locator('.grinder-catalog > summary').click()
+  await expect(search).toBeHidden()
+  await openSection(page,'catalog')
+  await expect(search).toHaveValue('Timemore')
+  await openSection(page,'rename')
+  if(study){
+    // The actual control colors must contrast, not merely the surrounding card.
+    for(const field of [name,value,select]){
+      const ratio=await field.evaluate(el=>{
+        const rgb=(s:string)=>(s.match(/[\d.]+/g)??[]).slice(0,3).map(Number)
+        const y=(v:number[])=>v.map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((a,b,i)=>a+b*[.2126,.7152,.0722][i],0)
+        const style=getComputedStyle(el),a=y(rgb(style.color)),b=y(rgb(style.backgroundColor))
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+      })
+      expect(ratio).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+  await openSection(page,'tools')
+  await page.getByRole('button',{name:/Red Clix/}).click()
+  await expect(page.getByRole('alert')).toContainText('Смена режима недоступна')
+  await expect(value).toHaveValue('24 клика')
+  await expect(page.getByText(/Размер по фото — ориентир без калибровки/)).toBeVisible()
+  expect(await page.evaluate(([a,b])=>[localStorage.getItem(a),localStorage.getItem(b)],[key,logKey])).toEqual([raw,'[]'])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+})
+
+for(const width of [320,390]) test(`grinder owner journey: profile, one range, recipe, cancelled change and reset at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:width===320?568:844})
+  const old=JSON.stringify([{id:'old-cup',title:'Старая чашка',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:90,pourTo:250}],durationS:90,startedAt:5,createdAt:5,grind:{setting:'21 клик'}}],null,2)
+  await page.addInitScript(old=>{ if(!localStorage.getItem('brewmate.logs.v1'))localStorage.setItem('brewmate.logs.v1',old) },old)
+  await page.goto('/#/grinder')
+  const notice=page.getByRole('button',{name:'Понятно'})
+  if(await notice.isVisible())await notice.click()
+  const stored=()=>page.evaluate(()=>localStorage.getItem('brewmate.grinder.v1'))
+  const noOverflow=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  await expect(page.getByRole('heading',{name:'Выбери модель'})).toBeVisible()
+  await expect(page.getByLabel('Что настраиваем')).toHaveCount(0)
+  await page.getByLabel('Найти в каталоге',{exact:true}).fill('Comandante C40')
+  await page.getByRole('button',{name:'Comandante C40',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Comandante C40'})).toBeFocused()
+  const name=page.getByLabel('Имя профиля кофемолки')
+  const create=page.getByRole('button',{name:'Создать профиль',exact:true})
+  await expect(create).toBeDisabled()
+  await name.fill('comandante c40')
+  await expect(page.getByText(/Это название модели/)).toBeVisible()
+  await expect(create).toBeDisabled()
+  await name.fill('Кухня')
+  await noOverflow()
+  await create.click()
+  await expect(page.getByRole('heading',{name:'Кухня'})).toBeFocused()
+  const value=await calibrationField(page,'medium')
+  await value.fill('23 клика')
+  const saved=await stored()
+  expect(JSON.parse(saved!).grinder.profileId).toBeTruthy()
+  await noOverflow()
+
+  await page.goto('/#/brew/new')
+  await page.getByRole('combobox',{name:'Метод',exact:true}).selectOption('hario-switch')
+  await expect(page.locator('.recipe-offer')).toContainText('23 клика')
+  await page.getByRole('button',{name:'Взять настройки',exact:true}).click()
+  await expect(page.getByLabel('Настройка',{exact:true})).toHaveValue('23 клика')
+  await page.getByLabel('Название',{exact:true}).fill('Switch из профиля')
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click()
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toContain('23 клика')
+  const recipes=await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+  await page.goto('/#/grinder')
+  await calibrationField(page,'medium')
+  await expect(value).toHaveValue('23 клика')
+
+  // Cancelled model change, custom grinder and reset leave the exact bytes.
+  page.on('dialog',d=>d.dismiss())
+  await openSection(page,'catalog')
+  await page.getByLabel('Найти в каталоге',{exact:true}).fill('Timemore')
+  await page.locator('.grinder-catalog .chip').first().click()
+  await page.getByRole('button',{name:'Сбросить кофемолку'}).click()
+  expect(await stored()).toBe(saved)
+
+  // Confirmed reset keeps the values reachable; the next choice asks before dropping them.
+  page.removeAllListeners('dialog')
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Сбросить кофемолку'}).click()
+  await expect(page.getByRole('heading',{name:'Выбери модель'})).toBeVisible()
+  await expect(value).toHaveValue('23 клика')
+  const orphan=await stored()
+  page.once('dialog',d=>d.dismiss())
+  await page.getByRole('button',{name:'1Zpresso JX',exact:true}).click()
+  expect(await stored()).toBe(orphan)
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'1Zpresso JX',exact:true}).click()
+  expect(JSON.parse((await stored())!).calibration).toEqual({})
+
+  // A second custom grinder never inherits the first one's numbers.
+  const custom=async(label:string)=>{
+    await openSection(page,'catalog')
+    await page.getByLabel('Нет в списке? Своя кофемолка').fill(label)
+    await page.getByRole('button',{name:'Добавить',exact:true}).click()
+  }
+  await custom('Ручная А')
+  await (await calibrationField(page,'medium')).fill('5 делений')
+  page.once('dialog',d=>d.accept())
+  await custom('Ручная Б')
+  expect(JSON.parse((await stored())!)).toMatchObject({grinder:{id:'custom',label:'Ручная Б'},calibration:{}})
+  expect(await page.evaluate(()=>[localStorage.getItem('brewmate.recipes.v1'),localStorage.getItem('brewmate.logs.v1')])).toEqual([recipes,old])
+  await noOverflow()
+})

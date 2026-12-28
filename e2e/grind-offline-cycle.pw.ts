@@ -170,7 +170,7 @@ for (const width of [320, 390]) {
       const page = await original.newPage()
       await page.goto('/#/grinder')
       await dismissPrompt(page)
-      await page.getByPlaceholder('Comandante, Timemore, 1Zpresso…').fill('Comandante C40')
+      await page.getByPlaceholder('Comandante, Timemore…').fill('Comandante C40')
       await button(page, 'Comandante C40').click()
 
       await page.goto('/#/grind')
