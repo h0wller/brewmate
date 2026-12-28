@@ -522,6 +522,18 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Меньше воды при той же дозе: проверим насыщенность и тело.' : 'Больше воды при той же дозе: проверим крепость.')
         : trialProposal.why
     : trialProposal?.why
+  // In the study card the before/after values and unchanged parameters are already visible.
+  // Retain the distinct scientific caveat once, without a second explanatory paragraph below the action.
+  const studyReason = trialProposal?.field === 'doseOnlyG'
+    ? 'Залив не увеличиваем: вместимость не подтверждена. Крепость может снизиться; вкус, тело и экстракция не гарантированы. Фактический помол этим не подтверждён.'
+    : effectiveImprove === 'too-strong' && trialProposal
+      ? `${briefReason} Крепость не доказывает недоэкстракцию.`
+      : effectiveImprove === 'too-weak' && trialProposal
+        ? `${briefReason} Это гипотеза о концентрации, не диагноз экстракции.`
+        : trialProposal?.why
+  const studyCompare = trialProposal && effectiveImprove === 'too-strong' && trialProposal.field !== 'doseOnlyG' && liked.includes('flavor')
+    ? `${trialProposal.compare} Проверь, сохранился ли понравившийся вкус.`
+    : trialProposal?.compare
   const saveRecipe = decision !== 'Не повторять' && decision !== 'Доработать' &&
     <button type="button" className="btn secondary cup-save" onClick={onSave}>
       {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
@@ -586,7 +598,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   return <>
     {comparisonNearTaste && comparisonPanel}
     <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
-    {questionCard ? <div ref={questionAnchor} className="study-cup-question" data-enso-hero={questionHero ? '' : undefined}>
+    {questionCard ? <div ref={questionAnchor} className="study-cup-question" data-enso-hero={questionHero ? '' : undefined}
+      data-ready-to-improve={recordedTaste && wantsChange === undefined ? '' : undefined}>
       <h2 ref={heading} data-enso-target={questionHero ? '' : undefined}>Хочешь улучшить?</h2>
       {answerRow}
     </div> : <h2 ref={heading} tabIndex={doseTrialIntent ? -1 : undefined}>
@@ -655,7 +668,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
           <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>}
-        <p className="small">{briefReason}</p>
+        <p className="small">{study ? studyReason : briefReason}</p>
         {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p> : <>
           <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
           <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
@@ -670,8 +683,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           {declineAction}
         </div>
         {study ? <div className="study-trial-check">
-          {briefReason !== trialProposal.why && <p className="small">{trialProposal.why}</p>}
-          <p className="small">{trialProposal.compare}</p>
+          <p className="small">{studyCompare}</p>
         </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           {guidedFirst && <><dl><div><dt>Было</dt><dd>{trialProposal.was}</dd></div><div><dt>Проба</dt><dd>{trialProposal.next}</dd></div></dl>
             <p className="small">{trialProposal.why}</p>
