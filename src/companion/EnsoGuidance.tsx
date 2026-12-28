@@ -31,7 +31,7 @@ export function seedHint(plan: Recipe): EnsoHint {
   return water ?? {message:'Исходный несохранённый план — отправная точка, а не результат измеренной чашки.'}
 }
 
-export function cupHint(log: BrewLog): EnsoHint | null {
+export function cupHint(log: BrewLog, measurementSurface = false): EnsoHint | null {
   const { records, warning, unanchored } = readExtractionHistory(log)
   if (warning) return {message:'Не удалось подтвердить сохранённые замеры напитка.'}
   const known = records.flatMap(record => {
@@ -41,11 +41,12 @@ export function cupHint(log: BrewLog): EnsoHint | null {
   if (!known.length) {
     if (records.length || unanchored) return {message:'Нет замеров напитка с подтверждённой привязкой и поддерживаемым форматом.'}
     const water = waterHint(log.waterTdsBand, 'Сохранённая категория: ')
+    if (measurementSurface) return water
     return water ?? {message:'Замеры TDS напитка не сохранены. Без замера не рассчитывается EY.', detail:'Для расчёта EY также нужны фактическая сухая доза и масса всего напитка.'}
   }
   // This is a cup-level hint, not a selected reading. Imported/stored array
   // order is not chronology, and a TDS-only record does not erase another EY.
-  if (!known.some(measurement => calculateCupExtraction(measurement) !== null)) return {
+  if (!known.some(measurement => calculateCupExtraction(measurement) !== null)) return measurementSurface ? null : {
     message:'TDS сохранён, рассчитанного EY пока нет. Если нужен EY, укажи фактическую сухую дозу и массу всего напитка вместо плановых значений.',
   }
   if (!hasUserReportedBrewLogField(log, 'taste')) return {

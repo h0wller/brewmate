@@ -943,7 +943,7 @@ export default function App() {
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}
             beans={beans}
-            studyObservation={document.documentElement.dataset.recipeStudy === 'recipe32' ? <EnsoGuidance key={routeKey} readHint={readEnsoHint} /> : undefined}
+            studyObservation={document.documentElement.dataset.recipeStudy === 'recipe32' ? direct => <EnsoGuidance key={routeKey} readHint={() => readEnsoHint(direct)} /> : undefined}
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
@@ -1136,7 +1136,7 @@ export default function App() {
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
-  const readEnsoHint = () => {
+  const readEnsoHint = (measurementSurface = false) => {
     if (repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
     try {
       if (route.name === 'bean' && activeBeanSelection) {
@@ -1156,7 +1156,7 @@ export default function App() {
         const markers = readStoredDeleted()
         if (matches?.length !== 1 || stableJson(sanitizeData({logs: matches}).logs[0]) !== stableJson(log) ||
             (Object.hasOwn(markers, log.id) && markers[log.id] >= (log.updatedAt ?? 0))) return null
-        return cupHint(log)
+        return cupHint(log, measurementSurface)
       }
     } catch { /* Unconfirmed or unavailable state is not a hint. */ }
     return null

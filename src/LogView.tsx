@@ -46,7 +46,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
-  studyObservation?: ReactNode
+  studyObservation?: (measurementSurface: boolean) => ReactNode
   onMakeTrial: (recipe: Recipe) => boolean | void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
@@ -164,6 +164,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
     && (log.method === 'v60' || log.method === 'hario-switch' || log.method === 'moccamaster')
   const measurementSurface = study && guidedReceipt && !!repeatPlan
+  const observation = studyObservation?.(measurementSurface)
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
     && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
   const TrialSourceFrame = compactTrialSource ? 'details' : Fragment
@@ -244,7 +245,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       <TrialSourceFrame {...(compactTrialSource ? {className: 'study-trial-source', ...(notesDraft !== null ? {open: true} : {})} : {})}>
       {compactTrialSource && <summary>Запись и оценка исходной чашки</summary>}
       {!guidedReceipt && planFacts}
-      {!guidedReceipt && studyObservation}
+      {!guidedReceipt && observation}
       <section className="log-view-section" aria-labelledby="log-tasting">
         <h2 id="log-tasting">Как получилась чашка?</h2>
         {!study && !guidedReceipt && ratingGroup}
@@ -285,14 +286,14 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {guidedReceipt && planFacts}
 
-      {measurementSurface && studyObservation}
+      {measurementSurface && observation}
       {measurementSurface
         ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
             studySurface onSaved={() => setDecisionRevision(revision => revision + 1)} />
         : <details className="log-view-disclosure">
           <summary>Измерения TDS и EY</summary>
           <div className="log-view-disclosure-body">
-            {guidedReceipt && studyObservation}
+            {guidedReceipt && observation}
             <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
               onSaved={() => setDecisionRevision(revision => revision + 1)} />
           </div>

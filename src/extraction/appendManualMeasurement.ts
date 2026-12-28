@@ -19,6 +19,8 @@ function readParent(record: ExtractionRecord) {
   return { entries: journal.entries, parent, deleted }
 }
 
+export class MeasurementWriteFailed extends Error {}
+
 /** One immutable manual observation. All data comes from fresh local storage
  * inside the existing lock; the form never rewrites the journal or contacts a provider. */
 export function appendManualMeasurement(record: ExtractionRecord) {
@@ -35,7 +37,7 @@ function appendObservation(record: ExtractionRecord, expected: 'manual' | 'ble')
   const source = localStorage.getItem(EXTRACTION_RECORDS_KEY)
   const plan = planExtractionRestore(source, [record], entries, deleted)
   if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted)) {
-    throw new Error('Замер не подтверждён в хранилище. Повторите сохранение.')
+    throw new MeasurementWriteFailed('Замер не подтверждён в хранилище. Повторите сохранение.')
   }
   const { parent } = readParent(record)
   const persisted = readStoredExtractionSnapshot()
