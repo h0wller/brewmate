@@ -405,7 +405,11 @@ test('PWA update from another tab waits for the unsaved extraction measurement',
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true)
   const notice = page.getByRole('button', { name: 'Понятно', exact: true })
   if (await notice.isVisible()) await notice.click()
-  await page.getByText('Измерения TDS и EY', {exact:true}).click()
+  const study = await page.locator('html').getAttribute('data-recipe-study') === 'recipe32'
+  const measurements = page.getByRole('region', {name:'Замер TDS и EY', exact:true})
+  const disclosure = page.getByText('Измерения TDS и EY', {exact:true})
+  if (study) await measurements.getByRole('button', {name:'Добавить замер', exact:true}).click()
+  else await disclosure.click()
   const tds = page.getByLabel('TDS напитка, %')
   const mass = page.getByLabel('Масса напитка без тары, г')
   await tds.fill('1.45')
@@ -433,8 +437,8 @@ test('PWA update from another tab waits for the unsaved extraction measurement',
   await page.getByRole('checkbox', {name:'Я использовал 15 г кофе'}).check()
   await page.getByRole('button', {name:'Сохранить замер'}).click()
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-tds-doc')).catch(() => null)).toBe(String(Number(before) + 1))
-  await page.getByText('Измерения TDS и EY', {exact:true}).click()
-  await expect(page.getByText(/1,45/)).toBeVisible()
+  if (!study) await disclosure.click()
+  await expect((study ? measurements : page).getByText(/1,45/)).toBeVisible()
 })
 
 test('manual two-device sync refuses a mistyped join code before creating another server journal',async ({browser,baseURL},info)=>{
