@@ -1222,14 +1222,20 @@ for (const width of [320,390]) {
       await page.screenshot({path:info.outputPath('06a-proposal-enso-pointer.png')})
     }
     const trial=button(study?'Заварить пробу':'Заварить пробу · помол крупнее')
-    await page.getByLabel('Настройка для пробного помола').fill('6.3')
+    const trialInput=page.getByLabel('Настройка для пробного помола')
+    await trialInput.fill('6.3')
     await expect(trial).toBeDisabled()
+    // Valid different setting: the remaining prerequisite is explicit same-grinder confirmation in either presentation.
+    const guidance=()=>trialInput.evaluate(el=>document.getElementById(el.getAttribute('aria-describedby')!)?.textContent ?? '')
+    await expect.poll(guidance).toContain('Подтверди ту же кофемолку.')
+    expect(await guidance()).not.toContain('Укажи другую настройку.')
     if (study) {
       // The visible reserved character must not flash out on input.
       expect(await actor.isVisible()).toBe(true)
       await expect(actor.locator('#held-pointer')).toBeHidden()
     }
-    await page.getByLabel(/Использую ту же кофемолку/).check()
+    await expect(page.getByText('Проба · деления',{exact:true})).toBeVisible()
+    await page.getByLabel(/Да, использую ту же кофемолку/i).check()
     await expect(trial).toBeEnabled()
     if (study) {
       expect(await actor.isVisible()).toBe(true)

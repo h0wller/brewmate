@@ -17,6 +17,7 @@ import { SwitchTrialPreview } from './SwitchTrialPreview'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
 import { TASTE_LABEL } from './brewlog/taste'
 import { findGrinder } from './grinders/catalog'
+import { getGrinderScale } from './grinders/presets'
 import { LivingEnsoCue } from './companion/LivingEnsoCue'
 import { loadSkillLevel, showHints } from './companion/level'
 import { CupComparisonSummary } from './CupComparisonSummary'
@@ -339,6 +340,10 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   }
 
   const savedGrinder = plan.grind?.grinder
+  // Units describe the known dial, not a conversion or a suffix for arbitrary user text.
+  const savedModel = findGrinder(savedGrinder?.id ?? '')
+  const scaleUnit = savedModel?.id === 'eureka-drogheria' ? 'дел.' : savedModel ? getGrinderScale(savedModel.id)?.unit : undefined
+  const scaleWord = scaleUnit && ({ 'кл.': 'клики', 'дел.': 'деления', 'ст.': 'ступени', 'об.': 'обороты', 'мкм': 'микрометры' } as Record<string,string>)[scaleUnit]
   const activeGrinderName = grinder?.label?.trim() || grinder?.id
   const savedGrinderName = savedGrinder?.label?.trim() || grinderLabel(plan.grind) || 'не записан'
   const sameGrinder = sameGrinderProfile(savedGrinder, grinder)
@@ -719,7 +724,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             <div><small>Было</small><strong>{guidedGrindProposal.was}</strong></div>
             <span aria-hidden="true">→</span>
             <label className="guided-grind-value">
-              <small>Проба</small>
+              <small>Проба{scaleWord ? ` · ${scaleWord}` : ''}</small>
               <input className="taste-grind-input" inputMode="text" maxLength={200} value={guidedGrind}
                 placeholder="Укажи" aria-label="Настройка для пробного помола"
                 aria-describedby={guidedHelpId} aria-invalid={!!guidedValue && !guidedValid}
@@ -727,12 +732,14 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
             </label>
           </div>
         </div>
-        <p className="small" id={guidedHelpId}>{!sameGrinder && !study && 'Профиль не подтверждён. '}{guidedValue && !guidedValid ? (study && guidedGrindProposal.confirmSameGrinder && !confirmedSameGrinder ? 'Подтверди ту же кофемолку.' : 'Укажи другую настройку.') : 'Укажи новое значение по своей шкале.'}</p>
+        <p className="small" id={guidedHelpId}>{guidedValue && !guidedValid
+          ? (guidedGrindProposal.confirmSameGrinder && !confirmedSameGrinder ? 'Подтверди ту же кофемолку.' : 'Укажи другую настройку.')
+          : scaleWord ? `Укажи новое значение (${scaleWord}).` : 'Укажи новое значение по своей шкале.'}</p>
         {guidedGrindProposal.confirmSameGrinder && <label className="guided-grinder-confirm">
           <input type="checkbox" checked={confirmedSameGrinder} onChange={event => setConfirmedSameGrinder(event.target.checked)} />
-          Использую ту же кофемолку: {grinderLabel(plan.grind)}
+          Да, использую ту же кофемолку: {grinderLabel(plan.grind)}
         </label>}
-        <p className="small guided-locked-essential">Без изменений: {(study ? guidedGrindProposal.unchanged : guidedGrindProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p>
+        <p className="small guided-locked-essential">Остальной план без изменений: {(study ? guidedGrindProposal.unchanged : guidedGrindProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p>
         {guidedDuplicate && <p role="status">Такая проба уже есть. Продолжи её.</p>}
         {triedNote(guidedTried, 'grind', guidedValue)}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
