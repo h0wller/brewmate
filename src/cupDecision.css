@@ -163,3 +163,15 @@
   color:var(--bmux-text);
 }
 [data-recipe-study] .log-view .guided-goal-choice > summary:not([hidden])::after {content:none}
+
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .guided-proposal:has(> .guided-parameter):not(.guided-grind-proposal) {
+    margin-top:2px;padding:5px 8px;
+  }
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .study-proposal-heading {
+    padding-block:4px;padding-inline-start:6px;margin-block-end:2px;
+  }
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .study-proposal-heading h3 {font-size:15px}
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .guided-parameter {padding-block:2px}
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) > .small {margin-block:3px}
+}
