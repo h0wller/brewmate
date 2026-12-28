@@ -1,3 +1,4 @@
+import { methodSteps } from '../beans/engine'
 import { describe, expect, it } from 'vitest'
 import { decodeSharePreview } from './sharePreview'
 import { publicDocument, readSharedRecipe, recipeLink } from './recipeShare'
@@ -43,4 +44,49 @@ describe('one public recipe', () => {
 it('removes generated personal scores even if a historical title has been reused', () => {
   const title = 'Киву · проверенный ориентир · 5/5 · повтор'
   expect(publicDocument({ ...source, title }).recipes[0].title).toBe('Киву · повтор')
+})
+
+describe('Moccamaster public machine actions', () => {
+  for (const [mode, doseG, waterG] of [['standard', 75, 1250], ['manual-prewet', 60, 1000]] as const) {
+    it('preserves canonical machine actions without arbitrary notes or grinder: ' + mode, () => {
+      const steps = methodSteps('moccamaster', doseG, waterG, { bloom: 35, moccamasterMode: mode })
+      const source = { title: 'Moccamaster', method: 'moccamaster', doseG, waterG, tempC: 94, steps,
+        note: 'private personal note', grind: { setting: 'private' }, beanId: 'private' }
+      const original = JSON.stringify(publicDocument(source))
+      expect(original).not.toMatch(/private|instruction|Промой|Запусти/)
+      expect(readSharedRecipe(original).steps).toEqual(steps)
+      expect(readSharedRecipe(original)).not.toHaveProperty('grind')
+      const custom = { ...source, steps: steps.map((step,i) => i===1 ? { ...step, note: 'private instruction' } : step) }
+      const customDoc = JSON.stringify(publicDocument(custom))
+      expect(customDoc).not.toContain('private')
+      expect(readSharedRecipe(customDoc).steps).toEqual(steps.map(({ duration, pourTo }) => ({ duration, pourTo })))
+    })
+  }
+})
+
+it('rejects mismatched machine modes, noncanonical extensions and false shape-only claims; preserves legacy links', () => {
+  const base = { title: 'Moccamaster', method: 'moccamaster', doseG: 75, waterG: 1250, tempC: 94,
+    steps: methodSteps('moccamaster', 75, 1250, { bloom: 35, moccamasterMode: 'standard' }).map((step,i) => ({ ...step, duration: step.duration+i })) }
+  const doc = publicDocument(base)
+  const r = doc.recipes[0]
+  expect(readSharedRecipe(JSON.stringify(doc)).steps).toEqual(base.steps)
+  const ext = (value: object) => ({ 'org.brewmate': value })
+  for (const extra of [
+    { ext: ext({ moccamaster_mode: 'manual-prewet' }) },
+    { ext: ext({ moccamaster_mode: 'unknown' }) },
+    { ext: ext({ moccamaster_mode: 'standard', switch_valves: [] }) },
+    { ext: ext({ moccamaster_mode: 'standard', private: 'note' }) },
+    { steps: r.steps.map((s,i) => i===1 ? { ...s, to_water: { value: 500, unit: 'gram' } } : s) },
+    { method: 'pour_over', brewer: { id: 'hario-v60' } },
+  ]) expect(() => readSharedRecipe(JSON.stringify({ ...doc, recipes: [{ ...r, ...extra }] }))).toThrow()
+  const legacy = { ...base, steps: base.steps.map(({duration,pourTo}) => ({duration,pourTo})) }
+  const old = JSON.stringify(publicDocument(legacy))
+  const malformed = { ...base, steps: base.steps.map((step,i) => i === 1 ? {...step,note: 42 as unknown as string} : step) }
+  expect(JSON.stringify(publicDocument(malformed))).toBe(old)
+  expect(old).not.toContain('moccamaster_mode')
+  expect(readSharedRecipe(old)).toEqual(legacy)
+  expect(JSON.stringify(publicDocument(readSharedRecipe(old)))).toBe(old)
+  const prewet = { ...base, steps: methodSteps('moccamaster', 75, 1250, {bloom:35,moccamasterMode:'manual-prewet'})
+    .map((step,i) => i===1 ? {...step,pourTo:200,duration:40}:step) }
+  expect(readSharedRecipe(JSON.stringify(publicDocument(prewet))).steps).toEqual(prewet.steps)
 })

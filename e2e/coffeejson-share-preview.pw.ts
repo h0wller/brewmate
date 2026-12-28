@@ -1,3 +1,4 @@
+import { methodSteps } from '../src/beans/engine'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -278,3 +279,87 @@ test('cancelled system share, clipboard and failed save are recoverable', async 
     await expect(other.getByRole('link', { name: 'Открыть рецепт' })).toBeVisible()
   } finally { await other.close() }
 })
+
+for (const width of [320,390]) for (const [mode,doseG,waterG] of [['standard',75,1250],['manual-prewet',60,1000]] as const) {
+  test(`Moccamaster shared public actions survive save, offline launch and journal · ${mode} · ${width}px`, async ({ page,browser,baseURL },info) => {
+    const viewport={width,height:844}
+    await page.setViewportSize(viewport)
+    const steps=methodSteps('moccamaster',doseG,waterG,{bloom:35,moccamasterMode:mode})
+    const original={id:'private-rec',title:'Moccamaster shared plan',method:'moccamaster',doseG,waterG,tempC:94,steps,createdAt:1,grind:{setting:'private grind'},note:'private note'}
+    await page.addInitScript(recipe=>{
+      localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe]))
+      Object.defineProperty(navigator,'share',{value:undefined})
+      Object.defineProperty(navigator,'clipboard',{value:undefined})
+    },original)
+    await page.goto('/#/recipes')
+    await page.getByRole('button',{name:'Поделиться',exact:true}).click()
+    await expect(page.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+    await page.getByRole('button',{name:'Скопировать ссылку'}).click()
+    const url=await page.getByLabel('Ссылка на рецепт').inputValue()
+    const receiver=await browser.newContext({baseURL,viewport})
+    try {
+      const other=await receiver.newPage()
+      const shot=async(name:string)=>{
+        expect(await other.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await other.screenshot({path:info.outputPath(name+'.png')})
+      }
+      await other.goto(url)
+      const list=other.getByRole('list',{name:'Шаги заваривания'})
+      await expect(list.getByText('Промой бумажный фильтр',{exact:false})).toBeVisible()
+      await expect(list.getByText('Запусти Moccamaster',{exact:false})).toBeVisible()
+      await expect(list).not.toContainText('private')
+      await shot('received')
+      await other.getByRole('button',{name:'Сохранить себе'}).click()
+      await expect(other.getByText('Можно открыть без интернета.')).toBeVisible({timeout:15000})
+      const read=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+      const stored=await read()
+      expect(stored).toHaveLength(1)
+      expect(stored[0].steps).toEqual(steps)
+      expect(stored[0]).not.toHaveProperty('grind')
+      expect(JSON.stringify(stored[0])).not.toContain('private')
+      await receiver.setOffline(true)
+      await other.getByRole('link',{name:'Открыть рецепт'}).click()
+      await other.reload()
+      await expect(other.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+      await other.clock.install()
+      await other.getByRole('button',{name:'Старт',exact:true}).click()
+      await expect(other.getByText('Подготовь фильтр и кофе',{exact:true})).toBeVisible()
+      await expect(other.getByText('Только таймер:',{exact:false})).toHaveCount(0)
+      await shot('prep')
+      await other.clock.fastForward(31000)
+      if(mode==='manual-prewet'){
+        await expect(other.getByText('Предсмочи кофе вручную',{exact:true})).toBeVisible()
+        await shot('prewet')
+        await other.clock.fastForward(35000)
+      }
+      await expect(other.getByText('Налей воду в резервуар',{exact:true})).toBeVisible()
+      await expect(other.getByText('В резервуар · '+(mode==='standard'?1250:850)+' г воды',{exact:false})).toBeVisible()
+      await shot('reservoir')
+      await other.clock.fastForward(30000)
+      await expect(other.getByText('Включи Moccamaster',{exact:true})).toBeVisible()
+      await shot('machine-start')
+      await other.getByRole('button',{name:'Завершить заваривание',exact:true}).click()
+      await other.getByRole('button',{name:'📓 Записать в журнал',exact:true}).click()
+      await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
+      const logs=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')||'[]'))
+      expect(await logs()).toHaveLength(1)
+      expect((await logs())[0].steps).toEqual(steps)
+      expect((await logs())[0]).not.toHaveProperty('grind')
+      await other.reload()
+      expect((await logs())[0].steps).toEqual(steps)
+      await shot('journal')
+      const repeatMark=other.getByRole('button',{name:'Повторить',exact:true})
+      if(!await repeatMark.isVisible())await other.locator('summary').filter({hasText:'Дополнить запись'}).click()
+      await repeatMark.click()
+      await other.getByRole('button',{name:'Сохранить удачный план',exact:true}).click()
+      await expect(other.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+      const repeated=(await read()).find((r:{id:string})=>r.id!==stored[0].id)
+      expect(repeated.steps).toEqual(steps)
+      expect(repeated).not.toHaveProperty('grind')
+      expect(await logs()).toHaveLength(1)
+      await other.getByRole('button',{name:'Старт',exact:true}).click()
+      await expect(other.getByText('Подготовь фильтр и кофе',{exact:true})).toBeVisible()
+      await shot('repeat')
+    } finally {await receiver.close()}
+  })
+}

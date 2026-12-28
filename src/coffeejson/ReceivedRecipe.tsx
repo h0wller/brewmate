@@ -76,7 +76,8 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
           <ol aria-label="Шаги заваривания">
             {plan.steps.map((step, i) => <li key={i}>
               <strong>{brewTime(step.duration)}</strong>
-              <span>{step.pourTo === (plan.steps[i - 1]?.pourTo ?? 0) ? 'Без долива' : `До ${step.pourTo} г`}
+              <span>{plan.method === 'moccamaster' && step.note ? step.note : step.pourTo === (plan.steps[i - 1]?.pourTo ?? 0) ? 'Без долива' : `До ${step.pourTo} г`}
+                {plan.method === 'moccamaster' && step.note && step.pourTo > (plan.steps[i - 1]?.pourTo ?? 0) && <small>{Number((step.pourTo - (plan.steps[i - 1]?.pourTo ?? 0)).toFixed(2))} г</small>}
                 {plan.method === 'hario-switch' && <small>{step.valve === 'closed' ? 'Клапан закрыт'
                   : step.valve === 'open' ? 'Клапан открыт' : 'Положение клапана не указано'}</small>}
               </span>

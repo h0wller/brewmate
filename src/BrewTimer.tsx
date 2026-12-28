@@ -17,7 +17,7 @@ import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
 import { LiveBrewChart } from './LiveBrewChart'
 import { finalWeight } from './brewlog/curve'
-import { methodSteps } from './beans/engine'
+import { moccamasterModeForPlan } from './moccamasterPlan'
 import { starter } from './recipeStart'
 import { downloadText } from './download'
 import { activeBrewSessionKey } from './brewlog/activeSession'
@@ -28,10 +28,6 @@ import { largestClosedPour } from './brewlog/switchCapacity'
 const dripNotes = starter('drip').steps.map(step => step.note)
 const valveCue = (state: unknown) =>
   state === 'open' ? 'Клапан: открой вручную' : state === 'closed' ? 'Клапан: закрой вручную' : 'Клапан: положение не указано'
-const standardMachineNotes = starter('moccamaster').steps.map(step => step.note)
-const prewetMachineNotes = methodSteps('moccamaster', 30, 501, {
-  bloom: 35, moccamasterMode: 'manual-prewet',
-}).map(step => step.note)
 
 
 function availableWater() {
@@ -201,16 +197,15 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
   const ends = recipe.steps.reduce<number[]>((acc, s) => [...acc, (acc.at(-1) ?? 0) + s.duration], [])
   // Recognize the generated layouts only: [0,T,T] or [0,P,T,T].
   // A changed target must not move the tank cue into the automatic cycle.
-  const [setup, second, third, fourth] = recipe.steps
+  const [setup, second, third] = recipe.steps
   const automaticDrip = recipe.method === 'drip' && setup?.pourTo === 0 && recipe.steps.length >= 3
   const machine = recipe.method === 'moccamaster' || automaticDrip
   const matchesNotes = (notes: (string | undefined)[]) => recipe.steps.length === notes.length &&
     recipe.steps.every((step, index) => step.note?.trim() === notes[index])
-  const standard = machine && setup?.pourTo === 0 &&
-    matchesNotes(automaticDrip ? dripNotes : standardMachineNotes) &&
-    second.pourTo > 0 && second.pourTo === third.pourTo
-  const prewet = recipe.method === 'moccamaster' && setup?.pourTo === 0 && matchesNotes(prewetMachineNotes) &&
-    second.pourTo > 0 && second.pourTo < Math.min(third.pourTo, recipe.waterG) && third.pourTo === fourth.pourTo
+  const moccMode = isMoccamaster ? moccamasterModeForPlan(recipe.steps, recipe.waterG) : undefined
+  const standard = moccMode === 'standard' || (automaticDrip && matchesNotes(dripNotes) &&
+    second.pourTo > 0 && second.pourTo === third.pourTo)
+  const prewet = moccMode === 'manual-prewet'
   const tankIndex = prewet ? 2 : standard ? 1 : -1
   const ambiguousMachineSteps = machine && tankIndex < 0
   const rows = recipe.steps.map((s, i) => {
