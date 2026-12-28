@@ -330,7 +330,7 @@ for(const width of [320,390]) test(`grinder calibration controls have honest lab
   await expect(name).toHaveValue('Домашняя C40')
   await expect(page.getByRole('heading',{name:'Домашняя C40'})).toBeVisible()
   const select=page.getByLabel('Что настраиваем')
-  const value=page.getByPlaceholder('как на шкале')
+  const value=page.locator('.grinder-dial input')
   for(const [size,label] of [['extra_fine','очень мелкий'],['fine','мелкий'],['medium_fine','средне-мелкий'],['medium','средний'],['medium_coarse','средне-крупный'],['coarse','крупный'],['extra_coarse','очень крупный']]){
     await select.selectOption(size)
     await expect(page.getByLabel(label,{exact:true})).toHaveCount(1)
@@ -338,7 +338,7 @@ for(const width of [320,390]) test(`grinder calibration controls have honest lab
   }
   await select.selectOption('medium')
   await expect(value).toHaveValue('24 клика')
-  await page.locator('.attrRow .lbl').click()
+  await page.locator('.grinder-dial .lbl').click()
   await expect(value).toBeFocused()
   await select.selectOption('medium_fine')
   await expect(value).toHaveValue('≈ 20 кликов')

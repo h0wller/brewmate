@@ -22,7 +22,7 @@ for(const width of [320,390]) {
       },{profileKey,recipesKey,logsKey,profile,recipes,logs})
       await page.goto('/#/grinder')
       const button=page.getByRole('button',{name:/Red Clix/})
-      const value=page.getByPlaceholder('как на шкале')
+      const value=page.locator('.grinder-dial input')
       const medium=()=>calibrationField(page,'medium')
       const name=page.getByLabel('Имя профиля кофемолки')
       const raw=()=>page.evaluate(([a,b,c])=>[localStorage.getItem(a),localStorage.getItem(b),localStorage.getItem(c)],[profileKey,recipesKey,logsKey])

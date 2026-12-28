@@ -292,7 +292,7 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await page.getByRole('button', { name: 'Comandante C40', exact: true }).click()
   const profile = page.getByLabel('Имя профиля кофемолки')
-  const setting = page.getByPlaceholder('как на шкале')
+  const setting = page.locator('.grinder-dial input')
   await profile.fill('Профиль A')
   const apply = page.getByRole('button', { name: 'Применить имя', exact: true })
   await page.getByRole('button', { name: 'Создать профиль', exact: true }).click()

@@ -71,4 +71,4 @@
 
 [data-recipe-study] .grinder-settings .grinder-calibration :is(.chip) {background:var(--bmux-surface);color:var(--bmux-text);border-color:var(--bmux-border)}
 [data-recipe-study] .grinder-settings .grinder-calibration .chip.on {background:var(--study-reading);color:#18211f}
-[data-recipe-study] .grinder-settings .grinder-dial input {color:var(--study-yellow);background:transparent;border:0;border-bottom:1px solid var(--bmux-border);border-radius:0}
+[data-recipe-study] .grinder-settings .grinder-dial input {color:var(--study-yellow);background:var(--study-dark);border:0;border-bottom:1px solid var(--bmux-border);border-radius:0}
