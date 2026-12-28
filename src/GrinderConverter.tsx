@@ -203,7 +203,7 @@ export function GrinderConverter({
       {shown ? (
         <div style={look({ textAlign: 'center', background: '#0a3d91', borderRadius: 12, padding: '14px 10px', marginTop: 8 })}>
           <div className="small" style={look({ color: '#cfd6e4', margin: '0 0 4px' })}>
-            {fromGrinder?.label} ({fromValue} {fromScale?.unit}) ≈
+            {fromGrinder?.label} ({fromValue} {fromScale?.unit}){!transfer && ' ≈'}
           </div>
           <div style={look({ fontSize: 32, fontWeight: 700, color: '#fff', fontVariantNumeric: 'tabular-nums' })}>
             {transfer && '≈ '}{shown.targetSetting}

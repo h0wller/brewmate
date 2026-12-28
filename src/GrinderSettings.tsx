@@ -198,17 +198,11 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
           {catalog}
         </> : <>
           <h2 tabIndex={-1} ref={headingRef}>{connected ? profile.grinder?.label : current}</h2>
-          {connected && <p className="small">{current}</p>}
-          <p className="small">Шкала: {scaleWord}{profile.redClix ? ' · Red Clix включён' : ''}</p>
+          <p className="small">{connected && `${current} · `}шкала: {scaleWord}{profile.redClix ? ' · Red Clix включён' : ''}</p>
           {model && !connected && <>
             <p className="small">Создай личный профиль: по имени пробы V60 отличают твою кофемолку от такой же другой.{filled.length > 0 && ' Текущие настройки при этом сбросятся.'}</p>
             {nameForm}
           </>}
-          {model && connected && <details className="grinder-rename">
-            <summary>Изменить имя</summary>
-            {nameForm}
-            <p className="small">Другое имя создаёт новый профиль; возврат старого имени не возвращает прежний.</p>
-          </details>}
         </>}
       </section>
 
@@ -229,11 +223,6 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
       </section>}
 
       {(current || filled.length > 0) && !(current && transfer) && <section className="grinder-calibration">
-        <h2>Настройки помола</h2>
-        <label className="small grinder-search-label" htmlFor={sizeId}>Что настраиваем</label>
-        <select id={sizeId} value={size} onChange={e => setSize(e.target.value as GrindSize)}>
-          {GRIND_SIZES.map(s => <option key={s} value={s}>{[SIZE_LABEL[s], methodsFor(s)].filter(Boolean).join(' · ')}</option>)}
-        </select>
         <div className="grinder-dial">
           {/* A dial face, deliberately without ticks or a pointer: the real range is not known. */}
           <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" /></svg>
@@ -244,6 +233,10 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
             <span className="grinder-unit" id={`${sizeId}-unit`}>{scaleWord}</span>
           </label>
         </div>
+        <label className="small grinder-search-label" htmlFor={sizeId}>Что настраиваем</label>
+        <select id={sizeId} value={size} onChange={e => setSize(e.target.value as GrindSize)}>
+          {GRIND_SIZES.map(s => <option key={s} value={s}>{[SIZE_LABEL[s], methodsFor(s)].filter(Boolean).join(' · ')}</option>)}
+        </select>
         <p className="small" aria-live="polite">{!current ? 'Кофемолка не выбрана: значения сохранены, но в рецепты не подставляются. Выбор модели их сбросит.'
           : !value ? 'Пока пусто. Впиши свою настройку, как считаешь её на кофемолке.'
           : isApproximateSetting(value) ? '«≈» или «~» — ориентир без замеров: в рецепт не подставляется.'
@@ -261,6 +254,12 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
           </ul>
         </>}
       </section>}
+
+      {model && connected && <details className="grinder-more grinder-rename">
+        <summary>Изменить имя</summary>
+        {nameForm}
+        <p className="small">Другое имя создаёт новый профиль; возврат старого имени не возвращает прежний.</p>
+      </details>}
 
       {current && <details className="grinder-more grinder-catalog" open={catalogOpen}
         onToggle={event => setCatalogOpen(event.currentTarget.open)}>
