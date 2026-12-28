@@ -6,6 +6,7 @@ import { type LabelCrop, fullLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
+import { localLabelOriginChoices } from './ai/localLabelText'
 import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto } from './ai/compactLabelDraft'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import { setFirstBagActivity } from './pwa/firstBagActivity'
@@ -24,6 +25,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const originInput = useRef<HTMLInputElement>(null)
   const heightInput = useRef<HTMLInputElement>(null)
   const details = useRef<HTMLDetailsElement>(null)
   const manualButton = useRef<HTMLButtonElement>(null)
@@ -174,8 +176,10 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }
   }
+  const originCandidates = !busy && raw ? localLabelOriginChoices(raw) : []
+  const originChoices = !label.origin.trim() && !touched.current.has('origin') ? originCandidates : []
   const nameChoices = !busy && !label.name.trim() && raw
-    ? suggestions
+    ? suggestions.filter(row => !originCandidates.some(choice => choice.value.toLowerCase() === row.trim().replace(/\.$/u,'').toLowerCase()))
     : []
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
@@ -269,8 +273,14 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
         {nameChoices.map(row => <button key={row} type="button" className="chip name-choice"
           onClick={()=>{update({name:row});setStatus('');nameInput.current?.focus()}}>{row}</button>)}
       </details>}
-      <label>{m.origin}<input value={label.origin} maxLength={160} placeholder={en ? 'Optional' : 'Необязательно'}
+      <label>{m.origin}<input ref={originInput} value={label.origin} maxLength={160} placeholder={en ? 'Optional' : 'Необязательно'}
         onChange={e => update({ origin: e.target.value })} /></label>
+      {originChoices.length > 0 && <div className="compact-bag-origin-choices" role="group" aria-label={en ? 'Origin suggestions from the photo' : 'Подсказки происхождения с фото'}>
+        <p className="small">{en ? 'Select only if it matches the label:' : 'Выбери, если совпадает с этикеткой:'}</p>
+        {originChoices.map(choice => <button key={choice.value.toLowerCase()} type="button" className="chip origin-choice" onClick={() => {
+          update({origin:choice.value}); setStatus(''); originInput.current?.focus()
+        }}><span>{choice.value}</span>{choice.source !== choice.value && <small>{choice.source}</small>}</button>)}
+      </div>}
       <details ref={details} className="compact-bag-details">
         <summary><span>{en ? 'More about the coffee (optional)' : 'Ещё о зерне (необязательно)'}</span>
           {brief.length > 0 && <small className="compact-bag-brief">{brief.join(' · ')}</small>}

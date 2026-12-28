@@ -482,3 +482,65 @@ test('a stored name without a profileId creates a profile as it stands; a reset 
   await page.getByRole('button',{name:'Сбросить кофемолку'}).click()
   await expect(page.getByText(/в рецепты не подставляются/)).toBeVisible()
 })
+
+for (const [width, id, label, setting, unit] of [
+  [320, 'eureka-drogheria', 'Дом Eureka', '6.1', 'дел.'],
+  [390, 'timemore-c3-esp', 'Дом Timemore', '62', 'кл.'],
+] as const) {
+  test(`measured sieve fraction does not corrupt optical checks (${width}px)`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    const profileKey = 'brewmate.grinder.v1', checksKey = 'brewmate.grindchecks.v1'
+    const raw = JSON.stringify({ grinder: { id, label, profileId: '01234567-1234-4321-8123-456789abcdef' }, calibration: { medium: setting } })
+    await page.addInitScript(({ profileKey, checksKey, raw }) => {
+      if (!localStorage.getItem(profileKey)) localStorage.setItem(profileKey, raw)
+      if (!localStorage.getItem(checksKey)) localStorage.setItem(checksKey, '[]')
+    }, { profileKey, checksKey, raw })
+    await page.goto('/#/grind')
+    const prompt = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await prompt.isVisible()) await prompt.click()
+    const baseline = () => page.evaluate(([profileKey, checksKey]) => [localStorage.getItem(profileKey), localStorage.getItem(checksKey)], [profileKey, checksKey])
+    const before = await baseline()
+    await page.getByRole('button', { name: 'По массе', exact: true }).click()
+    await expect(page.getByLabel(`Фактическая настройка, ${unit}`)).toHaveValue(setting)
+    await page.getByLabel('Ячейка сита, мкм').fill('350')
+    await page.getByLabel('Исходная масса, г').fill('20')
+    await page.getByLabel('Прошло через сито, г').fill('2,4')
+    await page.getByLabel('Осталось на сите, г').fill('17,5')
+    const calc = page.getByRole('button', { name: 'Рассчитать долю' })
+    await calc.click()
+    await expect(page.getByRole('alert')).toContainText('возвращено 19,9 г, разница −0,1 г')
+    await expect(page.getByLabel('Запись для копирования')).toHaveCount(0)
+    await page.getByLabel('Осталось на сите, г').fill('17,6')
+    await calc.click()
+    await expect(page.getByLabel('Запись для копирования')).toHaveValue(/Сито 350 мкм: исходная 20 г; прошло 2,4 г; осталось 17,6 г.\nДоля прошедшей массы ≈ 12%. Не D50\./)
+    await page.getByRole('button', { name: 'Запомнить для сравнения' }).click()
+    await page.getByLabel('Прошло через сито, г').fill('3')
+    await page.getByLabel('Осталось на сите, г').fill('17')
+    await calc.click()
+    await expect(page.getByText(/Разница: 3 п. п./)).toBeVisible()
+    const contrast = await page.locator('.grind-sieve-mass input, .grind-sieve-mass textarea').evaluateAll(elements => elements.map(el => {
+      const style = getComputedStyle(el)
+      const luminance = (color: string) => {
+        const rgb = color.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(v => Number(v) / 255)
+        const linear = rgb.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+      }
+      const colors = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a)
+      return (colors[0] + 0.05) / (colors[1] + 0.05)
+    }))
+    expect(contrast).toHaveLength(6)
+    expect(Math.min(...contrast)).toBeGreaterThanOrEqual(4.5)
+    await testInfo.attach(`Массовая фракция ${width}px`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+    await page.getByLabel('Ячейка сита, мкм').fill('351')
+    await calc.click()
+    await expect(page.getByText(/Для сравнения нужна та же ячейка/)).toBeVisible()
+    await expect(page.getByText(/Разница: 3 п. п./)).toHaveCount(0)
+    expect(await baseline()).toEqual(before)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.getByRole('button', { name: 'По ситам', exact: true }).click()
+    await page.getByText('Как подготовить фракцию', { exact: true }).click()
+    await expect(page.getByText(/Условный ориентир D50 \(не измерение\)/)).toBeVisible()
+    await expect(page.getByLabel('Фракция после сит').locator('option')).toHaveCount(4)
+    expect(await baseline()).toEqual(before)
+  })
+}

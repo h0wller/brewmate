@@ -106,7 +106,10 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const r2Result = r2State.kind === 'complete' ? r2State.result : undefined
   const canConnectR2 = r2State.kind === 'idle' || r2State.kind === 'failed' || r2State.kind === 'disconnected'
   const draftOwner = useRef({})
-  const draftActive = busy || Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null)
+  // An armed physical measurement is an active draft even before the device
+  // returns a value. Do not lose it to a service-worker controller change.
+  const capturingR2 = r2State.kind === 'arming' || r2State.kind === 'waiting' || r2State.kind === 'measuring'
+  const draftActive = busy || capturingR2 || Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null)
   useLayoutEffect(() => {
     const owner = draftOwner.current
     setMeasurementDraftActive(owner, draftActive)

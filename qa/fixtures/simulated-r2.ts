@@ -1,5 +1,5 @@
-export async function installSimulatedR2(page: import('@playwright/test').Page) {
-  await page.addInitScript(() => {
+export async function installSimulatedR2(page: import('@playwright/test').Page, awaitPhysicalPress = false) {
+  await page.addInitScript(awaitPhysicalPress => {
     const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
     const model = hex('DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7')
     const firmware = hex('DF DF 00 02 04 56 32 33 30 AF')
@@ -18,7 +18,10 @@ export async function installSimulatedR2(page: import('@playwright/test').Page) 
         startNotifications: async () => {
           notifyStarts += 1
           // 1-й запуск — при подключении, 2-й — arm() перед измерением.
-          if (notifyStarts === 2) setTimeout(() => emit(characteristic, single), 40)
+          if (notifyStarts === 2) {
+            if (awaitPhysicalPress) Object.assign(window, { qaPressR2: () => emit(characteristic, single) })
+            else setTimeout(() => emit(characteristic, single), 40)
+          }
           return characteristic
         },
         stopNotifications: async () => characteristic,
@@ -36,6 +39,7 @@ export async function installSimulatedR2(page: import('@playwright/test').Page) 
         },
         getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
       }
+      if (awaitPhysicalPress) Object.assign(window, { qaDisconnectR2: () => gatt.disconnect() })
       Object.defineProperty(device, 'gatt', { value: gatt })
       return device
     }
@@ -48,5 +52,5 @@ export async function installSimulatedR2(page: import('@playwright/test').Page) 
         return makeDevice()
       } },
     })
-  })
+  }, awaitPhysicalPress)
 }

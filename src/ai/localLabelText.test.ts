@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localLabelFields, localLabelFieldsWithSources } from './localLabelText'
+import { localLabelFields, localLabelFieldsWithSources, localLabelOriginChoices } from './localLabelText'
 
 describe('local label hints', () => {
   it('uses only explicit labelled lines in English and Russian', () => {
@@ -337,5 +337,22 @@ describe('bounded incomplete processing fragments',()=>{
     const {label,sources}=localLabelFieldsWithSources(text)
     expect(label.process).toBe(expected)
     expect(sources.process).toBe(text)
+  })
+})
+
+
+describe('literal origin choices from camera labels', () => {
+  it('surfaces actual adjacent OCR rows and standalone country without asserting a fact', () => {
+    expect(localLabelOriginChoices('Variety: GESHA:\nFarm: LA GOLONORINA.\nRegion?\n\nNARINO, COLOMBIA.\nPlace: BUESACO.')).toEqual([{value:'NARINO, COLOMBIA',source:'Region?\nNARINO, COLOMBIA.'}])
+    expect(localLabelOriginChoices('ORIGEN / ORIG!\n\nCOLOMBIA\nPROCESO/PROCESS:')).toEqual([{value:'COLOMBIA',source:'ORIGEN / ORIG!\nCOLOMBIA'}])
+    expect(localLabelOriginChoices('Си}\nETHIOPIA\nTima\nWashed - Gibirinna & Serto')).toEqual([{value:'ETHIOPIA',source:'ETHIOPIA'}])
+    expect(localLabelFields('ETHIOPIA\nTima\nWashed - Gibirinna & Serto').origin).toBe('')
+  })
+  it('does not infer from marketing, roast labels, typos, region alone or nonadjacent lines', () => {
+    expect(localLabelOriginChoices('Roasted in Germany\nMade in Italy\nEthiopia floral notes\nKivu\nColomB!a\nRoasted in:\nEthiopia\nOrigin:\nVariety: Bourbon\nNARINO, COLOMBIA')).toEqual([])
+  })
+  it('returns distinct literal alternatives rather than choosing an origin', () => {
+    expect(localLabelOriginChoices('ETHIOPIA\nRwanda\nETHIOPIA')).toEqual([{value:'ETHIOPIA',source:'ETHIOPIA'},{value:'Rwanda',source:'Rwanda'}])
+    expect(localLabelOriginChoices('Origin:\nCOLOMBIA')).toEqual([{value:'COLOMBIA',source:'Origin:\nCOLOMBIA'}])
   })
 })

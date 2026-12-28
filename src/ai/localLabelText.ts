@@ -17,6 +17,38 @@ const ORIGIN_WORDS = new Set([
   'kivu', 'киву', 'guji', 'гуджи', 'yirgacheffe', 'иргачефф', 'sidamo', 'сидамо',
   'harar', 'харар', 'aceh', 'ачех', 'antigua', 'антигуа',
 ])
+// A place name alone is not a country. The allowlist is deliberately small:
+// absence here means no suggestion, not a claim that the place cannot grow coffee.
+const REGION_ONLY = new Set(['sumatra','суматра','java','ява','sulawesi','сулавеси','papua','папуа','hawaii','гавайи',
+  'kivu','киву','guji','гуджи','yirgacheffe','иргачефф','sidamo','сидамо','harar','харар','aceh','ачех','antigua','антигуа'])
+const COUNTRY_NAMES = new Set([...ORIGIN_WORDS].filter(word => !REGION_ONLY.has(word)).concat(['etiopía','ruanda','kenia','papua new guinea','папуа новая гвинея']))
+const originHeading = /^(?:country|origin|region|origen|страна|происхождение|регион)(?:\s*\/\s*(?:country|origin|orig|region|origen))?\s*[:：?!]?$/iu
+const nonOriginHeading = /^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|tasting notes?|обжарено|упаковано|произведено)(?:\s+(?:in|by|в))?\s*[:：?!]?$/iu
+const literalOrigin = (line: string) => line.trim().replace(/\.$/u,'').trimEnd()
+const knownCountry = (value: string) => COUNTRY_NAMES.has(value.toLowerCase().normalize('NFC'))
+
+export type LabelOriginChoice = { value: string; source: string }
+/** An OCR choice is not a parsed or verified fact. Show the literal row and
+ * let a person choose it; never apply standalone country words automatically.
+ * Adjacent headings are only accepted when the next readable row is present. */
+export function localLabelOriginChoices(text: string): LabelOriginChoice[] {
+  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean)
+  const found = new Map<string,LabelOriginChoice>()
+  for (const [i,line] of lines.entries()) {
+    const previous = lines[i-1] ?? ''
+    const value = literalOrigin(line)
+    if (!value || value.length > 160 || nonOriginHeading.test(previous)) continue
+    const labelled = originHeading.test(previous)
+    const parts = value.split(',').map(part => part.trim())
+    const regionAndCountry = labelled && parts.length >= 2 && parts.length <= 3 &&
+      knownCountry(parts.at(-1) ?? '') && parts.slice(0,-1).every(part => /^\p{L}[\p{L}\s'’\-]{1,60}$/u.test(part))
+    if (!knownCountry(value) && !regionAndCountry) continue
+    const key = value.toLowerCase().normalize('NFC')
+    if (!found.has(key) || labelled) found.set(key,{value,source:labelled ? previous + '\n' + line : line})
+  }
+  return [...found.values()]
+}
+
 const VARIETY_WORDS = new Set([
   'bourbon', 'бурбон', 'gesha', 'geisha', 'гейша', 'heirloom', 'castillo', 'кастильо',
   'typica', 'типика', 'caturra', 'катурра', 'catuai', 'катуаи', 'pacamara', 'пакамара',

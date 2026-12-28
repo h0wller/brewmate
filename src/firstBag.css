@@ -202,3 +202,7 @@ html:has(.first-bag form) { scroll-padding-bottom: calc(120px + env(safe-area-in
 .crop-detail { justify-self: center; position: relative; overflow: hidden; }
 .crop-detail img { position: absolute; max-width: none; max-height: none; }
 .compact-bag .name-choice { display: block; min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+
+.compact-bag-origin-choices {display:grid;gap:4px;min-width:0}
+.compact-bag .origin-choice {display:grid;text-align:start;gap:2px;min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.compact-bag .origin-choice small {white-space:pre-line;font-weight:400}

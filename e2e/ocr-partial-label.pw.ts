@@ -17,7 +17,7 @@ for (const width of [320,390]) {
     await page.route('**/api/vision',route=>{cloudReads++;return route.abort()})
     await page.goto('/#/')
     const bag=page.getByRole('region',{name:'Новая пачка кофе'})
-    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:'Камера'}).click()])
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:process.env.VITE_BM_RECIPE_STUDY==='1'?'Добавить фото пачки':'Камера',exact:true}).click()])
     await chooser.setFiles({name:'synthetic.png',mimeType:'image/png',buffer:tinyPng})
     const photo=bag.getByRole('img',{name:'Выбранное фото пачки'})
     const url=await photo.getAttribute('src')
@@ -69,3 +69,37 @@ for (const width of [320,390]) {
     expect(cloudReads).toBe(0)
   })
 }
+
+for (const width of [320,390]) test(`literal origin suggestions require confirmation and preserve edited fields ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:width===320?568:844})
+  // Deterministic replay of the actual crop transcript. The real WASM engine
+  // is exercised separately against the original photos.
+  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route=>route.fulfill({
+    contentType:'application/javascript',body:`export async function readLabelOnDevice(jpeg, signal, layout, alternate, preferRussian, onChoices){onChoices?.(['COLOMBIA','Tima']);return 'ORIGEN / ORIG!\\nCOLOMBIA\\nTima\\nWashed - Gibirinna & Serto'}`
+  }))
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const choose=bag.getByRole('button',{name:process.env.VITE_BM_RECIPE_STUDY==='1'?'Добавить фото пачки':'Галерея',exact:true})
+  const [file]=await Promise.all([page.waitForEvent('filechooser'),choose.click()])
+  await file.setFiles({name:'fixture.png',mimeType:'image/png',buffer:tinyPng})
+  await bag.getByRole('button',{name:'Прочитать на устройстве',exact:true}).click()
+  const group=bag.getByRole('group',{name:'Подсказки происхождения с фото'})
+  const origin=bag.getByLabel('Страна или регион',{exact:true})
+  await expect(group.getByRole('button',{name:/COLOMBIA/})).toBeVisible()
+  await expect(origin).toHaveValue('')
+  await expect(bag.locator('.name-choice').filter({hasText:'COLOMBIA'})).toHaveCount(0)
+  const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))
+  expect(await stored()).toEqual([])
+  await group.getByRole('button',{name:/COLOMBIA/}).click()
+  await expect(origin).toHaveValue('COLOMBIA')
+  await expect(origin).toBeFocused()
+  await expect(group).toHaveCount(0)
+  await origin.fill('Колумбия · Нариньо')
+  await bag.getByRole('button',{name:'Повторить на устройстве',exact:true}).click()
+  await expect(bag.locator('.compact-bag-status')).toBeVisible()
+  await expect(origin).toHaveValue('Колумбия · Нариньо')
+  await expect(group).toHaveCount(0)
+  expect(await stored()).toEqual([])
+  await bag.getByRole('button',{name:'Отмена',exact:true}).click()
+  expect(await stored()).toEqual([])
+})
