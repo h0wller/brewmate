@@ -10,11 +10,14 @@ test('guided PWA build mode matches requested variant', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.recipeStudy ?? '')).toBe(expected)
   const masthead = page.locator('.study-masthead')
   if (expected) {
-    // Today deliberately shows no build badge. Verify the real stage header.
+    // Route context is useful; fake progress and build badges are not.
     await expect(masthead.getByText('БЕТА', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
-    await expect(masthead.getByText('БЕТА', { exact: true })).toBeVisible()
+    await expect(masthead.getByText('Рецепты', { exact: true })).toBeVisible()
+    await expect(masthead.getByText('БЕТА', { exact: true })).toHaveCount(0)
+    await expect(masthead.getByText('BrewMate', { exact: true })).toHaveCount(0)
+    await expect(masthead.locator('.study-stage-track')).toHaveCount(0)
     await expect(masthead.getByText('ДЕМО', { exact: true })).toHaveCount(0)
   } else await expect(masthead).toHaveCount(0)
 })
@@ -37,7 +40,10 @@ for(const width of [320,390]) for(const log of [v60,sw]) test('guided '+log.meth
  expect(await read(page,log)).toEqual(raw)
  await g.getByRole('button',{name:'Да',exact:true}).click()
  await g.getByRole('button',{name:log.method==='v60'?'Меньше крепости':'Плотнее тело',exact:true}).click()
- await expect(g.getByText('Enso предлагает', {exact:true})).toBeVisible()
+ if (await page.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+   await expect(g.getByText('Enso предлагает', {exact:true})).toHaveCount(0)
+   await expect(g.getByRole('heading',{name:log.method==='v60'?'Уменьши дозу':'Уменьши воду'})).toBeVisible()
+ } else await expect(g.getByText('Enso предлагает', {exact:true})).toBeVisible()
  await expect(g.getByRole('button',{name:'Попробовать этот вариант'})).toBeVisible()
  await g.getByRole('button',{name:'Не сейчас',exact:true}).click()
  expect(await read(page,log)).toEqual(raw)

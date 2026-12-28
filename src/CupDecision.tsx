@@ -527,18 +527,20 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
       : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Меньше воды при той же дозе: проверим насыщенность и тело.' : 'Больше воды при той же дозе: проверим крепость.')
         : trialProposal.why
     : trialProposal?.why
-  // In the study card the before/after values and unchanged parameters are already visible.
-  // Retain the distinct scientific caveat once, without a second explanatory paragraph below the action.
-  const studyReason = trialProposal?.field === 'doseOnlyG'
-    ? 'Залив не увеличиваем: вместимость не подтверждена. Крепость может снизиться; вкус, тело и экстракция не гарантированы. Фактический помол этим не подтверждён.'
-    : effectiveImprove === 'too-strong' && trialProposal
-      ? `${briefReason} Крепость не доказывает недоэкстракцию.`
-      : effectiveImprove === 'too-weak' && trialProposal
-        ? `${briefReason} Это гипотеза о концентрации, не диагноз экстракции.`
-        : trialProposal?.why
-  const studyCompare = trialProposal && effectiveImprove === 'too-strong' && trialProposal.field !== 'doseOnlyG' && liked.includes('flavor')
-    ? `${trialProposal.compare} Проверь, сохранился ли понравившийся вкус.`
-    : trialProposal?.compare
+  // Recipe32: the chosen goal and before/after values already explain the action.
+  // Keep the plan facts and a single sensory check instead of repeating rationale.
+  const studyTitle = trialProposal && numericField
+    ? numericField === 'doseG' ? (trialProposal.value < plan.doseG ? 'Уменьши дозу' : 'Увеличь дозу')
+      : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Уменьши воду' : 'Увеличь воду')
+        : trialProposal.title
+    : trialProposal?.title
+  const studyUnchanged = trialProposal?.unchanged.map(item =>
+    item === 'помол по плану не меняется' ? 'помол (план, не факт)' : item)
+  const studyCompare = effectiveImprove === 'too-strong'
+    ? liked.includes('flavor') ? 'Сравни крепость и сохранился ли вкус. Проба, не гарантия.'
+      : 'Сравни вкус и крепость. Проба, не диагноз экстракции.'
+    : effectiveImprove === 'too-weak' ? 'Сравни насыщенность и тело. Проба, не гарантия.'
+      : trialProposal?.compare
   const saveRecipe = decision !== 'Не повторять' && decision !== 'Доработать' &&
     <button type="button" className="btn secondary cup-save" onClick={onSave}>
       {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
@@ -551,7 +553,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   const declineAction = guidedFirst && <button type="button" className="btn secondary" onClick={() => answerChange(false)}>Не сейчас</button>
   const proposalHeader = (title: string, alreadyTried: boolean) => study
     ? <div ref={proposalAnchor} className="study-proposal-heading" data-enso-hero={showHints(loadSkillLevel()) ? '' : undefined}>
-        <p className="small"><b>{alreadyTried ? 'Уже заваривали' : 'Enso предлагает'}</b></p>
+        {alreadyTried && <p className="small"><b>Уже заваривали</b></p>}
         <h3 data-enso-target>{title}</h3>
       </div>
     : <><p className="small"><b>{alreadyTried ? 'Уже заваривали' : 'Enso предлагает'}</b></p><h3>{title}</h3></>
@@ -665,7 +667,7 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           aria-pressed={clarify === option.value} onClick={() => setClarify(option.value)}>{option.label}</button>)}
       </fieldset>}
       {trialProposal && guidedFirst && <div className="taste-trial guided-proposal">
-        {proposalHeader(trialProposal.title, tried.length > 0)}
+        {proposalHeader(study ? studyTitle ?? trialProposal.title : trialProposal.title, tried.length > 0)}
         {guidedFirst && numericField ? <div className="guided-parameter">
           <span>{numericField === 'doseG' ? 'Кофе' : numericField === 'waterG' ? 'Вода' : 'Температура'}</span>
           <div className="guided-values"><div><small>Было</small><strong>{numericBefore ?? '—'}</strong></div><span aria-hidden="true">→</span><div><small>Проба</small><strong>{trialProposal.value}{numericSuffix}</strong></div></div>
@@ -673,23 +675,22 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
           <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>}
-        <p className="small">{study ? studyReason : briefReason}</p>
-        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}. <b>Проба, не гарантия.</b></p> : <>
+        {!study && <p className="small">{briefReason}</p>}
+        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? studyUnchanged ?? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}.{!study && <> <b>Проба, не гарантия.</b></>}</p> : <>
           <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
           <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
         </>}
         {trialProposal.capacity && <p className="small" role="note">{trialProposal.capacity}</p>}
         {trialDuplicate && <p role="status">Такая проба уже есть.</p>}
         {triedNote(tried, trialProposal.field, trialProposal.value)}
+        {study && <p className="small study-trial-check">{studyCompare}</p>}
         <div className={guidedFirst ? 'guided-proposal-actions' : undefined}>
           {trialDuplicate
             ? <button type="button" className="btn" onClick={() => resumeExact(trialDuplicate.id)}>Продолжить этот вариант · {trialLabel(trialDuplicate)}</button>
             : <button type="button" className="btn" onClick={() => startProposed?.()}>{trialAction}</button>}
           {declineAction}
         </div>
-        {study ? <div className="study-trial-check">
-          <p className="small">{studyCompare}</p>
-        </div> : <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
+        {!study && <details className="compact-explainer"><summary>Остальное без изменений · почему</summary>
           {guidedFirst && <><dl><div><dt>Было</dt><dd>{trialProposal.was}</dd></div><div><dt>Проба</dt><dd>{trialProposal.next}</dd></div></dl>
             <p className="small">{trialProposal.why}</p>
             <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>

@@ -9,11 +9,11 @@
    existing sticky utility band, never a fake fifth navigation destination. */
 [data-enso-dock] {display:block;inline-size:52px;min-inline-size:52px;min-block-size:40px;align-self:stretch;pointer-events:none}
 [data-recipe-study] .study-masthead:not(.today-study-badge):has([data-enso-dock]) {
-  grid-template-columns:auto minmax(0,1fr) auto 52px;
+  grid-template-columns:minmax(0,1fr) 52px;
   column-gap:6px;
   position:sticky;inset-block-start:env(safe-area-inset-top);z-index:9;background:var(--bmux-bg)
 }
-[data-recipe-study] .study-masthead:not(.today-study-badge) [data-enso-dock] {grid-row:1;grid-column:4}
+[data-recipe-study] .study-masthead:not(.today-study-badge) [data-enso-dock] {grid-row:1;grid-column:2}
 [data-recipe-study] .today-title:has([data-enso-dock]),
 [data-recipe-study] .guided-timer-page .timer-links:has([data-enso-dock]) {
   position:sticky;inset-block-start:env(safe-area-inset-top);z-index:9;background:var(--bmux-bg)

@@ -17,8 +17,6 @@ html[data-bmux][data-recipe-study="recipe32"] {
   display:flex; justify-content:space-between;align-items:center;
   min-height:48px; border-bottom:1px solid var(--bmux-border); margin-block:0 12px; grid-column:1/-1;
 }
-[data-recipe-study] .study-masthead strong {font-size:19px;letter-spacing:-.06em}
-[data-recipe-study] .study-masthead small {font-size:10px;font-weight:650;color:var(--bmux-muted);letter-spacing:.03em}
 [data-recipe-study] :is(.beanEditor,.recipeEditor,.timer-page,.log-view,.journal-page) h1 {
  font:600 24px/1.12 system-ui;letter-spacing:-.045em;margin:8px 0 10px;text-wrap:balance;
 }
@@ -82,7 +80,6 @@ html[data-bmux][data-recipe-study="recipe32"] {
 /* No whole-screen entry fade: live stage motion is scoped in StudyMasthead. */
 [data-recipe-study] main {padding-inline:0}
 [data-recipe-study] .study-masthead {gap:8px; margin-block-end:6px; min-height:46px}
-[data-recipe-study] .study-masthead small {margin-inline-start:auto}
 [data-recipe-study] .study-masthead .enso-actor {width:44px;height:44px;color:#33443e;flex:none}
 [data-recipe-study] .enso-actor .enso-breath,[data-recipe-study] .enso-actor .enso-eye {animation:none!important}
 [data-recipe-study] .study-parameters {
@@ -238,16 +235,10 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-compare-hint .enso-actor {width:32px;height:32px}
 [data-recipe-study] .journal-trial-actions .btn {background:var(--study-yellow);color:#18211f;border-color:#bca23a}
 
-/* Motion study: two persistent, semantic rails; live panels never duplicate. */
-[data-recipe-study] .study-masthead {display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:1fr 3px;gap:0 10px;min-height:44px;margin-block-end:6px;border:0;align-items:center}
-[data-recipe-study] .study-masthead small {margin:0;color:var(--bmux-muted)}
-[data-recipe-study] .study-stage-label {font-size:12px;line-height:1.2;font-weight:650;justify-self:end;text-align:end;color:var(--bmux-text)}
-[data-recipe-study] .study-stage-track {grid-column:1/-1;position:relative;height:3px;background:var(--bmux-border);overflow:hidden}
-[data-recipe-study] .study-stage-track i {position:absolute;inset-block:0;inset-inline-start:0;width:25%;background:var(--study-yellow);transform:translateX(var(--stage-x,0%))}
-[data-recipe-study] .study-masthead[data-stage="1"] {--stage-x:100%}
-[data-recipe-study] .study-masthead[data-stage="2"] {--stage-x:200%}
-[data-recipe-study] .study-masthead[data-stage="3"] {--stage-x:300%}
-[data-recipe-study] .study-masthead[data-stage="other"] .study-stage-track i {visibility:hidden}
+/* Context, not fake progress. The screen heading supplies the actual title;
+   the quiet sticky utility row keeps orientation and the living actor. */
+[data-recipe-study] .study-masthead {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr;gap:8px;min-height:44px;margin-block-end:6px;border:0;border-bottom:1px solid var(--bmux-border);align-items:center}
+[data-recipe-study] .study-context-label {font-size:13px;line-height:1.2;font-weight:600;color:var(--bmux-muted);min-width:0;overflow-wrap:anywhere}
 [data-recipe-study] .tabs.bmux-live-tabs button[aria-current=page] {background:transparent;color:var(--bmux-text);border-color:transparent;border-radius:4px;font-weight:750}
 [data-recipe-study] .tabs.bmux-live-tabs button:not([aria-current]) {color:var(--bmux-muted)}
 @media (max-width:899px){
@@ -258,8 +249,8 @@ html[data-bmux][data-recipe-study="recipe32"] {
  [data-recipe-study] .tabs.bmux-live-tabs[data-section="brew"] {--nav-x:300%}
 }
 @media (min-width:900px){[data-recipe-study] .tabs.bmux-live-tabs button[aria-current=page]{box-shadow:inset 0 -3px var(--study-yellow)}}
-@media(prefers-reduced-motion:no-preference){[data-recipe-study] .study-stage-track i,[data-recipe-study] .tabs.bmux-live-tabs::before {transition:transform 300ms cubic-bezier(.2,.8,.2,1)}}
-@media(prefers-reduced-motion:reduce){[data-recipe-study] .study-stage-track i,[data-recipe-study] .tabs.bmux-live-tabs::before {transition:none}}
+@media(prefers-reduced-motion:no-preference){[data-recipe-study] .tabs.bmux-live-tabs::before {transition:transform 300ms cubic-bezier(.2,.8,.2,1)}}
+@media(prefers-reduced-motion:reduce){[data-recipe-study] .tabs.bmux-live-tabs::before {transition:none}}
 /* Bean passport → method/dose form → computed plan are one tool, not islands. */
 [data-recipe-study] .bean-brew-selection {background:var(--bmux-surface);border:1px solid var(--bmux-border);border-radius:4px 24px 4px 4px;padding:12px 12px 0}
 [data-recipe-study] .bean-brew-selection h2 {margin-top:0;font:650 15px/1.2 system-ui;letter-spacing:0}

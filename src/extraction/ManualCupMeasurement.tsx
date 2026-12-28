@@ -229,7 +229,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       if (inflight.current === controller) inflight.current = null
     }
   }
-  const savedMeasurements = history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры">
+  const savedMeasurements = history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры" role={studySurface ? 'list' : undefined}>
       {history.records.map((r, i) => {
         const measurement = readExtractionMeasurement(r.measurement)
         if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>
@@ -239,7 +239,11 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
         const missingMasses = !measurement.actualDryDose || !measurement.beverageMass
         const missingInput = !measurement.actualDryDose && !measurement.beverageMass
           ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
-        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
+        return <li key={r.id}>{studySurface ? <>
+          <span className="extraction-reading-value">Замер {i + 1}: TDS <strong>{formatMeasurementNumber(reading.tdsPercent)}%</strong></span>{' '}
+          <span className="extraction-reading-source">({source});</span>{' '}
+          <span className="extraction-reading-yield">{yieldPercent === undefined ? 'EY не рассчитано' : <>расчётный EY <strong>{formatMeasurementNumber(yieldPercent)}%</strong></>}</span>
+          </> : <>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}</>}
           {studySurface && yieldPercent === undefined &&
             <span className="small extraction-ey-hint">Для EY {missingMasses
               ? (!measurement.actualDryDose && !measurement.beverageMass

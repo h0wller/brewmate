@@ -10,10 +10,12 @@ import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview,
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import { setFirstBagActivity } from './pwa/firstBagActivity'
 import './firstBag.css'
+import { Icon } from './ui/shell/Icon'
 
-export function FirstBagEntry({ onConfirm, onCancel }: {
+export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
   onCancel?: () => void
+  compactEntry?: boolean
 }) {
   const locale = previewLocale(window.location.search)
   const en = locale === 'en'
@@ -187,13 +189,16 @@ export function FirstBagEntry({ onConfirm, onCancel }: {
   ].filter(Boolean)
 
 
-  return <section className="card first-bag compact-bag" lang={locale} aria-labelledby={id}>
+  return <section className="card first-bag compact-bag" data-compact-entry={compactEntry && !open ? '' : undefined} lang={locale} aria-labelledby={id}>
     <h2 id={id}>{m.title}</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
       onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
-    {!open ? <>
+    {!open ? compactEntry ? <div className="today-bag-actions">
+      <button type="button" className="today-bag-photo" onClick={() => gallery.current?.click()} aria-label={en ? 'Add bag photo' : 'Добавить фото пачки'}><Icon name="plus" size={21} /></button>
+      <button ref={manualButton} type="button" className="today-bag-manual" onClick={manual}>{m.manual}</button>
+    </div> : <>
       <button ref={manualButton} autoFocus={Boolean(onCancel)} type="button" className="btn" onClick={manual}>{m.manual}</button>
       <div className="compact-bag-photo-actions">
         <button type="button" className="btn secondary" onClick={() => capture.current?.click()}>{m.takePhoto}</button>

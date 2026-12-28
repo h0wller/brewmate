@@ -218,13 +218,16 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     const next=section(other).getByRole('button',{name:'Попробовать этот вариант',exact:true})
     await expect(next).toBeVisible()
     if (await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
-      const reason = method === 'hario-switch' ? /Залив не увеличиваем/ : /Крепость не доказывает недоэкстракцию/
       const card = section(other).locator('.guided-proposal')
-      await expect(card.getByText(reason)).toHaveCount(1)
-      await expect(card.locator('.study-trial-check').getByText(reason)).toHaveCount(0)
-      await expect(card.locator('.study-trial-check').getByText(/Сравни вкус и крепость/)).toBeVisible()
-      await expect(card).toContainText('Проба, не гарантия.')
-      if (method === 'hario-switch') await expect(card).toContainText('Фактический помол этим не подтверждён')
+      await expect(card.getByText('Enso предлагает',{exact:true})).toHaveCount(0)
+      await expect(card.getByRole('heading',{name:'Уменьши дозу'})).toBeVisible()
+      await expect(card.getByText(/Залив не увеличиваем|вместимость не подтверждена/i)).toHaveCount(0)
+      await expect(card.locator('.study-trial-check')).toHaveText('Сравни вкус и крепость. Проба, не диагноз экстракции.')
+      await expect(card.locator('.guided-locked-essential')).toContainText('вода')
+      if (method === 'hario-switch') {
+        await expect(card.locator('.guided-locked-essential')).toContainText('шаги и клапан')
+        await expect(card.locator('.guided-locked-essential')).toContainText('помол (план, не факт)')
+      }
     }
     await shot('05-enso')
     await next.click()
@@ -365,6 +368,7 @@ for (const width of [320, 390]) test(`study saved cup measurement is a direct vi
   await page.screenshot({path: info.outputPath('measurement-error.png')})
   await submit.click()
   await expect(panel.getByRole('list', { name: 'Сохранённые замеры' })).toContainText('Замер 1: TDS 1,4% (Другой рефрактометр, вручную); EY не рассчитано')
+  await expect(panel.locator('.extraction-reading-value strong')).toHaveText('1,4%')
   await expect(tds).toBeHidden()
   await expect(add).toBeFocused()
   await expect(panel.getByRole('status')).toContainText('Замер сохранён')

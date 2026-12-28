@@ -998,18 +998,18 @@ export default function App() {
         const chooseBeanFirst = mayChooseBean && (!study || !recipes.length)
         const focus = active.length ? {title: 'Текущая чашка', detail: 'Продолжи или сохрани заваривание.', scene: 'today-active'}
           : prepared ? {title: 'Сохранённый план', detail: 'Открой свой V60.', scene: 'today-prepared'}
-          : firstBagPrimary ? {title: 'Начнём с чашки', detail: 'Выбери способ и рецепт.', scene: 'today-first-cup'}
+          : firstBagPrimary ? {title: 'Время для кофе', detail: 'Выбери способ и рецепт.', scene: 'today-first-cup'}
           : sessionPresence !== 'none' || prebrewBlocked || recipesUnavailable ? {title: 'Проверь рецепт', detail: 'Данные не изменены.', scene: 'today-review'}
           : chooseBeanFirst ? {title: 'Выбери зерно', detail: 'Найди план для своей пачки.', scene: 'today-bean'}
           : {title: 'Выбери рецепт', detail: 'Открой свой план или создай новый.', scene: 'today-recipe'}
         const shortcuts = <div className="today-shortcuts">
-          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'cupping' })}><Icon name="cup" size={20} /><span>Каппинг с друзьями</span></button>
-          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'journal' })}><span>История чашек</span><Icon name="arrow" size={18} /></button>
+          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'cupping' })}><Icon name="cup" size={20} /><span>Каппинг с друзьями</span><Icon name="arrow" size={18} /></button>
+          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'journal' })}><Icon name="clock" size={20} /><span>История чашек</span><Icon name="arrow" size={18} /></button>
         </div>
         return (
         <div className={study ? "today today-workspace" : "today"} data-first-cup={study && firstBagPrimary ? '' : undefined}>
           <div className="today-title">
-            <h1>Сегодня</h1>
+            {study ? <div className="today-date-heading"><h1>Сегодня</h1><p>{new Date().toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'})}</p></div> : <h1>Сегодня</h1>}
             {study ? <><StudyMasthead route={route} routeKey={routeKey} /><button className="settings-link" aria-label="Настройки" onClick={() => navigate({name: 'settings'})}><Icon name="settings" size={22} /></button></> : <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
           </div>
           {study && <TodayFocus {...focus} />}
@@ -1058,8 +1058,8 @@ export default function App() {
             <button type="button" className="btn secondary today-secondary" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>}
           {study && !firstBagPrimary && shortcuts}
           {study && firstBagPrimary &&
-            <button type="button" className="btn" onClick={openBrew}>Начать чашку</button>}
-          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
+            <button type="button" className="btn today-brew-action" onClick={openBrew}><span>Заварить кофе</span><Icon name="arrow" size={22} /></button>}
+          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} compact={study} />
           {study && firstBagPrimary && shortcuts}
           <WeeklySummary logs={logs} />
         </div>
