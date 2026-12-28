@@ -181,3 +181,61 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))).toEqual([cup,wrong])
   })
 }
+
+for (const width of [320, 390]) test(`journal grind stays with the selected brew through start at ${width}px`, async ({page}, info) => {
+  const home = { id:'comandante-c40', label:'Дом', profileId:'01234567-1234-4321-8123-456789abcdef' }
+  const source = { ...cup, grind:{size:'medium', setting:'23 клика', grinder:home} }
+  await page.setViewportSize({width, height:width === 320 ? 568 : 844})
+  await page.addInitScript(({bean,source,home}) => {
+    if (localStorage.getItem('brewmate.beans.v1')) return
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1', JSON.stringify([source]))
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({grinder:home,
+      calibration:{medium:'27 кликов', medium_fine:'27 кликов', medium_coarse:'27 кликов'}}))
+    localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([source.id,source.createdAt]), 'Повторить')
+  }, {bean,source,home})
+  await page.goto('/#/beans')
+  const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+  await page.getByText(bean.name,{exact:true}).click()
+  if (study) {
+    await expect(page.locator('html')).toHaveAttribute('data-recipe-study','recipe32')
+    await page.getByLabel('Метод заваривания').selectOption('v60')
+  } else await page.getByRole('button',{name:'V60',exact:true}).click()
+
+  const group = page.getByRole('group',{name:'Помол из журнала'})
+  const grind = group.getByText('Comandante C40 · 23 клика · средний',{exact:true})
+  const brew = group.getByRole('button',{name:'Заварить по плану из журнала'})
+  await expect(grind).toBeVisible()
+  await expect(group).not.toContainText('27 кликов')
+  await expect(page.getByRole('region',{name:'Стартовый план'}).getByText('27 кликов',{exact:true})).toBeVisible()
+  const shot = (name:string) => page.screenshot({path:info.outputPath(name+'.png')})
+  if (study) {
+    // Navigate the form as a keyboard user. No locator click before checking the viewport.
+    for (let i=0; i<12 && !await brew.evaluate(el=>el===document.activeElement); i++) await page.keyboard.press('Tab')
+    await expect(brew).toBeFocused()
+    await expect.poll(()=>group.evaluate(async el=>{
+      const y = scrollY
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      if (y !== scrollY) return false
+      const bottom = document.querySelector('.tabs')!.getBoundingClientRect().top
+      return [el.querySelector('strong')!,el.querySelector('button')!].every(node=>{
+        const r=node.getBoundingClientRect()
+        return r.top>=0 && r.bottom<=bottom && r.left>=0 && r.right<=innerWidth &&
+          [r.top+2,r.top+r.height/2,r.bottom-2].every(py=>node.contains(document.elementFromPoint(r.left+r.width/2,py)))
+      })
+    })).toBe(true)
+    await shot('selected-plan')
+  }
+  await brew.click()
+  const start=page.getByRole('button',{name:'Старт',exact:true})
+  await expect(start).toBeEnabled()
+  await expect(page.locator('.timer-summary').getByText(/23 клика/)).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toMatchObject([
+    {grind:source.grind, doseG:15, waterG:243, tempC:92},
+  ])
+  await shot('ready')
+  await start.click()
+  await expect(page.getByRole('button',{name:'Пауза',exact:true})).toBeVisible()
+  await expect(page.getByRole('timer')).not.toHaveText('0:00')
+  await shot('running')
+})
