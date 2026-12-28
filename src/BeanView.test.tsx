@@ -173,6 +173,7 @@ describe('saved roaster plan grind', () => {
     />)
     expect(html).toContain('Помол по рецепту обжарщика')
     expect(html).toContain(`-source-grind">${expected}</strong>`)
+    expect(html).toMatch(/-source-grind">[^<]+<\/strong><\/p><button[^>]*aria-describedby="[^"]+-source-grind"/)
     expect(html).toContain('Заварить по рецепту обжарщика')
   })
 })
