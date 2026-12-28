@@ -7,6 +7,7 @@ import { type LabelCrop, fullLabelCrop, validLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
+import { manualCountryTextFromScan } from './ai/localLabelText'
 import { evidenceNames, evidenceOrigins, evidenceText, recordLabelRead, type LabelScanEvidence } from './ai/labelScanEvidence'
 import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto, clearUnconfirmedProcess } from './ai/compactLabelDraft'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
@@ -55,6 +56,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const saveLock = useRef(false)
   const [scanEvidence,setScanEvidence] = useState<LabelScanEvidence>([])
   const [experimentalRaw,setExperimentalRaw] = useState<string|null>(null)
+  const [experimentalFresh,setExperimentalFresh] = useState(false)
   const raw = experimentalRaw ?? evidenceText(scanEvidence, en)
   const suggestions = evidenceNames(scanEvidence)
   const [status, setStatus] = useState('')
@@ -212,7 +214,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     const request = ++generation.current
     const controller = new AbortController()
     run.current = controller
-    setBusy(true); setExperimental([]); setExperimentalRaw(previous => region ? '' : previous ?? ''); setCopyState('idle'); setStatus('')
+    setBusy(true); setExperimental([]); setExperimentalFresh(false); setExperimentalRaw(previous => region ? '' : previous ?? ''); setCopyState('idle'); setStatus('')
     try {
       // Only a selected crop is prepared. The full photo reaches the runtime byte-for-byte.
       let input = photo.file
@@ -228,7 +230,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       if (request !== generation.current) return
       const result = await module.scanExperimentalLabel(input, controller.signal)
       if (request !== generation.current) return
-      setCopyState('idle'); setExperimentalRaw(result.text)
+      setCopyState('idle'); setExperimentalRaw(result.text); setExperimentalFresh(true)
       setExperimental(result.choices)
       setStatus(en ? 'Review the suggestions. Nothing was filled automatically.' : 'Проверь предложения. Поля не заполнены автоматически.')
     } catch {
@@ -260,6 +262,8 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   }
   const originCandidates = !busy && raw && experimentalRaw===null ? evidenceOrigins(scanEvidence) : []
   const originChoices = !label.origin.trim() && !touched.current.has('origin') ? originCandidates : []
+  const manualCountryText = PADDLE_EXPERIMENT && !busy && experimentalFresh && experimentalRaw && !label.origin.trim() && !touched.current.has('origin') && !experimental.some(item=>item.field==='origin')
+    ? manualCountryTextFromScan(experimentalRaw) : undefined
   const nameChoices = !busy && !label.name.trim() && raw && experimentalRaw===null
     ? suggestions.filter(row => !originCandidates.some(choice => choice.value.toLowerCase() === row.trim().replace(/\.$/u,'').toLowerCase()))
     : []
@@ -376,6 +380,11 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
           update({origin:choice.value}); setStatus(''); originInput.current?.focus()
         }}><span>{choice.value}</span>{choice.source !== choice.value && <small>{choice.source}</small>}</button>)}
       </div>}
+      {manualCountryText && <details className="compact-bag-details">
+        <summary>{en?'Choose country text manually':'Выбрать страну из текста вручную'}</summary>
+        <p className="small">{en?'Check that this is where the coffee was grown, not the roaster, brand, or variety.':'Проверь, что это происхождение, а не обжарщик, бренд или разновидность.'}</p>
+        <button type="button" className="chip" onClick={()=>{update({origin:manualCountryText});setStatus('');originInput.current?.focus()}}>{manualCountryText}</button>
+      </details>}
       <details ref={details} className="compact-bag-details">
         <summary><span>{en ? 'More about the coffee (optional)' : 'Ещё о зерне (необязательно)'}</span>
           {brief.length > 0 && <small className="compact-bag-brief">{brief.join(' · ')}</small>}

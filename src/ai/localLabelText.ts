@@ -51,6 +51,28 @@ export function localLabelOriginChoices(text: string): LabelOriginChoice[] {
   return [...found.values()]
 }
 
+/** A manually selectable literal, not a structured origin proposal. Reject
+ * competing/explicit provenance and obvious preceding non-origin contexts. */
+export function manualCountryTextFromScan(raw:string):string|undefined {
+  const rows=raw.split(/\r?\n/u)
+  // The experimental raw display is capped at 8000 characters; the last
+  // row might be incomplete even if its visible substring matches a country.
+  if(raw.length>=8000&&!raw.endsWith('\n'))rows.pop()
+  const lines=rows.map(row=>row.trim()).filter(Boolean)
+  const explicit=/^(?:country|origin|origen|region|страна|происхождение|регион)(?!\p{L})/iu
+  if(lines.some(line=>explicit.test(line)))return
+  const nonOrigin=/^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|brand|variet(?:y|al|ies)|process(?:ing)?|blend|ingredients|сорт|разновидность|обработка|обжар\p{L}*|произвед\p{L}*|упак\p{L}*|импорт\p{L}*|купаж|состав|бренд)(?!\p{L})/iu
+  const found=new Map<string,string>()
+  for(const [i,row] of lines.entries()) {
+    if(!knownCountry(row))continue
+    const previous=lines[i-1]??''
+    if(nonOrigin.test(previous)||nonOriginHeading.test(previous)||/[,;\/+&]$/u.test(previous))return
+    const key=row.toLowerCase().normalize('NFC')
+    if(!found.has(key))found.set(key,row)
+  }
+  return found.size===1?[...found.values()][0]:undefined
+}
+
 const VARIETY_WORDS = new Set([
   'bourbon', 'бурбон', 'gesha', 'geisha', 'гейша', 'heirloom', 'castillo', 'кастильо',
   'typica', 'типика', 'caturra', 'катурра', 'catuai', 'катуаи', 'pacamara', 'пакамара',
