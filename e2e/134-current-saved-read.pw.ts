@@ -1029,3 +1029,163 @@ test('R2 invalid partial masses do not promise a saved measurement', async ({ pa
   await attach.click()
   await expect.poll(rows).toHaveLength(1)
 })
+
+for (const width of [320,390]) test(`manual measurement explains exact partial payload before save · ${width}px`, async ({page},info) => {
+  test.setTimeout(30_000)
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.addInitScript(({journal,a})=>{
+    if(!localStorage.getItem('qa134-seeded')) {
+      localStorage.setItem(journal,JSON.stringify([{...a,steps:[{duration:45,pourTo:45},{duration:105,pourTo:250}]}]))
+      localStorage.setItem('brewmate.extraction-records.v1','[]')
+      localStorage.setItem('qa134-seeded','true')
+    }
+  },{journal,a})
+  await page.goto('/#/journal/A')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await consent.isVisible())await consent.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  const add=panel.getByRole('button',{name:'Добавить замер',exact:true})
+  if(study)await add.click();else await openMeasurements(page)
+  const tds=panel.getByLabel('TDS напитка, %',{exact:true})
+  const dose=panel.getByLabel('Фактическая доза, г (необязательно)',{exact:true})
+  const mass=panel.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true})
+  const submit=panel.getByRole('button',{name:'Сохранить замер',exact:true})
+  const note=panel.getByTestId('manual-without-ey')
+  const rows=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]'),measurements)
+  await expect(note).toHaveCount(0)
+  await tds.fill('1,4')
+  await expect(note).toContainText('Сохранится только TDS, без EY')
+  await expect(submit).toHaveAccessibleDescription(/Добавить их к этому замеру позже нельзя/)
+  await panel.getByText(/^Рассчитать EY/).click()
+  await mass.fill('225')
+  await expect(note).toContainText('Сохранятся TDS и масса напитка, без EY')
+  await expect(submit).toHaveAccessibleDescription(/нужна фактическая сухая доза/)
+  await submit.scrollIntoViewIfNeeded()
+  await page.screenshot({path:info.outputPath('manual-mass-only.png')})
+  await mass.fill('0')
+  await expect(note).toContainText('Некорректный замер не будет записан')
+  await submit.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  expect(await rows()).toEqual([])
+  await mass.fill('abc')
+  await expect(note).toContainText('Некорректный замер не будет записан')
+  await mass.fill('')
+  await dose.fill('14')
+  await expect(note).toContainText('Сохранятся TDS и фактическая доза, без EY')
+  await mass.fill('200')
+  await expect(note).toHaveCount(0)
+  await dose.fill('0,1')
+  await expect(note).toContainText('Некорректный замер не будет записан')
+  await dose.fill('14')
+  await expect(note).toHaveCount(0)
+  await mass.fill('')
+  await expect(note).toContainText('Сохранятся TDS и фактическая доза, без EY')
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k===key){
+        Storage.prototype.setItem=set
+        Object.assign(window,{qaManualAttemptId:JSON.parse(v)[0].id})
+        throw new DOMException('QA quota rejection','QuotaExceededError')
+      }
+      return set.call(this,k,v)
+    }
+  },measurements)
+  await submit.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(note).toContainText('Сохранятся TDS и фактическая доза, без EY')
+  expect(await rows()).toEqual([])
+  await submit.click()
+  await expect.poll(rows).toHaveLength(1)
+  const [saved]=await rows()
+  expect(saved.id).toBe(await page.evaluate(()=>(window as unknown as {qaManualAttemptId:string}).qaManualAttemptId))
+  expect(saved.measurement.actualDryDose.grams).toBe(14)
+  expect(saved.measurement).not.toHaveProperty('beverageMass')
+  expect(saved.measurement.readings[0]).toMatchObject({source:'manual',tdsPercent:1.4})
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('EY не рассчитано')
+  if(study)await add.click()
+  await expect(note).toHaveCount(0)
+  await tds.fill('1,5')
+  if(!await dose.isVisible())await panel.getByText(/^Рассчитать EY/).click()
+  await mass.fill('225')
+  await panel.getByRole('checkbox',{name:'Я использовал 15 г кофе'}).check()
+  await expect(note).toHaveCount(0)
+  await submit.click()
+  await expect.poll(rows).toHaveLength(2)
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('22,5%')
+  await page.reload()
+  if(!study)await openMeasurements(page)
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('22,5%')
+  expect((await rows())[0]).toEqual(saved)
+})
+
+for (const [persisted,edited] of [[true,true],[false,true],[true,false]]) test(`manual ${persisted?'lost acknowledgement':'failed write'} with ${edited?'edited':'unchanged'} inputs preserves one observation`, async ({page}) => {
+  await page.setViewportSize({width:320,height:568})
+  await page.addInitScript(({journal,a,measurements})=>{
+    if(!localStorage.getItem('qa134-seeded')) {
+      localStorage.setItem(journal,JSON.stringify([{...a,steps:[{duration:45,pourTo:45},{duration:105,pourTo:250}]}]))
+      localStorage.setItem(measurements,'[]')
+      localStorage.setItem('qa134-seeded','true')
+    }
+  },{journal,a,measurements})
+  await page.goto('/#/journal/A')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await consent.isVisible())await consent.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  if(study)await panel.getByRole('button',{name:'Добавить замер'}).click();else await openMeasurements(page)
+  const tds=panel.getByLabel('TDS напитка, %',{exact:true})
+  const dose=panel.getByLabel('Фактическая доза, г (необязательно)',{exact:true})
+  const mass=panel.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true})
+  const submit=panel.getByRole('button',{name:'Сохранить замер',exact:true})
+  const note=panel.getByTestId('manual-without-ey')
+  const rows=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]'),measurements)
+  await tds.fill('1,4')
+  await page.evaluate(({key,persisted})=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k===key){
+        Storage.prototype.setItem=set
+        Object.assign(window,{qaManualAttemptId:JSON.parse(v)[0].id})
+        if(persisted)set.call(this,k,v)
+        throw new DOMException('QA quota rejection','QuotaExceededError')
+      }
+      return set.call(this,k,v)
+    }
+  },{key:measurements,persisted})
+  await submit.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  const before=await rows()
+  expect(before).toHaveLength(persisted?1:0)
+  if(!edited) {
+    await expect(note).toContainText('Сохранится только TDS, без EY')
+    await submit.click()
+    await expect(panel.getByText('Замер сохранён на устройстве.',{exact:true})).toBeVisible()
+    expect(await rows()).toEqual(before)
+    return
+  }
+  await panel.getByText(/^Рассчитать EY/).click()
+  await dose.fill('14')
+  await mass.fill('0')
+  await expect(note).toContainText('Некорректный замер не будет записан')
+  await submit.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  expect(await rows()).toEqual(before)
+  await tds.fill('1,5')
+  await mass.fill('200')
+  // Capture before retry: warning must exist even for a complete edited draft.
+  const text=await note.allTextContents()
+  await submit.click()
+  await expect(panel.getByText(/Замер (уже )?сохранён на устройстве\./,{exact:false})).toBeVisible()
+  const after=await rows()
+  expect(after).toHaveLength(1)
+  expect(after[0].id).toBe(await page.evaluate(()=>(window as unknown as {qaManualAttemptId:string}).qaManualAttemptId))
+  expect(text.join(' ')).toContain('Если замер уже сохранён, изменения не применятся.')
+  await expect(panel.getByText(persisted?'Замер уже сохранён на устройстве. Изменения не применены.':'Замер сохранён на устройстве.',{exact:true})).toBeVisible()
+  if(persisted)expect(after).toEqual(before)
+  else {
+    expect(after[0].measurement).toMatchObject({actualDryDose:{grams:14},beverageMass:{grams:200}})
+    expect(after[0].measurement.readings[0].tdsPercent).toBe(1.5)
+  }
+})

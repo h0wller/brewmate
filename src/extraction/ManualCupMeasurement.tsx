@@ -97,6 +97,9 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   }, [])
   const [notice, setNotice] = useState('')
   const attempt = useRef<ExtractionRecord | null>(null)
+  const manualEdited = useRef(false)
+  const [manualRetryEdited, setManualRetryEdited] = useState(false)
+  const markManualEdited = (edited:boolean) => { manualEdited.current = edited; setManualRetryEdited(edited) }
   const r2Attempt = useRef<ExtractionRecord | null>(null)
   const r2Edited = useRef(false)
   const [r2RetryEdited,setR2RetryEdited] = useState(false)
@@ -144,7 +147,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     }
   }, [id, createdAt, startedAt])
   const change = (massesChanged = false) => {
-    attempt.current = null
+    if (attempt.current) markManualEdited(true)
     if (massesChanged && r2Attempt.current) markR2Edited(true)
     setError(''); setNotice('')
   }
@@ -157,32 +160,66 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   }
   const armR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); void r2.arm() }
   const resetR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); r2.reset() }
+  const manualDraft = {
+    ...emptyManualDraft(), instrument, readings: [{ tds: values.tds, temperature: '' }],
+    dryDose, beverageMass: values.beverageMass,
+  }
+  // Use the same validation as the save boundary. An unconfirmed plan is
+  // not a measured dose, and malformed or impossible inputs cannot be saved.
+  const manualPreview = values.tds ? measurementFromDraft(manualDraft, 0) : null
+  const manualSaveHint = !values.tds ? '' : !manualPreview
+    ? 'Проверьте TDS и фактические массы. Некорректный замер не будет записан.'
+    : !manualPreview.actualDryDose && !manualPreview.beverageMass
+    ? 'Сохранится только TDS, без EY. Для EY нужны фактическая сухая доза и масса напитка без тары. Добавить их к этому замеру позже нельзя.'
+    : !manualPreview.actualDryDose
+    ? 'Сохранятся TDS и масса напитка, без EY. Для EY нужна фактическая сухая доза. Добавить её к этому замеру позже нельзя.'
+    : !manualPreview.beverageMass
+    ? 'Сохранятся TDS и фактическая доза, без EY. Для EY нужна масса напитка без тары. Добавить её к этому замеру позже нельзя.'
+    : ''
+  const manualWarning = manualPreview && manualRetryEdited
+    ? 'Если замер уже сохранён, изменения не применятся.' + (manualSaveHint ? ' Иначе: ' + manualSaveHint : '')
+    : manualSaveHint
   const save = async () => {
     if (!safeSaveAvailable || pendingDeletion || inflight.current) return
-    const measurement = measurementFromDraft({
-      ...emptyManualDraft(), instrument, readings: [{ tds: values.tds, temperature: '' }],
-      dryDose, beverageMass: values.beverageMass,
-    }, Date.now())
+    const measurement = measurementFromDraft(manualDraft, Date.now())
     if (!measurement) {
       if (error) revealError(errorAlert.current)
       setError('Проверьте TDS и фактические массы. Можно использовать точку или запятую.')
       return
     }
-    const record = attempt.current ?? {
-      version: 1, id: uid(), logId: id, cupAnchor: { createdAt, startedAt }, measurement,
+    const previous = attempt.current
+    const edited = manualEdited.current
+    const record: ExtractionRecord = previous && !edited ? previous : {
+      version: 1, id: previous?.id ?? uid(), logId: id, cupAnchor: { createdAt, startedAt }, measurement,
     }
-    attempt.current = record
     const controller = new AbortController()
     inflight.current = controller
     setBusy(true); setError(''); setNotice('')
     try {
-      await withJournalMutation(() => appendManualMeasurement(record), controller.signal)
+      let previouslySaved = false
+      await withJournalMutation(() => {
+        if (previous && edited) {
+          const latest = readExtractionHistory(cup)
+          if (latest.warning) throw new Error(latest.warning)
+          if (latest.records.some(item => item.id === previous.id)) {
+            // Confirm the immutable observation from the uncertain attempt.
+            // Never replace it or allocate a duplicate ID after an edit.
+            appendManualMeasurement(previous)
+            previouslySaved = true
+            return
+          }
+        }
+        attempt.current = record
+        markManualEdited(false)
+        appendManualMeasurement(record)
+      }, controller.signal)
       if (controller.signal.aborted) return
       attempt.current = null
+      markManualEdited(false)
       if (r2Attempt.current) markR2Edited(true)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
-      setNotice('Замер сохранён на устройстве.')
+      setNotice(previouslySaved ? 'Замер уже сохранён на устройстве. Изменения не применены.' : 'Замер сохранён на устройстве.')
       collapse()
       onSaved?.()
     } catch (reason) {
@@ -238,6 +275,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       if (controller.signal.aborted) return
       r2Attempt.current = null
       markR2Edited(false)
+      if (attempt.current) markManualEdited(true)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice(previouslySaved ? 'Замер с R2 уже сохранён на устройстве. Изменения масс не применены.' : 'Замер с R2 сохранён на устройстве.')
@@ -361,7 +399,9 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
             Я использовал {suggestedDose.replace('.', ',')} г кофе
           </label>}
         </details>
-        <button type="submit" className={studySurface ? 'btn' : 'btn secondary'} style={studySurface ? undefined : { minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
+        {manualWarning && <p className="small" data-testid="manual-without-ey" id={title + '-manual-without-ey'}>{manualWarning}</p>}
+        <button type="submit" className={studySurface ? 'btn' : 'btn secondary'} style={studySurface ? undefined : { minHeight: 44 }}
+          aria-describedby={manualWarning ? title + '-manual-without-ey' : undefined}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
         <details className="extraction-r2">
           <summary>DiFluid R2 по Bluetooth</summary>
           <fieldset style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }} aria-label="Замер с DiFluid R2">
