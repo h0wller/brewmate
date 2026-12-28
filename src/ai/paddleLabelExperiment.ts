@@ -6,11 +6,15 @@ type Runtime = {scan:(photo:File,signal:AbortSignal)=>Promise<ScanResult>}
 export type ExperimentalField = 'name'|'origin'|'variety'|'process'|'roastDate'|'elevationM'
 export type ExperimentalChoice = { field:ExperimentalField; literal:string; evidence:string; patch?:Partial<PackageLabel> }
 const processNames:Record<string,PackageLabel['process']> = {
-  'natural':'natural','натуральная':'natural','натуральный':'natural',
-  'washed':'washed','мытая':'washed','мытый':'washed',
-  'natural anaerobic':'natural-anaerobic','натуральная анаэробная':'natural-anaerobic',
-  'washed anaerobic':'washed-anaerobic','мытая анаэробная':'washed-anaerobic',
-  'honey':'honey','хани':'honey',
+  'natural':'natural','натуральная':'natural','натуральный':'natural','natural process':'natural',
+  'washed':'washed','мытая':'washed','мытый':'washed','fully washed':'washed','washed process':'washed',
+  'natural anaerobic':'natural-anaerobic','natural-anaerobic':'natural-anaerobic','натуральная анаэробная':'natural-anaerobic',
+  'washed anaerobic':'washed-anaerobic','washed-anaerobic':'washed-anaerobic','мытая анаэробная':'washed-anaerobic',
+  'honey':'honey','хани':'honey','honey process':'honey',
+  'anaerobic':'anaerobic','anaerobic fermentation':'anaerobic','анаэробная':'anaerobic','анаэробная ферментация':'anaerobic',
+  'honey anaerobic':'honey-anaerobic','honey-anaerobic':'honey-anaerobic','хани с анаэробной ферментацией':'honey-anaerobic',
+  'wet-hull':'wet-hull','wet hull':'wet-hull','wet-hulled':'wet-hull','wet hulled':'wet-hull','вет-халл':'wet-hull',
+  'experimental':'experimental','экспериментальная':'experimental','infused':'infused','инфьюз':'infused',
 }
 export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice[] {
   const g=geometryStudy(result.items,{id:'selected-photo',...result.image})

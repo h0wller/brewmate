@@ -199,3 +199,21 @@ describe('explicit altitude units and literal thousands',()=>{
   expect(scan(line('ROAST DATE: 2025',100),line('NET WEIGHT: 455 g',150),line('Lot: OB-56614',200),line('Height: 1800 m',250))).toEqual([])
  })
 })
+
+describe('literal process labels: exact supported equivalents only',()=>{
+ const scan=(row:string)=>collectExperimentalChoices(result(line(row,100))).filter(x=>x.field==='process')
+ it.each([
+  ['Process: fully washed','fully washed','washed'],['Process: natural process','natural process','natural'],
+  ['Process: honey process','honey process','honey'],['Process: anaerobic','anaerobic','anaerobic'],
+  ['Обработка: анаэробная ферментация','анаэробная ферментация','anaerobic'],
+  ['Process: honey anaerobic','honey anaerobic','honey-anaerobic'],
+  ['Обработка: хани с анаэробной ферментацией','хани с анаэробной ферментацией','honey-anaerobic'],
+  ['Process: wet-hulled','wet-hulled','wet-hull'],['Обработка: вет-халл','вет-халл','wet-hull'],
+  ['Process: experimental','experimental','experimental'],['Обработка: Инфьюз','Инфьюз','infused'],
+ ])('offers the supported whole method %s',(row,literal,process)=>{
+  expect(scan(row)).toEqual([{field:'process',literal,evidence:row,patch:{process}}])
+ })
+ it.each(['Process: pulped natural','Process: washed / yeast inoculated','Обработка: натуральная + лактик','Process: not natural','Обработка: не мытая','Process: natural flavors','Process: medium roast','Process: carbonic maceration','Process: washed natural','Process: other','Process: anearobic'])('never simplifies unsupported or negated claims: %s',row=>{
+  const choices=scan(row);expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
+ })
+})
