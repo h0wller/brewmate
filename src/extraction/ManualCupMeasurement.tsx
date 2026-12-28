@@ -99,11 +99,30 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const attempt = useRef<ExtractionRecord | null>(null)
   const r2Attempt = useRef<ExtractionRecord | null>(null)
   const r2Edited = useRef(false)
+  const [r2RetryEdited,setR2RetryEdited] = useState(false)
+  const markR2Edited = (edited:boolean) => { r2Edited.current = edited; setR2RetryEdited(edited) }
   const inflight = useRef<AbortController | null>(null)
   const r2Supported = r2BluetoothSupported()
   const r2 = useR2LabCapture(r2Supported)
   const r2State = r2.state
   const r2Result = r2State.kind === 'complete' ? r2State.result : undefined
+  // The warning must describe the same validated partial observation that
+  // attachR2 would write, not just whether a text field is nonempty.
+  const r2Preview = r2Result && r2.identity ? measurementFromR2(r2Result, r2.identity, r2Result.receivedAtMs, {
+    dryDose, beverageMass: values.beverageMass,
+  }) : null
+  const r2SaveHint = !r2Result ? '' : !r2Preview
+    ? 'Проверьте фактические массы и показание R2. Некорректный замер не будет записан.'
+    : !r2Preview.actualDryDose && !r2Preview.beverageMass
+    ? 'Сохранится только TDS, без EY. Для EY нужны фактическая сухая доза и масса напитка без тары. Добавить их к этому замеру позже нельзя.'
+    : !r2Preview.actualDryDose
+    ? 'Сохранятся TDS и масса напитка, без EY. Для EY нужна фактическая сухая доза. Добавить её к этому замеру позже нельзя.'
+    : !r2Preview.beverageMass
+    ? 'Сохранятся TDS и фактическая доза, без EY. Для EY нужна масса напитка без тары. Добавить её к этому замеру позже нельзя.'
+    : ''
+  const r2Warning = r2Preview && r2RetryEdited
+    ? 'Если замер уже сохранён, изменения масс не применятся.' + (r2SaveHint ? ' Иначе: ' + r2SaveHint : '')
+    : r2SaveHint
   const canConnectR2 = r2State.kind === 'idle' || r2State.kind === 'failed' || r2State.kind === 'disconnected'
   const draftOwner = useRef({})
   // An armed physical measurement is an active draft even before the device
@@ -126,18 +145,18 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   }, [id, createdAt, startedAt])
   const change = (massesChanged = false) => {
     attempt.current = null
-    if (massesChanged && r2Attempt.current) r2Edited.current = true
+    if (massesChanged && r2Attempt.current) markR2Edited(true)
     setError(''); setNotice('')
   }
   const connectR2 = (discovery: Parameters<typeof r2.connect>[0]) => {
     r2Attempt.current = null
-    r2Edited.current = false
+    markR2Edited(false)
     setError('')
     setNotice('')
     void r2.connect(discovery)
   }
-  const armR2 = () => { r2Attempt.current = null; r2Edited.current = false; setError(''); setNotice(''); void r2.arm() }
-  const resetR2 = () => { r2Attempt.current = null; r2Edited.current = false; setError(''); setNotice(''); r2.reset() }
+  const armR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); void r2.arm() }
+  const resetR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); r2.reset() }
   const save = async () => {
     if (!safeSaveAvailable || pendingDeletion || inflight.current) return
     const measurement = measurementFromDraft({
@@ -160,7 +179,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       await withJournalMutation(() => appendManualMeasurement(record), controller.signal)
       if (controller.signal.aborted) return
       attempt.current = null
-      if (r2Attempt.current) r2Edited.current = true
+      if (r2Attempt.current) markR2Edited(true)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice('Замер сохранён на устройстве.')
@@ -213,12 +232,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
           }
         }
         r2Attempt.current = record
-        r2Edited.current = false
+        markR2Edited(false)
         appendBleMeasurement(record)
       }, controller.signal)
       if (controller.signal.aborted) return
       r2Attempt.current = null
-      r2Edited.current = false
+      markR2Edited(false)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice(previouslySaved ? 'Замер с R2 уже сохранён на устройстве. Изменения масс не применены.' : 'Замер с R2 сохранён на устройстве.')
@@ -365,7 +384,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
               {r2State.kind === 'disconnected' && <p role="status">Соединение потеряно. Показания сброшены.</p>}
               {r2Result && <>
                 <p role="status">TDS напитка: {formatMeasurementNumber(r2Result.tdsPercent)}%{r2Result.mode === 'average' ? ' (среднее прибора)' : ''}</p>
-                <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
+                {r2Warning && <p className="small" data-testid="r2-without-ey" id={title + '-r2-without-ey'}>{r2Warning}</p>}
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }} aria-describedby={r2Warning ? title + '-r2-without-ey' : undefined} onClick={() => void attachR2()}>Прикрепить замер к этой чашке</button>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={showMasses}>Указать массы для EY</button>
                 <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={resetR2}>Отключить R2</button>
               </>}

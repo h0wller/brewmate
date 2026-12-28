@@ -925,6 +925,7 @@ for (const persisted of [true,false]) test(`R2 ${persisted?'lost acknowledgement
   const before=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),measurements)
   expect(before).toHaveLength(persisted?1:0)
   await mass.fill('90')
+  await expect(panel.getByTestId('r2-without-ey')).toContainText('Если замер уже сохранён, изменения масс не применятся.')
   await attach.click()
   await expect(panel.getByRole('status')).toContainText(persisted?'Изменения масс не применены':'Замер с R2 сохранён на устройстве.')
   const after=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),measurements)
@@ -932,4 +933,99 @@ for (const persisted of [true,false]) test(`R2 ${persisted?'lost acknowledgement
   expect(after[0].id).toBe(await page.evaluate(()=>(window as unknown as {qaAttemptId:string}).qaAttemptId))
   if(persisted)expect(after).toEqual(before)
   else expect(after[0].measurement.beverageMass.grams).toBe(90)
+})
+
+async function r2Reading(page: import('@playwright/test').Page) {
+  await seed(page, '[]'); await installSimulatedR2(page)
+  await page.goto('/#/journal/A'); await openMeasurements(page)
+  const panel = page.getByRole('region', { name: 'Экстракция', exact: true })
+  await panel.getByText('DiFluid R2 по Bluetooth', { exact: true }).click()
+  await panel.getByRole('button', { name: 'Подключить R2', exact: true }).click()
+  await panel.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
+  await expect(panel.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
+  return {
+    panel,
+    attach: panel.getByRole('button', { name: 'Прикрепить замер к этой чашке', exact: true }),
+    mass: panel.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }),
+    note: panel.getByTestId('r2-without-ey'),
+    rows: () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), measurements),
+  }
+}
+
+test('R2 without actual dose warns before writing and still saves deliberately without EY', async ({ page }) => {
+  const { panel, attach, mass, note, rows } = await r2Reading(page)
+  await expect(note).toHaveText('Сохранится только TDS, без EY. Для EY нужны фактическая сухая доза и масса напитка без тары. Добавить их к этому замеру позже нельзя.')
+  await panel.getByRole('button', { name: 'Указать массы для EY', exact: true }).click()
+  await mass.fill('36')
+  await expect(note).toHaveText('Сохранятся TDS и масса напитка, без EY. Для EY нужна фактическая сухая доза. Добавить её к этому замеру позже нельзя.')
+  await expect(attach).toHaveAccessibleDescription(/без EY/)
+  expect(await rows()).toEqual([])
+  await attach.click()
+  await expect(panel.getByText(/TDS 8,11% \(DiFluid R2, Bluetooth\); EY не рассчитано/)).toBeVisible()
+  await page.reload(); await openMeasurements(page)
+  await expect(panel.getByText(/EY не рассчитано/)).toBeVisible()
+  const saved = await rows()
+  expect(saved).toHaveLength(1)
+  expect(saved[0].measurement).not.toHaveProperty('actualDryDose')
+  expect(saved[0].measurement.beverageMass).toMatchObject({ grams: 36, source: 'user_reported' })
+  expect(saved[0].measurement.readings[0]).toMatchObject({ source: 'ble', tdsPercent: 8.11 })
+})
+
+test('R2 warning clears after the dose is confirmed; a failed write retries into one EY record', async ({ page }) => {
+  const { panel, attach, mass, note, rows } = await r2Reading(page)
+  await panel.getByRole('button', { name: 'Указать массы для EY', exact: true }).click()
+  await mass.fill('36')
+  await expect(note).toBeVisible()
+  expect(await rows()).toEqual([])
+  await panel.getByRole('checkbox', { name: 'Я использовал 15 г кофе' }).check()
+  await expect(note).toHaveCount(0)
+  await page.evaluate(key => {
+    const set = Storage.prototype.setItem
+    let blocked = true
+    Storage.prototype.setItem = function (k, value) {
+      if (k === key && blocked) { blocked = false; throw new DOMException('QA quota rejection', 'QuotaExceededError') }
+      return set.call(this, k, value)
+    }
+  }, measurements)
+  await attach.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(mass).toHaveValue('36')
+  expect(await rows()).toEqual([])
+  await attach.click()
+  await expect(panel.getByText(/расчётный EY 19,46%/)).toBeVisible()
+  await page.reload(); await openMeasurements(page)
+  await expect(panel.getByText(/расчётный EY 19,46%/)).toBeVisible()
+  expect(await rows()).toHaveLength(1)
+})
+
+test('R2 reset after the warning writes nothing', async ({ page }) => {
+  const { panel, note, rows } = await r2Reading(page)
+  await expect(note).toBeVisible()
+  await panel.getByRole('button', { name: 'Указать массы для EY', exact: true }).click()
+  await panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true }).fill('15')
+  await expect(note).toContainText('Сохранятся TDS и фактическая доза, без EY')
+  await panel.getByRole('button', { name: 'Отключить R2', exact: true }).click()
+  await expect(note).toHaveCount(0)
+  expect(await rows()).toEqual([])
+})
+
+test('R2 invalid partial masses do not promise a saved measurement', async ({ page }) => {
+  const { panel, attach, mass, note, rows } = await r2Reading(page)
+  await panel.getByRole('button', { name: 'Указать массы для EY', exact: true }).click()
+  await mass.fill('0')
+  await expect(note).toContainText('Проверьте фактические массы')
+  await expect(attach).toHaveAccessibleDescription(/Проверьте фактические массы/)
+  await attach.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  expect(await rows()).toEqual([])
+  await mass.fill('abc')
+  await expect(note).toContainText('Проверьте фактические массы')
+  await mass.fill('')
+  const dose=panel.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
+  await dose.fill('0')
+  await expect(note).toContainText('Проверьте фактические массы')
+  await dose.fill('')
+  await expect(note).toContainText('Сохранится только TDS, без EY')
+  await attach.click()
+  await expect.poll(rows).toHaveLength(1)
 })
