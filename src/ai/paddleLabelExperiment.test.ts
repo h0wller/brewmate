@@ -111,3 +111,26 @@ describe('title directly below an explicit single-origin heading',()=>{
   const competing=scan(heading,title,box('KENYAN MOUNTAIN LOT',270,391,320,48));expect(competing.length).toBeGreaterThan(0);expect(competing.every(x=>!x.patch)).toBe(true)
  })
 })
+
+describe('country heading is not a packaging title',()=>{
+ const box=(text:string,x:number,y:number,w=240,h=30)=>({text,score:.99,poly:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]})
+ const scan=(...items:ReturnType<typeof box>[])=>collectExperimentalChoices({items,image:{width:800,height:800}})
+ const country=box('ETHIOPIA',160,100)
+ it.each(['ROAST LEVEL','MEDIUM ROAST','100% ARABICA'])('does not turn a separate packaging line into a lot: %s',text=>{
+  const choices=scan(country,box(text,160,140))
+  expect(choices.filter(x=>x.field==='name'&&x.patch)).toEqual([])
+  expect(choices.filter(x=>x.field==='origin')).toEqual([])
+ })
+ it('retains a literal adjacent named lot, but not a different column or inferred origin',()=>{
+  const lot='FOREST LOT NUMBER SEVEN'
+  expect(scan(country,box(lot,160,140)).filter(x=>x.field==='name')).toEqual([{field:'name',literal:'ETHIOPIA '+lot,evidence:'ETHIOPIA\n'+lot,patch:{name:'ETHIOPIA '+lot}}])
+  expect(scan(country,box(lot,520,140)).filter(x=>x.field==='name')).toEqual([])
+  expect(scan(country,box(lot,160,140)).filter(x=>x.field==='origin')).toEqual([])
+  const mixed=scan(country,box('FОРЕST LOT',160,140)).filter(x=>x.field==='name')
+  expect(mixed.length).toBeGreaterThan(0);expect(mixed.every(x=>!x.patch)).toBe(true)
+ })
+ it('does not bind an unlabelled date as a conflicting roast-date claim',()=>{
+  const date=scan(box('ROAST DATE',160,100),box('AUG 2 8 2025',160,140),box('AUG 29 2025',160,300)).filter(x=>x.field==='roastDate')
+  expect(date).toEqual([{field:'roastDate',literal:'2025-08-28',evidence:'ROAST DATE\nAUG 2 8 2025',patch:{roastDate:'2025-08-28'}}])
+ })
+})

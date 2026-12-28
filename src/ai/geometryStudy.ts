@@ -5,6 +5,7 @@ export interface Proposal { readonly value:string;readonly evidence:readonly Rea
 const anchor=/^(?:name|название|origin|country|region|страна|регион|происхождение|variety|сорт|разновидность|processing?|обработка|способ обработки|altitude|elevation|высота|roast|обжар|дата|notes|букет|состав)\s*[:：]/iu
 const service=/^(?:specialty coffee|filter coffee|coffee beans|кофе натуральный|обжарен|roasted|notes|tasting notes|тело|кислотность|горечь|aroma|body|acidity|bitterness)(?!\p{L})/iu
 const notTitle=/(?:^|[^\p{L}])(?:natural|washed|honey|анаэробн\p{L}*|натуральн\p{L}*|мыт\p{L}*|filter|обжар\p{L}*)(?!\p{L})|\d+\s*(?:г|g|kg|кг|oz)(?!\p{L})/iu
+const packagingOnly=/^(?:roast level|(?:light|medium|dark) roast|100\s*%\s*(?:arabica|robusta))$/iu
 const modifier=/^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu
 // A named month removes the day/month ambiguity of numeric slash notation.
 // Some date stamps print two day digits separately; join only those digits
@@ -119,7 +120,7 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
    else titles.push(make(s,[a],titleContext(a)?[]:['weak-heading-context']))
   }
   if(plainCountry(s)){
-   const b=next(lines,a,'center');if(b&&titleBit(b.text)&&!plainCountry(b.text)&&!countryPrefix(b.text))titles.push(make(s+' '+b.text.trim(),[a,b]))
+   const b=next(lines,a,'center');if(b&&titleBit(b.text)&&!packagingOnly.test(b.text.trim())&&!plainCountry(b.text)&&!countryPrefix(b.text))titles.push(make(s+' '+b.text.trim(),[a,b]))
   }
   // A separately printed field heading is evidence only when a geometrically
   // unique following value exists. Competing same-area readings remain visible.
