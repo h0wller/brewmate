@@ -73,3 +73,23 @@
 [data-recipe-study] .log-view-optional-feedback {padding-block:0;border-block-start:0}
 [data-recipe-study] .log-view-optional-feedback > details + details {border-block-start:1px solid var(--bmux-border)}
 [data-recipe-study] .log-view-optional-feedback + .enso-guidance {border-block-start:1px solid var(--bmux-border);padding-block-start:6px}
+
+/* Recipe32: the measurement task continues the saved cup directly. Saved
+   readings stay visible above the form; manual entry and the optional EY/R2
+   disclosures share one compact surface without hiding real state. */
+[data-recipe-study] .log-view .extraction-study {display:grid;gap:6px;padding-block:10px 4px}
+[data-recipe-study] .extraction-study > .small {margin:0;color:var(--bmux-muted)}
+[data-recipe-study] .extraction-study .extraction-legend {color:var(--bmux-muted);margin-block-end:4px}
+[data-recipe-study] .extraction-study .extraction-state {
+  padding:8px 10px;background:var(--bmux-surface);border:1px solid var(--bmux-border);
+  border-inline-start:3px solid var(--study-yellow);border-radius:4px 18px 4px 4px;
+}
+[data-recipe-study] .extraction-study .extraction-history {margin:0;padding-inline-start:18px}
+[data-recipe-study] .extraction-study .extraction-empty {margin:0;color:var(--bmux-muted)}
+[data-recipe-study] .extraction-study .extraction-fields {gap:8px}
+[data-recipe-study] .extraction-study .extraction-fields .select {
+  background:var(--bmux-surface);color:var(--bmux-text);border:1px solid #9c9f92;
+}
+[data-recipe-study] .extraction-study .extraction-masses,
+[data-recipe-study] .extraction-study .extraction-r2 {margin-top:2px}
+[data-recipe-study] .extraction-study > form > fieldset > .btn {width:100%;margin-block:6px 0}

@@ -163,6 +163,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
     && (log.method === 'v60' || log.method === 'hario-switch' || log.method === 'moccamaster')
+  const measurementSurface = study && guidedReceipt && !!repeatPlan
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
     && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
   const TrialSourceFrame = compactTrialSource ? 'details' : Fragment
@@ -284,14 +285,18 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {guidedReceipt && planFacts}
 
-      <details className="log-view-disclosure">
-        <summary>Измерения TDS и EY</summary>
-        <div className="log-view-disclosure-body">
-          {guidedReceipt && studyObservation}
-          <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
-            onSaved={() => setDecisionRevision(revision => revision + 1)} />
-        </div>
-      </details>
+      {measurementSurface && studyObservation}
+      {measurementSurface
+        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
+            studySurface onSaved={() => setDecisionRevision(revision => revision + 1)} />
+        : <details className="log-view-disclosure">
+          <summary>Измерения TDS и EY</summary>
+          <div className="log-view-disclosure-body">
+            {guidedReceipt && studyObservation}
+            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
+              onSaved={() => setDecisionRevision(revision => revision + 1)} />
+          </div>
+        </details>}
 
       {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
         <V60Series log={log} history={history} beans={beans} decisionRevision={decisionRevision} onRepeat={onRepeat} />}

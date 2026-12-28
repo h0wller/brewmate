@@ -1,3 +1,4 @@
+import { installSimulatedR2 } from '../qa/fixtures/simulated-r2'
 import { openBeanPassport } from './bean-disclosures'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 import { expect, test } from '@playwright/test'
@@ -770,3 +771,57 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save', 'crop-cancel
     expect(outbound).toEqual([])
   })
 }
+
+
+test('PWA waits for an unsaved complete R2 reading with no manual masses',async({context,page,request})=>{
+  test.setTimeout(60_000)
+  const cup={id:'qa-r2-cup',title:'Тестовая чашка R2',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:180,pourTo:250}],startedAt:1,durationS:180,createdAt:2}
+  const key='brewmate.extraction-records.v1'
+  expect((await request.post('/__e2e/switch',{data:{version:'v1'}})).ok()).toBe(true)
+  await context.addInitScript(cup=>{
+    if(!localStorage.getItem('brewmate.logs.v1')) localStorage.setItem('brewmate.logs.v1',JSON.stringify([cup]))
+    sessionStorage.setItem('qa-r2-doc',String(Number(sessionStorage.getItem('qa-r2-doc')??0)+1))
+    navigator.serviceWorker.addEventListener('controllerchange',()=>sessionStorage.setItem('qa-r2-sw','yes'))
+  },cup)
+  await installSimulatedR2(page)
+  await page.setViewportSize({width:320,height:844})
+  await page.goto('/#/journal/qa-r2-cup')
+  await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:15_000}).toBe(true)
+  const notice=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await notice.isVisible())await notice.click()
+  const add=page.getByRole('button',{name:'Добавить замер',exact:true})
+  if(await add.isVisible()) await add.click()
+  else await page.getByText('Измерения TDS и EY',{exact:true}).click()
+  await page.getByText('DiFluid R2 по Bluetooth',{exact:true}).click()
+  await page.getByRole('button',{name:'Подключить R2',exact:true}).click()
+  await page.getByRole('button',{name:'Принять измерение с R2',exact:true}).click()
+  await expect(page.getByText('TDS напитка: 8,11%',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('TDS напитка, %',{exact:true})).toHaveValue('')
+  const collapse=page.getByRole('button',{name:'Свернуть',exact:true})
+  const collapsed=await collapse.isVisible()
+  if(collapsed){
+    await collapse.click()
+    await expect(page.getByText('Замер с R2 готов, не сохранён.',{exact:true})).toBeVisible()
+    await expect(page.getByText('TDS напитка: 8,11%',{exact:true})).toBeHidden()
+  }
+  const before=await page.evaluate(()=>{sessionStorage.removeItem('qa-r2-sw');return sessionStorage.getItem('qa-r2-doc')})
+  const other=await context.newPage()
+  await other.goto('/#/settings')
+  const otherNotice=other.getByRole('button',{name:'Понятно',exact:true})
+  if(await otherNotice.isVisible())await otherNotice.click()
+  await expect.poll(()=>other.evaluate(()=>!!navigator.serviceWorker.controller),{timeout:15_000}).toBe(true)
+  expect((await request.post('/__e2e/switch',{data:{version:'v2'}})).ok()).toBe(true)
+  const update=other.getByRole('region',{name:'Обновление приложения'})
+  await update.getByRole('button',{name:'Проверить обновления'}).click()
+  await expect(update.getByRole('status')).toHaveText('BrewMate обновлён.',{timeout:20_000})
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('qa-r2-sw')).catch(()=>null),{timeout:15_000}).toBe('yes')
+  await expect(page.getByText('Обновление ожидает сохранения замера')).toBeVisible({timeout:3000})
+  expect(await page.evaluate(()=>sessionStorage.getItem('qa-r2-doc'))).toBe(before)
+  if(collapsed)await add.click()
+  await expect(page.getByText('TDS напитка: 8,11%',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Прикрепить замер к этой чашке',exact:true}).click()
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('qa-r2-doc')).catch(()=>null)).toBe(String(Number(before)+1))
+  const rows=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),key)
+  expect(rows).toHaveLength(1)
+  expect(rows[0].measurement.readings[0]).toMatchObject({source:'ble',tdsPercent:8.11})
+})
