@@ -1,0 +1,114 @@
+import { localLabelOriginChoices } from './localLabelText'
+export interface ReadLine { readonly text:string; readonly poly:readonly (readonly number[])[]; readonly score:number }
+export interface Frame { readonly id:string;readonly width:number;readonly height:number }
+export interface Proposal { readonly value:string;readonly evidence:readonly ReadLine[];readonly status:'candidate'|'ambiguous';readonly reasons:readonly string[] }
+const anchor=/^(?:name|название|origin|country|region|страна|регион|происхождение|variety|сорт|разновидность|processing?|обработка|способ обработки|altitude|elevation|высота|roast|обжар|дата|notes|букет|состав)\s*[:：]/iu
+const service=/^(?:specialty coffee|filter coffee|coffee beans|кофе натуральный|обжарен|roasted|notes|tasting notes|тело|кислотность|горечь|aroma|body|acidity|bitterness)(?!\p{L})/iu
+const notTitle=/(?:^|[^\p{L}])(?:natural|washed|honey|анаэробн\p{L}*|натуральн\p{L}*|мыт\p{L}*|filter|обжар\p{L}*)(?!\p{L})|\d+\s*(?:г|g|kg|кг|oz)(?!\p{L})/iu
+const modifier=/^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu
+const mixed=(s:string)=>s.split(/\s+/u).some(t=>/\p{Script=Cyrillic}/u.test(t)&&/\p{Script=Latin}/u.test(t))
+function box(poly:readonly (readonly number[])[],angle=0) {
+ const c=Math.cos(angle),s=Math.sin(angle),p=poly.map(([x,y])=>[x*c+y*s,-x*s+y*c])
+ return {left:Math.min(...p.map(a=>a[0])),right:Math.max(...p.map(a=>a[0])),top:Math.min(...p.map(a=>a[1])),bottom:Math.max(...p.map(a=>a[1]))}
+}
+function valid(x:ReadLine,f:Frame) {
+ if(x.poly.length!==4||!x.poly.every(p=>p.length===2&&p.every(Number.isFinite)&&p[0]>=0&&p[0]<=f.width&&p[1]>=0&&p[1]<=f.height)||!Number.isFinite(x.score)||x.score<0||x.score>1||!x.text.trim())return false
+ // Paddle polygons are ordered clockwise. Reject crossings, repeated points, and degenerate quadrilaterals.
+ return x.poly.every((p,i)=>{const a=x.poly[(i+1)%4],b=x.poly[(i+2)%4];return (a[0]-p[0])*(b[1]-a[1])-(a[1]-p[1])*(b[0]-a[0])>1e-6})
+}
+const direction=(a:ReadLine)=>Math.atan2(a.poly[1][1]-a.poly[0][1],a.poly[1][0]-a.poly[0][0])
+function adjacent(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap') {
+ const angle=direction(a),x=box(a.poly,angle),h=x.bottom-x.top
+ const found=lines.flatMap(b=>{
+  if(b===a)return []
+  const diff=direction(b)-angle,delta=Math.abs(Math.atan2(Math.sin(diff),Math.cos(diff)))
+  // Do not join inverted or almost vertical rows with upright reading.
+  if(delta>Math.PI/18||Math.abs(angle)>Math.PI/6)return []
+  const y=box(b.poly,angle),hh=y.bottom-y.top,gap=y.top-x.bottom,overlap=Math.max(0,Math.min(x.right,y.right)-Math.max(x.left,y.left))
+  if(h<=0||hh<=0||hh/h<.55||hh/h>1.8||gap<-.25*h||gap>Math.max(h,hh)||overlap<.5*Math.min(x.right-x.left,y.right-y.left))return []
+  const aligned=mode==='overlap'||(mode==='same-left'?Math.abs(x.left-y.left)<=Math.max(h,hh):Math.abs((x.left+x.right-y.left-y.right)/2)<=Math.max(h,hh))
+  return aligned?[{b,y,hh}]:[]
+ }).sort((a,b)=>a.y.top-b.y.top)
+ return found
+}
+function band(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap'){const f=adjacent(lines,a,mode);return f.filter(x=>Math.abs(x.y.top-f[0].y.top)<.55*f[0].hh).map(x=>x.b)}
+function next(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'){const f=band(lines,a,mode);return f.length===1?f[0]:undefined}
+const plainCountry=(s:string)=>localLabelOriginChoices(s).some(x=>x.value.toLowerCase()===s.toLowerCase())
+function countryPrefix(s:string){const w=s.trim().split(/\s+/u);for(let n=1;n<Math.min(4,w.length);n++)if(plainCountry(w.slice(0,n).join(' ')))return true;return false}
+function titleBit(s:string){return s.length<=120&&/\p{L}/u.test(s)&&!anchor.test(s)&&!service.test(s)&&!notTitle.test(s)&&!/[0-9]{4}/u.test(s)}
+export function geometryStudy(input:readonly ReadLine[],frame:Frame){
+ if(!frame.id||![frame.width,frame.height].every(v=>Number.isFinite(v)&&v>0))throw Error('invalid image scope')
+ const lines=input.filter(x=>valid(x,frame))
+ const nearEdge=(x:ReadLine)=>{const b=box(x.poly),tol=Math.max(4,.012*Math.min(frame.width,frame.height));return b.left<=tol||b.right>=frame.width-tol||b.top<=tol||b.bottom>=frame.height-tol}
+ const make=(value:string,evidence:readonly ReadLine[],other:readonly string[]=[]):Proposal=>{
+  const reasons=[...other]
+  if(evidence.some(x=>x.score<.75))reasons.push('low-score')
+  if(evidence.some(x=>mixed(x.text)))reasons.push('mixed-script')
+  if(evidence.some(nearEdge)||/[-…]\s*$/u.test(value))reasons.push('possible-crop')
+  return {value,evidence,status:reasons.length?'ambiguous':'candidate',reasons}
+ }
+ const titleContext=(a:ReadLine)=>{
+  const x=box(a.poly),h=x.bottom-x.top
+  // Local relative type size supports a heading; it never confirms it.
+  const neighbors=lines.filter(b=>b!==a&&/\p{L}/u.test(b.text)&&Math.abs(box(b.poly).top-x.top)<4*h)
+  const heights=neighbors.map(b=>{const y=box(b.poly);return y.bottom-y.top}).sort((a,b)=>a-b)
+  const median=heights[Math.floor(heights.length/2)]
+  if(heights.length>=2&&h>=1.2*median)return true
+  // A small bilingual heading may sit immediately under a much larger country
+  // heading. Require the candidate itself to repeat that literal country.
+  return neighbors.some(b=>{
+   const y=box(b.poly),gap=x.top-y.bottom,overlap=Math.max(0,Math.min(x.right,y.right)-Math.max(x.left,y.left))
+   return plainCountry(b.text.trim())&&a.text.toLowerCase().startsWith(b.text.trim().toLowerCase()+' ')&&
+    y.bottom-y.top>=1.7*h&&gap>=-h&&gap<=h&&overlap>=.2*Math.min(y.right-y.left,x.right-x.left)
+  })
+ }
+ const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
+ for(const a of lines){
+  const s=a.text.trim()
+  if(countryPrefix(s)&&titleBit(s)){
+   const possible=band(lines,a,'overlap').filter(b=>titleBit(b.text)&&!plainCountry(b.text)&&!countryPrefix(b.text))
+   const partial=possible.find(b=>/[-…]\s*$/u.test(b.text))
+   if(possible.length>1)titles.push(make(s,[a,...possible],['competing-continuations']))
+   else if(partial)titles.push(make(s+' '+partial.text.trim(),[a,partial],['truncated-continuation']))
+   else titles.push(make(s,[a],titleContext(a)?[]:['weak-heading-context']))
+  }
+  if(plainCountry(s)){
+   const b=next(lines,a,'center');if(b&&titleBit(b.text)&&!plainCountry(b.text)&&!countryPrefix(b.text))titles.push(make(s+' '+b.text.trim(),[a,b]))
+  }
+  // A separately printed field heading is evidence only when a geometrically
+  // unique following value exists. Competing same-area readings remain visible.
+  const bare=s.match(/^(variet(?:y|ies)|разновидност(?:ь|и)|сорт(?:а)?|process(?:ing)?|обработка|способ обработки)\s*[:：]\s*$/iu)
+  if(bare){
+   const isVariety=/^(?:variet|разновид|сорт)/iu.test(bare[1]),target=isVariety?varieties:processes
+   const values=band(lines,a,'same-left').filter(b=>/\p{L}/u.test(b.text)&&!anchor.test(b.text)&&!service.test(b.text))
+   const literals=new Set(values.map(x=>x.text.trim()))
+   if(literals.size>1)for(const literal of literals)target.push(make(literal,[a,...values],['reading-or-layout-conflict']))
+   else if(values.length){
+    const value=values[0].text.trim()
+    const mod=!isVariety&&values.length===1?next(lines,values[0],'same-left'):undefined
+    if(mod&&modifier.test(mod.text.trim()))target.push(make(value+' '+mod.text.trim(),[a,...values,mod]))
+    else target.push(make(value,[a,...values]))
+   }
+  }
+  const v=s.match(/^(?:variety|разновидность|сорт)\s*[:：]\s*(.+)$/iu)
+  if(v){if(/[,;/+&]\s*$/u.test(v[1])){const b=next(lines,a,'same-left')
+    if(b&&!anchor.test(b.text)&&!service.test(b.text)&&/\p{L}/u.test(b.text)&&!notTitle.test(b.text)&&!/^(?:регион|страна|region|country|origin|обработка|process|высота|altitude|дата|roast|букет|variety|разновидность|сорт)(?!\p{L})/iu.test(b.text.trim())&&/^[\p{L}\p{N}\s,;-]+$/u.test(b.text)&&!/[;,]\s*$/u.test(b.text))varieties.push(make(v[1]+' '+b.text.trim(),[a,b]))
+    else varieties.push(make(v[1],[a],['unfinished-list']))
+   }else varieties.push(make(v[1],[a]))
+  }
+  const p=s.match(/^(?:process(?:ing)?|обработка|способ обработки)\s*[:：]\s*(.+)$/iu)
+  if(p){const b=next(lines,a,'same-left')
+   if(b&&modifier.test(b.text.trim()))processes.push(make(p[1]+' '+b.text.trim(),[a,b]))
+   else if(/^(?:natural|washed|honey|натуральн(?:ая|ый|ое)|мыт(?:ая|ый|ое)|хани)$/iu.test(p[1])&&lines.some(x=>modifier.test(x.text.trim())))processes.push(make(p[1],[a],['orphan-modifier']))
+   else processes.push(make(p[1],[a]))
+  }
+  const rd=s.match(/(?:^|\s)дата\s+(?:изготовления\s*\/\s*)?обжарки\s*[:：]\s*(\d{2})\.(\d{2})\.(\d{4})\.?$/iu)
+  const iso=s.match(/(?:^|\s)(?:дата\s+(?:изготовления\s*\/\s*)?обжарки|roast(?:ed)? date|roasted on)\s*[:：]\s*(\d{4}-\d{2}-\d{2})\.?$/iu)
+  if(rd||iso){const value=rd?rd[3]+'-'+rd[2]+'-'+rd[1]:iso![1],d=new Date(value+'T00:00:00Z');dates.push(make(value,[a],Number.isFinite(+d)&&d.toISOString().slice(0,10)===value?[]:['invalid-calendar']))}
+  const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl)$/iu)
+  if(h)elevations.push(make(h[0],[a],Number(h[1])>0&&(!h[2]||Number(h[2])>=Number(h[1]))?[]:['invalid-range']))
+ }
+ // Never rank competing different proposed semantics using OCR confidence.
+ const conflict=(p:Proposal[])=>new Set(p.map(x=>x.value.toLowerCase())).size>1?p.map(x=>({...x,status:'ambiguous' as const,reasons:[...x.reasons,'multiple-proposals']})):p
+ return {source:frame.id,titles:conflict(titles),varieties:conflict(varieties),processes:conflict(processes),dates:conflict(dates),elevations:conflict(elevations),invalid:input.length-lines.length}
+}

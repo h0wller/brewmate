@@ -1,0 +1,48 @@
+import { geometryStudy, type ReadLine, type Proposal } from './geometryStudy'
+import { parseBeanElevation } from '../beans/beanFacts'
+import type { PackageLabel } from './packageLabel'
+
+type ScanResult = { image: {width:number;height:number}; items:ReadLine[] }
+type Runtime = {scan:(photo:File,signal:AbortSignal)=>Promise<ScanResult>}
+export type ExperimentalField = 'name'|'variety'|'process'|'roastDate'|'elevationM'
+export type ExperimentalChoice = { field:ExperimentalField; literal:string; evidence:string; patch?:Partial<PackageLabel> }
+const processNames:Record<string,PackageLabel['process']> = {
+  'natural':'natural','натуральная':'natural','натуральный':'natural',
+  'washed':'washed','мытая':'washed','мытый':'washed',
+  'natural anaerobic':'natural-anaerobic','натуральная анаэробная':'natural-anaerobic',
+  'washed anaerobic':'washed-anaerobic','мытая анаэробная':'washed-anaerobic',
+  'honey':'honey','хани':'honey',
+}
+export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice[] {
+  const g=geometryStudy(result.items,{id:'selected-photo',...result.image})
+  const convert=(field:ExperimentalField,p:Proposal):ExperimentalChoice=>{
+    const literal=p.value
+    let patch:Partial<PackageLabel>|undefined
+    if(p.status==='candidate') {
+      if(field==='name'&&literal.length<=120) patch={name:literal}
+      if(field==='variety'&&literal.length<=140) patch={variety:literal}
+      if(field==='roastDate') patch={roastDate:literal}
+      if(field==='process') {const process=Object.hasOwn(processNames,literal.toLowerCase()) ? processNames[literal.toLowerCase()] : undefined;if(process) patch={process}}
+      if(field==='elevationM') {const elevationM=parseBeanElevation(literal.replace(/^высота\s*[:：]?\s*|^(?:altitude|elevation)\s*[:：]?\s*/iu,'').replace(/\s*(?:масл|masl|м|m)$/iu,''));if(elevationM)patch={elevationM}}
+    }
+    return {field,literal,evidence:p.evidence.map(line=>line.text).join('\n'),patch}
+  }
+  return ([['name',g.titles],['variety',g.varieties],['process',g.processes],['roastDate',g.dates],['elevationM',g.elevations]] as const).flatMap(([field,ps])=>ps.map(p=>convert(field,p)))
+}
+export async function scanExperimentalLabel(photo:File,signal:AbortSignal) {
+  if(signal.aborted)throw signal.reason
+  const controller=new AbortController()
+  const abort=()=>controller.abort(signal.reason)
+  signal.addEventListener('abort',abort,{once:true})
+  const timeout=setTimeout(()=>controller.abort(new DOMException('OCR timeout','TimeoutError')),60_000)
+  let reject!: (e:unknown)=>void
+  const stopped=new Promise<never>((_,r)=>{reject=r})
+  controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true})
+  try{
+    const path='/local-ocr/paddle-rd-v1/runtime.js'
+    const runtime:Runtime=await Promise.race([import(/* @vite-ignore */ path),stopped])
+    if(controller.signal.aborted)throw controller.signal.reason
+    const result=await Promise.race([runtime.scan(photo,controller.signal),stopped])
+    return {choices:collectExperimentalChoices(result),text:result.items.map(line=>line.text).join('\n').slice(0,8000)}
+  } finally {clearTimeout(timeout);signal.removeEventListener('abort',abort)}
+}
