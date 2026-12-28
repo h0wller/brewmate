@@ -42,24 +42,39 @@ for(const width of [320,390]) {
     await verifyActor(page)
     await actor(page).evaluate(el=>el.setAttribute('data-qa-identity','original'))
     // Actual app hash navigation, no synthetic visual or cloned actor.
-    for(const [name,route] of [
-      ['today','#/'],['journal','#/journal'],['lab','#/lab'],['recipes','#/recipes'],
-      ['beans','#/beans'],['bean','#/beans/'+bean.id],['editor','#/brew/'+recipe.id+'/edit'],
-      ['water','#/lab/water'],['grinder','#/grinder'],['grind','#/grind'],
-      ['cupping','#/cupping'],['settings','#/settings'],['cup','#/journal/'+log.id],
-      ['ready','#/brew/'+recipe.id],
+    for(const [name,route,heading] of [
+      ['today','#/','Сегодня'],['journal','#/journal','Журнал'],['lab','#/lab','Лаборатория'],['recipes','#/recipes','Рецепты'],
+      ['beans','#/beans','Зерно 🫘'],['bean','#/beans/'+bean.id,bean.name],['editor','#/brew/'+recipe.id+'/edit','Редактирование рецепта'],
+      ['water','#/lab/water','Вода'],['grinder','#/grinder','Моя кофемолка'],['grind','#/grind','Помощь с помолом'],
+      ['cupping','#/cupping','Каппинг'],['settings','#/settings','Настройки'],['cup','#/journal/'+log.id,log.title],
+      ['ready','#/brew/'+recipe.id,''],
     ]){
-      const oldRoute=await page.evaluate(()=>location.hash)
-      const oldContent=await page.locator('main').innerText()
       await page.evaluate(hash=>{location.hash=hash},route)
       await expect.poll(()=>page.evaluate(()=>location.hash)).toBe(route)
-      if(oldRoute!==route) await expect.poll(()=>page.locator('main').innerText()).not.toBe(oldContent)
+      // A URL change alone does not establish that the real route mounted.
+      if(heading) await expect(page.getByRole('heading',{level:1,name:heading,exact:true})).toBeVisible()
+      if(name==='cup') {
+        await expect(page.locator('.log-view')).toBeVisible()
+        await expect(page.getByRole('heading',{name:'Как получилась чашка?'})).toBeVisible()
+      }
+      if(name==='ready') {
+        await expect(page.locator('.brew-clock')).toBeVisible()
+        await expect(page.getByRole('timer')).toBeVisible()
+        await expect(page.getByRole('button',{name:'Старт',exact:true})).toBeVisible()
+      }
+      await page.evaluate(()=>window.scrollTo(0,0))
+      await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThanOrEqual(1)
       await verifyActor(page)
       await expect(actor(page)).toHaveAttribute('data-qa-identity','original')
       await page.screenshot({path:info.outputPath(name+'-'+width+'.png')})
-      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
-      await verifyActor(page)
-      await page.screenshot({path:info.outputPath(name+'-'+width+'-scroll.png')})
+      const scrollable=await page.evaluate(()=>document.documentElement.scrollHeight-document.documentElement.clientHeight>1)
+      if(scrollable){
+        await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
+        await expect.poll(()=>page.evaluate(()=>Math.abs(document.documentElement.scrollHeight-document.documentElement.clientHeight-window.scrollY))).toBeLessThanOrEqual(1)
+        await verifyActor(page)
+        await expect(actor(page)).toHaveAttribute('data-qa-identity','original')
+        await page.screenshot({path:info.outputPath(name+'-'+width+'-scroll.png')})
+      }
     }
     const start=page.getByRole('button',{name:'Старт',exact:true})
     await start.scrollIntoViewIfNeeded()
