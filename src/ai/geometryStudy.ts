@@ -62,9 +62,18 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
     y.bottom-y.top>=1.7*h&&gap>=-h&&gap<=h&&overlap>=.2*Math.min(y.right-y.left,x.right-x.left)
   })
  }
+ // Offer only a single labelled, literal country. A second origin claim
+ // prevents selection even if its value or geometry cannot be verified.
+ const origins:Proposal[]=[]
+ const originClaims=input.filter(a=>/^\s*(?:страна|country|origin|происхождение)\s*[:：]/iu.test(a.text))
  const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
  for(const a of lines){
   const s=a.text.trim()
+  const country=s.match(/^страна[ \t]*:[ \t]*(.+)$/iu)?.[1]
+  if(country&&plainCountry(country)){
+   const competing=originClaims.length!==1||lines.some(b=>b.text.trim().toLowerCase()!==country.toLowerCase()&&plainCountry(b.text.trim()))
+   origins.push(make(country,[a],competing?['multiple-proposals']:[]))
+  }
   if(countryPrefix(s)&&titleBit(s)){
    const possible=band(lines,a,'overlap').filter(b=>titleBit(b.text)&&!plainCountry(b.text)&&!countryPrefix(b.text))
    const partial=possible.find(b=>/[-…]\s*$/u.test(b.text))
@@ -110,5 +119,5 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  }
  // Never rank competing different proposed semantics using OCR confidence.
  const conflict=(p:Proposal[])=>new Set(p.map(x=>x.value.toLowerCase())).size>1?p.map(x=>({...x,status:'ambiguous' as const,reasons:[...x.reasons,'multiple-proposals']})):p
- return {source:frame.id,titles:conflict(titles),varieties:conflict(varieties),processes:conflict(processes),dates:conflict(dates),elevations:conflict(elevations),invalid:input.length-lines.length}
+ return {source:frame.id,origins,titles:conflict(titles),varieties:conflict(varieties),processes:conflict(processes),dates:conflict(dates),elevations:conflict(elevations),invalid:input.length-lines.length}
 }

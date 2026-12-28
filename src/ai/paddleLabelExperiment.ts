@@ -4,7 +4,7 @@ import type { PackageLabel } from './packageLabel'
 
 type ScanResult = { image: {width:number;height:number}; items:ReadLine[] }
 type Runtime = {scan:(photo:File,signal:AbortSignal)=>Promise<ScanResult>}
-export type ExperimentalField = 'name'|'variety'|'process'|'roastDate'|'elevationM'
+export type ExperimentalField = 'name'|'origin'|'variety'|'process'|'roastDate'|'elevationM'
 export type ExperimentalChoice = { field:ExperimentalField; literal:string; evidence:string; patch?:Partial<PackageLabel> }
 const processNames:Record<string,PackageLabel['process']> = {
   'natural':'natural','натуральная':'natural','натуральный':'natural',
@@ -20,6 +20,7 @@ export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice
     let patch:Partial<PackageLabel>|undefined
     if(p.status==='candidate') {
       if(field==='name'&&literal.length<=120) patch={name:literal}
+      if(field==='origin') patch={origin:literal}
       if(field==='variety'&&literal.length<=140) patch={variety:literal}
       if(field==='roastDate') patch={roastDate:literal}
       if(field==='process') {const process=Object.hasOwn(processNames,literal.toLowerCase()) ? processNames[literal.toLowerCase()] : undefined;if(process) patch={process}}
@@ -27,7 +28,7 @@ export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice
     }
     return {field,literal,evidence:p.evidence.map(line=>line.text).join('\n'),patch}
   }
-  return ([['name',g.titles],['variety',g.varieties],['process',g.processes],['roastDate',g.dates],['elevationM',g.elevations]] as const).flatMap(([field,ps])=>ps.map(p=>convert(field,p)))
+  return ([['name',g.titles],['origin',g.origins],['variety',g.varieties],['process',g.processes],['roastDate',g.dates],['elevationM',g.elevations]] as const).flatMap(([field,ps])=>ps.map(p=>convert(field,p)))
 }
 export async function scanExperimentalLabel(photo:File,signal:AbortSignal) {
   if(signal.aborted)throw signal.reason
