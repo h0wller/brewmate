@@ -217,3 +217,24 @@ describe('literal process labels: exact supported equivalents only',()=>{
   const choices=scan(row);expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
  })
 })
+
+describe('literal Russian elevation above sea level',()=>{
+ it('replays the exact independently read Rwanda height polygon',()=>{
+  const text='1700- 1900 мнум'
+  const scan={image:{width:1080,height:1440},items:[{text,score:0.8688865423202514,poly:[[62,1021],[235,1024],[235,1050],[61,1047]]}]}
+  expect(collectExperimentalChoices(scan).filter(x=>x.field==='elevationM')).toEqual([
+   {field:'elevationM',literal:text,evidence:text,patch:{elevationM:{min:1700,max:1900}}},
+  ])
+ })
+ it.each(['Высота: 1 700–1 900 мнум','1700–1900 м.н.у.м.'])('supports literal abbreviation %s',text=>{
+  expect(collectExperimentalChoices(result(line(text,100))).filter(x=>x.field==='elevationM')).toEqual([
+   {field:'elevationM',literal:text,evidence:text,patch:{elevationM:{min:1700,max:1900}}},
+  ])
+ })
+ it.each(['1900–1700 мнум','1700- 190o мнум','1700–1900 мнуи','1700–1900 мнум кофе','6000 мнум','0 мнум','Высота: 1,700 мнум'])('rejects invalid or ambiguous row %s',text=>{
+  expect(collectExperimentalChoices(result(line(text,100))).filter(x=>x.field==='elevationM'&&x.patch)).toEqual([])
+ })
+ it('does not bypass an invalid explicit competing height',()=>{
+  expect(collectExperimentalChoices(result(line('Высота: 170o м',100),line('1700–1900 мнум',150))).filter(x=>x.field==='elevationM'&&x.patch)).toEqual([])
+ })
+})

@@ -17,9 +17,9 @@ const roastDateClaim=/^\s*(?:roast(?:ed)? date|roasted on|дата\s+(?:изго
 // original text as evidence and validate the numeric result against beanFacts.
 const labelledElevation=/^(?:высота(?: выращивания)?|altitude|elevation)[ \t]*[:：][ \t]*/iu
 const elevationNumber=String.raw`(?:[1-9]\d{0,2}(?:[, ]\d{3})|\d{3,4})`
-const explicitElevationValue=new RegExp(String.raw`^(${elevationNumber})(?:\s*(?:[-–—]|to|до)\s*(${elevationNumber}))?\s*(?:m|м|masl|meters|metres)$`,'iu')
+const explicitElevationValue=new RegExp(String.raw`^(${elevationNumber})(?:\s*(?:[-–—]|to|до)\s*(${elevationNumber}))?\s*(?:m|м|masl|meters|metres|мнум|м\.н\.у\.м\.?)$`,'iu')
 export function parseExperimentalElevation(literal:string){
- if(!labelledElevation.test(literal))return parseBeanElevation(literal.replace(/^высота\s*[:：]?\s*|^(?:altitude|elevation)\s*[:：]?\s*/iu,'').replace(/\s*(?:масл|masl|м|m)$/iu,''))
+ if(!labelledElevation.test(literal))return parseBeanElevation(literal.replace(/^высота\s*[:：]?\s*|^(?:altitude|elevation)\s*[:：]?\s*/iu,'').replace(/\s*(?:масл|masl|мнум|м\.н\.у\.м\.?|м|m)$/iu,''))
  if(/[\r\n]/u.test(literal))return undefined
  const value=literal.replace(labelledElevation,'')
  // In the Russian decimal-comma notation the same token is ambiguous; use
@@ -197,7 +197,7 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
    const reasons=[...(!parseExperimentalElevation(s)?['invalid-elevation']:[]),...(explicitElevationClaims.length!==1?['competing-elevation-claims']:[])]
    elevations.push(make(s,[a],reasons))
   }else{
-   const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl)$/iu)
+   const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl|мнум|м\.н\.у\.м\.?)$/iu)
    if(h)elevations.push(make(h[0],[a],[...(Number(h[1])>0&&(!h[2]||Number(h[2])>=Number(h[1]))?[]:['invalid-range']),...(explicitElevationClaims.length?['competing-elevation-claims']:[])]))
   }
  }
