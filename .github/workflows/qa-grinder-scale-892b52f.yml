@@ -1,4 +1,4 @@
-name: QA cup decision WebKit
+name: QA integrated core WebKit
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -8,16 +8,16 @@ permissions:
 jobs:
   webkit:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '8106d3d72be746294bb524019d52d652200b6595'
+          ref: 'c8e3c488b5a546dd4d3aa0a7dab20a9a38353a72'
           persist-credentials: false
-      - name: Verify fixed source
+      - name: Verify fixed evidence candidate
         run: |
-          test "$(git rev-parse HEAD)" = "8106d3d72be746294bb524019d52d652200b6595"
-          test "$(git rev-parse HEAD^{tree})" = "40c3e9b247eb9cb489d3d3c2a5784e62bcf768ea"
+          test "$(git rev-parse HEAD)" = "c8e3c488b5a546dd4d3aa0a7dab20a9a38353a72"
+          test "$(git rev-parse HEAD^{tree})" = "05343b8da04374fc82df13540781a8fa202977d2"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -28,49 +28,25 @@ jobs:
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: npm run build
-      - name: Targeted WebKit scenarios
+      - name: Targeted integrated WebKit checks
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: |
-          cat > playwright.qa-cup.config.ts <<'EOF'
+          cat > playwright.qa-integrated.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/in-cup-trial.pw.ts', workers: 1,retries:0,reporter:'list',
+            testDir: './e2e', testMatch: '**/{in-cup-trial,same-lot-recipe,roaster-plan,grind-boundaries,grind-setup-mobile,redclix-guard,v60-offline-repeat,scale-bluefy,live-curve}.pw.ts',
+            workers: 1,retries:0,reporter:'list',
             use:{baseURL:'http://127.0.0.1:4173',browserName:'webkit',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          cat >> e2e/in-cup-trial.pw.ts <<'EOF'
-          for (const width of [320,390]) test('qa positive taste accent without automatic action '+width, async({page},info)=>{
-            await page.setViewportSize({width,height:width===320?568:844})
-            await page.addInitScript(log=>{
-              if(localStorage.getItem('brewmate.logs.v1')) return
-              localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
-              localStorage.setItem('brewmate.recipes.v1','[]')
-            },sw)
-            await page.goto('/#/journal/'+sw.id)
-            const notice=page.getByRole('button',{name:'Понятно',exact:true})
-            if(await notice.isVisible())await notice.click()
-            const yes=section(page).getByRole('button',{name:'Да',exact:true}),no=section(page).getByRole('button',{name:'Нет',exact:true})
-            await expect(yes).toBeEnabled()
-            await expect(no).toBeEnabled()
-            const color=(x:typeof yes)=>x.evaluate(el=>getComputedStyle(el).backgroundColor)
-            expect(await color(yes)).toBe(await color(no))
-            await page.getByRole('group',{name:'Вкус'}).getByRole('button',{name:'Водянисто',exact:true}).click()
-            await expect.poll(()=>color(yes)).not.toBe(await color(no))
-            await expect(section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})).toHaveCount(0)
-            expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))).toEqual([])
-            await page.screenshot({path:info.outputPath('taste-selected-accent.png')})
-            await yes.click()
-            await expect(section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})).toBeVisible()
-          })
-          EOF
-          npx playwright test -c playwright.qa-cup.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|in-cup explicit intensity|qa positive taste accent' --output=qa-cup-webkit
+          npx playwright test -c playwright.qa-integrated.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|in-cup explicit intensity|in-cup clarification|journal grind stays|user source at|binds a saved V60 recipe|plan origin at|stored setting survives|Switch discards|Drogheria manual|transfer shows an estimate|grinder calibration controls|grinder owner journey|a stored name without|manual calibration blocks|guided timer focus keeps|study live curve disclosure|scale pairing offers|scale GATT boundary|timer control (Switch completion|reset requires|reconnect cannot|future mass target)' --output=qa-integrated-webkit
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-cup-webkit-8106d3d
-          path: qa-cup-webkit/
+          name: qa-integrated-webkit-c8e3c48
+          path: qa-integrated-webkit/
           retention-days: 1
           if-no-files-found: ignore
