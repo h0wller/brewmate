@@ -1,4 +1,4 @@
-name: QA continuous Enso actual route matrix
+name: QA continuous Enso verified route witness matrix
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'd81adcfeaee0a46f4b36a85a4398bf3109fff8e5'
+          ref: '79bc3f1db55d3ccb2e30c857ce88931936b3ccd9'
           persist-credentials: false
       - name: Verify fixed source
         run: |
-          test "$(git rev-parse HEAD)" = "d81adcfeaee0a46f4b36a85a4398bf3109fff8e5"
-          test "$(git rev-parse HEAD^{tree})" = "2478c5d6c92b7dbe57173fe460073449e05f353a"
+          test "$(git rev-parse HEAD)" = "79bc3f1db55d3ccb2e30c857ce88931936b3ccd9"
+          test "$(git rev-parse HEAD^{tree})" = "54040eb7fcc29eb4fab3d8044a93214b54e2ab9f"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -51,7 +51,7 @@ jobs:
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-enso-route-d81adcf-${{ matrix.browser }}
+          name: qa-enso-route-79bc3f1-${{ matrix.browser }}
           path: qa-enso-route/
           retention-days: 1
           if-no-files-found: ignore
