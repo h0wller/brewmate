@@ -49,11 +49,14 @@ export function captureHostOAuthReturn() {
   let raw:string|null = null
   try { raw = sessionStorage.getItem(pendingKey) } catch { /* blocked storage means no pending authorization */ }
   arrival = inspectHostOAuthReturn(url,raw,Date.now())
-  if (!arrival) return
+  if (!arrival) {
+    if (raw !== null && !pendingValue(raw,Date.now())) clearHostOAuth()
+    return
+  }
   // Remove code/error/fragment before rendering or loading the auth client.
   if (url.pathname === '/' && url.searchParams.has(marker)) history.replaceState(history.state,'','/#/cupping')
   try {
-    if (arrival.code && arrival.pending) sessionStorage.setItem(pendingKey,JSON.stringify({...arrival.pending,phase:'returning'}))
+    if (arrival.code && arrival.pending) storePending(arrival.pending,'returning')
     else sessionStorage.removeItem(pendingKey)
   } catch { arrival = {pending:arrival.pending,message:interrupted(arrival.pending?.provider)} }
 }
@@ -61,9 +64,15 @@ export function hostOAuthArrival() {
   return arrival ? {draft:arrival.pending?.draft,provider:arrival.pending?.provider,waiting:!!arrival.code,message:arrival.message} : undefined
 }
 export function prepareHostOAuth(project:string,provider:HostProvider,draft:HostOAuthDraft) {
-  const raw = JSON.stringify({project,provider,startedAt:Date.now(),phase:'outbound',draft})
-  if (!pendingValue(raw,Date.now())) throw new Error('Invalid room draft.')
-  sessionStorage.setItem(pendingKey,raw)
+  storePending({project,provider,startedAt:Date.now(),draft},'outbound')
+}
+function storePending({project,provider,startedAt,draft}:Omit<Pending,'phase'>,phase:Pending['phase']) {
+  // Only recoverable form fields cross the redirect, never the callback or runtime extras.
+  const {method,lots,target,hostTastes,participantName} = draft
+  const raw = JSON.stringify({project,provider,startedAt,phase,draft:{method,lots,target,hostTastes,participantName}})
+  const pending = pendingValue(raw,Date.now())
+  if (!pending) throw new Error('Invalid room draft.')
+  sessionStorage.setItem(pendingKey,JSON.stringify(pending))
 }
 export function clearHostOAuth() {
   try { sessionStorage.removeItem(pendingKey) } catch { /* fail closed */ }

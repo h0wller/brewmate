@@ -106,22 +106,72 @@ export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boo
     return {hostAuth,enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
   } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }
+const pendingSlot = 'bm-room-pending-create'
+const retryError = () => new RoomCreationError('Не удалось подтвердить повторное создание комнаты. Проверьте активные комнаты.')
+function readRetryValue(raw:string|null) {
+  try { return JSON.parse(raw ?? 'null') } catch { throw retryError() }
+}
+async function digest(parts:string[]) {
+  const bytes = new TextEncoder().encode(JSON.stringify(parts))
+  const hash = await crypto.subtle.digest('SHA-256',bytes)
+  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('')
+}
+
+// Equality checks only. The existing host slot is the sole source of the credential.
+async function reserveCreation(setup:string) {
+  const previous = localStorage.getItem(pendingSlot)
+  const pending = readRetryValue(previous)
+  if (previous !== null && !Number.isFinite(pending?.until)) throw retryError()
+  let creation: {id:string;key:string} | undefined
+  let saved: string | null = null
+  if (pending && pending.until > Date.now()) {
+    if (!validToken(pending.id)) throw retryError()
+    saved = localStorage.getItem(slot(pending.id))
+    const session = readRetryValue(saved)
+    if (session?.kind !== 'host' || !validToken(session.key)) throw retryError()
+    const {id} = pending
+    const key = session.key
+    if ('setup' in pending) {
+      // Migrate an interrupted legacy retry only when both records agree.
+      if (typeof pending.setup !== 'string' || pending.key !== key) throw retryError()
+      if (pending.setup === setup) creation = {id,key}
+    } else {
+      if (typeof pending.setupHash !== 'string' ||
+          pending.binding !== await digest([id,key,pending.setupHash])) throw retryError()
+      if (pending.setupHash === await digest([id,setup])) creation = {id,key}
+    }
+  }
+  const fresh = !creation
+  creation ??= {id:randomToken(),key:randomToken()}
+  const {id,key} = creation
+  const setupHash = await digest([id,setup])
+  const binding = await digest([id,key,setupHash])
+  // A concurrent tab may have completed or changed the reservation during hashing.
+  if (localStorage.getItem(pendingSlot) !== previous ||
+      localStorage.getItem(slot(id)) !== (fresh ? null : saved)) throw retryError()
+  const reservation = JSON.stringify({id,setupHash,binding,until:Date.now()+4*60*60_000})
+  const newSession = JSON.stringify({kind:'host',key})
+  if (fresh) localStorage.setItem(slot(id),newSession)
+  try {
+    localStorage.setItem(pendingSlot,reservation)
+  } catch (error) {
+    // Roll back only our own new slot. Never discard an existing host session.
+    if (fresh && localStorage.getItem(slot(id)) === newSession) localStorage.removeItem(slot(id))
+    throw error
+  }
+  return {creation,reservation}
+}
+
 export async function createRoom(roster: RoomRoster & {hostTastes?:boolean;participantName?:string}, organizerCode?:string, accessToken?:string) {
   const name = normalizeParticipantName(roster.participantName)
   if (roster.hostTastes && !name) throw new RoomCreationError('Введите имя или псевдоним дегустатора.')
-  const pendingSlot = 'bm-room-pending-create'
-  const setup = JSON.stringify(roster)
-  const pending = JSON.parse(localStorage.getItem(pendingSlot) ?? 'null')
-  const creation = pending?.setup === setup && pending.until > Date.now() &&
-    validToken(pending.id) && validToken(pending.key) ? {id:pending.id,key:pending.key} : {id:randomToken(),key:randomToken()}
-  localStorage.setItem(pendingSlot,JSON.stringify({...creation,setup,until:Date.now()+4*60*60_000}))
-  localStorage.setItem(slot(creation.id),JSON.stringify({kind:'host',key:creation.key}))
+  const {creation,reservation} = await reserveCreation(JSON.stringify(roster))
   const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true,namesRequired:true},undefined,organizerCode)
   if (id !== creation.id || hostKey !== creation.key) throw new Error('Сервер не подтвердил создание комнаты.')
   const hosted = {id,until:Date.now()+4*60*60_000,lots:roster.lots}
   localStorage.setItem(hostedPrefix+id,JSON.stringify(hosted))
   localStorage.setItem('bm-room-active-host', JSON.stringify(hosted))
-  localStorage.removeItem(pendingSlot)
+  if (localStorage.getItem(pendingSlot) === reservation) localStorage.removeItem(pendingSlot)
   return id
 }
 
