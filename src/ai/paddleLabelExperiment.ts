@@ -1,5 +1,4 @@
-import { geometryStudy, type ReadLine, type Proposal } from './geometryStudy'
-import { parseBeanElevation } from '../beans/beanFacts'
+import { geometryStudy, parseExperimentalElevation, type ReadLine, type Proposal } from './geometryStudy'
 import type { PackageLabel } from './packageLabel'
 
 type ScanResult = { image: {width:number;height:number}; items:ReadLine[] }
@@ -24,7 +23,7 @@ export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice
       if(field==='variety'&&literal.length<=140) patch={variety:literal}
       if(field==='roastDate') patch={roastDate:literal}
       if(field==='process') {const process=Object.hasOwn(processNames,literal.toLowerCase()) ? processNames[literal.toLowerCase()] : undefined;if(process) patch={process}}
-      if(field==='elevationM') {const elevationM=parseBeanElevation(literal.replace(/^высота\s*[:：]?\s*|^(?:altitude|elevation)\s*[:：]?\s*/iu,'').replace(/\s*(?:масл|masl|м|m)$/iu,''));if(elevationM)patch={elevationM}}
+      if(field==='elevationM') {const elevationM=parseExperimentalElevation(literal);if(elevationM)patch={elevationM}}
     }
     return {field,literal,evidence:p.evidence.map(line=>line.text).join('\n'),patch}
   }

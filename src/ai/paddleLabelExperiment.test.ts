@@ -172,3 +172,30 @@ describe('dominant known place above a smaller centred country',()=>{
   expect(scan(title,box('ETHIOPIA',120,146,200,40)).filter(x=>x.field==='name')).toEqual([])
  })
 })
+
+describe('explicit altitude units and literal thousands',()=>{
+ const scan=(...items:ReturnType<typeof line>[])=>collectExperimentalChoices(result(...items)).filter(x=>x.field==='elevationM')
+ it.each([
+  ['Altitude: 1,900 masl',1900,1900],['Высота выращивания: 1 750 м',1750,1750],
+  ['Elevation: 1,700–2,100 meters',1700,2100],['Altitude: 1700 to 2100 metres',1700,2100],
+  ['Высота: 950 м',950,950],
+ ])('offers only a literal labelled metric elevation: %s',(row,min,max)=>{
+  expect(scan(line(row,100))).toEqual([{field:'elevationM',literal:row,evidence:row,patch:{elevationM:{min,max}}}])
+ })
+ it.each(['Elevation: 1800','Altitude: 1700/2100 m','Altitude: 1.700 m','Высота: 1,700 м','Altitude: 1,700\nmeters','Altitude: 1700 2100 m','Altitude: 2,100–1,700 m','Altitude: 1,700–2,10o meters','Altitude: 6000 meters','Altitude: 0 m'])('does not silently repair malformed or ambiguous values: %s',row=>{
+  const choices=scan(line(row,100));expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
+ })
+ it('refuses conflicting labelled claims including unreadable second claim',()=>{
+  for(const other of ['Elevation: 1900 m','Elevation: 2,10o meters']){
+   const choices=scan(line('Altitude: 1,700–2,100 m',100),line(other,150));expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
+  }
+ })
+ it('invalid raw explicit claims cannot be bypassed by an unlabelled metric row',()=>{
+  const choices=scan({...line('Altitude: 1,900 m',100),poly:[]},line('1800 m',150))
+  expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
+  expect(scan(line('1800 m',150))[0]?.patch).toEqual({elevationM:{min:1800,max:1800}})
+ })
+ it('does not derive elevation from year, weight, lot or a package height',()=>{
+  expect(scan(line('ROAST DATE: 2025',100),line('NET WEIGHT: 455 g',150),line('Lot: OB-56614',200),line('Height: 1800 m',250))).toEqual([])
+ })
+})

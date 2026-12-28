@@ -1,4 +1,5 @@
 import { isKnownCoffeeRegion, localLabelOriginChoices } from './localLabelText'
+import { readBeanElevation, parseBeanElevation } from '../beans/beanFacts'
 export interface ReadLine { readonly text:string; readonly poly:readonly (readonly number[])[]; readonly score:number }
 export interface Frame { readonly id:string;readonly width:number;readonly height:number }
 export interface Proposal { readonly value:string;readonly evidence:readonly ReadLine[];readonly status:'candidate'|'ambiguous';readonly reasons:readonly string[] }
@@ -12,6 +13,24 @@ const modifier=/^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu
 // inside this exact month/day/year grammar, never OCR letter substitutions.
 const bareRoastDate=/^(?:roast(?:ed)? date|roasted on|дата\s+(?:изготовления\s*\/\s*)?обжарки)\s*[:：]?$/iu
 const roastDateClaim=/^\s*(?:roast(?:ed)? date|roasted on|дата\s+(?:изготовления\s*\/\s*)?обжарки)(?=\s|[:：]|$)/iu
+// Only explicit inline altitude claims get the expanded grammar. Preserve the
+// original text as evidence and validate the numeric result against beanFacts.
+const labelledElevation=/^(?:высота(?: выращивания)?|altitude|elevation)[ \t]*[:：][ \t]*/iu
+const elevationNumber=String.raw`(?:[1-9]\d{0,2}(?:[, ]\d{3})|\d{3,4})`
+const explicitElevationValue=new RegExp(String.raw`^(${elevationNumber})(?:\s*(?:[-–—]|to|до)\s*(${elevationNumber}))?\s*(?:m|м|masl|meters|metres)$`,'iu')
+export function parseExperimentalElevation(literal:string){
+ if(!labelledElevation.test(literal))return parseBeanElevation(literal.replace(/^высота\s*[:：]?\s*|^(?:altitude|elevation)\s*[:：]?\s*/iu,'').replace(/\s*(?:масл|masl|м|m)$/iu,''))
+ if(/[\r\n]/u.test(literal))return undefined
+ const value=literal.replace(labelledElevation,'')
+ // In the Russian decimal-comma notation the same token is ambiguous; use
+ // the unambiguous space-group or a plain integer instead.
+ if(/^высота/iu.test(literal)&&value.includes(','))return undefined
+ const m=value.match(explicitElevationValue)
+ if(!m)return undefined
+ const n=(v:string)=>Number(v.replace(/[, ]/gu,''))
+ const min=n(m[1]),max=n(m[2]??m[1])
+ return min>0?readBeanElevation({min,max}):undefined
+}
 const months=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
 function namedMonthDate(s:string){
  const m=s.trim().match(/^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(\d{1,2}|\d\s+\d)\s+(\d{4})$/iu)
@@ -95,6 +114,7 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  const originClaims=input.filter(a=>labelledCountry.test(a.text))
  const dateClaims=input.filter(a=>roastDateClaim.test(a.text))
  const singleOriginClaims=input.filter(a=>singleOrigin.test(a.text.trim()))
+ const explicitElevationClaims=input.filter(a=>labelledElevation.test(a.text.trim()))
  const bareDateConflict=dateClaims.length>1&&dateClaims.some(a=>bareRoastDate.test(a.text.trim()))
  const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
  for(const a of lines){
@@ -173,8 +193,13 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
     if(value)dates.push(make(value,[a,b],[...calendarReason(value),...(candidates.length!==1||dateClaims.length!==1?['date-claim-conflict']:[])]))
    }
   }
-  const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl)$/iu)
-  if(h)elevations.push(make(h[0],[a],Number(h[1])>0&&(!h[2]||Number(h[2])>=Number(h[1]))?[]:['invalid-range']))
+  if(labelledElevation.test(s)){
+   const reasons=[...(!parseExperimentalElevation(s)?['invalid-elevation']:[]),...(explicitElevationClaims.length!==1?['competing-elevation-claims']:[])]
+   elevations.push(make(s,[a],reasons))
+  }else{
+   const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl)$/iu)
+   if(h)elevations.push(make(h[0],[a],[...(Number(h[1])>0&&(!h[2]||Number(h[2])>=Number(h[1]))?[]:['invalid-range']),...(explicitElevationClaims.length?['competing-elevation-claims']:[])]))
+  }
  }
  // Never rank competing different proposed semantics using OCR confidence.
  const conflict=(p:Proposal[])=>new Set(p.map(x=>x.value.toLowerCase())).size>1?p.map(x=>({...x,status:'ambiguous' as const,reasons:[...x.reasons,'multiple-proposals']})):p
