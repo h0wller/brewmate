@@ -119,6 +119,49 @@ it('accepts each scorecard once and only releases aggregate results after the ho
   expect((await api.room(id,'e'.repeat(32),'read')).body).not.toHaveProperty('results')
 })
 
+it('rejects incomplete or wrong-method CVA-104 ballots atomically before a partial group reveal', async () => {
+  const { api,record } = fixture()
+  const third = '1'.repeat(32)
+  const pending = '2'.repeat(32)
+  expect((await api.create({...setup,target:4},true)).status).toBe(201)
+  for (const key of [a,b,third,pending]) expect((await api.room(id,key,'join')).status).toBe(200)
+  expect((await api.room(id,hostKey,'start')).status).toBe(200)
+  const card = (first:number) => ({quality:[first,5,5,5,5,5,5,5],uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true})
+  const defective = {...card(5),uneven:[true,true,false,false,false],defective:[true,false,false,false,false],defect:'phenolic'}
+  const descriptive = {intensity:Array(7).fill(4),tags:[[],[],[],[]],tagGroupsReviewed:[true,true,true,true]}
+  const before = structuredClone(record())
+  for (const invalid of [
+    [card(5)], [card(5),card(5),card(5)],
+    [card(5),{...card(5),reviewed:false}], [card(5),{...card(5),reviewed:null}],
+    [card(5),{...card(5),quality:[null,5,5,5,5,5,5,5]}],
+    [card(5),descriptive], [descriptive,descriptive],
+  ]) {
+    expect(await api.room(id,pending,'submit',invalid)).toEqual({status:422,body:{code:'invalid-ballot'}})
+    expect(record()).toEqual(before)
+  }
+  expect((await api.room(id,a,'submit',[card(6),defective])).status).toBe(200)
+  expect((await api.room(id,b,'submit',[card(9),card(5)])).status).toBe(200)
+  expect((await api.room(id,third,'submit',[card(5),card(5)])).status).toBe(200)
+  expect((await api.room(id,hostKey,'read')).body).toMatchObject({progress:{submitted:3}})
+  expect((await api.room(id,hostKey,'read')).body).not.toHaveProperty('results')
+  expect((await api.room(id,hostKey,'reveal')).status).toBe(409)
+  const revealed = await api.room(id,hostKey,'reveal',{partialConfirmed:true})
+  expect(revealed).toMatchObject({status:200,body:{results:[
+    {name:'Кения',count:3,mean:240.5/3,spread:2.75},
+    {name:'Руанда',count:3,mean:229/3,spread:8},
+  ],participantResults:[
+    {number:1,count:2,mean:75.375},{number:2,count:2,mean:80.375},
+    {number:3,count:2,mean:79},{number:4,count:0,mean:null},
+  ]}})
+  expect(revealed.body).not.toHaveProperty('descriptiveResults')
+  const guest = await api.room(id,third,'read')
+  expect(guest.body).toMatchObject({results:[
+    {count:3,mean:240.5/3,spread:2.75},{count:3,mean:229/3,spread:8},
+  ]})
+  expect(guest.body).not.toHaveProperty('participantResults')
+  expect(guest.body).not.toHaveProperty('descriptiveResults')
+})
+
 it('allows explicit partial reveal with real response counts and host-only individual summaries', async () => {
   const { api } = fixture()
   const pending = '1'.repeat(32)
