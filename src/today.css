@@ -215,7 +215,7 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 /* Give the first cup and its alternatives room without crowding short screens. */
 @media (max-width: 360px) {
   [data-recipe-study] .today-workspace[data-first-cup]:not(:has(.first-bag form)) {
-    --today-space: clamp(0px, (100svh - 528px - env(safe-area-inset-bottom)) / 10, 4px);
+    --today-space: clamp(0px, (100svh - 528px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 10, 4px);
     gap: calc(8px + var(--today-space));
   }
   [data-recipe-study] .today-workspace[data-first-cup] .first-bag.card {
