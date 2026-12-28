@@ -91,14 +91,15 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  // Offer only a single labelled, literal country. A second origin claim
  // prevents selection even if its value or geometry cannot be verified.
  const origins:Proposal[]=[]
- const originClaims=input.filter(a=>/^\s*(?:страна|country|origin|происхождение)\s*[:：]/iu.test(a.text))
+ const labelledCountry=/^\s*(?:страна(?: происхождения)?|country(?: of origin)?|origin|происхождение)[ \t]*[:：][ \t]*/iu
+ const originClaims=input.filter(a=>labelledCountry.test(a.text))
  const dateClaims=input.filter(a=>roastDateClaim.test(a.text))
  const singleOriginClaims=input.filter(a=>singleOrigin.test(a.text.trim()))
  const bareDateConflict=dateClaims.length>1&&dateClaims.some(a=>bareRoastDate.test(a.text.trim()))
  const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
  for(const a of lines){
   const s=a.text.trim()
-  const country=s.match(/^страна[ \t]*:[ \t]*(.+)$/iu)?.[1]
+  const country=labelledCountry.test(s)?s.replace(labelledCountry,''):undefined
   if(country&&plainCountry(country)){
    const competing=originClaims.length!==1||lines.some(b=>b.text.trim().toLowerCase()!==country.toLowerCase()&&plainCountry(b.text.trim()))
    origins.push(make(country,[a],competing?['multiple-proposals']:[]))

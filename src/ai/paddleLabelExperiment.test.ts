@@ -9,9 +9,27 @@ describe('experimental geometry to editable fields',()=>{
    {field:'origin',literal:'Колумбия',evidence:text,patch:{origin:'Колумбия'}},
   ])
  })
- it.each(['Колумбия','Регион: Колумбия','Country: Colombia','Страна: Гуджи','Страна: Кoлумбия',
+ it.each(['Колумбия','Регион: Колумбия','Region: Colombia','Country of manufacture: Colombia','Страна производства: Колумбия','Страна: Гуджи','Страна: Кoлумбия',
   'Страна: Колумбия / Кения','Страна: Колумбия…','Страна:\nКолумбия','Обжарено в Колумбии'])('does not infer a country from %s',text=>{
   expect(collectExperimentalChoices(result(line(text,100))).filter(x=>x.field==='origin')).toEqual([])
+ })
+ it.each([
+  ['Country: Colombia','Colombia'],['COUNTRY OF ORIGIN: ETHIOPIA','ETHIOPIA'],
+  ['Origin: Colombia','Colombia'],['Страна происхождения: Эфиопия','Эфиопия'],
+  ['Происхождение: Колумбия','Колумбия'],
+ ])('offers only explicitly labelled literal countries: %s',(row,literal)=>{
+  expect(collectExperimentalChoices(result(line(row,100))).filter(x=>x.field==='origin')).toEqual([
+   {field:'origin',literal,evidence:row,patch:{origin:literal}},
+  ])
+ })
+ it.each(['Origin: Guji','Origin: Guji, Ethiopia','Country: Colоmbia','Origin: 1014 France Street, New Orleans','Made in Colombia','Roasted in Ethiopia','Rwanda’s Finest','Country: Colombia…'])('refuses nonliteral or non-origin values: %s',row=>{
+  expect(collectExperimentalChoices(result(line(row,100))).filter(x=>x.field==='origin')).toEqual([])
+ })
+ it('refuses competing explicit claims across languages without guessing equivalence',()=>{
+  for(const other of ['Country: Ethiopia','Country: Colombia','COUNTRY OF ORIGIN: KENYA','Страна происхождения: Кения']){
+   const choices=collectExperimentalChoices(result(line('Страна: Колумбия',100),line(other,150))).filter(x=>x.field==='origin')
+   expect(choices).toHaveLength(2); expect(choices.every(x=>!x.patch)).toBe(true)
+  }
  })
  it('withholds uncertain, cropped and conflicting country choices',()=>{
   const text='Страна: Колумбия'
