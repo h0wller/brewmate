@@ -977,48 +977,116 @@ for(const width of [320,390]) {
     const cups=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')??'[]'))
     expect(cups).toHaveLength(1);expect(cups[0].durationS).toBeGreaterThan(1)
   })
-  test(`timer control reconnect cannot be accidentally cancelled at ${width}px`,async({page})=>{
+  test(`timer control reconnect cannot be accidentally cancelled at ${width}px`,async({page},info)=>{
     await setup(page,width,'v60',true)
+    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+    const scale = page.locator('.scale-inline')
+    const summary = scale.locator('> summary')
+    const legacy = button(page,/LFSmart Scale/)
+    const assertConnected = async () => {
+      if (study) {
+        await expect(summary).toBeVisible()
+        await expect(summary).toContainText('нет данных')
+        await expect(legacy).toHaveCount(0) // The device label is not a disconnect control.
+      } else {
+        await expect(legacy).toBeVisible()
+        await expect(legacy).toBeEnabled()
+      }
+    }
+    const assertDeviceIdentity = async () => {
+      if (!study) return
+      await expect(scale).not.toHaveAttribute('open','')
+      await summary.click()
+      await expect(scale).toHaveAttribute('open','')
+      await expect(scale.getByText('LFSmart Scale',{exact:true})).toBeVisible()
+      await summary.click()
+      await expect(scale).not.toHaveAttribute('open','')
+    }
+    const assertMass = async (g:number) => {
+      if (study) {
+        await expect(page.locator('.now')).toContainText(`Сейчас ${g.toFixed(1)} г`)
+        await expect(summary).toContainText('на связи')
+        await expect(summary).not.toContainText(`${g.toFixed(1)} г`)
+      } else await expect(page.locator('.scaleWeight')).toContainText(g.toFixed(1))
+    }
     await button(page,/Подключить весы/).click()
-    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    await assertConnected()
+    await assertDeviceIdentity()
     await button(page,'Старт').click()
     await series(page,[5,10])
     expect(await timerWitness(page,'connectionCount')).toBe(1)
     await timerWitness(page,'lost')
-    const waiting=button(page,/LFSmart Scale/)
-    await expect(waiting).toBeDisabled() // RED: tapping old lost-connection chip disconnects.
-    await expect(waiting).toContainText(/переподключение/i)
+    const waiting=study ? summary : legacy
+    if (study) {
+      await expect(waiting).toContainText('поиск связи')
+      await expect(scale).not.toHaveAttribute('open','')
+    } else {
+      await expect(waiting).toBeDisabled() // RED: tapping old lost-connection chip disconnects.
+      await expect(waiting).toContainText(/переподключение/i)
+    }
     await waiting.scrollIntoViewIfNeeded()
     const box=(await waiting.boundingBox())!
     await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
+    if (study) {
+      await expect(scale).toHaveAttribute('open','') // Opening details must not abort the pending reconnection.
+      await expect(scale.getByText('LFSmart Scale',{exact:true})).toBeVisible()
+      await expect(button(page,'Отключить весы')).toBeVisible()
+      await expect(button(page,'Обнулить')).toBeDisabled()
+      await expect(button(page,'Подключить заново')).toHaveCount(0)
+      await summary.click()
+      await expect(scale).not.toHaveAttribute('open','')
+      await expect(summary).toContainText('поиск связи')
+      await page.screenshot({path:info.outputPath('reconnect-pending.png')})
+    }
     await page.clock.runFor(2200)
     expect(await timerWitness(page,'connectionCount')).toBe(2)
-    await expect(waiting).toBeEnabled()
-    await notify(page,25);await expect(page.locator('.scaleWeight')).toContainText('25.0')
+    await assertConnected()
+    await assertDeviceIdentity()
+    await notify(page,25);await assertMass(25)
     await timerWitness(page,'lost')
+    if (study) await summary.click()
     await button(page,'Отключить весы').click()
     await page.clock.runFor(2200)
     expect(await timerWitness(page,'connectionCount')).toBe(2)
     await button(page,/Подключить весы/).click()
-    await expect(waiting).toBeEnabled()
+    await assertConnected()
     expect(await timerWitness(page,'connectionCount')).toBe(3)
     await timerWitness(page,'failNextConnect')
     await timerWitness(page,'lost')
     await page.clock.runFor(2200)
+    if (study) {
+      await expect(summary).toContainText('не подключены')
+      await expect(summary).not.toContainText('поиск связи')
+      await summary.click()
+      await expect(scale).toHaveAttribute('open','')
+      await expect(button(page,'Обнулить')).toBeDisabled()
+      await page.screenshot({path:info.outputPath('reconnect-failed.png')})
+    }
     await expect(button(page,'Подключить заново')).toBeEnabled()
     await button(page,'Подключить заново').click()
-    await expect(waiting).toBeEnabled()
+    await assertConnected()
     expect(await timerWitness(page,'connectionCount')).toBe(5)
-    await notify(page,35);await expect(page.locator('.scaleWeight')).toContainText('35.0')
+    await notify(page,35);await assertMass(35)
     await expect(button(page,'Пауза')).toBeEnabled()
+    await page.screenshot({path:info.outputPath('reconnect-restored.png')})
   })
-  test(`timer control future mass target is not a past timed step at ${width}px`,async({page})=>{
+  test(`timer control future mass target is not a past timed step at ${width}px`,async({page},info)=>{
     await setup(page,width,'v60',true)
+    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
     await button(page,/Подключить весы/).click()
-    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    if (study) {
+      const scale=page.locator('.scale-inline')
+      const summary=scale.locator('> summary')
+      await expect(summary).toContainText('нет данных')
+      await summary.click()
+      await expect(scale.getByText('LFSmart Scale',{exact:true})).toBeVisible()
+      await summary.click()
+      await expect(scale).not.toHaveAttribute('open','')
+    } else await expect(button(page,/LFSmart Scale/)).toBeVisible()
     await button(page,'Старт').click()
     await series(page,[235,240])
-    await expect(page.locator('.brew-clock .now')).toContainText('сейчас 240.0 г')
+    const massText = study ? 'Сейчас 240.0 г' : 'сейчас 240.0 г'
+    await expect(page.locator('.brew-clock .now')).toContainText(massText)
     const steps=page.getByRole('region',{name:'План рецепта'}).getByRole('listitem')
     // Inspect weight and classes atomically: polling a negative class assertion
     // could pass only after the live reading expires.
@@ -1026,13 +1094,21 @@ for(const width of [320,390]) {
       now:document.querySelector('.brew-clock .now')?.textContent,
       rows:[...document.querySelectorAll('.pour-plan .steps li')].map(el=>({className:el.className,current:el.getAttribute('aria-current')})),
     }))
-    expect(snapshot.now).toContain('сейчас 240.0 г')
+    expect(snapshot.now).toContain(massText)
     expect(snapshot.rows[0].current).toBe('step')
     expect(snapshot.rows[1].className).not.toMatch(/\b(?:done|past)\b/) // RED while weight is actually fresh.
     expect(snapshot.rows[2].className).not.toMatch(/\b(?:done|past)\b/)
+    if (study) {
+      await expect(page.locator('.scale-inline > summary')).not.toContainText('240.0 г')
+      await page.locator('.guided-plan-sheet > summary').click()
+      await expect(steps.nth(0)).toBeVisible()
+      await expect(steps.nth(0)).toHaveAttribute('aria-current','step')
+    }
+    await page.screenshot({path:info.outputPath('future-mass-not-past.png'),fullPage:true})
     await page.clock.fastForward(46000)
     await expect(steps.nth(0)).toHaveClass(/\bpast\b/)
     await expect(steps.nth(1)).toHaveAttribute('aria-current','step')
     await expect(steps.nth(2)).not.toHaveClass(/\b(?:done|past)\b/)
+    await page.screenshot({path:info.outputPath('timed-step-advanced.png'),fullPage:true})
   })
 }
