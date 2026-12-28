@@ -1,4 +1,5 @@
 import type { GrinderProfile } from '../../types'
+import { matchRecipeGrinder } from '../../grinders/recipeSetting'
 import { smartSettingFor } from '../../grinders/profile'
 import { SIZE_LABEL } from '../../grinders/size'
 import type { GrindSize } from '../../grinders/size'
@@ -19,9 +20,9 @@ export function grinderCalibrationAdvice(profile: GrinderProfile, recipe?: Recip
     `Уровень помола: ${SIZE_LABEL[size]} (крупность ${coarseness.toFixed(1)} по общей шкале 0–6, не клики).`,
   ]
   const recipeGrinderId = grind.grinder?.id
-  const activeGrinderId = profile.grinder?.id
-  const sameGrinder = !!recipeGrinderId && !!activeGrinderId && recipeGrinderId === activeGrinderId
-  const differentGrinder = !!recipeGrinderId && !!activeGrinderId && recipeGrinderId !== activeGrinderId
+  const match = matchRecipeGrinder(grind.grinder, profile.grinder)
+  const sameGrinder = match === 'same'
+  const differentGrinder = match === 'different'
   if (grind.setting && sameGrinder) {
     lines.push(`В рецепте сохранена настройка: ${grind.setting}.`)
   } else if (grind.setting && differentGrinder) {
@@ -29,6 +30,10 @@ export function grinderCalibrationAdvice(profile: GrinderProfile, recipe?: Recip
     lines.push(`В рецепте сохранена настройка для ${grind.grinder?.label ?? recipeGrinderId}: ${grind.setting}. Её не переносим на ${activeGrinder.label ?? activeGrinder.id}.`)
     const calibrated = smartSettingFor(profile, size, coarseness)
     if (calibrated) lines.push(`Ориентир по калибровке ${activeGrinder.label ?? activeGrinder.id}: ${calibrated} (проверьте по вкусу и протоку).`)
+  } else if (grind.setting && match === 'unconfirmed') {
+    lines.push(`В рецепте сохранена настройка ${grind.setting} для другого или неизвестного экземпляра. Профиль кофемолки не подтверждён; не применяю настройку автоматически.`)
+    const calibrated = smartSettingFor(profile, size, coarseness)
+    if (calibrated) lines.push(`Отдельный ориентир по текущей калибровке: ${calibrated}.`)
   } else if (grind.setting && !recipeGrinderId) {
     lines.push(`В рецепте сохранена настройка ${grind.setting}, но кофемолка в рецепте не указана: неизвестно, для какой модели она подходит. Не применяю её как настройку текущей кофемолки.`)
     if (profile.grinder) {

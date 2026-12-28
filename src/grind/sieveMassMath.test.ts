@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { measureSieveMass, type SieveMassInput } from './sieveMass'
+import { measureSieveMass, type SieveMassInput } from './sieveMassMath'
 const base: SieveMassInput = { mesh: '500', sample: '20', passed: '2,4', retained: '17.6' }
 describe('measured sieve fraction', () => {
   it('accepts arbitrary positive mesh and both decimal separators, computes mass proportion', () => {

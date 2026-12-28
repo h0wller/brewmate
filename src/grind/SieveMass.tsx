@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { measureSieveMass, type SieveMassInput, type SieveMassResult } from './sieveMass'
+import { measureSieveMass, type SieveMassInput, type SieveMassResult } from './sieveMassMath'
 import { sameGrindWitness, type GrindProfileWitness } from './store'
 
 const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 3, useGrouping: false })
