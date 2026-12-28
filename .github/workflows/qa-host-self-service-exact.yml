@@ -1,4 +1,4 @@
-name: QA-only Telegram pending-provider RED and isolated SQL
+name: QA-only Telegram exact checkpoint GREEN
 on:
   push:
     branches: [checkpoint/qa-host-self-service-exact]
@@ -6,54 +6,66 @@ on:
 permissions:
   contents: read
 jobs:
-  verify-baseline:
+  verify-telegram:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
-          path: service
+          ref: '096995076879cc0f8b89c0cb49a5104d5fa75731'
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 'ee027c196fb3ef5385de06dc116284a94a69b847'
-          path: candidate
-          persist-credentials: false
-      - name: Verify exact candidate before copying tests only
-        working-directory: candidate
+      - name: Verify exact candidate before execution
         run: |
-          test "$(git rev-parse HEAD)" = 'ee027c196fb3ef5385de06dc116284a94a69b847'
-          test "$(git rev-parse HEAD^{tree})" = '4c5b543def1767a46f9c0964d81bd396c0cdfaba'
+          test "$(git rev-parse HEAD)" = '096995076879cc0f8b89c0cb49a5104d5fa75731'
+          test "$(git rev-parse HEAD^{tree})" = '9346f1aa4d4858288a5cb621564e2af597e27bd7'
           git show -s --format='%H %T %s'
-          cp ../service/qa/room-cva/host-provider-boundary-red.test.ts src/cupping/hostAuth.provider-boundary.test.ts
-          cp ../service/qa/room-cva/host-telegram-security.sql qa/room-cva/host-telegram-security.sql
-          git status --short
-          test -z "$(git diff --name-only)"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
         id: deps
-        working-directory: candidate
-      - name: Expect RED for disabled pending Telegram callback on unchanged baseline
-        working-directory: candidate
-        run: npm test -- src/cupping/hostAuth.provider-boundary.test.ts
+      - name: Focused units including RED regression, server and inherited provider boundaries
+        run: npm test -- server/cuppingTelegram.test.ts server/cuppingDeployment.test.ts src/cupping/hostAuth.test.ts src/cupping/hostAuth.provider-boundary.test.ts src/cupping/hostOAuthReturn.test.ts
+      - name: Focused lint and production presentation build
+        run: |
+          npm run lint -- src/cupping/CuppingStart.tsx src/cupping/hostAuth.ts src/cupping/hostOAuthReturn.ts src/cupping/hostAuth.provider-boundary.test.ts src/cupping/hostOAuthReturn.test.ts src/cupping/roomClient.ts server/cuppingDeployment.ts server/cuppingTelegram.test.ts qa/room-cva/self-service-oauth.pw.ts qa/room-cva/vite.room.config.ts
+          VITE_BM_RECIPE_STUDY=1 npm run build
       - name: Run real isolated PostgreSQL migrations with synthetic Auth users
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        working-directory: candidate
         run: |
           set -euo pipefail
           db=$(docker run -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine)
           trap 'docker rm -fv "$db" >/dev/null' EXIT
-          for i in {1..60}; do docker exec "$db" pg_isready -U postgres >/dev/null && break; sleep 1; done
-          docker exec "$db" psql -v ON_ERROR_STOP=1 -U postgres -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);"
-          cat experiments/cupping-room/{deployment-storage,host-accounts,host-self-service,host-telegram}.sql - <<'SQL' | docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres
+          ready=false
+          for i in {1..60}; do if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then ready=true; break; fi; sleep 1; done
+          test "$ready" = true
+          docker exec "$db" psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -U postgres -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);"
+          cat experiments/cupping-room/{deployment-storage,host-accounts,host-self-service,host-telegram}.sql - <<'SQL' | docker exec -i "$db" psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -U postgres
           INSERT INTO bm_cupping_v1.access VALUES (encode(sha256(convert_to(repeat('ab',32),'UTF8')),'hex'));
           INSERT INTO auth.users VALUES ('a0000000-0000-4000-8000-000000000001','host@example.test');
           INSERT INTO bm_cupping_v1.hosts(user_id,expires_at) VALUES ('a0000000-0000-4000-8000-000000000001','infinity');
           SQL
           for file in qa/room-cva/{host-security,host-self-service-security,host-telegram-security}.sql; do
-            docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres < "$file"
+            docker exec -i "$db" psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -U postgres < "$file"
             echo "PASS: $file"
           done
+      - name: Install Chromium and WebKit
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        id: browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Install pinned QR decoder for local QA only
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        id: qr
+        run: npm install --prefix "$RUNNER_TEMP/host-qa" --no-audit --no-fund jsqr@1.4.0
+      - name: Synthetic provider browser paths on local HTTP only
+        if: ${{ !cancelled() && steps.qr.outcome == 'success' }}
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: BM_QA_JSQR="$RUNNER_TEMP/host-qa/node_modules/jsqr/dist/jsQR.js" npx playwright test -c playwright.room-self-service.config.ts --grep 'Telegram|Google PKCE returns|Google-only|Google cancel.*320|Google reload.*320' --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telegram-exact-checkpoint-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 1
