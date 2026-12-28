@@ -153,9 +153,9 @@ if(ms>=4700&&ms<RECOVER_END){const lead=ease((ms-4700)/135),relax=1-ease((ms-WAL
 drawWalk(a,ms);
 // No pointer tracking: this is a finite authored eye movement towards the viewer.
 compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();settle()}},()=>{});}
-let previous="",stay=false,pendingTimer=0,disposed=false,idleTimer=0;
+let previous="",stay=false,pendingTimer=0,disposed=false,idleTimer=0,staticTimer=0;
 const seen=new Set();
-function stopMotion(){clearTimeout(pendingTimer);clearTimeout(idleTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();}
+function stopMotion(){clearTimeout(pendingTimer);clearTimeout(idleTimer);clearTimeout(staticTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();}
 function hide(){stopMotion();companion.hidden=true;}
 function park(){
   const slot=dock(),r=slot?.getBoundingClientRect();
@@ -182,7 +182,13 @@ function tryShow(){
   if(!a||typeof DOMPoint==='undefined'){settle();return;}
   if(seen.has(previous)){settle();return;}
   stopMotion();placeCompare(a);
-  if(reduced.matches||typeof companion.animate!=='function'){seen.add(previous);settle();return;}
+  if(reduced.matches||typeof companion.animate!=='function'){
+    seen.add(previous);
+    // Keep the real action indicated long enough to read, without any motion.
+    // A non-staying cue then rests in the shared dock, never vanishes.
+    if(!stay)staticTimer=setTimeout(settle,1800);
+    return;
+  }
   noticeCompare();
 }
 function schedule(){clearTimeout(pendingTimer);if(previous&&!seen.has(previous)&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
