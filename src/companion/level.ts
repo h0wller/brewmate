@@ -16,7 +16,7 @@ export const loadSkillLevel = (): SkillLevel => {
 export const saveSkillLevel = (l: SkillLevel): boolean => {
   try {
     localStorage.setItem(KEY, l)
-    window.dispatchEvent(new Event(SKILL_LEVEL_CHANGED))
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(SKILL_LEVEL_CHANGED))
     return true
   } catch (e) {
     reportStorageError(KEY, e)
