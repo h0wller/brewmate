@@ -1,3 +1,4 @@
+import { calibrationField } from './grinder-helpers'
 import { expect,test,type Page } from '@playwright/test'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
 import { readFile } from 'node:fs/promises'
@@ -57,12 +58,13 @@ test('import adopts committed baseline; subsequent creation persists after reloa
 
 test('guarded profile edits persist twice and stale tab cannot overwrite',async({page,context})=>{
   await page.goto('/#/grinder')
+  await page.getByRole('button',{name:'1Zpresso JX',exact:true}).click()
   const other=await context.newPage();await other.goto('/#/grinder')
-  const field=page.locator('.attrRow').filter({hasText:'средний'}).getByRole('textbox').first()
+  const field=await calibrationField(page,'medium')
   await field.fill('22 клика');await field.fill('24 клика')
   const raw=await read(page,PKEY);expect(JSON.parse(raw!).calibration.medium).toBe('24 клика')
-  await other.locator('.attrRow').filter({hasText:'средний'}).getByRole('textbox').first().fill('15 кликов')
+  await (await calibrationField(other,'medium')).fill('15 кликов')
   await expect(other.getByRole('alert')).toBeVisible()
   expect(await read(page,PKEY)).toBe(raw)
-  await page.reload();await expect(field).toHaveValue('24 клика')
+  await page.reload();await calibrationField(page,'medium');await expect(field).toHaveValue('24 клика')
 })

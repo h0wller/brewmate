@@ -1,3 +1,4 @@
+import { openSection } from './grinder-helpers'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { methodSteps } from '../src/beans/engine'
 import type { BrewLog, Grind, GrinderProfile, Recipe } from '../src/types'
@@ -602,7 +603,8 @@ for (const width of [320, 390]) {
     await dismiss(page)
     const raw = () => page.evaluate(() => [localStorage.getItem('brewmate.grinder.v1'), localStorage.getItem('brewmate.recipes.v1')])
     const before = await raw()
-    await page.getByPlaceholder('Comandante, Timemore, 1Zpresso…').fill('Comandante C40')
+    await openSection(page, 'catalog')
+    await page.getByPlaceholder('Comandante, Timemore…').fill('Comandante C40')
     await button(page, 'Comandante C40').click()
     expect(await raw()).toEqual(before)
     await openTimer(page, saved.id)
@@ -610,6 +612,7 @@ for (const width of [320, 390]) {
     await page.goto('/#/grinder')
     const name = page.getByPlaceholder('Например, домашняя C40')
     page.on('dialog', d => d.accept())
+    await openSection(page, 'rename')
     await name.fill('Дача')
     expect(await raw()).toEqual(before)
     await button(page, 'Применить имя').click()

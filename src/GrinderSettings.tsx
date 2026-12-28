@@ -1,5 +1,8 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { GrinderProfile } from './types'
+import { METHODS } from './beans/engine'
+import { isApproximateSetting } from './grind/setting'
+import { sameGrinderProfile } from './grinders/grind'
 import { findGrinder, searchGrinders } from './grinders/catalog'
 import { GRIND_SIZES, SIZE_LABEL } from './grinders/size'
 import type { GrindSize } from './grinders/size'
@@ -8,6 +11,13 @@ import { factoryCalibration, GRINDER_KEY, hasCalibration, withGrinder, withRedCl
 import { stableJson } from './sync/merge'
 import { GrinderConverter } from './GrinderConverter'
 import { clickableProps } from './a11y'
+import './grinderSettings.css'
+
+// Which ranges BrewMate plans each method on by default; not a grinder measurement.
+const methodsFor = (size: GrindSize) => Object.values(METHODS).filter(m => m.size === size).map(m => m.label).join(', ')
+
+// What the dial itself counts in; an unknown model or a custom grinder keeps the owner's own notation.
+const SCALE_WORD: Record<string, string> = { 'кл.': 'клики', 'дел.': 'деления', 'ст.': 'ступени', 'об.': 'обороты', 'мкм': 'микрометры' }
 
 export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpenGrindHelp }: {
   profile: GrinderProfile
@@ -16,9 +26,16 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
   onBack: () => void
   onOpenGrindHelp: () => void
 }) {
+  const [catalogOpen, setCatalogOpen] = useState(false)
+  const [size, setSize] = useState<GrindSize>('medium_fine')
+  const focusHeading = useRef(false)
+  const valueInput = useRef<HTMLInputElement>(null)
+  const sizeId = useId()
+  const searchId = useId()
+  const customId = useId()
   const [q, setQ] = useState('')
   const [custom, setCustom] = useState('')
-  const [showConverter, setShowConverter] = useState(false)
+  const [transfer, setTransfer] = useState(false)
   const [nameDraft, setNameDraft] = useState<{ label: string; profile: string; raw: string | null | undefined }>()
   const [nameError, setNameError] = useState('')
   const [modeError, setModeError] = useState('')
@@ -33,9 +50,15 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
   const setGrinder = (id: string, label: string) => {
     setModeError('')
     if (id !== 'custom' && profile.grinder?.id === id) return
-    if (profile.grinder && profile.grinder.id !== id && hasCalibration(profile)
+    // Two different custom names are two different grinders.
+    const otherCustom = id === 'custom' && profile.grinder?.id === 'custom' && profile.grinder.label !== label
+    const next = otherCustom ? { calibration: {}, grinder: { id, label } } : withGrinder(profile, id, label)
+    // Values without a grinder (after a reset) are dropped by the choice too, so ask.
+    if ((profile.grinder?.id !== id || otherCustom) && hasCalibration(profile)
       && !window.confirm('Настройки помола прежней кофемолки будут сброшены. Продолжить?')) return
-    onChange(withGrinder(profile, id, label))
+    focusHeading.current = true
+    if (!onChange(next)) { focusHeading.current = false; return }
+    setCatalogOpen(false); setNameDraft(undefined); setNameError('')
     setQ(''); setCustom('')
   }
 
@@ -55,7 +78,25 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
     onChange({ ...profile, calibration: factoryCalibration(profile.grinder.id, profile.redClix) })
   }
 
+  const reset = () => {
+    setModeError('')
+    if (!window.confirm(`Отключить кофемолку «${profile.grinder?.label ?? current}»? Рецепты и записи не изменятся. Настройки помола останутся здесь, но сбросятся при выборе модели.`)) return
+    if (!onChange({ ...profile, grinder: undefined, redClix: undefined })) return
+    setCatalogOpen(false); cancelName(); setQ(''); setCustom('')
+  }
+
   const model = findGrinder(profile.grinder?.id)
+  const connected = sameGrinderProfile(profile.grinder, profile.grinder)
+  const isModelName = (name: string) => !!model && [model.id, model.label, ...(model.aliases ?? [])]
+    .some(x => x.toLowerCase() === name.trim().toLowerCase())
+  const value = profile.calibration[size] ?? ''
+  const drogheria = profile.grinder?.id === 'eureka-drogheria'
+  const unit = drogheria ? 'дел.' : getGrinderScale(profile.grinder?.id)?.unit
+  const scaleWord = (unit && SCALE_WORD[unit]) || 'как на твоей шкале'
+  const filled = GRIND_SIZES.filter(s => profile.calibration[s])
+  const headingRef = (el: HTMLHeadingElement | null) => {
+    if (el && focusHeading.current) { focusHeading.current = false; el.focus() }
+  }
   const cancelName = () => {
     setNameDraft(undefined)
     setNameError('')
@@ -84,9 +125,11 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
       setNameError('Профиль кофемолки изменился. Отмени правку. Если данные изменены в другой вкладке, обнови страницу.')
       return
     }
-    const reset = hasCalibration(profile)
-    if (reset && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
-    if (!onChange({ ...profile, grinder: { id: model.id, label, profileId: crypto.randomUUID() }, calibration: reset ? {} : profile.calibration })) {
+    const drop = hasCalibration(profile)
+    if (drop && !window.confirm('При смене профиля настройки помола будут сброшены. Продолжить?')) return
+    focusHeading.current = !connected
+    if (!onChange({ ...profile, grinder: { id: model.id, label, profileId: crypto.randomUUID() }, calibration: drop ? {} : profile.calibration })) {
+      focusHeading.current = false
       setNameError('Не удалось применить имя. Черновик остался.')
       return
     }
@@ -107,123 +150,138 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
     cancelName()
   }
 
-  return (
-    <div>
-      <button className="back" onClick={onBack}>← Назад</button>
-      <h1>Моя кофемолка 🔧</h1>
-
-      <div className="card" {...clickableProps(onOpenGrindHelp)}>
-        <div className="grow">
-          <div>📷 Проверить помол по фото</div>
-          <div className="meta">Приложение измерит частицы и скажет, крупнее или мельче; по замерам выучит твою шкалу</div>
-        </div>
-        <span style={{ color: '#4b8ef1', fontSize: 14 }}>открыть →</span>
-      </div>
-
-      <div className="card" style={{ cursor: 'default', display: 'block' }}>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <div className="grow">
-            <div>{current ?? 'Не выбрана'}</div>
-            <div className="meta">
-              {current ? 'Рецепты и рекомендации будут подставлять твои настройки' : 'Выбери из списка или добавь свою'}
-            </div>
-          </div>
-          {current && (
-            <button className="x" aria-label="Сбросить кофемолку"
-              onClick={() => { setModeError(''); onChange({ ...profile, grinder: undefined, redClix: undefined }) }}>×</button>
-          )}
-        </div>
-        {model && <>
-          <label>Имя профиля кофемолки
-            <input maxLength={120} placeholder="Например, домашняя C40"
-              value={nameDraft?.label ?? profile.grinder?.label ?? ''}
-              onChange={event => editName(event.target.value)} />
-          </label>
-          <span className="small">Для проб V60 задайте имя перед сохранением рецепта. Применение другого имени создаёт новый профиль, даже если вернуть прежнее имя.</span>
-          {nameDraft && <div className="lotChips" style={{ flexWrap: 'wrap' }}>
-            <button type="button" className="chip" disabled={!nameDraft.label.trim()} onClick={applyName}>Применить имя</button>
-            <button type="button" className="chip" onClick={cancelName}>Отменить правку имени</button>
-          </div>}
-          {nameError && <p className="small" role="alert">{nameError}</p>}
-        </>}
-        {isComandante && (
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #2c2c31' }}>
-            <button
-              type="button"
-              className={'chip' + (profile.redClix ? ' on' : '')}
-              onClick={toggleRedClix}
-            >
-              {profile.redClix ? '🔴 Red Clix включен (клики ×2)' : '⚪️ Red Clix (удваивает клики)'}
-            </button>
-            {modeError && <p className="small" role="alert">{modeError}</p>}
-          </div>
-        )}
-      </div>
-
-      <div style={{ margin: '12px 0' }}>
-        <button
-          type="button"
-          className="btn secondary"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, margin: 0 }}
-          onClick={() => setShowConverter(s => !s)}
-        >
-          🔄 {showConverter ? 'Скрыть конвертер помола' : 'Конвертер помола (ориентировочно)'}
-        </button>
-        {showConverter && (
-          <div style={{ marginTop: 10 }}>
-            <GrinderConverter
-              defaultTo={profile.grinder?.id}
-              targetRedClix={profile.redClix}
-              onClose={() => setShowConverter(false)}
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="small">Найти в каталоге</div>
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Comandante, Timemore, 1Zpresso…" />
-      <div className="lotChips" style={{ flexWrap: 'wrap' }}>
-        {results.map(g => (
-          <button key={g.id} className={'chip' + (profile.grinder?.id === g.id ? ' on' : '')}
-            onClick={() => setGrinder(g.id, g.label)}>{g.label}</button>
-        ))}
-        {results.length === 0 && <div className="small" style={{ margin: 0 }}>Такой нет в каталоге — добавь ниже.</div>}
-      </div>
-
-      <div className="small">Нет в списке? Своя кофемолка</div>
-      <div className="row">
-        <input value={custom} onChange={e => setCustom(e.target.value)} placeholder="Название, например Kingrinder K6" />
-        <button className="btn secondary" style={{ width: 'auto', margin: 0, padding: '10px 14px' }}
-          disabled={!custom.trim()} onClick={() => setGrinder('custom', custom.trim())}>Добавить</button>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '14px 0 6px' }}>
-        <div className="small" style={{ margin: 0 }}>Твои настройки для каждого уровня помола</div>
-        {hasPreset && (
-          <button
-            type="button"
-            className="chip"
-            style={{ background: '#2c2c31', color: '#4b8ef1', fontSize: 13, padding: '4px 10px' }}
-            onClick={fillDefaults}
-          >
-            ⚡️ Подставить ориентиры
-          </button>
-        )}
-      </div>
-      <div className="small" style={{ marginTop: 0 }}>
-        У разных моделей разные шкалы и жернова, поэтому точный перевод между кофемолками невозможен.
-        Впиши, что ставишь на своей для каждого уровня — BrewMate подставит это в рецепты и рекомендации.
-        Для известных моделей есть ориентиры («≈»): это усреднённые значения без замеров, твои настройки всегда главнее.
-        Заполнять все уровни не обязательно.
-      </div>
-      {GRIND_SIZES.map(size => (
-        <div className="attrRow" key={size}>
-          <span className="lbl">{SIZE_LABEL[size]}</span>
-          <input style={{ width: 150, minHeight: 44, color: 'var(--bmux-text)', background: 'var(--bmux-surface)' }} value={profile.calibration[size] ?? ''}
-            onChange={e => setCal(size, e.target.value)} aria-label={SIZE_LABEL[size]} placeholder={profile.grinder?.id === 'eureka-drogheria'
-              ? 'Деления шкалы' : getGrinderScale(profile.grinder?.id)?.unit === 'кл.' ? 'напр. 22 клика' : 'Своя настройка'} />
-        </div>
+  const catalog = <>
+    <label className="small grinder-search-label" htmlFor={searchId}>Найти в каталоге</label>
+    <input id={searchId} value={q} onChange={e => setQ(e.target.value)} placeholder="Comandante, Timemore…" />
+    <div className="lotChips" style={{ flexWrap: 'wrap' }}>
+      {results.map(g => (
+        <button type="button" key={g.id} className={'chip' + (profile.grinder?.id === g.id ? ' on' : '')}
+          onClick={() => setGrinder(g.id, g.label)}>{g.label}</button>
       ))}
+      {results.length === 0 && <div className="small" style={{ margin: 0 }}>Такой нет в каталоге — добавь ниже.</div>}
+    </div>
+    <label className="small grinder-search-label" htmlFor={customId}>Нет в списке? Своя кофемолка</label>
+    <div className="row">
+      <input id={customId} value={custom} onChange={e => setCustom(e.target.value)} placeholder="Например, Kingrinder K6" />
+      <button type="button" className="btn secondary grinder-add"
+        disabled={!custom.trim()} onClick={() => setGrinder('custom', custom.trim())}>Добавить</button>
+    </div>
+  </>
+
+  const draftName = nameDraft?.label.trim() ?? ''
+  const genericName = !!draftName && isModelName(draftName)
+  const nameForm = <>
+    <label>Имя профиля кофемолки
+      <input maxLength={120} placeholder="Например, домашняя C40"
+        value={nameDraft?.label ?? profile.grinder?.label ?? ''}
+        onChange={event => editName(event.target.value)} />
+    </label>
+    {genericName && <p className="small">Это название модели. Дай своё, например «Домашняя».</p>}
+    {(nameDraft || !connected) && <div className="lotChips" style={{ flexWrap: 'wrap' }}>
+      <button type="button" className={connected ? 'chip' : 'btn'} disabled={!draftName || genericName} onClick={applyName}>{connected ? 'Применить имя' : 'Создать профиль'}</button>
+      {nameDraft && <button type="button" className="chip" onClick={cancelName}>Отменить правку имени</button>}
+    </div>}
+    {nameError && <p className="small" role="alert">{nameError}</p>}
+  </>
+
+  return (
+    <div className="grinder-settings">
+      <button type="button" className="back" onClick={onBack}>← Назад</button>
+      <h1>Моя кофемолка</h1>
+
+      <section className="grinder-profile">
+        {!current ? <>
+          <h2 tabIndex={-1} ref={headingRef}>Выбери модель</h2>
+          <p className="small">Потом дашь профилю своё имя и запишешь, что ставишь на шкале.</p>
+          {catalog}
+        </> : <>
+          <h2 tabIndex={-1} ref={headingRef}>{connected ? profile.grinder?.label : current}</h2>
+          {connected && <p className="small">{current}</p>}
+          <p className="small">Шкала: {scaleWord}{profile.redClix ? ' · Red Clix включён' : ''}</p>
+          {model && !connected && <>
+            <p className="small">Создай личный профиль: по имени пробы V60 отличают твою кофемолку от такой же другой.{filled.length > 0 && ' Текущие настройки при этом сбросятся.'}</p>
+            {nameForm}
+          </>}
+          {model && connected && <details className="grinder-rename">
+            <summary>Изменить имя</summary>
+            {nameForm}
+            <p className="small">Другое имя создаёт новый профиль; возврат старого имени не возвращает прежний.</p>
+          </details>}
+        </>}
+      </section>
+
+      {current && <div className="grinder-tasks" role="group" aria-label="Задача">
+        <button type="button" aria-pressed={!transfer} onClick={() => setTransfer(false)}>Моя настройка</button>
+        <button type="button" aria-pressed={transfer} onClick={() => setTransfer(true)}>Перенести настройку</button>
+      </div>}
+
+      {current && transfer && <section className="grinder-calibration">
+        <h2>Перенести настройку</h2>
+        <GrinderConverter
+          key={`${profile.grinder?.id} ${profile.redClix}`}
+          transferTo={connected ? profile.grinder!.label! : current}
+          defaultFrom={model?.id === 'comandante-c40' ? 'timemore-c3' : 'comandante-c40'}
+          defaultTo={profile.grinder?.id}
+          targetRedClix={profile.redClix}
+        />
+      </section>}
+
+      {(current || filled.length > 0) && !(current && transfer) && <section className="grinder-calibration">
+        <h2>Настройки помола</h2>
+        <label className="small grinder-search-label" htmlFor={sizeId}>Что настраиваем</label>
+        <select id={sizeId} value={size} onChange={e => setSize(e.target.value as GrindSize)}>
+          {GRIND_SIZES.map(s => <option key={s} value={s}>{[SIZE_LABEL[s], methodsFor(s)].filter(Boolean).join(' · ')}</option>)}
+        </select>
+        <div className="grinder-dial">
+          {/* A dial face, deliberately without ticks or a pointer: the real range is not known. */}
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" /></svg>
+          <label>
+            <span className="lbl">{SIZE_LABEL[size]}</span>
+            <input key={size} ref={valueInput} value={value} maxLength={80} onChange={e => setCal(size, e.target.value)}
+              placeholder={drogheria ? 'напр. 6.1' : unit === 'кл.' ? 'напр. 22' : 'как на шкале'} />
+            <span className="grinder-unit">{scaleWord}</span>
+          </label>
+        </div>
+        <p className="small" aria-live="polite">{!value ? 'Пока пусто. Впиши свою настройку, как считаешь её на кофемолке.'
+          : isApproximateSetting(value) ? '«≈» или «~» — ориентир без замеров: в рецепт не подставляется.'
+            : 'Твоя настройка: BrewMate предлагает её в рецептах этого уровня.'}</p>
+        {filled.length > 0 && <>
+          <h3>Сохранено</h3>
+          <ul className="grinder-saved">
+            {filled.map(s => <li key={s}>
+              <button type="button" aria-current={s === size || undefined}
+                onClick={() => { setSize(s); requestAnimationFrame(() => valueInput.current?.focus()) }}>
+                <span>{SIZE_LABEL[s]}{methodsFor(s) && <small>{methodsFor(s)}</small>}</span>
+                <b>{profile.calibration[s]}</b>
+              </button>
+            </li>)}
+          </ul>
+        </>}
+      </section>}
+
+      {current && <details className="grinder-more grinder-catalog" open={catalogOpen}
+        onToggle={event => setCatalogOpen(event.currentTarget.open)}>
+        <summary>Сменить кофемолку</summary>
+        {catalog}
+        <button type="button" className="btn secondary" onClick={reset}>Сбросить кофемолку</button>
+      </details>}
+
+      <details className="grinder-more grinder-tools">
+        <summary>Инструменты и проверка</summary>
+        {hasPreset && <button type="button" className="btn secondary" onClick={fillDefaults}>Подставить ориентиры</button>}
+        {isComandante && <>
+          <button type="button" className="btn secondary" aria-pressed={!!profile.redClix} onClick={toggleRedClix}>
+            {profile.redClix ? 'Red Clix включён (клики ×2)' : 'Red Clix выключен'}
+          </button>
+          {modeError && <p className="small" role="alert">{modeError}</p>}
+        </>}
+        <div className="card grinder-photo-action" {...clickableProps(onOpenGrindHelp)}>
+          <div className="grow">
+            <div>Проверить помол по фото и ситам</div>
+            <div className="meta">Размер по фото — ориентир без калибровки. Ситовые фракции можно сохранить отдельно.</div>
+          </div>
+        </div>
+      </details>
     </div>
   )
 }
