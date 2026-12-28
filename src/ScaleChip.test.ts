@@ -5,6 +5,7 @@ const harness = vi.hoisted(() => ({
   refIndex: 0,
   states: [] as any[],
   refs: [] as any[],
+  onInfo: undefined as ((line: string) => void) | undefined,
   onData: undefined as ((uuid: string, bytes: Uint8Array) => void) | undefined,
   onDisconnect: undefined as (() => void) | undefined,
   gate: undefined as Promise<void> | undefined,
@@ -24,6 +25,7 @@ const harness = vi.hoisted(() => ({
     this.refIndex = 0
     this.states = []
     this.refs = []
+    this.onInfo = undefined
     this.onData = undefined
     this.onDisconnect = undefined
     this.onConnect = undefined
@@ -67,6 +69,7 @@ vi.mock('./bt/bt', () => ({
     onConnect: (deviceName: string, driver: typeof harness.driver) => void,
     onDisconnect?: () => void,
   ) => {
+    harness.onInfo = _onInfo
     harness.onData = onData
     harness.onDisconnect = onDisconnect
     harness.onConnect = () => onConnect('FUTULA test scale', harness.driver)
@@ -232,6 +235,20 @@ describe('ScaleChip BLE disconnect integration', () => {
     expect(onWeight.mock.calls.slice(before)).toEqual([[null]])
     harness.onData?.('0000', new Uint8Array())
     expect(onWeight).toHaveBeenLastCalledWith(expect.objectContaining({g:0,evidence:expect.objectContaining({siteTareOffsetG:25.4})}))
+  })
+
+  it('only reports searching while reconnecting and explicitly says disconnected after failure', async () => {
+    const onWeight = vi.fn()
+    const frame = () => render(onWeight, true, { liveMass:null,massInAction:true })
+    await findButton(frame(),'Подключить весы').props.onClick()
+    harness.onDisconnect?.()
+    expect(findText(frame())).toContain('поиск связи')
+    expect(findButton(frame(),'Подключить заново')).toBeUndefined()
+    harness.onInfo?.('✖ переподключение не удалось')
+    expect(findText(frame())).toContain('не подключены')
+    expect(findText(frame())).not.toContain('поиск связи')
+    expect(findButton(frame(),'Подключить заново')).toBeDefined()
+    expect(findButton(frame(),'Обнулить').props.disabled).toBe(true)
   })
 
   it('guided scales cancel a pending selection without accepting its late result', async () => {

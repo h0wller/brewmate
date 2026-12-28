@@ -290,7 +290,7 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
       {error && <p className="scale-inline-error" role="alert">{error}</p>}
     </div>
 
-    const statusText = !connected ? (reconnecting ? 'поиск связи' : 'нет связи')
+    const statusText = !connected ? (reconnecting ? 'поиск связи' : 'не подключены')
       : raw !== null && unit !== 'г' && net !== null ? `${net.toFixed(1)} ${unit}`
       : inline.liveMass === null ? 'нет данных'
       : inline.massInAction ? 'на связи' : `${inline.liveMass.toFixed(1)} г`
@@ -305,13 +305,13 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
           Показания в {unit} не записываются как граммы. Для кривой выбери граммы.
         </p>}
         {!connected && !reconnecting && <button type="button" className="scale-inline-button" onClick={connectOrRetry}>Подключить заново</button>}
-        {driver && <button type="button" className="scale-inline-button" disabled={tareDisabled} onClick={zeroScale}>{tareLabel}</button>}
+        {driver && <button type="button" className="scale-inline-button scale-option-zero" disabled={tareDisabled} onClick={zeroScale}>{tareLabel}</button>}
         {driver && !hardwareTare && <p className="scale-inline-message">Только в BrewMate, не на весах.{offset !== 0 && ` Тара: ${offset.toFixed(1)} ${unit}.`}</p>}
         {driver?.setUnit && <div className="scale-inline-units" role="group" aria-label="Единицы весов">
           <button type="button" className="scale-inline-button" aria-pressed={raw !== null && unit === 'г'} disabled={!connected} onClick={() => changeUnit('g')}>Граммы</button>
           <button type="button" className="scale-inline-button" aria-pressed={raw !== null && unit === 'мл'} disabled={!connected} onClick={() => changeUnit('ml')}>Миллилитры</button>
         </div>}
-        <button type="button" className="scale-inline-button" aria-expanded={debug} onClick={() => setDebug(d => !d)}>
+        <button type="button" className="scale-inline-button scale-option-diagnostics" aria-expanded={debug} onClick={() => setDebug(d => !d)}>
           {debug ? 'Скрыть диагностику' : 'Диагностика весов'}
         </button>
         {debug && <>
@@ -322,7 +322,7 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
             {log.map((l, i) => <div key={i}>{l}</div>)}
           </div>
         </>}
-        <button type="button" className="scale-inline-button" onClick={disconnectInline}>Отключить весы</button>
+        <button type="button" className="scale-inline-button scale-option-disconnect" onClick={disconnectInline}>Отключить весы</button>
       </div>
     </details>
   }

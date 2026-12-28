@@ -11,6 +11,7 @@ import type { BrewLog, LogDraft, Recipe } from './types'
 import { fmt, useBrewTimer } from './useBrewTimer'
 import './brewTimer.css'
 import { GuidedTimerDial } from './GuidedTimerDial'
+import { switchActionNote } from './switchActionNote'
 import { LivingEnsoCue } from './companion/LivingEnsoCue'
 import { Icon } from './ui/shell/Icon'
 import { ScaleChip } from './ScaleChip'
@@ -361,10 +362,12 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
         : status === 'pause' ? 'Продолжить' : alreadyRecorded ? 'Открыть чашку' : onLog ? '📓 Записать в журнал' : 'Ещё раз'}
     </button>
   ) : null
+  const manualValve = ensoClock && recipe.method === 'hario-switch' && (cur?.valve === 'open' || cur?.valve === 'closed') ? cur.valve : null
+  const valveNote = manualValve ? switchActionNote(cur?.note, manualValve) : null
   return (
     <div className="brew-console">
       {ensoClock && <div className="guided-plan-facts" aria-label="Плановые параметры">{timerFacts}</div>}
-      <section className={ensoClock ? "brew-clock guided-clock" : "brew-clock"} aria-label="Таймер заваривания"
+      <section className={ensoClock ? "brew-clock guided-clock guided-instrument" : "brew-clock"} aria-label="Таймер заваривания"
         data-compact-switch-ready={ensoClock && status === 'idle' && recipe.method === 'hario-switch' && canControl && closedPour !== 0 ? '' : undefined}>
         {lockState === 'pending' && (
           <div className="small" role="status" aria-live="polite">
@@ -445,22 +448,19 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
         {(inProgress || (ensoClock && status === 'idle')) && !beyondPlan && cur && (
           <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}>
             {ensoClock && <span className="guided-action-kicker">{status === 'idle' ? 'ПЕРВЫЙ ШАГ' : status === 'pause' ? 'НА ПАУЗЕ' : `ШАГ ${cur.i + 1} ИЗ ${rows.length}`}</span>}
-            <div className="note" data-enso-target>{machineAction || (ensoClock && recipe.method === 'hario-switch' && cur.valve === 'open' ? 'Открой клапан'
-              : ensoClock && recipe.method === 'hario-switch' && cur.valve === 'closed' ? 'Закрой клапан' : cur.note || `Шаг ${cur.i + 1}`)}</div>
-            {ensoClock && recipe.method === 'hario-switch' && (cur.valve === 'open' || cur.valve === 'closed')
-              ? <p className="small guided-switch-instructions">
-                  {cur.note && <span>{cur.note}</span>}
-                  <span>{valveCue(cur.valve)}</span>
-                </p>
+            <div className="note" data-enso-target>{machineAction || (manualValve ? valveCue(manualValve) : cur.note || `Шаг ${cur.i + 1}`)}</div>
+            {manualValve
+              ? valveNote && <p className="small">{valveNote}</p>
               : <>
                   {machineAction && cur.note && <p className="small">{cur.note}</p>}
                   {recipe.method === 'hario-switch' && <p className="small">{valveCue(cur.valve)}</p>}
                 </>}
             {ambiguousMachineSteps && <p className="small">Только таймер: проверьте объём воды в рецепте.</p>}
-            {(study && cur.pour) ? <div className="study-target">
+            {(study && cur.pour) ? <div className="study-target" data-instrument-live={ensoClock && liveG !== null ? '' : undefined}>
               <div><span>Цель · долить до</span><strong>{cur.pourTo} <small>г</small></strong></div>
+              {ensoClock && liveG !== null && <div className="instrument-current"><span>Сейчас{' '}</span><strong>{liveG.toFixed(1)} <small>г</small></strong></div>}
               <div className="study-target-remaining">
-                {liveG !== null && <span>Сейчас {liveG.toFixed(1)} г</span>}
+                {!ensoClock && liveG !== null && <span>Сейчас {liveG.toFixed(1)} г</span>}
                 <span>{ensoClock ? 'Осталось по плану' : 'Осталось'}</span><b>{fmt(Math.ceil(Math.max(0, cur.end - elapsed)))}</b>
               </div>
             </div> : <div className={ensoClock ? "guided-step-end" : "sub"}>
