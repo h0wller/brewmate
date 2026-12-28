@@ -24,8 +24,8 @@ function revealError(alert: HTMLParagraphElement | null) {
   alert?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
 
-export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
-  cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void
+export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurface = false }: {
+  cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void; studySurface?: boolean
 }) {
   const title = useId()
   const safeSaveAvailable = canUseJournalMutation()
@@ -179,11 +179,37 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
       if (inflight.current === controller) inflight.current = null
     }
   }
-  return <section aria-labelledby={title} className="extraction-entry log-view-section">
-    <h2 id={title}>Экстракция</h2>
+  const savedMeasurements = history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры">
+      {history.records.map((r, i) => {
+        const measurement = readExtractionMeasurement(r.measurement)
+        if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>
+        const reading = measurement.readings[measurement.selectedReadingIndex]
+        const yieldPercent = calculateCupExtraction(measurement)?.yieldPercent
+        const source = formatMeasurementSource(reading)
+        const missingMasses = !measurement.actualDryDose || !measurement.beverageMass
+        const missingInput = !measurement.actualDryDose && !measurement.beverageMass
+          ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
+        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
+          {yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
+            ? `Для нового замера с EY укажите ${missingInput}.`
+            : 'Для нового замера с EY проверьте фактические массы.'}</span>}
+        </li>
+      })}
+    </ul>
+  return <section aria-labelledby={title} className={'extraction-entry log-view-section' + (studySurface ? ' extraction-study' : '')}>
+    <h2 id={title}>{studySurface ? 'Замер TDS и EY' : 'Экстракция'}</h2>
     <p id={title + '-help'} className="small">TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
+    {studySurface && !history.warning && <>
+      {history.records.length > 0
+        ? <div className="extraction-state">{savedMeasurements}</div>
+        : <p className="small extraction-empty">{history.unanchored
+          ? 'Сохранённые замеры без подтверждённой привязки к этой чашке не показаны.'
+          : 'Замеры TDS и EY не сохранены.'}</p>}
+      {history.unanchored && history.records.length > 0 &&
+        <p className="small">Есть старые замеры без подтверждённой привязки к этой чашке; они не показаны.</p>}
+    </>}
     <form ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
         <legend className="extraction-legend">Ручной замер</legend>
@@ -237,7 +263,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
             Я использовал {suggestedDose.replace('.', ',')} г кофе
           </label>}
         </details>
-        <button type="submit" className="btn secondary" style={{ minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
+        <button type="submit" className={studySurface ? 'btn' : 'btn secondary'} style={studySurface ? undefined : { minHeight: 44 }}>{busy ? 'Сохранение…' : 'Сохранить замер'}</button>
         <details className="extraction-r2">
           <summary>DiFluid R2 по Bluetooth</summary>
           <fieldset style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }} aria-label="Замер с DiFluid R2">
@@ -271,22 +297,6 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved }: {
     </form>
     {error && <p ref={errorAlert} role="alert" tabIndex={-1}>{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры">
-      {history.records.map((r, i) => {
-        const measurement = readExtractionMeasurement(r.measurement)
-        if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>
-        const reading = measurement.readings[measurement.selectedReadingIndex]
-        const yieldPercent = calculateCupExtraction(measurement)?.yieldPercent
-        const source = formatMeasurementSource(reading)
-        const missingMasses = !measurement.actualDryDose || !measurement.beverageMass
-        const missingInput = !measurement.actualDryDose && !measurement.beverageMass
-          ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
-        return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
-          {yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
-            ? `Для нового замера с EY укажите ${missingInput}.`
-            : 'Для нового замера с EY проверьте фактические массы.'}</span>}
-        </li>
-      })}
-    </ul>}
+    {!studySurface && savedMeasurements}
   </section>
 }
