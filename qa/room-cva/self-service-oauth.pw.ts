@@ -27,10 +27,10 @@ async function fixture(page:Page, baseURL:string, outcome:'success'|'cancel'|'in
   await page.addInitScript(()=>{
     const write=Storage.prototype.setItem
     Storage.prototype.setItem=function(key,value) {
-      if (this===sessionStorage && key==='bm-room-host-oauth-pending') {
+      if (this===sessionStorage && (key==='bm-room-host-oauth-pending' || key.startsWith('bm-room-host-oauth-pending:'))) {
         const p=JSON.parse(value)
         const records=JSON.parse(this.getItem('qa-auth-context-witness')??'[]')
-        records.push({keys:Object.keys(p).sort(),method:p.method,phase:p.phase,provider:p.provider})
+        records.push({scope:key==='bm-room-host-oauth-pending'?'returning':key.slice('bm-room-host-oauth-pending:'.length),keys:Object.keys(p).sort(),method:p.method,phase:p.phase,provider:p.provider})
         write.call(this,'qa-auth-context-witness',JSON.stringify(records))
       }
       write.call(this,key,value)
@@ -87,7 +87,7 @@ async function fillRoom(page:Page) {
 }
 async function authContextWitness(page:Page,provider:Provider,phases:string[]) {
   const actual=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('qa-auth-context-witness')??'[]'))
-  expect(actual).toEqual(phases.map(phase=>({keys:phase==='outbound'?['method','phase','project','provider','startedAt']:['method','phase','provider','startedAt'],method:'sca-104-2024',phase,provider})))
+  expect(actual).toEqual(phases.map(phase=>({scope:phase==='outbound'?new URL(page.url()).origin:'returning',keys:['method','phase','provider','startedAt'],method:'sca-104-2024',phase,provider})))
 }
 async function authFirst(page:Page) {
   await expect(page.getByRole('radio',{name:/SCA-104/})).toBeChecked()
@@ -217,19 +217,19 @@ test('self-service pilot code opens setup without OAuth and preserves local draf
   await button(page,'Использовать одноразовый код').click()
   await preserved(page)
   expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
-  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
 })
 
 test('expired OAuth context cannot exchange; room creation still requires sign-in', async({page,baseURL})=>{
   const witness=await fixture(page,baseURL!,'success')
   await page.goto('/#/cupping')
-  await page.evaluate(project=>sessionStorage.setItem('bm-room-host-oauth-pending',JSON.stringify({project,provider:'google',method:'sca-104-2024',startedAt:Date.now()-16*60_000,phase:'outbound'})),baseURL!)
+  await page.evaluate(project=>sessionStorage.setItem('bm-room-host-oauth-pending:'+project,JSON.stringify({provider:'google',method:'sca-104-2024',startedAt:Date.now()-16*60_000,phase:'outbound'})),baseURL!)
   await page.goto('/?bm_room_host=1&code=synthetic-code')
   await expect(page.getByText(/Вход не завершён/)).toBeVisible()
   await expect(page).toHaveURL(baseURL+'/#/cupping')
   await expect(page.getByLabel('Лот 1',{exact:true})).toHaveCount(0)
   expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
-  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
 })
 
 test('existing valid legacy pending draft recovered in memory with explicit retry warning',async({page,baseURL})=>{
@@ -242,7 +242,7 @@ test('existing valid legacy pending draft recovered in memory with explicit retr
   await page.goto('/?bm_room_host=1&error=access_denied')
   await authFirst(page)
   await expect(page.getByText(/Прежний черновик восстановлен в памяти/)).toBeVisible()
-  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
   await page.getByText('Текущий черновик комнаты',{exact:true}).click()
   await expect(page.getByText('Лот 1: Кения',{exact:true})).toBeVisible()
   await expect(page.getByText('Лот 2: Руанда',{exact:true})).toBeVisible()
@@ -299,5 +299,31 @@ test('changed blank lot count still requires explicit confirmation before OAuth'
   await button(page,'Использовать одноразовый код').click()
   await expect(page.getByLabel('Число лотов')).toHaveValue('3')
   expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
-  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
+})
+
+test('scoped callback refuses a changed configured project before exchanging',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'success')
+  await page.goto('/#/cupping')
+  await page.evaluate(()=>sessionStorage.setItem('bm-room-host-oauth-pending:https://aaaaaaaaaaaaaaaaaaaa.supabase.co',JSON.stringify({provider:'google',method:'sca-104-2024',startedAt:Date.now(),phase:'outbound'})))
+  await page.goto('/?bm_room_host=1&code=synthetic-code')
+  await expect(page.getByText(/Вход через Google не завершён/)).toBeVisible()
+  await authFirst(page)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
+})
+
+test('conflicting scoped callback states refuse exchange and leave no pending markers',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'success')
+  await page.goto('/#/cupping')
+  await page.evaluate(project=>{
+    const value=JSON.stringify({provider:'google',method:'sca-104-2024',startedAt:Date.now(),phase:'outbound'})
+    sessionStorage.setItem('bm-room-host-oauth-pending:'+project,value)
+    sessionStorage.setItem('bm-room-host-oauth-pending:https://aaaaaaaaaaaaaaaaaaaa.supabase.co',value)
+  },baseURL!)
+  await page.goto('/?bm_room_host=1&code=synthetic-code')
+  await expect(page.getByText(/Вход не завершён/)).toBeVisible()
+  await expect(page.getByLabel('Лот 1',{exact:true})).toHaveCount(0)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key==='bm-room-host-oauth-pending'||key.startsWith('bm-room-host-oauth-pending:')))).toEqual([])
 })

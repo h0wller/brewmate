@@ -43,6 +43,8 @@ describe('same-tab draft storage',()=>{
   function storage(){
     const store=new Map<string,string>()
     vi.stubGlobal('sessionStorage',{
+      get length(){return store.size},
+      key:(index:number)=>[...store.keys()][index]??null,
       setItem:(k:string,v:string)=>store.set(k,v),
       getItem:(k:string)=>store.get(k)??null,
       removeItem:(k:string)=>store.delete(k),
@@ -53,10 +55,8 @@ describe('same-tab draft storage',()=>{
   it('migrates only validated legacy draft fields for same-page recovery',()=>{
     const store=storage()
     const expanded={...draft,method:'sca-104-2024' as const,extra:true}
-    prepareHostOAuth(pending.project,'google','sca-104-2024')
-    const [key,raw]=[...store][0]
-    const saved=JSON.parse(raw)
-    expect(saved).not.toHaveProperty('draft')
+    const key='bm-room-host-oauth-pending'
+    const saved={...pending,startedAt:Date.now()}
     store.set(key,JSON.stringify({...saved,extra:true,draft:expanded}))
     vi.stubGlobal('location',{href:redirect+'&code=synthetic'})
     captureHostOAuthReturn()
@@ -75,7 +75,7 @@ describe('same-tab draft storage',()=>{
     captureHostOAuthReturn()
     expect(store.size).toBe(1)
     const key=[...store.keys()][0]
-    for(const raw of [JSON.stringify({...pending,startedAt:Date.now()-16*60_000}),'invalid']){
+    for(const raw of [JSON.stringify({provider:'google',method:'sca-104-2024',phase:'outbound',startedAt:Date.now()-16*60_000}),'invalid']){
       store.set(key,raw)
       captureHostOAuthReturn()
       expect(store.size).toBe(0)
@@ -88,7 +88,7 @@ describe('auth-first storage contract',()=>{
   afterEach(()=>vi.unstubAllGlobals())
   it('stores no room draft on the outbound or returning leg',()=>{
     const store=new Map<string,string>()
-    vi.stubGlobal('sessionStorage',{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)})
+    vi.stubGlobal('sessionStorage',{get length(){return store.size},key:(index:number)=>[...store.keys()][index]??null,getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)})
     vi.stubGlobal('history',{state:null,replaceState:vi.fn()})
     const method='sca-104-2024'
     prepareHostOAuth(pending.project,'google',method)
@@ -97,14 +97,16 @@ describe('auth-first storage contract',()=>{
     expect(JSON.parse(raw)).not.toHaveProperty('draft')
     vi.stubGlobal('location',{href:redirect+'&code=synthetic'})
     captureHostOAuthReturn()
-    expect(JSON.parse(store.get(key)!)).toMatchObject({method,phase:'returning'})
-    expect(JSON.parse(store.get(key)!)).not.toHaveProperty('draft')
-    expect(JSON.parse(store.get(key)!)).not.toHaveProperty('project')
+    expect(store.has(key)).toBe(false)
+    const returning=JSON.parse(store.get('bm-room-host-oauth-pending')!)
+    expect(returning).toMatchObject({method,phase:'returning'})
+    expect(returning).not.toHaveProperty('draft')
+    expect(returning).not.toHaveProperty('project')
     expect(hostOAuthArrival()).toMatchObject({method,waiting:true})
   })
   it('migrates valid legacy draft into memory only, and reports possible loss on reload',()=>{
     const store=new Map([['bm-room-host-oauth-pending',JSON.stringify({...legacyPending,startedAt:Date.now()})]])
-    vi.stubGlobal('sessionStorage',{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)})
+    vi.stubGlobal('sessionStorage',{get length(){return store.size},key:(index:number)=>[...store.keys()][index]??null,getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)})
     vi.stubGlobal('history',{state:null,replaceState:vi.fn()})
     vi.stubGlobal('location',{href:redirect+'&code=synthetic'})
     captureHostOAuthReturn()
@@ -122,7 +124,7 @@ describe('one-shot and legacy migration boundaries',()=>{
   afterEach(()=>vi.unstubAllGlobals())
   const key='bm-room-host-oauth-pending'
   function stub(storage:Map<string,string>,url:string){
-    vi.stubGlobal('sessionStorage',{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)})
+    vi.stubGlobal('sessionStorage',{get length(){return storage.size},key:(index:number)=>[...storage.keys()][index]??null,getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)})
     vi.stubGlobal('history',{state:null,replaceState:vi.fn()})
     vi.stubGlobal('location',{href:url})
   }
@@ -165,4 +167,81 @@ describe('one-shot and legacy migration boundaries',()=>{
     expect(takeHostOAuthCode(pending.project)).toBeUndefined()
     expect(store.has(key)).toBe(false)
   })
+})
+
+describe('project-scoped outbound marker',()=>{
+  afterEach(()=>vi.unstubAllGlobals())
+  const globalKey='bm-room-host-oauth-pending'
+  const scoped=(project:string)=>globalKey+':'+project
+  const other='https://bbbbbbbbbbbbbbbbbbbb.supabase.co'
+  const values=()=>({provider:'google',method:'sca-104-2024',phase:'outbound',startedAt:Date.now()})
+  function storage(store:Map<string,string>,url=redirect+'&code=synthetic'){
+    vi.stubGlobal('sessionStorage',{
+      get length(){return store.size},
+      key:(index:number)=>[...store.keys()][index]??null,
+      getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k),
+    })
+    vi.stubGlobal('history',{state:null,replaceState:vi.fn()})
+    vi.stubGlobal('location',{href:url})
+  }
+  it('stores the project only as an independently validated namespace, never in the marker value',()=>{
+    const store=new Map<string,string>()
+    storage(store)
+    prepareHostOAuth(pending.project,'google','sca-104-2024')
+    expect([...store.keys()]).toEqual([scoped(pending.project)])
+    expect(JSON.parse(store.get(scoped(pending.project))!)).toEqual({...values(),startedAt:expect.any(Number)})
+    captureHostOAuthReturn()
+    expect([...store.keys()]).toEqual([globalKey])
+    expect(JSON.parse(store.get(globalKey)!)).not.toHaveProperty('project')
+    expect(takeHostOAuthCode(pending.project)).toEqual({code:'synthetic',provider:'google'})
+  })
+  it('refuses multiple scoped contexts and never exchanges against either project',()=>{
+    const store=new Map([[scoped(pending.project),JSON.stringify(values())],[scoped(other),JSON.stringify(values())],['unrelated','keep']])
+    storage(store)
+    captureHostOAuthReturn()
+    expect(hostOAuthArrival()?.message).toContain('не завершён')
+    expect(takeHostOAuthCode(pending.project)).toBeUndefined()
+    expect(takeHostOAuthCode(other)).toBeUndefined()
+    expect([...store.keys()]).toEqual(['unrelated'])
+  })
+  it('new outbound replaces stale owned marker but leaves unrelated storage',()=>{
+    const store=new Map([[globalKey,JSON.stringify(legacyPending)],[scoped(other),JSON.stringify(values())],['unrelated','keep']])
+    storage(store)
+    prepareHostOAuth(pending.project,'google','sca-104-2024')
+    expect([...store.keys()].sort()).toEqual([scoped(pending.project),'unrelated'].sort())
+  })
+  it('rejects scoped values containing project or unexpected fields, wrong namespace, and expired state',()=>{
+    for(const [key,value] of [
+      [scoped(pending.project),{...values(),project:pending.project}],
+      [scoped(pending.project),{...values(),draft}],
+      [scoped('https://example.test/invalid'),values()],
+      [scoped(pending.project),{...values(),startedAt:Date.now()-16*60_000}],
+    ] as const){
+      const store=new Map([[key,JSON.stringify(value)]])
+      storage(store)
+      captureHostOAuthReturn()
+      expect(takeHostOAuthCode(pending.project)).toBeUndefined()
+      expect(store.size).toBe(0)
+    }
+  })
+  it('conflicting legacy and scoped markers recover the old draft without authorizing any exchange',()=>{
+    const store=new Map([[globalKey,JSON.stringify({...legacyPending,startedAt:Date.now()})],[scoped(other),JSON.stringify(values())]])
+    storage(store)
+    captureHostOAuthReturn()
+    expect(hostOAuthArrival()).toMatchObject({draft,waiting:false,message:expect.stringContaining('не завершён')})
+    expect(takeHostOAuthCode(pending.project)).toBeUndefined()
+    expect(takeHostOAuthCode(other)).toBeUndefined()
+    expect([...store.keys()]).toEqual([globalKey])
+    expect(JSON.parse(store.get(globalKey)!)).toMatchObject({phase:'returning',previousDraft:true})
+    expect(JSON.parse(store.get(globalKey)!)).not.toHaveProperty('draft')
+    expect(JSON.parse(store.get(globalKey)!)).not.toHaveProperty('project')
+  })
+  it('cannot start a replacement when storage refuses to clear the original marker',()=>{
+    const store=new Map([[scoped(other),JSON.stringify(values())]])
+    storage(store)
+    vi.spyOn(sessionStorage,'removeItem').mockImplementation(()=>{})
+    expect(()=>prepareHostOAuth(pending.project,'google','sca-104-2024')).toThrow()
+    expect([...store.keys()]).toEqual([scoped(other)])
+  })
+
 })
