@@ -1,0 +1,45 @@
+name: QA-only host self-service exact candidate
+on:
+  push:
+    branches: [checkpoint/qa-host-self-service-exact]
+    paths: ['.github/workflows/qa-host-self-service-exact.yml']
+permissions:
+  contents: read
+jobs:
+  verify-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '85b5ffdf32c71dc003928d237daa410b6a50843e'
+          persist-credentials: false
+      - name: Verify the exact candidate before execution
+        run: |
+          test "$(git rev-parse HEAD)" = '85b5ffdf32c71dc003928d237daa410b6a50843e'
+          test "$(git rev-parse HEAD^{tree})" = 'c0b67b24d57a1bf30bfdb73f6efb8a679b7db9f8'
+          git show -s --format='%H %T %s'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Install pinned QR decoder for local QA only
+        id: fixture
+        run: npm install --prefix "$RUNNER_TEMP/host-qa" --no-audit --no-fund jsqr@1.4.0
+      - name: Run existing host accounts and real isolated PostgreSQL concurrency
+        run: BM_QA_JSQR="$RUNNER_TEMP/host-qa/node_modules/jsqr/dist/jsQR.js" bash qa/room-cva/test-host.sh --trace=retain-on-failure
+      - name: WebKit PKCE synthetic-provider and decoded QR in Recipe32
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: BM_QA_JSQR="$RUNNER_TEMP/host-qa/node_modules/jsqr/dist/jsQR.js" npx playwright test -c playwright.room-self-service.config.ts --project=webkit --output=oauth-webkit-results --trace=retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-exact-85b5ffd-evidence
+          path: |
+            test-results/
+            oauth-webkit-results/
+          if-no-files-found: ignore
+          retention-days: 1
