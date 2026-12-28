@@ -21,14 +21,8 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
   }, [])
 
   const histories = [readExtractionHistory(first), readExtractionHistory(second)]
-  useEffect(() => {
-    for (const index of [0, 1] as const) {
-      const history = histories[index]
-      if (picked[index] || history.records.length !== 1) continue
-      const record = history.records[0]
-      if (readExtractionMeasurement(record.measurement)) onPick(index, record.id)
-    }
-  })
+  // A single record is an implicit display fallback, not an explicit user
+  // choice. Only the select's change handler should persist a record id.
   if (!histories.some(h => h.records.length || h.warning || h.unanchored) && !picked[0] && !picked[1]) return null
   const pair = histories.map((history, i) => {
     const wanted = picked[i]
