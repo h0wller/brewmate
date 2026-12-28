@@ -57,7 +57,15 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
   const origin = strictOrigin(env.CUPPING_APP_ORIGIN ?? dynamicPreviewHost)
   const data = strictOrigin(env.CUPPING_ROOM_DB_URL)
   const key = env.CUPPING_ROOM_PUBLISHABLE_KEY
-  const token = env.CUPPING_ROOM_RPC_TOKEN
+  // The current room project is also used by production. A free preview must
+  // never redirect any production request or fall back to its existing RPCs.
+  const isolated = env.CUPPING_PREVIEW_HOST_ISOLATED === '1'
+  if ((env.CUPPING_PREVIEW_HOST_ISOLATED !== undefined && !['0','1'].includes(env.CUPPING_PREVIEW_HOST_ISOLATED)) ||
+      (isolated && (env.VERCEL_ENV !== 'preview' || env.CUPPING_HOST_TELEGRAM_ENABLED === '1')) ||
+      (env.VERCEL_ENV === 'preview' && env.CUPPING_HOST_SELF_SERVICE_ENABLED === '1' && !isolated)) return OFF
+  const rpcPrefix = isolated ? 'bm_cupping_preview_host_' : 'bm_cupping_v1_'
+  const token = isolated ? env.CUPPING_PREVIEW_HOST_RPC_TOKEN : env.CUPPING_ROOM_RPC_TOKEN
+  if (isolated && token === env.CUPPING_ROOM_RPC_TOKEN) return OFF
   const primary = strictOrigin(env.VITE_SUPABASE_URL)
   const allowedStage = env.VERCEL_ENV === 'preview' || env.VERCEL_ENV === 'production'
   if (env.CUPPING_ENABLED !== '1' || !allowedStage || !origin || !data ||
@@ -70,7 +78,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
   const selfServiceTelegram = selfServiceGoogle && env.CUPPING_HOST_TELEGRAM_ENABLED === '1'
   const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key, ...(selfServiceGoogle ? {selfServiceGoogle:true} : {}), ...(selfServiceTelegram ? {selfServiceTelegram:true} : {})} : undefined
   const store = lobbyRpcStore(async (action,args) => {
-    const response = await fetcher(data + '/rest/v1/rpc/bm_cupping_v1_' + action,{
+    const response = await fetcher(data + '/rest/v1/rpc/' + rpcPrefix + action,{
       method:'POST',headers:{apikey:key,'content-type':'application/json'},
       body:JSON.stringify({...args,p_token:token}),redirect:'error',signal:AbortSignal.timeout(2200),
     })

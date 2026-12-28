@@ -101,3 +101,38 @@ test('self-service is opt-in and only server-verified Google identity yields an 
   const disabled = cuppingDeployment({...enabled,CUPPING_HOST_AUTH_ENABLED:'0'},async()=>Response.json(null))
   expect((await (await disabled(status())).json()).hostAuth).toBeUndefined()
 })
+
+test('isolated self-service preview routes only to its fixed namespace and token',async () => {
+  const previewOnly = {...env,VERCEL_ENV:'preview',CUPPING_HOST_AUTH_ENABLED:'1',CUPPING_HOST_SELF_SERVICE_ENABLED:'1',CUPPING_PREVIEW_HOST_ISOLATED:'1',CUPPING_PREVIEW_HOST_RPC_TOKEN:'d'.repeat(64)}
+  const fetcher = vi.fn(async (_url:URL|string|Request,_init?:RequestInit) => Response.json(null))
+  expect((await cuppingDeployment(previewOnly,fetcher)(status())).status).toBe(200)
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(env.CUPPING_ROOM_DB_URL+'/rest/v1/rpc/bm_cupping_preview_host_read',expect.objectContaining({body:expect.stringContaining('d'.repeat(64))}))
+  fetcher.mockClear()
+  for(const flags of [
+    {...previewOnly,VERCEL_ENV:'production'},
+    {...previewOnly,CUPPING_HOST_TELEGRAM_ENABLED:'1'},
+    {...previewOnly,CUPPING_PREVIEW_HOST_ISOLATED:'0'},
+    {...previewOnly,CUPPING_PREVIEW_HOST_RPC_TOKEN:undefined},
+    {...previewOnly,CUPPING_PREVIEW_HOST_RPC_TOKEN:env.CUPPING_ROOM_RPC_TOKEN},
+  ]) expect((await cuppingDeployment(flags,fetcher)(status())).status).toBe(503)
+  expect(fetcher).not.toHaveBeenCalled()
+  // Existing production endpoint and its token are unchanged when no preview flag is supplied.
+  expect((await cuppingDeployment(env,fetcher)(status())).status).toBe(200)
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(env.CUPPING_ROOM_DB_URL+'/rest/v1/rpc/bm_cupping_v1_read',expect.objectContaining({body:expect.stringContaining(env.CUPPING_ROOM_RPC_TOKEN)}))
+})
+
+
+test('isolated Preview verifies real-session boundary before using its own create RPC',async () => {
+  const id='00000000-0000-4000-8000-000000000001', subject='preview-user', email='host@example.test'
+  const flags={...env,VERCEL_ENV:'preview',CUPPING_HOST_AUTH_ENABLED:'1',CUPPING_HOST_SELF_SERVICE_ENABLED:'1',CUPPING_PREVIEW_HOST_ISOLATED:'1',CUPPING_PREVIEW_HOST_RPC_TOKEN:'d'.repeat(64)}
+  const calls:string[]=[]
+  const handler=cuppingDeployment(flags,async (url,init)=>{
+    calls.push(String(url))
+    if(String(url).endsWith('/auth/v1/user'))return Response.json({id,email,email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false,identities:[{id:subject,user_id:id,provider:'google',identity_data:{sub:subject,email,email_verified:true}}]})
+    expect(new Headers(init?.headers).has('authorization')).toBe(false)
+    expect(JSON.parse(String(init?.body))).toMatchObject({p_token:flags.CUPPING_PREVIEW_HOST_RPC_TOKEN,p_grant_digest:'host-google:'+id+':'+subject})
+    return Response.json(true)
+  })
+  expect((await handler(new Request(origin+'/api/cupping/rooms',{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer synthetic-session'},body:JSON.stringify({method:'sca-104-2024',lots:['Кения'],target:2})}))).status).toBe(201)
+  expect(calls).toEqual([env.CUPPING_ROOM_DB_URL+'/auth/v1/user',env.CUPPING_ROOM_DB_URL+'/rest/v1/rpc/bm_cupping_preview_host_create'])
+})
