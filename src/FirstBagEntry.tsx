@@ -356,7 +356,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       {photo && !editingPhoto && !busy && scanned && !scanHasName && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scan(true)}>{m.localEnhance}</button>}
       {PADDLE_EXPERIMENT && !busy && experimental.length>0 && <section aria-label={en ? 'Experimental OCR suggestions' : 'Предложения нового OCR'} className="compact-bag-details">
         <p className="small">{en ? 'Select only values you can verify on the label.' : 'Выбирай только то, что видно на этикетке.'}</p>
-        {experimental.map((choice,index)=><div key={index}><small>{({name:m.name,origin:m.origin,variety:m.variety,process:m.process,processLabelText:processTextLabel,roastDate:m.roastDate,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
+        {experimental.map((choice,index)=><div key={index}><small>{choice.originKind==='region' ? (en?'Region on the bag':'Регион с пачки') : ({name:m.name,origin:m.origin,variety:m.variety,process:m.process,processLabelText:processTextLabel,roastDate:m.roastDate,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
           {choice.patch && !label[choice.field] && !touched.current.has(choice.field) && !(choice.field==='elevationM'&&elevationText.trim()) ? <button type="button" className="chip" disabled={saving} onClick={()=>applyExperimental(choice)}>{choice.literal}</button> : <p>{choice.literal} · {en?'Review manually':'Проверь вручную'}</p>}
           <small>{choice.evidence}</small></div>)}
       </section>}

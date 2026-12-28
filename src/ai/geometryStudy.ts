@@ -109,7 +109,11 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  }
  // Offer only a single labelled, literal country. A second origin claim
  // prevents selection even if its value or geometry cannot be verified.
- const origins:Proposal[]=[]
+ const origins:Proposal[]=[],regions:Proposal[]=[]
+ const labelledRegion=/^\s*(?:region|регион)[ \t]*[:：][ \t]*/iu
+ const regionClaims=input.filter(a=>/^\s*(?:region|регион)(?!\p{L})/iu.test(a.text))
+ const countryHeadingClaims=input.filter(a=>/^\s*(?:country|origin|страна|происхождение)(?!\p{L})/iu.test(a.text))
+ const directional=/^(?:north(?:ern)?|south(?:ern)?|east(?:ern)?|west(?:ern)?|central|северн(?:ая|ый|ое)|южн(?:ая|ый|ое)|восточн(?:ая|ый|ое)|западн(?:ая|ый|ое)|центральн(?:ая|ый|ое))$/iu
  const labelledCountry=/^\s*(?:страна(?: происхождения)?|country(?: of origin)?|origin|происхождение)[ \t]*[:：][ \t]*/iu
  const originClaims=input.filter(a=>labelledCountry.test(a.text))
  const dateClaims=input.filter(a=>roastDateClaim.test(a.text))
@@ -124,6 +128,17 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
    const competing=originClaims.length!==1||lines.some(b=>b.text.trim().toLowerCase()!==country.toLowerCase()&&plainCountry(b.text.trim()))
    origins.push(make(country,[a],competing?['multiple-proposals']:[]))
   }
+  // The form accepts a country OR region. An explicitly labelled region
+  // is a literal place fact, not a country inference. Narrowly support
+  // the existing known region vocabulary with an optional directional
+  // adjective; country/manufacturer/unknown or competing claims abstain.
+  if(labelledRegion.test(s)&&regionClaims.length===1&&!countryHeadingClaims.length&&!input.some(b=>plainCountry(b.text.trim()))){
+   const value=s.replace(labelledRegion,'')
+   const words=value.split(/\s+/u)
+   if(value.length<=160&&!plainCountry(value)&&(isKnownCoffeeRegion(value)||
+      words.length===2&&directional.test(words[0])&&isKnownCoffeeRegion(words[1])))regions.push(make(value,[a]))
+  }
+
   if(singleOrigin.test(s)){
    // Category headings may use larger type than the actual lot. Restrict this
    // exception to same-column, immediately following, country-adjectival text.
@@ -203,5 +218,5 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  }
  // Never rank competing different proposed semantics using OCR confidence.
  const conflict=(p:Proposal[])=>new Set(p.map(x=>x.value.toLowerCase())).size>1?p.map(x=>({...x,status:'ambiguous' as const,reasons:[...x.reasons,'multiple-proposals']})):p
- return {source:frame.id,origins,titles:conflict(titles),varieties:conflict(varieties),processes:conflict(processes),dates:conflict(dates),elevations:conflict(elevations),invalid:input.length-lines.length}
+ return {source:frame.id,origins,regions,titles:conflict(titles),varieties:conflict(varieties),processes:conflict(processes),dates:conflict(dates),elevations:conflict(elevations),invalid:input.length-lines.length}
 }

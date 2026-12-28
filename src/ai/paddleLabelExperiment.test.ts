@@ -257,3 +257,26 @@ describe('separate confirmed processing text',()=>{
   for(const rows of [[line('НАТУРАЛЬНЫЙ ФАНКИ',100)],[line('полумытая',100)],[{...line('обработка: натуральная+лактик',100),score:.6}], [line('обработка: натуральная+лактик',100),line('обработка: полумытая',150)], [line('обработка: натуральная+лактик',100),{...line('обработка: полумытая',150),poly:[]}],[line('обработка: '+ 'ф'.repeat(141),100)]]) expect(collectExperimentalChoices(result(...rows)).filter(x=>String(x.field)==='processLabelText'&&x.patch)).toEqual([])
  })
 })
+
+describe('explicit region wording, separate from a country claim',()=>{
+ const scan=(...items:ReturnType<typeof line>[])=>collectExperimentalChoices(result(...items)).filter(x=>x.field==='origin')
+ it('replays the exact independently read Sibaristica region, preserving the literal and labelling its kind',()=>{
+  const text='регион: Западная Ява'
+  const im={image:{width:1080,height:1440},items:[{text,score:0.9774941504001617,poly:[[310,402],[639,417],[637,453],[308,438]]}]}
+  expect(collectExperimentalChoices(im).filter(x=>x.field==='origin')).toEqual([
+   {field:'origin',originKind:'region',literal:'Западная Ява',evidence:text,patch:{origin:'Западная Ява'}},
+  ])
+ })
+ it('keeps already supported literal country path intact when both explicitly labelled',()=>{
+  const choices=scan(line('Country: Indonesia',100),line('Region: West Java',150))
+  expect(choices).toEqual([{field:'origin',literal:'Indonesia',evidence:'Country: Indonesia',patch:{origin:'Indonesia'}}])
+ })
+ it.each(['Регион: Колумбия','Region: Colombia','Region: West Europe','Region: Java and Sumatra','Region of manufacture: Java','Region: Java / Sumatra','Region: Jаva','регион Руханго','Java','Region: Java…'])('does not make a geographic guess from ambiguous or non-canonical text %s',text=>{
+  expect(scan(line(text,100)).filter(x=>x.patch)).toEqual([])
+ })
+ it('requires unique, nonconflicting and clearly readable explicit claims',()=>{
+  for(const rows of [[line('Region: Java',100),line('Region: Guji',150)],[line('Region: Java',100),{...line('Region: Guji',150),poly:[]}],[line('Region: Java',100),line('ETHIOPIA',150)],[line('Region: Java',100,.6)],[line('Region: Java',100),{...line('Country: ???',150),poly:[]}]]){
+   expect(scan(...rows).filter(x=>x.originKind==='region'&&x.patch)).toEqual([])
+  }
+ })
+})
