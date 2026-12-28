@@ -246,12 +246,18 @@ test('quick local decision → manual dose trial → compare → save plan offli
 test('trial checks fresh source, markers and recipe write before retaining a link', async ({ context, page, request }) => {
   await request.post('/__e2e/switch', { data: { version: 'v1' } })
   await page.goto('/#/')
+  // Settle the first installation before opening the second app tab. The
+  // auto-updating worker can reload a client during its initial activation.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   const source: BrewLog = {
     id: 'test-source', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 94,
     steps: [{ duration: 90, pourTo: 250 }], startedAt: 10, createdAt: 10, updatedAt: 10, durationS: 90,
   }
   const other = await context.newPage()
   await other.goto('/#/')
+  await expect(other.getByRole('navigation', { name: 'Основная навигация' })).toBeVisible()
+  await expect.poll(() => other.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   await other.evaluate(cup => localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup])), source)
   await page.goto('/#/journal/test-source')
   await page.reload()
