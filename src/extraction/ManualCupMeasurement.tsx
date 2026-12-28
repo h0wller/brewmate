@@ -167,7 +167,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       if (controller.signal.aborted) return
       // A missing acknowledgement alone does not prove that the write failed.
       if (studySurface && attempt.current === record && reason instanceof MeasurementWriteFailed) {
-        setError('Не удалось сохранить. Данные остались в форме.')
+        setError('Не удалось подтвердить сохранение. Данные остались в форме.')
       } else {
         setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
       }
@@ -240,10 +240,12 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
         const missingInput = !measurement.actualDryDose && !measurement.beverageMass
           ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
         return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
-          {studySurface && yieldPercent === undefined && missingMasses &&
-            <span className="small extraction-ey-hint">Для EY {!measurement.actualDryDose && !measurement.beverageMass
-              ? 'нужны фактическая сухая доза и масса напитка без тары'
-              : !measurement.actualDryDose ? 'нужна фактическая сухая доза' : 'нужна масса напитка без тары'}.</span>}
+          {studySurface && yieldPercent === undefined &&
+            <span className="small extraction-ey-hint">Для EY {missingMasses
+              ? (!measurement.actualDryDose && !measurement.beverageMass
+                ? 'нужны фактическая сухая доза и масса напитка без тары'
+                : !measurement.actualDryDose ? 'нужна фактическая сухая доза' : 'нужна масса напитка без тары')
+              : 'проверьте фактические массы'}.</span>}
           {!studySurface && yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
             ? `Для нового замера с EY укажите ${missingInput}.`
             : 'Для нового замера с EY проверьте фактические массы.'}</span>}

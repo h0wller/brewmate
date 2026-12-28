@@ -359,7 +359,7 @@ for (const width of [320, 390]) test(`study saved cup measurement is a direct vi
     }
   }, measurements)
   await submit.click()
-  await expect(panel.getByRole('alert')).toHaveText('Не удалось сохранить. Данные остались в форме.')
+  await expect(panel.getByRole('alert')).toHaveText('Не удалось подтвердить сохранение. Данные остались в форме.')
   await expect(tds).toHaveValue('1,4')
   await expect(tds).toBeVisible()
   await page.screenshot({path: info.outputPath('measurement-error.png')})
@@ -386,6 +386,20 @@ for (const width of [320, 390]) test(`study saved cup measurement is a direct vi
   const mass = reloaded.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true })
   await expect(dose).toHaveValue('')
   await mass.fill('225')
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function(k, v) {
+      if (k !== key) return write.call(this, k, v)
+      Storage.prototype.setItem = write
+      write.call(this, k, v)
+      throw new DOMException('Acknowledgement lost', 'QuotaExceededError')
+    }
+  }, measurements)
+  await submit2.click()
+  await expect(reloaded.getByRole('alert')).toHaveText('Не удалось подтвердить сохранение. Данные остались в форме.')
+  await expect(tds2).toHaveValue('1,6')
+  await expect(mass).toHaveValue('225')
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]').length, measurements)).toBe(2)
   await submit2.click()
   await expect(reloaded.getByRole('list', { name: 'Сохранённые замеры' }).locator('li').filter({ hasText: 'Замер 2:' })).toContainText('EY не рассчитано')
   await expect(reloaded.getByText('Для EY нужна фактическая сухая доза.',{exact:true})).toBeVisible()
