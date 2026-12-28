@@ -15,6 +15,9 @@ describe('WebMCP timer read', () => {
     top.top = top
     vi.stubGlobal('window', top)
     vi.stubGlobal('document', {modelContext:context})
+    vi.stubEnv('VITE_BM_WEBMCP', undefined)
+    expect(webMcpBuildEnabled()).toBe(false)
+    expect(getWebMcpContext()).toBeUndefined()
     vi.stubEnv('VITE_BM_WEBMCP','0')
     expect(webMcpBuildEnabled()).toBe(false)
     expect(getWebMcpContext()).toBeUndefined()
