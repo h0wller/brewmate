@@ -6,7 +6,7 @@ import { type LabelCrop, fullLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
-import { localLabelOriginChoices } from './ai/localLabelText'
+import { evidenceNames, evidenceOrigins, evidenceText, recordLabelRead, type LabelScanEvidence } from './ai/labelScanEvidence'
 import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto } from './ai/compactLabelDraft'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import { setFirstBagActivity } from './pwa/firstBagActivity'
@@ -47,8 +47,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
-  const [raw, setRaw] = useState('')
-  const [suggestions,setSuggestions] = useState<string[]>([])
+  const [scanEvidence,setScanEvidence] = useState<LabelScanEvidence>([])
+  const raw = evidenceText(scanEvidence, en)
+  const suggestions = evidenceNames(scanEvidence)
   const [status, setStatus] = useState('')
   const [scanned, setScanned] = useState(false)
   const [scanHasName, setScanHasName] = useState(false)
@@ -78,7 +79,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     photoSize.current = null
     setEditingPhoto(false)
     setCrop(undefined)
-    setRaw('')
+    setScanEvidence([])
     setStatus('')
     setScanned(false)
     setScanHasName(false)
@@ -108,7 +109,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     photoSize.current = null
     setEditingPhoto(false)
     setCrop(undefined)
-    setRaw('')
+    setScanEvidence([])
     setScanned(false)
     setScanHasName(false)
     setStatus('')
@@ -142,11 +143,10 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
         enhanced ? undefined : async () => (await import('./ai/localLabelImage')).prepareEnhancedLocalLabelImage(photo.file,region ?? undefined),
         !en && !!line, lines => { rows = lines })
       if (request !== generation.current) return
-      setRaw(text)
       setCopyState('idle')
       const candidates = rows ?? text.split(/\r?\n/)
       const choices = [...new Set(candidates.map(row => compactLabelDraft(row,'title').name).filter(Boolean))]
-      setSuggestions(choices.slice(0,8))
+      setScanEvidence(previous => recordLabelRead(previous,text,choices.slice(0,8),enhanced))
       const draft = compactLabelDraft(text, titleOnly ? 'title' : 'facts', rows)
       const found = Object.values(draft).some(Boolean)
       setScanned(true)
@@ -176,7 +176,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }
   }
-  const originCandidates = !busy && raw ? localLabelOriginChoices(raw) : []
+  const originCandidates = !busy && raw ? evidenceOrigins(scanEvidence) : []
   const originChoices = !label.origin.trim() && !touched.current.has('origin') ? originCandidates : []
   const nameChoices = !busy && !label.name.trim() && raw
     ? suggestions.filter(row => !originCandidates.some(choice => choice.value.toLowerCase() === row.trim().replace(/\.$/u,'').toLowerCase()))
@@ -240,6 +240,12 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       {photo && editingPhoto && !previewFailed && <LabelCropEditor src={photo.url} crop={crop} en={en}
         onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={(region, titleOnly) => {
           const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
+          // A new crop is a different evidence scope even if decoding fails
+          // or the user stops the scan before it completes.
+          setScanEvidence([])
+          setCopyState('idle')
+          setScanned(false)
+          setScanHasName(false)
           setCrop(full ? undefined : region)
           setEditingPhoto(false)
           void scan(false, full ? null : region, titleOnly)
@@ -261,7 +267,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
             : <div className="compact-bag-inline compact-bag-photo-secondary">
               <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.retake}</button>
               <button type="button" className="linkBtn" disabled={saving} onClick={() => gallery.current?.click()}>{m.gallery}</button>
-              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); setPhoto(null); setCrop(undefined); setRaw(''); setScanned(false); setScanHasName(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
+              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); setPhoto(null); setCrop(undefined); setScanEvidence([]); setScanned(false); setScanHasName(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
             </div>}
       </div>}
       {photo && !editingPhoto && !busy && scanned && !scanHasName && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scan(true)}>{m.localEnhance}</button>}
