@@ -98,6 +98,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const [notice, setNotice] = useState('')
   const attempt = useRef<ExtractionRecord | null>(null)
   const r2Attempt = useRef<ExtractionRecord | null>(null)
+  const r2Edited = useRef(false)
   const inflight = useRef<AbortController | null>(null)
   const r2Supported = r2BluetoothSupported()
   const r2 = useR2LabCapture(r2Supported)
@@ -105,7 +106,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const r2Result = r2State.kind === 'complete' ? r2State.result : undefined
   const canConnectR2 = r2State.kind === 'idle' || r2State.kind === 'failed' || r2State.kind === 'disconnected'
   const draftOwner = useRef({})
-  const draftActive = busy || Boolean(values.tds || values.beverageMass || doseOverride !== null)
+  const draftActive = busy || Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null)
   useLayoutEffect(() => {
     const owner = draftOwner.current
     setMeasurementDraftActive(owner, draftActive)
@@ -120,15 +121,20 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       inflight.current?.abort()
     }
   }, [id, createdAt, startedAt])
-  const change = () => { attempt.current = null; r2Attempt.current = null; setError(''); setNotice('') }
+  const change = (massesChanged = false) => {
+    attempt.current = null
+    if (massesChanged && r2Attempt.current) r2Edited.current = true
+    setError(''); setNotice('')
+  }
   const connectR2 = (discovery: Parameters<typeof r2.connect>[0]) => {
     r2Attempt.current = null
+    r2Edited.current = false
     setError('')
     setNotice('')
     void r2.connect(discovery)
   }
-  const armR2 = () => { r2Attempt.current = null; setError(''); setNotice(''); void r2.arm() }
-  const resetR2 = () => { r2Attempt.current = null; setError(''); setNotice(''); r2.reset() }
+  const armR2 = () => { r2Attempt.current = null; r2Edited.current = false; setError(''); setNotice(''); void r2.arm() }
+  const resetR2 = () => { r2Attempt.current = null; r2Edited.current = false; setError(''); setNotice(''); r2.reset() }
   const save = async () => {
     if (!safeSaveAvailable || pendingDeletion || inflight.current) return
     const measurement = measurementFromDraft({
@@ -151,6 +157,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       await withJournalMutation(() => appendManualMeasurement(record), controller.signal)
       if (controller.signal.aborted) return
       attempt.current = null
+      if (r2Attempt.current) r2Edited.current = true
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice('Замер сохранён на устройстве.')
@@ -172,22 +179,40 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       setError('Проверьте фактические массы в разделе «Рассчитать EY» выше. Можно использовать точку или запятую либо оставить массы пустыми для записи только TDS.')
       return
     }
-    // A retry after a failed write reuses this record ID, so the same live
-    // reading cannot be attached twice.
-    const record = r2Attempt.current ?? {
-      version: 1, id: uid(), logId: id, cupAnchor: { createdAt, startedAt }, measurement,
+    // A failed acknowledgement may mean the observation is already stored.
+    // Keep its ID even if the user edits masses before retrying.
+    const previous = r2Attempt.current
+    const edited = r2Edited.current
+    const record: ExtractionRecord = previous && !edited ? previous : {
+      version: 1, id: previous?.id ?? uid(), logId: id, cupAnchor: { createdAt, startedAt }, measurement,
     }
-    r2Attempt.current = record
     const controller = new AbortController()
     inflight.current = controller
     setBusy(true); setError(''); setNotice('')
     try {
-      await withJournalMutation(() => appendBleMeasurement(record), controller.signal)
+      let previouslySaved = false
+      await withJournalMutation(() => {
+        if (previous && edited) {
+          const latest = readExtractionHistory(cup)
+          if (latest.warning) throw new Error(latest.warning)
+          if (latest.records.some(item => item.id === previous.id)) {
+            // Validate/confirm the immutable prior observation, not an edited
+            // duplicate or silent replacement. A new measurement needs a new capture.
+            appendBleMeasurement(previous)
+            previouslySaved = true
+            return
+          }
+        }
+        r2Attempt.current = record
+        r2Edited.current = false
+        appendBleMeasurement(record)
+      }, controller.signal)
       if (controller.signal.aborted) return
       r2Attempt.current = null
+      r2Edited.current = false
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
-      setNotice('Замер с R2 сохранён на устройстве.')
+      setNotice(previouslySaved ? 'Замер с R2 уже сохранён на устройстве. Изменения масс не применены.' : 'Замер с R2 сохранён на устройстве.')
       collapse()
       onSaved?.()
       r2.reset()
@@ -230,7 +255,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
         <p className="small">Есть старые замеры без подтверждённой привязки к этой чашке; они не показаны.</p>}
     </>}
     {studySurface && !formVisible && <>
-      {draftActive && <p className="small">Черновик не сохранён.</p>}
+      {draftActive && <p className="small">{r2Result ? 'Замер с R2 готов, не сохранён.' : 'Черновик не сохранён.'}</p>}
       <button ref={addButton} type="button" className="btn secondary" style={{ minHeight: 44 }}
         aria-expanded={false} aria-controls={title + '-form'}
         disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)}
@@ -277,7 +302,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
                   placeholder={name === 'dryDose' && planUnconfirmed ? `По плану: ${suggestedDose.replace('.', ',')} г` : undefined}
                   value={name === 'dryDose' ? dryDose : values[name]}
                   onChange={event => {
-                    change()
+                    change(true)
                     const value = event.currentTarget.value
                     if (name === 'dryDose') { setDoseOverride(value); setDoseConfirmedFor('') }
                     else setValues(v => ({ ...v, [name]: value }))
@@ -292,7 +317,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
           {suggestedDose && doseOverride === null && values.beverageMass.trim() && <label
             className="extraction-dose-confirm">
             <input type="checkbox" checked={doseConfirmed} onChange={event => {
-              change()
+              change(true)
               setDoseConfirmedFor(event.currentTarget.checked ? suggestedDose : '')
             }} />
             Я использовал {suggestedDose.replace('.', ',')} г кофе

@@ -1,3 +1,4 @@
+import { installSimulatedR2 } from '../qa/fixtures/simulated-r2'
 import { expect, test } from '@playwright/test'
 import type { BrewLog } from '../src/types'
 
@@ -512,58 +513,6 @@ test('without Web Locks an ordinary journal still allows deletion if there are n
 // ЯВНАЯ СИМУЛЯЦИЯ: синтетический GATT-транспорт (DFT-R102/V230, снятый кадр single)
 // подставляет navigator.bluetooth в странице. Это проверка сценария, а не физического
 // подключения DiFluid R2 и не доказательство совместимости прибора.
-async function installSimulatedR2(page: import('@playwright/test').Page) {
-  await page.addInitScript(() => {
-    const hex = (s: string) => Uint8Array.from(s.split(' ').map(b => Number.parseInt(b, 16)))
-    const model = hex('DF DF 00 01 08 44 46 54 2D 52 31 30 32 B7')
-    const firmware = hex('DF DF 00 02 04 56 32 33 30 AF')
-    const single = hex('DF DF 03 00 03 00 0B 00 CF DF DF 03 00 03 00 00 00 C4 DF DF 03 00 06 01 00 BB 00 B3 00 36 DF DF 03 00 07 02 03 2B 00 02 0E 55 5D')
-    const emit = (target: EventTarget & { value: DataView }, bytes: Uint8Array) => {
-      target.value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-      target.dispatchEvent(new Event('characteristicvaluechanged'))
-    }
-    const makeDevice = () => {
-      const device = new EventTarget()
-      Object.defineProperty(device, 'name', { value: 'DiFluid R2 QA-СИМ' })
-      let notifyStarts = 0
-      const characteristic = Object.assign(new EventTarget(), {
-        properties: { notify: true, write: true },
-        value: new DataView(new ArrayBuffer(0)),
-        startNotifications: async () => {
-          notifyStarts += 1
-          // 1-й запуск — при подключении, 2-й — arm() перед измерением.
-          if (notifyStarts === 2) setTimeout(() => emit(characteristic, single), 40)
-          return characteristic
-        },
-        stopNotifications: async () => characteristic,
-        writeValueWithResponse: async (bytes: Uint8Array) => {
-          emit(characteristic, bytes[3] === 1 ? model : firmware)
-        },
-      })
-      const gatt = {
-        connected: false,
-        connect: async () => { gatt.connected = true; return gatt },
-        disconnect: () => {
-          if (!gatt.connected) return
-          gatt.connected = false
-          device.dispatchEvent(new Event('gattserverdisconnected'))
-        },
-        getPrimaryService: async () => ({ getCharacteristic: async () => characteristic }),
-      }
-      Object.defineProperty(device, 'gatt', { value: gatt })
-      return device
-    }
-    const requested: unknown[] = []
-    Object.assign(window, { qaR2RequestedOptions: requested })
-    Object.defineProperty(navigator, 'bluetooth', {
-      configurable: true,
-      value: { requestDevice: async (options: unknown) => {
-        requested.push(options)
-        return makeDevice()
-      } },
-    })
-  })
-}
 
 test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, standard reconnect and cup B manual fallback', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
@@ -940,3 +889,47 @@ for (const [width, height, keyboardHeight] of [[320,568,300],[390,844,420]]) {
     }
   })
 }
+
+
+for (const persisted of [true,false]) test(`R2 ${persisted?'lost acknowledgement':'failed write'} and edited mass never duplicate one physical reading`, async ({page}) => {
+  await page.setViewportSize({width:320,height:844})
+  await seed(page,'[]')
+  await installSimulatedR2(page)
+  await page.goto('/#/journal/A')
+  await openMeasurements(page)
+  const panel=page.getByRole('region',{name:'Экстракция',exact:true})
+  await panel.getByText('DiFluid R2 по Bluetooth',{exact:true}).click()
+  await panel.getByRole('button',{name:'Подключить R2',exact:true}).click()
+  await panel.getByRole('button',{name:'Принять измерение с R2',exact:true}).click()
+  await expect(panel.getByText('TDS напитка: 8,11%',{exact:true})).toBeVisible()
+  await panel.getByText(/^Рассчитать EY/).click()
+  await panel.getByLabel('Фактическая доза, г (необязательно)').fill('25')
+  const mass=panel.getByLabel('Масса напитка без тары, г (необязательно)')
+  await mass.fill('100')
+  await page.evaluate(({key,persisted})=>{
+    const set=Storage.prototype.setItem
+    let fail=true
+    Storage.prototype.setItem=function(k,value){
+      if(k===key && fail){
+        fail=false
+        Object.assign(window,{qaAttemptId:JSON.parse(value)[0].id})
+        if(persisted)set.call(this,k,value)
+        throw new DOMException('QA write failure','QuotaExceededError')
+      }
+      return set.call(this,k,value)
+    }
+  },{key:measurements,persisted})
+  const attach=panel.getByRole('button',{name:'Прикрепить замер к этой чашке',exact:true})
+  await attach.click()
+  await expect(panel.getByRole('alert')).toContainText('Замер не подтверждён')
+  const before=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),measurements)
+  expect(before).toHaveLength(persisted?1:0)
+  await mass.fill('90')
+  await attach.click()
+  await expect(panel.getByRole('status')).toContainText(persisted?'Изменения масс не применены':'Замер с R2 сохранён на устройстве.')
+  const after=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),measurements)
+  expect(after).toHaveLength(1)
+  expect(after[0].id).toBe(await page.evaluate(()=>(window as unknown as {qaAttemptId:string}).qaAttemptId))
+  if(persisted)expect(after).toEqual(before)
+  else expect(after[0].measurement.beverageMass.grams).toBe(90)
+})
