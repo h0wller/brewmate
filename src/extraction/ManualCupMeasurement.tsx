@@ -99,6 +99,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const attempt = useRef<ExtractionRecord | null>(null)
   const manualEdited = useRef(false)
   const [manualRetryEdited, setManualRetryEdited] = useState(false)
+  const [manualUnconfirmed, setManualUnconfirmed] = useState(false)
   const markManualEdited = (edited:boolean) => { manualEdited.current = edited; setManualRetryEdited(edited) }
   const r2Attempt = useRef<ExtractionRecord | null>(null)
   const r2Edited = useRef(false)
@@ -216,6 +217,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       if (controller.signal.aborted) return
       attempt.current = null
       markManualEdited(false)
+      setManualUnconfirmed(false)
       if (r2Attempt.current) markR2Edited(true)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
@@ -225,6 +227,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     } catch (reason) {
       if (controller.signal.aborted) return
       // A missing acknowledgement alone does not prove that the write failed.
+      if (reason instanceof MeasurementWriteFailed && attempt.current) setManualUnconfirmed(true)
       if (studySurface && attempt.current === record && reason instanceof MeasurementWriteFailed) {
         setError('Не удалось подтвердить сохранение. Данные остались в форме.')
       } else {
@@ -321,10 +324,11 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     <p id={title + '-help'} className="small" hidden={!formVisible}>TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
+    {manualUnconfirmed && <p className="small" role="status">Последний ручной замер не подтверждён. Перед повторным вводом после выхода проверьте историю чашки.</p>}
     {studySurface && !history.warning && <>
       {history.records.length > 0
         ? <div className="extraction-state">{savedMeasurements}</div>
-        : <p className="small extraction-empty">{history.unanchored
+        : <p className="small extraction-empty">{manualUnconfirmed ? 'Наличие нового замера пока не подтверждено.' : history.unanchored
           ? 'Сохранённые замеры без подтверждённой привязки к этой чашке не показаны.'
           : 'Замеры TDS и EY не сохранены.'}</p>}
       {history.unanchored && history.records.length > 0 &&

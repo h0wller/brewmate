@@ -2,7 +2,7 @@ import { assertJournalMutationHeld } from '../journalMutation'
 import { readJournalForBackup, readStoredDeleted } from '../storage'
 import { commitExtractionRestore, planExtractionRestore } from './backupRecords'
 import { readExtractionMeasurement } from './measurement'
-import { matchesExtractionRecordCup } from './records'
+import { matchesExtractionRecordCup, readExtractionRecords } from './records'
 import type { ExtractionRecord } from './records'
 import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './storedHistoryReader'
 
@@ -36,8 +36,23 @@ function appendObservation(record: ExtractionRecord, expected: 'manual' | 'ble')
   const { entries, deleted } = readParent(record)
   const source = localStorage.getItem(EXTRACTION_RECORDS_KEY)
   const plan = planExtractionRestore(source, [record], entries, deleted)
-  if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted)) {
+  if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted, expected === 'manual')) {
     throw new MeasurementWriteFailed('Замер не подтверждён в хранилище. Повторите сохранение.')
+  }
+  if (expected === 'manual') {
+    try {
+      // A byte-exact collection witness alone is not enough: independently
+      // check the current cup and the complete immutable observation again.
+      const { parent } = readParent(record)
+      const persisted = readStoredExtractionSnapshot()
+      const found = persisted.records?.find(item => item.id === record.id)
+      if (!found || persisted.staged.size || !matchesExtractionRecordCup(found, parent) ||
+          (parent.updatedAt !== undefined && !Number.isFinite(parent.updatedAt))) throw new Error()
+      readExtractionRecords([found, record])
+      return
+    } catch {
+      throw new MeasurementWriteFailed('Замер не подтверждён в хранилище. Повторите сохранение.')
+    }
   }
   const { parent } = readParent(record)
   const persisted = readStoredExtractionSnapshot()

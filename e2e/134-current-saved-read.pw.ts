@@ -1148,7 +1148,14 @@ for (const [persisted,edited] of [[true,true],[false,true],[true,false]]) test(`
       if(k===key){
         Storage.prototype.setItem=set
         Object.assign(window,{qaManualAttemptId:JSON.parse(v)[0].id})
-        if(persisted)set.call(this,k,v)
+        if(persisted){
+          set.call(this,k,v)
+          const get=Storage.prototype.getItem
+          Storage.prototype.getItem=function(readKey){
+            if(readKey===key){Storage.prototype.getItem=get;throw new DOMException('QA readback unavailable','SecurityError')}
+            return get.call(this,readKey)
+          }
+        }
         throw new DOMException('QA quota rejection','QuotaExceededError')
       }
       return set.call(this,k,v)
@@ -1156,6 +1163,8 @@ for (const [persisted,edited] of [[true,true],[false,true],[true,false]]) test(`
   },{key:measurements,persisted})
   await submit.click()
   await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel.getByText('Последний ручной замер не подтверждён.',{exact:false})).toBeVisible()
+  if(study)await expect(panel.getByText('Замеры TDS и EY не сохранены.',{exact:true})).toHaveCount(0)
   const before=await rows()
   expect(before).toHaveLength(persisted?1:0)
   if(!edited) {
@@ -1188,4 +1197,91 @@ for (const [persisted,edited] of [[true,true],[false,true],[true,false]]) test(`
     expect(after[0].measurement).toMatchObject({actualDryDose:{grams:14},beverageMass:{grams:200}})
     expect(after[0].measurement.readings[0].tdsPercent).toBe(1.5)
   }
+})
+
+test('manual committed write with lost acknowledgement is confirmed immediately and survives reopening without deduplicating new samples',async({page})=>{
+  await page.setViewportSize({width:320,height:844})
+  const previous=record(b,1.2,true)
+  await page.addInitScript(({journal,a,b,measurements,previous})=>{
+    if(!localStorage.getItem('qa134-seeded')){
+      localStorage.setItem(journal,JSON.stringify([{...a,steps:[{duration:45,pourTo:45},{duration:105,pourTo:250}]},b]))
+      localStorage.setItem(measurements,JSON.stringify([previous]))
+      localStorage.setItem('qa134-seeded','true')
+    }
+  },{journal,a,b,measurements,previous})
+  await page.goto('/#/journal/A')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  const open=async()=>{if(study)await panel.getByRole('button',{name:'Добавить замер'}).click();else await openMeasurements(page)}
+  const rows=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]'),measurements)
+  const entry=async()=>{await open();await panel.getByLabel('TDS напитка, %',{exact:true}).fill('1,4')}
+  await entry()
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k===key){Storage.prototype.setItem=set;set.call(this,k,v);throw new DOMException('QA acknowledgement lost','QuotaExceededError')}
+      return set.call(this,k,v)
+    }
+  },measurements)
+  await panel.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+  await expect(panel.getByText('Замер сохранён на устройстве.',{exact:true})).toBeVisible()
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('TDS 1,4%')
+  await expect(page.locator('.storageWarn')).toHaveCount(0)
+  const saved=await rows()
+  expect(saved).toHaveLength(2);expect(saved[0]).toEqual(previous)
+  expect(saved[1]).toMatchObject({logId:'A',cupAnchor:{createdAt:a.createdAt,startedAt:a.startedAt}})
+  // A true new reading with identical TDS is not deduplicated.
+  await page.reload()
+  if(!study)await openMeasurements(page)
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('TDS 1,4%')
+  expect(await rows()).toEqual(saved)
+  await page.getByRole('button',{name:'← Журнал',exact:true}).click()
+  await page.goto('/#/journal/A')
+  if(!study)await openMeasurements(page)
+  await expect(panel.getByRole('list',{name:'Сохранённые замеры'})).toContainText('TDS 1,4%')
+  await entry()
+  await panel.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+  await expect.poll(rows).toHaveLength(3)
+  const repeat=await rows()
+  expect(repeat.slice(0,2)).toEqual(saved)
+  expect(repeat[2].id).not.toBe(saved[1].id)
+  expect(repeat[2].measurement.readings[0].tdsPercent).toBe(1.4)
+})
+
+test('manual final readback must match the immutable observation, not only its ID',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(({journal,a,measurements})=>{
+    if(!localStorage.getItem('qa134-seeded')){
+      localStorage.setItem(journal,JSON.stringify([{...a,steps:[{duration:45,pourTo:45},{duration:105,pourTo:250}]}]))
+      localStorage.setItem(measurements,'[]')
+      localStorage.setItem('qa134-seeded','true')
+    }
+  },{journal,a,measurements})
+  await page.goto('/#/journal/A')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  if(study)await panel.getByRole('button',{name:'Добавить замер'}).click();else await openMeasurements(page)
+  const tds=panel.getByLabel('TDS напитка, %',{exact:true})
+  await tds.fill('1,4')
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k!==key)return set.call(this,k,v)
+      Storage.prototype.setItem=set
+      const rows=JSON.parse(v)
+      rows[0].measurement.readings[0].tdsPercent=1.5
+      set.call(this,k,JSON.stringify(rows))
+    }
+  },measurements)
+  await panel.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel.getByText('Последний ручной замер не подтверждён.',{exact:false})).toBeVisible()
+  await expect(panel.getByText('Замер сохранён на устройстве.',{exact:true})).toHaveCount(0)
+  await expect(tds).toHaveValue('1,4')
+  const raw=await page.evaluate(key=>localStorage.getItem(key),measurements)
+  await panel.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+  await expect(panel.getByRole('alert')).toContainText('конфликт идентификаторов')
+  expect(await page.evaluate(key=>localStorage.getItem(key),measurements)).toBe(raw)
 })

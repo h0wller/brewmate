@@ -396,6 +396,13 @@ for (const width of [320, 390]) test(`study saved cup measurement is a direct vi
       if (k !== key) return write.call(this, k, v)
       Storage.prototype.setItem = write
       write.call(this, k, v)
+      // Also lose the new immediate readback so this remains an uncertain
+      // write, rather than a now-confirmable successful observation.
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function(readKey) {
+        if (readKey === key) { Storage.prototype.getItem = read; throw new DOMException('Readback unavailable', 'SecurityError') }
+        return read.call(this, readKey)
+      }
       throw new DOMException('Acknowledgement lost', 'QuotaExceededError')
     }
   }, measurements)

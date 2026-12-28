@@ -1,5 +1,5 @@
 import type { BrewLog } from '../types'
-import { safeWrite } from '../storageError'
+import { reportStorageError, safeWrite } from '../storageError'
 import { matchesExtractionRecordCup, mergeExtractionRecords, readExtractionRecords } from './records'
 import { EXTRACTION_RECORDS_KEY, parseExtractionSnapshot } from './storedHistoryReader'
 import type { ExtractionRecord } from './records'
@@ -91,11 +91,24 @@ export function planExtractionRestore(
 export function commitExtractionRestore(
   plan: NonNullable<ReturnType<typeof planExtractionRestore>>,
   store: Pick<Storage, 'getItem' | 'setItem'>,
-  logs: readonly CupWitness[], deleted: Deleted,
+  logs: readonly CupWitness[], deleted: Deleted, confirmExactAfterError = false,
 ) {
   // Verify separately written parent data before publishing a measurement.
   // This is a conservative two-step check, not an atomic transaction.
   assertLiveParents(plan.records, logs, deleted, plan.dormant)
-  return store.getItem(EXTRACTION_RECORDS_KEY) === plan.source &&
-    safeWrite(store, EXTRACTION_RECORDS_KEY, plan.records)
+  if (store.getItem(EXTRACTION_RECORDS_KEY) !== plan.source) return false
+  if (!confirmExactAfterError) return safeWrite(store, EXTRACTION_RECORDS_KEY, plan.records)
+  // Manual entry can observe the entire intended collection after a missing
+  // acknowledgement. Do not report a false failure or write a second time.
+  const target = JSON.stringify(plan.records)
+  try {
+    store.setItem(EXTRACTION_RECORDS_KEY, target)
+    return true
+  } catch (error) {
+    try {
+      if (store.getItem(EXTRACTION_RECORDS_KEY) === target) return true
+    } catch { /* No reliable confirmation. Preserve the original error. */ }
+    reportStorageError(EXTRACTION_RECORDS_KEY, error)
+    return false
+  }
 }
