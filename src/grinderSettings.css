@@ -31,7 +31,7 @@
   border:1px solid var(--bmux-border);border-radius:4px;background:var(--bmux-surface);
   padding:0 12px;margin-block:8px;
 }
-[data-recipe-study] .grinder-settings .grinder-profile {padding-block:12px 4px;border-radius:4px 24px 4px 4px}
+[data-recipe-study] .grinder-settings .grinder-profile {padding-block:8px 0;border-radius:4px 24px 4px 4px}
 [data-recipe-study] .grinder-settings .grinder-profile label {display:block;margin-block:8px 4px}
 [data-recipe-study] .grinder-settings .grinder-more[open] {padding-bottom:12px}
 [data-recipe-study] .grinder-settings .grinder-calibration {
@@ -49,7 +49,7 @@
 .grinder-tasks {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-block:8px}
 .grinder-tasks button {min-height:44px;padding:6px;font:inherit;font-weight:650;color:inherit;background:transparent;border:1px solid var(--bmux-border,#4a4a52);border-radius:4px;cursor:pointer}
 .grinder-tasks button[aria-pressed=true] {background:var(--study-yellow,#f4d653);color:#18211f;border-color:transparent}
-.grinder-dial {position:relative;width:min(100%,232px);aspect-ratio:1;margin:12px auto 4px;display:grid;place-items:center}
+.grinder-dial {position:relative;width:min(100%,232px,max(190px,30vh));aspect-ratio:1;margin:0 auto 8px;display:grid;place-items:center}
 .grinder-dial svg {position:absolute;inset:0;transform:rotate(-58deg);pointer-events:none}
 .grinder-dial circle {fill:none;stroke:var(--study-yellow,#f4d653);stroke-width:3.5;stroke-linecap:round;stroke-dasharray:89 11}
 .grinder-dial label {position:relative;display:grid;gap:4px;width:72%;text-align:center}
