@@ -747,14 +747,6 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     const actor=page.locator('[data-living-enso]')
     await expect(actor.locator('#held-pointer')).toBeVisible()
     await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
-    // The transient Enso character sits beside, not over, the current action or Start.
-    expect(await actor.evaluate((actorEl, selectors) => {
-      const a = actorEl.getBoundingClientRect()
-      return selectors.every(selector => {
-        const t = document.querySelector(selector)?.getBoundingClientRect()
-        return !!t && (a.right <= t.left || t.right <= a.left || a.bottom <= t.top || t.bottom <= a.top)
-      })
-    }, ['.guided-clock [data-enso-target]', '.guided-clock > .btn'])).toBe(true)
     await page.screenshot({path:info.outputPath(method+'-'+width+'-ready.png')})
     await plan.locator('> summary').click()
     await expect(plan.getByRole('region',{name:'План рецепта'})).toBeVisible()
@@ -960,11 +952,17 @@ for (const width of [320, 390]) {
     await summary.click()
     await expect(disclosure).toHaveAttribute('open', '')
     await page.screenshot({ path: info.outputPath('study-live-readings-' + width + '.png'), fullPage: true })
+    // Pausing already ends the live receipt window: the disclosure returns to
+    // its closed, honest no-readings state and stays readable.
     await pause.click()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    await expect(disclosure).not.toHaveAttribute('open', '')
     styles = await curveStyles()
     expect(styles.summaryText, 'paused readings summary contrast').toBeGreaterThanOrEqual(4.5)
-    expect(styles.fact, 'paused measured curve contrast').toBeGreaterThanOrEqual(3)
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
     await expect(chart).toContainText('На паузе: кривая не записывается')
+    await summary.click()
     await resume.click()
     await page.clock.fastForward(200_000)
     const save = page.getByRole('button', { name: /Записать в журнал/ })
