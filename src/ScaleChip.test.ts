@@ -9,13 +9,14 @@ const harness = vi.hoisted(() => ({
   onDisconnect: undefined as (() => void) | undefined,
   gate: undefined as Promise<void> | undefined,
   writes: [] as number[][],
+  failWrite: false,
   disconnects: 0,
   onConnect: undefined as (() => void) | undefined,
   driver: {
     id: 'futula-test',
     label: 'FUTULA test scale',
     parse: () => ({ rawG: 25.4, stable: true, unit: 'г' }),
-    tare: () => [1],
+    tare: (() => [1]) as (() => number[]) | undefined,
     setUnit: (unit: 'g' | 'ml') => [unit === 'g' ? 2 : 3],
   },
   reset() {
@@ -28,6 +29,8 @@ const harness = vi.hoisted(() => ({
     this.onConnect = undefined
     this.gate = undefined
     this.writes = []
+    this.failWrite = false
+    this.driver.tare = () => [1]
     this.disconnects = 0
   },
 }))
@@ -71,7 +74,10 @@ vi.mock('./bt/bt', () => ({
     harness.onConnect()
     return {
       name: 'FUTULA test scale',
-      write: async (bytes: Uint8Array) => { harness.writes.push([...bytes]) },
+      write: async (bytes: Uint8Array) => {
+        harness.writes.push([...bytes])
+        if (harness.failWrite) throw new Error('fixture write failure')
+      },
       disconnect: () => { harness.disconnects++ },
     }
   },
@@ -117,6 +123,7 @@ describe('ScaleChip BLE disconnect integration', () => {
 
   it.each([false, true])('does not replay the pre-disconnect reading with receiptTrace=%s', async receiptTrace => {
     harness.reset()
+    harness.driver.tare = undefined // synthetic unsupported operation; no production driver is added
     const onWeight = vi.fn()
     let tree = render(onWeight, receiptTrace)
 
@@ -125,7 +132,7 @@ describe('ScaleChip BLE disconnect integration', () => {
     await connect.props.onClick()
 
     tree = render(onWeight, receiptTrace)
-    expect(findButton(tree, 'Tare (сайт)')).toBeDefined()
+    expect(findButton(tree, 'Обнулить показание')).toBeDefined()
 
     harness.onData?.('0000', new Uint8Array())
     expect(onWeight).toHaveBeenCalledTimes(1)
@@ -138,7 +145,7 @@ describe('ScaleChip BLE disconnect integration', () => {
     expect(onWeight).toHaveBeenLastCalledWith(null)
 
     tree = render(onWeight, receiptTrace)
-    const siteTareAfterDisconnect = findButton(tree, 'Tare (сайт)')
+    const siteTareAfterDisconnect = findButton(tree, 'Обнулить показание')
     expect(siteTareAfterDisconnect).toBeDefined()
     siteTareAfterDisconnect.props.onClick()
     expect(onWeight).toHaveBeenCalledTimes(2)
@@ -147,7 +154,7 @@ describe('ScaleChip BLE disconnect integration', () => {
     harness.onConnect?.()
     harness.onData?.('0000', new Uint8Array())
     tree = render(onWeight, receiptTrace)
-    const siteTareAfterFreshReading = findButton(tree, 'Tare (сайт)')
+    const siteTareAfterFreshReading = findButton(tree, 'Обнулить показание')
     expect(siteTareAfterFreshReading).toBeDefined()
     siteTareAfterFreshReading.props.onClick()
 
@@ -164,7 +171,7 @@ describe('ScaleChip BLE disconnect integration', () => {
       evidence: { deviceValueG: 25.4, siteTareOffsetG: 25.4 },
     })
   })
-  it('guided scales defer grams to the current action and keep explicit tares independent', async () => {
+  it('guided scales defer grams to the current action and expose only hardware zero when supported', async () => {
     const onWeight = vi.fn()
     const frame = (liveMass: number | null, massInAction = true) => render(onWeight, true, { liveMass, massInAction })
     await findButton(frame(null), 'Подключить весы').props.onClick()
@@ -172,25 +179,59 @@ describe('ScaleChip BLE disconnect integration', () => {
     expect(tree.type).toBe('details')
     expect(findButton(tree, 'FUTULA test scale')).toBeUndefined()
     expect(findText(tree)).toContain('нет данных')
-    expect(findButton(tree, 'Обнулить в приложении').props.disabled).toBe(true)
+    expect(findButton(tree, 'Обнулить').props.disabled).toBe(false)
+    expect(findButton(tree, 'Обнулить показание')).toBeUndefined()
     harness.onData?.('0000', new Uint8Array())
     tree = frame(25.4)
     expect(findText(tree)).toContain('на связи')
     expect(findText(tree)).not.toContain('25.4 г')
     expect(findText(frame(25.4, false))).toContain('25.4 г')
-    await findButton(tree, 'Обнулить весы').props.onClick()
+    await findButton(tree, 'Обнулить').props.onClick()
     expect(harness.writes).toEqual([[1]])
     expect(onWeight).toHaveBeenLastCalledWith(null)
     harness.onData?.('0000', new Uint8Array())
-    findButton(frame(25.4), 'Обнулить в приложении').props.onClick()
     expect(harness.writes).toEqual([[1]])
-    expect(onWeight).toHaveBeenLastCalledWith(null)
+    expect(onWeight).toHaveBeenLastCalledWith(expect.objectContaining({g:25.4, evidence: expect.objectContaining({siteTareOffsetG:0})}))
     expect(findText(frame(null))).toContain('нет данных')
     await findButton(frame(null), 'Миллилитры').props.onClick()
     expect(harness.writes).toEqual([[1],[3]])
     findButton(frame(null), 'Отключить весы').props.onClick()
     expect(harness.disconnects).toBe(1)
     expect(findButton(frame(null), 'Подключить весы')).toBeDefined()
+  })
+
+  it.each([false, true])('hardware failure never applies local zero, guided=%s', async guided => {
+    const onWeight = vi.fn()
+    const frame = () => render(onWeight, guided, guided ? {liveMass:25.4,massInAction:true} : undefined)
+    await findButton(frame(), 'Подключить весы').props.onClick()
+    harness.onData?.('0000', new Uint8Array())
+    let tree = frame()
+    expect(findButton(tree, 'Обнулить показание')).toBeUndefined()
+    harness.failWrite = true
+    await findButton(tree, 'Обнулить').props.onClick()
+    expect(harness.writes).toEqual([[1]])
+    tree = frame()
+    expect(findText(tree)).toContain('Команда не подтверждена весами.')
+    expect(findButton(tree,'Обнулить показание')).toBeUndefined()
+    harness.onData?.('0000', new Uint8Array())
+    expect(onWeight).toHaveBeenLastCalledWith(expect.objectContaining({g:25.4,evidence:expect.objectContaining({siteTareOffsetG:0})}))
+  })
+
+  it('guided unsupported hardware exposes only honest local zero; fresh receipt is still required', async () => {
+    harness.driver.tare = undefined
+    const onWeight = vi.fn()
+    const frame = () => render(onWeight, true, {liveMass:null,massInAction:true})
+    await findButton(frame(), 'Подключить весы').props.onClick()
+    expect(findButton(frame(), 'Обнулить показание').props.disabled).toBe(true)
+    harness.onData?.('0000', new Uint8Array())
+    const tree = frame()
+    expect(findText(tree)).toContain('Только в BrewMate, не на весах.')
+    const before = onWeight.mock.calls.length
+    findButton(tree,'Обнулить показание').props.onClick()
+    expect(harness.writes).toEqual([])
+    expect(onWeight.mock.calls.slice(before)).toEqual([[null]])
+    harness.onData?.('0000', new Uint8Array())
+    expect(onWeight).toHaveBeenLastCalledWith(expect.objectContaining({g:0,evidence:expect.objectContaining({siteTareOffsetG:25.4})}))
   })
 
   it('guided scales cancel a pending selection without accepting its late result', async () => {

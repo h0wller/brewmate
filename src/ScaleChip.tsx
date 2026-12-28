@@ -244,8 +244,8 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
     }
   }
 
-  // Named actions keep device vs local tare separate. A future command adapter
-  // must use these same guards; it cannot synthesize a user gesture for BLE selection.
+  // Named actions share one capability-selected zero command. A future command
+  // adapter must use these same guards; it cannot synthesize a BLE user gesture.
   const disconnectInline = () => { disconnect(); setDebug(false) }
   const connectOrRetry = () => {
     if (connecting || reconnecting || connected) return
@@ -257,12 +257,15 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
     disconnectInline()
     setSelectionStatus('Подключение отменено. Можно продолжать без весов.')
   }
-  const tareDevice = () => {
-    if (connected && driver?.tare) return send(driver.tare(), 'tare (весы)')
+  const zeroScale = () => {
+    if (!connected || !driver) return
+    // A failed hardware command must never silently become a local tare.
+    if (driver.tare) return send(driver.tare(), 'tare (весы)')
+    if (raw !== null) setSiteTare(raw)
   }
-  const tareDisplay = () => {
-    if (connected && raw !== null) setSiteTare(raw)
-  }
+  const hardwareTare = !!driver?.tare
+  const tareLabel = hardwareTare ? 'Обнулить' : 'Обнулить показание'
+  const tareDisabled = !connected || !driver || (!hardwareTare && raw === null)
   const changeUnit = (next: 'g' | 'ml') => {
     if (connected && driver?.setUnit) return send(driver.setUnit(next), 'unit')
   }
@@ -302,9 +305,8 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
           Показания в {unit} не записываются как граммы. Для кривой выбери граммы.
         </p>}
         {!connected && !reconnecting && <button type="button" className="scale-inline-button" onClick={connectOrRetry}>Подключить заново</button>}
-        {connected && driver?.tare && <button type="button" className="scale-inline-button" onClick={tareDevice}>Обнулить весы</button>}
-        <button type="button" className="scale-inline-button" disabled={!connected || raw === null} onClick={tareDisplay}>Обнулить в приложении</button>
-        <p className="scale-inline-message">Меняет показание только в BrewMate, не на весах.{offset !== 0 && ` Тара: ${offset.toFixed(1)} ${unit}.`}</p>
+        {driver && <button type="button" className="scale-inline-button" disabled={tareDisabled} onClick={zeroScale}>{tareLabel}</button>}
+        {driver && !hardwareTare && <p className="scale-inline-message">Только в BrewMate, не на весах.{offset !== 0 && ` Тара: ${offset.toFixed(1)} ${unit}.`}</p>}
         {driver?.setUnit && <div className="scale-inline-units" role="group" aria-label="Единицы весов">
           <button type="button" className="scale-inline-button" aria-pressed={raw !== null && unit === 'г'} disabled={!connected} onClick={() => changeUnit('g')}>Граммы</button>
           <button type="button" className="scale-inline-button" aria-pressed={raw !== null && unit === 'мл'} disabled={!connected} onClick={() => changeUnit('ml')}>Миллилитры</button>
@@ -332,7 +334,6 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
     </div>
   )
 
-  const tare = driver?.tare
   const setUnitCmd = driver?.setUnit
 
   return (
@@ -352,8 +353,7 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
         {on && !connected && <button type="button" className="chip" onClick={disconnect}>Отключить весы</button>}
         {on && (
           <>
-            {tare && <button className="chip" disabled={!connected} onClick={() => send(tare(), 'tare (весы)')}>Tare (весы)</button>}
-            <button className="chip" disabled={!connected || raw === null} onClick={() => setSiteTare(raw ?? 0)}>Tare (сайт)</button>
+            {driver && <button className="chip" disabled={tareDisabled} onClick={zeroScale}>{tareLabel}</button>}
             {setUnitCmd && (
               <>
                 <button className="chip" disabled={!connected} onClick={() => send(setUnitCmd('g'), 'unit')}>г</button>
@@ -366,6 +366,7 @@ export function ScaleChip({ onWeight, receiptTrace = false, inline }: {
           </>
         )}
       </div>
+      {on && driver && !hardwareTare && <p className="small">Только в BrewMate, не на весах.</p>}
       <div className="small" role="status">{selectionStatus}</div>
       {error && <div role="alert" className="small" style={{ color: '#ff6961', margin: '4px 0' }}>{error}</div>}
       {on && net !== null && (
