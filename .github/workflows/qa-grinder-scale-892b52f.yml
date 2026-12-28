@@ -1,4 +1,4 @@
-name: QA Today workspace and stable navigation
+name: QA integrated core candidate df9bbd5
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -10,50 +10,58 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, chromium]
+        browser: [chromium, webkit]
+        study: ['1', '0']
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 18
+    env:
+      VITE_BM_RECIPE_STUDY: ${{ matrix.study }}
+      QA_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '9cdee107091cd0a00dbc9712c4a3ab69fc03f1d4'
+          ref: 'df9bbd528728e4bb10e83f2b5e3c4a73b0e81cc2'
           persist-credentials: false
-      - name: Verify fixed source
+      - name: Confirm exact integrated source
         run: |
-          test "$(git rev-parse HEAD)" = "9cdee107091cd0a00dbc9712c4a3ab69fc03f1d4"
-          test "$(git rev-parse HEAD^{tree})" = "a8faf3f902fefc2bb52b46554e71da50ce5e3dd0"
+          test "$(git rev-parse HEAD)" = "df9bbd528728e4bb10e83f2b5e3c4a73b0e81cc2"
+          test "$(git rev-parse HEAD^{tree})" = "4a5c25fd9ddb1b41ec1a6ccdf3c786b63b4c4d87"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Build exact presentation
-        env:
-          VITE_BM_RECIPE_STUDY: '1'
-        run: npm run build
-      - name: Every route and unchanged meaningful cue
-        env:
-          VITE_BM_RECIPE_STUDY: '1'
-          QA_BROWSER: ${{ matrix.browser }}
+      - name: Targeted static checks
+        if: matrix.browser == 'chromium' && matrix.study == '1'
         run: |
-          cat > playwright.qa-enso.config.ts <<'EOF'
-          import { defineConfig } from '@playwright/test'
+          npm run lint
+          npx vitest run src/LogView.test.tsx src/extraction src/brewlog/cupDecision.test.ts src/companion/level.test.ts
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Exact production runtime and update guard
+        run: |
+          cat > playwright.qa-integrated.config.ts <<'EOF'
+          import { defineConfig, devices } from '@playwright/test'
+          import base from './playwright.config'
+          const webkit = process.env.QA_BROWSER === 'webkit'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/{living-enso-continuity,first-bag,today-workspace,in-cup-trial,v60-offline-repeat}.pw.ts',
-            workers: 1,retries:0,reporter:'list',
-            use:{baseURL:'http://127.0.0.1:4173',browserName:process.env.QA_BROWSER as 'webkit'|'chromium',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
-            webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
+            ...base,
+            testMatch: '**/{today-workspace,living-enso-continuity,first-bag,in-cup-trial,134-current-saved-read,276-draft-update,v60-offline-repeat}.pw.ts',
+            projects: [{name: process.env.QA_BROWSER!,use: webkit ? {...devices['Desktop Safari']} : {...devices['Desktop Chrome']}}],
+            workers: 1,retries:0,reporter:'list',outputDir:'qa-core-results'
           })
           EOF
-          npx playwright test -c playwright.qa-enso.config.ts e2e/today-workspace.pw.ts e2e/living-enso-continuity.pw.ts --output=qa-today; npx playwright test -c playwright.qa-enso.config.ts --grep 'Moccamaster pack to two cups.*Enso|shared recipe to local cup and Enso|guided timer focus keeps' --output=qa-today-regression
-      - name: Upload evidence
+          common='Moccamaster pack to two cups with one Enso grind trial|simulated R2 Bluetooth|R2 TDS only remains possible|R2 lost acknowledgement and edited mass|R2 failed write and edited mass|PWA update from another tab waits for the unsaved extraction measurement|PWA waits for an unsaved complete R2 reading'
+          if [ "$VITE_BM_RECIPE_STUDY" = '1' ]; then
+            grep="$common|Today workspace|one living Enso on every visited|explicit Pro & reduced-motion choices|shared recipe to local cup and Enso|weak Switch cup gets automatic advice|study saved cup measurement|guided timer focus keeps"
+          else
+            grep="$common"
+          fi
+          npx playwright test -c playwright.qa-integrated.config.ts --grep "$grep"
+      - name: Original runtime evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-today-9cdee10-${{ matrix.browser }}
-          path: |
-            qa-today/
-            qa-today-regression/
+          name: qa-core-df9bbd5-${{ matrix.browser }}-study-${{ matrix.study }}
+          path: qa-core-results/
           retention-days: 1
-          if-no-files-found: ignore
+          if-no-files-found: warn
