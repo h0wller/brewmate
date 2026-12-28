@@ -7,6 +7,12 @@ const chart = (page: Page) => page.getByRole('region', { name: 'Живая кр�
 const mass = (page: Page) => chart(page).getByTestId('live-mass-fact')
 const flow = (page: Page) => chart(page).getByTestId('live-flow-fact')
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const scaleDevice = (page: Page) => page.locator('.scale-device').filter({ hasText: 'LFSmart Scale' })
+const scaleState = (page: Page) => page.locator('.scale-state')
+async function openScaleOptions(page: Page) {
+  const options = page.locator('.scale-options')
+  if (await options.getAttribute('open') === null) await options.locator('summary').click()
+}
 const factPath = async (locator: Locator) => await locator.count() ? (await locator.getAttribute('d')) ?? '' : ''
 const segments = (path: string) => (path.match(/M/g) ?? []).length
 
@@ -102,7 +108,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     test.setTimeout(60_000)
     await setup(page, width, method, true)
     await button(page, /Подключить весы/).click()
-    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await notify(page, 2.5)
     await expect(page.locator('.scaleWeight')).toContainText('2.5')
     await button(page, 'Старт').click()
@@ -142,7 +148,8 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
 
     // A site tare invalidates continuity even when the previous reading is reused by UI.
     const beforeTare = segments(afterGap)
-    await button(page, 'Tare (сайт)').click()
+    await openScaleOptions(page)
+    await button(page, 'Обнулить в приложении').click()
     await series(page, [55, 60, 65, 70])
     expect(segments(await factPath(mass(page)))).toBeGreaterThan(beforeTare)
 
@@ -157,7 +164,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
 
     // Sending an explicit hardware tare request breaks continuity before any new packet.
     const beforeHardwareTare = await factPath(mass(page))
-    await button(page, 'Tare (весы)').click()
+    await button(page, 'Обнулить весы').click()
     await expect(chart(page)).toContainText('Нет свежих данных')
     expect(await factPath(mass(page))).toBe(beforeHardwareTare)
     await series(page, [0, 5, 10, 15])
@@ -172,7 +179,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     expect(await factPath(mass(page))).toBe(beforeDisconnect)
     await button(page, 'Отключить весы').click()
     await button(page, /Подключить весы/).click()
-    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await notify(page, 999, 0x04, 'previous')
     expect(await factPath(mass(page))).toBe(beforeDisconnect)
 
@@ -222,7 +229,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
   test(`reload active draft · ${method} · ${width}px`, async ({ page }, info) => {
     await setup(page, width, method, true)
     await button(page, /Подключить весы/).click()
-    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await button(page, 'Старт').click()
     await series(page, [5, 10, 15, 20])
     expect(await factPath(mass(page))).toContain('L')
@@ -244,7 +251,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     // Reconnected scale may already report weight before resume, but no
     // pre-resume sample is appended to the new live chart.
     await button(page, /Подключить весы/).click()
-    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await notify(page, 25)
     await button(page, 'Продолжить').click()
     expect(await factPath(mass(page))).toBe('')
@@ -290,7 +297,7 @@ for (const method of ['v60', 'hario-switch'] as const) {
     test(`fresh real receipts continue after backward clock correction · ${method} · ${boundary}`, async ({ page }) => {
       await setup(page, 390, method, true)
       await button(page, /Подключить весы/).click()
-      await expect(button(page, /LFSmart Scale/)).toBeVisible()
+      await expect(scaleDevice(page)).toBeVisible()
       await button(page, 'Старт').click()
       await series(page, [0, 5, 10, 15])
       await expect(chart(page)).toContainText('Масса: 15.0 г')
@@ -328,7 +335,7 @@ for (const method of ['v60', 'hario-switch'] as const) {
 test('zero negative flow and saved samples preserve original receipt evidence', async ({page}) => {
   await setup(page,320,'v60',true)
   await button(page,/Подключить весы/).click()
-  await expect(button(page,/LFSmart Scale/)).toBeVisible()
+  await expect(scaleDevice(page)).toBeVisible()
   await button(page,'Старт').click()
   await series(page,[20,10,0,-10])
   await expect(chart(page)).toContainText('Масса: -10.0 г')
@@ -350,7 +357,7 @@ for (const width of [320,390]) for (const change of ['lost-curve', 'receipt', 'p
     const key='brewmate.active-brew.v1:scale-live'
     const read=(k:string)=>page.evaluate(k=>localStorage.getItem(k),k)
     await button(page,/Подключить весы/).click()
-    await button(page,/LFSmart Scale/).waitFor()
+    await scaleDevice(page).waitFor()
     await button(page,'Старт').click()
     await series(page,[0,5,10,15,20])
     await button(page,'Пауза').click()
@@ -407,7 +414,7 @@ for (const method of ['v60', 'hario-switch'] as const) {
   test(`pause then resume without reload keeps plan and facts apart · ${method}`, async ({ page }) => {
     await setup(page, 390, method, true)
     await button(page, /Подключить весы/).click()
-    await expect(button(page, /LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await button(page, 'Старт').click()
     await series(page, [5, 10, 15, 20])
     const plan = await chart(page).getByTestId('live-mass-plan').getAttribute('d')
@@ -437,7 +444,7 @@ const draftOf = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getI
 async function startMeasured(page: Page, method: Method) {
   await setup(page, 390, method, true)
   await button(page, /Подключить весы/).click()
-  await expect(button(page, /LFSmart Scale/)).toBeVisible()
+  await expect(scaleDevice(page)).toBeVisible()
   await button(page, 'Старт').click()
   await series(page, [5, 10, 15, 20])
 }
@@ -601,7 +608,7 @@ type Curve = { t: number; g: number; evidence: { receivedAtMs: number } }[]
 async function startFrozen(page: Page, method: Method) {
   await setup(page, 390, method, true)
   await button(page, /Подключить весы/).click()
-  await expect(button(page, /LFSmart Scale/)).toBeVisible()
+  await expect(scaleDevice(page)).toBeVisible()
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
   await button(page, 'Старт').click()
 }
@@ -979,34 +986,35 @@ for(const width of [320,390]) {
   test(`timer control reconnect cannot be accidentally cancelled at ${width}px`,async({page})=>{
     await setup(page,width,'v60',true)
     await button(page,/Подключить весы/).click()
-    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await button(page,'Старт').click()
     await series(page,[5,10])
     expect(await timerWitness(page,'connectionCount')).toBe(1)
     await timerWitness(page,'lost')
-    const waiting=button(page,/LFSmart Scale/)
-    await expect(waiting).toBeDisabled() // RED: tapping old lost-connection chip disconnects.
-    await expect(waiting).toContainText(/переподключение/i)
+    const waiting=scaleDevice(page)
+    await expect(waiting).toBeVisible()
+    await expect(button(page,/LFSmart Scale/)).toHaveCount(0) // The name is never a disconnect control.
+    await expect(scaleState(page)).toContainText(/переподключение/i)
     await waiting.scrollIntoViewIfNeeded()
     const box=(await waiting.boundingBox())!
     await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
     await page.clock.runFor(2200)
     expect(await timerWitness(page,'connectionCount')).toBe(2)
-    await expect(waiting).toBeEnabled()
+    await expect(scaleState(page)).toHaveText('Подключены')
     await notify(page,25);await expect(page.locator('.scaleWeight')).toContainText('25.0')
     await timerWitness(page,'lost')
     await button(page,'Отключить весы').click()
     await page.clock.runFor(2200)
     expect(await timerWitness(page,'connectionCount')).toBe(2)
     await button(page,/Подключить весы/).click()
-    await expect(waiting).toBeEnabled()
+    await expect(scaleState(page)).toHaveText('Подключены')
     expect(await timerWitness(page,'connectionCount')).toBe(3)
     await timerWitness(page,'failNextConnect')
     await timerWitness(page,'lost')
     await page.clock.runFor(2200)
     await expect(button(page,'Подключить заново')).toBeEnabled()
     await button(page,'Подключить заново').click()
-    await expect(waiting).toBeEnabled()
+    await expect(scaleState(page)).toHaveText('Подключены')
     expect(await timerWitness(page,'connectionCount')).toBe(5)
     await notify(page,35);await expect(page.locator('.scaleWeight')).toContainText('35.0')
     await expect(button(page,'Пауза')).toBeEnabled()
@@ -1014,7 +1022,7 @@ for(const width of [320,390]) {
   test(`timer control future mass target is not a past timed step at ${width}px`,async({page})=>{
     await setup(page,width,'v60',true)
     await button(page,/Подключить весы/).click()
-    await expect(button(page,/LFSmart Scale/)).toBeVisible()
+    await expect(scaleDevice(page)).toBeVisible()
     await button(page,'Старт').click()
     await series(page,[235,240])
     await expect(page.locator('.brew-clock .now')).toContainText('сейчас 240.0 г')
