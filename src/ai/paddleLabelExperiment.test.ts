@@ -85,3 +85,29 @@ describe('separately printed roast dates',()=>{
   expect(matching.every(x=>!x.patch)).toBe(true)
  })
 })
+
+describe('title directly below an explicit single-origin heading',()=>{
+ const box=(text:string,x:number,y:number,w:number,h:number,score=.99)=>({text,score,poly:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]})
+ const scan=(...items:ReturnType<typeof box>[])=>collectExperimentalChoices({items,image:{width:1000,height:1000}}).filter(x=>x.field==='name')
+ const heading=box('SINGLE ORIGIN',280,250,300,100)
+ const title=box('ETHIOPIAN FOREST LOT NUMBER SEVEN',270,390,320,48)
+ it('offers the full literal heading, even when the value is much smaller and more than three words',()=>{
+  expect(scan(heading,title,box('MEDIUM ROAST',310,440,260,50))).toEqual([
+   {field:'name',literal:title.text,evidence:heading.text+'\n'+title.text,patch:{name:title.text}}
+  ])
+ })
+ it('requires a geometrically adjacent origin category, not a row anywhere or another column',()=>{
+  expect(scan(title)).toEqual([])
+  expect(scan(heading,box(title.text,700,390,250,48))).toEqual([])
+  expect(scan(heading,box(title.text,270,560,320,48))).toEqual([])
+  expect(scan(box('MEDIUM ROAST',280,250,300,100),title)).toEqual([])
+ })
+ it.each(['MEDIUM ROAST','100% ARABICA','ETHIOPIAN COFFEE','ETHIOPIAN ROASTERS','ETHIOPIAN WASHED','ETHIOPIAN COFFEE ROASTERS','ETHIOPIAN TEA','ETHIOPIAN SPECIALTY COFFEE'])('does not present a service/category row as an established title: %s',text=>{
+  expect(scan(heading,box(text,270,390,320,48)).every(x=>!x.patch)).toBe(true)
+ })
+ it('keeps possible conflict, mixed script and low-confidence rows review-only',()=>{
+  const low=scan(heading,{...title,score:.6});expect(low.length).toBeGreaterThan(0);expect(low.every(x=>!x.patch)).toBe(true)
+  const mixed=scan(heading,box('ETHIOPIAN FОРЕST',270,390,320,48));expect(mixed.length).toBeGreaterThan(0);expect(mixed.every(x=>!x.patch)).toBe(true)
+  const competing=scan(heading,title,box('KENYAN MOUNTAIN LOT',270,391,320,48));expect(competing.length).toBeGreaterThan(0);expect(competing.every(x=>!x.patch)).toBe(true)
+ })
+})

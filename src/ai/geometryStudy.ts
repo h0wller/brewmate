@@ -33,7 +33,7 @@ function valid(x:ReadLine,f:Frame) {
  return x.poly.every((p,i)=>{const a=x.poly[(i+1)%4],b=x.poly[(i+2)%4];return (a[0]-p[0])*(b[1]-a[1])-(a[1]-p[1])*(b[0]-a[0])>1e-6})
 }
 const direction=(a:ReadLine)=>Math.atan2(a.poly[1][1]-a.poly[0][1],a.poly[1][0]-a.poly[0][0])
-function adjacent(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap') {
+function adjacent(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap',minRatio=.55) {
  const angle=direction(a),x=box(a.poly,angle),h=x.bottom-x.top
  const found=lines.flatMap(b=>{
   if(b===a)return []
@@ -41,17 +41,26 @@ function adjacent(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap
   // Do not join inverted or almost vertical rows with upright reading.
   if(delta>Math.PI/18||Math.abs(angle)>Math.PI/6)return []
   const y=box(b.poly,angle),hh=y.bottom-y.top,gap=y.top-x.bottom,overlap=Math.max(0,Math.min(x.right,y.right)-Math.max(x.left,y.left))
-  if(h<=0||hh<=0||hh/h<.55||hh/h>1.8||gap<-.25*h||gap>Math.max(h,hh)||overlap<.5*Math.min(x.right-x.left,y.right-y.left))return []
+  if(h<=0||hh<=0||hh/h<minRatio||hh/h>1.8||gap<-.25*h||gap>Math.max(h,hh)||overlap<.5*Math.min(x.right-x.left,y.right-y.left))return []
   const aligned=mode==='overlap'||(mode==='same-left'?Math.abs(x.left-y.left)<=Math.max(h,hh):Math.abs((x.left+x.right-y.left-y.right)/2)<=Math.max(h,hh))
   return aligned?[{b,y,hh}]:[]
  }).sort((a,b)=>a.y.top-b.y.top)
  return found
 }
-function band(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap'){const f=adjacent(lines,a,mode);return f.filter(x=>Math.abs(x.y.top-f[0].y.top)<.55*f[0].hh).map(x=>x.b)}
+function band(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'|'overlap',minRatio=.55){const f=adjacent(lines,a,mode,minRatio);return f.filter(x=>Math.abs(x.y.top-f[0].y.top)<.55*f[0].hh).map(x=>x.b)}
 function next(lines:ReadLine[],a:ReadLine,mode:'same-left'|'center'){const f=band(lines,a,mode);return f.length===1?f[0]:undefined}
 const plainCountry=(s:string)=>localLabelOriginChoices(s).some(x=>x.value.toLowerCase()===s.toLowerCase())
 function countryPrefix(s:string){const w=s.trim().split(/\s+/u);for(let n=1;n<Math.min(4,w.length);n++)if(plainCountry(w.slice(0,n).join(' ')))return true;return false}
 function titleBit(s:string){return s.length<=120&&/\p{L}/u.test(s)&&!anchor.test(s)&&!service.test(s)&&!notTitle.test(s)&&!/[0-9]{4}/u.test(s)}
+// A demonym is evidence of a possible title only under an explicit category
+// heading. It does not assert an origin or autocorrect the literal OCR text.
+const singleOrigin=/^single origin\s*[:：]?$/iu
+function demonymTitle(s:string){
+ const word=s.trim().split(/\s+/u)[0]
+ return titleBit(s)&&/^[\p{L}][\p{L}\p{N}\s'’.-]+$/u.test(s)&&s.trim().includes(' ')&&
+  ['n','ian','an'].some(suffix=>word.toLowerCase().endsWith(suffix)&&plainCountry(word.slice(0,-suffix.length)))&&
+  !/\b(?:coffee|roasters?|roastery|roast|arabica|robusta|tea|specialty|speciality|premium|quality)\b/iu.test(s)
+}
 export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  if(!frame.id||![frame.width,frame.height].every(v=>Number.isFinite(v)&&v>0))throw Error('invalid image scope')
  const lines=input.filter(x=>valid(x,frame))
@@ -83,6 +92,7 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  const origins:Proposal[]=[]
  const originClaims=input.filter(a=>/^\s*(?:страна|country|origin|происхождение)\s*[:：]/iu.test(a.text))
  const dateClaims=input.filter(a=>roastDateClaim.test(a.text))
+ const singleOriginClaims=input.filter(a=>singleOrigin.test(a.text.trim()))
  const bareDateConflict=dateClaims.length>1&&dateClaims.some(a=>bareRoastDate.test(a.text.trim()))
  const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
  for(const a of lines){
@@ -91,6 +101,15 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
   if(country&&plainCountry(country)){
    const competing=originClaims.length!==1||lines.some(b=>b.text.trim().toLowerCase()!==country.toLowerCase()&&plainCountry(b.text.trim()))
    origins.push(make(country,[a],competing?['multiple-proposals']:[]))
+  }
+  if(singleOrigin.test(s)){
+   // Category headings may use larger type than the actual lot. Restrict this
+   // exception to same-column, immediately following, country-adjectival text.
+   const rows=band(lines,a,'center',.4)
+   for(const b of rows){
+    const literal=b.text.trim()
+    if(demonymTitle(literal))titles.push(make(literal,[a,b],rows.length!==1||singleOriginClaims.length!==1?['competing-title-heading']:[]))
+   }
   }
   if(countryPrefix(s)&&titleBit(s)){
    const possible=band(lines,a,'overlap').filter(b=>titleBit(b.text)&&!plainCountry(b.text)&&!countryPrefix(b.text))
