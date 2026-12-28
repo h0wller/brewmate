@@ -168,8 +168,8 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .brew-clock .time {font-size:clamp(76px,22vw,96px);margin-block:6px 9px}
 [data-recipe-study] .brew-clock .now .note {display:flex;align-items:center;justify-content:center;gap:8px;font-size:20px;line-height:1.15}
 [data-recipe-study] .brew-clock .now .enso-actor {width:36px;height:36px;color:#18211f}
-[data-recipe-study] .study-live-chart {border-block-start:1px solid #68776c;margin-block:6px 0;text-align:start}
-[data-recipe-study] .study-live-chart > summary {min-height:44px;align-content:center;font-size:13px;color:var(--study-reading)}
+[data-recipe-study] .study-live-chart {border-block-start:1px solid #68776c;margin-block:6px 0;text-align:start;--bmux-accent:#33443e}
+[data-recipe-study] .study-live-chart > summary {min-height:44px;align-content:center;font-size:13px;color:var(--bmux-text)}
 [data-recipe-study] .study-live-chart .live-brew-chart {margin-top:0}
 [data-recipe-study] .log-view {gap:6px}
 [data-recipe-study] .log-view h1 {font:400 clamp(26px,8vw,32px)/1.12 Georgia,serif;letter-spacing:-.04em}

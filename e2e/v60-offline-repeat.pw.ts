@@ -747,6 +747,14 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     const actor=page.locator('[data-living-enso]')
     await expect(actor.locator('#held-pointer')).toBeVisible()
     await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+    // The transient Enso character sits beside, not over, the current action or Start.
+    expect(await actor.evaluate((actorEl, selectors) => {
+      const a = actorEl.getBoundingClientRect()
+      return selectors.every(selector => {
+        const t = document.querySelector(selector)?.getBoundingClientRect()
+        return !!t && (a.right <= t.left || t.right <= a.left || a.bottom <= t.top || t.bottom <= a.top)
+      })
+    }, ['.guided-clock [data-enso-target]', '.guided-clock > .btn'])).toBe(true)
     await page.screenshot({path:info.outputPath(method+'-'+width+'-ready.png')})
     await plan.locator('> summary').click()
     await expect(plan.getByRole('region',{name:'План рецепта'})).toBeVisible()
@@ -760,5 +768,209 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     await expect(action).toContainText(method==='v60'?'Первое вливание':'Открой клапан')
     if(method==='hario-switch') await expect(page.locator('.now')).toContainText('Клапан: открой вручную')
     await page.screenshot({path:info.outputPath(method+'-'+width+'-next-step.png')})
+  })
+}
+
+// Production Recipe32 timer: the native live-curve disclosure must stay
+// readable on paper without readings and with simulated scale evidence.
+for (const width of [320, 390]) {
+  test('study live curve disclosure stays readable and native · ' + width, async ({ page }, info) => {
+    test.skip(!study, 'Production Recipe32 timer presentation')
+    test.setTimeout(60_000)
+    const recipe = { id: 'study-live', title: 'V60 · Live', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+      steps: [
+        { duration: 45, pourTo: 45, note: 'Предсмачивание' },
+        { duration: 45, pourTo: 150, note: 'Пролив' },
+        { duration: 90, pourTo: 250, note: 'Последний пролив' },
+      ], createdAt: 1, updatedAt: 1 }
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.addInitScript(recipe => localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe])), recipe)
+    await page.addInitScript(() => {
+      const canonical = (short: string) => '0000' + short + '-0000-1000-8000-00805f9b34fb'
+      const characteristic = (short: string, write: boolean, notify: boolean) => Object.assign(new EventTarget(), {
+        uuid: canonical(short), properties: { write, notify }, value: new DataView(new ArrayBuffer(11)),
+        startNotifications: async () => {}, stopNotifications: async () => {}, writeValueWithResponse: async () => {},
+      })
+      let reader = characteristic('fff4', false, true)
+      const previous = reader
+      const other = characteristic('fff5', true, true)
+      const writer = characteristic('fff1', true, false)
+      const device = Object.assign(new EventTarget(), {
+        name: 'LFSmart Scale',
+        gatt: {
+          connect: async () => {},
+          disconnect: () => {},
+          getPrimaryServices: async () => [{ uuid: canonical('fff0'), getCharacteristics: async () => [reader, writer, other] }],
+        },
+      })
+      Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => device } })
+      Object.assign(window, { liveScaleWitness: {
+        notify(g: number, unit = 0x04, source?: string) {
+          const raw = Math.round(Math.abs(g) * 10)
+          const packet = [0xca, 0x02, 0x06, raw & 0xff, (raw >> 8) & 0xff, g < 0 ? 1 : 0, 0, 0, unit, 0]
+          const data = new Uint8Array([...packet, packet.reduce((a, b) => a ^ b)])
+          const target = source === 'previous' ? previous : source === 'other' ? other : reader
+          target.value = new DataView(data.buffer)
+          target.dispatchEvent(new Event('characteristicvaluechanged'))
+        },
+      } })
+    })
+    await page.goto('/#/brew/study-live')
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const start = button('Старт'), pause = button('Пауза'), resume = button('Продолжить')
+    const disclosure = page.locator('details.study-live-chart')
+    const summary = disclosure.locator('> summary')
+    const chart = page.getByRole('region', { name: 'Живая кривая' })
+    await expect(start).toBeEnabled()
+    await expect(disclosure).toHaveCount(0)
+    await page.clock.install()
+    await start.click()
+    await page.clock.runFor(3000)
+    await expect(disclosure).toBeVisible()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    await expect(disclosure).not.toHaveAttribute('open', '')
+
+    const clearOfNav = async (target: typeof start) => await target.evaluate(el => {
+      const r = el.getBoundingClientRect(), nav = document.querySelector('.tabs')?.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        && (!nav || r.bottom <= nav.top - 2)
+    })
+    expect(await clearOfNav(pause)).toBe(true)
+
+    const curveStyles = () => page.evaluate(() => {
+      type Color = { r: number; g: number; b: number; a: number }
+      const parse = (css: string): Color => {
+        const m = css.match(/rgba?\(([^)]+)\)/)
+        if (!m) throw new Error('Expected an RGB color, got: ' + css)
+        const p = m[1].split(/[, /]+/).filter(Boolean).map(Number)
+        return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }
+      }
+      const blend = (top: Color, bottom: Color): Color => ({
+        r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a),
+        b: top.b * top.a + bottom.b * (1 - top.a), a: 1,
+      })
+      const effectiveBg = (node: Element) => {
+        const layers: Color[] = []
+        for (let n: Element | null = node; n; n = n.parentElement) {
+          const c = parse(getComputedStyle(n).backgroundColor)
+          if (c.a > 0) { layers.push(c); if (c.a >= 1) break }
+        }
+        return layers.reduceRight((base, layer) => blend(layer, base), { r: 255, g: 255, b: 255, a: 1 })
+      }
+      const luminance = (c: Color) => [c.r, c.g, c.b].map(v => v / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+      const ratio = (fg: Color, bg: Color) => {
+        const a = luminance(fg), b = luminance(bg)
+        return +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(2)
+      }
+      const details = document.querySelector('.study-live-chart')!
+      const head = details.querySelector(':scope > summary')!
+      const panel = details.querySelector('.live-brew-chart')!
+      const headBg = effectiveBg(head), panelBg = effectiveBg(panel)
+      const headStyle = getComputedStyle(head), after = getComputedStyle(head, '::after')
+      const fact = panel.querySelector('.live-fact'), dot = panel.querySelector('.live-dot')
+      const heading = panel.querySelector('h2')!, legend = panel.querySelector('.live-legend')!
+      return {
+        summaryText: ratio(parse(headStyle.color), headBg),
+        marker: ratio(parse(after.backgroundImage || after.backgroundColor), headBg),
+        focus: ratio(parse(headStyle.outlineColor), headBg),
+        heading: ratio(parse(getComputedStyle(heading).color), panelBg),
+        legend: ratio(parse(getComputedStyle(legend).color), panelBg),
+        fact: fact ? ratio(parse(getComputedStyle(fact).stroke), panelBg) : null,
+        dot: dot ? ratio(parse(getComputedStyle(dot).fill), panelBg) : null,
+      }
+    })
+
+    await expect(chart).toBeHidden()
+    await expect(page.getByTestId('live-mass-fact')).toHaveCount(0)
+    await expect(page.getByTestId('live-flow-fact')).toHaveCount(0)
+    // Keyboard focus reaches the real summary and keeps a visible outline.
+    await summary.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(summary).toBeFocused()
+    await expect(summary).toHaveCSS('outline-style', 'solid')
+    let styles = await curveStyles()
+    expect(styles.summaryText, 'no-readings summary text contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.marker, 'no-readings summary marker contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.focus, 'summary focus outline contrast').toBeGreaterThanOrEqual(4.5)
+    await page.keyboard.press('Enter')
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(chart).toBeVisible()
+    await expect(summary).toBeFocused()
+    await expect(chart).toContainText('Масса: —')
+    await expect(chart).toContainText('Изменение массы: —')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(0)
+    await expect(chart.getByTestId('live-flow-fact')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(disclosure).not.toHaveAttribute('open', '')
+    // Real pointer open/close keeps the native disclosure.
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    styles = await curveStyles()
+    expect(styles.heading, 'chart heading contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.legend, 'chart legend contrast').toBeGreaterThanOrEqual(4.5)
+    await page.screenshot({ path: info.outputPath('study-live-nodata-' + width + '.png'), fullPage: true })
+    await summary.click()
+    await expect(disclosure).not.toHaveAttribute('open', '')
+
+    // Paused without readings remains honest and readable.
+    await pause.click()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    expect(await clearOfNav(resume)).toBe(true)
+    styles = await curveStyles()
+    expect(styles.summaryText, 'paused no-readings summary contrast').toBeGreaterThanOrEqual(4.5)
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(chart).toContainText('На паузе: кривая не записывается')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(0)
+    await summary.click()
+
+    // Existing LFSmart protocol fixture; this is simulated transport, not BLE hardware.
+    await page.getByRole('button', { name: /Подключить весы/ }).click()
+    await expect(page.getByRole('button', { name: /LFSmart Scale/ })).toBeVisible()
+    await resume.click()
+    const notify = (g: number) => page.evaluate(g => {
+      (window as unknown as { liveScaleWitness: { notify(g: number): void } }).liveScaleWitness.notify(g)
+    }, g)
+    await page.clock.runFor(550)
+    await notify(5)
+    await page.clock.runFor(250)
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(summary).toHaveText('Кривая пролива · показания весов')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(1)
+    styles = await curveStyles()
+    expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
+    expect(styles.dot, 'single reading dot contrast').toBeGreaterThanOrEqual(3)
+    for (const g of [10, 15, 20, 25]) {
+      await page.clock.runFor(550)
+      await notify(g)
+    }
+    await page.clock.runFor(250)
+    await expect(chart.getByTestId('live-mass-fact')).toHaveAttribute('d', /L/)
+    expect(await chart.getByTestId('live-flow-fact').getAttribute('d')).toContain('L')
+    styles = await curveStyles()
+    expect(styles.summaryText, 'readings summary text contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
+    await summary.click()
+    await expect(disclosure).not.toHaveAttribute('open', '')
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    await page.screenshot({ path: info.outputPath('study-live-readings-' + width + '.png'), fullPage: true })
+    await pause.click()
+    styles = await curveStyles()
+    expect(styles.summaryText, 'paused readings summary contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.fact, 'paused measured curve contrast').toBeGreaterThanOrEqual(3)
+    await expect(chart).toContainText('На паузе: кривая не записывается')
+    await resume.click()
+    await page.clock.fastForward(200_000)
+    const save = page.getByRole('button', { name: /Записать в журнал/ })
+    await expect(save).toBeVisible()
+    await save.click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    await expect(page.locator('.study-live-chart')).toHaveCount(0)
   })
 }
