@@ -160,11 +160,26 @@ function hide(){stopMotion();companion.hidden=true;}
 function park(){
   const slot=dock(),r=slot?.getBoundingClientRect();
   if(document.hidden||!r||!r.width||!r.height||typeof DOMPoint==='undefined'){companion.hidden=true;return;}
-  const x=r.left+r.width/2,y=r.top+r.height/2-2;
-  const scale=Math.min(1,r.width/58,(r.height+8)/58);
-  const a={x,y,scale,left:0,top:0,bottom:r.bottom,workX:x,workY:y,target:{x,y},small:innerWidth<351};
+  const x=r.left+r.width/2;
+  let y=r.top+r.height/2-2,scale=Math.min(1,r.width/58,(r.height+8)/58);
   companion.hidden=false;companion.dataset.ensoPlacement='dock';companion.removeAttribute('data-on-dark');
   companion.style.zIndex='11';companion.style.filter='none';companion.style.transform=pose(x,y,175,scale);
+  // Fit the painted ring, not the invisible 58px SVG box. When a sticky
+  // surface reaches the viewport edge, reserve both the top safe area and
+  // the lower dock/track edge; a pure y-shift could obscure the track.
+  const toolbar=slot.closest('.study-masthead:not(.today-study-badge),.today-title,.timer-links');
+  const topInset=toolbar?parseFloat(getComputedStyle(toolbar).top)||0:0;
+  const visibleTop=window.visualViewport?.offsetTop??0;
+  const top=Math.max(0,visibleTop,topInset)+1;
+  const bottom=Math.min(r.bottom,visibleTop+(window.visualViewport?.height??innerHeight))-1;
+  const ring=svg.querySelector('.ring-core').getBoundingClientRect();
+  if(bottom>top&&ring.height>0&&(ring.top<top||ring.bottom>bottom)){
+    const ratio=Math.min(1,(bottom-top)/ring.height);
+    y=Math.min(bottom-(ring.bottom-y)*ratio,Math.max(top-(ring.top-y)*ratio,y));
+    scale*=ratio;
+    companion.style.transform=pose(x,y,175,scale);
+  }
+  const a={x,y,scale,left:0,top:0,bottom:r.bottom,workX:x,workY:y,target:{x,y},small:innerWidth<351};
   drawCompareEyes(a.target,0);drawWalk(a,RECOVER_END,true);
   // A finite blink, not a distracting permanent breathing/pointer animation.
   if(!reduced.matches)idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement!=='dock'||document.hidden)return;drawCompareEyes(a.target,0,0,0,1);idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement==='dock'&&!document.hidden)drawCompareEyes(a.target,0);},120);},2400);

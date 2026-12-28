@@ -18,6 +18,31 @@ async function verifyActor(page: Page) {
     const r=el.getBoundingClientRect()
     return r.width>=32 && r.height>=32
   })).toBe(true)
+  // The transformed SVG box may extend beyond its visible ring. Check the
+  // parked original art/feet themselves, not a permissive box ratio.
+  if(await actor(page).getAttribute('data-enso-placement')==='dock'){
+    const geometry=await actor(page).evaluate(el=>{
+      const slot=document.querySelector('[data-enso-dock]')!
+      const toolbar=slot.closest('.study-masthead:not(.today-study-badge),.today-title,.timer-links')
+      const box=slot.getBoundingClientRect()
+      const top=Math.max(0,window.visualViewport?.offsetTop??0,toolbar?parseFloat(getComputedStyle(toolbar).top)||0:0)
+      const bottom=Math.min(box.bottom,(window.visualViewport?.offsetTop??0)+(window.visualViewport?.height??innerHeight))
+      const ring=el.querySelector('.ring-core')!.getBoundingClientRect()
+      const legs=el.querySelector('#walking-legs')!.getBoundingClientRect()
+      const track=toolbar?.querySelector('.study-stage-track')?.getBoundingClientRect()
+      const intersects=(a:DOMRect,b:DOMRect)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5
+      const overlaps=Array.from(toolbar?.querySelectorAll('button,a')??[]).some(control=>{
+        const rect=control.getBoundingClientRect()
+        return [ring,legs].some(bound=>intersects(bound,rect))
+      })
+      return {ringTop:ring.top,ringBottom:ring.bottom,legsTop:legs.top,legsBottom:legs.bottom,top,bottom,trackTop:track?.top??bottom,overlaps}
+    })
+    expect(geometry.ringTop).toBeGreaterThanOrEqual(geometry.top-.5)
+    expect(geometry.legsTop).toBeGreaterThanOrEqual(geometry.top-.5)
+    expect(geometry.ringBottom).toBeLessThanOrEqual(Math.min(geometry.bottom,geometry.trackTop)+.5)
+    expect(geometry.legsBottom).toBeLessThanOrEqual(Math.min(geometry.bottom,geometry.trackTop)+.5)
+    expect(geometry.overlaps).toBe(false)
+  }
   const buttons = page.getByRole('navigation',{name:'Основная навигация'}).getByRole('button')
   await expect(buttons).toHaveCount(4)
   await expect(page.locator('.tabs [data-enso-dock]')).toHaveCount(0)
@@ -115,3 +140,19 @@ for(const width of [320,390]) {
     await expect(actor(page)).toBeVisible()
   })
 }
+
+test('parked original Enso fits the sticky header on 320×520',async({page},info)=>{
+  test.skip(process.env.VITE_BM_RECIPE_STUDY!=='1','Production Recipe32')
+  await page.setViewportSize({width:320,height:520})
+  await page.addInitScript(({bean,log})=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
+  },{bean,log})
+  await page.goto('/#/journal/'+log.id)
+  await expect(page.getByRole('heading',{name:log.title,exact:true})).toBeVisible()
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0)
+  await expect(actor(page)).toHaveAttribute('data-enso-placement','dock')
+  await verifyActor(page)
+  await page.screenshot({path:info.outputPath('parked-short-320.png')})
+})
