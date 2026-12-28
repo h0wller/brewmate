@@ -356,3 +356,45 @@ describe('literal origin choices from camera labels', () => {
     expect(localLabelOriginChoices('Origin:\nCOLOMBIA')).toEqual([{value:'COLOMBIA',source:'Origin:\nCOLOMBIA'}])
   })
 })
+
+describe('real Cyrillic packaging: incomplete and unsupported compound claims', () => {
+  it('does not silently fill a truncated variety list from sparse text', () => {
+    const {label,sources}=localLabelFieldsWithSources('разновидность: Катурра,\nкислотность\nКастильо, Колумбия\nвысота: 1500 м')
+    expect(label.variety).toBeUndefined()
+    expect(sources.variety).toBeUndefined()
+    expect(label.elevationM).toEqual({min:1500,max:1500})
+  })
+  it('retains a complete multi-variety field', () => {
+    expect(localLabelFields('разновидность: Катурра, Кастильо, Колумбия').variety).toBe('Катурра, Кастильо, Колумбия')
+  })
+  it('does not silently strip an unsupported explicit additive process qualifier', () => {
+    const {label,sources}=localLabelFieldsWithSources('обработка: натуральная+лактик')
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+  })
+  it('keeps a fully recognised compound processing claim', () => {
+    expect(localLabelFields('обработка: натуральная+анаэробная').process).toBe('natural-anaerobic')
+  })
+  it('does not treat a sparse orphan anaerobic modifier as proof of plain natural process', () => {
+    const {label,sources}=localLabelFieldsWithSources('обработка: натуральная\nкислотность\nанаэробная\nгоречь\nразновидность: Розовый Бурбон')
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+    expect(label.variety).toBe('Розовый Бурбон')
+  })
+})
+
+it('does not promote unsupported compound process text to a coffee heading', () => {
+  expect(localLabelFields('натуральная+лактик\nCountry: Rwanda').name).toBe('')
+})
+
+it.each(['Process: natural+anaerobic lactic','обработка: натуральная+анаэробная лактик','Process: natural+','Process: natural+washed'])('does not drop an unknown or conflicting additive: %s',text=>{
+  expect(localLabelFields(text).process).toBeUndefined()
+})
+
+it('rejects a truncated list even with an OCR-added terminal period', () => {
+  expect(localLabelFields('Разновидность: Катурра,.').variety).toBeUndefined()
+})
+it('keeps reversed recognised additive but not an unrecognised base qualifier', () => {
+  expect(localLabelFields('Обработка: анаэробная+натуральная').process).toBe('natural-anaerobic')
+  expect(localLabelFields('Обработка: натуральная лактик+анаэробная').process).toBeUndefined()
+})

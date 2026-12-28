@@ -119,6 +119,18 @@ const hasNegatedProcess = (words: string[]) => words.some((word, i) => {
 const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
+  // An explicit additive qualifier is not permission to discard it. Only
+  // combine the two separately recognised claims our process enum supports.
+  if (key.includes('+')) {
+    const parts = key.split('+').map(part => part.trim())
+    const anaerobic = /^(?:anaerobic|анаэробн(?:ая|ый|ое))$/u
+    if (parts.length !== 2 || !parts.some(part => anaerobic.test(part))) return undefined
+    const base = parts.find(part => !anaerobic.test(part)) ?? ''
+    if (/^(?:natural|натуральн(?:ая|ый|ое))$/u.test(base)) return 'natural-anaerobic'
+    if (/^(?:washed|мыт(?:ая|ый|ое))$/u.test(base)) return 'washed-anaerobic'
+    if (/^(?:honey|хани)$/u.test(base)) return 'honey-anaerobic'
+    return undefined
+  }
   const words = processWords(key)
   if (hasNegatedProcess(words) || hasIncompleteFlavorPhrase(words)) return undefined
   const claims = words.filter((_, i) => !isFlavorModifier(words, i))
@@ -219,7 +231,18 @@ export function localLabelFieldsWithSources(text: string): {
   const name = names.length === 1 ? names[0].value : names.length ? undefined : headingName(text)
 
   const originMatch = fieldWithLine('country|origin|region|страна|происхождение|регион')
-  const varietyMatch = fieldWithLine('variety|разновидность|сорт')
+  const varietyLine = fieldWithLine('variety|разновидность|сорт')
+  // An unfinished list (a literal comma, slash, plus or ampersand) is
+  // evidence that more of the value may be missing; never save the fragment.
+  const varietyMatch = varietyLine && !/[,;/+&]\s*\.?\s*$/u.test(varietyLine.value) ? varietyLine : undefined
+
+  // Sparse multi-column reading can separate a bare fermentation modifier
+  // from its labelled base process. Do not join unrelated rows or downgrade
+  // it to a plain base process: leave the field for manual confirmation.
+  if ([...processes].some(process => process === 'natural' || process === 'washed' || process === 'honey') &&
+    text.split(/\r?\n/u).some(line => /^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu.test(line.trim()))) {
+    processConflict = true
+  }
 
   const roastDateMatch = fieldWithLine('дата\\s+(?:изготовления\\s*\\/\\s*)?обжарки|(?:\\p{L}{1,15}\\s*\\/\\s*)?обжарки|roast(?:ed)? date|roasted on')
   const date = roastDateMatch?.value.trim().replace(/\.$/u, '')
@@ -268,7 +291,8 @@ const isHeading = (line: string): boolean => {
   const words = processWords(line)
   const bare = wordsOf(line)
   const bareProcess = (bare.length === 1 && isProcessTerm(bare, 0)) || (bare.length === 2 && isTwoWordProcess(bare, 0))
-  return !bareProcess && !processOf(line) && !hasNegatedProcess(words) && !hasIncompleteFlavorPhrase(words) && !words.some((_, i) => isFlavorModifier(words, i)) &&
+  const compoundProcess = line.includes('+') && words.some((_, i) => isProcessTerm(words, i))
+  return !bareProcess && !compoundProcess && !processOf(line) && !hasNegatedProcess(words) && !hasIncompleteFlavorPhrase(words) && !words.some((_, i) => isFlavorModifier(words, i)) &&
     !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
 }
 
