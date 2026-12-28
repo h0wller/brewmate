@@ -115,7 +115,8 @@
   border:1px solid var(--study-dark-rule);color:var(--study-reading);
   background:transparent;font-weight:650;
 }
-[data-recipe-study] .study-cup-question .guided-answer button:first-child:not(:disabled) {
+/* Until a taste is marked, neither answer should compete with optional flavor feedback. */
+[data-recipe-study] .study-cup-question[data-ready-to-improve] .guided-answer button:first-child:not(:disabled) {
   background:var(--study-yellow);color:var(--study-dark);border-color:var(--study-accent-border);
 }
 [data-recipe-study] .study-cup-question .guided-answer button[aria-pressed=true]:last-child {

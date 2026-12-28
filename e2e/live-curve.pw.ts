@@ -140,10 +140,11 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
     expect(segments(afterGap)).toBeGreaterThan(1)
     expect(await factPath(flow(page))).toContain('L')
 
-    // A site tare invalidates continuity even when the previous reading is reused by UI.
+    // Hardware zero is the sole action for this capable driver; it invalidates continuity.
     const beforeTare = segments(afterGap)
-    await button(page, 'Tare (сайт)').click()
-    await series(page, [55, 60, 65, 70])
+    await expect(page.getByRole('button',{name:/Обнулить|Tare/i})).toHaveCount(1)
+    await button(page, 'Обнулить').click()
+    await series(page, [0, 5, 10, 15])
     expect(segments(await factPath(mass(page)))).toBeGreaterThan(beforeTare)
 
     // Non-gram notification is not grams; on returning to grams start new segment.
@@ -157,7 +158,7 @@ for (const width of [320, 390]) for (const method of ['v60', 'hario-switch'] as 
 
     // Sending an explicit hardware tare request breaks continuity before any new packet.
     const beforeHardwareTare = await factPath(mass(page))
-    await button(page, 'Tare (весы)').click()
+    await button(page, 'Обнулить').click()
     await expect(chart(page)).toContainText('Нет свежих данных')
     expect(await factPath(mass(page))).toBe(beforeHardwareTare)
     await series(page, [0, 5, 10, 15])

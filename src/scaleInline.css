@@ -1,0 +1,108 @@
+/* Guided timer owns the action and current mass. Scale access shares its control
+   row without introducing another card or competing highlighted operation. */
+[data-recipe-study] .guided-timer-page .guided-timer-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 6px;
+  margin-block-start: 4px;
+  min-inline-size: 0;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls[data-wide-action],
+[data-recipe-study] .guided-timer-page .guided-timer-controls:has(> .scale-inline:is([open],[data-scale-message])) {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls > .btn {
+  margin: 0;
+  min-block-size: 45px;
+  padding: 8px 6px;
+  min-inline-size: 0;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls > .scale-inline {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  text-align: start;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline-button,
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline > summary:not([hidden]) {
+  inline-size: 100%;
+  min-block-size: 45px;
+  min-inline-size: 44px;
+  height: auto;
+  padding: 5px 7px;
+  border: 1px solid #69766a;
+  border-radius: 4px;
+  color: var(--bmux-text);
+  background: transparent;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline-button:disabled { opacity: .58; cursor: default; }
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline > summary:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-inline-end: 20px;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline > summary:not([hidden])::after {
+  inset-inline-end: 7px;
+  inline-size: 10px;
+  block-size: 10px;
+}
+.scale-inline small {
+  color: var(--bmux-muted);
+  font-size: 11px;
+  line-height: 1.15;
+  font-weight: 500;
+}
+.scale-inline-unavailable {
+  min-block-size: 45px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--bmux-muted);
+  font: 600 13px/1.2 system-ui, sans-serif;
+}
+.scale-inline-options {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 6px;
+  padding-block-start: 2px;
+  min-inline-size: 0;
+}
+.scale-inline-options :is(p, .scale-device),
+.scale-inline-message, .scale-inline-error {
+  color: var(--bmux-muted);
+  font: 500 13px/1.35 system-ui, sans-serif;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.scale-inline .scale-inline-error { color: var(--bmux-error); }
+.scale-inline-options .scale-device { color: var(--bmux-text); font-weight: 650; }
+.scale-inline-options .scale-inline-units {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 6px;
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls .scale-inline-button[aria-pressed="true"] {
+  background: var(--bmux-panel);
+  border-color: var(--bmux-text);
+  color: var(--bmux-text);
+}
+[data-recipe-study] .guided-timer-page .guided-timer-controls :is(button, summary):focus-visible {
+  outline: 2px solid var(--bmux-text);
+  outline-offset: 2px;
+}
+.scale-inline code { overflow-wrap: anywhere; }
+.scale-inline .rawLog { margin: 0; min-inline-size: 0; }
+@media (max-width: 350px) and (max-height: 650px) {
+  [data-recipe-study] .guided-timer-page .guided-timer-controls { margin-block-start: 2px; }
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] > .guided-timer-controls { margin-block-start: 0; }
+  [data-recipe-study] .guided-clock[data-compact-switch-ready] > .guided-timer-controls > .btn { padding-block: 10px; min-block-size: 45px; }
+}

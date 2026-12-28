@@ -726,7 +726,7 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     const recipe = {id:'focus-ready',title:method==='v60'?'V60':'Hario Switch',method,doseG:15,waterG:250,tempC:93,
       steps:method==='v60'
         ? [{duration:45,pourTo:45,note:'Блюминг'},{duration:45,pourTo:150,note:'Первое вливание'},{duration:90,pourTo:250,note:'Последнее вливание'}]
-        : [{duration:80,pourTo:250,note:'Залей воду',valve:'closed'},{duration:50,pourTo:250,note:'Дождись слива',valve:'open'}],
+        : [{duration:80,pourTo:250,note:'Закрой клапан. Залей воду',valve:'closed'},{duration:50,pourTo:250,note:'Открой клапан. Дождись слива',valve:'open'}],
       createdAt:1,updatedAt:1}
     await page.setViewportSize({width,height:width===320?568:844})
     await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
@@ -742,7 +742,12 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
       return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
     })
     expect(checkStart).toBe(true)
-    if (method==='hario-switch') await expect(page.getByRole('note',{name:'Вместимость Switch'})).toBeInViewport({ratio:.8})
+    if (method==='hario-switch') {
+      await expect(page.getByRole('note',{name:'Вместимость Switch'})).toBeInViewport({ratio:.8})
+      await expect(action).toContainText('Клапан: закрой вручную')
+      await expect(page.locator('.now p.small')).toHaveText('Залей воду')
+      await expect(page.locator('.now').getByText('Клапан: закрой вручную',{exact:true})).toHaveCount(1)
+    }
     await expect(plan).not.toHaveAttribute('open','')
     const actor=page.locator('[data-living-enso]')
     await expect(actor.locator('#held-pointer')).toBeVisible()
@@ -757,8 +762,11 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     await page.clock.install()
     await start.click()
     await page.clock.fastForward((method==='v60'?46:81)*1000)
-    await expect(action).toContainText(method==='v60'?'Первое вливание':'Открой клапан')
-    if(method==='hario-switch') await expect(page.locator('.now')).toContainText('Клапан: открой вручную')
+    await expect(action).toContainText(method==='v60'?'Первое вливание':'Клапан: открой вручную')
+    if(method==='hario-switch') {
+      await expect(page.locator('.now p.small')).toHaveText('Дождись слива')
+      await expect(page.locator('.now').getByText('Клапан: открой вручную',{exact:true})).toHaveCount(1)
+    }
     await page.screenshot({path:info.outputPath(method+'-'+width+'-next-step.png')})
   })
 }
@@ -923,7 +931,7 @@ for (const width of [320, 390]) {
 
     // Existing LFSmart protocol fixture; this is simulated transport, not BLE hardware.
     await page.getByRole('button', { name: /Подключить весы/ }).click()
-    await expect(page.getByRole('button', { name: /LFSmart Scale/ })).toBeVisible()
+    await expect(page.locator('.scale-inline > summary')).toContainText('нет данных')
     await resume.click()
     const notify = (g: number) => page.evaluate(g => {
       (window as unknown as { liveScaleWitness: { notify(g: number): void } }).liveScaleWitness.notify(g)
@@ -933,6 +941,10 @@ for (const width of [320, 390]) {
     await page.clock.runFor(250)
     await expect(disclosure).toHaveAttribute('open', '')
     await expect(summary).toHaveText('Кривая пролива · показания весов')
+    await expect(page.locator('.now')).toContainText('Сейчас 5.0 г')
+    const scaleSummary = page.locator('.scale-inline > summary')
+    await expect(scaleSummary).toContainText('на связи')
+    await expect(scaleSummary).not.toContainText('5.0 г')
     await expect(chart.getByTestId('live-mass-fact')).toHaveCount(1)
     styles = await curveStyles()
     expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
@@ -949,6 +961,27 @@ for (const width of [320, 390]) {
     expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
     await summary.click()
     await expect(disclosure).not.toHaveAttribute('open', '')
+    const scaleAccess = page.locator('.scale-inline')
+    await expect(scaleAccess).not.toHaveAttribute('open', '')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const inlineGeometry = await scaleAccess.evaluate(scale => {
+      const r=scale.getBoundingClientRect(), nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      const primary=document.querySelector('.guided-timer-controls > .btn')?.getBoundingClientRect()
+      return !!primary && Math.abs(r.top-primary.top)<1 && r.top>=0 && r.left>=primary.right && r.height>=44
+        && (!nav || Math.max(r.bottom,primary.bottom)<=nav.top-4)
+    })
+    expect(inlineGeometry).toBe(true)
+    await scaleSummary.click()
+    await expect(scaleAccess.getByText('LFSmart Scale',{ exact: true })).toBeVisible()
+    await expect(scaleAccess.getByRole('button',{name:/Обнулить|Tare/i})).toHaveCount(1)
+    await expect(scaleAccess.getByRole('button',{name:'Обнулить',exact:true})).toBeVisible()
+    await scaleAccess.getByRole('button',{name:'Диагностика весов',exact:true}).click()
+    await expect(scaleAccess.getByRole('button',{name:/Обнулить|Tare/i})).toHaveCount(1)
+    await scaleAccess.getByRole('button',{name:'Скрыть диагностику',exact:true}).click()
+    await expect(scaleAccess.getByRole('button',{name:'Отключить весы',exact:true})).toBeVisible()
+    await scaleSummary.click()
+    await expect(scaleAccess).not.toHaveAttribute('open', '')
+    await expect(scaleSummary).toContainText('на связи')
     await summary.click()
     await expect(disclosure).toHaveAttribute('open', '')
     await page.screenshot({ path: info.outputPath('study-live-readings-' + width + '.png'), fullPage: true })

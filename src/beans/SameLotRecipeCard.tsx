@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { formatRoute } from '../route'
 import { WATER_TDS_BAND_LABEL } from '../water/tds'
 import type { SameLotPlan } from './sameLotPlan'
@@ -5,10 +6,12 @@ import type { Locale } from '../i18n/firstBagMessages'
 import { englishPlanFacts, englishTdsBands } from '../i18n/starterMessages'
 import { describeWater, waterSnapshot } from '../water/profiles'
 
-export function SameLotRecipeCard({ selected, onRepeat, blocked, locale = 'ru' }: {
+export function SameLotRecipeCard({ selected, onRepeat, blocked, beforeBrew, brewDescribedBy, locale = 'ru' }: {
   selected: SameLotPlan
   onRepeat: () => void
   blocked: boolean
+  beforeBrew?: ReactNode
+  brewDescribedBy?: string
   locale?: Locale
 }) {
   const { log, plan, evidence } = selected
@@ -18,7 +21,8 @@ export function SameLotRecipeCard({ selected, onRepeat, blocked, locale = 'ru' }
     <p>{english ? englishPlanFacts(plan.doseG, plan.waterG, plan.tempC) : `${plan.doseG} г кофе · ${plan.waterG} г воды · ${plan.tempC} °C`}</p>
     <p className="small">{english ? 'Journal · ' : 'Журнал · '}{evidence === 'repeat' ? (english ? 'Repeat' : 'Повторить') : (english ? 'Balanced' : 'Баланс')}</p>
     {waterSnapshot(log.waterSnapshot) && <p className="small">{english ? 'Recorded water: ' : 'Записанная вода: '}{waterSnapshot(log.waterSnapshot)?.name}</p>}
-    <button className="btn" type="button" disabled={blocked} onClick={onRepeat}>{english ? 'Brew the journal recipe' : 'Заварить по плану из журнала'}</button>
+    {beforeBrew}
+    <button className="btn" type="button" disabled={blocked} aria-describedby={brewDescribedBy} onClick={onRepeat}>{english ? 'Brew the journal recipe' : 'Заварить по плану из журнала'}</button>
     <details className="compact-explainer"><summary>{english ? 'Why this plan?' : 'Почему такой план'}</summary>
     <p className="small"><b>{english ? 'Where this recipe comes from?' : 'Откуда рецепт?'}</b>{' '}
       {english ? 'Your journal: a saved plan from this lot.' : 'Из твоей истории: сохранённый план чашки из журнала.'}

@@ -191,12 +191,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     <a href={formatRoute({ name: 'entry', id: otherDose.log.id })}>{english ? 'Open the brew' : 'Открыть чашку'}</a>
     {previousV60?.id === otherDose.log.id && !onStarterBrew && <> · <a href={formatRoute({ name: 'entry', id: otherDose.log.id, intent: 'dose-trial' })}>Изменить один параметр</a></>}
   </p>
-  const lotCard = sameLot && lotContext && <SameLotRecipeCard locale={locale} selected={sameLot} blocked={recipeBlocked}
-    onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
   const roaster = !sameLot && lotContext ? selectRoasterPlan(recipes, lotContext, deleted) : undefined
-  const sourceRecipe = lotCard ?? (roaster && lotContext && onOpenRoaster
-    ? <RoasterRecipeCard locale={locale} selected={roaster} blocked={recipeBlocked} onOpen={() => onOpenRoaster(lotContext, roaster)} />
-    : undefined)
   // Only the selected recipe owns this setting. The current calibration belongs to the base plan.
   const sourceGrind = sameLot ? sameLot.plan.grind : roaster?.recipe.grind
   const grindTitle = sameLot
@@ -208,12 +203,20 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     sourceGrind?.size && (english ? englishGrindSizes : SIZE_LABEL)[sourceGrind.size],
     !sourceGrind?.setting && !sourceGrind?.size && (english ? 'Not specified' : 'Не указан'),
   ].filter(Boolean).join(' · ')
+  const grindContext = <p className="bean-source-grind">
+    <span id={fieldId + '-source-title'}>{grindTitle}</span>
+    <strong id={fieldId + '-source-grind'}>{grindValue}</strong>
+  </p>
+  // Keep the selected reading immediately beside its actual brew action, even
+  // when keyboard focus scrolls the card into a short viewport.
+  const lotCard = sameLot && lotContext && <SameLotRecipeCard locale={locale} selected={sameLot} blocked={recipeBlocked}
+    beforeBrew={grindContext} brewDescribedBy={fieldId + '-source-grind'} onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
+  const sourceRecipe = lotCard ?? (roaster && lotContext && onOpenRoaster
+    ? <RoasterRecipeCard locale={locale} selected={roaster} blocked={recipeBlocked} beforeBrew={grindContext}
+        brewDescribedBy={fieldId + '-source-grind'} onOpen={() => onOpenRoaster(lotContext, roaster)} />
+    : undefined)
   const sourceCard = sourceRecipe && <div className="bean-source-plan" role="group" lang={locale}
     aria-labelledby={fieldId + '-source-title'} aria-describedby={fieldId + '-source-grind'}>
-    <p className="bean-source-grind">
-      <span id={fieldId + '-source-title'}>{grindTitle}</span>
-      <strong id={fieldId + '-source-grind'}>{grindValue}</strong>
-    </p>
     {sourceRecipe}
   </div>
   const historicalRecipe = !planWater && lotContext && method !== null && method !== 'v60' && dose !== null

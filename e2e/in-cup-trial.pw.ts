@@ -201,11 +201,31 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
     expect(cup).toMatchObject({recipeId:local.id,beanId:local.beanId,method,grind:{setting:'6.1',grinder:{id:'eureka-drogheria'}}})
     await shot('04-saved-cup')
     await expect(section(other)).toBeVisible()
-    await section(other).getByRole('button',{name:'Да',exact:true}).click()
+    const yes = section(other).getByRole('button',{name:'Да',exact:true})
+    const no = section(other).getByRole('button',{name:'Нет',exact:true})
+    await expect(yes).toBeEnabled()
+    await expect(no).toBeEnabled()
+    if (await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+      const tastes = other.getByRole('group',{name:'Вкус',exact:true})
+      await expect(tastes.getByRole('button',{pressed:true})).toHaveCount(0)
+      // Neither optional answer visually preempts flavor on a fresh saved cup.
+      const backgrounds = await Promise.all([yes,no].map(control => control.evaluate(el => getComputedStyle(el).backgroundColor)))
+      expect(backgrounds[0]).toBe(backgrounds[1])
+    }
+    await yes.click()
     await openGoalChoice(other)
     await goals(other).getByRole('button',{name:'Меньше крепости',exact:true}).click()
     const next=section(other).getByRole('button',{name:'Попробовать этот вариант',exact:true})
     await expect(next).toBeVisible()
+    if (await other.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+      const reason = method === 'hario-switch' ? /Залив не увеличиваем/ : /Крепость не доказывает недоэкстракцию/
+      const card = section(other).locator('.guided-proposal')
+      await expect(card.getByText(reason)).toHaveCount(1)
+      await expect(card.locator('.study-trial-check').getByText(reason)).toHaveCount(0)
+      await expect(card.locator('.study-trial-check').getByText(/Сравни вкус и крепость/)).toBeVisible()
+      await expect(card).toContainText('Проба, не гарантия.')
+      if (method === 'hario-switch') await expect(card).toContainText('Фактический помол этим не подтверждён')
+    }
     await shot('05-enso')
     await next.click()
     await expect(other).toHaveURL(/#\/brew\//)

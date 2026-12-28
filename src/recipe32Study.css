@@ -658,3 +658,115 @@ html[data-bmux][data-recipe-study="recipe32"] {
 @media (max-width:350px) and (max-height:650px) {
   [data-recipe-study] .log-view:has(.study-cup-actions) {gap:4px}
 }
+
+
+/* Guided instrument: a compact elapsed strip and one shared action surface. */
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument {
+  --instrument-paper:#f7f5ea;--instrument-muted:#c6d0c3;--instrument-rule:#43574c;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial {
+  margin:0;padding:9px 13px 10px;border:0;border-radius:4px 24px 0 0;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-clock-main {
+  margin:2px 0 6px;align-items:baseline;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-clock-foot {
+  display:none; /* the two endpoints are already read above; progress semantics remain */
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial .bar {height:3px;margin:0}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .now {
+  border:0;border-radius:0;margin:0;padding:13px 14px 10px;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .now .note {
+  font-size:clamp(22px,6.8vw,28px);line-height:1.13;text-wrap:balance;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-action-kicker {margin-block-end:5px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target {
+  margin:10px 0 0;padding-top:9px;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target[data-instrument-live] {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target > div {min-width:0}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target strong {
+  display:block;font:500 clamp(23px,7vw,34px)/1.04 Georgia,serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target span {font-size:11px;font-weight:500;line-height:1.25;margin-block-end:3px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target-remaining b {font-weight:550;font-size:23px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .instrument-current {border-inline-start:1px solid var(--instrument-rule);padding-inline-start:8px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument [aria-label="Вместимость Switch"] {
+  margin:0;padding:5px 8px;border-inline-start:3px solid #bc892d;border-radius:0;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument [aria-label="Вместимость Switch"] button {font-size:12px;min-height:44px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls {
+  margin:0;padding:8px 12px 12px;background:var(--study-dark);border-radius:0 0 5px 5px;
+  gap:8px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls[data-wide-action],
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls:has(> .scale-inline:is([open],[data-scale-message])) {grid-template-columns:minmax(0,1fr)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls > .btn {
+  min-height:45px;padding:8px;margin:0;border-radius:5px;color:var(--study-dark);background:var(--instrument-paper);font-size:15px;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls > .btn:not(.secondary) {background:var(--study-yellow);color:var(--study-dark)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls .scale-inline-button,
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls .scale-inline > summary:not([hidden]) {
+  border-color:#708277;color:var(--instrument-paper);background:transparent;border-radius:5px;min-height:45px;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls :is(button,summary):focus-visible {outline-color:var(--study-yellow)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline small,
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-unavailable {color:var(--instrument-muted)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px;padding-block-start:5px;margin-block-start:6px;border-top:1px solid var(--instrument-rule);
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options > :not(.scale-option-diagnostics,.scale-option-disconnect) {grid-column:1/-1}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options :is(p,.scale-device),
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-message {color:var(--instrument-muted)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline .scale-inline-error {color:#ffd2b4}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options .scale-inline-button {font-size:13px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options .scale-option-zero {
+  background:#35463d;border-color:#708277;font-weight:750;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options :is(.scale-option-diagnostics,.scale-option-disconnect) {
+  border:0;border-block-start:1px solid var(--instrument-rule);border-radius:0;font-size:12px;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .scale-inline-options .scale-inline-button[aria-pressed="true"] {background:var(--instrument-paper);border-color:var(--instrument-paper);color:var(--study-dark)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-live-chart > summary,
+[data-recipe-study] .guided-timer-page:has(.guided-instrument) .guided-plan-sheet > summary {
+  padding-inline:0 28px;border:0;border-radius:0;font-size:13px;min-height:44px;font-weight:650;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-live-chart {margin-top:10px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .rawLog {color:var(--instrument-paper);background:#25342c}
+
+/* Comparison-derived compact yellow strip, then action as main reading. */
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial {
+  display:grid;grid-template-columns:minmax(0,1fr);padding-block:7px 8px;
+}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial .guided-clock-main .time {font-size:36px;color:var(--study-dark)}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-clock-total strong {font-size:20px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-clock-total {display:flex;align-items:baseline;gap:5px}
+[data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .instrument-current strong {color:var(--study-yellow)}
+
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial {padding:6px 10px 7px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .now {padding:9px 10px 7px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target {margin-top:7px;padding-top:6px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-timer-controls {padding:6px 10px 9px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .guided-dial .guided-clock-main .time {font-size:35px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument [aria-label="Вместимость Switch"] {padding:3px 4px;gap:4px}
+}
+
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument .study-target[data-instrument-live] > div > span {min-block-size:2.5em}
+}
+
+/* Shared trials add a real grinder warning above this instrument. Preserve
+   the pre-existing short Switch clearance without reducing the 45px action. */
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .guided-dial {padding-block:3px 4px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .guided-clock-main {margin:0}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .guided-clock-total {display:flex;align-items:baseline;gap:5px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .now {padding-block:6px 5px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .guided-action-kicker {margin-block-end:3px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .study-target {margin-block-start:4px;padding-block-start:4px}
+  [data-recipe-study] .guided-timer-page .guided-clock.guided-instrument[data-compact-switch-ready] .guided-timer-controls {padding-block:4px 7px}
+}
