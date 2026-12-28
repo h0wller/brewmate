@@ -54,7 +54,8 @@ jobs:
 
   browser-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Full suites now consume nearly 20 minutes before the final V60 study.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
