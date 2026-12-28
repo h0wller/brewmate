@@ -3,8 +3,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 const signInWithOAuth = vi.fn()
 vi.mock('@supabase/supabase-js', () => ({ createClient:() => ({ auth:{ signInWithOAuth } }) }))
 const { beginRoomOAuth, hostAccount } = await import('./hostAuth')
-const config = { url:'https://project.example', publishableKey:'sb_publishable_TEST_ONLY', selfServiceTelegram:true }
-const draft = { method:'sca-104-2024' as const, lots:['Кения'], target:'2', hostTastes:true, participantName:'Ведущий' }
+const config = { url:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co', publishableKey:'sb_publishable_TEST_ONLY', selfServiceTelegram:true }
+const method = 'sca-104-2024' as const
 afterEach(() => vi.unstubAllGlobals())
 
 test('labels an email-less Telegram host and nobody else', () => {
@@ -17,8 +17,8 @@ test('cancelled or disabled sign-in leaves no pending authorization', async () =
   vi.stubGlobal('sessionStorage', { setItem:(k:string,v:string) => store.set(k,v), removeItem:(k:string) => store.delete(k) })
   vi.stubGlobal('location', { origin:'https://brewmate.example', assign:vi.fn() })
   signInWithOAuth.mockResolvedValue({ data:{ url:null }, error:new Error('cancelled') })
-  await expect(beginRoomOAuth(config,'custom:telegram',draft)).rejects.toThrow()
-  await expect(beginRoomOAuth(config,'google',draft)).rejects.toThrow()
+  await expect(beginRoomOAuth(config,'custom:telegram',method)).rejects.toThrow()
+  await expect(beginRoomOAuth(config,'google',method)).rejects.toThrow()
   expect(signInWithOAuth).toHaveBeenCalledTimes(1)
   expect(store.size).toBe(0)
 })

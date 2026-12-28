@@ -23,6 +23,19 @@ async function fixture(page:Page, baseURL:string, outcome:'success'|'cancel'|'in
   let accessToken=''
   let telegramEnabled=provider==='custom:telegram'
   const user=fixtureUser(provider)
+  // Witness keys and fixed enums only; never copy raw storage or credentials.
+  await page.addInitScript(()=>{
+    const write=Storage.prototype.setItem
+    Storage.prototype.setItem=function(key,value) {
+      if (this===sessionStorage && key==='bm-room-host-oauth-pending') {
+        const p=JSON.parse(value)
+        const records=JSON.parse(this.getItem('qa-auth-context-witness')??'[]')
+        records.push({keys:Object.keys(p).sort(),method:p.method,phase:p.phase,provider:p.provider})
+        write.call(this,'qa-auth-context-witness',JSON.stringify(records))
+      }
+      write.call(this,key,value)
+    }
+  })
   await page.route('**/api/cupping-room?path=%2Fstatus',route=>route.fulfill({json:{enabled:true,organizerCode:true,
     groupMethods:['sca-103-2024','sca-104-2024'],hostAuth:{url:baseURL,publishableKey:'sb_publishable_TEST_ONLY',selfServiceGoogle:true,...(telegramEnabled?{selfServiceTelegram:true}:{})}}}))
   await page.route('**/auth/v1/authorize?**',async route=>{
@@ -65,10 +78,23 @@ async function setup(page:Page,width:number) {
   await page.goto('/#/cupping')
   await page.getByRole('radio',{name:/SCA-104/}).check()
   await button(page,'Настроить комнату').click()
+}
+async function fillRoom(page:Page) {
   await page.getByLabel('Число дегустаторов').fill('3')
   await page.getByLabel('Лот 1',{exact:true}).fill('Кения')
   await page.getByLabel('Лот 2',{exact:true}).fill('Руанда')
   await page.getByLabel('Я тоже оцениваю кофе').uncheck()
+}
+async function authContextWitness(page:Page,provider:Provider,phases:string[]) {
+  const actual=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('qa-auth-context-witness')??'[]'))
+  expect(actual).toEqual(phases.map(phase=>({keys:phase==='outbound'?['method','phase','project','provider','startedAt']:['method','phase','provider','startedAt'],method:'sca-104-2024',phase,provider})))
+}
+async function authFirst(page:Page) {
+  await expect(page.getByRole('radio',{name:/SCA-104/})).toBeChecked()
+  await expect(page.getByLabel('Число дегустаторов')).toHaveCount(0)
+  await expect(page.getByLabel('Лот 1',{exact:true})).toHaveCount(0)
+  await expect(page.getByLabel('Имя или псевдоним',{exact:false})).toHaveCount(0)
+  await expect(button(page,'Создать комнату')).toHaveCount(0)
 }
 async function preserved(page:Page) {
   await expect(page.getByRole('radio',{name:/SCA-104/})).toBeChecked()
@@ -85,13 +111,24 @@ for(const provider of ['google','custom:telegram'] as const) for(const width of 
     expect(process.env.BM_QA_JSQR,'Pin the QR decoder; link-only fallback is not sufficient').toBeTruthy()
     const witness=await fixture(page,baseURL!,'success',provider)
     await setup(page,width)
+    await authFirst(page)
     await button(page,entry).scrollIntoViewIfNeeded()
     await page.screenshot({path:info.outputPath('google-entry.png')})
     await button(page,entry).click()
     await expect(page.getByText('Вход выполнен · '+account)).toBeVisible()
     await expect(page).toHaveURL(baseURL+'/#/cupping')
-    await preserved(page)
+    await expect(page.getByLabel('Число дегустаторов')).toHaveValue('2')
+    await expect(page.getByLabel('Лот 1',{exact:true})).toHaveValue('')
     expect(witness.exchanges()).toBe(1);expect(witness.creates()).toBe(0)
+    await authContextWitness(page,provider,['outbound','returning'])
+    // Already signed-in host opens the form after reload without another OAuth request.
+    await page.reload()
+    await setup(page,width)
+    await expect(page.getByText('Вход выполнен · '+account)).toBeVisible()
+    await expect(button(page,entry)).toHaveCount(0)
+    expect(witness.exchanges()).toBe(1)
+    await fillRoom(page)
+    await preserved(page)
     await button(page,'Создать комнату').scrollIntoViewIfNeeded()
     await page.screenshot({path:info.outputPath('google-return.png')})
     await button(page,'Создать комнату').click()
@@ -108,16 +145,16 @@ for(const provider of ['google','custom:telegram'] as const) for(const width of 
       await guest.screenshot({path:info.outputPath('guest-qr.png')})
     } finally {await guest.close()}
   })
-  test(`${label} cancel restores room draft and allows retry ${width}`,async({page,baseURL},info)=>{
+  test(`${label} cancel restores method, leaves room inputs absent and allows retry ${width}`,async({page,baseURL},info)=>{
     const witness=await fixture(page,baseURL!,'cancel',provider)
     await setup(page,width)
     await button(page,entry).click()
     await expect(page.getByText(new RegExp('Вход через '+label+' не завершён'))).toBeVisible()
     await expect(page).toHaveURL(baseURL+'/#/cupping')
-    await preserved(page)
+    await authFirst(page)
     await expect(button(page,entry)).toBeEnabled()
-    await expect(button(page,'Создать комнату')).toBeDisabled()
     expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+    await authContextWitness(page,provider,['outbound'])
     await button(page,entry).scrollIntoViewIfNeeded()
     await page.screenshot({path:info.outputPath('google-cancel.png')})
   })
@@ -129,25 +166,25 @@ for(const provider of ['google','custom:telegram'] as const) for(const width of 
     await expect(page).toHaveURL(baseURL+'/#/cupping')
     await page.reload()
     await expect(page.getByText(new RegExp('Вход через '+label+' не завершён'))).toBeVisible()
-    await preserved(page)
+    await authFirst(page)
     await expect(button(page,entry)).toBeEnabled()
     expect(witness.exchanges()).toBe(1);expect(witness.creates()).toBe(0)
+    await authContextWitness(page,provider,['outbound','returning'])
     await button(page,entry).scrollIntoViewIfNeeded()
     await page.screenshot({path:info.outputPath('google-reload.png')})
   })
 }
 
 
-for(const width of [320,390]) test(`Telegram flag OFF mid-return preserves the draft without exchanging the code ${width}`,async({page,baseURL},info)=>{
+for(const width of [320,390]) test(`Telegram flag OFF mid-return preserves the method without exchanging the code ${width}`,async({page,baseURL},info)=>{
   const witness=await fixture(page,baseURL!,'disabled','custom:telegram')
   await setup(page,width)
   await button(page,'Войти через Telegram').click()
-  await expect(page.getByText('Выбранный способ входа сейчас недоступен. Настройки комнаты сохранены.',{exact:true})).toBeVisible()
+  await expect(page.getByText('Выбранный способ входа сейчас недоступен.',{exact:true})).toBeVisible()
   await expect(page).toHaveURL(baseURL+'/#/cupping')
-  await preserved(page)
+  await authFirst(page)
   await expect(button(page,'Войти через Google')).toBeEnabled()
   await expect(button(page,'Войти через Telegram')).toHaveCount(0)
-  await expect(button(page,'Создать комнату')).toBeDisabled()
   expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
   await page.screenshot({path:info.outputPath('telegram-disabled.png')})
 })
@@ -158,8 +195,109 @@ test('Google-only entitlement refusal does not offer a disabled Telegram provide
   await expect(button(page,'Войти через Telegram')).toHaveCount(0)
   await button(page,'Войти через Google').click()
   await expect(page.getByText('Вход выполнен · '+sessionEmail)).toBeVisible()
+  await fillRoom(page)
   await button(page,'Создать комнату').click()
   await expect(page.getByText('У аккаунта нет действующего права создавать комнаты. Войдите через Google либо используйте допуск пилота.',{exact:true})).toBeVisible()
   await preserved(page)
   expect(witness.exchanges()).toBe(1);expect(witness.creates()).toBe(1)
+})
+
+test('self-service pilot code opens setup without OAuth and preserves local draft when switching back',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'cancel')
+  await setup(page,320)
+  await authFirst(page)
+  await button(page,'Использовать одноразовый код').click()
+  await fillRoom(page)
+  await expect(page.getByLabel('Одноразовый код ведущего')).toBeVisible()
+  await button(page,'Использовать аккаунт').click()
+  await authFirst(page)
+  await button(page,'Войти через Google').click()
+  await expect(button(page,'Продолжить вход и заполнить заново')).toBeVisible()
+  await button(page,'Оставить черновик').click()
+  await button(page,'Использовать одноразовый код').click()
+  await preserved(page)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+})
+
+test('expired OAuth context cannot exchange; room creation still requires sign-in', async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'success')
+  await page.goto('/#/cupping')
+  await page.evaluate(project=>sessionStorage.setItem('bm-room-host-oauth-pending',JSON.stringify({project,provider:'google',method:'sca-104-2024',startedAt:Date.now()-16*60_000,phase:'outbound'})),baseURL!)
+  await page.goto('/?bm_room_host=1&code=synthetic-code')
+  await expect(page.getByText(/Вход не завершён/)).toBeVisible()
+  await expect(page).toHaveURL(baseURL+'/#/cupping')
+  await expect(page.getByLabel('Лот 1',{exact:true})).toHaveCount(0)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+})
+
+test('existing valid legacy pending draft recovered in memory with explicit retry warning',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'cancel')
+  await page.goto('/#/cupping')
+  await page.evaluate(project=>sessionStorage.setItem('bm-room-host-oauth-pending',JSON.stringify({
+    project,provider:'google',startedAt:Date.now(),phase:'outbound',
+    draft:{method:'sca-104-2024',lots:['Кения','Руанда'],target:'3',hostTastes:false,participantName:''},
+  })),baseURL!)
+  await page.goto('/?bm_room_host=1&error=access_denied')
+  await authFirst(page)
+  await expect(page.getByText(/Прежний черновик восстановлен в памяти/)).toBeVisible()
+  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
+  await page.getByText('Текущий черновик комнаты',{exact:true}).click()
+  await expect(page.getByText('Лот 1: Кения',{exact:true})).toBeVisible()
+  await expect(page.getByText('Лот 2: Руанда',{exact:true})).toBeVisible()
+  await button(page,'Войти через Google').click()
+  await button(page,'Оставить черновик').click()
+  await button(page,'Использовать одноразовый код').click()
+  await preserved(page)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  await page.evaluate(()=>location.hash='#/journal')
+  await expect(page.getByRole('radio',{name:/SCA-104/})).toHaveCount(0)
+  await page.evaluate(()=>location.hash='#/cupping')
+  await expect(page.getByRole('radio',{name:/SCA-104/})).not.toBeChecked()
+  await expect(page.getByText('Текущий черновик комнаты',{exact:true})).toHaveCount(0)
+})
+
+test('legacy draft recovered on same-document host visit after unrelated route boot',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'cancel')
+  await page.goto('/#/journal')
+  await page.evaluate(project=>sessionStorage.setItem('bm-room-host-oauth-pending',JSON.stringify({
+    project,provider:'google',startedAt:Date.now(),phase:'outbound',
+    draft:{method:'sca-104-2024',lots:['Кения','Руанда'],target:'3',hostTastes:false,participantName:''},
+  })),baseURL!)
+  await page.reload()
+  const marker=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('bm-room-host-oauth-pending')!))
+  expect(marker).toMatchObject({method:'sca-104-2024',phase:'returning',previousDraft:true})
+  expect(marker).not.toHaveProperty('draft')
+  expect(marker).not.toHaveProperty('project')
+  await page.evaluate(()=>location.hash='#/cupping')
+  await authFirst(page)
+  await expect(page.getByText(/Прежний черновик восстановлен в памяти/)).toBeVisible()
+  await page.getByText('Текущий черновик комнаты',{exact:true}).click()
+  await expect(page.getByText('Лот 1: Кения',{exact:true})).toBeVisible()
+  await expect(page.getByText('Лот 2: Руанда',{exact:true})).toBeVisible()
+  await button(page,'Использовать одноразовый код').click()
+  await preserved(page)
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  await page.evaluate(()=>location.hash='#/journal')
+  await expect(page.getByRole('radio',{name:/SCA-104/})).toHaveCount(0)
+  await page.evaluate(()=>location.hash='#/cupping')
+  await expect(page.getByRole('radio',{name:/SCA-104/})).not.toBeChecked()
+})
+
+test('changed blank lot count still requires explicit confirmation before OAuth',async({page,baseURL})=>{
+  const witness=await fixture(page,baseURL!,'cancel')
+  await setup(page,320)
+  await button(page,'Использовать одноразовый код').click()
+  await page.getByLabel('Число лотов').selectOption('3')
+  await expect(page.getByLabel('Лот 3',{exact:true})).toHaveValue('')
+  await button(page,'Использовать аккаунт').click()
+  await authFirst(page)
+  await button(page,'Войти через Google').click()
+  await expect(button(page,'Продолжить вход и заполнить заново')).toBeVisible()
+  await button(page,'Оставить черновик').click()
+  await button(page,'Использовать одноразовый код').click()
+  await expect(page.getByLabel('Число лотов')).toHaveValue('3')
+  expect(witness.exchanges()).toBe(0);expect(witness.creates()).toBe(0)
+  expect(await page.evaluate(()=>sessionStorage.getItem('bm-room-host-oauth-pending'))).toBeNull()
 })

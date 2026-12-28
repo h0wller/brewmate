@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { clearHostOAuth, hostOAuthRedirect, prepareHostOAuth, takeHostOAuthCode, type HostOAuthDraft, type HostProvider } from './hostOAuthReturn'
+import { clearHostOAuth, hostOAuthRedirect, prepareHostOAuth, takeHostOAuthCode, type HostProvider } from './hostOAuthReturn'
 
 export type HostAuth = { url: string; publishableKey: string; selfServiceGoogle?: boolean; selfServiceTelegram?: boolean }
 export type { HostProvider } from './hostOAuthReturn'
@@ -26,9 +26,9 @@ export function roomAuth(config: HostAuth) {
 }
 
 
-export async function beginRoomOAuth(config:HostAuth,provider:HostProvider,draft:HostOAuthDraft) {
+export async function beginRoomOAuth(config:HostAuth,provider:HostProvider,method:'sca-103-2024'|'sca-104-2024') {
   if (!hostProviderAvailable(config,provider)) throw new Error('Provider unavailable.')
-  prepareHostOAuth(config.url,provider,draft)
+  prepareHostOAuth(config.url,provider,method)
   try {
     const {data,error} = await roomAuth(config).signInWithOAuth({
       provider,options:{redirectTo:hostOAuthRedirect(location.origin),skipBrowserRedirect:true},
@@ -54,7 +54,7 @@ export function finishRoomOAuth(config:HostAuth) {
       const {data,error} = await roomAuth(config).exchangeCodeForSession(pending.code)
       const account = error ? undefined : hostAccount(data.session?.user)
       if (account) {clearHostOAuth();return account}
-      // Preserve the nonsecret returning draft until the next reload/retry.
+      // Preserve only the nonpersonal returning context until the next reload/retry.
       // A navigation-aborted token request may reject before the new page boots.
       // The code was already consumed in memory and scrubbed from URL.
       return undefined
