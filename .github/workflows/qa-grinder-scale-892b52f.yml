@@ -1,0 +1,53 @@
+name: QA grinder and scale WebKit
+on:
+  push:
+    branches: ['checkpoint/qa-grinder-scale-892b52f']
+    paths: ['.github/workflows/qa-grinder-scale-892b52f.yml']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '892b52f5f54b9880a7ca07fddffdfcb0734c51e4'
+          persist-credentials: false
+      - name: Verify fixed source
+        run: |
+          test "$(git rev-parse HEAD)" = "892b52f5f54b9880a7ca07fddffdfcb0734c51e4"
+          test "$(git rev-parse HEAD^{tree})" = "87c27833743deb9e01b03b6ce82545fb788ecd3f"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - name: Build production presentation
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npm run build
+      - name: Targeted WebKit scenarios
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: |
+          cat > playwright.qa-integrated.config.ts <<'EOF'
+          import { defineConfig } from '@playwright/test'
+          export default defineConfig({
+            testDir: './e2e',
+            testMatch: ['**/grind-setup-mobile.pw.ts','**/grind-boundaries.pw.ts','**/redclix-guard.pw.ts','**/same-lot-recipe.pw.ts','**/v60-offline-repeat.pw.ts','**/scale-bluefy.pw.ts'],
+            workers: 1, retries: 0, reporter: 'list',
+            use: {baseURL: 'http://127.0.0.1:4173',browserName:'webkit',trace:'retain-on-failure',screenshot:'on',serviceWorkers:'allow'},
+            webServer: {command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
+          })
+          EOF
+          npx playwright test -c playwright.qa-integrated.config.ts --grep 'grinder calibration controls have honest|grinder owner journey|stored name without a profileId|Drogheria manual reading|transfer shows an estimate|manual calibration blocks unsafe|journal grind stays with the selected brew|study live curve disclosure stays readable|scale pairing offers Bluefy' --output=qa-integrated-webkit
+      - name: Upload evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-grinder-scale-webkit-892b52f
+          path: qa-integrated-webkit/
+          retention-days: 1
+          if-no-files-found: ignore
