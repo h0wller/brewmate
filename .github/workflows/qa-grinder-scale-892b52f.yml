@@ -1,4 +1,4 @@
-name: QA integrated core WebKit
+name: QA integrated Switch and scale follow-up
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -6,47 +6,52 @@ on:
 permissions:
   contents: read
 jobs:
-  webkit:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'c8e3c488b5a546dd4d3aa0a7dab20a9a38353a72'
+          ref: 'b9ab552f53a5dbcd3cdba29df8c6d364f7f404c6'
           persist-credentials: false
       - name: Verify fixed evidence candidate
         run: |
-          test "$(git rev-parse HEAD)" = "c8e3c488b5a546dd4d3aa0a7dab20a9a38353a72"
-          test "$(git rev-parse HEAD^{tree})" = "05343b8da04374fc82df13540781a8fa202977d2"
+          test "$(git rev-parse HEAD)" = "b9ab552f53a5dbcd3cdba29df8c6d364f7f404c6"
+          test "$(git rev-parse HEAD^{tree})" = "1223a000ffd9caa925342a0d1e67c9639fbe01db"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps webkit
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Build exact production presentation
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: npm run build
-      - name: Targeted integrated WebKit checks
+      - name: Regression of eight prior failures and related timer actions
         env:
           VITE_BM_RECIPE_STUDY: '1'
+          QA_BROWSER: ${{ matrix.browser }}
         run: |
           cat > playwright.qa-integrated.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/{in-cup-trial,same-lot-recipe,roaster-plan,grind-boundaries,grind-setup-mobile,redclix-guard,v60-offline-repeat,scale-bluefy,live-curve}.pw.ts',
+            testDir: './e2e', testMatch: '**/{in-cup-trial,v60-offline-repeat,scale-bluefy,live-curve}.pw.ts',
             workers: 1,retries:0,reporter:'list',
-            use:{baseURL:'http://127.0.0.1:4173',browserName:'webkit',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
+            use:{baseURL:'http://127.0.0.1:4173',browserName:process.env.QA_BROWSER as 'webkit'|'chromium',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          npx playwright test -c playwright.qa-integrated.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|in-cup explicit intensity|in-cup clarification|journal grind stays|user source at|binds a saved V60 recipe|plan origin at|stored setting survives|Switch discards|Drogheria manual|transfer shows an estimate|grinder calibration controls|grinder owner journey|a stored name without|manual calibration blocks|guided timer focus keeps|study live curve disclosure|scale pairing offers|scale GATT boundary|timer control (Switch completion|reset requires|reconnect cannot|future mass target)' --output=qa-integrated-webkit
+          npx playwright test -c playwright.qa-integrated.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|guided timer focus keeps|study live curve disclosure|scale pairing offers|scale GATT boundary|non-Apple|timer control (Switch completion|reset requires|reconnect cannot|future mass target)' --output=qa-integrated-on
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-integrated-webkit-c8e3c48
-          path: qa-integrated-webkit/
+          name: qa-integrated-on-b9ab552-${{ matrix.browser }}
+          path: qa-integrated-on/
           retention-days: 1
           if-no-files-found: ignore
