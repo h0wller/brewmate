@@ -270,3 +270,64 @@ for(const manual of [false,true]) test('literal confirmation protects against a 
   expect((await rows())[0].processLabelText).toBe('натуральная+лактик')
   await check(1)
 })
+
+test('experimental admission rejects unsafe source dimensions or formats before creating a preview URL',async({page})=>{
+  test.skip(!enabled,'requires experimental build')
+  const {bag,check}=await setup(page,[{text:'Country: Rwanda'}])
+  await page.evaluate(()=>{
+    const original=URL.createObjectURL
+    Object.assign(window,{previewSizes:[]})
+    URL.createObjectURL=function(value){
+      if(value instanceof File)(window as unknown as {previewSizes:number[]}).previewSizes.push(value.size)
+      return original.call(URL,value)
+    }
+  })
+  // Header-only PNG announcing source dimensions far above the pilot budget.
+  const png=Buffer.alloc(33)
+  Buffer.from([137,80,78,71,13,10,26,10]).copy(png)
+  png.writeUInt32BE(13,8);png.write('IHDR',12);png.writeUInt32BE(20000,16);png.writeUInt32BE(100,20);png[24]=8;png[25]=2
+  const picker=bag.locator('input[type=file]').last()
+  await picker.setInputFiles({name:'huge.png',mimeType:'image/png',buffer:png})
+  await expect(bag.getByRole('status')).toContainText('Фото слишком большое')
+  await expect(button(bag,'Обрезать фото')).toHaveCount(0)
+  expect(await page.evaluate(()=>(window as unknown as {previewSizes:number[]}).previewSizes)).toEqual([])
+  expect(await readCalls(page)).toEqual([])
+  await bag.getByLabel('Название зерна').fill('Ручной лот')
+  await picker.setInputFiles({name:'unknown.heic',mimeType:'image/heic',buffer:Buffer.from([0,0,0,20,102,116,121,112,104,101,105,99])})
+  await expect(bag.getByRole('status')).toContainText('Новый OCR принимает обычный JPEG или PNG')
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('Ручной лот')
+  expect(await page.evaluate(()=>(window as unknown as {previewSizes:number[]}).previewSizes)).toEqual([])
+  await selectPhoto(page,bag)
+  await button(bag,experimentalFull).click()
+  await expect(button(suggestions(bag),'Rwanda')).toBeVisible()
+  expect(await savedCount(page)).toBe(0)
+  await check()
+})
+
+test('old pending header cannot erase a newly admitted photo or manual fields',async({page})=>{
+  test.skip(!enabled,'requires experimental build')
+  const {bag,check}=await setup(page,[{text:'Country: Rwanda'}])
+  await page.evaluate(()=>{
+    const arrayBuffer=Blob.prototype.arrayBuffer
+    const state=window as unknown as {headerPending?:boolean;releaseHeader?:()=>void}
+    Blob.prototype.arrayBuffer=function(){
+      if(this.size===4){
+        state.headerPending=true
+        return new Promise<ArrayBuffer>((resolve,reject)=>{
+          state.releaseHeader=()=>{void arrayBuffer.call(this).then(resolve,reject)}
+        })
+      }
+      return arrayBuffer.call(this)
+    }
+  })
+  await bag.locator('input[type=file]').last().setInputFiles({name:'deferred.jpg',mimeType:'image/jpeg',buffer:Buffer.from([255,216,255,217])})
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {headerPending?:boolean}).headerPending)).toBe(true)
+  await bag.getByLabel('Название зерна').fill('Мой лот')
+  await selectPhoto(page,bag,'blue')
+  await page.evaluate(()=>(window as unknown as {releaseHeader?:()=>void}).releaseHeader?.())
+  await expect(button(bag,'Обрезать фото')).toBeVisible()
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('Мой лот')
+  await button(bag,experimentalFull).click()
+  await expect(button(suggestions(bag),'Rwanda')).toBeVisible()
+  await check()
+})

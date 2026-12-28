@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { BEAN_PROCESSES, readProcessLabelText } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { LabelCropEditor } from './beans/LabelCropEditor'
+import { inspectExperimentalImage } from './ai/experimentalImageAdmission'
 import { type LabelCrop, fullLabelCrop, validLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
@@ -111,12 +112,13 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     start()
     requestAnimationFrame(() => nameInput.current?.focus())
   }
-  const select = (file?: File) => {
+  const select = async (file?: File) => {
     if (!file || saveLock.current) return
     stopScan()
     start()
     clearPhotoReview()
-    setPhoto({ file, url: URL.createObjectURL(file) })
+    const request = generation.current
+    if (PADDLE_EXPERIMENT) setPhoto(null)
     setPreviewFailed(false)
     photoSize.current = null
     setEditingPhoto(false)
@@ -126,6 +128,18 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     setScanHasName(false)
     setStatus('')
     setCopyState('idle')
+    if (PADDLE_EXPERIMENT) {
+      // Preview itself decodes the original; admit input before creating its URL.
+      const admission = await inspectExperimentalImage(file)
+      if (request !== generation.current || saveLock.current) return
+      if (!admission.ok) {
+        setStatus(admission.reason==='bytes'||admission.reason==='dimensions'
+          ? (en?'Photo exceeds the experimental scan budget (16 MP, 16 MiB, 6000 px). Choose a smaller JPEG/PNG or enter manually.':'Фото слишком большое для нового OCR (16 Мп, 16 МиБ, 6000 px). Выбери меньший JPEG/PNG или введи вручную.')
+          : (en?'Experimental scan accepts static JPEG or PNG. Choose another photo or enter manually.':'Новый OCR принимает обычный JPEG или PNG. Выбери другое фото или введи вручную.'))
+        return
+      }
+    }
+    setPhoto({ file, url: URL.createObjectURL(file) })
   }
   const update = (patch: Partial<PackageLabel>) => {
     for (const key of Object.keys(patch) as (keyof PackageLabel)[]) touched.current.add(key)
@@ -268,9 +282,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   return <section className="card first-bag compact-bag" data-compact-entry={compactEntry && !open ? '' : undefined} lang={locale} aria-labelledby={id}>
     <h2 id={id}>{m.title}</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
-      onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+      onChange={e => { void select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
-      onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+      onChange={e => { void select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     {!open ? compactEntry ? <div className="today-bag-actions">
       <button type="button" className="today-bag-photo" onClick={() => gallery.current?.click()} aria-label={en ? 'Add bag photo' : 'Добавить фото пачки'}><Icon name="plus" size={21} /></button>
       <button ref={manualButton} type="button" className="today-bag-manual" onClick={manual}>{m.manual}</button>
