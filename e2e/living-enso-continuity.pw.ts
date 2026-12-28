@@ -49,8 +49,11 @@ for(const width of [320,390]) {
       ['cupping','#/cupping'],['settings','#/settings'],['cup','#/journal/'+log.id],
       ['ready','#/brew/'+recipe.id],
     ]){
-      await page.evaluate(hash=>location.hash=hash,route)
+      const oldRoute=await page.evaluate(()=>location.hash)
+      const oldContent=await page.locator('main').innerText()
+      await page.evaluate(hash=>{location.hash=hash},route)
       await expect.poll(()=>page.evaluate(()=>location.hash)).toBe(route)
+      if(oldRoute!==route) await expect.poll(()=>page.locator('main').innerText()).not.toBe(oldContent)
       await verifyActor(page)
       await expect(actor(page)).toHaveAttribute('data-qa-identity','original')
       await page.screenshot({path:info.outputPath(name+'-'+width+'.png')})
@@ -79,9 +82,10 @@ for(const width of [320,390]) {
     await expect(actor(page)).toHaveAttribute('data-enso-placement','anchor')
     await expect(actor(page).locator('#held-pointer')).toBeHidden()
     await expect(actor(page)).toHaveAttribute('data-enso-placement','dock',{timeout:5000})
-    await page.evaluate(()=>location.hash='#/settings')
+    await page.evaluate(()=>{location.hash='#/settings'})
     await expect(actor(page)).toBeVisible()
     await expect(actor(page).locator('#held-pointer')).toBeHidden()
+    await page.locator('summary').filter({hasText:'Подробность подсказок'}).click()
     const pro=page.getByRole('button',{name:'Профессионал',exact:true})
     await pro.click()
     await expect(actor(page)).toHaveCount(0)
