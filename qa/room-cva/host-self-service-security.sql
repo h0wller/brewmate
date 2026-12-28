@@ -82,6 +82,23 @@ BEGIN
     RAISE EXCEPTION 'revoked manual host regranted';
   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL; END;
   IF NOT EXISTS (SELECT 1 FROM bm_cupping_v1.hosts WHERE user_id=manual_id AND grant_origin='manual' AND google_subject IS NULL) THEN RAISE EXCEPTION 'manual grant origin changed'; END IF;
+  -- A revoked Google identity remains revoked if Auth deletes its user,
+  -- then creates another UUID for the same provider subject.
+  DELETE FROM auth.users WHERE id=self_id;
+  INSERT INTO auth.users(id,email) VALUES(self_id,'recreated@qa.invalid');
+  DELETE FROM bm_cupping_v1.rooms WHERE host_user_id=self_id;
+  BEGIN
+    PERFORM public.bm_cupping_v1_create(lpad('7',32,'d'),'{}',proof,token);
+    RAISE EXCEPTION 'recreated identity bypassed revoked/expired grant';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL; END;
+  BEGIN
+    PERFORM public.bm_cupping_v1_create(lpad('7',32,'d'),'{}','host-google:'||new_id||':synthetic-google-subject',token);
+    RAISE EXCEPTION 'new UUID bypassed durable revocation';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL; END;
+  IF NOT EXISTS (SELECT 1 FROM bm_cupping_v1.host_google_revocations
+    WHERE subject_digest=sha256(convert_to('synthetic-google-subject','UTF8'))) THEN
+    RAISE EXCEPTION 'durable digest missing';
+  END IF;
   -- Keep full existing global guard: no new grant when six manual rooms are active.
   UPDATE bm_cupping_v1.hosts SET revoked_at=NULL WHERE user_id=manual_id;
   FOR i IN 1..6 LOOP
@@ -95,6 +112,10 @@ DO $$ BEGIN
   BEGIN
     PERFORM host_user_id,host_google_subject FROM bm_cupping_v1.rooms;
     RAISE EXCEPTION 'anon read owner metadata';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    PERFORM subject_digest FROM bm_cupping_v1.host_google_revocations;
+    RAISE EXCEPTION 'anon read revocation witness';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;

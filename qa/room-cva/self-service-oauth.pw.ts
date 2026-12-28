@@ -68,6 +68,7 @@ async function preserved(page:Page) {
 }
 for(const width of [320,390]) {
   test(`Google PKCE returns to host room setup and guest QR without sharing account ${width}`,async({page,browser,baseURL},info)=>{
+    expect(process.env.BM_QA_JSQR,'Pin the QR decoder; link-only fallback is not sufficient').toBeTruthy()
     const witness=await fixture(page,baseURL!,'success')
     await setup(page,width)
     await button(page,'Войти через Google').scrollIntoViewIfNeeded()

@@ -8,6 +8,39 @@ ALTER TABLE bm_cupping_v1.hosts ADD COLUMN grant_origin text NOT NULL DEFAULT 'm
     (grant_origin = 'manual' AND google_subject IS NULL) OR
     (grant_origin = 'google-self' AND google_subject IS NOT NULL AND google_subject ~ '^[A-Za-z0-9._~-]{1,255}$')
   ), ADD CONSTRAINT host_google_subject_unique UNIQUE (google_subject);
+-- Minimal private witness survives Auth-user cascade deletion. Retain the
+-- provider-subject digest until an operator explicitly removes the revocation.
+-- No email, user UUID, raw provider subject, or public lookup is stored here.
+CREATE TABLE bm_cupping_v1.host_google_revocations (
+  subject_digest bytea PRIMARY KEY CHECK (octet_length(subject_digest)=32),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE bm_cupping_v1.host_google_revocations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON bm_cupping_v1.host_google_revocations FROM PUBLIC, anon, authenticated;
+CREATE FUNCTION bm_cupping_v1.remember_host_google_revocation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF OLD.grant_origin='google-self' AND
+    (OLD.revoked_at IS NOT NULL OR OLD.expires_at <= clock_timestamp()) THEN
+    INSERT INTO bm_cupping_v1.host_google_revocations(subject_digest)
+    VALUES(pg_catalog.sha256(pg_catalog.convert_to(OLD.google_subject,'UTF8')))
+    ON CONFLICT DO NOTHING;
+  END IF;
+  IF TG_OP='UPDATE' THEN
+    IF NEW.grant_origin='google-self' AND
+      (NEW.revoked_at IS NOT NULL OR NEW.expires_at <= clock_timestamp()) THEN
+      INSERT INTO bm_cupping_v1.host_google_revocations(subject_digest)
+      VALUES(pg_catalog.sha256(pg_catalog.convert_to(NEW.google_subject,'UTF8')))
+      ON CONFLICT DO NOTHING;
+    END IF;
+    RETURN NEW;
+  END IF;
+  RETURN OLD;
+END $$;
+REVOKE ALL ON FUNCTION bm_cupping_v1.remember_host_google_revocation() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER remember_host_google_revocation
+AFTER UPDATE OR DELETE ON bm_cupping_v1.hosts
+FOR EACH ROW EXECUTE FUNCTION bm_cupping_v1.remember_host_google_revocation();
 -- Private ownership metadata survives account deletion and does not change or
 -- travel in the opaque room state or invitations. Existing rows remain NULL.
 ALTER TABLE bm_cupping_v1.rooms ADD COLUMN host_user_id uuid, ADD COLUMN host_google_subject text;
@@ -56,6 +89,10 @@ BEGIN
       new_grant := true;
       self_host := true;
     END IF;
+  END IF;
+  IF self_host AND EXISTS (SELECT 1 FROM bm_cupping_v1.host_google_revocations
+    WHERE subject_digest=pg_catalog.sha256(pg_catalog.convert_to(subject,'UTF8'))) THEN
+    RAISE EXCEPTION 'host-not-allowed' USING ERRCODE='PT403';
   END IF;
   DELETE FROM bm_cupping_v1.rooms WHERE expires_at <= statement_timestamp();
   DELETE FROM bm_cupping_v1.organizers WHERE expires_at <= statement_timestamp();
