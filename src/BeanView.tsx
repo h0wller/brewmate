@@ -26,6 +26,7 @@ import { prepareImage } from './ai/image'
 import { buildAIResult } from './ai/recipe'
 import type { AIConfig } from './ai/client'
 import { SIZE_LABEL, nudgeText } from './grinders/size'
+import { grinderLabel } from './grinders/grind'
 import { grindFor, smartSettingFor } from './grinders/profile'
 import { isApproximateSetting } from './grind/setting'
 import { findGrinder } from './grinders/catalog'
@@ -193,9 +194,28 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
   const lotCard = sameLot && lotContext && <SameLotRecipeCard locale={locale} selected={sameLot} blocked={recipeBlocked}
     onRepeat={() => onRepeatSameLot(lotContext, sameLot)} />
   const roaster = !sameLot && lotContext ? selectRoasterPlan(recipes, lotContext, deleted) : undefined
-  const sourceCard = lotCard ?? (roaster && lotContext && onOpenRoaster
+  const sourceRecipe = lotCard ?? (roaster && lotContext && onOpenRoaster
     ? <RoasterRecipeCard locale={locale} selected={roaster} blocked={recipeBlocked} onOpen={() => onOpenRoaster(lotContext, roaster)} />
     : undefined)
+  // Only the selected recipe owns this setting. The current calibration belongs to the base plan.
+  const sourceGrind = sameLot ? sameLot.plan.grind : roaster?.recipe.grind
+  const grindTitle = sameLot
+    ? (english ? 'Journal grind' : 'Помол из журнала')
+    : (english ? 'Roaster recipe grind' : 'Помол по рецепту обжарщика')
+  const grindValue = [
+    grinderLabel(sourceGrind),
+    sourceGrind?.setting,
+    sourceGrind?.size && (english ? englishGrindSizes : SIZE_LABEL)[sourceGrind.size],
+    !sourceGrind?.setting && !sourceGrind?.size && (english ? 'Not specified' : 'Не указан'),
+  ].filter(Boolean).join(' · ')
+  const sourceCard = sourceRecipe && <div className="bean-source-plan" role="group" lang={locale}
+    aria-labelledby={fieldId + '-source-title'} aria-describedby={fieldId + '-source-grind'}>
+    <p className="bean-source-grind">
+      <span id={fieldId + '-source-title'}>{grindTitle}</span>
+      <strong id={fieldId + '-source-grind'}>{grindValue}</strong>
+    </p>
+    {sourceRecipe}
+  </div>
   const historicalRecipe = !planWater && lotContext && method !== null && method !== 'v60' && dose !== null
     ? recipeFromBestHistoricalBrew(bean, method, dose,
       history.filter(log => log.beanId === bean.id && !['Не повторять', 'Доработать'].includes(readDecision(log) ?? '')),
@@ -683,7 +703,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
             </div>
           </div>
           {recipeBlocked && <p className="small">Чтобы создать рецепт, сохрани или отмени правку зерна.</p>}
-          <button className="btn" disabled={recipeBlocked} onClick={() => onMakeRecipe({
+          <button className={sourceCard && study ? 'btn secondary' : 'btn'} disabled={recipeBlocked} onClick={() => onMakeRecipe({
             ...recipeFromBean(bean, method, rec, recipeGrind(rec), dose,
               water ? waterTdsBandFromKey(water) : undefined),
             ...planContext,
