@@ -71,11 +71,12 @@ export function checkPreparedV60Open({ recipeId, expectedRaw, readCurrentSnapsho
 }
 
 /** Parent owns navigation, storage, focus at destination, and timer state. */
-export function PreparedV60Card({ model, grindLabel, waterLabel, onOpenRecipe, onChooseRecipe }: {
+export function PreparedV60Card({ model, grindLabel, waterLabel, onOpenRecipe, onChooseRecipe, openLabel = 'Открыть V60' }: {
   model: PreparedV60
   grindLabel?: string
   /** Existing user-selected TDS category label, never a measured value. */
   waterLabel?: string
+  openLabel?: string
   onOpenRecipe: (id: string) => void
   onChooseRecipe: () => void
 }) {
@@ -98,7 +99,7 @@ export function PreparedV60Card({ model, grindLabel, waterLabel, onOpenRecipe, o
       </dl>
       {grindLabel && <p className="prepared-v60-muted">Помол: {grindLabel}</p>}
       {recipe.waterTdsBand && waterLabel && <p className="prepared-v60-muted">Категория воды: {waterLabel}</p>}
-      <button type="button" className="btn" onClick={() => onOpenRecipe(recipe.id)}>Открыть V60</button>
+      <button type="button" className="btn" onClick={() => onOpenRecipe(recipe.id)}>{openLabel}</button>
       <button type="button" className="btn secondary" onClick={onChooseRecipe}>Выбрать другой рецепт</button>
     </section>
   )

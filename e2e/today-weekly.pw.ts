@@ -113,7 +113,7 @@ for (const width of [320, 390]) {
       if (await notice.isVisible()) await notice.click()
       const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
       const add = page.getByRole('button', { name: 'Добавить новую пачку', exact: true })
-      const ready = page.getByRole('button', { name: 'Открыть V60', exact: true })
+      const ready = page.getByRole('button', { name: process.env.VITE_BM_RECIPE_STUDY === '1' ? 'Открыть план' : 'Открыть V60', exact: true })
       const active = page.getByRole('button', { name: `${mode === 'done' ? 'Записать в журнал' : 'Продолжить'} · ${todayPlan.title}`, exact: true })
       const bytes = () => page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(fixture))
       expect(await bytes()).toEqual(fixture)
@@ -191,7 +191,7 @@ for (const width of [320, 390]) {
     await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
     const notice = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await notice.isVisible()) await notice.click()
-    const ready = page.getByRole('button', { name: 'Открыть V60', exact: true })
+    const ready = page.getByRole('button', { name: process.env.VITE_BM_RECIPE_STUDY === '1' ? 'Открыть план' : 'Открыть V60', exact: true })
     await expect(ready).toBeVisible()
     // Same-document write deliberately produces no storage event: exercise the existing click-time guard.
     const changed = JSON.stringify([{ ...todayPlan, doseG: 16 }])

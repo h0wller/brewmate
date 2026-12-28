@@ -998,7 +998,7 @@ export default function App() {
         const chooseBeanFirst = mayChooseBean && (!study || !recipes.length)
         const focus = active.length ? {title: 'Текущая чашка', detail: 'Продолжи или сохрани заваривание.', scene: 'today-active'}
           : prepared ? {title: 'Сохранённый план', detail: 'Открой свой V60.', scene: 'today-prepared'}
-          : firstBagPrimary ? {title: 'Начнём с зерна', detail: 'Добавь пачку для первой чашки.', scene: 'today-first-bag'}
+          : firstBagPrimary ? {title: 'Начнём с чашки', detail: 'Выбери способ и рецепт.', scene: 'today-first-cup'}
           : sessionPresence !== 'none' || prebrewBlocked || recipesUnavailable ? {title: 'Проверь рецепт', detail: 'Данные не изменены.', scene: 'today-review'}
           : chooseBeanFirst ? {title: 'Выбери зерно', detail: 'Найди план для своей пачки.', scene: 'today-bean'}
           : {title: 'Выбери рецепт', detail: 'Открой свой план или создай новый.', scene: 'today-recipe'}
@@ -1007,7 +1007,7 @@ export default function App() {
           <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'journal' })}><span>История чашек</span><Icon name="arrow" size={18} /></button>
         </div>
         return (
-        <div className={study ? "today today-workspace" : "today"}>
+        <div className={study ? "today today-workspace" : "today"} data-first-cup={study && firstBagPrimary ? '' : undefined}>
           <div className="today-title">
             <h1>Сегодня</h1>
             {study ? <><StudyMasthead route={route} routeKey={routeKey} /><button className="settings-link" aria-label="Настройки" onClick={() => navigate({name: 'settings'})}><Icon name="settings" size={22} /></button></> : <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
@@ -1026,7 +1026,7 @@ export default function App() {
           ) : null}
           {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
           {prepared && <PreparedV60Card
-            model={prepared}
+            model={prepared} openLabel={study ? 'Открыть план' : undefined}
             grindLabel={formatGrind(prepared.recipe.grind)}
             waterLabel={isWaterTdsBand(prepared.recipe.waterTdsBand) ? WATER_TDS_BAND_LABEL[prepared.recipe.waterTdsBand] : undefined}
             onChooseRecipe={openBrew}
@@ -1057,9 +1057,9 @@ export default function App() {
           {study && !active.length && !prepared && !firstBagPrimary && mayChooseBean && !chooseBeanFirst &&
             <button type="button" className="btn secondary today-secondary" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>}
           {study && !firstBagPrimary && shortcuts}
-          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
           {study && firstBagPrimary &&
-            <button type="button" className="btn secondary today-secondary" onClick={openBrew}>Выбрать рецепт без пачки</button>}
+            <button type="button" className="btn" onClick={openBrew}>Начать чашку</button>}
+          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
           {study && firstBagPrimary && shortcuts}
           <WeeklySummary logs={logs} />
         </div>

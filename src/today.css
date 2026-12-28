@@ -208,3 +208,6 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 [data-recipe-study] .today-workspace .today-weekly {margin:0}
 [data-recipe-study] .today-workspace .prepared-v60-kicker {display:none}
 [data-recipe-study] .masthead:has(+ main .today-workspace) {margin-block-end:8px;padding-block-end:8px}
+
+/* The initial bean entry is a secondary choice; its actual form save remains primary. */
+[data-recipe-study] .today-workspace[data-first-cup] .first-bag > .btn {background:transparent;color:var(--bmux-text);border-color:#69766a}
