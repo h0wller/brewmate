@@ -456,3 +456,17 @@ for(const width of [320,390]) test(`grinder owner journey: profile, one range, r
   expect(await page.evaluate(()=>[localStorage.getItem('brewmate.recipes.v1'),localStorage.getItem('brewmate.logs.v1')])).toEqual([recipes,old])
   await noOverflow()
 })
+
+test('a stored name without a profileId creates a profile as it stands; a reset says values are unused',async({page})=>{
+  await page.addInitScript(()=>{if(!localStorage.getItem('brewmate.grinder.v1'))localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:{id:'comandante-c40',label:'Домашняя'},calibration:{}}))})
+  await page.goto('/#/grinder')
+  const notice=page.getByRole('button',{name:'Понятно'})
+  if(await notice.isVisible())await notice.click()
+  await page.getByRole('button',{name:'Создать профиль',exact:true}).click()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder.profileId)).toBeTruthy()
+  await (await calibrationField(page,'medium')).fill('23 клика')
+  await openSection(page,'catalog')
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Сбросить кофемолку'}).click()
+  await expect(page.getByText(/в рецепты не подставляются/)).toBeVisible()
+})
