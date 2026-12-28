@@ -21,6 +21,8 @@ const ORIGIN_WORDS = new Set([
 // absence here means no suggestion, not a claim that the place cannot grow coffee.
 const REGION_ONLY = new Set(['sumatra','суматра','java','ява','sulawesi','сулавеси','papua','папуа','hawaii','гавайи',
   'kivu','киву','guji','гуджи','yirgacheffe','иргачефф','sidamo','сидамо','harar','харар','aceh','ачех','antigua','антигуа'])
+/** Existing coffee-region vocabulary; not a claim about a brand or origin. */
+export const isKnownCoffeeRegion = (value:string) => REGION_ONLY.has(value.trim().toLowerCase().normalize('NFC'))
 const COUNTRY_NAMES = new Set([...ORIGIN_WORDS].filter(word => !REGION_ONLY.has(word)).concat(['etiopía','ruanda','kenia','papua new guinea','папуа новая гвинея']))
 const originHeading = /^(?:country|origin|region|origen|страна|происхождение|регион)(?:\s*\/\s*(?:country|origin|orig|region|origen))?\s*[:：?!]?$/iu
 const nonOriginHeading = /^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|tasting notes?|обжарено|упаковано|произведено)(?:\s+(?:in|by|в))?\s*[:：?!]?$/iu

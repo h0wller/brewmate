@@ -134,3 +134,23 @@ describe('country heading is not a packaging title',()=>{
   expect(date).toEqual([{field:'roastDate',literal:'2025-08-28',evidence:'ROAST DATE\nAUG 2 8 2025',patch:{roastDate:'2025-08-28'}}])
  })
 })
+
+describe('dominant known place above a smaller centred country',()=>{
+ const box=(text:string,x:number,y:number,w:number,h:number,score=.99)=>({text,score,poly:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]})
+ const scan=(...items:ReturnType<typeof box>[])=>collectExperimentalChoices({items,image:{width:800,height:800}})
+ const title=box('SIDAMO',120,100,200,40),country=box('ETHIOPIA',190,146,60,19)
+ it('offers the exact visible heading, without appending or inferring the country',()=>{
+  expect(scan(title,country)).toEqual([{field:'name',literal:'SIDAMO',evidence:'SIDAMO\nETHIOPIA',patch:{name:'SIDAMO'}}])
+ })
+ it('does not establish brand, unanchored place, another column or multiple country claims',()=>{
+  expect(scan(box('COFFEE HOUSE',120,100,200,40),country).filter(x=>x.field==='name')).toEqual([])
+  expect(scan(title).filter(x=>x.field==='name')).toEqual([])
+  expect(scan(title,box('ETHIOPIA',500,146,60,19)).filter(x=>x.field==='name')).toEqual([])
+  expect(scan(title,country,box('KENYA',190,147,60,19)).filter(x=>x.field==='name'&&x.patch)).toEqual([])
+ })
+ it('withholds uncertain recognition and same-sized country text',()=>{
+  const uncertain=scan(title,{...country,score:.6}).filter(x=>x.field==='name')
+  expect(uncertain.length).toBeGreaterThan(0);expect(uncertain.every(x=>!x.patch)).toBe(true)
+  expect(scan(title,box('ETHIOPIA',120,146,200,40)).filter(x=>x.field==='name')).toEqual([])
+ })
+})

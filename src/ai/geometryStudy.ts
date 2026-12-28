@@ -1,4 +1,4 @@
-import { localLabelOriginChoices } from './localLabelText'
+import { isKnownCoffeeRegion, localLabelOriginChoices } from './localLabelText'
 export interface ReadLine { readonly text:string; readonly poly:readonly (readonly number[])[]; readonly score:number }
 export interface Frame { readonly id:string;readonly width:number;readonly height:number }
 export interface Proposal { readonly value:string;readonly evidence:readonly ReadLine[];readonly status:'candidate'|'ambiguous';readonly reasons:readonly string[] }
@@ -110,6 +110,17 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
    for(const b of rows){
     const literal=b.text.trim()
     if(demonymTitle(literal))titles.push(make(literal,[a,b],rows.length!==1||singleOriginClaims.length!==1?['competing-title-heading']:[]))
+   }
+  }
+  // A dominant printed coffee-place heading over a much smaller country
+  // subtitle is a literal title suggestion, never a derived origin claim.
+  // Reuse the existing region vocabulary; do not infer an unknown brand name.
+  if(isKnownCoffeeRegion(s)&&titleBit(s)){
+   const rows=band(lines,a,'center',.4)
+   const h=box(a.poly,direction(a)).bottom-box(a.poly,direction(a)).top
+   for(const b of rows){
+    const y=box(b.poly,direction(a))
+    if(plainCountry(b.text.trim())&&h>=1.5*(y.bottom-y.top))titles.push(make(s,[a,b],rows.length===1?[]:['competing-title-heading']))
    }
   }
   if(countryPrefix(s)&&titleBit(s)){
