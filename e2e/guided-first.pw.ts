@@ -10,6 +10,10 @@ test('guided PWA build mode matches requested variant', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.recipeStudy ?? '')).toBe(expected)
   const masthead = page.locator('.study-masthead')
   if (expected) {
+    // Today deliberately shows no build badge. Verify the real stage header.
+    await expect(masthead.getByText('БЕТА', { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
     await expect(masthead.getByText('БЕТА', { exact: true })).toBeVisible()
     await expect(masthead.getByText('ДЕМО', { exact: true })).toHaveCount(0)
   } else await expect(masthead).toHaveCount(0)

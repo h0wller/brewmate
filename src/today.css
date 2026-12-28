@@ -194,7 +194,6 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 [data-recipe-study] .today-workspace .today-title {display:flex;justify-content:space-between;align-items:center;margin:0;gap:6px}
 [data-recipe-study] .today-workspace .today-title h1 {font:600 24px/1.12 system-ui;letter-spacing:-.045em;margin-inline-end:auto}
 [data-recipe-study] .today-workspace .today-study-badge {display:flex;align-items:center;min-height:0;margin:0;border:0;align-self:center;gap:6px}
-[data-recipe-study] .today-workspace .today-study-badge small {font-size:10px;color:var(--bmux-muted)}
 [data-recipe-study] .today-focus {background:var(--bmux-surface);border:1px solid var(--bmux-border);border-radius:4px 24px 4px 4px;min-block-size:88px;padding:12px;display:grid;align-content:center;gap:4px;position:relative}
 [data-recipe-study] .today-focus h2 {font:400 25px/1.05 Georgia,serif;letter-spacing:-.04em;margin:0;max-inline-size:calc(100% - 92px);text-wrap:balance}
 [data-recipe-study] .today-focus p {font-size:12px;line-height:1.35;color:var(--bmux-muted);margin:0;max-inline-size:calc(100% - 82px)}

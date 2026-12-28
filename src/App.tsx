@@ -987,10 +987,11 @@ export default function App() {
             return status ? [{ recipe, status }] : []
           } catch { return [] }
         })
-        const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string'
+        const study = document.documentElement.dataset.recipeStudy === 'recipe32'
+        // A mixed library is a deliberate choice, not evidence that V60 is today's plan.
+        const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string' && (!study || recipes.length === 1)
           ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: sessionPresence })
           : null
-        const study = document.documentElement.dataset.recipeStudy === 'recipe32'
         const firstBagPrimary = !active.length && !prepared && sessionPresence === 'none' &&
           !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length && (!study || !recipes.length)
         const mayChooseBean = sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0

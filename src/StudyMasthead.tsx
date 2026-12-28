@@ -49,7 +49,7 @@ export function StudyMasthead({ route, routeKey, showDock = true }: { route: Rou
     preference.addEventListener('change', stop)
     return () => { animation.cancel(); preference.removeEventListener('change', stop) }
   }, [stage, routeKey, route.name])
-  if (route.name === 'brew') return <span className="study-masthead today-study-badge"><small>БЕТА</small><LivingEnsoDock /></span>
+  if (route.name === 'brew') return <span className="study-masthead today-study-badge"><LivingEnsoDock /></span>
   return <header className="study-masthead" data-stage={stage ?? 'other'}>
     <strong>BrewMate</strong>
     <span className="study-stage-label">{stage === null ? context : STAGES[stage]}</span>
