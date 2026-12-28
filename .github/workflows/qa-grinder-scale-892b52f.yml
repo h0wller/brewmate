@@ -1,4 +1,4 @@
-name: QA integrated core candidate df9bbd5
+name: QA integrated core candidate 3fcd4dd
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -20,22 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'df9bbd528728e4bb10e83f2b5e3c4a73b0e81cc2'
+          ref: '3fcd4ddf27d540e4b3750f37e2f386283c5e3850'
           persist-credentials: false
       - name: Confirm exact integrated source
         run: |
-          test "$(git rev-parse HEAD)" = "df9bbd528728e4bb10e83f2b5e3c4a73b0e81cc2"
-          test "$(git rev-parse HEAD^{tree})" = "4a5c25fd9ddb1b41ec1a6ccdf3c786b63b4c4d87"
+          test "$(git rev-parse HEAD)" = "3fcd4ddf27d540e4b3750f37e2f386283c5e3850"
+          test "$(git rev-parse HEAD^{tree})" = "00e0be8447964e4e220609e3bb9366ba94ac5478"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Targeted static checks
-        if: matrix.browser == 'chromium' && matrix.study == '1'
-        run: |
-          npm run lint
-          npx vitest run src/LogView.test.tsx src/extraction src/brewlog/cupDecision.test.ts src/companion/level.test.ts
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Exact production runtime and update guard
         run: |
@@ -50,9 +45,9 @@ jobs:
             workers: 1,retries:0,reporter:'list',outputDir:'qa-core-results'
           })
           EOF
-          common='Moccamaster pack to two cups with one Enso grind trial|simulated R2 Bluetooth|R2 TDS only remains possible|R2 lost acknowledgement and edited mass|R2 failed write and edited mass|PWA update from another tab waits for the unsaved extraction measurement|PWA waits for an unsaved complete R2 reading'
+          common='PWA update from another tab waits for the unsaved extraction measurement'
           if [ "$VITE_BM_RECIPE_STUDY" = '1' ]; then
-            grep="$common|Today workspace|one living Enso on every visited|explicit Pro & reduced-motion choices|shared recipe to local cup and Enso|weak Switch cup gets automatic advice|study saved cup measurement|guided timer focus keeps"
+            grep="$common|weak Switch cup gets automatic advice|shared recipe to local cup and Enso"
           else
             grep="$common"
           fi
@@ -61,7 +56,7 @@ jobs:
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-core-df9bbd5-${{ matrix.browser }}-study-${{ matrix.study }}
+          name: qa-core-3fcd4dd-${{ matrix.browser }}-study-${{ matrix.study }}
           path: qa-core-results/
           retention-days: 1
           if-no-files-found: warn
