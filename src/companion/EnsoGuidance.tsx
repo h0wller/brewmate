@@ -8,10 +8,8 @@ import { waterAdvice } from './scenarios/waterSettings'
 import { readExtractionHistory } from '../extraction/history'
 import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
 import { hasUserReportedBrewLogField } from '../brewlog/provenance'
-import { loadSkillLevel, showHints } from './level'
+import { loadSkillLevel, showHints, SKILL_LEVEL_CHANGED } from './level'
 import './enso.css'
-import { EnsoActor } from './EnsoActor'
-import { initialEnsoGesture } from './ensoGesture'
 
 export type EnsoHint = { message: string; detail?: string }
 
@@ -58,9 +56,11 @@ export function cupHint(log: BrewLog): EnsoHint | null {
 
 function subscribe(refresh: () => void) {
   window.addEventListener('storage', refresh)
+  window.addEventListener(SKILL_LEVEL_CHANGED, refresh)
   window.addEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
   return () => {
     window.removeEventListener('storage', refresh)
+    window.removeEventListener(SKILL_LEVEL_CHANGED, refresh)
     window.removeEventListener(EXTRACTION_HISTORY_CHANGED, refresh)
   }
 }
@@ -76,7 +76,7 @@ export function EnsoGuidance({ readHint }: { readHint: () => EnsoHint | null }) 
   if (!snapshot || snapshot === dismissed) return null
   const hint = JSON.parse(snapshot) as EnsoHint
   return <aside className="enso-guidance" aria-label="Подсказка Enso">
-    <div className="enso-heading">{document.documentElement.dataset.recipeStudy === 'recipe32' && <EnsoActor enabled quiet={false} open={false} busy={false} gesture={initialEnsoGesture} savedCupSequence={0} sceneKey={snapshot} />}<strong>Enso</strong><button type="button" aria-label="Скрыть подсказку Enso" onClick={() => setDismissed(snapshot)}>Скрыть</button></div>
+    <div className="enso-heading"><strong>Enso</strong><button type="button" aria-label="Скрыть подсказку Enso" onClick={() => setDismissed(snapshot)}>Скрыть</button></div>
     <p>{hint.message}</p>
     {hint.detail && <details><summary>Почему</summary><p className="small">{hint.detail}</p></details>}
   </aside>

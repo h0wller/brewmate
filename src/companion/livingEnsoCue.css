@@ -1,6 +1,18 @@
-/* Original owner-reviewed rig is transient and never steals input. */
+/* Original owner-reviewed rig is shell-owned and never steals input. */
 .living-enso {position:fixed;left:0;top:0;z-index:6;width:58px;height:58px;pointer-events:none;transform-origin:50% 50%;overflow:visible}
 .living-enso[hidden] {display:none}
 .living-enso svg {width:100%;height:100%;overflow:visible;display:block}
 [data-enso-cue] [data-enso-target] {max-width:calc(100% - 78px)}
 @media(max-width:350px) {[data-enso-cue] [data-enso-target]{max-width:calc(100% - 67px)}}
+
+/* Quiet is a reserved resting surface, never a fifth action. The existing
+   four touch targets keep their height and the bottom bar keeps its geometry. */
+[data-enso-dock] {display:block;inline-size:58px;min-inline-size:58px;align-self:stretch;pointer-events:none}
+@media (max-width:899px) {
+  [data-recipe-study] .tabs.bmux-live-tabs:has([data-enso-dock]) {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 58px
+  }
+  [data-recipe-study] .tabs.bmux-live-tabs:has([data-enso-dock])::before {content:none}
+  [data-recipe-study] .tabs.bmux-live-tabs:has([data-enso-dock]) button[aria-current=page] {box-shadow:inset 0 3px var(--study-yellow)}
+  [data-recipe-study] .tabs.bmux-live-tabs:has([data-enso-dock]) button {font-size:10px}
+}

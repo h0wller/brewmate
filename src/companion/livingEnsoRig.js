@@ -2,7 +2,7 @@
 // SHA256 of source archive: ef35fd98330df3018c6ce689fa2ce6f5e77d4919fcff2fe6d72638c292564b33.
 // Authored rig geometry, gaze, glass taps and hand-walk timeline retained.
 // The caller supplies real app state and an explicit mounted action anchor.
-export function mountLivingEnso(anchor, instanceId, stay = false) {
+export function mountLivingEnso(anchor, instanceId, dock) {
 const app={route:"compare",initiative:true,breathe:true}, reduced=matchMedia("(prefers-reduced-motion: reduce)"); const svgNS="http://www.w3.org/2000/svg", ensoSize=58; const clamp01=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clamp01(x);return x*x*(3-2*x)}; const pose=(x,y,r=0,sx=1,sy=sx)=>`translate(${(x-ensoSize/2).toFixed(2)}px,${(y-ensoSize/2).toFixed(2)}px) scale(${sx},${sy}) rotate(${r}deg)`;
 const companion=document.createElement("div");companion.className="living-enso"; companion.dataset.livingEnso="";companion.hidden=true;companion.setAttribute("aria-hidden","true");document.body.append(companion);
 const ringPath=(()=>{const a=[];for(let i=0;i<120;i++){let t=i/119,th=(70+327*t)*Math.PI/180,w=5.5+17*Math.sin(Math.PI*t)+4*t;a.push({x:150+72*Math.cos(th),y:150+71*Math.sin(th),dx:Math.cos(th)*w*.62,dy:Math.sin(th)*w*.62,tx:-Math.sin(th)*w*.62,ty:Math.cos(th)*w*.62})};const fmt=(x,y)=>x.toFixed(2)+','+y.toFixed(2);const first=a[0],last=a.at(-1),outer=a.map(p=>fmt(p.x+p.dx,p.y+p.dy)),inner=a.slice().reverse().map(p=>fmt(p.x-p.dx,p.y-p.dy));return 'M'+outer.join(' L')+' Q'+fmt(last.x+last.tx,last.y+last.ty)+' '+inner.join(' L')+' Q'+fmt(first.x-first.tx,first.y-first.ty)+' '+outer[0]+' Z'})();
@@ -66,8 +66,8 @@ function drawWalk(a,ms,staticDock=false){
 }
 function clearPointer(){pointerRig.style.display='none';if(app.route!=='compare')clearWalk();for(const p of [brace,braceFoot,arm,rod,rodDetail,handle,collar,finger,crease,gripPalm,gripFold,impactMark,tipShadow,glassReflection])p.setAttribute('d','');toolLength=0;}
 function textRect(node){let r=new Range();r.selectNodeContents(node);return r.getBoundingClientRect()}
-function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const hero=card.hasAttribute('data-enso-hero'),dock=p.right-(hero?42:23),workX=hero?dock:Math.min(dock-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<28||target.y>innerHeight-58||dock>innerWidth||target.x+(hero?35:30)>dock)return null;const y=hero?p.top+p.height/2:target.y;if(hero&&(y-39<0||y+39>innerHeight-58))return null;return {x:dock,y,scale:hero?(small?1.25:1.35):(small?.82:.97),left:0,top:0,bottom:p.bottom,workX,workY:hero?y:target.y,target,small,delta:target};}
-function placeCompare(a=compareAnchor()){if(!a)return;const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();}
+function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const navRect=dock()?.parentElement?.getBoundingClientRect(),safeBottom=navRect&&navRect.top>innerHeight/2?navRect.top:innerHeight;const hero=card.hasAttribute('data-enso-hero'),restX=p.right-(hero?42:23),workX=hero?restX:Math.min(restX-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<28||target.y>safeBottom-36||restX>innerWidth||target.x+(hero?35:30)>restX)return null;const y=hero?p.top+p.height/2:target.y;if(hero&&(y-39<0||y+39>safeBottom))return null;return {x:restX,y,scale:hero?(small?1.25:1.35):(small?.82:.97),left:0,top:0,bottom:p.bottom,workX,workY:hero?y:target.y,target,small,delta:target};}
+function placeCompare(a=compareAnchor()){if(!a)return;companion.hidden=false;companion.dataset.ensoPlacement='anchor';companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question,.guided-proposal'));const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();}
 const mix=(a,b,t)=>a+(b-a)*t;
 function gapAt(t){const keys=[[.30,68],[.37,30],[.45,8],[.49,0],[.525,0],[.56,8],[.62,8],[.66,0],[.69,0],[.73,9],[.80,35],[.86,80]];if(t<=keys[0][0])return keys[0][1];for(let i=1;i<keys.length;i++)if(t<=keys[i][0])return mix(keys[i-1][1],keys[i][1],ease((t-keys[i-1][0])/(keys[i][0]-keys[i-1][0])));return 80;}
 // Angular gesture: a rigid wand revolves about the palm at two short downstrokes; the paper contact is not a shove.
@@ -152,46 +152,55 @@ const audience=ease((ms-2260)/245)*(1-ease((ms-4700)/200)),attention=ease(t/.08)
 if(ms>=4700&&ms<RECOVER_END){const lead=ease((ms-4700)/135),relax=1-ease((ms-WALK_END)/270);drawCompareEyes({x:a.left+a.x+14,y:a.top+a.y},.72*lead*relax,0,0)}else drawCompareEyes(a.target,attention,0,audience,ease((ms-3880)/55)*(1-ease((ms-3980)/90)));
 drawWalk(a,ms);
 // No pointer tracking: this is a finite authored eye movement towards the viewer.
-compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();if(stay)placeCompare();else companion.hidden=true}},()=>{});}
-let previous="",endTimer=0,pendingTimer=0,disposed=false;
+compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(tick)}compareRAF=requestAnimationFrame(tick);anim.finished.then(()=>{if(compareGesture===anim){compareGesture=null;placeCompare();anim.cancel();cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();restoreBody();settle()}},()=>{});}
+let previous="",stay=false,pendingTimer=0,disposed=false,idleTimer=0;
 const seen=new Set();
-function stopMotion(){clearTimeout(endTimer);clearTimeout(pendingTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();}
-function stop(){stopMotion();companion.hidden=true;}
-function settleHero(){
-  // A reserved hero has its own space. Let it rest immediately instead of
-  // flashing out on a tap, typing, or small scroll while its anchor is visible.
-  if(!stay||companion.hidden||document.hidden||!anchor()?.hasAttribute('data-enso-hero'))return false;
-  const a=compareAnchor();if(!a)return false;
-  if(previous)seen.add(previous);
-  stopMotion();placeCompare(a);return true;
+function stopMotion(){clearTimeout(pendingTimer);clearTimeout(idleTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();}
+function hide(){stopMotion();companion.hidden=true;}
+function park(){
+  const slot=dock(),r=slot?.getBoundingClientRect();
+  if(document.hidden||!r||!r.width||!r.height||typeof DOMPoint==='undefined'){companion.hidden=true;return;}
+  const x=r.left+r.width/2,y=r.top+r.height/2-3;
+  const scale=Math.min(1,r.width/58,r.height/58);
+  const a={x,y,scale,left:0,top:0,bottom:r.bottom,workX:x,workY:y,target:{x,y},small:innerWidth<351};
+  companion.hidden=false;companion.dataset.ensoPlacement='dock';companion.removeAttribute('data-on-dark');
+  companion.style.zIndex='11';companion.style.filter='none';companion.style.transform=pose(x,y,175,scale);
+  drawCompareEyes(a.target,0);drawWalk(a,RECOVER_END,true);
+  // A finite blink, not a distracting permanent breathing/pointer animation.
+  if(!reduced.matches)idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement!=='dock'||document.hidden)return;drawCompareEyes(a.target,0,0,0,1);idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement==='dock'&&!document.hidden)drawCompareEyes(a.target,0);},120);},2400);
+}
+function settle(){
+  stopMotion();
+  if(document.hidden){companion.hidden=true;return;}
+  const a=stay&&previous?compareAnchor():null;
+  if(a){placeCompare(a);return;}
+  park();
 }
 function tryShow(){
-  if(disposed||!previous||(seen.has(previous)&&!stay)||document.hidden)return;
-  // Wait for the real action to be on-screen (and above fixed navigation).
-  // Never consume an off-screen cue; show it once when the user reaches it.
-  if(!compareAnchor()||typeof DOMPoint==='undefined')return;
-  const again=seen.has(previous);if(stay||reduced.matches||typeof companion.animate!=='function')seen.add(previous);companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question,.guided-proposal'));companion.hidden=false;placeCompare();
-  if(reduced.matches||typeof companion.animate!=='function'){if(!stay)endTimer=setTimeout(stop,1800);return;}
-  if(again)return;
-  noticeCompare();if(!stay)endTimer=setTimeout(stop,4900);
+  if(disposed||!previous||document.hidden)return;
+  const a=compareAnchor();
+  if(!a||typeof DOMPoint==='undefined'){settle();return;}
+  if(seen.has(previous)){settle();return;}
+  stopMotion();placeCompare(a);
+  if(reduced.matches||typeof companion.animate!=='function'){seen.add(previous);settle();return;}
+  noticeCompare();
 }
-function schedule(){clearTimeout(pendingTimer);if(previous&&(stay||!seen.has(previous))&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
-function update(key){if(disposed||key===previous)return;previous=key;stop();schedule();}
-// Keep the reserved hero in its resting pose while it is safely visible.
- // Other cues still step aside with the original scroll/input behaviour.
-function onScroll(){if(settleHero())return;stop();schedule();}
-const onInput=stay?onScroll:()=>{
-  // Deliberate user input dismisses a visible cue. Layout-only movement before
-  // the pointer appears may retry once the anchor settles; never replay afterward.
-  if(!companion.hidden&&previous)seen.add(previous);
-  stop();
-};
+function schedule(){clearTimeout(pendingTimer);if(previous&&!seen.has(previous)&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
+function update(key,restBeside=false){if(disposed||(key===previous&&stay===restBeside&& !companion.hidden))return;previous=key;stay=restBeside;settle();schedule();}
+function onScroll(){settle();schedule();}
+function onInput(){
+  if(companion.dataset.ensoPlacement==='anchor'&&previous)seen.add(previous);
+  settle();
+}
 const events=["pointerdown","wheel","touchstart","keydown"];
 for(const name of events)document.addEventListener(name,onInput,{capture:true,passive:true});
 document.addEventListener("scroll",onScroll,{capture:true,passive:true});
 window.addEventListener("resize",onScroll);
-const visibility=()=>{if(document.hidden)stop();else schedule()};
-const onReduced=()=>{if(!settleHero())stop()};
+const viewport=window.visualViewport;
+viewport?.addEventListener("resize",onScroll);viewport?.addEventListener("scroll",onScroll);
+const visibility=()=>{if(document.hidden)hide();else onScroll()};
+const onReduced=()=>{settle();schedule()};
 document.addEventListener("visibilitychange",visibility);reduced.addEventListener("change",onReduced);
-return {update,dispose(){if(disposed)return;disposed=true;stop();for(const name of events)document.removeEventListener(name,onInput,true);document.removeEventListener("scroll",onScroll,true);window.removeEventListener("resize",onScroll);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",onReduced);companion.remove();}};
+park();
+return {update,dispose(){if(disposed)return;disposed=true;hide();for(const name of events)document.removeEventListener(name,onInput,true);document.removeEventListener("scroll",onScroll,true);window.removeEventListener("resize",onScroll);viewport?.removeEventListener("resize",onScroll);viewport?.removeEventListener("scroll",onScroll);document.removeEventListener("visibilitychange",visibility);reduced.removeEventListener("change",onReduced);companion.remove();}};
 }

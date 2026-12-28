@@ -3,6 +3,7 @@ import { reportStorageError } from '../storageError'
 export type SkillLevel = 'beginner' | 'enthusiast' | 'pro'
 
 const KEY = 'brewmate.skillLevel.v1'
+export const SKILL_LEVEL_CHANGED = 'brewmate:skill-level-changed'
 
 export const loadSkillLevel = (): SkillLevel => {
   try {
@@ -15,6 +16,7 @@ export const loadSkillLevel = (): SkillLevel => {
 export const saveSkillLevel = (l: SkillLevel): boolean => {
   try {
     localStorage.setItem(KEY, l)
+    window.dispatchEvent(new Event(SKILL_LEVEL_CHANGED))
     return true
   } catch (e) {
     reportStorageError(KEY, e)

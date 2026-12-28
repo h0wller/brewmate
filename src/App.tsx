@@ -1,3 +1,4 @@
+import { LivingEnsoProvider } from './companion/LivingEnsoCue'
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { confirmedRoasterSource } from './beans/roasterPlan'
 import { isSharedCopy, planOriginText } from './planOrigin'
@@ -1139,6 +1140,7 @@ export default function App() {
   }
 
   return (
+    <LivingEnsoProvider route={routeKey}>
     <div>
       <header className="masthead">
         <a href="#/" className="wordmark"><Icon name="bean" size={29} />BrewMate</a>
@@ -1164,5 +1166,6 @@ export default function App() {
       </main>
       <PWAUpdatePrompt settingsOperation={settingsOperation} beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>
+    </LivingEnsoProvider>
   )
 }

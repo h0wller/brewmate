@@ -16,38 +16,25 @@
 .enso-guidance summary { display: list-item; align-content: center; cursor: pointer; }
 .enso-guidance p { margin-block: 0.5rem; }
 
-/* Recipe32's helper stays inside its observation, never in the timer or navigation.
-   Give the existing open brush mark actual space and let long text flow under the
-   dismiss control instead of keeping it in a narrow, three-column strip. */
+/* One shell-owned actor: observations need no extra decorative copy. */
 html[data-recipe-study="recipe32"] .enso-guidance {
-  grid-template-columns:46px minmax(0,1fr) auto;
+  grid-template-columns:minmax(0,1fr) auto;
   column-gap:8px;
   align-items:start;
 }
-html[data-recipe-study="recipe32"] .enso-guidance .enso-actor {
-  inline-size:44px;
-  block-size:44px;
-  width:44px;
-  height:44px;
-  grid-row:1 / span 2;
-  align-self:center;
-  color:#18211f;
-}
 html[data-recipe-study="recipe32"] .enso-guidance .enso-heading strong {
+  grid-column:1;
   align-self:center;
   font-size:13px;
 }
 html[data-recipe-study="recipe32"] .enso-guidance .enso-heading button {
+  grid-column:2;
   grid-row:1;
   align-self:start;
 }
-html[data-recipe-study="recipe32"] .enso-guidance > p {
-  grid-column:2 / -1;
+html[data-recipe-study="recipe32"] .enso-guidance > p,
+html[data-recipe-study="recipe32"] .enso-guidance > details {
+  grid-column:1 / -1;
   font-size:13px;
   line-height:1.35;
-  margin:0;
-}
-html[data-recipe-study="recipe32"] .enso-guidance > details {
-  grid-column:2 / -1;
-  font-size:13px;
 }
