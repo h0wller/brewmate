@@ -5,6 +5,30 @@ import { lobbyRpcStore } from './cuppingLobbyRpc.js'
 import { cuppingProtocol } from './cuppingProtocol.js'
 
 const opaque = /^[a-f0-9]{64}$/
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const providerSubject = /^[A-Za-z0-9._~-]{1,255}$/
+const obj = (value:unknown): Record<string,unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined
+const normalizedEmail = (value:unknown) => typeof value === 'string' ? value.trim().toLowerCase() : ''
+
+// Only the authoritative /auth/v1/user response reaches this helper. GoTrue
+// v2.180 returns its provider_id as identity.id; newer documentation names
+// provider_id. Require agreement with authenticated provider metadata, never
+// editable user_metadata, and fail closed on ambiguous identities.
+function verifiedGoogleSubject(user:Record<string,unknown>) {
+  const email = normalizedEmail(user.email)
+  if (!email || user.is_anonymous !== false || typeof user.email_confirmed_at !== 'string' ||
+      !Number.isFinite(Date.parse(user.email_confirmed_at)) || !Array.isArray(user.identities)) return
+  const subjects = user.identities.flatMap(value => {
+    const identity = obj(value)
+    const data = obj(identity?.identity_data)
+    const subject = identity?.provider_id ?? identity?.id
+    return identity?.provider === 'google' && identity.user_id === user.id &&
+      typeof subject === 'string' && providerSubject.test(subject) && data?.sub === subject &&
+      data.email_verified === true && normalizedEmail(data.email) === email ? [subject] : []
+  })
+  if (subjects.length === 1) return subjects[0]
+}
+
 
 function strictOrigin(value: unknown): string|undefined {
   if (typeof value !== 'string') return
@@ -28,7 +52,8 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
       data === primary || data === 'https://atdesokgnkobwwbkmthi.supabase.co' ||
       !key?.startsWith('sb_publishable_') || !token || !opaque.test(token)) return OFF
 
-  const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key} : undefined
+  const selfServiceGoogle = env.CUPPING_HOST_SELF_SERVICE_ENABLED === '1'
+  const hostAuth = env.CUPPING_HOST_AUTH_ENABLED === '1' ? {url:data, publishableKey:key, ...(selfServiceGoogle ? {selfServiceGoogle:true} : {})} : undefined
   const store = lobbyRpcStore(async (action,args) => {
     const response = await fetcher(data + '/rest/v1/rpc/bm_cupping_v1_' + action,{
       method:'POST',headers:{apikey:key,'content-type':'application/json'},
@@ -54,10 +79,10 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
         })
         if (response.status >= 500 || response.status === 429) throw new Error('Auth unavailable')
         if (!response.ok) return false
-        const user = await response.json()
-        if (!user?.email || !user.email_confirmed_at || user.is_anonymous || typeof user.id !== 'string' ||
-            !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(user.id)) return false
-        return 'host:' + user.id
+        const user = obj(await response.json())
+        if (!user?.email || !user.email_confirmed_at || user.is_anonymous || typeof user.id !== 'string' || !uuid.test(user.id)) return false
+        const subject = selfServiceGoogle ? verifiedGoogleSubject(user) : undefined
+        return subject ? 'host-google:' + user.id.toLowerCase() + ':' + subject : 'host:' + user.id
       }
       return code && opaque.test(code) ? createHash('sha256').update(code).digest('hex') : false
     },

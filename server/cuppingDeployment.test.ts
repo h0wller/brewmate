@@ -64,3 +64,40 @@ test('room login is opt-in and accepts only a confirmed non-anonymous room ident
   })
   expect((await route(create())).status).toBe(201)
 })
+
+test('self-service is opt-in and only server-verified Google identity yields an eligible proof',async () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const subject = '123456789012345678901'
+  const email = 'host@example.test'
+  const user = {id,email,email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false,
+    identities:[{id:subject,user_id:id,provider:'google',identity_data:{sub:subject,email,email_verified:true}}]}
+  const create = (extra:Record<string,string> = {}) => new Request(origin+'/api/cupping/rooms',{
+    method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer session',...extra},
+    body:JSON.stringify({method:'sca-104-2024',lots:['Кения'],target:2}),
+  })
+  const enabled: { [key:string]: string } = {...env,CUPPING_HOST_AUTH_ENABLED:'1',CUPPING_HOST_SELF_SERVICE_ENABLED:'1'}
+  async function proof(current:unknown, flags:NodeJS.ProcessEnv, expected:string) {
+    const request = vi.fn(async (url:URL|string|Request,init?:RequestInit) => {
+      if (String(url).endsWith('/auth/v1/user')) return Response.json(current)
+      expect(new Headers(init?.headers).has('authorization')).toBe(false)
+      expect(JSON.parse(String(init?.body)).p_grant_digest).toBe(expected)
+      return Response.json(true)
+    })
+    expect((await cuppingDeployment(flags,request)(create())).status).toBe(201)
+    expect(request).toHaveBeenCalledTimes(2)
+  }
+  await proof(user,enabled,'host-google:'+id+':'+subject)
+  await proof(user,{...enabled,CUPPING_HOST_SELF_SERVICE_ENABLED:'0'},'host:'+id)
+  for (const raw of [
+    {...user,identities:[],user_metadata:{provider:'google',sub:subject,email_verified:true}},
+    {...user,identities:[{...user.identities[0],provider:'github'}]},
+    {...user,identities:[{...user.identities[0],user_id:'00000000-0000-4000-8000-000000000002'}]},
+    {...user,identities:[{...user.identities[0],id:'another-subject'}]},
+    {...user,identities:[{...user.identities[0],identity_data:{sub:subject,email,email_verified:false}}]},
+    {...user,identities:[{...user.identities[0],identity_data:{sub:subject,email:'other@example.test',email_verified:true}}]},
+  ]) await proof(raw,enabled,'host:'+id)
+  const probe = cuppingDeployment(enabled,async () => Response.json(null))
+  expect((await (await probe(status())).json()).hostAuth).toEqual({url:env.CUPPING_ROOM_DB_URL,publishableKey:env.CUPPING_ROOM_PUBLISHABLE_KEY,selfServiceGoogle:true})
+  const disabled = cuppingDeployment({...enabled,CUPPING_HOST_AUTH_ENABLED:'0'},async()=>Response.json(null))
+  expect((await (await disabled(status())).json()).hostAuth).toBeUndefined()
+})
