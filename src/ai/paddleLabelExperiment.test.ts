@@ -42,3 +42,46 @@ describe('experimental geometry to editable fields',()=>{
   expect(collectExperimentalChoices(result(a,line('Кастильо, Колумбия',128)))[0].patch).toEqual({variety:'Катурра, Кастильо, Колумбия'})
  })
 })
+
+describe('separately printed roast dates',()=>{
+ const box=(text:string,x:number,y:number,w:number,h:number,score=.99)=>({text,score,poly:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]})
+ const scan=(...items:ReturnType<typeof box>[])=>collectExperimentalChoices({items,image:{width:800,height:800}}).filter(x=>x.field==='roastDate')
+ it('reads named-month stamp under explicit roast-date heading, not nearby net weight',()=>{
+  const header=box('ROAST DATE',430,250,130,30)
+  const date=box('AUG 2 8 2025',410,295,170,42)
+  expect(scan(header,box('NET WEIGHT',125,250,130,30),box('1LB',150,295,80,40),date)).toEqual([
+   {field:'roastDate',literal:'2025-08-28',evidence:'ROAST DATE\nAUG 2 8 2025',patch:{roastDate:'2025-08-28'}}
+  ])
+ })
+ it('accepts named-month dates with normal digits, including leap day',()=>{
+  expect(scan(box('ROAST DATE',100,100,150,30),box('FEB 29 2024',90,140,165,33))[0]?.patch).toEqual({roastDate:'2024-02-29'})
+ })
+ it.each(['MFD','B.B.','DATE','ROAST LEVEL','BEST BEFORE','NET WEIGHT'])('never turns a %s header into roast date',header=>{
+  expect(scan(box(header,100,100,150,30),box('AUG 28 2025',90,140,165,33))).toEqual([])
+ })
+ it('does not construct ambiguous numeric or letter-confused date',()=>{
+  for(const date of ['10/11/2025','AUG 2 o 2025','AUG 28 20Z5','2025']){
+   expect(scan(box('ROAST DATE',100,100,150,30),box(date,90,140,165,33))).toEqual([])
+  }
+ })
+ it('withholds invalid calendar or low-score values and separate columns',()=>{
+  const h=box('ROAST DATE',100,100,150,30)
+  expect(scan(h,box('FEB 29 2025',90,140,165,33))[0]?.patch).toBeUndefined()
+  expect(scan(h,box('AUG 28 2025',90,140,165,33,.6))[0]?.patch).toBeUndefined()
+  expect(scan(h,box('AUG 28 2025',500,140,165,33))).toEqual([])
+ })
+ it('withholds competing same-column claims',()=>{
+  const h=box('ROAST DATE',100,100,150,30)
+  const proposed=scan(h,box('AUG 28 2025',90,140,165,33),box('SEP 28 2025',90,141,165,33))
+  expect(proposed.length).toBeGreaterThan(0)
+  expect(proposed.every(x=>!x.patch)).toBe(true)
+  expect(scan(h,box('AUG 28 2025',90,140,165,33),box('ROAST DATE',100,400,150,30))[0]?.patch).toBeUndefined()
+  const inline=box('ROAST DATE: 2025-08-28',100,400,250,30)
+  const unknown=scan(h,inline)
+  expect(unknown.length).toBeGreaterThan(0)
+  expect(unknown.every(x=>!x.patch)).toBe(true)
+  const matching=scan(h,box('AUG 28 2025',90,140,165,33),inline)
+  expect(matching.length).toBeGreaterThan(1)
+  expect(matching.every(x=>!x.patch)).toBe(true)
+ })
+})

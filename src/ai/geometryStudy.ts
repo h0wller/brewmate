@@ -6,6 +6,22 @@ const anchor=/^(?:name|название|origin|country|region|страна|ре�
 const service=/^(?:specialty coffee|filter coffee|coffee beans|кофе натуральный|обжарен|roasted|notes|tasting notes|тело|кислотность|горечь|aroma|body|acidity|bitterness)(?!\p{L})/iu
 const notTitle=/(?:^|[^\p{L}])(?:natural|washed|honey|анаэробн\p{L}*|натуральн\p{L}*|мыт\p{L}*|filter|обжар\p{L}*)(?!\p{L})|\d+\s*(?:г|g|kg|кг|oz)(?!\p{L})/iu
 const modifier=/^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu
+// A named month removes the day/month ambiguity of numeric slash notation.
+// Some date stamps print two day digits separately; join only those digits
+// inside this exact month/day/year grammar, never OCR letter substitutions.
+const bareRoastDate=/^(?:roast(?:ed)? date|roasted on|дата\s+(?:изготовления\s*\/\s*)?обжарки)\s*[:：]?$/iu
+const roastDateClaim=/^\s*(?:roast(?:ed)? date|roasted on|дата\s+(?:изготовления\s*\/\s*)?обжарки)(?=\s|[:：]|$)/iu
+const months=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
+function namedMonthDate(s:string){
+ const m=s.trim().match(/^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(\d{1,2}|\d\s+\d)\s+(\d{4})$/iu)
+ if(!m)return
+ return m[3]+'-'+String(months.indexOf(m[1].toUpperCase())+1).padStart(2,'0')+'-'+m[2].replace(/\s+/gu,'').padStart(2,'0')
+}
+function calendarReason(value:string){
+ const d=new Date(value+'T00:00:00Z')
+ return Number.isFinite(+d)&&d.toISOString().slice(0,10)===value?[]:['invalid-calendar']
+}
+
 const mixed=(s:string)=>s.split(/\s+/u).some(t=>/\p{Script=Cyrillic}/u.test(t)&&/\p{Script=Latin}/u.test(t))
 function box(poly:readonly (readonly number[])[],angle=0) {
  const c=Math.cos(angle),s=Math.sin(angle),p=poly.map(([x,y])=>[x*c+y*s,-x*s+y*c])
@@ -66,6 +82,8 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
  // prevents selection even if its value or geometry cannot be verified.
  const origins:Proposal[]=[]
  const originClaims=input.filter(a=>/^\s*(?:страна|country|origin|происхождение)\s*[:：]/iu.test(a.text))
+ const dateClaims=input.filter(a=>roastDateClaim.test(a.text))
+ const bareDateConflict=dateClaims.length>1&&dateClaims.some(a=>bareRoastDate.test(a.text.trim()))
  const titles:Proposal[]=[],varieties:Proposal[]=[],processes:Proposal[]=[],dates:Proposal[]=[],elevations:Proposal[]=[]
  for(const a of lines){
   const s=a.text.trim()
@@ -113,7 +131,16 @@ export function geometryStudy(input:readonly ReadLine[],frame:Frame){
   }
   const rd=s.match(/(?:^|\s)дата\s+(?:изготовления\s*\/\s*)?обжарки\s*[:：]\s*(\d{2})\.(\d{2})\.(\d{4})\.?$/iu)
   const iso=s.match(/(?:^|\s)(?:дата\s+(?:изготовления\s*\/\s*)?обжарки|roast(?:ed)? date|roasted on)\s*[:：]\s*(\d{4}-\d{2}-\d{2})\.?$/iu)
-  if(rd||iso){const value=rd?rd[3]+'-'+rd[2]+'-'+rd[1]:iso![1],d=new Date(value+'T00:00:00Z');dates.push(make(value,[a],Number.isFinite(+d)&&d.toISOString().slice(0,10)===value?[]:['invalid-calendar']))}
+  if(rd||iso){const value=rd?rd[3]+'-'+rd[2]+'-'+rd[1]:iso![1];dates.push(make(value,[a],[...calendarReason(value),...(bareDateConflict?['date-claim-conflict']:[])]))}
+  if(bareRoastDate.test(s)){
+   // A bare heading can only bind a date in the same geometrically adjacent
+   // column. A competing row or a second explicit heading is review-only.
+   const candidates=band(lines,a,'center')
+   for(const b of candidates){
+    const value=namedMonthDate(b.text)
+    if(value)dates.push(make(value,[a,b],[...calendarReason(value),...(candidates.length!==1||dateClaims.length!==1?['date-claim-conflict']:[])]))
+   }
+  }
   const h=s.match(/^(?:(?:высота|altitude|elevation)\s*[:：]?\s*)?(\d{3,4})(?:\s*[-–—]\s*(\d{3,4}))?\s*(?:м|m|masl)$/iu)
   if(h)elevations.push(make(h[0],[a],Number(h[1])>0&&(!h[2]||Number(h[2])>=Number(h[1]))?[]:['invalid-range']))
  }
