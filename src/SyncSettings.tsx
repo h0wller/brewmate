@@ -3,6 +3,7 @@ import { PairingSettings } from './PairingSettings'
 import { pairingEnabled } from './pairingFlag'
 import { SkillLevelPicker } from './companion/SkillLevelPicker'
 import { CheckForUpdate } from './pwa/PWAUpdatePrompt'
+import { WebMcpSettings } from './webmcp/WebMcpSettings'
 import './settings.css'
 import type { SettingsOperationOwner } from './settingsOperation'
 import { genCode, readSyncConfigWitness, requireSyncTarget, sameSyncTarget, saveSyncConfig, stampSyncConfig, syncAll, SyncJournalUnavailableError } from './sync/sync'
@@ -486,6 +487,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             <p className="settings-feedback small" role="status">{recipeMsg}</p>
           </div>
         </details>
+        <WebMcpSettings />
         <CheckForUpdate />
       </section>
     </div>

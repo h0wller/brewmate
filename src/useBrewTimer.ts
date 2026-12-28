@@ -19,6 +19,7 @@ import { reportStorageError } from './storageError'
 import { uid } from './storage'
 import { stableJson } from './sync/merge'
 import { holdBrewSessionLock } from './brewlog/activeSessionLock'
+import { useWebMcpTimerStatus } from './webmcp/useWebMcpTimerStatus'
 
 // Below this, wall/monotonic disagreement is NTP noise or scheduling, not a lost interval.
 const CLOCK_SLACK_S = 2
@@ -296,6 +297,7 @@ export function useBrewTimer(recipe: Recipe) {
     (!boundWitness || boundWitness === currentWitness)
   const idx = bounds.findIndex(b => elapsed < b)
   const stepIndex = idx === -1 ? bounds.length - 1 : idx
+  useWebMcpTimerStatus({ status, elapsed, total, stepEnd: bounds[stepIndex], canRead: canControl, durationUnconfirmed: gapS !== null })
 
   useEffect(() => {
     if (status !== 'run' || !canControl) return
