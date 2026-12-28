@@ -1,4 +1,4 @@
-name: QA continuous Enso early layout
+name: QA continuous Enso actual route matrix
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -12,16 +12,16 @@ jobs:
       matrix:
         browser: [webkit, chromium]
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '8c1b86a6d0ecfd2e50a33a3f63c60e596daf42b7'
+          ref: 'd81adcfeaee0a46f4b36a85a4398bf3109fff8e5'
           persist-credentials: false
-      - name: Verify exact WIP source
+      - name: Verify fixed source
         run: |
-          test "$(git rev-parse HEAD)" = "8c1b86a6d0ecfd2e50a33a3f63c60e596daf42b7"
-          test "$(git rev-parse HEAD^{tree})" = "e0d59fd77adf5f9f500452ec07bc4301420eb267"
+          test "$(git rev-parse HEAD)" = "d81adcfeaee0a46f4b36a85a4398bf3109fff8e5"
+          test "$(git rev-parse HEAD^{tree})" = "2478c5d6c92b7dbe57173fe460073449e05f353a"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,7 +32,7 @@ jobs:
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: npm run build
-      - name: Existing core journey and control regressions
+      - name: Every route and unchanged meaningful cue
         env:
           VITE_BM_RECIPE_STUDY: '1'
           QA_BROWSER: ${{ matrix.browser }}
@@ -40,18 +40,18 @@ jobs:
           cat > playwright.qa-enso.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/{in-cup-trial,v60-offline-repeat,same-lot-recipe}.pw.ts',
+            testDir: './e2e', testMatch: '**/{living-enso-continuity,first-bag}.pw.ts',
             workers: 1,retries:0,reporter:'list',
             use:{baseURL:'http://127.0.0.1:4173',browserName:process.env.QA_BROWSER as 'webkit'|'chromium',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          npx playwright test -c playwright.qa-enso.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|guided timer focus keeps|study live curve disclosure|journal grind stays' --output=qa-enso-early
+          npx playwright test -c playwright.qa-enso.config.ts --grep 'one living Enso on every visited|explicit Pro & reduced-motion choices|Moccamaster pack to two cups.*Enso' --output=qa-enso-route
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-enso-early-8c1b86a-${{ matrix.browser }}
-          path: qa-enso-early/
+          name: qa-enso-route-d81adcf-${{ matrix.browser }}
+          path: qa-enso-route/
           retention-days: 1
           if-no-files-found: ignore
