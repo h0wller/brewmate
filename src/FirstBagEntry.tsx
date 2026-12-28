@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { LabelCropEditor } from './beans/LabelCropEditor'
-import { type LabelCrop, fullLabelCrop } from './ai/labelCrop'
+import { type LabelCrop, fullLabelCrop, validLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
@@ -23,6 +23,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const locale = previewLocale(window.location.search)
   const en = locale === 'en'
   const m = firstBagMessages[locale]
+  const experimentalCropLabel = en ? 'Experimental scan of selected area (38 MB first use)' : 'Новое распознавание выделенного (эксперимент, 38 МБ при первом запуске)'
   const id = useId()
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
@@ -188,16 +189,26 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }
   }
-  const scanPaddle = async () => {
-    if (!PADDLE_EXPERIMENT || !photo || run.current || saveLock.current || crop) return
+  const scanPaddle = async (region: LabelCrop | null | undefined = crop) => {
+    if (!PADDLE_EXPERIMENT || !photo || run.current || saveLock.current || region && !validLabelCrop(region)) return
     const request = ++generation.current
     const controller = new AbortController()
     run.current = controller
-    setBusy(true); setExperimental([]); setExperimentalRaw(previous => previous ?? ''); setCopyState('idle'); setStatus('')
+    setBusy(true); setExperimental([]); setExperimentalRaw(previous => region ? '' : previous ?? ''); setCopyState('idle'); setStatus('')
     try {
+      // Only a selected crop is prepared. The full photo reaches the runtime byte-for-byte.
+      let input = photo.file
+      if (region) {
+        const { prepareLocalLabelImage } = await import('./ai/localLabelImage')
+        if (request !== generation.current) return
+        const jpeg = await prepareLocalLabelImage(photo.file, region)
+        if (request !== generation.current) return
+        const bytes = Uint8Array.from(atob(jpeg.slice(jpeg.indexOf(',') + 1)), char => char.charCodeAt(0))
+        input = new File([bytes], 'label-crop.jpg', { type: 'image/jpeg' })
+      }
       const module = await import('./ai/paddleLabelExperiment')
       if (request !== generation.current) return
-      const result = await module.scanExperimentalLabel(photo.file, controller.signal)
+      const result = await module.scanExperimentalLabel(input, controller.signal)
       if (request !== generation.current) return
       setCopyState('idle'); setExperimentalRaw(result.text)
       setExperimental(result.choices)
@@ -207,6 +218,16 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     } finally {
       if (request === generation.current) { run.current=null; setBusy(false) }
     }
+  }
+  const selectCrop = (region: LabelCrop) => {
+    const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
+    // A selected crop changes the evidence scope even if decoding fails
+    // or the user stops the scan. Already confirmed fields are kept.
+    setScanEvidence([]); setExperimental([]); setExperimentalRaw(null)
+    setCopyState('idle'); setScanned(false); setScanHasName(false)
+    setCrop(full ? undefined : region)
+    setEditingPhoto(false)
+    return full ? null : region
   }
   const applyExperimental = (choice: ExperimentalChoice) => {
     if (!choice.patch || busy || saving || touched.current.has(choice.field) || label[choice.field] || choice.field==='elevationM' && elevationText.trim()) return
@@ -278,18 +299,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }}>
       {photo && editingPhoto && !previewFailed && <LabelCropEditor src={photo.url} crop={crop} en={en}
-        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={(region, titleOnly) => {
-          const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
-          // A new crop is a different evidence scope even if decoding fails
-          // or the user stops the scan before it completes.
-          setScanEvidence([]); setExperimental([]); setExperimentalRaw(null)
-          setCopyState('idle')
-          setScanned(false)
-          setScanHasName(false)
-          setCrop(full ? undefined : region)
-          setEditingPhoto(false)
-          void scan(false, full ? null : region, titleOnly)
-        }} />}
+        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }}
+        onRead={(region, titleOnly) => { void scan(false, selectCrop(region), titleOnly) }}
+        experimental={PADDLE_EXPERIMENT ? { label: experimentalCropLabel, onRead: region => { void scanPaddle(selectCrop(region)) } } : undefined} />}
       {photo && !editingPhoto && <div className="compact-bag-photo">
         {previewFailed && !status && <p className="small">{en ? 'Could not preview the photo.' : 'Не удалось показать фото.'}</p>}
         {!previewFailed && <button type="button" ref={cropButton} className="compact-bag-photo-view" disabled={busy || saving}
@@ -303,7 +315,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
               {busy ? m.localBusy : scanned || status ? m.localRetry : m.localScan}
             </button>}
         </div>
-        {PADDLE_EXPERIMENT && !busy && !crop && <button type="button" className="btn secondary" disabled={saving} onClick={() => void scanPaddle()}>{en ? 'Experimental local scan (38 MB first use)' : 'Новое распознавание (эксперимент, 38 МБ при первом запуске)'}</button>}
+        {PADDLE_EXPERIMENT && !busy && <button type="button" className="btn secondary" disabled={saving} onClick={() => void scanPaddle()}>{crop ? experimentalCropLabel : en ? 'Experimental local scan (38 MB first use)' : 'Новое распознавание (эксперимент, 38 МБ при первом запуске)'}</button>}
         {busy ? <button type="button" className="linkBtn compact-bag-photo-secondary" onClick={() => { stopScan(); setStatus('') }}>{en ? 'Stop scanning' : 'Остановить чтение'}</button>
             : <div className="compact-bag-inline compact-bag-photo-secondary">
               <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.retake}</button>

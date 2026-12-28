@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import { adjustCrop, type CropGesture, fullLabelCrop, validLabelCrop, minCropFraction, type LabelCrop } from '../ai/labelCrop'
 
-export function LabelCropEditor({ src, crop, en, onCancel, onRead }: {
+export function LabelCropEditor({ src, crop, en, onCancel, onRead, experimental }: {
   src: string; crop?: LabelCrop; en: boolean
   onCancel: () => void; onRead: (crop: LabelCrop, titleOnly?: boolean) => void
+  experimental?: { label: string; onRead: (crop: LabelCrop) => void }
 }) {
   const id = useId()
   const stage = useRef<HTMLDivElement>(null)
@@ -77,6 +78,7 @@ export function LabelCropEditor({ src, crop, en, onCancel, onRead }: {
     <button type="button" className="btn secondary" disabled={!validLabelCrop(selection)} onClick={()=>onRead(selection,true)}>
       {en ? 'Read one line as the name' : 'Прочитать строку как название'}
     </button>
+    {experimental && <button type="button" className="btn secondary" disabled={!validLabelCrop(selection)} onClick={()=>experimental.onRead(selection)}>{experimental.label}</button>}
     <div className="compact-bag-inline">
       <button type="button" className="linkBtn" onClick={()=>set(fullLabelCrop)}>{en ? 'Whole photo' : 'Всё фото'}</button>
       <button type="button" className="linkBtn" onClick={onCancel}>{en ? 'Back' : 'Назад'}</button>
