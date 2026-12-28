@@ -119,7 +119,7 @@ export function RecipeEditor({
   const methodLabel = typeof r.method === 'string' ? METHODS[r.method as BrewMethod]?.label ?? r.method : 'Метод неизвестен'
   const switching = !initial && method !== r.method
   // Never attach today's grinder or calibration to a saved setting.
-  const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch') &&
+  const [borrowedGrind, setBorrowedGrind] = useState((initial?.method === 'v60' || initial?.method === 'hario-switch' || initial?.method === 'moccamaster') &&
     !sameGrinderProfile(initial.grind?.grinder, profile.grinder))
   const [appliedProfileSetting, setAppliedProfileSetting] = useState<{ size: GrindSize; value: string }>()
   const [roasterEdit, setRoasterEdit] = useState<{ url: string; source?: Recipe['roasterSource'] }>()

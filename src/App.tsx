@@ -801,7 +801,8 @@ export default function App() {
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
                 Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
               </div>}
-              {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
+              {sharedCopy && !(r.method === 'moccamaster' ? r.grind?.setting?.trim() : grindView?.hasGrind) && <div className="small">Помол можно указать перед стартом.</div>}
+              {sharedCopy && r.method === 'moccamaster' && r.grind?.setting?.trim() && !r.grind.grinder && <div className="small">Кофемолка не указана. Сверьте настройку перед стартом.</div>}
               {!sharedCopy && grindView && !grindView.hasGrind &&
                 <div className="small">{guidedTimer ? 'Помол не указан. Настройка — в редакторе.' : 'Помол не указан в плане. Настройка не указана — укажи её в редакторе.'}</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&

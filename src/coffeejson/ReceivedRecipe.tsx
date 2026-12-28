@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { METHODS, type MethodKey } from '../beans/engine'
 import { formatRoute } from '../route'
+import { supportsSharedSetup } from '../planOrigin'
 import { brewTime, decodeSharePreview } from './sharePreview'
 import { readSharedRecipe, type SharedRecipe } from './recipeShare'
 import { saveSharedRecipe } from './saveSharedRecipe'
@@ -66,7 +67,7 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
           <div><dt>Нагрев</dt><dd>{plan.tempC} °C</dd></div>
           <div><dt>Время</dt><dd>{brewTime(plan.steps.reduce((total, step) => total + step.duration, 0))}</dd></div>
         </dl>
-        {saved ? <Saved {...saved} setup={plan.method === 'v60' || plan.method === 'hario-switch'} /> : <>
+        {saved ? <Saved {...saved} setup={supportsSharedSetup(plan.method)} /> : <>
           <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить себе'}</button>
           {failed && <p role="alert">Не удалось сохранить. Проверьте доступ к хранилищу и повторите попытку.</p>}
         </>}

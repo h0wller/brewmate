@@ -363,3 +363,111 @@ for (const width of [320,390]) for (const [mode,doseG,waterG] of [['standard',75
     } finally {await receiver.close()}
   })
 }
+
+for(const width of [320,390]) test(`Moccamaster shared coffee grinder stays an explicit personal choice · ${width}px`,async({page,browser,baseURL},info)=>{
+  const viewport={width,height:844}
+  await page.setViewportSize(viewport)
+  const plan={id:'private',title:'Moccamaster grinder choice',method:'moccamaster',doseG:75,waterG:1250,tempC:94,createdAt:1,
+    steps:methodSteps('moccamaster',75,1250,{bloom:35,moccamasterMode:'standard'}),grind:{setting:'author-only'}}
+  await page.addInitScript(recipe=>{
+    localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe]))
+    Object.defineProperty(navigator,'share',{value:undefined})
+    Object.defineProperty(navigator,'clipboard',{value:undefined})
+  },plan)
+  await page.goto('/#/recipes')
+  await page.getByRole('button',{name:'Поделиться',exact:true}).click()
+  await page.getByRole('button',{name:'Скопировать ссылку',exact:true}).click()
+  const url=await page.getByLabel('Ссылка на рецепт').inputValue()
+  const receiver=await browser.newContext({baseURL,viewport})
+  try{
+    const active={grinder:{id:'timemore-c3',label:'Домашняя Timemore',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'18 кликов'}}
+    await receiver.addInitScript(profile=>{if(!localStorage.getItem('brewmate.grinder.v1'))localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))},active)
+    const other=await receiver.newPage()
+    const button=(name:string)=>other.getByRole('button',{name,exact:true})
+    const read=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+    const savedProfile=()=>other.evaluate(()=>localStorage.getItem('brewmate.grinder.v1'))
+    const shot=async(name:string)=>{
+      expect(await other.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await other.screenshot({path:info.outputPath(name+'.png')})
+    }
+    await other.goto(url)
+    await button('Сохранить себе').click()
+    await expect(other.getByRole('link',{name:'Зерно и кофемолка'})).toBeVisible()
+    const before=await savedProfile()
+    expect((await read())[0]).not.toHaveProperty('grind')
+    await other.getByRole('link',{name:'Открыть рецепт'}).click()
+    const summary=other.locator('.timer-summary')
+    await expect(summary).toContainText('Помол можно указать перед стартом.')
+    await expect(summary).not.toContainText('Timemore')
+    await expect(button('Старт')).toBeEnabled()
+    await button('Зерно и кофемолка').click()
+    await expect(other.getByRole('heading',{name:'Зерно и кофемолка'})).toBeVisible()
+    await other.getByLabel('Название',{exact:true}).fill('Moccamaster renamed')
+    await button('Сохранить и открыть').click()
+    await expect(button('Старт')).toBeEnabled()
+    expect((await read())[0]).not.toHaveProperty('grind')
+    expect(await savedProfile()).toBe(before)
+    await button('Зерно и кофемолка').click()
+    await button('Выбрать кофемолку').click()
+    await other.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    const setting=other.getByLabel('Настройка',{exact:true})
+    await expect(setting).toHaveValue('')
+    await expect(setting).toHaveAttribute('placeholder','Деления шкалы')
+    await setting.fill('6.1')
+    await shot('explicit-drogheria')
+    await button('Сохранить и открыть').click()
+    await expect(button('Старт')).toBeEnabled()
+    const local=(await read())[0]
+    expect(local.grind).toMatchObject({grinder:{id:'eureka-drogheria'},setting:'6.1'})
+    expect(local.grind.grinder).not.toHaveProperty('profileId')
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    await expect(summary).not.toContainText('Timemore')
+    await expect(summary).not.toContainText('Помол можно указать перед стартом.')
+    expect(await savedProfile()).toBe(before)
+    await other.evaluate(()=>navigator.serviceWorker.ready.then(()=>undefined))
+    await receiver.setOffline(true)
+    await other.reload()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    await other.clock.install()
+    await button('Старт').click()
+    await other.clock.fastForward(61000)
+    await button('Завершить заваривание').click()
+    await button('📓 Записать в журнал').click()
+    await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
+    const logs=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')||'[]'))
+    expect((await logs())[0].grind).toEqual(local.grind)
+    const mark=button('Повторить')
+    if(!await mark.isVisible())await other.locator('summary').filter({hasText:'Дополнить запись'}).click()
+    await mark.click()
+    await button('Сохранить удачный план').click()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    const repeat=(await read()).find((r:{id:string})=>r.id!==local.id)
+    expect(repeat.grind).toEqual(local.grind)
+    expect(await savedProfile()).toBe(before)
+    await shot('repeat-own-grinder')
+  }finally{await receiver.close()}
+})
+
+test('editing a saved Moccamaster plan never invents the active grinder',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  const base={id:'repeat-no-grind',title:'Repeat without grinder',method:'moccamaster',doseG:75,waterG:1250,tempC:94,createdAt:1,
+    steps:methodSteps('moccamaster',75,1250,{bloom:35,moccamasterMode:'standard'})}
+  const profile={grinder:{id:'timemore-c3',label:'Домашняя Timemore',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'18 кликов'}}
+  await page.addInitScript(({base,profile})=>{
+    if(!localStorage.getItem('brewmate.recipes.v1'))localStorage.setItem('brewmate.recipes.v1',JSON.stringify([base,{...base,id:'unknown-grinder',grind:{setting:'6.1'}}]))
+    if(!localStorage.getItem('brewmate.grinder.v1'))localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))
+  },{base,profile})
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+  for (const id of ['repeat-no-grind','unknown-grinder']){
+    await page.goto('/#/brew/'+id+'/edit')
+    await page.getByLabel('Название',{exact:true}).fill('Renamed '+id)
+    const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+    await page.getByRole('button',{name:'Сохранить',exact:true}).click()
+    await expect.poll(async()=> (await read()).find((x:{id:string})=>x.id===id)?.title).toBe('Renamed '+id)
+    expect((await read()).find((x:{id:string})=>x.id===id)?.grind).toEqual(id==='repeat-no-grind'?undefined:{setting:'6.1'})
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.grinder.v1')!))).toEqual(profile)
+  }
+})
