@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import type { BrewLog } from '../types'
 import { uid } from '../storage'
 import { canUseJournalMutation, withJournalMutation } from '../journalMutation'
@@ -24,7 +24,11 @@ function revealError(alert: HTMLParagraphElement | null) {
   alert?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
 
-export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurface = false }: {
+export type MeasurementStatus = 'clean' | 'dirty' | 'uncertain' | 'busy'
+
+export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusRef, onSaved, studySurface = false }: {
+  isDeleting: () => boolean
+  statusRef: Ref<() => MeasurementStatus>
   cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void; studySurface?: boolean
 }) {
   const title = useId()
@@ -102,6 +106,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   const [manualUnconfirmed, setManualUnconfirmed] = useState(false)
   const markManualEdited = (edited:boolean) => { manualEdited.current = edited; setManualRetryEdited(edited) }
   const r2Attempt = useRef<ExtractionRecord | null>(null)
+  const [r2Unconfirmed, setR2Unconfirmed] = useState(false)
   const r2Edited = useRef(false)
   const [r2RetryEdited,setR2RetryEdited] = useState(false)
   const markR2Edited = (edited:boolean) => { r2Edited.current = edited; setR2RetryEdited(edited) }
@@ -132,7 +137,14 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   // An armed physical measurement is an active draft even before the device
   // returns a value. Do not lose it to a service-worker controller change.
   const capturingR2 = r2State.kind === 'arming' || r2State.kind === 'waiting' || r2State.kind === 'measuring'
-  const draftActive = busy || capturingR2 || Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null)
+  const draftActive = busy || capturingR2 || manualUnconfirmed || r2Unconfirmed ||
+    Boolean(r2Result || values.tds || values.beverageMass || doseOverride !== null || doseConfirmedFor)
+  useImperativeHandle(statusRef, () => (): MeasurementStatus => {
+    // A synchronous command may run before React has committed setBusy(true).
+    if (inflight.current || busy) return 'busy'
+    if (attempt.current || r2Attempt.current || manualUnconfirmed || r2Unconfirmed) return 'uncertain'
+    return draftActive ? 'dirty' : 'clean'
+  })
   useLayoutEffect(() => {
     const owner = draftOwner.current
     setMeasurementDraftActive(owner, draftActive)
@@ -159,8 +171,24 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     setNotice('')
     void r2.connect(discovery)
   }
-  const armR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); void r2.arm() }
+  const armR2 = () => { if (isDeleting()) return; r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); void r2.arm() }
   const resetR2 = () => { r2Attempt.current = null; markR2Edited(false); setError(''); setNotice(''); r2.reset() }
+  const discard = () => {
+    if (inflight.current || isDeleting()) return
+    const uncertain = attempt.current || r2Attempt.current || manualUnconfirmed || r2Unconfirmed
+    attempt.current = null
+    markManualEdited(false)
+    setManualUnconfirmed(false)
+    setR2Unconfirmed(false)
+    if (capturingR2 || r2Result || r2Attempt.current) resetR2()
+    setValues(empty)
+    setDoseOverride(null)
+    setDoseConfirmedFor('')
+    setInstrument('other-refractometer')
+    setError('')
+    if (uncertain) setHistory(readExtractionHistory(cup))
+    setNotice(uncertain ? 'Черновик сброшен. Сохранение не подтверждено. Проверьте историю чашки перед повторным вводом.' : 'Черновик замера сброшен.')
+  }
   const manualDraft = {
     ...emptyManualDraft(), instrument, readings: [{ tds: values.tds, temperature: '' }],
     dryDose, beverageMass: values.beverageMass,
@@ -181,7 +209,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     ? 'Если замер уже сохранён, изменения не применятся.' + (manualSaveHint ? ' Иначе: ' + manualSaveHint : '')
     : manualSaveHint
   const save = async () => {
-    if (!safeSaveAvailable || pendingDeletion || inflight.current) return
+    if (!safeSaveAvailable || pendingDeletion || isDeleting() || inflight.current) return
     const measurement = measurementFromDraft(manualDraft, Date.now())
     if (!measurement) {
       if (error) revealError(errorAlert.current)
@@ -227,7 +255,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     } catch (reason) {
       if (controller.signal.aborted) return
       // A missing acknowledgement alone does not prove that the write failed.
-      if (reason instanceof MeasurementWriteFailed && attempt.current) setManualUnconfirmed(true)
+      if (attempt.current) setManualUnconfirmed(true)
       if (studySurface && attempt.current === record && reason instanceof MeasurementWriteFailed) {
         setError('Не удалось подтвердить сохранение. Данные остались в форме.')
       } else {
@@ -239,7 +267,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     }
   }
   const attachR2 = async () => {
-    if (!safeSaveAvailable || pendingDeletion || inflight.current || !r2Result || !r2.identity) return
+    if (!safeSaveAvailable || pendingDeletion || isDeleting() || inflight.current || !r2Result || !r2.identity) return
     const measurement = measurementFromR2(r2Result, r2.identity, Date.now(), {
       dryDose, beverageMass: values.beverageMass,
     })
@@ -277,6 +305,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       }, controller.signal)
       if (controller.signal.aborted) return
       r2Attempt.current = null
+      setR2Unconfirmed(false)
       markR2Edited(false)
       if (attempt.current) markManualEdited(true)
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
@@ -286,7 +315,10 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       onSaved?.()
       r2.reset()
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
+      if (!controller.signal.aborted) {
+        if (r2Attempt.current) setR2Unconfirmed(true)
+        setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false)
       if (inflight.current === controller) inflight.current = null
@@ -350,7 +382,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
           })
         }}>Добавить замер</button>
     </>}
-    <form id={title + '-form'} hidden={!formVisible} ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
+    <form onChangeCapture={event => { if (isDeleting()) event.stopPropagation() }}
+      id={title + '-form'} hidden={!formVisible} ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
         <legend className="extraction-legend">Ручной замер</legend>
         <div className="extraction-fields">
@@ -440,6 +473,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       {studySurface && <button type="button" className="btn secondary" style={{ minHeight: 44 }}
         aria-expanded={true} aria-controls={title + '-form'} disabled={busy} onClick={collapse}>Свернуть</button>}
     </form>
+    {draftActive && !busy && <button type="button" className="btn secondary" style={{ minHeight: 44 }}
+      disabled={pendingDeletion} onClick={discard}>Сбросить черновик замера</button>}
     {error && <p ref={errorAlert} role="alert" tabIndex={-1}>{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!studySurface && savedMeasurements}

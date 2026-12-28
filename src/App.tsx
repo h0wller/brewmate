@@ -134,6 +134,7 @@ export default function App() {
       navigate({ name: 'recipes' })
     }
   }
+  const cupPreflight = useRef<(() => string | undefined) | null>(null)
   const repeatDestination = useRef<string | null>(null)
   const routeKey = formatRoute(route)
   // A new brew should begin at its own controls, not inherit the scroll
@@ -284,6 +285,8 @@ export default function App() {
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
+    const blocked = cupPreflight.current?.()
+    if (blocked) return blocked
     if (repeatDestination.current || repeatWaterRequest.current) return
     const water = repeatWaterContext(log)
     if (water.kind === 'different') {
@@ -296,6 +299,9 @@ export default function App() {
     return commitRepeatedRecipe(log, plan, water.planned ?? water.actual, seriesFrom)
   }
   const commitRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, waterPlan: WaterSnapshot | undefined, seriesFrom?: BrewLog): string | undefined => {
+    // The water choice may have outlived the initial check.
+    const blocked = cupPreflight.current?.()
+    if (blocked) return blocked
     if (repeatDestination.current) return
     if (seriesFrom) {
       // A verdict, water record or link can change in another tab without changing the recipe.
@@ -416,7 +422,6 @@ export default function App() {
     return true
   }
   const delLog = async (id: string): Promise<boolean> => {
-    const originHash = window.location.hash
     const commit = () => {
       const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
       if (result.status === 'failed') return false
@@ -424,7 +429,6 @@ export default function App() {
       publishSavedDeleted(result.deleted)
       if (result.status === 'marker_only') return false
       setLogs(result.logs)
-      if (window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
       return true
     }
     try {
@@ -940,6 +944,7 @@ export default function App() {
         return l ? (
           <LogView
             key={l.id}
+            preflightRef={cupPreflight}
             log={l}
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}

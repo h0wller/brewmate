@@ -4,7 +4,8 @@ import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
-import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
+import { navigate, registerDraftExitGuard } from './useRoute'
+import { ManualCupMeasurement, type MeasurementStatus } from './extraction/ManualCupMeasurement'
 import { V60Series } from './V60Series'
 import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
@@ -18,7 +19,7 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -31,12 +32,13 @@ function loggedMassLabel(log: BrewLog): string | undefined {
     : `Сохранённая масса: ${log.finalG} г (источник не подтверждён)`
 }
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial, studyObservation }: {
+export function LogView({ log, preflightRef, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial, studyObservation }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
+  preflightRef?: Ref<() => string | undefined>
   pendingDeletion?: boolean
   repeatPlanAvailable?: boolean
   doseTrialIntent?: boolean
@@ -54,16 +56,56 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const deleteInFlight = useRef(false)
+  const measurement = useRef<(() => MeasurementStatus) | null>(null)
+  const [deleteBlocked, setDeleteBlocked] = useState('')
+  const isDeleting = () => deleteInFlight.current
+  const readDraft = () => {
+    const status = measurement.current?.() ?? 'clean'
+    if (deleteInFlight.current) return { busy: true, message: 'Дождитесь окончания удаления чашки.' }
+    if (status === 'busy') return { busy: true, message: 'Дождитесь окончания сохранения замера.' }
+    const note = notesDraft !== null
+    if (status === 'clean' && !note) return
+    const fields = status === 'clean' ? 'заметки' : note ? 'замера и заметки' : 'замера'
+    const warning = status === 'uncertain' ? ' Сохранение замера не подтверждено. Проверьте историю чашки.' : ''
+    return { busy: false, message: 'Сначала сохраните или сбросьте черновик ' + fields + '.' + warning,
+      question: 'Выйти без сохранения черновика ' + fields + '?' + warning }
+  }
+  const preflight = () => readDraft()?.message
+  useImperativeHandle(preflightRef, () => preflight)
+  useLayoutEffect(() => {
+    const unregister = registerDraftExitGuard('cup', () => {
+      const draft = readDraft()
+      return !draft || (!draft.busy && window.confirm(draft.question))
+    })
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!readDraft()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      unregister()
+      window.removeEventListener('beforeunload', warn)
+    }
+  })
   const safeDeletionAvailable = canUseJournalMutation() || hasNoStoredExtractionRecords()
   const deleteEntry = async () => {
     if (deleteInFlight.current || !safeDeletionAvailable) return
+    const blocked = preflight()
+    if (blocked) return setDeleteBlocked(blocked)
+    setDeleteBlocked('')
     const name = typeof log.title === 'string' && log.title.trim() ? log.title.trim() : 'Без названия'
     if (!window.confirm(`Удалить чашку «${name}» из журнала? Это действие нельзя отменить.`)) return
+    const originHash = window.location.hash
     deleteInFlight.current = true
     setDeleting(true)
     setDeleteWarning(false)
-    try { if (!await onDelete(log.id)) setDeleteWarning(true) }
-    finally { deleteInFlight.current = false; setDeleting(false) }
+    let removed = false
+    try {
+      removed = await onDelete(log.id)
+      if (!removed) setDeleteWarning(true)
+    } finally { deleteInFlight.current = false; setDeleting(false) }
+    if (removed && window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
   }
   const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()
@@ -108,7 +150,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   // An empty string is a real draft. Retry only the note against the current
   // committed log, never a captured copy of the other fields.
   const saveNotes = (value: string) => {
-    setNotesDraft(set({ notes: value }) ? null : value)
+    if (!deleteInFlight.current && !pendingDeletion) setNotesDraft(set({ notes: value }) ? null : value)
   }
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
@@ -201,12 +243,16 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   const notesFields = <>
         <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
         <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
-          disabled={pendingDeletion}
+          disabled={pendingDeletion || deleting}
           placeholder="Например: прохладная чашка стала слаще" />
         {notesDraft !== null && (
           <div className="small">
             <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+            <button className="btn secondary" disabled={pendingDeletion || deleting} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+            <button type="button" className="btn secondary" disabled={deleting} onClick={() => {
+              setNotesDraft(null)
+              setProvenanceWarning('')
+            }}>Сбросить черновик заметки</button>
           </div>
         )}
   </>
@@ -273,7 +319,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       </TrialSourceFrame>
 
       {!pendingDeletion && (repeatPlan
-        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+        ? <CupDecision preflight={preflight} doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
             onSave={() => setRepeatError(onRepeat(log, repeatPlan))}
             feedback={combinedFeedback ? {content:<>{ratingGroup}{notesFields}</>,summary:feedbackSummary,forceOpen:feedbackNeedsAttention} : undefined} />
@@ -288,13 +334,13 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       {measurementSurface && observation}
       {measurementSurface
-        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
+        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
             studySurface onSaved={() => setDecisionRevision(revision => revision + 1)} />
         : <details className="log-view-disclosure">
           <summary>Измерения TDS и EY</summary>
           <div className="log-view-disclosure-body">
             {guidedReceipt && observation}
-            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
+            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
               onSaved={() => setDecisionRevision(revision => revision + 1)} />
           </div>
         </details>}
@@ -521,6 +567,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       <div className="log-view-record-actions">
         {!safeDeletionAvailable && <p className="small" role="status">Этот браузер не поддерживает безопасное удаление чашки. Журнал и резервная копия остаются доступны.</p>}
+        {deleteBlocked && <p role="alert" className="small">{deleteBlocked}</p>}
         <button type="button" className="btn danger" disabled={deleting || !safeDeletionAvailable} onClick={() => void deleteEntry()}>{deleting ? 'Удаление…' : 'Удалить запись'}</button>
       </div>
     </div>

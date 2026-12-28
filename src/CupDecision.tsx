@@ -63,12 +63,13 @@ function InCupTasteOption({ answers }: { answers: TasteAnswers }) {
   </div>
 }
 
-export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false, feedback }: {
+export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false, feedback }: {
   log: BrewLog
   history: BrewLog[]
   plan: RepeatPlan
   doseTrialIntent?: boolean
   resumeTrial?: ResumeTrial
+  preflight: () => string | undefined
   onMakeTrial: (recipe: Recipe) => boolean | void
   onSave: () => void
   onDecisionChange?: () => void
@@ -209,6 +210,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
 
   // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
+    const blocked = preflight()
+    if (blocked) return setError(blocked)
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -319,6 +322,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   }
 
   const startNewBaseCup = () => {
+    const blocked = preflight()
+    if (blocked) return setError(blocked)
     const current = loadProfile()
     const size = plan.grind?.size
     const grind = current.grinder
@@ -436,6 +441,8 @@ export function CupDecision({ log, history, plan, onMakeTrial, onSave, onDecisio
   </ManualFrame> : null
 
   function resumeExact(id: string) {
+    const blocked = preflight()
+    if (blocked) return setError(blocked)
     const current = readDecision(log)
     if (!mayResume(current)) {
       setDecision(current)
