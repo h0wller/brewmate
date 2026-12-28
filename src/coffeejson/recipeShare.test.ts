@@ -8,7 +8,7 @@ const plan = {
 } as const
 const source = {
   ...plan, id: 'private-id', beanId: 'private', createdAt: 123, grind: { setting: 'private' },
-  waterPlan: { name: 'private' }, token: 'private', rating: 99, room: 'private',
+  waterPlan: { name: 'private' }, processLabelText:'private-process-text', token: 'private', rating: 99, room: 'private',
   steps: plan.steps.map(step => ({ ...step, note: 'private', key: 'private' })),
 }
 describe('one public recipe', () => {
@@ -17,7 +17,7 @@ describe('one public recipe', () => {
     const url = new URL(await recipeLink(source, 'https://example.org'))
     expect(url.pathname + url.search).toBe('/r')
     const { original } = await decodeSharePreview(url.hash.slice(1))
-    expect(original).not.toMatch(/private|rating|instruction|grind|token|key|room/)
+    expect(original).not.toMatch(/private|rating|instruction|grind|token|key|room|processLabelText/)
     expect(readSharedRecipe(original)).toEqual(plan)
     expect(source).toEqual(before)
   })

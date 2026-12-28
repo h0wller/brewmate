@@ -1,9 +1,10 @@
+import { readProcessLabelText } from '../beans/processLabel'
 import { geometryStudy, parseExperimentalElevation, type ReadLine, type Proposal } from './geometryStudy'
 import type { PackageLabel } from './packageLabel'
 
 type ScanResult = { image: {width:number;height:number}; items:ReadLine[] }
 type Runtime = {scan:(photo:File,signal:AbortSignal)=>Promise<ScanResult>}
-export type ExperimentalField = 'name'|'origin'|'variety'|'process'|'roastDate'|'elevationM'
+export type ExperimentalField = 'name'|'origin'|'variety'|'process'|'processLabelText'|'roastDate'|'elevationM'
 export type ExperimentalChoice = { field:ExperimentalField; literal:string; evidence:string; patch?:Partial<PackageLabel> }
 const processNames:Record<string,PackageLabel['process']> = {
   'natural':'natural','натуральная':'natural','натуральный':'natural','natural process':'natural',
@@ -18,6 +19,8 @@ const processNames:Record<string,PackageLabel['process']> = {
 }
 export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice[] {
   const g=geometryStudy(result.items,{id:'selected-photo',...result.image})
+  const processHeading=/^(?:process(?:ing)?|обработка|способ обработки)\s*[:：]\s*/iu
+  const rawProcessClaims=result.items.filter(line=>processHeading.test(line.text.trim()))
   const convert=(field:ExperimentalField,p:Proposal):ExperimentalChoice=>{
     const literal=p.value
     let patch:Partial<PackageLabel>|undefined
@@ -26,7 +29,14 @@ export function collectExperimentalChoices(result:ScanResult):ExperimentalChoice
       if(field==='origin') patch={origin:literal}
       if(field==='variety'&&literal.length<=140) patch={variety:literal}
       if(field==='roastDate') patch={roastDate:literal}
-      if(field==='process') {const process=Object.hasOwn(processNames,literal.toLowerCase()) ? processNames[literal.toLowerCase()] : undefined;if(process) patch={process}}
+      if(field==='process') {
+        const process=Object.hasOwn(processNames,literal.toLowerCase()) ? processNames[literal.toLowerCase()] : undefined
+        if(process) patch={process}
+        else if(p.evidence.length===1 && rawProcessClaims.length===1 && p.evidence[0]===rawProcessClaims[0] &&
+          p.evidence[0].text.trim().replace(processHeading,'')===literal && readProcessLabelText(literal)) {
+          field='processLabelText'; patch={processLabelText:literal}
+        }
+      }
       if(field==='elevationM') {const elevationM=parseExperimentalElevation(literal);if(elevationM)patch={elevationM}}
     }
     return {field,literal,evidence:p.evidence.map(line=>line.text).join('\n'),patch}

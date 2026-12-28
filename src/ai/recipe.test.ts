@@ -88,3 +88,10 @@ describe('sanitizeSteps', () => {
       .toEqual([{ duration: 30, pourTo: 100, note: '' }])
   })
 })
+
+it('does not narrow a user-confirmed printed processing description via cloud classification',()=>{
+ const bean={...ctx.bean,process:undefined,processLabelText:'натуральная+лактик'}
+ const built=buildAIResult({bean:{process:'natural',processLabelText:'вымышленное'}},{...ctx,bean})
+ expect(built.bean.process).toBeUndefined()
+ expect(built.bean).toMatchObject({processLabelText:'натуральная+лактик'})
+})

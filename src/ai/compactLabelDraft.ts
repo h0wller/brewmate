@@ -97,3 +97,9 @@ export function replaceLabelPhoto(review: LabelReview, touched: ReadonlySet<keyo
   }
   return { label, fromOcr: new Set() }
 }
+
+/** A confirmed literal must not inherit a previous, unconfirmed OCR classification. */
+export function clearUnconfirmedProcess(review: LabelReview, touched: ReadonlySet<keyof PackageLabel>, confirmed: ReadonlySet<keyof PackageLabel>): LabelReview {
+  return review.fromOcr.has('process') && !touched.has('process') && !confirmed.has('process')
+    ? editLabelReview(review, { process: undefined }) : review
+}

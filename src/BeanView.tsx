@@ -8,7 +8,8 @@ import {
 } from './beans/engine'
 import type { MethodKey, MoccamasterMode, Recommendation, RoastLevel, WaterKey } from './beans/engine'
 import type { GrindSize } from './grinders/size'
-import { beanProcessLabel, BEAN_PROCESSES } from './beans/processLabel'
+import { beanProcessLabel, BEAN_PROCESSES, readProcessLabelText } from './beans/processLabel'
+import { ProcessLabelTextField } from './beans/ProcessLabelTextField'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { BeanGlossary } from './beans/BeanGlossary'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
@@ -50,6 +51,7 @@ import { stableJson } from './sync/merge'
 const beanFacts = (bean: BeanProfile) => stableJson({ ...bean, updatedAt: undefined })
 
 const DOSES = [15, 18, 30, 60]
+const PADDLE_EXPERIMENT = import.meta.env.VITE_BM_PADDLE_EXPERIMENT === '1'
 
 
 function v60Reason(bean: BeanProfile, rec: Recommendation, locale: Locale) {
@@ -263,6 +265,8 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     if (elevation) ownLotFacts.push({ label: 'Высота', value: elevation + ' м' })
   }
   if (bean.process) ownLotFacts.push({ label: 'Обработка', value: beanProcessLabel(bean.process) })
+  const processLabelText = readProcessLabelText(bean.processLabelText)
+  if (processLabelText) ownLotFacts.push({ label: 'Обработка — надпись на пачке', value: processLabelText })
   if (bean.roastDate) ownLotFacts.push({ label: 'Дата обжарки', value: bean.roastDate })
   if (bean.notes?.trim()) ownLotFacts.push({ label: 'Заметки', value: bean.notes.trim() })
   const chooseMethod = (value: MethodKey) => {
@@ -572,6 +576,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
           {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select>
       </div>
+      {(PADDLE_EXPERIMENT || processLabelText) && <ProcessLabelTextField key={bean.id+":"+(processLabelText ?? "")} value={processLabelText} onBegin={invalidateRecognition} onChange={value=>{void set({processLabelText:value})}} />}
       <div className="row"><label htmlFor={fieldId + "-variety"}>Разновидность</label>
         <input id={fieldId + "-variety"} value={typeof bean.variety === 'string' ? bean.variety : ''} maxLength={140}
           list={fieldId + "-variety-options"} onChange={e => set({ variety: e.target.value || undefined })} />

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { BEAN_PROCESSES } from './beans/processLabel'
+import { BEAN_PROCESSES, readProcessLabelText } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { LabelCropEditor } from './beans/LabelCropEditor'
 import { type LabelCrop, fullLabelCrop, validLabelCrop } from './ai/labelCrop'
@@ -7,7 +7,7 @@ import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
 import { evidenceNames, evidenceOrigins, evidenceText, recordLabelRead, type LabelScanEvidence } from './ai/labelScanEvidence'
-import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto } from './ai/compactLabelDraft'
+import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto, clearUnconfirmedProcess } from './ai/compactLabelDraft'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import { setFirstBagActivity } from './pwa/firstBagActivity'
 import './firstBag.css'
@@ -43,6 +43,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const label = review.label
   const [elevationText, setElevationText] = useState('')
   const [heightTouched, setHeightTouched] = useState(false)
+  const processTextInput = useRef<HTMLTextAreaElement>(null)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
   const photoSize = useRef<{w:number;h:number} | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
@@ -128,7 +129,8 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   }
   const update = (patch: Partial<PackageLabel>) => {
     for (const key of Object.keys(patch) as (keyof PackageLabel)[]) touched.current.add(key)
-    setReview(prev => editLabelReview(prev, patch))
+    const edited = new Set(touched.current), confirmed = new Set(confirmedPhotoFields.current)
+    setReview(prev => editLabelReview(readProcessLabelText(patch.processLabelText) ? clearUnconfirmedProcess(prev, edited, confirmed) : prev, patch))
   }
   const scan = async (enhanced = false, region: LabelCrop | null | undefined = crop, titleOnly = false) => {
     if (!photo || run.current || saveLock.current) return
@@ -171,7 +173,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
           if (titleOnly && draft.name && prev.fromOcr.has('name') && !edited.has('name') && !nameConfirmedFromPhoto) {
             return { ...prev, label: { ...prev.label, name: draft.name } }
           }
-          return mergeLabelReview(prev, draft, edited)
+          // A prior confirmed literal is not a classified process. Legacy OCR
+          // may still suggest other fields but must not silently narrow this one.
+          return mergeLabelReview(prev, readProcessLabelText(prev.label.processLabelText) ? {...draft, process:undefined} : draft, edited)
         })
         if (draft.elevationM && !edited.has('elevationM')) setElevationText(prev => prev.trim() ? prev : formatBeanElevation(draft.elevationM))
         setStatus(titleOnly && edited.has('name')
@@ -232,8 +236,11 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const applyExperimental = (choice: ExperimentalChoice) => {
     if (!choice.patch || busy || saving || touched.current.has(choice.field) || label[choice.field] || choice.field==='elevationM' && elevationText.trim()) return
     confirmedPhotoFields.current.add(choice.field)
-    const edited = new Set(touched.current)
-    setReview(previous => mergeLabelReview(previous, {...previous.label,...choice.patch}, edited))
+    const edited = new Set(touched.current), confirmed = new Set(confirmedPhotoFields.current)
+    setReview(previous => {
+      const base = readProcessLabelText(choice.patch?.processLabelText) ? clearUnconfirmedProcess(previous, edited, confirmed) : previous
+      return mergeLabelReview(base, {...base.label,...choice.patch}, edited)
+    })
     if (choice.patch.elevationM) setElevationText(formatBeanElevation(choice.patch.elevationM))
     setExperimental(previous => previous.filter(item => item.field !== choice.field))
   }
@@ -244,9 +251,13 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     : []
   const elevationM = parseBeanElevation(elevationText)
   const badElevation = Boolean(elevationText.trim() && !elevationM)
+  const processLabelText = readProcessLabelText(label.processLabelText)
+  const badProcessText = label.processLabelText !== undefined && !processLabelText
+  const processTextLabel = en ? 'Processing — printed on bag' : 'Обработка — надпись на пачке'
   const brief = [
     label.process && (en ? englishProcessLabels[label.process] : BEAN_PROCESSES.find(([key]) => key === label.process)?.[1]),
     label.variety,
+    processLabelText && (en ? 'Printed: ' : 'Надпись: ') + processLabelText,
     elevationM && formatBeanElevation(elevationM) + (en ? ' m' : ' м'),
     label.roastLevel && m[label.roastLevel],
     label.roastDate,
@@ -282,6 +293,11 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       if (badElevation) {
         if (details.current) details.current.open = true
         heightInput.current?.focus()
+        return
+      }
+      if (badProcessText) {
+        if (details.current) details.current.open = true
+        processTextInput.current?.focus()
         return
       }
       stopScan()
@@ -326,7 +342,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       {photo && !editingPhoto && !busy && scanned && !scanHasName && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scan(true)}>{m.localEnhance}</button>}
       {PADDLE_EXPERIMENT && !busy && experimental.length>0 && <section aria-label={en ? 'Experimental OCR suggestions' : 'Предложения нового OCR'} className="compact-bag-details">
         <p className="small">{en ? 'Select only values you can verify on the label.' : 'Выбирай только то, что видно на этикетке.'}</p>
-        {experimental.map((choice,index)=><div key={index}><small>{({name:m.name,origin:m.origin,variety:m.variety,process:m.process,roastDate:m.roastDate,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
+        {experimental.map((choice,index)=><div key={index}><small>{({name:m.name,origin:m.origin,variety:m.variety,process:m.process,processLabelText:processTextLabel,roastDate:m.roastDate,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
           {choice.patch && !label[choice.field] && !touched.current.has(choice.field) && !(choice.field==='elevationM'&&elevationText.trim()) ? <button type="button" className="chip" disabled={saving} onClick={()=>applyExperimental(choice)}>{choice.literal}</button> : <p>{choice.literal} · {en?'Review manually':'Проверь вручную'}</p>}
           <small>{choice.evidence}</small></div>)}
       </section>}
@@ -355,6 +371,8 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
             <option value="">{m.unspecified}</option>
             {BEAN_PROCESSES.map(([key, text]) => <option key={key} value={key}>{en ? englishProcessLabels[key] : text}</option>)}
           </select></label>
+          {PADDLE_EXPERIMENT && <label>{processTextLabel}<textarea ref={processTextInput} rows={1} value={label.processLabelText ?? ''} aria-invalid={badProcessText || undefined} aria-describedby={badProcessText ? id+'-process-text-error' : undefined} onChange={e => update({ processLabelText:e.target.value || undefined })} /></label>}
+          {PADDLE_EXPERIMENT && badProcessText && <p id={id+'-process-text-error'} role="alert" className="small">{en?'Enter a single line of at most 140 characters.':'Введи одну строку без управляющих символов (до 140 символов).'}</p>}
           <label>{m.variety}<input value={label.variety ?? ''} maxLength={140} list={id + '-varieties'} onChange={e => update({ variety: e.target.value })} /></label>
           <VarietalOptions id={id + '-varieties'} />
           <BeanElevationField locale={locale} inputRef={heightInput} value={elevationText}

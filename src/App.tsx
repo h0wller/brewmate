@@ -442,7 +442,8 @@ export default function App() {
     setBeanCommandError('')
     const originHash = window.location.hash
     try {
-      const input = readPackageLabel(label)
+      const input = readPackageLabel(label, { confirmedProcessLabelText: true })
+      if (label.processLabelText !== undefined && !input?.processLabelText) return false
       if (!input?.name) return false
       const id = await withJournalMutation(() => {
         if (window.location.hash !== originHash) return null
@@ -454,6 +455,7 @@ export default function App() {
           ...(input?.elevationM ? { elevationM: input.elevationM } : {}),
           ...(input?.notes ? { notes: input.notes } : {}),
           ...(input?.process ? { process: input.process } : {}),
+          ...(input?.processLabelText ? { processLabelText: input.processLabelText } : {}),
           ...(input?.roastLevel ? { roastLevel: input.roastLevel } : {}),
           ...(input?.roastDate ? { roastDate: input.roastDate } : {}),
         }

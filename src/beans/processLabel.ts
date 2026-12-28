@@ -21,3 +21,8 @@ export const isBeanProcess = (value: unknown): value is BeanProcess =>
 export function beanProcessLabel(process: string): string {
   return labels.get(process) ?? process
 }
+
+/** Literal user-confirmed text printed on the bag; never a process classification. */
+export function readProcessLabelText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 140 && Boolean(value.trim()) && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value) ? value : undefined
+}

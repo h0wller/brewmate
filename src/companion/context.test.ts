@@ -364,3 +364,10 @@ it('keeps named planned water in the bean, timer and journal without substitutin
   expect(fromCup).toContain('Плановая вода: 60/30')
   expect(fromCup).toContain('Записанная вода чашки (не независимое измерение): 60/25')
 })
+
+it('does not send literal processing label text in companion context',()=>{
+ const b=bean({processLabelText:'private exact text',process:'washed'})
+ const context=buildContext({name:'bean',id:b.id},[],[b],[])
+ expect(context).toContain('washed')
+ expect(context).not.toContain('private exact text')
+})

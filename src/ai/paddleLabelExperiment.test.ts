@@ -48,7 +48,8 @@ describe('experimental geometry to editable fields',()=>{
  it('never narrows an unsupported compound to natural',()=>{
   const choice=collectExperimentalChoices(result(line('обработка: натуральная+лактик',100)))[0]
   expect(choice.literal).toBe('натуральная+лактик')
-  expect(choice.patch).toBeUndefined()
+  expect(choice.patch?.process).toBeUndefined()
+  expect(choice.patch).toEqual({processLabelText:'натуральная+лактик'})
  })
  it('refuses conflicting date values and low score',()=>{
   expect(collectExperimentalChoices(result(line('дата обжарки: 27.10.2026',100),line('дата обжарки: 02.10.2026',150))).every(x=>!x.patch)).toBe(true)
@@ -201,7 +202,7 @@ describe('explicit altitude units and literal thousands',()=>{
 })
 
 describe('literal process labels: exact supported equivalents only',()=>{
- const scan=(row:string)=>collectExperimentalChoices(result(line(row,100))).filter(x=>x.field==='process')
+ const scan=(row:string)=>collectExperimentalChoices(result(line(row,100))).filter(x=>x.field==='process'||String(x.field)==='processLabelText')
  it.each([
   ['Process: fully washed','fully washed','washed'],['Process: natural process','natural process','natural'],
   ['Process: honey process','honey process','honey'],['Process: anaerobic','anaerobic','anaerobic'],
@@ -214,7 +215,7 @@ describe('literal process labels: exact supported equivalents only',()=>{
   expect(scan(row)).toEqual([{field:'process',literal,evidence:row,patch:{process}}])
  })
  it.each(['Process: pulped natural','Process: washed / yeast inoculated','Обработка: натуральная + лактик','Process: not natural','Обработка: не мытая','Process: natural flavors','Process: medium roast','Process: carbonic maceration','Process: washed natural','Process: other','Process: anearobic'])('never simplifies unsupported or negated claims: %s',row=>{
-  const choices=scan(row);expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch)).toBe(true)
+  const choices=scan(row);expect(choices.length).toBeGreaterThan(0);expect(choices.every(x=>!x.patch?.process)).toBe(true)
  })
 })
 
@@ -236,5 +237,23 @@ describe('literal Russian elevation above sea level',()=>{
  })
  it('does not bypass an invalid explicit competing height',()=>{
   expect(collectExperimentalChoices(result(line('Высота: 170o м',100),line('1700–1900 мнум',150))).filter(x=>x.field==='elevationM'&&x.patch)).toEqual([])
+ })
+})
+
+describe('separate confirmed processing text',()=>{
+ it('replays the exact independently read Guava processing polygon from the full-frame development scan',()=>{
+  const text='обработка: натуральная+лактик'
+  const scan={image:{width:1080,height:1440},items:[{text,score:0.9832482152971728,poly:[[684,738],[983,728],[984,751],[684,761]]}]}
+  expect(collectExperimentalChoices(scan).filter(x=>x.field==='process'||String(x.field)==='processLabelText')).toEqual([
+   {field:'processLabelText',literal:'натуральная+лактик',evidence:text,patch:{processLabelText:'натуральная+лактик'}},
+  ])
+ })
+
+ it('offers the exact unsupported printed compound without classifying it',()=>{
+  const text='обработка: натуральная+лактик'
+  expect(collectExperimentalChoices(result(line(text,100))).filter(x=>x.field==='process'||String(x.field)==='processLabelText')).toEqual([{field:'processLabelText',literal:'натуральная+лактик',evidence:text,patch:{processLabelText:'натуральная+лактик'}}])
+ })
+ it('keeps ambiguous or unlabelled text outside the confirmable processing-description path',()=>{
+  for(const rows of [[line('НАТУРАЛЬНЫЙ ФАНКИ',100)],[line('полумытая',100)],[{...line('обработка: натуральная+лактик',100),score:.6}], [line('обработка: натуральная+лактик',100),line('обработка: полумытая',150)], [line('обработка: натуральная+лактик',100),{...line('обработка: полумытая',150),poly:[]}],[line('обработка: '+ 'ф'.repeat(141),100)]]) expect(collectExperimentalChoices(result(...rows)).filter(x=>String(x.field)==='processLabelText'&&x.patch)).toEqual([])
  })
 })

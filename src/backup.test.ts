@@ -842,3 +842,14 @@ describe('ambiguous incoming identities cannot be silently merged (#133)', () =>
     expect(parseBackupJson('{"recipes":[{"id":"normal","opaque":{"__proto__":1,"constructor":2}}]}')).toMatchObject({recipes:[{id:'normal'}]})
   })
 })
+
+it('round-trips confirmed literal processing text without losing an opaque imported value',()=>{
+ const exact={id:'exact',name:'Guava',createdAt:1,updatedAt:2,processLabelText:'натуральная+лактик'}
+ const opaque={id:'opaque',name:'Future',createdAt:2,processLabelText:{version:2}}
+ const data=sanitizeData({beans:[exact,opaque]})
+ const restored=sanitizeData(parseBackupJson(JSON.stringify(makeBackup(data,mine))))
+ expect(restored.beans).toEqual(data.beans)
+ const merged=mergeData(emptyData(),restored)
+ expect(merged.beans).toHaveLength(data.beans.length)
+ expect(merged.beans).toEqual(expect.arrayContaining(data.beans))
+})

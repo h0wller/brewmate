@@ -202,6 +202,8 @@ export interface BeanProfile {
   /** Label altitude in metres above sea level; a single value has equal bounds. */
   elevationM?: BeanElevationM
   process?: string
+  /** Original label wording, confirmed separately from the classified process. */
+  processLabelText?: string
   roastLevel?: 'light' | 'medium' | 'dark'
   agtron?: number
   photoColor?: string

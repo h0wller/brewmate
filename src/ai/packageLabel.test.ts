@@ -17,3 +17,11 @@ describe('reading a bag before choosing a brewing method', () => {
     expect(buildPackageLabelPrompt()).toContain('Не рассчитывай рецепт')
   })
 })
+
+it('accepts a bounded literal only at the separately confirmed local boundary',()=>{
+  const literal='НАТУРАЛЬНЫЙ ФАНКИ + лактик'
+  const source={name:'Мой лот',processLabelText:literal,process:'natural'}
+  expect(readPackageLabel(source)).not.toHaveProperty('processLabelText')
+  expect(readPackageLabel(source,{confirmedProcessLabelText:true})).toMatchObject({process:'natural',processLabelText:literal})
+  for(const invalid of ['а'.repeat(141),'натуральная\nлактик','полу\tмытая','натуральная\u202e',{},null, '   ']) expect(readPackageLabel({...source,processLabelText:invalid},{confirmedProcessLabelText:true})).not.toHaveProperty('processLabelText')
+})

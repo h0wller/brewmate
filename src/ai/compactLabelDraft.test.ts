@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compactLabelDraft, mergeLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto } from './compactLabelDraft'
+import { compactLabelDraft, mergeLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto, clearUnconfirmedProcess } from './compactLabelDraft'
 
 describe('compact OCR review', () => {
   it('keeps a literal compound heading and only separately stated facts', () => {
@@ -70,4 +70,14 @@ it('does not fill a label from two letters or an isolated guess surrounded by de
   expect(compactLabelDraft('СУ','title').name).toBe('')
   expect(compactLabelDraft('Ae\n\nGreen Coffe\n\n+]').name).toBe('')
   expect(compactLabelDraft('Coffee name: Green Hills\n+]').name).toBe('Green Hills')
+})
+
+it('removes only an earlier unconfirmed OCR processing class before preserving an explicit literal',()=>{
+ const review=mergeLabelReview(emptyLabelReview(),compactLabelDraft('Process: natural'),new Set())
+ expect(review.label.process).toBe('natural')
+ expect(clearUnconfirmedProcess(review,new Set(),new Set()).label.process).toBeUndefined()
+ expect(clearUnconfirmedProcess(review,new Set(['process']),new Set()).label.process).toBe('natural')
+ expect(clearUnconfirmedProcess(review,new Set(),new Set(['process'])).label.process).toBe('natural')
+ const manual=editLabelReview(review,{process:'washed'})
+ expect(clearUnconfirmedProcess(manual,new Set(),new Set()).label.process).toBe('washed')
 })

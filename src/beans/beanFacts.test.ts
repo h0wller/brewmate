@@ -29,3 +29,10 @@ describe('bean facts remain distinct from brew measurements', () => {
     expect(recommend({ ...bean, roastLevel: 'light' }, 'v60').temp).toBeGreaterThan(a.temp)
   })
 })
+
+it('retains a separately confirmed processing description without changing recipe recommendations',()=>{
+ const bean: BeanProfile={id:'literal',name:'Guava',createdAt:1}
+ const record={...bean,processLabelText:'натуральная+лактик'}
+ expect(sanitizeData({beans:[record]}).beans).toEqual([record])
+ expect(recommend(record,'v60')).toEqual(recommend(bean,'v60'))
+})

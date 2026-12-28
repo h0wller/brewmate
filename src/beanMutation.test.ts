@@ -81,3 +81,10 @@ describe('coordinated Bean mutation kernel', () => {
     expect([...store]).toEqual(before)
   })
 })
+
+it('preserves imported malformed literal as opaque data on unrelated edit',()=>{
+ const original={...bean,processLabelText:{future:true}} as unknown as BeanProfile
+ store.set(key,JSON.stringify([original,other]))
+ expect(mutateStoredBean({kind:'edit',expected:original,bean:{...original,name:'Edited'}})).toHaveProperty('beans')
+ expect(readStoredBeans()[0]).toMatchObject({name:'Edited',processLabelText:{future:true}})
+})
