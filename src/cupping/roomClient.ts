@@ -16,6 +16,9 @@ export class RoomCreationError extends Error {}
 export class RoomExpiredError extends Error {
   constructor() { super('Комната больше недоступна или срок её действия истёк.') }
 }
+export class HostEntitlementRequired extends RoomCreationError {
+  constructor() {super('У аккаунта нет действующего права создавать комнаты. Обратитесь к администратору пилота.')}
+}
 export class HostSessionExpired extends RoomCreationError {
   constructor() { super('Сессия истекла. Войдите снова. Настройки комнаты сохранены на экране.') }
 }
@@ -42,7 +45,7 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
     if (method === 'POST' && path === base) {
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'host-session-required') throw new HostSessionExpired()
-      if (problem?.code === 'host-not-allowed') throw new RoomCreationError('У аккаунта нет действующего права создавать комнаты. Обратитесь к администратору пилота.')
+      if (problem?.code === 'host-not-allowed') throw new HostEntitlementRequired()
       if (key && problem?.code === 'room-unavailable') throw new RoomCreationError('Комнаты заняты или сервер недоступен. Попробуйте позже.')
       if (problem?.code === 'host-required') throw new RoomCreationError('Сервер не принял код ведущего. Проверьте, что это код допуска, а не QR или код приглашения гостя.')
       if (problem?.code === 'room-unavailable') throw new RoomCreationError('Не удалось создать комнату. Код мог истечь, уже использоваться или все комнаты сейчас заняты. Проверьте код или попробуйте чуть позже.')
@@ -99,7 +102,7 @@ export async function roomAvailability(signal?:AbortSignal):Promise<{enabled:boo
       auth.publishableKey.startsWith('sb_publishable_') &&
       (/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(auth.url) ||
         (import.meta.env.DEV && auth.url === location.origin && location.hostname === '127.0.0.1'))
-      ? auth : undefined
+      ? {url:auth.url,publishableKey:auth.publishableKey,...(auth.selfServiceGoogle === true ? {selfServiceGoogle:true} : {})} : undefined
     return {hostAuth,enabled:status?.enabled === true,organizerCode:status?.organizerCode === true,groupMethods:status?.groupMethods?.includes('sca-103-2024') ? ['sca-103-2024','sca-104-2024'] : ['sca-104-2024']}
   } catch { return {enabled:false,organizerCode:false,groupMethods:[]} }
 }

@@ -24,7 +24,7 @@ auth=$(docker run -d --name bm-host-auth --network bm-host-qa -p 127.0.0.1:54991
  -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false -e GOTRUE_DISABLE_SIGNUP=true supabase/gotrue:v2.180.0)
 curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:54991/health >/dev/null
-cat experiments/cupping-room/{deployment-storage,host-accounts}.sql - <<'SQL' | docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres
+cat experiments/cupping-room/{deployment-storage,host-accounts,host-self-service}.sql - <<'SQL' | docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres
 insert into bm_cupping_v1.access values (encode(sha256(convert_to(repeat('ab',32),'UTF8')),'hex'));
 SQL
 host_id=$(BM_TEST_SECRET="$secret" node qa/room-cva/provision-host.mjs)
@@ -35,6 +35,8 @@ values (:'host_id'::uuid, now() + interval '14 days')
 on conflict (user_id) do update set expires_at=excluded.expires_at, revoked_at=null;
 SQL
 docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres < qa/room-cva/host-security.sql
+docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres < qa/room-cva/host-self-service-security.sql
+BM_HOST_TEST_DB="$db" bash qa/room-cva/host-self-service-concurrency.sh
 rest=$(docker run -d --network bm-host-qa -p 127.0.0.1:54992:3000 \
   -e PGRST_DB_URI=postgres://postgres@bm-host-db:5432/postgres -e PGRST_DB_ANON_ROLE=anon postgrest/postgrest:v12.2.12)
 curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:54992/ >/dev/null

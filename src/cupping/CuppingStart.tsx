@@ -4,7 +4,8 @@ import './cuppingStart.css'
 import { navigate } from '../useRoute'
 import { readRoomInvite } from './roomInvite'
 import type { HostAuth } from './hostAuth'
-import { HostSessionExpired, RoomCreationError } from './roomClient'
+import { HostSessionExpired, HostEntitlementRequired, RoomCreationError } from './roomClient'
+import { discardHostOAuthReturn, hostOAuthArrival } from './hostOAuthReturn'
 import { normalizeRoomRoster, type RoomMethod, type RoomRoster } from './roomWorkflow'
 
 type CuppingMethod = RoomMethod | 'coe'
@@ -44,22 +45,24 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
   const roomForm = useId()
   const organizerHelp = useId()
   const hintId = useId()
+  const [oauth] = useState(hostOAuthArrival)
+  const [oauthReturning,setOAuthReturning] = useState(oauth?.waiting === true)
   const [inviteError,setInviteError] = useState('')
-  const [method, selectMethod] = useState<CuppingMethod | null>(null)
-  const [together, setTogether] = useState(false)
+  const [method, selectMethod] = useState<CuppingMethod | null>(oauth?.draft?.method ?? null)
+  const [together, setTogether] = useState(!!oauth?.draft)
   const [creating, setCreating] = useState(false)
-  const [lots, setLots] = useState(['', ''])
-  const [target, setTarget] = useState('2')
-  const [error, setError] = useState('')
+  const [lots, setLots] = useState(oauth?.draft?.lots ?? ['', ''])
+  const [target, setTarget] = useState(oauth?.draft?.target ?? '2')
+  const [error, setError] = useState(oauth?.message ?? '')
   const [code, setCode] = useState('')
-  const [hostTastes,setHostTastes] = useState(true)
-  const [participantName,setParticipantName] = useState('')
+  const [hostTastes,setHostTastes] = useState(oauth?.draft?.hostTastes ?? true)
+  const [participantName,setParticipantName] = useState(oauth?.draft?.participantName ?? '')
   const roomMethod = method === 'sca-103-2024' || method === 'sca-104-2024' ? method : null
   const canCreate = Boolean(roomMethod && onCreateRoom && groupMethods.includes(roomMethod))
 
   const [useCode, setUseCode] = useState(false)
   const [account, setAccount] = useState('')
-  const [signing, setSigning] = useState(false)
+  const [signing, setSigning] = useState(oauth?.waiting === true)
   const [showLogin, setShowLogin] = useState(false)
   const withAccount = hostAuth && !useCode
   const needsCode = requiresOrganizerCode && !withAccount
@@ -77,6 +80,36 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     }).catch(() => { if (!disposed) setError('Вход недоступен. Можно использовать код ведущего.') })
     return () => { disposed = true; unsubscribe?.() }
   }, [hostAuth, together])
+
+  useEffect(() => {
+    if (!oauthReturning || checkingRooms) return
+    let disposed = false
+    void (async()=>{
+      if (!hostAuth?.selfServiceGoogle) {
+        discardHostOAuthReturn()
+        return {message:'Вход через Google сейчас недоступен. Настройки комнаты сохранены.'}
+      }
+      const module=await import('./hostAuth')
+      const email=await module.finishRoomGoogle(hostAuth)
+      return email ? {email} : {message:'Вход через Google не завершён. Попробуйте ещё раз. Настройки комнаты сохранены.'}
+    })().then(result=>{
+      if (disposed) return
+      if (result.email) { setAccount(result.email); setError(''); setShowLogin(false) }
+      else setError(result.message ?? 'Вход через Google не завершён.')
+    }).catch(()=>{if(!disposed) setError('Вход через Google недоступен. Попробуйте ещё раз.')})
+      .finally(()=>{if(!disposed){setSigning(false);setOAuthReturning(false)}})
+    return ()=>{disposed=true}
+  },[hostAuth,checkingRooms,oauthReturning])
+
+  async function googleLogin() {
+    if (!hostAuth?.selfServiceGoogle || !roomMethod || signing) return
+    setSigning(true)
+    setError('')
+    try {
+      const module=await import('./hostAuth')
+      await module.beginRoomGoogle(hostAuth,{method:roomMethod,lots,target,hostTastes,participantName})
+    } catch {setError('Не удалось открыть вход через Google. Проверьте соединение и попробуйте снова.');setSigning(false)}
+  }
 
   async function login(form: HTMLFormElement) {
     if (!hostAuth || signing) return
@@ -131,7 +164,8 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
       setCode('')
     } catch (failure) {
       if (failure instanceof HostSessionExpired) { setAccount(''); setShowLogin(true) }
-      setError(failure instanceof RoomCreationError ? failure.message :
+      setError(failure instanceof HostEntitlementRequired && hostAuth?.selfServiceGoogle ?
+        'У аккаунта нет действующего права создавать комнаты. Войдите через Google или используйте допуск пилота.' : failure instanceof RoomCreationError ? failure.message :
         'Не удалось создать комнату. Проверьте соединение и попробуйте снова. Введённые данные сохранены на экране.')
     }
     finally { setCreating(false) }
@@ -139,6 +173,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
 
   return <section className="bmux-lab-group cupping-start" aria-labelledby={title}>
     <h2 id={title}>Начать каппинг</h2>
+    {(!together || !canCreate) && error && <p role="alert">{error}</p>}
     <details className="cp-invite">
       <summary>Вход по приглашению</summary>
       <form className="cp-invite-form" onSubmit={event => {
@@ -231,22 +266,25 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     {hostAuth && <fieldset disabled={creating || signing}>
       <legend>Доступ ведущего</legend>
       {withAccount && <>
-        <p className="small">Только для ведущих пилота. Вход не включает синхронизацию журнала. Гости входят по QR без аккаунта.</p>
+        <p className="small">{hostAuth.selfServiceGoogle ? 'Создайте комнату через аккаунт Google.' : 'Только для ведущих пилота.'} Вход не включает синхронизацию журнала. Гости входят по QR без аккаунта.</p>
         {account ? <>
           <p>Вход выполнен · {account}</p>
           <button type="button" className="chip" onClick={() => void logout()}>Выйти</button>
-        </> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
+        </> : oauthReturning ? <p role="status">Завершаем вход через Google…</p> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
           <label>Почта ведущего<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="btn" type="submit">{signing ? 'Входим…' : 'Войти'}</button>
           <button type="button" className="chip" onClick={() => { setShowLogin(false); setError('') }}>Отмена</button>
-        </form> : <button type="button" className="btn" onClick={() => setShowLogin(true)}>Войти как ведущий</button>}
+        </form> : <>
+          {hostAuth.selfServiceGoogle && <button type="button" className="btn" onClick={()=>void googleLogin()}>Войти через Google</button>}
+          <button type="button" className={hostAuth.selfServiceGoogle ? 'chip' : 'btn'} onClick={() => setShowLogin(true)}>Войти как ведущий</button>
+        </>}
       </>}
       {requiresOrganizerCode && <button type="button" className="chip" onClick={() => {
         setUseCode(!useCode); setCode(''); setError(''); setShowLogin(false)
       }}>{useCode ? 'Использовать аккаунт' : 'Использовать одноразовый код'}</button>}
     </fieldset>}
-      <button form={roomForm + '-setup'} type="submit" className="btn" disabled={creating || signing || (!!withAccount && !account)}>{creating ? 'Создаём комнату…' : 'Создать комнату'}</button>
+      <button form={roomForm + '-setup'} type="submit" className="btn" disabled={creating || signing || oauthReturning || (!!withAccount && !account)}>{creating ? 'Создаём комнату…' : 'Создать комнату'}</button>
       {error && <p role="alert">{error}</p>}
     </div>}
   </section>

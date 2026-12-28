@@ -5,6 +5,9 @@ import './recipe32Study.css'
 if (import.meta.env.VITE_BM_RECIPE_STUDY === '1') document.documentElement.dataset.recipeStudy = 'recipe32'
 import App from './App'
 import { ErrorBoundary } from './ErrorBoundary'
+import { captureHostOAuthReturn } from './cupping/hostOAuthReturn'
+
+captureHostOAuthReturn()
 
 const SharePage = lazy(() => import('./coffeejson/SharePreviewPage').then(module => ({ default: module.SharePreviewPage })))
 const preview = /^\/r\/?$/.test(window.location.pathname)
