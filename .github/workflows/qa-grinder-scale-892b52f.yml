@@ -1,4 +1,4 @@
-name: QA integrated Switch and scale follow-up
+name: QA continuous Enso early layout
 on:
   push:
     branches: ['checkpoint/qa-grinder-scale-892b52f']
@@ -12,46 +12,46 @@ jobs:
       matrix:
         browser: [webkit, chromium]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'b9ab552f53a5dbcd3cdba29df8c6d364f7f404c6'
+          ref: '8c1b86a6d0ecfd2e50a33a3f63c60e596daf42b7'
           persist-credentials: false
-      - name: Verify fixed evidence candidate
+      - name: Verify exact WIP source
         run: |
-          test "$(git rev-parse HEAD)" = "b9ab552f53a5dbcd3cdba29df8c6d364f7f404c6"
-          test "$(git rev-parse HEAD^{tree})" = "1223a000ffd9caa925342a0d1e67c9639fbe01db"
+          test "$(git rev-parse HEAD)" = "8c1b86a6d0ecfd2e50a33a3f63c60e596daf42b7"
+          test "$(git rev-parse HEAD^{tree})" = "e0d59fd77adf5f9f500452ec07bc4301420eb267"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Build exact production presentation
+      - name: Build exact presentation
         env:
           VITE_BM_RECIPE_STUDY: '1'
         run: npm run build
-      - name: Regression of eight prior failures and related timer actions
+      - name: Existing core journey and control regressions
         env:
           VITE_BM_RECIPE_STUDY: '1'
           QA_BROWSER: ${{ matrix.browser }}
         run: |
-          cat > playwright.qa-integrated.config.ts <<'EOF'
+          cat > playwright.qa-enso.config.ts <<'EOF'
           import { defineConfig } from '@playwright/test'
           export default defineConfig({
-            testDir: './e2e', testMatch: '**/{in-cup-trial,v60-offline-repeat,scale-bluefy,live-curve}.pw.ts',
+            testDir: './e2e', testMatch: '**/{in-cup-trial,v60-offline-repeat,same-lot-recipe}.pw.ts',
             workers: 1,retries:0,reporter:'list',
             use:{baseURL:'http://127.0.0.1:4173',browserName:process.env.QA_BROWSER as 'webkit'|'chromium',trace:'retain-on-failure',screenshot:'only-on-failure',serviceWorkers:'allow'},
             webServer:{command:'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:false,timeout:120_000}
           })
           EOF
-          npx playwright test -c playwright.qa-integrated.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|guided timer focus keeps|study live curve disclosure|scale pairing offers|scale GATT boundary|non-Apple|timer control (Switch completion|reset requires|reconnect cannot|future mass target)' --output=qa-integrated-on
+          npx playwright test -c playwright.qa-enso.config.ts --grep 'shared recipe to local cup and Enso|weak Switch cup gets automatic advice|guided timer focus keeps|study live curve disclosure|journal grind stays' --output=qa-enso-early
       - name: Upload evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-integrated-on-b9ab552-${{ matrix.browser }}
-          path: qa-integrated-on/
+          name: qa-enso-early-8c1b86a-${{ matrix.browser }}
+          path: qa-enso-early/
           retention-days: 1
           if-no-files-found: ignore
