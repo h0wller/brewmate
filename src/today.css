@@ -211,3 +211,17 @@ main:where(:not(:has(.today))) { max-width: 532px; margin-inline: auto; }
 
 /* The initial bean entry is a secondary choice; its actual form save remains primary. */
 [data-recipe-study] .today-workspace[data-first-cup] .first-bag > .btn {background:transparent;color:var(--bmux-text);border-color:#69766a}
+
+/* Give the first cup and its alternatives room without crowding short screens. */
+@media (max-width: 360px) {
+  [data-recipe-study] .today-workspace[data-first-cup]:not(:has(.first-bag form)) {
+    --today-space: clamp(0px, (100svh - 528px - env(safe-area-inset-bottom)) / 10, 4px);
+    gap: calc(8px + var(--today-space));
+  }
+  [data-recipe-study] .today-workspace[data-first-cup] .first-bag.card {
+    padding-block: calc(10px + var(--today-space, 0px));
+  }
+  [data-recipe-study] .today-workspace[data-first-cup] .today-shortcuts {
+    padding-block-start: calc(5px + var(--today-space, 0px));
+  }
+}
