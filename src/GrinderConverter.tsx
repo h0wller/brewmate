@@ -97,7 +97,7 @@ export function GrinderConverter({
               style={look({ fontSize: 12, padding: '3px 8px' })}
               onClick={() => setFromRedClix(r => !r)}
             >
-              {fromRedClix ? '🔴 Red Clix рецепта (×2)' : '⚪️ Обычная ось C40'}
+              {fromRedClix ? (transfer ? 'Red Clix у источника (×2)' : '🔴 Red Clix рецепта (×2)') : (transfer ? 'Обычная ось C40' : '⚪️ Обычная ось C40')}
             </button>
           </div>
         )}

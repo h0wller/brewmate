@@ -237,9 +237,9 @@ export function GrinderSettings({ profile, confirmedRaw, onChange, onBack, onOpe
           <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" /></svg>
           <label>
             <span className="lbl">{SIZE_LABEL[size]}</span>
-            <input key={size} ref={valueInput} value={value} maxLength={80} onChange={e => setCal(size, e.target.value)}
+            <input key={size} ref={valueInput} value={value} maxLength={80} aria-label={SIZE_LABEL[size]} aria-describedby={`${sizeId}-unit`} onChange={e => setCal(size, e.target.value)}
               placeholder={drogheria ? 'напр. 6.1' : unit === 'кл.' ? 'напр. 22' : 'как на шкале'} />
-            <span className="grinder-unit">{scaleWord}</span>
+            <span className="grinder-unit" id={`${sizeId}-unit`}>{scaleWord}</span>
           </label>
         </div>
         <p className="small" aria-live="polite">{!value ? 'Пока пусто. Впиши свою настройку, как считаешь её на кофемолке.'
