@@ -28,6 +28,23 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
   cup: BrewLog; pendingDeletion: boolean; onSaved?: () => void; studySurface?: boolean
 }) {
   const title = useId()
+  const [adding, setAdding] = useState(false)
+  const formVisible = !studySurface || adding
+  const addButton = useRef<HTMLButtonElement>(null)
+  const tdsInput = useRef<HTMLInputElement>(null)
+  const focusAdd = useRef(false)
+  useLayoutEffect(() => {
+    if (!formVisible && focusAdd.current) {
+      focusAdd.current = false
+      addButton.current?.focus({ preventScroll: true })
+      addButton.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  }, [formVisible])
+  const collapse = () => {
+    if (!studySurface) return
+    focusAdd.current = true
+    setAdding(false)
+  }
   const safeSaveAvailable = canUseJournalMutation()
   const suggestedDose = Number.isFinite(cup.doseG) && cup.doseG > 0 ? String(cup.doseG) : ''
   const [values, setValues] = useState(empty)
@@ -137,6 +154,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice('Замер сохранён на устройстве.')
+      collapse()
       onSaved?.()
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Замер не сохранён.')
@@ -170,6 +188,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       setHistory(readExtractionHistory(cup)); setValues(empty); setDoseOverride(null); setDoseConfirmedFor('')
       notifyExtractionHistoryChanged()
       setNotice('Замер с R2 сохранён на устройстве.')
+      collapse()
       onSaved?.()
       r2.reset()
     } catch (reason) {
@@ -190,7 +209,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
         const missingInput = !measurement.actualDryDose && !measurement.beverageMass
           ? 'фактическую дозу и массу напитка' : !measurement.actualDryDose ? 'фактическую дозу' : 'массу напитка'
         return <li key={r.id}>Замер {i + 1}: TDS {formatMeasurementNumber(reading.tdsPercent)}% ({source}); {yieldPercent === undefined ? 'EY не рассчитано' : 'расчётный EY ' + formatMeasurementNumber(yieldPercent) + '%'}
-          {yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
+          {!studySurface && yieldPercent === undefined && <span className="small extraction-ey-hint">{missingMasses
             ? `Для нового замера с EY укажите ${missingInput}.`
             : 'Для нового замера с EY проверьте фактические массы.'}</span>}
         </li>
@@ -198,7 +217,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
     </ul>
   return <section aria-labelledby={title} className={'extraction-entry log-view-section' + (studySurface ? ' extraction-study' : '')}>
     <h2 id={title}>{studySurface ? 'Замер TDS и EY' : 'Экстракция'}</h2>
-    <p id={title + '-help'} className="small">TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
+    <p id={title + '-help'} className="small" hidden={!formVisible}>TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     {studySurface && !history.warning && <>
@@ -210,12 +229,28 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
       {history.unanchored && history.records.length > 0 &&
         <p className="small">Есть старые замеры без подтверждённой привязки к этой чашке; они не показаны.</p>}
     </>}
-    <form ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
+    {studySurface && !formVisible && <>
+      {draftActive && <p className="small">Черновик не сохранён.</p>}
+      <button ref={addButton} type="button" className="btn secondary" style={{ minHeight: 44 }}
+        aria-expanded={false} aria-controls={title + '-form'}
+        disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)}
+        onClick={() => {
+          setAdding(true)
+          requestAnimationFrame(() => {
+            if (error) revealError(errorAlert.current)
+            else {
+              tdsInput.current?.focus({ preventScroll: true })
+              tdsInput.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
+            }
+          })
+        }}>Добавить замер</button>
+    </>}
+    <form id={title + '-form'} hidden={!formVisible} ref={measurementForm} aria-labelledby={title} aria-describedby={title + '-help'} onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={!safeSaveAvailable || busy || pendingDeletion || Boolean(history.warning)} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
         <legend className="extraction-legend">Ручной замер</legend>
         <div className="extraction-fields">
           <label>TDS напитка, %
-            <input className="select" name="tds" type="text" inputMode="decimal" required maxLength={24}
+            <input ref={tdsInput} className="select" name="tds" type="text" inputMode="decimal" required maxLength={24}
               value={values.tds} onChange={event => {
                 change()
                 const tds = event.currentTarget.value
@@ -294,6 +329,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion, onSaved, studySurfa
           </fieldset>
         </details>
       </fieldset>
+      {studySurface && <button type="button" className="btn secondary" style={{ minHeight: 44 }}
+        aria-expanded={true} aria-controls={title + '-form'} disabled={busy} onClick={collapse}>Свернуть</button>}
     </form>
     {error && <p ref={errorAlert} role="alert" tabIndex={-1}>{error}</p>}
     {notice && <p role="status">{notice}</p>}

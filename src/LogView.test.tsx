@@ -164,6 +164,7 @@ describe('LogView study measurement surface', () => {
     expect(decision).toBeGreaterThan(taste)
     expect(measurement).toBeGreaterThan(decision)
     expect(html).toContain('extraction-study')
+    expect(html).toContain('Добавить замер')
     expect(html).not.toContain('<summary>Измерения TDS и EY</summary>')
   })
 
