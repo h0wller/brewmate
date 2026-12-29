@@ -279,6 +279,8 @@ for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${wid
  await page.getByRole('button',{name:'Водянисто',exact:true}).click()
  await section(page).getByRole('button',{name:'Да',exact:true}).click()
  await expect(section(page)).toContainText('Цель: Плотнее тело')
+ await expect(section(page).getByRole('group',{name:'Что было на самом деле'})).toHaveCount(0)
+ await expect(section(page).getByText(/Сопоставимое время не подтверждено/)).toBeVisible()
  const next=section(page).getByRole('button',{name:'Попробовать этот вариант',exact:true})
  await expect(next).toBeInViewport({ratio:1})
  const bottom=async()=>{const box=(await next.boundingBox())!;return box.y+box.height}

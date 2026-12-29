@@ -165,3 +165,45 @@ it('legacy reference alone cannot supply an exact historical link',()=>{
   localStorage.removeItem('brewmate.trial-source.v1.r-b')
   expect(match({...b,reference:{sourceLogId:'a',sourceRating:5}},[base,{...b,reference:{sourceLogId:'a',sourceRating:5}}])).toEqual([])
 })
+
+it('historical pour matching requires exact retained steps and no extra water target', () => {
+  const next=makeTrial(repeatPlanFromLog(base)!,'more','r-pour',456,'pourSteps')!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'pour',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  for (const other of [
+    {...prior,steps:prior.steps.map((step,i)=>i===1?{...step,futureInstruction:'opaque'}:step)},
+    {...prior,waterTrialTarget:prior.waterPlan},
+  ]) expect.soft(triedCups(next,base,[base,other]), JSON.stringify(other)).toEqual([])
+})
+
+it('historical water experiment remains recognized when the same recorded target is retained', () => {
+  const target={name:'Другая вода',gh:70,alkalinity:40,tds:120}
+  const next=makeTrial(repeatPlanFromLog(base)!,target,'r-water',456,'waterPlan',undefined,base.waterSnapshot)!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'water',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  expect(triedCups(next,base,[base,{...prior,waterTrialTarget:undefined}])).toEqual([])
+})
+
+it('historical equivalence refuses opaque water fields instead of normalizing them away', () => {
+  const next=makeTrial(repeatPlanFromLog(base)!,'more','r-pour',456,'pourSteps')!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'pour',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  const opaque={...base.waterPlan!,futureMixInstruction:123}
+  for (const other of [{...prior,waterPlan:opaque},{...prior,waterSnapshot:opaque}])
+    expect.soft(triedCups(next,base,[base,other]), JSON.stringify(other)).toEqual([])
+  const opaqueSource={...base,waterSnapshot:opaque}
+  expect.soft(triedCups(next,opaqueSource,[opaqueSource,prior])).toEqual([])
+  // An explicit legacy volume marker is the same known representation, not an opaque instruction.
+  const legacy={...prior,waterPlan:{...base.waterPlan!,unit:'volume'},waterSnapshot:{...base.waterSnapshot!,unit:'volume'}} as unknown as BrewLog
+  expect(triedCups(next,base,[base,legacy])).toEqual([legacy])
+  const target={name:'Другая вода',gh:70,alkalinity:40,tds:120}
+  const waterNext=makeTrial(repeatPlanFromLog(base)!,target,'r-water',456,'waterPlan',undefined,base.waterSnapshot)!
+  expect(linkSource(waterNext.id,base)).toBeTypeOf('function')
+  const waterPrior=recorded({...base,...waterNext,id:'water',recipeId:waterNext.id,createdAt:base.createdAt+1000})
+  expect(triedCups(waterNext,base,[base,waterPrior])).toEqual([waterPrior])
+  const opaqueTarget={...target,futureMixInstruction:123}
+  expect.soft(triedCups({...waterNext,waterTrialTarget:opaqueTarget},base,[base,{...waterPrior,waterTrialTarget:opaqueTarget}])).toEqual([])
+})

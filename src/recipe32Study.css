@@ -83,11 +83,10 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-masthead .enso-actor {width:44px;height:44px;color:#33443e;flex:none}
 [data-recipe-study] .enso-actor .enso-breath,[data-recipe-study] .enso-actor .enso-eye {animation:none!important}
 [data-recipe-study] .study-parameters {
- --bmux-text:#f7f5ea;--bmux-muted:#c6d0c3;--bmux-panel:#283830;--bmux-border:#68776c;
- background:#18211f;color:#f7f5ea;border:1px solid #18211f;border-radius:4px 26px 4px 4px
+ border-radius:4px 26px 4px 4px
 }
-[data-recipe-study] .study-parameters input {background:#25342e;color:#f7f5ea;border-color:#68776c}
-[data-recipe-study] .study-parameters .row label {color:#c6d0c3}
+[data-recipe-study] .study-parameters input {background:var(--bmux-surface);color:var(--bmux-text);border-color:var(--bmux-border)}
+[data-recipe-study] .study-parameters .row label {color:var(--bmux-muted)}
 [data-recipe-study] .study-parameters .numGrid input {font:500 27px/1.1 Georgia,serif}
 [data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) {display:grid;grid-template-columns:1fr 64px minmax(0,110px);gap:6px}
 [data-recipe-study] .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) .chip {padding-inline:6px;font-size:12px}
@@ -150,7 +149,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .study-parameters > p {font-size:13px;margin:6px 0;color:#d4ded0}
 [data-recipe-study] .study-title-edit {margin-block:4px;border-block-start:1px solid #68776c}
 [data-recipe-study] .study-title-edit summary {min-height:44px;align-content:center;font-size:13px;font-weight:500;color:#d4ded0}
-[data-recipe-study] .study-parameters .chip.on {background:#25342e;color:#f7f5ea;border:1px solid #8a998e}
+[data-recipe-study] .study-parameters .chip.on {background:var(--bmux-accent);color:var(--bmux-on-accent);border-color:var(--study-accent-border)}
 [data-recipe-study] .study-save-row {padding:0;margin:0}
 [data-recipe-study] .study-save-row .btn {margin:0;width:100%;min-height:50px}
 [data-recipe-study] .study-save-error {color:var(--bmux-error)}
@@ -395,7 +394,7 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] main:has(.guided-timer-page) .study-masthead {display:none}
 [data-recipe-study] .guided-timer-page .timer-links {border-bottom:1px solid var(--bmux-border);margin-block-end:6px;min-height:44px}
 [data-recipe-study] .guided-timer-page .timer-links .back {color:var(--bmux-text)}
-[data-recipe-study] .guided-timer-page .timer-links .chip {background:transparent;color:var(--bmux-text);border:1px solid var(--bmux-border)}
+[data-recipe-study] .guided-timer-page .timer-links .chip {background:transparent;color:var(--bmux-text);border:1px solid var(--bmux-border);justify-self:end;inline-size:fit-content;max-inline-size:100%;min-inline-size:44px}
 [data-recipe-study] .guided-timer-page h1 {margin:6px 0}
 [data-recipe-study] .guided-timer-page .timer-summary {margin:0 0 4px;font-size:12px;line-height:1.2;color:var(--bmux-muted)}
 [data-recipe-study] .guided-timer-page .timer-summary .meta {font-size:12px}

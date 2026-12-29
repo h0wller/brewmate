@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
+import { pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
+import { createBrewLogProvenance } from './provenance'
 import { largestClosedPour } from './switchCapacity'
 import { switchPlanSummary } from './compare'
 
@@ -501,4 +502,108 @@ it('offers a one-variable Moccamaster grind trial without inventing a dial conve
   const known={...original,grind:{...original.grind,grinder:{...original.grind.grinder,profileId:'01234567-1234-4321-8123-456789abcdef',label:'Моя Drogheria'}}}
   expect(makeTrial(known,'6.3','new',456,'grind',other,undefined,true)).toBeUndefined()
   expect(makeTrial(known,'6.3','new',456,'grind',known.grind.grinder)?.grindTrial).toBe(true)
+})
+
+
+const timingPlan = { ...plan, steps: [{duration:45,pourTo:45},{duration:45,pourTo:150},{duration:90,pourTo:250}] }
+const timedCup = (durationS: number): BrewLog => {
+  const log = {...cup,recipeId:'timing-source',steps:timingPlan.steps,durationS}
+  return {...log,provenance:createBrewLogProvenance(log,123)}
+}
+it.each([[3, 'early'], [90, 'early'], [91,'ordinary'], [180, 'ordinary'], [269, 'ordinary'], [270, 'overrun'], [780, 'overrun'], [960, 'overrun']] as const)
+('compares a known timer duration %s with the saved plan, not with contact time', (timerS, kind) => {
+  expect(assessTasteTiming(timedCup(timerS), timingPlan)).toEqual({kind, planS:180, timerS})
+})
+it('does not promote missing, estimated, invalid or future timer evidence to a confirmed overrun', () => {
+  for (const log of [
+    {...cup,durationS:780}, timedCup(0), timedCup(NaN),
+    {...timedCup(780),provenance:{version:1,fields:{durationS:{kind:'estimated',estimatedAtMs:123,method:'unknown',version:'1',inputs:[]}}}} as BrewLog,
+    {...timedCup(780),provenance:{version:1,fields:{durationS:{kind:'timer',clock:'other',capturedAtMs:123}}}} as unknown as BrewLog,
+    {...timedCup(780),provenance:{version:2,fields:timedCup(780).provenance?.fields}} as unknown as BrewLog,
+  ]) expect(assessTasteTiming(log,timingPlan)).toEqual({kind:'unknown'})
+})
+it('major timer overrun takes precedence over a numeric strength proposal, but ordinary and unknown are not promoted to physical timing', () => {
+  const goal = {liked:[],improve:'too-strong'} as const
+  expect(proposeTasteTrial(timingPlan,{...goal,liked:[]},undefined,assessTasteTiming(timedCup(780),timingPlan))).toMatchObject({kind:'none',repeatTiming:true,title:'Сначала повтори исходный план'})
+  expect(proposeTasteTrial(timingPlan,{...goal,liked:[],flow:'timer-left-running'},undefined,{kind:'ordinary',planS:180,timerS:180})).toMatchObject({kind:'none',repeatTiming:true})
+  expect(proposeTasteTrial(timingPlan,{...goal,liked:[],flow:'slow'},undefined,{kind:'overrun',planS:180,timerS:780})).toMatchObject({kind:'none',title:'Сначала уточни, что изменилось во вкусе'})
+  for(const timing of [{kind:'ordinary',planS:180,timerS:180} as const,{kind:'unknown'} as const])
+    expect(proposeTasteTrial(timingPlan,{...goal,liked:[]},undefined,timing)).toMatchObject({kind:'trial',field:'doseG',value:14.3})
+})
+it('only explicit actual flow and matching sensory evidence permit a directional V60 trial on the same grinder', () => {
+  const grinder = {id:'timemore-c3-esp',label:'Моя кофемолка',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const source = {...timingPlan,grind:{size:'medium' as const,grinder,setting:'24 клика'}}
+  const timing = {kind:'overrun',planS:180,timerS:780} as const
+  const slow = {liked:[],improve:'bitter',flow:'slow'} as const
+  const fast = {liked:[],improve:'sour',clarify:'sharp',flow:'fast'} as const
+  expect(proposeTasteTrial(source,{...slow,liked:[]},grinder,timing)).toMatchObject({kind:'manual-grind',field:'grind',was:'24 клика',actionLabel:'Заварить пробу · помол крупнее'})
+  expect(proposeTasteTrial(source,{...fast,liked:[]},grinder,timing)).toMatchObject({kind:'manual-grind',field:'grind',actionLabel:'Заварить пробу · помол мельче'})
+  expect(proposeTasteTrial(source,{...fast,liked:[]},grinder,{kind:'ordinary',planS:180,timerS:181})).toMatchObject({kind:'manual-grind',actionLabel:'Заварить пробу · помол мельче'})
+  expect(proposeTasteTrial(source,{...slow,liked:[],flow:'unknown'},grinder,timing)).toMatchObject({kind:'none',repeatTiming:true})
+  expect(proposeTasteTrial(source,{...slow,liked:[]},{...grinder,profileId:'01234567-1234-4321-8123-456789abcdee'},timing)).toMatchObject({kind:'none',title:'Сначала нужна исходная настройка помола'})
+  expect(proposeTasteTrial(source,{...fast,liked:[],clarify:'soft'},grinder,timing)).toMatchObject({kind:'none'})
+  expect(proposeTasteTrial({...source,method:'hario-switch'},{...slow,liked:[]},grinder,timing)).toMatchObject({kind:'none'})
+  expect(makeTrial(source,'26 кликов','next',200,'grind',grinder)).toMatchObject({doseG:source.doseG,waterG:source.waterG,tempC:source.tempC,steps:source.steps,grind:{...source.grind,setting:'26 кликов'}})
+})
+
+
+it('no plan comparison if steps were edited or cannot be projected losslessly', () => {
+  const edited=timedCup(780)
+  edited.provenance!.fields!.steps={kind:'user_edited',capturedAtMs:124}
+  expect(assessTasteTiming(edited,timingPlan)).toEqual({kind:'unknown'})
+  const opaque=timedCup(780)
+  opaque.steps=opaque.steps.map((step,i)=>i===0?{...step,futureInstruction:'opaque'}:step)
+  expect(assessTasteTiming(opaque,timingPlan)).toEqual({kind:'unknown'})
+})
+it('recognizes only exact reproduced pour trials, never edited or completed pending recipes', () => {
+  const source=timedCup(180)
+  const before=repeatPlanFromLog(source)!
+  const recipe=makeTrial(before,'more','pour-1',456,'pourSteps')!
+  expect(recipe.steps).toHaveLength(4)
+  expect({...recipe,steps:before.steps}).toMatchObject({...before,title:recipe.title})
+  expect(linkSource(recipe.id,source)).toBeTypeOf('function')
+  expect(pourTrialDirection(before,repeatPlanFromLog(recipe))).toBe('more')
+  expect(unfinishedTrials(source,[recipe],[source])).toEqual([recipe])
+  expect(unfinishedTrials(source,[{...recipe,tempC:recipe.tempC+1}],[source])).toEqual([])
+  expect(unfinishedTrials(source,[recipe],[source,{...source,id:'child',recipeId:recipe.id}])).toEqual([])
+  expect(unfinishedTrials(source,[recipe,recipe],[source])).toEqual([])
+  expect(isLinkedGrindTrial(recipe,[source])).toBe(false)
+  const edited={...source,provenance:{...source.provenance!,fields:{...source.provenance!.fields,steps:{kind:'user_edited' as const,capturedAtMs:124}}}}
+  expect(unfinishedTrials(edited,[recipe],[edited])).toEqual([])
+})
+
+it('pending pours reject a second water target or lossy grind, steps and planned water', () => {
+  const source = {...timedCup(180), grind:{setting:'22'}, waterPlan:{name:'Своя',gh:60,alkalinity:40,tds:100}}
+  const recipe = makeTrial(repeatPlanFromLog(source)!,'more','pour-lossless',456,'pourSteps')!
+  expect(linkSource(recipe.id,source)).toBeTypeOf('function')
+  expect(unfinishedTrials(source,[recipe],[source])).toEqual([recipe])
+  for (const edited of [
+    {...recipe,waterTrialTarget:source.waterPlan},
+    {...recipe,waterTrialTarget:{name:'Other'}},
+    {...recipe,grind:{...recipe.grind,futureAdjustment:'opaque'}},
+    {...recipe,steps:recipe.steps.map((step,i)=>i===1?{...step,futureInstruction:'opaque'}:step)},
+    {...recipe,waterPlan:{...source.waterPlan,futureWaterInstruction:'opaque'}},
+  ]) expect.soft(unfinishedTrials(source,[edited],[source]), JSON.stringify(edited)).toEqual([])
+  const priorWaterTrial = {...source,waterTrialTarget:source.waterPlan}
+  expect(unfinishedTrials(priorWaterTrial,[recipe],[priorWaterTrial])).toEqual([recipe])
+  expect(unfinishedTrials(priorWaterTrial,[{...recipe,waterTrialTarget:source.waterPlan}],[priorWaterTrial])).toEqual([])
+})
+
+it('normal actual V60 flow plus specific sensory intent supports a one-degree planned hypothesis only',()=>{
+  const p={...timingPlan,tempC:93}
+  const ordinary={kind:'ordinary',planS:180,timerS:180} as const
+  for(const [improve,clarify,target] of [['bitter',undefined,92],['astringent',undefined,92],['sour','sharp',94]] as const) {
+    const answers={liked:[],improve,clarify,flow:'normal' as const}
+    expect(proposeTasteTrial(p,answers,undefined,ordinary)).toMatchObject({kind:'trial',field:'tempC',value:target,why:expect.stringContaining('гипотеза')})
+    const trial=makeTrial(p,target,'temperature',123,'tempC')!
+    expect({...trial,tempC:p.tempC}).toMatchObject({...p,title:trial.title})
+    for (const timing of [{kind:'unknown'},{kind:'early',planS:180,timerS:5},{kind:'overrun',planS:180,timerS:780}] as const)
+      expect(proposeTasteTrial(p,answers,undefined,timing)).not.toMatchObject({kind:'trial',field:'tempC'})
+    expect(proposeTasteTrial({...p,tempC:0},answers,undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
+    expect(proposeTasteTrial({...p,tempC:101},answers,undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
+    expect(proposeTasteTrial({...p,method:'hario-switch'},answers,undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
+    expect(proposeTasteTrial(p,{...answers,flow:undefined},undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
+  }
+  expect(proposeTasteTrial(p,{liked:[],improve:'too-strong',flow:'normal'},undefined,ordinary)).toMatchObject({kind:'trial',field:'doseG'})
+  expect(proposeTasteTrial(p,{liked:[],improve:'sour',clarify:'soft',flow:'normal'},undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
 })

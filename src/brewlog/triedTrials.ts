@@ -15,9 +15,11 @@ function knownWater(value: unknown) {
   if (raw.unit !== undefined && raw.unit !== 'volume' && raw.unit !== 'mass') return
   if (mass ? snapshot.ghMgKg === undefined || snapshot.alkalinityMgKg === undefined
     : snapshot.gh === undefined || snapshot.alkalinity === undefined || snapshot.tds === undefined) return
-  for (const key of ['gh','alkalinity','tds','ghMgKg','alkalinityMgKg','mix','massMix'] as const) {
-    if (raw[key] !== undefined && snapshot[key] === undefined) return
-  }
+  // Historical explicit volume markers are a known equivalent encoding.
+  // Every other retained raw property, including nested mixing instructions,
+  // must survive the projection before it can establish an exact match.
+  const canonical = raw.unit === 'volume' ? {...raw, unit: undefined} : raw
+  if (stableJson(canonical) !== stableJson(snapshot)) return
   return snapshot
 }
 
@@ -33,6 +35,7 @@ function completePlan(cup: BrewLog | RepeatPlan) {
       !validRoastDate(plan.beanRoastDate) || plan.tempC <= 0 || plan.tempC > 100 ||
       !plan.grind?.setting || !sameGrinderProfile(plan.grind.grinder,plan.grind.grinder) ||
       hasHiddenGrindFieldsInObject(cup.grind) || !knownWater(cup.waterPlan) ||
+      stableJson(cup.steps) !== stableJson(plan.steps) ||
       plan.steps.at(-1)?.pourTo !== plan.waterG ||
       (plan.method === 'hario-switch' && plan.steps.some(step => !step.valve))) return
   return plan
@@ -62,7 +65,8 @@ function knownProvenance(cup: BrewLog) {
 
 function validCup(cup: BrewLog) {
   return typeof cup.id === 'string' && !!cup.id && Number.isFinite(cup.createdAt) && Number.isFinite(cup.startedAt) &&
-    Number.isFinite(cup.durationS) && cup.durationS > 0 && knownProvenance(cup) && !!completePlan(cup) && !!knownWater(cup.waterSnapshot)
+    Number.isFinite(cup.durationS) && cup.durationS > 0 && knownProvenance(cup) && !!completePlan(cup) && !!knownWater(cup.waterSnapshot) &&
+    (cup.waterTrialTarget === undefined || !!knownWater(cup.waterTrialTarget))
 }
 
 /** Absent parent is distinct from invalid evidence. An orphan cannot become a root. */
@@ -122,14 +126,18 @@ function samePlan(next: RepeatPlan, cup: RepeatPlan) {
 }
 
 /** Completed cups of this series with an exact known plan and actual water record. */
-export function triedCups(next: RepeatPlan, source: BrewLog, journal: BrewLog[]) {
+export function triedCups(next: RepeatPlan & Pick<BrewLog, 'waterTrialTarget'>, source: BrewLog, journal: BrewLog[]) {
   const candidate = completePlan(next)
   const actual = knownWater(source.waterSnapshot)
-  if (!candidate || !actual || !validCup(source)) return []
+  const target = knownWater(next.waterTrialTarget)
+  if (!candidate || !actual || !validCup(source) ||
+      (next.waterTrialTarget !== undefined && !target)) return []
   return series(source, journal).filter(cup => {
     const plan = completePlan(cup)
     const water = knownWater(cup.waterSnapshot)
-    return !!plan && !!water && stableJson(actual) === stableJson(water) && samePlan(candidate, plan)
+    return !!plan && !!water && stableJson(actual) === stableJson(water) && samePlan(candidate, plan) &&
+      (target === undefined ? cup.waterTrialTarget === undefined :
+        stableJson(target) === stableJson(knownWater(cup.waterTrialTarget)))
   }).sort((a, b) => b.startedAt - a.startedAt || a.id.localeCompare(b.id))
 }
 

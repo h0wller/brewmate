@@ -1,7 +1,7 @@
 /* Recipe editor, production study look only: paper sheet, dark working cards, yellow readings. */
-[data-recipe-study] .recipeEditor :is(.recipe-steps, .study-context) {
-  --bmux-text:#f7f5ea; --bmux-muted:#c6d0c3; --bmux-surface:#25342e; --bmux-bg:#25342e;
-  --bmux-panel:#283830; --bmux-border:#68776c; --bmux-accent:var(--study-yellow); --bmux-on-accent:#18211f;
+[data-recipe-study] .recipeEditor :is(.study-parameters, .recipe-steps, .study-context) {
+  --bmux-text:var(--study-reading); --bmux-muted:var(--study-dark-muted); --bmux-surface:#25342e; --bmux-bg:#25342e;
+  --bmux-panel:#283830; --bmux-border:var(--study-dark-rule); --bmux-accent:var(--study-yellow); --bmux-on-accent:var(--study-dark);
   --bmux-error:#ffb4a6;
   background:var(--study-dark); color:var(--study-reading); border-color:var(--study-dark);
 }
@@ -30,6 +30,7 @@
 [data-recipe-study] .recipeEditor .re-valve { font-weight:650; }
 .recipeEditor .stepRow[hidden] { display:none; }
 [data-recipe-study] .recipeEditor .numGrid { align-items:end; }
+[data-recipe-study] .recipeEditor .study-parameters :is(button,input):focus-visible { outline-color:var(--bmux-accent); }
 [data-recipe-study] .recipeEditor .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) { grid-template-columns:minmax(0,1fr) 88px; }
 [data-recipe-study] .recipeEditor .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) input { width:100%; }
 [data-recipe-study] .recipeEditor .study-parameters .row:has([aria-label="Пропорция воды к кофе"]) .chip { grid-column:1/-1; }

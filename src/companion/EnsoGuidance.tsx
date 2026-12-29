@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { EXTRACTION_HISTORY_CHANGED } from '../extraction/history'
 import type { BrewLog, Recipe } from '../types'
 import type { BeanRecipeSelection } from './types'
@@ -10,6 +10,7 @@ import { calculateCupExtraction, readExtractionMeasurement } from '../extraction
 import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import { loadSkillLevel, showHints, SKILL_LEVEL_CHANGED } from './level'
 import './enso.css'
+import { useLivingEnsoHelpTarget } from './LivingEnsoCue'
 
 export type EnsoHint = { message: string; detail?: string }
 
@@ -74,9 +75,11 @@ export function EnsoGuidance({ readHint }: { readHint: () => EnsoHint | null }) 
     return hint ? JSON.stringify(hint) : ''
   }, () => '')
   const [dismissed, setDismissed] = useState('')
+  const help = useRef<HTMLElement>(null)
+  useLivingEnsoHelpTarget(help, !!snapshot && snapshot !== dismissed)
   if (!snapshot || snapshot === dismissed) return null
   const hint = JSON.parse(snapshot) as EnsoHint
-  return <aside className="enso-guidance" aria-label="Подсказка Enso">
+  return <aside ref={help} className="enso-guidance" aria-label="Подсказка Enso">
     <div className="enso-heading"><strong>Enso</strong><button type="button" aria-label="Скрыть подсказку Enso" onClick={() => setDismissed(snapshot)}>Скрыть</button></div>
     <p>{hint.message}</p>
     {hint.detail && <details><summary>Почему</summary><p className="small">{hint.detail}</p></details>}

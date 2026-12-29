@@ -112,3 +112,61 @@ for (const width of [320, 390]) {
     expect((await stored()).waterPlan).toEqual(recipe('moccamaster').waterPlan)
   })
 }
+
+// Follow the same timer -> settings entry the owner uses. Contrast is based on
+// computed foreground/background in both states, not class names alone.
+for (const width of [320, 390]) for (const colorScheme of ['light', 'dark'] as const) {
+  test(`timer settings preserve palette and readable ratio toggle ${width}px ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.emulateMedia({ colorScheme })
+    const r = { id: 'r', title: 'V60 · Проверка редактора', method: 'v60', doseG: 15, waterG: 240, tempC: 93, createdAt: 1,
+      steps: [{ duration: 40, pourTo: 45, note: 'Блуминг' }, { duration: 140, pourTo: 240, note: 'Заливка' }] }
+    await page.addInitScript(r => {
+      if (!localStorage.getItem('brewmate.recipes.v1')) localStorage.setItem('brewmate.recipes.v1', JSON.stringify([r]))
+    }, r)
+    await page.goto('/#/brew/r')
+    const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await consent.isVisible()) await consent.click()
+    const edit = page.getByRole('button', { name: /Изменить рецепт/ })
+    await expect(edit).toBeVisible()
+    const button = await edit.boundingBox()
+    expect(button!.height).toBeGreaterThanOrEqual(44)
+    expect(button!.width).toBeGreaterThanOrEqual(44)
+    // Secondary utility should be sized to its text, not the flexible header column.
+    const contentWidth = await edit.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el)
+      const style = getComputedStyle(el)
+      return range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+    })
+    expect(button!.width).toBeLessThanOrEqual(Math.max(44, contentWidth) + 2)
+    const bodyPalette = () => page.locator('body').evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])
+    const palette = await bodyPalette()
+    const stored = () => page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+    const raw = await stored()
+    await page.getByRole('button', { name: 'Указать настройку', exact: true }).click()
+    await expect(page.locator('.recipeEditor')).toBeVisible()
+    expect(await bodyPalette()).toEqual(palette)
+    const contrast = async () => page.getByRole('button', { name: /Доза и вода (связаны|независимы)/ }).evaluate(el => {
+      const style = getComputedStyle(el)
+      const luminance = (color: string) => {
+        const rgb = color.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(Number)
+        return rgb.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+      }
+      const l = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a)
+      return (l[0] + 0.05) / (l[1] + 0.05)
+    })
+    const lock = page.getByRole('button', { name: /Доза и вода связаны/ })
+    await expect(lock).toHaveAttribute('aria-pressed', 'true')
+    expect(await contrast()).toBeGreaterThanOrEqual(4.5)
+    await lock.click()
+    const unlocked = page.getByRole('button', { name: /Доза и вода независимы/ })
+    await expect(unlocked).toHaveAttribute('aria-pressed', 'false')
+    expect(await contrast()).toBeGreaterThanOrEqual(4.5)
+    await unlocked.click()
+    await expect(lock).toHaveAttribute('aria-pressed', 'true')
+    expect(await stored()).toBe(raw)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

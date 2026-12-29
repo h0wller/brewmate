@@ -633,7 +633,7 @@ export function RecipeEditor({
           <label>Пропорция 1: {!study && <HelpTip termId="ratio" />}</label>
           <NumField value={ratio === undefined ? undefined : Math.round(ratio * 10) / 10} decimal
             onValue={n => setRatio(n ?? 0)} label="Пропорция воды к кофе" />
-          <button className={'chip' + (locked ? ' on' : '')} onClick={toggleLock}>
+          <button type="button" className={'chip' + (locked ? ' on' : '')} aria-pressed={locked} onClick={toggleLock}>
             {study ? (locked ? '🔗 Доза и вода связаны' : '🔓 Доза и вода независимы') : locked ? '🔗 связаны' : '🔓 независимо'}
           </button>
         </div>

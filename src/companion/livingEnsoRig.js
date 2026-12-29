@@ -2,9 +2,11 @@
 // SHA256 of source archive: ef35fd98330df3018c6ce689fa2ce6f5e77d4919fcff2fe6d72638c292564b33.
 // Authored rig geometry, gaze, glass taps and hand-walk timeline retained.
 // The caller supplies real app state and an explicit mounted action anchor.
-export function mountLivingEnso(anchor, instanceId, dock) {
+export function mountLivingEnso(anchor, instanceId, dock, onPlacement = () => {}) {
 const app={route:"compare",initiative:true,breathe:true}, reduced=matchMedia("(prefers-reduced-motion: reduce)"); const svgNS="http://www.w3.org/2000/svg", ensoSize=58; const clamp01=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clamp01(x);return x*x*(3-2*x)}; const pose=(x,y,r=0,sx=1,sy=sx)=>`translate(${(x-ensoSize/2).toFixed(2)}px,${(y-ensoSize/2).toFixed(2)}px) scale(${sx},${sy}) rotate(${r}deg)`;
 const companion=document.createElement("div");companion.className="living-enso"; companion.dataset.livingEnso="";companion.hidden=true;companion.setAttribute("aria-hidden","true");document.body.append(companion);
+let reportedPlacement = 'hidden';
+function reportPlacement(next){if(reportedPlacement!==next){reportedPlacement=next;onPlacement(next)}}
 const ringPath=(()=>{const a=[];for(let i=0;i<120;i++){let t=i/119,th=(70+327*t)*Math.PI/180,w=5.5+17*Math.sin(Math.PI*t)+4*t;a.push({x:150+72*Math.cos(th),y:150+71*Math.sin(th),dx:Math.cos(th)*w*.62,dy:Math.sin(th)*w*.62,tx:-Math.sin(th)*w*.62,ty:Math.cos(th)*w*.62})};const fmt=(x,y)=>x.toFixed(2)+','+y.toFixed(2);const first=a[0],last=a.at(-1),outer=a.map(p=>fmt(p.x+p.dx,p.y+p.dy)),inner=a.slice().reverse().map(p=>fmt(p.x-p.dx,p.y-p.dy));return 'M'+outer.join(' L')+' Q'+fmt(last.x+last.tx,last.y+last.ty)+' '+inner.join(' L')+' Q'+fmt(first.x-first.tx,first.y-first.ty)+' '+outer[0]+' Z'})();
 companion.innerHTML='<svg viewBox="0 0 300 300" aria-hidden="true"><defs><linearGradient id="ink" x1="10%" y1="10%" x2="95%" y2="90%"><stop stop-color="#33443e"/><stop offset=".48" stop-color="#58684d"/><stop offset=".75" stop-color="#a59e64"/><stop offset="1" stop-color="#48553d"/></linearGradient></defs><g transform="translate(150 150) scale(1.43) translate(-150 -150) rotate(-97 150 150)"><path class="ring-core" d="'+ringPath+'" fill="url(#ink)"/></g><g id="study-limbs"/></svg>';
 const svg=companion.querySelector("svg");
@@ -67,7 +69,7 @@ function drawWalk(a,ms,staticDock=false){
 function clearPointer(){pointerRig.style.display='none';if(app.route!=='compare')clearWalk();for(const p of [brace,braceFoot,arm,rod,rodDetail,handle,collar,finger,crease,gripPalm,gripFold,impactMark,tipShadow,glassReflection])p.setAttribute('d','');toolLength=0;}
 function textRect(node){let r=new Range();r.selectNodeContents(node);return r.getBoundingClientRect()}
 function compareAnchor(){const card=anchor();if(!card||!card.isConnected)return null;const h=card.querySelector('[data-enso-target]');if(!h)return null;const p=card.getBoundingClientRect(),r=textRect(h),small=innerWidth<351;const target={x:r.right+2,y:r.top+r.height/2};const navRect=document.querySelector('.tabs.bmux-live-tabs')?.getBoundingClientRect(),safeBottom=navRect&&navRect.top>innerHeight/2?navRect.top:innerHeight;const toolbar=dock()?.closest('.study-masthead:not(.today-study-badge),.today-title,.timer-links')?.getBoundingClientRect(),safeTop=toolbar&&toolbar.top>=0&&toolbar.top<innerHeight/2?toolbar.bottom:0;const hero=card.hasAttribute('data-enso-hero'),restX=p.right-(hero?42:23),workX=hero?restX:Math.min(restX-17,target.x+63);const hit=document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+1)),target.y);if(!hit||!card.contains(hit)||target.y<safeTop+28||target.y>safeBottom-36||restX>innerWidth||target.x+(hero?35:30)>restX)return null;const y=hero?p.top+p.height/2:target.y;if(hero&&(y-39<safeTop||y+39>safeBottom))return null;return {x:restX,y,scale:hero?(small?1.25:1.35):(small?.82:.97),left:0,top:0,bottom:p.bottom,workX,workY:hero?y:target.y,target,small,delta:target};}
-function placeCompare(a=compareAnchor()){if(!a)return;companion.hidden=false;companion.dataset.ensoPlacement='anchor';companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question,.guided-proposal'));const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();}
+function placeCompare(a=compareAnchor()){if(!a)return;companion.hidden=false;companion.dataset.ensoPlacement='anchor';companion.toggleAttribute('data-on-dark',!!anchor()?.closest('.guided-clock,.study-plan-change,.study-cup-question,.guided-proposal'));const grounded=true;companion.style.transform=pose(a.x,a.y,grounded?175:156,a.scale);companion.style.zIndex='4';companion.style.filter='none';drawCompareEyes(a.delta,0);compareEyes.dataset.audience='0';if(grounded)drawWalk(a,RECOVER_END,true);else clearWalk();reportPlacement('anchor');}
 const mix=(a,b,t)=>a+(b-a)*t;
 function gapAt(t){const keys=[[.30,68],[.37,30],[.45,8],[.49,0],[.525,0],[.56,8],[.62,8],[.66,0],[.69,0],[.73,9],[.80,35],[.86,80]];if(t<=keys[0][0])return keys[0][1];for(let i=1;i<keys.length;i++)if(t<=keys[i][0])return mix(keys[i-1][1],keys[i][1],ease((t-keys[i-1][0])/(keys[i][0]-keys[i-1][0])));return 80;}
 // Angular gesture: a rigid wand revolves about the palm at two short downstrokes; the paper contact is not a shove.
@@ -156,10 +158,10 @@ compareEyes.dataset.audience=String(audience);compareRAF=requestAnimationFrame(t
 let previous="",stay=false,pendingTimer=0,disposed=false,idleTimer=0,staticTimer=0;
 const seen=new Set();
 function stopMotion(){clearTimeout(pendingTimer);clearTimeout(idleTimer);clearTimeout(staticTimer);if(compareGesture){compareGesture.cancel();compareGesture=null;}cancelAnimationFrame(compareRAF);compareRAF=0;clearPointer();clearWalk();}
-function hide(){stopMotion();companion.hidden=true;}
+function hide(){stopMotion();companion.hidden=true;reportPlacement('hidden');}
 function park(){
   const slot=dock(),r=slot?.getBoundingClientRect();
-  if(document.hidden||!r||!r.width||!r.height||typeof DOMPoint==='undefined'){companion.hidden=true;return;}
+  if(document.hidden||!r||!r.width||!r.height||typeof DOMPoint==='undefined'){companion.hidden=true;reportPlacement('hidden');return;}
   const x=r.left+r.width/2;
   let y=r.top+r.height/2-2,scale=Math.min(1,r.width/58,(r.height+8)/58);
   companion.hidden=false;companion.dataset.ensoPlacement='dock';companion.removeAttribute('data-on-dark');
@@ -180,19 +182,22 @@ function park(){
     companion.style.transform=pose(x,y,175,scale);
   }
   const a={x,y,scale,left:0,top:0,bottom:r.bottom,workX:x,workY:y,target:{x,y},small:innerWidth<351};
-  drawCompareEyes(a.target,0);drawWalk(a,RECOVER_END,true);
+  drawCompareEyes(a.target,0);drawWalk(a,RECOVER_END,true);reportPlacement('dock');
   // A finite blink, not a distracting permanent breathing/pointer animation.
   if(!reduced.matches)idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement!=='dock'||document.hidden)return;drawCompareEyes(a.target,0,0,0,1);idleTimer=setTimeout(()=>{if(companion.dataset.ensoPlacement==='dock'&&!document.hidden)drawCompareEyes(a.target,0);},120);},2400);
 }
 function settle(){
   stopMotion();
-  if(document.hidden){companion.hidden=true;return;}
+  if(document.hidden){companion.hidden=true;reportPlacement('hidden');return;}
+  // A keyboard user owns the stationary dock while it has focus.
+  if(dock()?.contains(document.activeElement)){park();return;}
   const a=stay&&previous?compareAnchor():null;
   if(a){placeCompare(a);return;}
   park();
 }
 function tryShow(){
   if(disposed||!previous||document.hidden)return;
+  if(dock()?.contains(document.activeElement)){settle();return;}
   const a=compareAnchor();
   if(!a||typeof DOMPoint==='undefined'){settle();return;}
   if(seen.has(previous)){settle();return;}
@@ -209,7 +214,10 @@ function tryShow(){
 function schedule(){clearTimeout(pendingTimer);if(previous&&!seen.has(previous)&&!document.hidden)pendingTimer=setTimeout(tryShow,160);}
 function update(key,restBeside=false){if(disposed)return;if(key===previous&&stay===restBeside&&!companion.hidden){if(companion.dataset.ensoPlacement==='dock')settle();return;}previous=key;stay=restBeside;settle();schedule();}
 function onScroll(){settle();schedule();}
-function onInput(){
+function onInput(event){
+  // Let the stationary native action complete its pointer/keyboard activation
+  // without moving the artwork away during the capture phase.
+  if(companion.dataset.ensoPlacement==='dock'&&dock()?.contains(event.target))return;
   if(companion.dataset.ensoPlacement==='anchor'&&previous)seen.add(previous);
   settle();
 }
