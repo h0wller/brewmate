@@ -1,3 +1,4 @@
+import {writeFile} from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
 
@@ -458,4 +459,185 @@ test('major early V60 timer asks before suggesting changes and repeats only the 
   expect(recipes).toHaveLength(2)
   expect(recipes.find(r=>r.id!==plan.id)).toMatchObject({doseG:plan.doseG,waterG:plan.waterG,tempC:plan.tempC,steps:plan.steps,grind:plan.grind})
   expect(await raw('brewmate.logs.v1')).toBe(journalBefore)
+})
+
+for (const outcome of ['Больше', 'Меньше', 'skip', 'stale-source', 'stale-child'] as const) test(`V60 bitterness review · ${outcome}`, async ({ page }, info) => {
+  await page.setViewportSize({ width: outcome === 'Больше' ? 320 : 390, height: 844 })
+  const water = { name: 'Профиль A', gh: 60, alkalinity: 30, tds: 100 }
+  const lot = { id: 'lot', name: 'Кения', origin: 'Кения', roastDate: '2026-10-10', notes: '', createdAt: 1 }
+  await page.addInitScript(({ plan, water, lot }) => {
+    if (localStorage.getItem('brewmate.recipes.v1')) return
+    localStorage.setItem('brewmate.beans.v1', JSON.stringify([lot]))
+    localStorage.setItem('brewmate.water-profiles.v1', JSON.stringify([{ ...water, id: 'a' }]))
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: plan.grind?.grinder, calibration: {} }))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([{ ...plan, beanId: lot.id, beanRoastDate: lot.roastDate, waterPlan: water }]))
+  }, { plan, water, lot })
+  const decision = page.getByRole('region', { name: 'Быстрая оценка' })
+  const button = (name: string) => decision.getByRole('button', { name, exact: true })
+  const raw = () => page.evaluate(() => ({
+    journal: localStorage.getItem('brewmate.logs.v1')!, recipes: localStorage.getItem('brewmate.recipes.v1')!,
+    related: Object.fromEntries(Object.keys(localStorage).filter(key=>['brewmate.extraction-records.v1','brewmate.deleted.v1'].includes(key) || key.startsWith('brewmate.trial-source.v1.') || key.startsWith('brewmate.observation.') || key.startsWith('brewmate.decision.v1.')).sort().map(key=>[key, localStorage.getItem(key)])),
+  }))
+  const brew = async () => {
+    await page.getByRole('combobox', { name: /Вода для этой чашки/ }).selectOption('profile:a')
+    await page.getByRole('button', { name: 'Старт', exact: true }).click()
+    await page.clock.fastForward(180_000)
+    await page.getByRole('button', { name: /Записать в журнал/ }).click()
+    await expect(page).toHaveURL(/#\/journal\/.+/)
+    await button('Да').click()
+    await button('Меньше горечи').click()
+    await button('Равномерно').click()
+  }
+  await page.goto('/#/recipes')
+  const notice = page.getByRole('button', { name: 'Понятно' })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByText(plan.title, { exact: true }).click()
+  await page.clock.install()
+  await brew()
+  await expect(decision.locator('.guided-values')).toContainText('92 °C')
+  await button('Попробовать этот вариант').click()
+  await brew()
+  const before = await raw()
+  const cups = JSON.parse(before.journal) as BrewLog[]
+  const recipes = JSON.parse(before.recipes) as Recipe[]
+  expect(cups.map(c => c.tempC)).toEqual([92, 93])
+  expect(recipes).toHaveLength(2)
+  await expect(decision.locator('.guided-values')).toHaveCount(0)
+  await expect(button('Попробовать этот вариант')).toHaveCount(0)
+  await expect(decision.getByText('Настроить вручную', { exact: true })).toBeVisible()
+  const repeat = decision.getByRole('button', { name: /плану? · \d+ °C/ })
+  await expect(button('Больше')).toHaveCount(0)
+  await expect(button('Меньше')).toHaveCount(0)
+  await expect(repeat).toHaveCount(0)
+  if (outcome === 'skip') {
+    await button('Не могу подтвердить условия').click()
+    await expect(button('Больше')).toHaveCount(0)
+    await expect(repeat).toHaveCount(0)
+    expect(await raw()).toEqual(before)
+    return
+  }
+  await button('Подтверждаю условия').click()
+  for (const neutral of ['Так же', 'Не знаю или условия другие']) {
+    await button(neutral).click()
+    await expect(repeat).toHaveCount(0)
+  }
+  await expect(button('Больше')).toHaveCount(0)
+  await button('Подтверждаю условия').click()
+  const verdict = outcome === 'Меньше' ? 'Меньше' : 'Больше'
+  await button(verdict).click()
+  const target = cups[verdict === 'Больше' ? 1 : 0]
+  await expect(repeat).toContainText(target.tempC + ' °C')
+  await page.screenshot({ path: info.outputPath('verdict.png'), fullPage: true })
+  expect(await raw()).toEqual(before)
+  if (outcome === 'stale-source' || outcome === 'stale-child') {
+    await page.evaluate(id=>{const key='brewmate.logs.v1'; const rows=JSON.parse(localStorage.getItem(key)!); rows.find((row:{id:string})=>row.id===id).notes='Новая заметка в той же вкладке'; localStorage.setItem(key,JSON.stringify(rows))},cups[outcome==='stale-source'?1:0].id)
+    const stale=await raw()
+    await repeat.click()
+    await expect(page).toHaveURL(/#\/journal\/.+/)
+    await expect(decision.getByRole('alert')).toContainText('Сравнение изменилось')
+    expect(await raw()).toEqual(stale)
+    return
+  }
+  await repeat.click()
+  await expect(page).toHaveURL(/#\/brew\/.+/)
+  const after = await raw()
+  expect(after.journal).toBe(before.journal)
+  const [created, ...retained] = JSON.parse(after.recipes) as Recipe[]
+  expect(retained).toEqual(recipes)
+  expect(created).toMatchObject({ tempC: target.tempC, grind: plan.grind, steps: plan.steps,
+    doseG: 15, waterG: 250, waterPlan: water, beanId: lot.id, beanRoastDate: lot.roastDate })
+  expect(await page.evaluate(id => localStorage.getItem('brewmate.trial-source.v1.' + id), created.id))
+    .toBe(JSON.stringify([target.id, target.createdAt, 'repeat']))
+  expect(after.related).toEqual({ ...before.related, ['brewmate.trial-source.v1.' + created.id]: JSON.stringify([target.id, target.createdAt, 'repeat']) })
+})
+
+const reviewWater={name:'Профиль A',gh:60,alkalinity:30,tds:100}
+const reviewOtherWater={name:'Профиль B',gh:75,alkalinity:35,tds:130}
+const reviewLot={id:'lot',name:'Кения',origin:'Кения',roastDate:'2026-10-10',notes:'',createdAt:1}
+for(const variant of ['early','late','unknown','confounded-water'] as const) test('linked temperature timing · '+variant,async({page},info)=>{
+ await page.setViewportSize({width:variant==='late'?390:320,height:844})
+ console.log('browser',page.context().browser()?.version(),'variant',variant)
+ await page.addInitScript(({plan,water,otherWater,lot})=>{
+  if(localStorage.getItem('brewmate.recipes.v1'))return
+  localStorage.setItem('brewmate.beans.v1',JSON.stringify([lot]))
+  localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'a'},{...otherWater,id:'b'}]))
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:plan.grind?.grinder,calibration:{}}))
+  localStorage.setItem('brewmate.recipes.v1',JSON.stringify([{...plan,beanId:lot.id,beanRoastDate:lot.roastDate,waterPlan:water}]))
+ },{plan,water:reviewWater,otherWater:reviewOtherWater,lot:reviewLot})
+ const decision=page.getByRole('region',{name:'Быстрая оценка'})
+ const button=(name:string)=>decision.getByRole('button',{name,exact:true})
+ const storage=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>['brewmate.logs.v1','brewmate.recipes.v1','brewmate.extraction-records.v1','brewmate.deleted.v1'].includes(k)||
+ k.startsWith('brewmate.trial-source.v1.')||k.startsWith('brewmate.observation.')||k.startsWith('brewmate.decision.v1.')).sort().map(k=>[k,localStorage.getItem(k)])))
+ async function brew(seconds:number,waterId:string){
+  await page.getByRole('combobox',{name:/Вода для этой чашки/}).selectOption(waterId)
+  await page.getByRole('button',{name:'Старт',exact:true}).click()
+  await page.clock.fastForward(seconds*1000)
+  if(seconds<180){
+   await page.getByRole('button',{name:'Пауза',exact:true}).click()
+   await page.getByRole('button',{name:/Закончить и записать в журнал/}).click()
+  } else await page.getByRole('button',{name:/Записать в журнал/}).click()
+  await expect(page).toHaveURL(/#\/journal\/.+/)
+  await button('Да').click()
+  await button('Меньше горечи').click()
+ }
+ await page.goto('/#/recipes')
+ const notice=page.getByRole('button',{name:'Понятно',exact:true})
+ if(await notice.isVisible())await notice.click()
+ await page.getByText(plan.title,{exact:true}).click()
+ await page.clock.install()
+ await brew(180,'profile:a')
+ await button('Равномерно').click()
+ await expect(decision.locator('.guided-values')).toContainText('92 °C')
+ await button('Попробовать этот вариант').click()
+ await brew(variant==='early'?30:variant==='late'?780:180,variant==='confounded-water'?'profile:b':'profile:a')
+ if (variant==='unknown') {
+  // Simulate an existing legacy child whose recorded duration provenance is absent, not a sensor value.
+  await page.evaluate(()=>{const key='brewmate.logs.v1';const rows=JSON.parse(localStorage.getItem(key)!);delete rows[0].provenance.fields.durationS;localStorage.setItem(key,JSON.stringify(rows))})
+  await page.reload()
+  await button('Да').click()
+  await button('Меньше горечи').click()
+ }
+ const before=await storage()
+ const cups=JSON.parse(before['brewmate.logs.v1']!) as BrewLog[]
+ const recipes=JSON.parse(before['brewmate.recipes.v1']!) as Recipe[]
+ expect(cups.map(c=>c.tempC)).toEqual([92,93])
+ expect(recipes).toHaveLength(2)
+ expect(Math.abs(cups[0]!.durationS-(variant==='early'?30:variant==='late'?780:180))).toBeLessThanOrEqual(2)
+ expect(before['brewmate.trial-source.v1.'+cups[0]!.recipeId]).toBe(JSON.stringify([cups[1]!.id,cups[1]!.createdAt]))
+ await expect(decision.locator('.guided-values')).toHaveCount(0)
+ await expect(decision.getByText('Другая проба V60: температура или вливания',{exact:true})).toHaveCount(0)
+ await expect(button('Повторить исходный план')).toHaveCount(0)
+ if(variant==='confounded-water'){
+  await button('Равномерно').click()
+ } else if(variant==='unknown') {
+  await button('Не знаю').click()
+ } else {
+  const finish=decision.getByRole('group',{name:'Когда остановили таймер'})
+  await expect(finish).toBeVisible()
+  await finish.getByRole('button',{name:variant==='early'?'Закончил вместе с чашкой':'Таймер остался включён'}).click()
+ }
+ const after=await storage()
+ expect(after).toEqual(before)
+ const repeatCount=await button('Повторить исходный план').count()
+ const reviewCount=await decision.getByRole('heading',{name:'Как изменилась горечь?'}).count()
+ const manual=await decision.getByText('Настроить вручную',{exact:true}).isVisible()
+ const guidance=await decision.innerText()
+ const outcome={variant,cups:cups.map(c=>({id:c.id,tempC:c.tempC,durationS:c.durationS,waterPlan:c.waterPlan,waterSnapshot:c.waterSnapshot})),repeatCount,reviewCount,manual,guidance,unchanged:JSON.stringify(before)===JSON.stringify(after)}
+ console.log(JSON.stringify(outcome))
+ await writeFile(info.outputPath('judge-outcome.json'),JSON.stringify(outcome,null,2))
+ await page.screenshot({path:info.outputPath('judge-guidance.png'),fullPage:true})
+ expect(reviewCount).toBe(0)
+ expect(manual).toBe(true)
+ if(variant==='confounded-water') {
+   expect(await decision.locator('.guided-values').count()).toBe(0)
+   await expect(decision.getByText('Не могу подтвердить сопоставимость чашек.',{exact:false})).toBeVisible()
+ } else {
+   expect(repeatCount,'Timing deviation must preserve existing unchanged-repeat action after clarification').toBe(1)
+   await button('Повторить исходный план').click()
+   await expect(page).toHaveURL(/#\/brew\/.+/)
+   const result=await storage(), [newRecipe,...retained]=JSON.parse(result['brewmate.recipes.v1']!) as Recipe[]
+   expect(retained).toEqual(recipes)
+   expect(newRecipe).toMatchObject({tempC:92,doseG:15,waterG:250,steps:plan.steps,grind:plan.grind,waterPlan:reviewWater})
+   expect(result['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+ }
 })

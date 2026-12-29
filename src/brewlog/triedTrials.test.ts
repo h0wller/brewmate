@@ -3,6 +3,8 @@ import type { BrewLog, Recipe } from '../types'
 import { linkSource, makeTrial, proposeTasteTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
+import { temperatureReview } from './temperatureReview'
+import { brewObservationKey } from './brewObservation'
 import { triedCups } from './triedTrials'
 
 beforeEach(() => {
@@ -206,4 +208,46 @@ it('historical equivalence refuses opaque water fields instead of normalizing th
   expect(triedCups(waterNext,base,[base,waterPrior])).toEqual([waterPrior])
   const opaqueTarget={...target,futureMixInstruction:123}
   expect.soft(triedCups({...waterNext,waterTrialTarget:opaqueTarget},base,[base,{...waterPrior,waterTrialTarget:opaqueTarget}])).toEqual([])
+})
+
+
+it('reviews only the same V60 bitterness goal and a single comparable temperature change', () => {
+  const child = recorded({ ...base, id: 'b', recipeId: 'cooler', tempC: 92,
+    startedAt: base.createdAt + 1000, createdAt: base.createdAt + 166000 })
+  localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+  localStorage.setItem('brewmate.logs.v1', JSON.stringify([base, child]))
+  linkSource('cooler', base)
+  const check = (cup: BrewLog) => temperatureReview(cup, [base, cup], 'bitter', { flow: 'normal' })?.kind
+  expect(check(child)).toBe('confirm')
+  const candidate = temperatureReview(child, [base, child], 'bitter', { flow: 'normal' })
+  expect(candidate?.kind).toBe('confirm')
+  if (candidate?.kind !== 'confirm') throw new Error('Expected confirmation')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('compare')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'unknown' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([base.id, base.createdAt]), 'Повторить')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('confirm')
+  localStorage.removeItem('brewmate.decision.v1.' + JSON.stringify([base.id, base.createdAt]))
+  const reportKey = brewObservationKey(base)!
+  const report = { version: 1, source: 'user_reported', recordedAtMs: base.createdAt,
+    cup: { logId: base.id, createdAt: base.createdAt, startedAt: base.startedAt },
+    context: { method: 'v60', recipeId: base.recipeId, durationS: base.durationS, durationSource: base.provenance?.fields?.durationS ?? null },
+    answers: { flow: 'unknown' } }
+  localStorage.setItem(reportKey, JSON.stringify(report))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'slow' } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'normal' } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('confirm')
+  localStorage.removeItem(reportKey)
+  localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]), 'Не повторять')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.removeItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]))
+  expect(temperatureReview(child, [base, child], 'sour', { flow: 'normal' })?.kind).toBe('other')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'slow' })?.kind).toBe('unavailable')
+  for (const change of [{ doseG: 16 }, { beanId: 'other' }, { durationS: 30 },
+    { waterSnapshot: { ...base.waterSnapshot!, gh: 80 } }, { grind: { grinder, setting: '23' } }]) {
+    expect(check({ ...child, ...change })).toBe('unavailable')
+  }
+  localStorage.setItem('brewmate.deleted.v1', JSON.stringify({ a: base.createdAt }))
+  expect(check(child)).toBe('unavailable')
 })

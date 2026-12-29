@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
-import { loadProfile, grindFor } from './grinders/profile'
+import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
 import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
@@ -10,11 +10,12 @@ import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profile
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
+import { temperatureReview } from './brewlog/temperatureReview'
 import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewlog/brewEvidence'
-import { brewObservationKey, readBrewObservation, saveBrewObservation } from './brewlog/brewObservation'
+import { BREW_OBSERVATION_PREFIX, brewObservationKey, readBrewObservation, saveBrewObservation } from './brewlog/brewObservation'
 import { canUseJournalMutation } from './journalMutation'
 import { proposeV60PourExperiment, type PourExperimentDirection } from './brewlog/v60PourExperiment'
 import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './extraction/storedHistoryReader'
@@ -86,7 +87,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   resumeTrial?: ResumeTrial
   preflight: () => string | undefined
   onMakeTrial: (recipe: Recipe) => boolean | void
-  onSave: () => void
+  onSave: (cup?: BrewLog) => void
   onDecisionChange?: () => void
   feedback?: { content: ReactNode; summary: string; forceOpen: boolean }
 }) {
@@ -183,7 +184,10 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         setExperimentPick(undefined)
         setGuidedGrind('')
         setConfirmedSameGrinder(false)
-      } else if(event.key === EXTRACTION_RECORDS_KEY) refresh()
+      } else if (event.key === EXTRACTION_RECORDS_KEY || (observationKey && (
+        event.key === GRINDER_KEY || event.key.startsWith(BREW_OBSERVATION_PREFIX) ||
+        event.key.startsWith('brewmate.trial-source.v1.') || event.key.startsWith('brewmate.decision.v1.')
+      ))) refresh()
     }
     window.addEventListener(EXTRACTION_HISTORY_CHANGED,refresh)
     window.addEventListener('storage',storageChanged)
@@ -298,7 +302,18 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const guidedOpen = guidedFirst
     ? showTrial && wantsChange !== false && (wantsChange === true || doseTrialIntent || decision === 'Доработать')
     : decision === 'Доработать' && !doseTrialIntent
-  const tasteProposal = guidedOpen && !sourceChanged ? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
+  const review = useMemo(() => guidedOpen && !sourceChanged && effectiveImprove
+    ? temperatureReview(log, evidenceInputs.history, effectiveImprove, observation) : undefined,
+  [guidedOpen, sourceChanged, effectiveImprove, log, evidenceInputs.history, observation])
+  // A linked result cannot supersede the current cup's unresolved timing.
+  // In this narrow outcome path repeat the child plan, not the older plan.
+  const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
+  const tasteProposal = guidedOpen && !sourceChanged
+    ? reviewTimingPriority
+      ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
+          reason: 'Выполнение текущей чашки не подтверждено как сопоставимое. Повтори её план без изменения температуры и других параметров; фактическую воду выбери заново.' }
+      : !review ? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
+    : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
@@ -638,6 +653,28 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     }
   }
 
+  function repeatReviewedPlan(result: 'better' | 'worse', confirmation: string) {
+    if (review?.kind !== 'confirm' || confirmation !== review.witness || !effectiveImprove || preflight() ||
+        storedObservation?.kind === 'unavailable' || staleObservationDraft || !observationStillCurrent()) return
+    let target: BrewLog
+    try {
+      const entries = readJournalForBackup().entries
+      const rows = entries && liveCups(entries)
+      const current = rows?.filter(row => row.id === log.id)
+      if (!rows || current?.length !== 1 || current[0].createdAt !== log.createdAt || current[0].startedAt !== log.startedAt ||
+          triedWitness(current.map(migrateGrind)) !== triedWitness([log])) throw new Error()
+      const fresh = temperatureReview(migrateGrind(current[0]), rows, effectiveImprove, observation, confirmation)
+      if (fresh?.kind !== 'compare' || fresh.witness !== review.witness ||
+          !canRepeatStoredPlan(fresh.source) || !canRepeatStoredPlan(current[0])) throw new Error()
+      target = result === 'worse' ? fresh.source : current[0]
+    } catch {
+      setMeasurementRevision(previous => previous + 1)
+      setError('Сравнение изменилось. Обнови журнал перед повтором.')
+      return
+    }
+    onSave(target)
+  }
+
   function repeatTimingPlan() {
     if (preflight()) return
     if (!observationStillCurrent()) return
@@ -718,8 +755,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const earlyV60 = v60Evidence && timing.kind === 'early'
   // The early baseline needs only a finish answer (including uncertainty);
   // a direct flow observation is useful but never required to repeat it.
-  const unresolvedTiming = v60Evidence && needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))
-  const showExperiment = !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const unresolvedTiming = v60Evidence && ((needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))) || (reviewTimingPriority && timing.kind === 'unknown' && flow === undefined))
+  const showExperiment = !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -766,7 +803,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     : effectiveImprove === 'too-weak' ? 'Сравни насыщенность и тело. Проба, не гарантия.'
       : trialProposal?.field === 'tempC' ? trialProposal.why : trialProposal?.compare
   const saveRecipe = decision !== 'Не повторять' && decision !== 'Доработать' &&
-    <button type="button" className="btn secondary cup-save" onClick={onSave}>
+    <button type="button" className="btn secondary cup-save" onClick={() => onSave()}>
       {decision === 'Повторить' ? 'Сохранить удачный план' : 'Создать рецепт'}
     </button>
   const compactStored = study && guidedFirst
@@ -937,6 +974,12 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             </div>
           </>}
         </div>}
+      {!reviewTimingPriority && review?.kind === 'other' && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
+      {!reviewTimingPriority && review?.kind === 'unavailable' && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
+      {!reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
+        ? <p>Проверь ответы о заваривании перед сравнением.</p>
+        : <BitternessReview key={review.witness} before={review.source.tempC}
+          after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} />)}
       {!experiment && tasteProposal?.kind === 'question' && !(v60Evidence && timing.kind === 'ordinary' && flow === undefined) && <fieldset className="taste-question">
         <legend>{tasteProposal.question}</legend>
         {tasteProposal.options.map(option => <button key={option.value} type="button"
@@ -1077,7 +1120,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && !review && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}
@@ -1106,4 +1149,44 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     {!compactStored && saveRecipe}
     </section>
   </>
+}
+
+
+const bitternessChoices = [
+  ['better', 'Меньше'], ['same', 'Так же'], ['worse', 'Больше'], ['unknown', 'Не знаю или условия другие'],
+] as const
+
+function BitternessReview({ before, after, onRepeat }: {
+  before: number; after: number; onRepeat: (result: 'better' | 'worse') => void
+}) {
+  const [result, setResult] = useState<typeof bitternessChoices[number][0]>()
+  const [confirmed, setConfirmed] = useState<boolean>()
+  const better = result === 'better'
+  return <div className="taste-trial">
+    {confirmed !== true ? <>
+      <h3>Сопоставимы ли чашки?</h3>
+      <p>По плану {before} → {after} °C. В исходной чашке тоже хотел уменьшить горечь? Подтверди, что обе чашки приготовлены сопоставимо, слив был равномерным и намеренно менялась только температура.</p>
+      <div className="lotChips" role="group" aria-label="Сопоставимость условий">
+        <button type="button" className="chip" onClick={()=>setConfirmed(true)}>Подтверждаю условия</button>
+        <button type="button" className="chip" aria-pressed={confirmed===false} onClick={()=>{setConfirmed(false);setResult(undefined)}}>Не могу подтвердить условия</button>
+      </div>
+      {confirmed === false && <p>Сравнение не подтверждено. Пока не меняй температуру дальше.</p>}
+    </> : <>
+    <button type="button" className="chip" onClick={()=>{setConfirmed(undefined);setResult(undefined)}}>Условия подтверждены · Изменить</button>
+    <h3>Как изменилась горечь?</h3>
+    <p>По плану {before} → {after} °C. Оценка вкуса — твой ответ.</p>
+    <div className="lotChips" role="group" aria-label="Горечь по сравнению с исходной чашкой">
+      {bitternessChoices.map(([value, label]) =>
+        <button type="button" className="chip" key={value} aria-pressed={result === value}
+          onClick={() => { if (value === 'unknown') { setConfirmed(false); setResult(undefined) } else setResult(value) }}>{label}</button>)}
+    </div>
+    {(better || result === 'worse') ? <>
+      <p>{better ? 'Повтори удачный план и проверь, сохранится ли результат.'
+        : 'Вернись к исходному плану для сравнения.'} Одна проба не объясняет причину.</p>
+      <button type="button" className="btn" onClick={() => onRepeat(result)}>
+        {better ? 'Повторить удачный план' : 'Вернуться к исходному плану'} · {better ? after : before} °C
+      </button>
+    </> : result && <p>Нет ясного улучшения. Пока не меняй температуру дальше.</p>}
+    </>}
+  </div>
 }

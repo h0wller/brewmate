@@ -358,7 +358,10 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
       {!pendingDeletion && (repeatPlan
         ? <CupDecision preflight={preflight} doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
-            onSave={() => setRepeatError(onRepeat(log, repeatPlan))}
+            onSave={(cup = log) => {
+              const selected = repeatPlanFromLog(cup)
+              if (selected) setRepeatError(onRepeat(cup, selected))
+            }}
             feedback={combinedFeedback ? {content:<>{ratingGroup}{notesFields}</>,summary:feedbackSummary,forceOpen:feedbackNeedsAttention} : undefined} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
