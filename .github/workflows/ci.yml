@@ -84,7 +84,7 @@ jobs:
       - name: Run guided study built PWA smoke
         env:
           VITE_BM_RECIPE_STUDY: '1'
-        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts e2e/brew-observation.pw.ts e2e/brew-observation-backup.pw.ts e2e/enso-timing.pw.ts e2e/recipe-editor-form.pw.ts --output=study-test-results
+        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts e2e/brew-observation.pw.ts e2e/brew-observation-backup.pw.ts e2e/enso-timing.pw.ts e2e/moccamaster-phase.pw.ts e2e/recipe-editor-form.pw.ts --output=study-test-results
       - name: Run V60 offline repeat on the study build (as deployed by Vercel)
         env:
           VITE_BM_RECIPE_STUDY: '1'

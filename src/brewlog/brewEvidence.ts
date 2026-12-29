@@ -68,6 +68,11 @@ function timerSeconds(log: BrewLog): number | null {
     finiteNonnegative(field.capturedAtMs) && finiteNonnegative(log.durationS) ? log.durationS : null
 }
 
+/** Same validated provenance distinction as evidence analysis, for read-only labels. */
+export function readBrewTimerSeconds(log:BrewLog):number|null {
+  return timerSeconds(sanitizeBrewLogProvenance(log))
+}
+
 // Saved samples are quantized to 0.1s. The live-trace bound is deliberately
 // conservative for a journal downsample; sparse logs remain unknown, not interpolated
 // across gaps. Receipt/timer agreement does not prove that the real brew was unpaused.

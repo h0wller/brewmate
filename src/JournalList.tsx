@@ -6,6 +6,7 @@ import { CupComparisonSummary } from './CupComparisonSummary'
 import type { BrewLog } from './types'
 import { fmtDate, journalWeight, stars } from './brewlog/format'
 import { fmt } from './useBrewTimer'
+import { readBrewTimerSeconds } from './brewlog/brewEvidence'
 import { linkedSeries } from './brewlog/series'
 import { readDecision } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
@@ -19,6 +20,12 @@ import { sanitizeData, stableJson } from './sync/merge'
 import {
   clearComparisonSelection, readComparisonSelection, saveComparisonSelection,
 } from './extraction/comparisonSelection'
+
+function journalTimeLabel(log:BrewLog):string|undefined {
+  if(!Number.isFinite(log.durationS)||log.durationS<0)return undefined
+  if(readBrewTimerSeconds(log)!==null)return `По таймеру: ${fmt(log.durationS)}`
+  return log.durationS>0?`В записи: ${fmt(log.durationS)} (не подтверждено)`:'Время не подтверждено'
+}
 
 type RatingFilter = 'all' | 'rated' | 'unconfirmed'
 const COMPARE_OPTION_LIMIT = 30
@@ -411,7 +418,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                 l.beanName,
                 supportsCupWater(l.method) && waterSnapshot(l.waterSnapshot)?.name,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
-                Number.isFinite(l.durationS) && l.durationS >= 0 ? `По таймеру: ${fmt(l.durationS)}` : undefined,
+                journalTimeLabel(l),
               ].filter(Boolean).join(' · ')}
             </span>
           </button>

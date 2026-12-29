@@ -19,6 +19,7 @@ import { fmtDate } from './brewlog/format'
 import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
+import { readBrewTimerSeconds } from './brewlog/brewEvidence'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
 import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
@@ -247,12 +248,13 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
     && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
   const TrialSourceFrame = compactTrialSource ? 'details' : Fragment
-  const actualTimeKnown = Number.isFinite(log.durationS) && log.durationS >= 0
+  const timerRecorded = readBrewTimerSeconds(log) !== null
+  const actualTimeKnown = Number.isFinite(log.durationS) && (log.durationS > 0 || timerRecorded)
   const sharedTimeScale = study && hasPlanTime && actualTimeKnown && log.durationS > 0
     ? Math.max(planSeconds, log.durationS) : undefined
   const timeTrack = (seconds: number) => sharedTimeScale !== undefined &&
     <dd className="study-receipt-track" aria-hidden="true"><i style={{width: `${seconds / sharedTimeScale * 100}%`}} /></dd>
-  const timerReading = <div className="study-time-fact"><dt>Время по таймеру</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
+  const timerReading = <div className="study-time-fact"><dt>{timerRecorded ? 'Время по таймеру' : 'Время в записи (не подтверждено)'}</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
   const plannedTime = hasPlanTime && <div className="study-time-plan"><dt>Время по плану</dt><dd data-extended-time={study && fmt(planSeconds).length > 5 ? '' : undefined}>{fmt(planSeconds)}</dd>{timeTrack(planSeconds)}</div>
   const methodLabel = typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'
   const exactIdentityTitle = study && typeof log.beanName === 'string' && typeof log.title === 'string' &&

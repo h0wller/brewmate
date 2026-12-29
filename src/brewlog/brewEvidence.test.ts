@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog, WeightSample } from '../types'
 import type { ExtractionRecord } from '../extraction/records'
-import { analyzeBrewEvidence } from './brewEvidence'
+import { analyzeBrewEvidence, readBrewTimerSeconds } from './brewEvidence'
 import { createBrewLogProvenance } from './provenance'
 
 const grinder = { id: 'comandante-c40', label: 'Моя кухонная', profileId: '11111111-1111-4111-8111-111111111111' }
@@ -242,5 +242,22 @@ it('rejects whitespace-only measurement IDs and IDs that collide with the cup ID
     const record = extraction(cup, id)
     expect(analyzeBrewEvidence(cup, { extractionRecords: [record] }).measurement).toEqual({ status: 'invalid' })
     expect(analyzeBrewEvidence(cup, { extractionRecords: [record], measurementRecordId: id }).measurement).toEqual({ status: 'invalid' })
+  }
+})
+
+
+it('read-only display uses precisely the existing timer source, including explicit zero',()=>{
+  const known=recorded({durationS:300}),zero=recorded({durationS:0}),legacy=recorded({durationS:780})
+  const missing={...legacy,provenance:{...legacy.provenance!,fields:{...legacy.provenance!.fields}}}
+  delete missing.provenance.fields.durationS
+  const absent={...zero,provenance:undefined}
+  const estimated={...legacy,provenance:{...legacy.provenance!,fields:{...legacy.provenance!.fields,durationS:{kind:'estimated',estimatedAtMs:legacy.createdAt,method:'unknown',version:'1',inputs:[]}}}} as BrewLog
+  const opaque={...legacy,provenance:{...legacy.provenance!,version:2}} as unknown as BrewLog
+  const malformed={...legacy,provenance:{...legacy.provenance!,fields:{...legacy.provenance!.fields,durationS:{kind:'timer',capturedAtMs:-1,clock:'other'}}}} as unknown as BrewLog
+  for(const [log,wanted] of [[known,300],[zero,0],[missing,null],[absent,null],[estimated,null],[opaque,null],[malformed,null]] as const){
+    const before=JSON.stringify(log)
+    expect(readBrewTimerSeconds(log)).toBe(wanted)
+    expect(readBrewTimerSeconds(log)).toBe(analyzeBrewEvidence(log).timer.recordedS)
+    expect(JSON.stringify(log)).toBe(before)
   }
 })

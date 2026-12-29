@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -282,6 +282,11 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [switchDelayPick,setSwitchDelayPick] = useState<{witness:string;phase:SwitchDelayPhase}>()
   const switchDelayed = isSwitch && timing.kind === 'overrun'
   const switchPhase = switchDelayed && switchDelayPick?.witness === observationWitness ? switchDelayPick.phase : undefined
+  const moccaUnconfirmed = unconfirmedMoccamasterDuration(log,plan,evidence)
+  const moccaDelayed = plan.method==='moccamaster'&&timing.kind==='overrun'
+  const moccaSlow = moccaDelayed&&flow==='slow'
+  const [moccaDelayPick,setMoccaDelayPick] = useState<{witness:string;goal:TasteImprove;phase:MoccamasterDelayPhase}>()
+  const moccaPhase = moccaSlow&&moccaDelayPick?.witness===observationWitness&&moccaDelayPick?.goal===effectiveImprove?moccaDelayPick?.phase:undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
   const heading = useRef<HTMLHeadingElement>(null)
   const goalDetails = useRef<HTMLDetailsElement>(null)
@@ -337,7 +342,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
   const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&timing.kind==='ordinary'
     ? {kind:'blocked'} : memoryRead
-  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed
   type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
   const memoryCandidate = memory.kind==='candidate'?memory:undefined
   const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
@@ -366,7 +371,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       : pourCountMismatch && effectiveImprove
         ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
             reason: 'Фактическое число вливаний отличается от плана. Не знаю, почему. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново.' }
-        : !review ? proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
+        : !review ? proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeMoccamasterTimingRepeat(plan,timing,effectiveImprove,flow,moccaPhase,moccaUnconfirmed) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
     : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
@@ -545,6 +550,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const pickImprove = (value: TasteImprove) => {
     if (guidedFirst) focusGoal.current = true
     setImprove(improve === value ? undefined : value)
+    setMoccaDelayPick(undefined)
     setExperimentPick(undefined)
     setClarify(undefined)
     setGuidedGrind('')
@@ -695,6 +701,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const answerChange = (yes: boolean) => {
     setWantsChange(yes)
     setSwitchDelayPick(undefined)
+    setMoccaDelayPick(undefined)
     setExperimentPick(undefined)
     setError('')
     if (yes && guidedFirst && improveFromTaste(recordedTaste)) focusGoal.current = true
@@ -863,7 +870,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // generic suggestion. An explicit observation (including «не знаю») ends
   // this cue; the existing proposal can then own the actor.
   const timingClarification = study && showHints(loadSkillLevel()) && guidedFirst && guidedOpen && !sourceChanged &&
-    !experiment && !preferExistingProposal && !!effectiveImprove && timing.kind !== 'ordinary' && (switchDelayed ? switchPhase === undefined : flow === undefined)
+    !experiment && !preferExistingProposal && !!effectiveImprove && timing.kind !== 'ordinary' && (!moccaUnconfirmed && (switchDelayed ? switchPhase === undefined : moccaSlow ? moccaPhase===undefined : flow === undefined))
     ? (v60Evidence && needFinish && !observation.finish ? 'finish' : 'flow')
     : undefined
   const proposalCue = guidedOpen && !sourceChanged && !experiment && !!(trialProposal || guidedGrindProposal)
@@ -1016,7 +1023,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       </GoalFrame>
       {!sourceChanged && effectiveImprove && guidedFirst && !preferExistingProposal && (v60Evidence || timing.kind !== 'ordinary') &&
         <div className="taste-evidence" role="group" aria-label="Что известно о чашке">
-          {timing.kind === 'overrun' || timing.kind === 'early' ? <p className="small"><b>Таймер {fmt(timing.timerS)} · план {fmt(timing.planS)} · {timing.kind === 'overrun' ? 'сверх плана +' + fmt(timing.timerS - timing.planS) : 'раньше плана −' + fmt(timing.planS - timing.timerS)}.</b> Время таймера не доказывает длительность контакта кофе с водой.</p>
+          {moccaUnconfirmed ? <p className="small"><b>В записи {fmt(moccaUnconfirmed.rawS)} · план {fmt(moccaUnconfirmed.planS)}.</b> Фактическое время не подтверждено.</p> : timing.kind === 'overrun' || timing.kind === 'early' ? <p className="small"><b>Таймер {fmt(timing.timerS)} · план {fmt(timing.planS)} · {timing.kind === 'overrun' ? 'сверх плана +' + fmt(timing.timerS - timing.planS) : 'раньше плана −' + fmt(timing.planS - timing.timerS)}.</b> Время таймера не доказывает длительность контакта кофе с водой.</p>
             : timing.kind === 'unknown' ? <p className="small">{evidence.timer.recordedS === null ? 'Фактическое время не подтверждено. Время по плану не считаю фактом.' : evidence.timer.label + ' План на момент варки не подтверждён.'}</p>
             : <p className="small">{evidence.timer.label}</p>}
           {timing.kind === 'early' && <p className="small">Возможно, таймер остановили раньше завершения напитка. Уточни реальный слив, прежде чем сравнивать чашки.</p>}
@@ -1060,7 +1067,14 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           </>}
           {!v60Evidence && <>
             {!recordedTaste && <p className="small">Вкус в записи не подтверждён: цель — твой выбор, не вывод из таймера или EY.</p>}
-            {switchDelayed ? <>
+            {moccaUnconfirmed ? null : moccaSlow ? <>
+              <button type="button" className="chip" onClick={()=>{setFlow(undefined);setMoccaDelayPick(undefined);setError('')}}>Цикл: медленнее · изменить</button>
+              {evidenceQuestion('flow','Что затянулось в Moccamaster? Ответ необязателен.')}
+              <div className="lotChips" role="group" aria-label="Что затянулось в Moccamaster">
+                {moccamasterDelayChoices.map(([value,label])=><button key={value} type="button" className={'chip'+(moccaPhase===value?' on':'')} aria-pressed={moccaPhase===value}
+                  onClick={()=>{setMoccaDelayPick({witness:observationWitness,goal:effectiveImprove,phase:value});setError('')}}>{label}</button>)}
+              </div>
+            </> : switchDelayed ? <>
               {evidenceQuestion('flow','Что затянулось в Switch? Ответ необязателен.')}
               <div className="lotChips" role="group" aria-label="Что затянулось в Switch">
                 {switchDelayChoices.map(([value,label])=><button key={value} type="button" className={'chip'+(switchPhase===value?' on':'')} aria-pressed={switchPhase===value}
@@ -1073,7 +1087,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             <div className="lotChips" role="group" aria-label="Что было на самом деле">
               {([['slow','Медленнее'],['fast','Быстрее'],['timer-left-running','Таймер не остановил'],['unknown','Не знаю']] as const).map(([value,label]) =>
                 <button key={value} type="button" className={'chip' + (flow === value ? ' on' : '')} aria-pressed={flow === value}
-                  onClick={() => { setFlow(value); setGuidedGrind(''); setConfirmedSameGrinder(false); setError('') }}>{label}</button>)}
+                  onClick={() => { setFlow(value); setMoccaDelayPick(undefined); setGuidedGrind(''); setConfirmedSameGrinder(false); setError('') }}>{label}</button>)}
             </div>
             </>}
           </>}
@@ -1245,7 +1259,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}

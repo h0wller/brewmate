@@ -370,6 +370,39 @@ export function proposeSwitchTimingRepeat(plan: RepeatPlan, timing: TasteTiming,
     reason:context + ' По таймеру нельзя измерить время каждого этапа. Повтори план без изменений; фактическую воду выбери заново. Отметь открытие клапана и готовность напитка.' }
 }
 
+// A positive raw legacy duration is not a trusted timer. Only use its major
+// discrepancy with the independently proven saved plan to withhold advice.
+export type UnconfirmedMoccamasterDuration = { rawS:number; planS:number }
+export function unconfirmedMoccamasterDuration(log:BrewLog,plan:RepeatPlan,evidence=analyzeBrewEvidence(log)):UnconfirmedMoccamasterDuration|undefined {
+  const planS=evidence.plan?.durationS
+  if(log.method!=='moccamaster'||plan.method!=='moccamaster'||evidence.plan?.source!=='recipe-snapshot'||evidence.timer.recordedS!==null||
+    typeof planS!=='number'||!Number.isFinite(planS)||planS<=0||!Number.isFinite(log.durationS)||log.durationS<=0||
+    stableJson(repeatPlanFromLog(log)?.steps)!==stableJson(plan.steps)||log.durationS-planS<Math.max(60,planS*.5))return undefined
+  return {rawS:log.durationS,planS}
+}
+
+// A voluntary report, not measurements of machine feed or drawdown.
+export const moccamasterDelayChoices = [
+  ['feed','Кофеварка дольше подавала воду'], ['drain','Вода медленно стекала после подачи'],
+  ['both','Оба этапа'], ['unknown','Не могу определить'], ['timer','Таймер остался включён'],
+] as const
+export type MoccamasterDelayPhase = typeof moccamasterDelayChoices[number][0]
+
+export function proposeMoccamasterTimingRepeat(plan:RepeatPlan,timing:TasteTiming,goal:TasteImprove|undefined,
+  flow:TasteFlow|undefined,phase?:MoccamasterDelayPhase,unconfirmed?:UnconfirmedMoccamasterDuration):TasteProposal|undefined {
+  if(plan.method!=='moccamaster'||!goal)return undefined
+  const repeat=(reason:string):TasteProposal=>({kind:'none',title:'Сначала повтори исходный план',repeatTiming:true,reason})
+  if(unconfirmed&&timing.kind==='unknown')return repeat('Повтори план без изменений; фактическую воду выбери заново. Отметь готовность напитка.')
+  if(timing.kind!=='overrun'||(flow!=='slow'&&flow!=='fast'))return undefined
+  if(flow==='fast')return repeat('Ты отметил более быстрый цикл, а таймер вышел за план. Причина неизвестна. Повтори план без изменений; фактическую воду выбери заново.')
+  const context = phase==='feed'?'Ты отметил более долгую подачу воды.'
+    : phase==='drain'?'Ты отметил медленный слив после подачи.'
+    : phase==='both'?'Ты отметил задержку обоих этапов.'
+    : phase==='timer'?'Ты отметил, что таймер оставался включён. Фактическое время не подтверждено.'
+    : 'Какой этап затянулся, пока неизвестно.'
+  return repeat(context+' По таймеру нельзя измерить этапы. Повтори план без изменений; фактическую воду выбери заново. Отметь конец подачи и готовность напитка.')
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
+import { proposeMoccamasterTimingRepeat, unconfirmedMoccamasterDuration, moccamasterDelayChoices, proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
 import { largestClosedPour } from './switchCapacity'
@@ -643,4 +643,40 @@ it('separates optional Switch phase reports from timing evidence and proposes on
   expect(proposeSwitchTimingRepeat({...source,method:'moccamaster'},timing,'bitter','hold')).toBeUndefined()
   expect(JSON.stringify(source)).toBe(before)
   expect(data.size).toBe(0)
+})
+
+
+it('separates Moccamaster actual phase reports, conflicting fast report and ordinary plans',()=>{
+  const source=repeatPlanFromLog({...cup,method:'moccamaster',steps:[{duration:300,pourTo:250}]})!
+  const timing={kind:'overrun',planS:300,timerS:780} as const
+  const before=JSON.stringify(source)
+  for(const [phase] of moccamasterDelayChoices){
+    const proposal=proposeMoccamasterTimingRepeat(source,timing,'bitter','slow',phase)
+    expect(proposal).toMatchObject({kind:'none',repeatTiming:true})
+    expect(proposal).not.toHaveProperty('field');expect(proposal).not.toHaveProperty('value')
+  }
+  expect(proposeMoccamasterTimingRepeat(source,timing,'bitter','slow')).toMatchObject({kind:'none',repeatTiming:true,reason:/неизвестно/})
+  expect(proposeMoccamasterTimingRepeat(source,timing,'bitter','fast','drain')).toMatchObject({kind:'none',repeatTiming:true,reason:/более быстрый цикл, а таймер вышел/})
+  for(const flow of [undefined,'unknown','timer-left-running'] as const)expect(proposeMoccamasterTimingRepeat(source,timing,'bitter',flow)).toBeUndefined()
+  expect(proposeMoccamasterTimingRepeat(source,timing,undefined,'slow')).toBeUndefined()
+  expect(proposeMoccamasterTimingRepeat(source,{kind:'ordinary',planS:300,timerS:300},'bitter','slow')).toBeUndefined()
+  expect(proposeMoccamasterTimingRepeat({...source,method:'v60'},timing,'bitter','slow')).toBeUndefined()
+  expect(JSON.stringify(source)).toBe(before)
+  expect(data.size).toBe(0)
+})
+it('only an untrusted major nonzero raw duration against proven Moccamaster plan warrants unchanged repeat',()=>{
+  const sourceLog={...cup,method:'moccamaster' as const,recipeId:'mocca',steps:[{duration:300,pourTo:250}],durationS:780}
+  const log={...sourceLog,provenance:createBrewLogProvenance(sourceLog,123)}
+  const fields={...log.provenance.fields};delete fields.durationS
+  const legacy={...log,provenance:{...log.provenance,fields}}
+  const source=repeatPlanFromLog(log)!
+  expect(unconfirmedMoccamasterDuration(log,source)).toBeUndefined()
+  const unconfirmed=unconfirmedMoccamasterDuration(legacy,source)
+  expect(unconfirmed).toEqual({rawS:780,planS:300})
+  expect(proposeMoccamasterTimingRepeat(source,assessTasteTiming(legacy,source),'bitter',undefined,undefined,unconfirmed)).toMatchObject({kind:'none',repeatTiming:true})
+  for(const durationS of [0,300,449,NaN])expect(unconfirmedMoccamasterDuration({...legacy,durationS},source)).toBeUndefined()
+  expect(unconfirmedMoccamasterDuration({...legacy,durationS:450},source)).toEqual({rawS:450,planS:300})
+  expect(unconfirmedMoccamasterDuration({...legacy,provenance:undefined},source)).toBeUndefined()
+  expect(unconfirmedMoccamasterDuration(legacy,{...source,steps:[{duration:301,pourTo:250}]})).toBeUndefined()
+  expect(unconfirmedMoccamasterDuration({...legacy,method:'v60'},source)).toBeUndefined()
 })
