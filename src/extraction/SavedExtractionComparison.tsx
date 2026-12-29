@@ -3,9 +3,20 @@ import type { BrewLog } from '../types'
 import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
 import { readExtractionHistory } from './history'
 import { formatMeasurementNumber, formatMeasurementDelta, formatMeasurementSource } from './measurementFormat'
+import './savedExtractionComparison.css'
 
 const asPercent = (value: number | null) => value === null ? '—' : formatMeasurementNumber(value) + '%'
 const asGrams = (value: number | null) => value === null ? '—' : formatMeasurementNumber(value) + ' г'
+
+// The phone layout changes table display, which can drop semantics in Safari. Set after mount to keep static markup plain.
+function keepTableRoles(table: HTMLTableElement | null) {
+  if (!table) return
+  table.setAttribute('role', 'table')
+  for (const element of table.querySelectorAll('thead, tbody, tr, th, td')) {
+    element.setAttribute('role', element.matches('thead, tbody') ? 'rowgroup' : element.matches('tr') ? 'row'
+      : element.matches('td') ? 'cell' : element.matches('[scope="row"]') ? 'rowheader' : 'columnheader')
+  }
+}
 
 export function SavedExtractionComparison({ first, second, picked, onPick }: {
   first: BrewLog
@@ -47,7 +58,7 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
     return key === 'ey' && pair[0].number !== null && pair[1].number !== null
       ? 'не рассчитано' : 'нет данных'
   }
-  return <div style={{ minInlineSize: 0 }}>
+  return <div className="saved-comparison" style={{ minInlineSize: 0 }}>
     {histories.map((history, i) => {
       const side = i === 0 ? 0 : 1
       return <div key={i}>
@@ -73,7 +84,7 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
         </label>}
       </div>
     })}
-    <table style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
+    <table ref={keepTableRoles} style={{ width: '100%', tableLayout: 'fixed', overflowWrap: 'anywhere', textAlign: 'start' }}>
       <caption>Сохранённые измерения чашек</caption>
       <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
       <tbody>

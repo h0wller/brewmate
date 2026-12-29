@@ -109,3 +109,68 @@ test('saved comparison names selected measurements and sources, and computes EY 
   await expect(reloadedRow(/Расчётный EY/)).toHaveText(['32,44%', '21%'])
   expect(await bytes()).toEqual(before)
 })
+
+// Readability: a word or a number with its unit must stay on one line, measured with DOM Range rects.
+const splitValues = (table: import('@playwright/test').Locator) => table.evaluate(element => {
+  const broken: string[] = []
+  const scope = element.parentElement!
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement!.closest('select')) continue
+    for (const match of node.textContent!.matchAll(/[+−-]?\d+(?:,\d+)?(?:\s?(?:%|г|п\.\sп\.))?|[^\s]+/g)) {
+      const range = document.createRange()
+      range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+      if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) broken.push(match[0])
+    }
+  }
+  const clipped = [...element.querySelectorAll('th, td, caption')]
+    .filter(cell => cell.scrollWidth > cell.clientWidth + 1).map(cell => cell.textContent!)
+  return { broken, clipped, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+})
+
+for (const width of [320, 390]) {
+  test(`saved comparison keeps words and values whole · ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(({ journal, measurements, a, b, savedJson }) => {
+      localStorage.setItem(journal, JSON.stringify([a, b]))
+      localStorage.setItem(measurements, savedJson)
+    }, { journal, measurements, a, b, savedJson: JSON.stringify(saved) })
+    await page.goto('/#/journal')
+    const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await consent.isVisible()) await consent.click()
+    await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+    await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+    await page.getByRole('combobox', { name: 'Замер первой чашки', exact: true })
+      .selectOption({ label: 'Замер 2 · 8,11% · DiFluid R2, Bluetooth' })
+    const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+    await table.scrollIntoViewIfNeeded()
+    await table.screenshot({ path: info.outputPath(`comparison-${width}.png`) })
+    const geometry = await splitValues(table)
+    console.log('geometry', width, JSON.stringify(geometry))
+    expect(geometry).toEqual({ broken: [], clipped: [], pageOverflow: 0 })
+  })
+}
+
+test('saved comparison inside the cup keeps words and values whole · 320px', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  // The in-cup block mounts only for a cup with a repeatable plan.
+  const steps = [{ duration: 45, pourTo: 45 }, { duration: 105, pourTo: 250 }]
+  const source = { ...a, steps }, trial = { ...b, steps, recipeId: 'R' }
+  await page.addInitScript(({ journal, measurements, source, trial, savedJson }) => {
+    localStorage.setItem(journal, JSON.stringify([source, trial]))
+    localStorage.setItem(measurements, savedJson)
+    localStorage.setItem('brewmate.trial-source.v1.R', JSON.stringify([source.id, source.createdAt]))
+  }, { journal, measurements, source, trial, savedJson: JSON.stringify(saved) })
+  await page.goto('/#/journal/B')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const summary = page.locator('summary').filter({ hasText: /^Сравнить с исходной чашкой$/ })
+  const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+  // Recipe32 ON shows the comparison open; OFF keeps it behind a disclosure.
+  await expect(summary.or(table).first()).toBeVisible()
+  if (await summary.isVisible()) await summary.click()
+  await table.scrollIntoViewIfNeeded()
+  await table.screenshot({ path: info.outputPath('comparison-in-cup-320.png') })
+  expect(await splitValues(table)).toEqual({ broken: [], clipped: [], pageOverflow: 0 })
+})
