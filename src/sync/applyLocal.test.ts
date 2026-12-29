@@ -14,6 +14,14 @@ const store: Record<string, string> = {}
 
 function fakeStorage(failOn?: string, readError = false) {
   return {
+    get length() {
+      if (readError) throw new Error('SecurityError')
+      return Object.keys(store).length
+    },
+    key(index: number) {
+      if (readError) throw new Error('SecurityError')
+      return Object.keys(store)[index] ?? null
+    },
     getItem(k: string) {
       if (readError) throw new Error('SecurityError')
       return store[k] ?? null

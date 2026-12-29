@@ -1,7 +1,14 @@
 /* Связь «кофе — вода — пропорция» в редакторе рецепта и пересчёт шагов.
    Чистые функции: редактор только вызывает их, поэтому поведение проверяется тестами. */
 
-import type { BrewStep } from './types'
+import type { BrewStep, Recipe } from './types'
+
+export function v60WaterHint({ method, waterG, steps }: Pick<Recipe, 'method' | 'waterG' | 'steps'>) {
+  if (method !== 'v60' || !Number.isFinite(waterG) || waterG <= 0) return
+  const index = steps.findIndex(step => Number.isFinite(step.pourTo) && step.pourTo > waterG)
+  if (index < 0) return
+  return `Шаг ${index + 1} — до ${steps[index].pourTo} г, а всего воды ${waterG} г.`
+}
 
 const round1 = (x: number) => Math.round(x * 10) / 10
 

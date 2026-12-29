@@ -170,3 +170,60 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark'] as c
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+for (const width of [320, 390]) for (const complete of [false, true]) {
+  test(`V60 water · ${complete ? 'complete' : 'step exceeds total'} · ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    const plan = {
+      id: 'pv', title: 'V60 Светлый', method: 'v60', doseG: 15, waterG: 250, tempC: 93, createdAt: 1,
+      steps: [{ duration: 40, pourTo: 50 }, { duration: 100, pourTo: 250 }],
+      ...(complete ? { grind: { grinder: mine, size: 'medium', setting: '23 клика' } } : {}),
+    }
+    await page.addInitScript(({ plan, mine }) => {
+      if (localStorage.getItem('brewmate.recipes.v1') !== null) return
+      localStorage.setItem('brewmate.recipes.v1', JSON.stringify([plan]))
+      localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder: mine, calibration: {} }))
+    }, { plan, mine })
+    const raw = () => page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const warning = page.getByText('Шаг 2 — до 250 г, а всего воды 220 г.', { exact: false })
+    const openTimer = async () => {
+      await button('Сохранить').click()
+      await page.getByText(plan.title, { exact: true }).click()
+      await expect(button('Старт')).toBeVisible()
+    }
+    await page.goto('/#/brew/pv/edit')
+    await expect(button('Сохранить')).toBeVisible()
+    await expect(warning).toHaveCount(0)
+    if (!complete) {
+      await button('🔗 Доза и вода связаны').click()
+      await page.getByLabel('Вода, г', { exact: true }).fill('220')
+      expect(await raw()).toBe(JSON.stringify([plan]))
+      await page.screenshot({ path: info.outputPath('editor.png'), fullPage: true })
+      await expect(warning).toContainText('До веса, г')
+      await openTimer()
+      const before = await raw()
+      await expect(warning).toBeVisible()
+      await page.screenshot({ path: info.outputPath('before-start.png'), fullPage: true })
+      await button('Проверить воду').click()
+      await button('Изменить шаг 2').click()
+      const target = page.getByLabel('Шаг 2: вес, г', { exact: true })
+      await expect(target).toHaveValue('250')
+      await target.fill('220')
+      await expect(warning).toHaveCount(0)
+      expect(await raw()).toBe(before)
+    }
+    await openTimer()
+    const saved = await raw()
+    const [recipe] = JSON.parse(saved!)
+    expect(recipe.waterG).toBe(complete ? 250 : 220)
+    expect(recipe.steps[1].pourTo).toBe(recipe.waterG)
+    expect(recipe.grind).toEqual(plan.grind)
+    await expect(page.getByText(/Шаг \d+ — до .*а всего воды/)).toHaveCount(0)
+    await expect(button('Проверить воду')).toHaveCount(0)
+    await button('Старт').click()
+    await expect(button('Пауза')).toBeVisible()
+    expect(await raw()).toBe(saved)
+    await page.screenshot({ path: info.outputPath('running.png'), fullPage: true })
+  })
+}

@@ -5,6 +5,8 @@ import { fmtDate } from './brewlog/format'
 import { switchPlanSummary } from './brewlog/compare'
 import { isRepeatOf, trialSource } from './brewlog/cupDecision'
 import { repeatWaterContext } from './brewlog/repeatWater'
+import { isSharedCopy } from './planOrigin'
+import { v60WaterHint } from './recipeScale'
 import { planValue } from './brewlog/repeatPlan'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BrewLog, LogDraft, Recipe } from './types'
@@ -282,6 +284,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
           {profiles === null && <p className="small">Профили воды не загрузились. Можно указать только тип воды.</p>}
 </>
   ) : null
+  const waterHint = canControl && status === 'idle' && onEditDose && !isSharedCopy(recipe) && v60WaterHint(recipe)
   const capacityNotice = canControl && status === 'idle' && canRecordWater ? (
     <>
           {closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
@@ -484,6 +487,10 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
           <div className="now" ref={cueAnchor} data-enso-cue={ensoClock ? '' : undefined}><div className="note" data-enso-target>Чашка готова к записи</div></div>
         )}
         {!ensoClock && optionalWater}
+        {waterHint && <div>
+          <p className="small" role="status">{waterHint}</p>
+          <button type="button" className="chip" onClick={onEditDose}>Проверить воду</button>
+        </div>}
         {capacityNotice}
         {/* Keep the primary button mounted across timer states. A focused
             button retains native keyboard focus, without stealing it from

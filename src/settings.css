@@ -26,6 +26,16 @@
 .settings-section summary { cursor: pointer; min-height: 44px; align-content: center; }
 .settings-exchange { padding-block-start: 8px; }
 .settings-exchange > details:first-of-type > summary { font-weight: 650; }
+
+@media (max-width: 420px) and (max-height: 640px) {
+  .settings-page:not(.pairing-page) { grid-template-columns: auto 1fr; row-gap: 4px; }
+  .settings-page:not(.pairing-page) > h1 { align-self: center; margin: 0; }
+  .settings-page:not(.pairing-page) > :not(.back, h1) { grid-column: 1 / -1; }
+  .settings-transfer { padding: 6px 8px 4px; }
+  .settings-file-actions { margin-block: 4px; }
+  .settings-exchange { padding-block-start: 4px; }
+}
+
 .settings-feedback { white-space: pre-line; overflow-wrap: anywhere; }
 .settings-feedback:empty { margin: 0; }
 .settings-other > :is(details, .settings-row) { border-block-end: 1px solid var(--bmux-border); }

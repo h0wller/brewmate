@@ -20,7 +20,7 @@ import { formatGrind, normalizeGrind, sameGrinderProfile } from './grinders/grin
 import { assertProfileWritable, grindFor, GRINDER_KEY, loadProfile } from './grinders/profile'
 import { readConfirmedSection } from './useConfirmedSection'
 import { recipeGrindView } from './grinders/recipeSetting'
-import { fromDose, fromWater, ratioOf } from './recipeScale'
+import { fromDose, fromWater, ratioOf, v60WaterHint } from './recipeScale'
 import type { Base } from './recipeScale'
 import { GrinderConverter } from './GrinderConverter'
 import { NumField } from './NumField'
@@ -260,6 +260,7 @@ export function RecipeEditor({
   const grind: Grind = r.grind ?? {}
   const initialOrigin = initial?.planOrigin
   const shared = isSharedCopy(initial)
+  const waterHint = !shared && v60WaterHint(r)
   const [newBean, setNewBean] = useState<string>()
   const [addingBean, setAddingBean] = useState(false)
   const addBean = async () => {
@@ -643,6 +644,7 @@ export function RecipeEditor({
       <section className="recipe-panel recipe-steps">
         <h2>Шаги заваривания{study && ` · ${r.steps.reduce((sum, step) => sum + step.duration, 0)} с`}</h2>
         {study && r.method === 'hario-switch' && <p className="small">Клапан переключается вручную. Не превышай вместимость воронки.</p>}
+        {waterHint && <p className="small" role="status">{waterHint} Проверь «До веса, г» в этом шаге или измени «Вода, г».</p>}
         {showStepError && <p className="small recipe-amount-error" id={stepErrorId} role="alert">
           Укажи время каждого шага больше нуля или удали ненужный шаг.
         </p>}
