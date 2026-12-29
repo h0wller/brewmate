@@ -90,7 +90,10 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
       <thead><tr><th scope="col">Показатель</th><th scope="col">Первая чашка</th><th scope="col">Вторая чашка</th></tr></thead>
       <tbody>
         <tr><th scope="row">Выбранный замер</th><td>{pair[0].number === null ? '—' : 'Замер ' + pair[0].number}</td><td>{pair[1].number === null ? '—' : 'Замер ' + pair[1].number}</td></tr>
-        <tr><th scope="row">Источник замера</th><td>{pair[0].source ?? '—'}</td><td>{pair[1].source ?? '—'}</td></tr>
+        <tr className="saved-comparison-source"><th scope="row">Источник замера</th>
+          <td><span className="saved-comparison-source-cup" aria-hidden="true" data-cup="Первая чашка" />{pair[0].source ?? '—'}</td>
+          <td><span className="saved-comparison-source-cup" aria-hidden="true" data-cup="Вторая чашка" />{pair[1].source ?? '—'}</td>
+        </tr>
         <tr><th scope="row">Фактическая доза</th><td>{asGrams(pair[0].dose)}</td><td>{asGrams(pair[1].dose)}</td></tr>
         <tr><th scope="row">Масса напитка</th><td>{asGrams(pair[0].mass)}</td><td>{asGrams(pair[1].mass)}</td></tr>
         <tr><th scope="row">TDS напитка</th><td>{asPercent(pair[0].tds)}</td><td>{asPercent(pair[1].tds)}</td></tr>

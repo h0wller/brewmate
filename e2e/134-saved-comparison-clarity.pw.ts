@@ -174,3 +174,58 @@ test('saved comparison inside the cup keeps words and values whole · 320px', as
   await table.screenshot({ path: info.outputPath('comparison-in-cup-320.png') })
   expect(await splitValues(table)).toEqual({ broken: [], clipped: [], pageOverflow: 0 })
 })
+
+// A different system font may make one long word wider than either equal column.
+test('narrow comparison keeps both manual sources legible and associated with the right cup', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.addInitScript(({ journal, measurements, a, b, savedJson }) => {
+    localStorage.setItem(journal, JSON.stringify([a, b]))
+    localStorage.setItem(measurements, savedJson)
+  }, { journal, measurements, a, b, savedJson: JSON.stringify(saved) })
+  await page.goto('/#/journal')
+  const consent = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await consent.isVisible()) await consent.click()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+  await page.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+  await page.getByRole('combobox', { name: 'Замер первой чашки', exact: true })
+    .selectOption({ label: 'Замер 1 · 1,2% · Другой рефрактометр, вручную' })
+  const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+  await table.evaluate(el => {
+    const element = el as HTMLElement
+    element.style.fontFamily = 'DejaVu Sans, sans-serif'
+    element.style.fontSize = '18px'
+  })
+  const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Источник замера', exact: true }) })
+  await expect(row.getByRole('cell')).toHaveText(['Другой рефрактометр, вручную', 'Другой рефрактометр, вручную'])
+  await expect(table.getByRole('columnheader', { name: 'Первая чашка', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Вторая чашка', exact: true })).toBeVisible()
+  const labels = row.locator('.saved-comparison-source-cup')
+  await expect(labels).toHaveCount(2)
+  await expect(labels.nth(0)).toHaveAttribute('data-cup', 'Первая чашка')
+  await expect(labels.nth(1)).toHaveAttribute('data-cup', 'Вторая чашка')
+  for (const width of [320, 364, 380, 390, 538, 539]) {
+    await page.setViewportSize({ width, height: 844 })
+    expect(await splitValues(table)).toEqual({ broken: [], clipped: [], pageOverflow: 0 })
+    const sourceFits = await row.evaluate(element => [...element.querySelectorAll('td')].every(cell => {
+      const text = [...cell.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+      const word = 'рефрактометр,'
+      const start = text.textContent!.indexOf(word)
+      const range = document.createRange()
+      range.setStart(text, start); range.setEnd(text, start + word.length)
+      const box = cell.getBoundingClientRect()
+      const style = getComputedStyle(cell)
+      return [...range.getClientRects()].every(rect => rect.left >= box.left + parseFloat(style.paddingLeft) - 1
+        && rect.right <= box.right - parseFloat(style.paddingRight) + 1)
+    }))
+    expect(sourceFits).toBe(true)
+    if (width <= 364) {
+      await expect(labels.nth(0)).toBeVisible()
+      await expect(labels.nth(1)).toBeVisible()
+    } else if (width >= 390) {
+      await expect(labels.nth(0)).toBeHidden()
+      await expect(labels.nth(1)).toBeHidden()
+    }
+    await table.screenshot({ path: info.outputPath(`comparison-both-manual-${width}.png`) })
+  }
+})
