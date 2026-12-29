@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -284,7 +284,6 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     measurementRecordId:selectedMeasurement,observation}),
   [log,evidenceInputs,selectedMeasurement,observation])
   const pourCountMismatch = evidence.pourCountMismatch
-  const experiment = !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   const timing = assessTasteTiming(log, plan, evidence.timer)
   const [switchDelayPick,setSwitchDelayPick] = useState<{witness:string;phase:SwitchDelayPhase}>()
   const switchDelayed = isSwitch && timing.kind === 'overrun'
@@ -295,6 +294,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [moccaDelayPick,setMoccaDelayPick] = useState<{witness:string;goal:TasteImprove;phase:MoccamasterDelayPhase}>()
   const moccaPhase = moccaSlow&&moccaDelayPick?.witness===observationWitness&&moccaDelayPick?.goal===effectiveImprove?moccaDelayPick?.phase:undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
+  const slowSharpAcid=hasSlowSharpAcidity(plan,tasteAnswers)
+  const experiment = !slowSharpAcid && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   const bodyConflict=hasBodyStrengthConflict(plan,tasteAnswers)
   const bodyChoice=bodyConflict&&bodyStrengthPick?.witness===observationWitness&&bodyStrengthPick.goal===effectiveImprove&&bodyStrengthPick.raw===savedRaw&&sameObservation(bodyStrengthPick.answers,observation)?bodyStrengthPick.choice:undefined
   const bodySavedDisagreement=bodyConflict&&(analyzeBrewEvidence(log,{observation:savedAnswers}).pourCountMismatch||
@@ -365,7 +366,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
   const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&timing.kind==='ordinary'
     ? {kind:'blocked'} : memoryRead
-  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict||slowSharpAcid
   type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
   const memoryCandidate = memory.kind==='candidate'?memory:undefined
   const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
@@ -896,7 +897,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // The early baseline needs only a finish answer (including uncertainty);
   // a direct flow observation is useful but never required to repeat it.
   const unresolvedTiming = v60Evidence && ((needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))) || (reviewTimingPriority && timing.kind === 'unknown' && flow === undefined))
-  const showExperiment = !bodyConflict && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const showExperiment = !bodyConflict && !slowSharpAcid && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -1168,7 +1169,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         <legend>{tasteProposal.question}</legend>
         {tasteProposal.options.map(option => <button key={option.value} type="button"
           className={'chip' + (clarify === option.value ? ' on' : '')}
-          aria-pressed={clarify === option.value} onClick={() => setClarify(option.value)}>{option.label}</button>)}
+          aria-pressed={clarify === option.value} onClick={() => {setClarify(option.value);if(hasSlowSharpAcidity(plan,{...tasteAnswers,clarify:option.value}))setExperimentPick(undefined)}}>{option.label}</button>)}
       </fieldset>}
       {!experiment && trialProposal && guidedFirst && <div className="taste-trial guided-proposal">
         {proposalHeader(study ? studyTitle ?? trialProposal.title : trialProposal.title, tried.length > 0)}
@@ -1304,7 +1305,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}

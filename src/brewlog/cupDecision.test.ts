@@ -708,3 +708,26 @@ it('separates preferred strength and body: only explicit willingness for more in
   expect(JSON.stringify(source)).toBe(before)
   expect(data.size).toBe(0)
 })
+
+
+it('explicit slow V60 flow plus sharp acidity supports only an unchanged control, regardless of grinder identity',()=>{
+  const grinder={id:'timemore-c3-esp',label:'Моя кофемолка',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const known={...timingPlan,grind:{size:'medium' as const,grinder,setting:'24 клика'}}
+  const unknown={...known,grind:{size:'medium' as const,grinder}}
+  const report={liked:[],improve:'sour',clarify:'sharp',flow:'slow'} as const
+  const answers={...report,liked:[]}
+  for(const plan of [known,unknown])for(const context of [undefined,grinder,{...grinder,profileId:'01234567-1234-4321-8123-456789abcdee'}])
+    for(const timing of [undefined,{kind:'ordinary',planS:180,timerS:180} as const,{kind:'overrun',planS:180,timerS:780} as const,{kind:'unknown'} as const]){
+      const proposal=proposeTasteTrial(plan,answers,context,timing)
+      expect(proposal).toMatchObject({kind:'none',repeatTiming:true,title:'Контрольная проба без изменений',reason:/медленный слив.*резкую кислотность.*Причина.*не ясна/})
+      expect(JSON.stringify(proposal)).not.toMatch(/мельче|крупнее|недоэкстракц|переэкстракц/i)
+    }
+  const ordinary={kind:'ordinary',planS:180,timerS:180} as const
+  expect(proposeTasteTrial(known,{...answers,flow:'fast'},grinder,ordinary)).toMatchObject({kind:'manual-grind',actionLabel:'Заварить пробу · помол мельче'})
+  expect(proposeTasteTrial(unknown,{...answers,flow:'fast'},grinder,ordinary)).toMatchObject({kind:'none',title:'Сначала нужна исходная настройка помола'})
+  expect(proposeTasteTrial(known,{...answers,flow:'normal'},grinder,ordinary)).toMatchObject({kind:'trial',field:'tempC',value:known.tempC+1})
+  expect(proposeTasteTrial(known,{...answers,clarify:'soft'},grinder,ordinary)).toMatchObject({kind:'none',reason:/Мягкая кислота/})
+  expect(proposeTasteTrial(known,answers,grinder,{kind:'early',planS:180,timerS:30})).toMatchObject({kind:'none',repeatTiming:true,title:'Сначала повтори исходный план'})
+  expect(proposeTasteTrial({...known,method:'hario-switch'},answers,grinder,ordinary)).not.toMatchObject({title:'Контрольная проба без изменений'})
+  expect(proposeTasteTrial({...known,method:'moccamaster'},answers,grinder,ordinary)).not.toMatchObject({title:'Контрольная проба без изменений'})
+})

@@ -428,6 +428,11 @@ export function assessBodyStrengthGate(plan:RepeatPlan,answers:TasteAnswers,timi
     :'Не буду менять крепость без выбора. Повтори исходный план или настрой вручную.'}
 }
 
+/** A sensory report conflicting with the directional fast-flow hypothesis. */
+export function hasSlowSharpAcidity(plan:RepeatPlan,answers:TasteAnswers):boolean {
+  return plan.method==='v60'&&answers.flow==='slow'&&answers.improve==='sour'&&answers.clarify==='sharp'
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.
@@ -493,6 +498,10 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   if (v60 && timing?.kind === 'early') return {
     kind: 'none', title: 'Сначала повтори исходный план', repeatTiming: true,
     reason: 'Таймер значительно раньше плана. По нему нельзя определить, когда напиток был готов и сколько длился контакт. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение.',
+  }
+  if (hasSlowSharpAcidity(plan,answers)) return {
+    kind:'none', title:'Контрольная проба без изменений', repeatTiming:true,
+    reason:'Ты отметил медленный слив и резкую кислотность. Причина по этим признакам не ясна. Повтори исходный план; фактическую воду выбери заново. Сравни кислотность и слив.',
   }
   const confirmedCoarser = v60 && slower && (answers.improve === 'bitter' || answers.improve === 'astringent')
   const finer = v60 && faster && answers.improve === 'sour' && answers.clarify === 'sharp'
