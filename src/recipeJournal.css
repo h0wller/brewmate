@@ -83,6 +83,7 @@ main:has(.recipeEditor, .journal-page) { max-width: 1000px; }
 .journal-tools label { min-width: 0; color: var(--bmux-muted); font-size: 14px; }
 .journal-tools input, .journal-tools select { margin-top: 6px; min-height: 48px; }
 .journal-tools input, .journal-comparison-search input { color: var(--bmux-text); }
+[data-recipe-study] .journal-tools select { color: var(--bmux-text); }
 .journal-tools input::placeholder, .journal-comparison-search input::placeholder { color: var(--bmux-muted); opacity: 1; }
 .journal-count { font-size: 14px; color: var(--bmux-muted); }
 
