@@ -38,7 +38,12 @@ describe('SavedExtractionComparison', () => {
 
     expect(html).toContain('Есть замеры без подтверждённой привязки или в неподдерживаемом формате; они не используются.')
     expect(html).toMatch(/<th scope="row">Выбранный замер<\/th><td>—<\/td><td>Замер 1<\/td>/)
-    expect(html).toMatch(/<th scope="row">Источник замера<\/th><td>—<\/td><td>Другой рефрактометр, вручную<\/td>/)
+    // The source cells retain exact measurement text; the empty, aria-hidden spans label the stacked visual layout.
+    const sourceRow = html.match(/<th scope="row">Источник замера<\/th>(.*?)<\/tr>/)?.[1] ?? ''
+    const cells = [...sourceRow.matchAll(/<td>(.*?)<\/td>/g)].map(match => match[1])
+    expect(cells).toHaveLength(2)
+    expect(cells[0]).toMatch(/^<span (?=[^>]*aria-hidden="true")(?=[^>]*data-cup="Первая чашка")[^>]*><\/span>—$/)
+    expect(cells[1]).toMatch(/^<span (?=[^>]*aria-hidden="true")(?=[^>]*data-cup="Вторая чашка")[^>]*><\/span>Другой рефрактометр, вручную$/)
   })
   it('does not render a positive but sub-display-resolution beverage TDS as zero', () => {
     const first=cup('first',10),second=cup('second',20)
