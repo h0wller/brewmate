@@ -1,0 +1,124 @@
+name: U1 cold WebKit observation
+on:
+  push:
+    branches: [checkpoint/qa-backup-native]
+permissions:
+  contents: read
+jobs:
+  cold:
+    if: github.run_attempt == 1 && github.event.created && github.repository == 'h0wller/brewmate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ac26f014bc34cb0c066a0c6eb85acd73310b312d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'
+      - name: Verify source and runtime
+        run: |
+          test "$(git rev-parse HEAD)" = ac26f014bc34cb0c066a0c6eb85acd73310b312d
+          test "$(git rev-parse HEAD^{tree})" = 097a4a2c2f2ee0a832b7d0f78ecae6acf6511551
+          git show -s --format='%H %T'
+          test "$(node -v)" = v22.24.0
+          npm ci
+          test "$(node -p "require('playwright-core/package.json').version")" = 1.65.2
+          node -e "const w=require('./node_modules/playwright-core/browsers.json').browsers.find(b=>b.name==='webkit');if(w.revision!=='2388'||w.browserVersion!=='27.2') process.exit(1)"
+          npx --no-install playwright install --with-deps webkit
+          test -x "$(node -p "require('playwright').webkit.executablePath()")"
+          git diff --exit-code HEAD -- e2e/backup-personal-cva.pw.ts playwright.backup-personal.config.ts
+      - name: Observe three cold starts
+        env:
+          WEBKIT_DEBUG: ServiceWorker=debug,CacheStorage=debug,Network=debug,Loading=debug
+          DEBUG: pw:browser,pw:protocol
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/cycles.json
+        run: |
+          umask 077
+          npx --no-install playwright test --config playwright.backup-personal.config.ts \
+            --project=webkit --grep 'cold offline restart at 320px' \
+            --repeat-each=3 --workers=1 --retries=0 --reporter=json \
+            >"$RUNNER_TEMP/private.log" 2>&1
+      - name: Export allowlisted evidence only
+        if: always() && !cancelled()
+        run: |
+          python3 - <<'PY'
+          import base64,json,os,pathlib,re,subprocess,zipfile,hashlib
+          P=pathlib.Path
+          tmp=P(os.environ['RUNNER_TEMP'])
+          report=json.loads((tmp/'cycles.json').read_bytes())
+          def tests(s):
+              for spec in s.get('specs',[]):
+                  for test in spec['tests']:
+                      yield from test['results']
+              for sub in s.get('suites',[]): yield from tests(sub)
+          def events(lines):
+              # No untrusted strings, URLs, paths, headers, protocol payloads or stack traces in output.
+              for i,line in enumerate(lines):
+                  if 'pw:browser' in line and ('[err]' in line or '[out]' in line):
+                      tags=[s for s in native if s.lower() in line.lower()]
+                      if not tags: continue
+                      m=re.search(r'fetchIdentifier[=: ]+(\d{1,10})',line)
+                      yield [i,'native',tags,int(m[1]) if m else None]
+                  if 'pw:protocol' not in line or '{' not in line: continue
+                  try:
+                      msg=json.JSONDecoder().raw_decode(line[line.index('{'):])[0]
+                      while isinstance(msg.get('params',{}).get('message'),str) and 'dispatchMessage' in msg.get('method',''):
+                          msg=json.loads(msg['params']['message'])
+                      method=msg.get('method')
+                      if method not in protocol: continue
+                      p=msg.get('params',{})
+                      response=p.get('response',{})
+                      url=response.get('url') or p.get('request',{}).get('url') or p.get('url','')
+                      kind={'http://127.0.0.1:4173/':'root','http://127.0.0.1:4173/index.html':'index'}.get(url,'other' if url else None)
+                      rid=hashlib.sha256(str(p['requestId']).encode()).hexdigest()[:10] if 'requestId' in p else None
+                      flags=[s for s in ('service-worker','ServiceWorker','Internal error','FetchEvent.respondWith','offline') if s in str(p.get('errorText',''))+str(response.get('source',''))]
+                      yield [i,'protocol',method,rid,kind,flags,{k:x for obj in (p,response) for k,x in obj.items() if k in ('status','dataLength','encodedDataLength','offline','isOffline','fromServiceWorker','timestamp') and type(x) in (int,float,bool)}]
+                  except (ValueError,TypeError,AttributeError): continue
+          native='ServiceWorker CacheStorage CacheEngine NavigationPreloader preload startFetch didReceiveFetchResponse continueDidReceiveFetchResponse didReceiveResponse didReceiveData didFinish didFailLoading didFail didNotHandle didFinishLoading didFailFetch didReceiveFetchData didFinishFetch didFailFetchEvent sendResponse match cacheMiss cacheHit reject internalError terminate cancel fallback register activate dispatchFetchEvent unknown'.split()
+          protocol='Network.requestWillBeSent Network.responseReceived Network.dataReceived Network.loadingFinished Network.loadingFailed Network.setEmulateOfflineState Playwright.setContextOffline Page.navigate'.split()
+          def failure_trace(result):
+              for att in result.get('attachments',[]):
+                  if att['name']!='trace' or not att.get('path'): continue
+                  path=P(att['path'])
+                  if not path.is_file(): continue
+                  with zipfile.ZipFile(path) as z:
+                      for n in z.namelist():
+                          if not n.endswith('trace.network'): continue
+                          for row in z.read(n).splitlines():
+                              h=json.loads(row)['snapshot']
+                              if h['request']['url']!='http://127.0.0.1:4173/': continue
+                              r=h['response']
+                              yield {'status':r.get('status') if type(r.get('status'))==int else None,'ms':h.get('time') if type(h.get('time')) in (int,float) else None,'respondWithInternal':'FetchEvent.respondWith received an error: TypeError: Internal error' in str(r.get('_failureText'))}
+          raw=(tmp/'private.log').read_text(errors='replace')
+          raw=re.sub(r'\x1b\[[\d;]*m','',raw)
+          sections=re.split(r'(?m)(?=^.*?<launching>[^\n]*--user-data-dir=\S+/source\b)',raw)[1:]
+          runs=[]
+          profiles=set()
+          for i,r in enumerate(tests(report),1):
+              log=b''.join(s['text'].encode() if 'text' in s else base64.b64decode(s['buffer']) for s in r.get('stderr',[])).decode(errors='replace')
+              lines=re.sub(r'\x1b\[[\d;]*m','',log).splitlines()
+              if len(sections)==3 and log.count('<launching>')<3: lines=sections[i-1].splitlines()
+              launches=[(j,m[1]) for j,l in enumerate(lines) if '<launching>' in l and (m:=re.search(r'--user-data-dir=(\S+/(?:source|clean))\b',l))]
+              clean=[(j,p) for j,p in launches if p.endswith('/clean')]
+              same=len(clean)==2 and clean[0][1]==clean[1][1]
+              fresh=same and clean[0][1] not in profiles
+              if clean: profiles.add(clean[0][1])
+              cold=lines[clean[1][0]:] if len(clean)==2 else []
+              status=r['status'] if r['status'] in ('passed','failed','timedOut','skipped','interrupted') else 'unknown'
+              error=str(r.get('error',''))
+              record=dict(cycle=i,status=status,retry=r.get('retry'),duration_ms=r['duration'],launches=len(launches),same_clean=same,fresh_clean=fresh,at174='backup-personal-cva.pw.ts:174' in error,internal='FetchEvent.respondWith received an error: TypeError: Internal error' in error,trace_root=list(failure_trace(r)),events=list(events(cold)))
+              print(i,status,'fresh/same',fresh,same,'events',len(record['events']))
+              runs.append(record)
+          meta=dict(head=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),tree=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip(),os=__import__('platform').freedesktop_os_release()['PRETTY_NAME'],image=os.getenv('ImageOS'),imageVersion=os.getenv('ImageVersion'),node='22.24.0',playwright='1.65.2',webkit='27.2 r2388',runs=runs)
+          (tmp/'u1-clean.json').write_text(json.dumps(meta,indent=2))
+          assert len(runs)==3 and all(x['retry']==0 and x['fresh_clean'] and x['events'] for x in runs)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: u1-clean
+          path: ${{ runner.temp }}/u1-clean.json
+          if-no-files-found: error
+          retention-days: 7
