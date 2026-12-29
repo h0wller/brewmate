@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { waterProfilesFrom, waterSnapshot, recordedWaterDiffers, describeWater, type WaterProfile } from './profiles'
+import { waterProfilesFrom, waterSnapshot, massMixDiffers, recordedWaterDiffers, describeWater, type WaterProfile } from './profiles'
 import { stockFromSaltByMass } from './concentrates'
 import { massMixComposition, type MassMixRecipe } from './massMix'
 
@@ -48,5 +48,30 @@ describe('mass water profile · honest units end to end', () => {
     const s = waterSnapshot({ ...massProfile, massMix: { ...massMix, finalG: 5 } })!
     expect(s.massMix).toBeUndefined()
     expect(s.ghMgKg).toBeCloseTo(60.35, 1)
+  })
+})
+
+
+describe('mass mix discrepancies are proven only by jointly known axes', () => {
+  const simpleMix: MassMixRecipe = {
+    unit: 'mass', finalG: 1000, base: { gh: 0, alkalinity: 0 },
+    parts: [{ name: 'Кальций QA', axis: 'gh', concentrationMgKg: 1000, g: 60 }],
+  }
+  const profile: WaterProfile = { id: 'm', name: 'QA', unit: 'mass', ghMgKg: 8, alkalinityMgKg: 0, massMix: simpleMix }
+  it('distinguishes known mismatch, exact match, and actual zero', () => {
+    expect(massMixComposition(simpleMix).final).toEqual({ gh: 60, alkalinity: 0 })
+    expect(massMixDiffers(profile)).toBe(true)
+    expect(massMixDiffers({ ...profile, ghMgKg: 60 })).toBe(false)
+    expect(massMixDiffers({ ...profile, ghMgKg: 0 })).toBe(true)
+    expect(massMixDiffers({ ...profile, ghMgKg: 60, alkalinityMgKg: 8 })).toBe(true)
+    expect(waterSnapshot(profile)?.massMix).toBeUndefined()
+    expect(waterSnapshot({ ...profile, ghMgKg: 60 })?.massMix).toEqual(simpleMix)
+  })
+  it('does not turn unknown or invalid instructions into proven discrepancies', () => {
+    expect(massMixDiffers({ ...profile, ghMgKg: undefined })).toBe(false)
+    expect(massMixDiffers({ ...profile, massMix: { ...simpleMix, base: { alkalinity: 0 } } })).toBe(false)
+    expect(massMixDiffers({ ...profile, ghMgKg: undefined, alkalinityMgKg: 8 })).toBe(true)
+    expect(massMixDiffers({ ...profile, massMix: undefined })).toBe(false)
+    expect(massMixDiffers({ ...profile, massMix: { ...simpleMix, finalG: 5 } })).toBe(false)
   })
 })

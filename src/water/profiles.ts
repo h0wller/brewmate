@@ -202,6 +202,19 @@ export function volumeMixDiffers(profile: Pick<WaterProfile, 'gh' | 'alkalinity'
   } catch { return false }
 }
 
+/** As with volume instructions, only a jointly known, different mass axis proves a discrepancy. */
+export function massMixDiffers(profile: Pick<WaterProfile, 'ghMgKg' | 'alkalinityMgKg' | 'massMix'>): boolean {
+  try {
+    const mix = massMixRecipe(profile.massMix)
+    if (!mix) return false
+    const { final } = massMixComposition(mix)
+    return (['gh', 'alkalinity'] as const).some(axis => {
+      const recorded = axis === 'gh' ? profile.ghMgKg : profile.alkalinityMgKg
+      return nonNegative(recorded) && final[axis] !== undefined && recorded !== final[axis]
+    })
+  } catch { return false }
+}
+
 // A cup records what was selected, without the mutable profile ID or private source note.
 export type WaterSnapshot = Pick<WaterProfile, 'name' | 'gh' | 'alkalinity' | 'tds' | 'mix' | 'unit' | 'ghMgKg' | 'alkalinityMgKg' | 'massMix'>
 

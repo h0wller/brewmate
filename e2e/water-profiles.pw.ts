@@ -671,3 +671,56 @@ for(const width of [320,390]) {
     expect(await page.evaluate(key=>localStorage.getItem(key),WATER_KEY)).toBe(before)
   })
 }
+
+for (const width of [320, 390]) {
+  test(`mass mix discrepancy stays reference-only at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 })
+    const massMix = { unit: 'mass', finalG: 1000, base: { gh: 0, alkalinity: 0 }, parts: [
+      { name: 'Кальций QA', axis: 'gh', concentrationMgKg: 1000, g: 60 },
+    ] }
+    const mismatch = { id: 'mass-mismatch', name: 'QA масса конфликт', unit: 'mass', ghMgKg: 8, alkalinityMgKg: 0, massMix }
+    const matching = { ...mismatch, id: 'mass-matching', name: 'QA масса совпадает', ghMgKg: 60 }
+    const unknown = { ...matching, id: 'mass-unknown', name: 'QA масса неизвестна', ghMgKg: undefined }
+    const volume = { id: 'volume-mismatch', name: 'QA объём конфликт', gh: 8, alkalinity: 0, mix: {
+      finalMl: 1000, base: { gh: 0, alkalinity: 0 }, parts: [{ name: 'Кальций QA', axis: 'gh', concentration: 1000, ml: 60 }],
+    } }
+    const before = JSON.stringify([mismatch, matching, unknown, volume], null, 2)
+    await page.addInitScript(({ key, before }) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, before)
+    }, { key: WATER_KEY, before })
+    await page.goto('/#/lab/water')
+    if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
+    const region = page.getByRole('region', { name: 'Рецепт смеси по массе' })
+    const warning = /не соответствует указанному составу/i
+    const reference = 'Исходная инструкция (справочно)'
+    const gh = page.getByLabel(/^Общая жёсткость GH, мг\/кг/)
+    const raw = () => page.evaluate(key => localStorage.getItem(key), WATER_KEY)
+    await record(page, mismatch.name).click()
+    await expect(gh).toHaveValue('8')
+    await page.screenshot({ path: info.outputPath('mass-mismatch.png'), fullPage: true })
+    await expect(region.getByText(warning)).toBeVisible()
+    await expect(region.getByText(/отвесить/)).toBeHidden()
+    await region.getByText(reference, { exact: true }).click()
+    await expect(region.getByText(/отвесить/)).toBeVisible()
+    await expect(region.getByText(/отвесить/)).toContainText('60 г')
+    expect(await raw()).toBe(before)
+    await noOverflow(page)
+    await button(page, 'Отмена').click()
+    await record(page, matching.name).click()
+    await expect(gh).toHaveValue('60')
+    await expect(region.getByText(warning)).toHaveCount(0)
+    await expect(region.getByText(/отвесить/)).toBeVisible()
+    await page.screenshot({ path: info.outputPath('mass-matching.png'), fullPage: true })
+    await button(page, 'Отмена').click()
+    await record(page, unknown.name).click()
+    await expect(gh).toHaveValue('')
+    await expect(region.getByText(warning)).toHaveCount(0)
+    await button(page, 'Отмена').click()
+    await record(page, volume.name).click()
+    const volumeRegion = page.getByRole('region', { name: 'Рецепт смеси', exact: true })
+    await expect(volumeRegion.getByText(warning)).toBeVisible()
+    await expect(volumeRegion.getByText(/отмерить/)).toBeHidden()
+    await page.screenshot({ path: info.outputPath('volume-mismatch.png'), fullPage: true })
+    expect(await raw()).toBe(before)
+  })
+}
