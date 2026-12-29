@@ -586,12 +586,48 @@ test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, s
   await reloaded.getByRole('button', { name: 'Принять измерение с R2', exact: true }).click()
   await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
 
+  // Незакреплённое показание защищено: прямой переход спрашивает подтверждение.
+  const stored = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage)
+    .filter(key => /^brewmate\.(logs|extraction-records|recipes|deleted|trial-source)\./.test(key))
+    .sort().map(key => [key, localStorage.getItem(key)!])))
+  const beforeLeave = await stored()
+  expect(beforeLeave[journal]).toBe(originalJournal)
+  expect(JSON.parse(beforeLeave[measurements])).toEqual(afterA)
+  const question = 'confirm: Выйти без сохранения черновика замера?'
+  const dialogs: string[] = [], handled: Promise<void>[] = []
+  let accept = false
+  // Слушатель остаётся до конца теста: чужой или лишний диалог отклоняется и попадает в список.
+  page.on('dialog', dialog => {
+    const seen = dialog.type() + ': ' + dialog.message()
+    dialogs.push(seen)
+    handled.push(accept && seen === question ? dialog.accept() : dialog.dismiss())
+    accept = false
+  })
+  const leaveForB = async (answer: boolean) => {
+    const count = dialogs.length
+    accept = answer
+    await page.evaluate(() => { location.hash = '#/journal/B' })
+    await expect.poll(() => dialogs.length).toBe(count + 1)
+    await handled[count]
+    expect(dialogs[count]).toBe(question)
+  }
+  await leaveForB(false)
+  await expect(page).toHaveURL(/#\/journal\/A$/)
+  await expect(page.getByRole('heading', { name: a.title, exact: true })).toBeVisible()
+  await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toBeVisible()
+  expect(await stored()).toEqual(beforeLeave)
+
   // Замер чашки A не появляется в B; ручной ввод без прибора по-прежнему работает.
-  await page.evaluate(() => { location.hash = '#/journal/B' })
+  await leaveForB(true)
+  await expect(page).toHaveURL(/#\/journal\/B$/)
   await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible()
   await openMeasurements(page)
   await expect(reloaded.getByRole('button', { name: 'Прикрепить замер к этой чашке' })).toHaveCount(0)
   await expect(reloaded.getByRole('list', { name: 'Сохранённые замеры' })).toHaveCount(0)
+  await expect(reloaded.getByText('Источник: DiFluid R2 · DFT-R102 · V230', { exact: true })).toHaveCount(0)
+  await expect(reloaded.getByText('TDS напитка: 8,11%', { exact: true })).toHaveCount(0)
+  await expect(reloaded.getByLabel('TDS напитка, %', { exact: true })).toHaveValue('')
+  expect(await stored()).toEqual(beforeLeave)
   await reloaded.getByLabel('TDS напитка, %', { exact: true }).fill('1,4')
   await reloaded.getByText(/^Рассчитать EY/).click()
   await reloaded.getByLabel('Масса напитка без тары, г (необязательно)', { exact: true }).fill('225')
@@ -601,6 +637,10 @@ test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, s
   const afterB = await store()
   expect(afterB).toHaveLength(2)
   expect(afterB[0]).toEqual(afterA[0])
+  // Старая запись A осталась байт в байт, остальные ключи не менялись.
+  const afterSave = await stored()
+  expect(afterSave[measurements].startsWith(beforeLeave[measurements].slice(0, -1) + ',')).toBe(true)
+  expect({ ...afterSave, [measurements]: beforeLeave[measurements] }).toEqual(beforeLeave)
   expect(afterB[1]).toMatchObject({ logId: b.id, cupAnchor: { createdAt: b.createdAt, startedAt: b.startedAt } })
   expect(afterB[1].measurement.readings[0]).toMatchObject({ source: 'manual', instrument: 'other-refractometer', tdsPercent: 1.4 })
 
@@ -613,6 +653,7 @@ test('simulated R2 Bluetooth: Bluefy attach to cup A, retry without duplicate, s
   await expect(table.getByRole('row', { name: /Источник замера/ }).getByRole('cell')).toHaveText(['DiFluid R2, Bluetooth', 'Другой рефрактометр, вручную'])
   await expect(table.getByRole('row', { name: /Расчётный EY/ }).getByRole('cell')).toHaveText(['32,44%', '21%'])
   expect(await store()).toEqual(afterB)
+  expect(dialogs).toEqual([question, question])
 })
 
 test('simulated R2 measurement survives backup export and restore in a fresh profile with its source', async ({ page, browser, baseURL }) => {
