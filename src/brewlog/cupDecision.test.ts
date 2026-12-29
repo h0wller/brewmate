@@ -607,3 +607,15 @@ it('normal actual V60 flow plus specific sensory intent supports a one-degree pl
   expect(proposeTasteTrial(p,{liked:[],improve:'too-strong',flow:'normal'},undefined,ordinary)).toMatchObject({kind:'trial',field:'doseG'})
   expect(proposeTasteTrial(p,{liked:[],improve:'sour',clarify:'soft',flow:'normal'},undefined,ordinary)).not.toMatchObject({kind:'trial',field:'tempC'})
 })
+
+it('major early timer stop withholds every next-plan proposal until a baseline can be compared', () => {
+  const timing = assessTasteTiming(timedCup(30), timingPlan)
+  for(const improve of ['too-strong','too-weak','sour','bitter','astringent','low-sweetness'] as const) {
+    for(const flow of [undefined,'normal','fast','slow','unknown','timer-left-running'] as const) {
+      expect(proposeTasteTrial(timingPlan,{liked:[],improve,flow,clarify:'sharp'},undefined,timing))
+        .toMatchObject({kind:'none',repeatTiming:true,title:'Сначала повтори исходный план'})
+    }
+  }
+  expect(proposeTasteTrial(timingPlan,{liked:[],improve:'too-strong',flow:'normal'},undefined,assessTasteTiming(timedCup(180),timingPlan)))
+    .toMatchObject({kind:'trial',field:'doseG',value:14.3})
+})

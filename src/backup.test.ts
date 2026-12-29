@@ -843,3 +843,128 @@ describe('ambiguous incoming identities cannot be silently merged (#133)', () =>
     expect(parseBackupJson('{"recipes":[{"id":"normal","opaque":{"__proto__":1,"constructor":2}}]}')).toMatchObject({recipes:[{id:'normal'}]})
   })
 })
+
+describe('Enso observation backup wire compatibility', () => {
+  function fixture() {
+    const row: BrewLog={id:'cup',recipeId:'r',title:'V60',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:180,pourTo:250}],
+      createdAt:1780000,startedAt:1000000,updatedAt:1780000,durationS:780}
+    const record={version:1,source:'user_reported',recordedAtMs:1800000,cup:{logId:row.id,createdAt:row.createdAt,startedAt:row.startedAt},
+      context:{method:'v60',recipeId:'r',durationS:780,durationSource:null},answers:{finish:'unknown',flow:'slow'}}
+    const entry={key:'brewmate.observation.v1.'+JSON.stringify([row.id,row.createdAt,row.startedAt]),raw:JSON.stringify(record,null,2)+'\n'}
+    const bytes=new Map<string,string>([['brewmate.logs.v1',JSON.stringify([row])]])
+    const fake={get length(){return bytes.size},key:(i:number)=>[...bytes.keys()][i]??null,getItem:(k:string)=>bytes.get(k)??null}
+    return {row,entry,bytes,fake}
+  }
+
+  it.each(['length','key','getItem','all','late getItem'])('keeps emergency one-cup memory copy on inaccessible observation %s', broken=>{
+    const {row,entry,bytes,fake}=fixture()
+    bytes.set(entry.key,entry.raw)
+    let observationReads=0
+    const store={
+      get length(){if(broken==='length'||broken==='all')throw Error('storage length unavailable');return fake.length},
+      key:(index:number)=>{if(broken==='key'||broken==='all')throw Error('storage enumeration unavailable');return fake.key(index)},
+      getItem:(key:string)=>{
+        if(broken==='getItem'||broken==='all')throw Error('storage read unavailable')
+        if(broken==='late getItem'&&key===entry.key&&++observationReads>1)throw Error('storage changed during verification')
+        return fake.getItem(key)
+      },
+    }
+    vi.stubGlobal('localStorage',store)
+    try{
+      const data={...emptyData(),logs:[row]}
+      const file=prepareLocalBackupDownload(data,emptyProfile(),'2026-12-29T00:00:00.000Z',undefined,true)
+      expect(file.filename).toBe('brewmate-memory-2026-12-29.json')
+      expect(file.recovery).toBe(false)
+      expect(JSON.parse(file.text).logs).toMatchObject([row])
+      expect(JSON.parse(file.text).brewObservations).toBeUndefined()
+      expect(file.notice).toContain('Копия из памяти')
+      expect(file.notice).toContain('Копия неполная: исходные байты наблюдений Enso прочитать не удалось')
+      expect(file.notice).not.toContain('Резервная копия скачана.')
+      expect(bytes.get(entry.key)).toBe(entry.raw)
+    }finally{vi.unstubAllGlobals()}
+  })
+
+  it('still refuses a complete ordinary backup if observation enumeration fails',()=>{
+    const {row,entry,bytes,fake}=fixture()
+    bytes.set(entry.key,entry.raw)
+    vi.stubGlobal('localStorage',{...fake,key:()=>{throw Error('storage enumeration unavailable')}})
+    try{
+      expect(()=>prepareLocalBackupDownload({...emptyData(),logs:[row]},emptyProfile())).toThrow('storage enumeration unavailable')
+    }finally{vi.unstubAllGlobals()}
+  })
+
+  it('still includes readable emergency observation bytes as recovery only, and refuses a late read failure in an ordinary complete copy',()=>{
+    const {row,entry,bytes,fake}=fixture()
+    bytes.set(entry.key,entry.raw)
+    vi.stubGlobal('localStorage',fake)
+    try{
+      const data={...emptyData(),logs:[row]}
+      const memory=prepareLocalBackupDownload(data,emptyProfile(),undefined,undefined,true)
+      expect(JSON.parse(memory.text).data.brewObservations).toEqual({version:1,active:[],archived:[],recovery:[entry]})
+      expect(memory.notice).toContain('Обычный импорт недоступен')
+      expect(()=>parseBackupJson(memory.text)).toThrow(/ручного восстановления/)
+      let reads=0
+      vi.stubGlobal('localStorage',{...fake,getItem:(key:string)=>{
+        if(key===entry.key&&++reads>1)throw Error('late observation read unavailable')
+        return fake.getItem(key)
+      }})
+      expect(()=>prepareLocalBackupDownload(data,emptyProfile())).toThrow('late observation read unavailable')
+    }finally{vi.unstubAllGlobals()}
+  })
+
+  it('exports v2 ONLY when observation bytes exist; exact nested raw roundtrip and legacy formats remain',()=>{
+    const {row,entry,bytes,fake}=fixture()
+    vi.stubGlobal('localStorage',fake)
+    try{
+      const data={...emptyData(),logs:[row]}
+      const noReport=prepareLocalBackupDownload(data,emptyProfile())
+      expect(JSON.parse(noReport.text)).toMatchObject({app:'brewmate',version:1})
+      bytes.set(entry.key,entry.raw)
+      const exported=prepareLocalBackupDownload(data,emptyProfile())
+      const wrapper=JSON.parse(exported.text)
+      expect(wrapper).toMatchObject({app:'brewmate-measurements-backup',version:2})
+      expect(wrapper.logs).toBeUndefined()
+      expect(wrapper.data.brewObservations).toEqual({version:1,active:[entry],archived:[],recovery:[]})
+      expect(parseBackupJson(exported.text)).toEqual(wrapper.data)
+      expect(parseBackupJson(JSON.stringify({app:'brewmate-measurements-backup',version:1,data:{logs:[row]}}))).toEqual({logs:[row]})
+      expect(()=>parseBackupJson(JSON.stringify(wrapper.data))).toThrow(/Формат копии наблюдений/)
+      expect(()=>parseBackupJson(JSON.stringify({...wrapper,version:1}))).toThrow(/Формат копии наблюдений/)
+      expect(()=>parseBackupJson(JSON.stringify({...wrapper,data:{logs:[row]}}))).toThrow(/Формат копии наблюдений/)
+      expect(()=>parseBackupJson(JSON.stringify({...wrapper,logs:[row]}))).toThrow(/размещение наблюдений/)
+      expect(()=>parseBackupJson(JSON.stringify({...wrapper,data:{...wrapper.data,brewObservations:{...wrapper.data.brewObservations,version:2}}}))).toThrow(/некорректные наблюдения/)
+      expect(()=>parseBackupJson(JSON.stringify({...wrapper,data:{...wrapper.data,brewObservations:{...wrapper.data.brewObservations,extra:true}}}))).toThrow(/некорректные наблюдения/)
+      expect(()=>parseBackupJson(exported.text.replace('"brewObservations":','"brewObservations":{},"brewObservations":'))).toThrow(/дублирующиеся/)
+    }finally{vi.unstubAllGlobals()}
+  })
+
+  it('exports exact unknown and ambiguous raw bytes as recovery; normal restore rejects without dropping the file',()=>{
+    const {row,entry,bytes,fake}=fixture()
+    const ambiguous=' {"version":1,"version":2,"raw":1e400} '
+    bytes.set(entry.key,ambiguous)
+    vi.stubGlobal('localStorage',fake)
+    try{
+      const exported=prepareLocalBackupDownload({...emptyData(),logs:[row]},emptyProfile())
+      const wrapper=JSON.parse(exported.text)
+      expect(wrapper.version).toBe(2)
+      expect(wrapper.data.brewObservations).toEqual({version:1,active:[],archived:[],recovery:[{key:entry.key,raw:ambiguous}]})
+      expect(exported.notice).toContain('Обычный импорт недоступен')
+      expect(()=>parseBackupJson(exported.text)).toThrow(/ручного восстановления/)
+      expect(bytes.get(entry.key)).toBe(ambiguous)
+    }finally{vi.unstubAllGlobals()}
+  })
+
+  it('known archived observations remain exact file bytes and are not an active restore',()=>{
+    const {row,entry,bytes,fake}=fixture()
+    bytes.set(entry.key,entry.raw)
+    bytes.set('brewmate.deleted.v1',JSON.stringify({cup:row.createdAt}))
+    bytes.set('brewmate.logs.v1','[]')
+    vi.stubGlobal('localStorage',fake)
+    try{
+      const exported=prepareLocalBackupDownload(emptyData(),emptyProfile())
+      const inner=JSON.parse(exported.text).data
+      expect(inner.brewObservations).toEqual({version:1,active:[],archived:[entry],recovery:[]})
+      expect(parseBackupJson(exported.text)).toEqual(inner)
+      expect(exported.notice).toContain('Сохраните исходный файл')
+    }finally{vi.unstubAllGlobals()}
+  })
+})

@@ -409,6 +409,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   const slower = answers.flow === 'slow'
   const faster = answers.flow === 'fast'
   const v60 = plan.method === 'v60'
+  // An early stop cannot establish the actual brew duration. Even a reported
+  // quick drawdown does not establish that the saved plan was fully executed.
+  // Repeat the unchanged baseline before changing another variable.
+  if (v60 && timing?.kind === 'early') return {
+    kind: 'none', title: 'Сначала повтори исходный план', repeatTiming: true,
+    reason: 'Таймер значительно раньше плана. По нему нельзя определить, когда напиток был готов и сколько длился контакт. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение.',
+  }
   const confirmedCoarser = v60 && slower && (answers.improve === 'bitter' || answers.improve === 'astringent')
   const finer = v60 && faster && answers.improve === 'sour' && answers.clarify === 'sharp'
   if (confirmedCoarser || finer) {

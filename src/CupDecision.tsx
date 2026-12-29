@@ -14,6 +14,8 @@ import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewlog/brewEvidence'
+import { brewObservationKey, readBrewObservation, saveBrewObservation } from './brewlog/brewObservation'
+import { canUseJournalMutation } from './journalMutation'
 import { proposeV60PourExperiment, type PourExperimentDirection } from './brewlog/v60PourExperiment'
 import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './extraction/storedHistoryReader'
 import { EXTRACTION_HISTORY_CHANGED } from './extraction/history'
@@ -33,6 +35,10 @@ import './cupDecision.css'
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
 
 const staleTrialError = 'Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.'
+const observationFields = ['finish','flow','pourCount','pouringDurationS'] as const
+const emptyObservation: BrewOperatorObservation = {}
+const sameObservation = (a: BrewOperatorObservation, b: BrewOperatorObservation) =>
+  observationFields.every(field => a[field] === b[field])
 
 const trialInput = {
   doseG: { label: 'Новая доза кофе, г', action: 'Создать пробу с новой дозой' },
@@ -119,10 +125,38 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [confirmedSameGrinder, setConfirmedSameGrinder] = useState(false)
   // Answers refer to this exact anchored source revision, not merely its route id.
   const observationWitness = useMemo(() => triedWitness([log]), [log])
-  const [observed, setObserved] = useState<{witness:string; value:BrewOperatorObservation}>()
-  const observation = observed?.witness === observationWitness ? observed.value : {}
+  const observationKey = plan.method === 'v60' ? brewObservationKey(log) : undefined
+  const [observationRevision,setObservationRevision] = useState(0)
+  // The revision belongs to this external-storage read snapshot; a key
+  // event or confirmed write must reread even if the displayed log is unchanged.
+  const storedObservation = useMemo(() => ({
+    revision:observationRevision, value:plan.method === 'v60' ? readBrewObservation(log) : undefined,
+  }), [log,plan.method,observationRevision]).value
+  const savedAnswers = storedObservation?.kind === 'saved' ? storedObservation.record.answers ?? emptyObservation : emptyObservation
+  const savedRaw = storedObservation?.kind === 'unavailable' ? undefined : storedObservation?.raw
+  const [observed, setObserved] = useState<{witness:string; raw?:string|null; value:BrewOperatorObservation}>()
+  const currentDraft = observed?.witness === observationWitness ? observed : undefined
+  const staleObservationDraft = !!currentDraft && currentDraft.raw !== savedRaw
+  // A new stored report supersedes the stale draft immediately. The old draft
+  // is never read by Enso or committed on behalf of the other tab.
+  const observation = currentDraft && !staleObservationDraft ? currentDraft.value : savedAnswers
+  const currentObservationWitness = useRef(observationWitness)
+  currentObservationWitness.current = observationWitness
+  const observationSaving = useRef<string|undefined>(undefined)
+  const [savingObservationWitness,setSavingObservationWitness] = useState<string>()
+  const observationBusy = savingObservationWitness === observationWitness
+  const [observationMessage,setObservationMessage] = useState<{witness:string;text:string}>()
+  const observationHelpId = useId()
+  const canWriteObservation = savedRaw !== undefined && canUseJournalMutation()
+  const observationDirty = !sameObservation(observation,savedAnswers)
+  const hasObservationAnswers = observationFields.some(field=>observation[field] !== undefined)
   const updateObservation = (patch: Partial<BrewOperatorObservation>) => {
-    setObserved(previous => ({witness:observationWitness,value:{...(previous?.witness === observationWitness ? previous.value : {}),...patch}}))
+    if(observationSaving.current === observationWitness) return
+    setObservationMessage(undefined)
+    setObserved(previous => ({
+      witness:observationWitness,raw:savedRaw,
+      value:{...(previous?.witness === observationWitness && previous.raw === savedRaw ? previous.value : savedAnswers),...patch},
+    }))
   }
   const flow: TasteFlow | undefined = observation.finish === 'timer-left-running' ? 'timer-left-running' : observation.flow
   const setFlow = (value: TasteFlow | undefined) => {
@@ -138,15 +172,23 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     const storageChanged = (event:StorageEvent) => {
       if(event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1') {
         setObserved(undefined)
+        setObservationMessage(undefined)
+        setObservationRevision(previous=>previous+1)
         setExperimentPick(undefined)
         setMeasurementPick(undefined)
         refresh()
+      } else if(observationKey && event.key === observationKey) {
+        setObservationMessage(undefined)
+        setObservationRevision(previous=>previous+1)
+        setExperimentPick(undefined)
+        setGuidedGrind('')
+        setConfirmedSameGrinder(false)
       } else if(event.key === EXTRACTION_RECORDS_KEY) refresh()
     }
     window.addEventListener(EXTRACTION_HISTORY_CHANGED,refresh)
     window.addEventListener('storage',storageChanged)
     return () => { window.removeEventListener(EXTRACTION_HISTORY_CHANGED,refresh);window.removeEventListener('storage',storageChanged) }
-  },[])
+  },[observationKey])
   const [guidedGrind, setGuidedGrind] = useState(() => typeof storedTaste?.grindDraft === 'string' ? storedTaste.grindDraft.slice(0, 200) : '')
   const guidedHelpId = useId()
   useEffect(() => {
@@ -169,10 +211,63 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   },[history,log,measurementRevision])
   const actualSource = evidenceInputs.history.filter(row=>row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
   const sourceChanged = evidenceInputs.historyReadable && (actualSource.length !== 1 || triedWitness(actualSource.map(migrateGrind)) !== observationWitness)
+  async function commitObservation(clear = false) {
+    if(!canWriteObservation || savedRaw === undefined || staleObservationDraft || sourceChanged ||
+      observationSaving.current === observationWitness || (clear ? storedObservation?.kind !== 'saved' : !observationDirty || !hasObservationAnswers)) return
+    // Recheck the full displayed cup at the action boundary. The sidecar API
+    // separately verifies the live anchor, source/marker and exact raw report.
+    try {
+      const current = readJournalForBackup().entries
+      const matches = current && liveCups(current).filter(row=>row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
+      if(!matches || matches.length !== 1 || triedWitness(matches.map(migrateGrind)) !== observationWitness) throw new Error()
+    } catch {
+      setObservationMessage({witness:observationWitness,text:'Исходная чашка изменилась или удалена. Ответы не сохранены.'})
+      setMeasurementRevision(previous=>previous+1)
+      setObservationRevision(previous=>previous+1)
+      return
+    }
+    const witness = observationWitness
+    observationSaving.current = witness
+    setSavingObservationWitness(witness)
+    setObservationMessage(undefined)
+    const result = await saveBrewObservation(log,savedRaw,clear ? null : observation)
+    if(observationSaving.current === witness) observationSaving.current = undefined
+    setSavingObservationWitness(previous=>previous === witness ? undefined : previous)
+    if(currentObservationWitness.current !== witness) return
+    setObservationRevision(previous=>previous+1)
+    if(result.kind === 'saved' || result.kind === 'cleared') {
+      setObserved(undefined)
+      if(clear) { setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false) }
+      setObservationMessage({witness,text:result.kind === 'cleared' ? 'Ответы очищены.' : 'Ответы сохранены.'})
+    } else {
+      setObservationMessage({witness,text:result.kind === 'unavailable' ? result.reason : 'Сохранение ответа не подтверждено.'})
+    }
+  }
+  const observationStatus = staleObservationDraft ? 'Ответы изменились в другой вкладке. Несохранённые ответы не используются.'
+    : observationMessage?.witness === observationWitness ? observationMessage.text
+    : storedObservation?.kind === 'unavailable' ? storedObservation.reason
+    : observationDirty ? 'Есть несохранённые ответы.'
+    : storedObservation?.kind === 'saved' ? 'Ответы сохранены.'
+    : storedObservation?.kind === 'cleared' ? 'Ответы очищены.' : 'Ответы пока не сохранены.'
+  // Storage notifications may not have reached this tab when a visible
+  // guided action is clicked. Re-read the same observation witness then,
+  // rather than creating a trial from a superseded set of answers.
+  function observationStillCurrent() {
+    if(plan.method !== 'v60') return true
+    const fresh = readBrewObservation(log)
+    const raw = fresh.kind === 'unavailable' ? undefined : fresh.raw
+    if(raw === savedRaw) return true
+    setObservationRevision(previous=>previous+1)
+    setExperimentPick(undefined)
+    setGuidedGrind('')
+    setConfirmedSameGrinder(false)
+    setObservationMessage({witness:observationWitness,text:'Ответы изменились. Проверь наблюдение перед пробой.'})
+    return false
+  }
   const selectedMeasurement = measurementPick?.witness === observationWitness ? measurementPick.id : undefined
   const evidence = useMemo(() => analyzeBrewEvidence(log,{history:evidenceInputs.history,extractionRecords:evidenceInputs.records,
-    measurementRecordId:selectedMeasurement,observation:observed?.witness === observationWitness ? observed.value : undefined}),
-  [log,evidenceInputs,selectedMeasurement,observed,observationWitness])
+    measurementRecordId:selectedMeasurement,observation}),
+  [log,evidenceInputs,selectedMeasurement,observation])
   const timing = assessTasteTiming(log, plan, evidence.timer)
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
   const heading = useRef<HTMLHeadingElement>(null)
@@ -271,6 +366,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
     if (preflight()) return
     if (sourceChanged) { setError(staleTrialError); return }
+    if (override && !observationStillCurrent()) return
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -544,6 +640,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
   function repeatTimingPlan() {
     if (preflight()) return
+    if (!observationStillCurrent()) return
     if (!mayMakeTrial(readDecision(log))) { setError('Проверь текущую отметку чашки. Повтор не создан.'); return }
     try {
       const entries=readJournalForBackup().entries
@@ -618,8 +715,11 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // there is no verified major timing discrepancy. The independent timer
   // warning stays in the proposal rather than becoming a second hero.
   const preferExistingProposal = !v60Evidence && !needFinish && !!(trialProposal || guidedGrindProposal)
-  const unresolvedTiming = v60Evidence && needFinish && (!observation.finish || (observation.finish !== 'timer-left-running' && !observation.flow))
-  const showExperiment = !sourceChanged && v60Evidence && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const earlyV60 = v60Evidence && timing.kind === 'early'
+  // The early baseline needs only a finish answer (including uncertainty);
+  // a direct flow observation is useful but never required to repeat it.
+  const unresolvedTiming = v60Evidence && needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))
+  const showExperiment = !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -797,19 +897,33 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
               <p className="small">{evidence.plan?.source === 'recipe-snapshot' ? 'План' : 'Запись плана'}: {plan.doseG} г кофе · {plan.waterG} г воды · {planValue(plan,'tempC',' °C') ?? 'температура неизвестна'} · помол {evidence.plan?.grind?.setting ?? 'настройка неизвестна'}.</p>
               {evidence.measurement.status === 'recorded' && <p className="small">Фактическая доза {evidence.measurement.actualDryDoseG ?? 'не указана'}{evidence.measurement.actualDryDoseG !== null ? ' г' : ''} · напиток {evidence.measurement.beverageMassG ?? 'не указан'}{evidence.measurement.beverageMassG !== null ? ' г' : ''}.</p>}
               <p className="small">Весы: {evidence.trace.coveredWindows} из {evidence.trace.windows.length} плановых окон с подтверждённым изменением показаний. Это не измерение числа вливаний, массы воды или времени контакта.</p>
-              <label>Сколько вливаний было на деле? (необязательно)<input type="number" min="1" step="1" value={observation.pourCount ?? ''} onChange={event=>{const v=event.target.valueAsNumber;updateObservation({pourCount:Number.isSafeInteger(v)&&v>0?v:undefined})}} /></label>
-              <label>Общее время именно вливаний, с (необязательно)<input type="number" min="1" step="1" value={observation.pouringDurationS ?? ''} onChange={event=>{const v=event.target.valueAsNumber;updateObservation({pouringDurationS:Number.isFinite(v)&&v>0?v:undefined})}} /></label>
+              <label>Сколько вливаний было на деле? (необязательно)<input type="number" min="1" step="1" disabled={observationBusy} value={observation.pourCount ?? ''} onChange={event=>{const v=event.target.valueAsNumber;updateObservation({pourCount:Number.isSafeInteger(v)&&v>0?v:undefined})}} /></label>
+              <label>Общее время именно вливаний, с (необязательно)<input type="number" min="1" step="1" disabled={observationBusy} value={observation.pouringDurationS ?? ''} onChange={event=>{const v=event.target.valueAsNumber;updateObservation({pouringDurationS:Number.isFinite(v)&&v>0?v:undefined})}} /></label>
               <p className="small">{evidence.reported.pourCount !== null || evidence.reported.pouringDurationS !== null ? 'Твой ответ, не измерение весов.' : 'Фактическое число и длительность вливаний не подтверждены.'}</p>
               {evidence.plan?.source === 'recipe-snapshot' && evidence.reported.pourCount !== null && evidence.reported.pourCount !== evidence.plan.additionWindows && <p className="small">Ты указал другое число вливаний, чем в плане. Сначала отдели разницу выполнения от новой пробы.</p>}
               <p className="small">{!evidenceInputs.historyReadable ? 'Историю не удалось подтвердить.' : evidence.matchingRecordedPlan.length ? `Сопоставимых записей того же плана: ${evidence.matchingRecordedPlan.length}. Последняя · ${fmtDate(evidence.matchingRecordedPlan[0].createdAt)} · вкус ${evidence.matchingRecordedPlan[0].sensory.taste ? TASTE_LABEL[evidence.matchingRecordedPlan[0].sensory.taste] : 'не отмечен'}. Сравнение не доказывает причину вкуса.` : 'Нет подтверждённых сопоставимых записей с тем же зерном, водой и настройками.'}</p>
             </details>
-            {needFinish && (observation.finish ? <button type="button" className="chip" onClick={()=>{updateObservation({finish:undefined,flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>Таймер: {observation.finish==='with-timer'?'вместе с чашкой':observation.finish==='timer-left-running'?'остался включён':'не помню'} · изменить</button> : <>{evidenceQuestion('finish',timing.kind === 'early' ? 'Когда остановили таймер: вместе с готовностью напитка или до неё?' : 'Таймер закончили вместе с завариванием или он работал дальше?')}<div className="lotChips" role="group" aria-label="Когда остановили таймер">
-              {([['with-timer','Закончил вместе с чашкой'],['timer-left-running','Таймер остался включён'],['unknown','Не помню']] as const).filter(([value])=>timing.kind !== 'early' || value !== 'timer-left-running').map(([value,label])=><button key={value} type="button" className={'chip'+(observation.finish===value?' on':'')} aria-pressed={observation.finish===value} onClick={()=>{updateObservation({finish:value,flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false)}}>{label}</button>)}
+            {needFinish && (observation.finish ? <button type="button" className="chip" disabled={observationBusy} onClick={()=>{updateObservation({finish:undefined,flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>Таймер: {observation.finish==='with-timer'?'вместе с чашкой':observation.finish==='timer-left-running'?'остался включён':earlyV60?'не подтверждено':'не помню'} · изменить</button> : <>{evidenceQuestion('finish',timing.kind === 'early' ? 'Когда остановили таймер: вместе с готовностью напитка или до неё?' : 'Таймер закончили вместе с завариванием или он работал дальше?')}<div className="lotChips" role="group" aria-label="Когда остановили таймер">
+              {([['with-timer','Закончил вместе с чашкой'],['timer-left-running','Таймер остался включён'],['unknown',earlyV60?'Не могу подтвердить':'Не помню']] as const).filter(([value])=>timing.kind !== 'early' || value !== 'timer-left-running').map(([value,label])=><button key={value} type="button" className={'chip'+(observation.finish===value?' on':'')} aria-pressed={observation.finish===value} disabled={observationBusy} onClick={()=>{updateObservation({finish:value,flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false)}}>{label}</button>)}
             </div></>)}
-            {(!needFinish || (observation.finish && observation.finish !== 'timer-left-running')) && (observation.flow ? <button type="button" className="chip" onClick={()=>{updateObservation({flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>Слив: {observation.flow==='normal'?'равномерно':observation.flow==='slow'?'медленнее':observation.flow==='fast'?'быстрее':'не знаю'} · изменить</button> : <>{evidenceQuestion('flow','Как шёл слив после последнего вливания?')}
+            {(!needFinish || (observation.finish && observation.finish !== 'timer-left-running')) && (observation.flow ? <button type="button" className="chip" disabled={observationBusy} onClick={()=>{updateObservation({flow:undefined});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>Слив: {observation.flow==='normal'?'равномерно':observation.flow==='slow'?'медленнее':observation.flow==='fast'?'быстрее':'не знаю'} · изменить</button> : <>{evidenceQuestion('flow','Как шёл слив после последнего вливания?')}
             <div className="lotChips" role="group" aria-label="Что было на самом деле">
-              {([['slow','Медленнее'],['normal','Равномерно'],['fast','Быстрее'],['unknown','Не знаю']] as const).map(([value,label])=><button key={value} type="button" className={'chip'+(observation.flow===value?' on':'')} aria-pressed={observation.flow===value} onClick={()=>{updateObservation({flow:value});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>{label}</button>)}
+              {([['slow','Медленнее'],['normal','Равномерно'],['fast','Быстрее'],['unknown','Не знаю']] as const).map(([value,label])=><button key={value} type="button" className={'chip'+(observation.flow===value?' on':'')} aria-pressed={observation.flow===value} disabled={observationBusy} onClick={()=>{updateObservation({flow:value});setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false);setError('')}}>{label}</button>)}
             </div></>)}
+            <div role="group" aria-label="Сохранение наблюдений">
+              <p className="small" id={observationHelpId}>Подтверждённые ответы входят в резервную копию файлом. Облачной синхронизации нет.</p>
+              <div className="lotChips">
+                <button type="button" className="chip" aria-describedby={observationHelpId}
+                  disabled={observationBusy || !canWriteObservation || staleObservationDraft || !observationDirty || !hasObservationAnswers}
+                  onClick={()=>void commitObservation()}>Сохранить ответы</button>
+                {storedObservation?.kind === 'saved' && <button type="button" className="chip"
+                  disabled={observationBusy || !canWriteObservation || staleObservationDraft}
+                  onClick={()=>void commitObservation(true)}>Очистить сохранённые ответы</button>}
+                {staleObservationDraft && <button type="button" className="chip" disabled={observationBusy}
+                  onClick={()=>{setObserved(undefined);setObservationMessage(undefined)}}>Отбросить черновик</button>}
+              </div>
+              <p className="small" role="status">{observationStatus}{!canUseJournalMutation() ? ' Сохранение недоступно в этом браузере.' : ''}</p>
+            </div>
           </>}
           {!v60Evidence && <>
             {!recordedTaste && <p className="small">Вкус в записи не подтверждён: цель — твой выбор, не вывод из таймера или EY.</p>}
@@ -963,7 +1077,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && !sourceChanged && !experiment && timing.kind !== 'overrun' && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}
