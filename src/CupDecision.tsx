@@ -32,6 +32,8 @@ import './cupDecision.css'
 
 export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
 
+const staleTrialError = 'Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.'
+
 const trialInput = {
   doseG: { label: 'Новая доза кофе, г', action: 'Создать пробу с новой дозой' },
   tempC: { label: 'Новая температура воды, °C', action: 'Создать пробу с новой температурой' },
@@ -268,7 +270,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
     if (preflight()) return
-    if (sourceChanged) { setError('Исходная чашка изменилась. Обнови журнал перед пробой.'); return }
+    if (sourceChanged) { setError(staleTrialError); return }
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -305,7 +307,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       return
     }
     if (!canRepeatStoredPlan(log)) {
-      setError('Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.')
+      setError(staleTrialError)
       return
     }
     let freshJournal = history
@@ -746,7 +748,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     {decision === undefined &&
       <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
     {error && <p role="alert">{error}</p>}
-    {sourceChanged && <p role="alert">Исходная чашка изменилась. Обнови журнал перед пробой.</p>}
+    {sourceChanged && error !== staleTrialError && <p role="status">Исходная чашка изменилась. Обнови журнал перед пробой.</p>}
     {!sourceChanged && resumeTrial && pending && mayResume(decision) && resumeTrial.recipes.length > 1 &&
       <label>Незавершённая проба
         <select className="select" value={pending.id} onChange={event => {
@@ -781,7 +783,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       </details>
       </GoalFrame>
       {!sourceChanged && effectiveImprove && guidedFirst && !preferExistingProposal && (v60Evidence || timing.kind !== 'ordinary') &&
-        <div className="taste-question" aria-label="Что известно о чашке">
+        <div className="taste-evidence" role="group" aria-label="Что известно о чашке">
           {timing.kind === 'overrun' || timing.kind === 'early' ? <p className="small"><b>Таймер {fmt(timing.timerS)} · план {fmt(timing.planS)} · {timing.kind === 'overrun' ? 'сверх плана +' + fmt(timing.timerS - timing.planS) : 'раньше плана −' + fmt(timing.planS - timing.timerS)}.</b> Время таймера не доказывает длительность контакта кофе с водой.</p>
             : timing.kind === 'unknown' ? <p className="small">{evidence.timer.recordedS === null ? 'Фактическое время не подтверждено. Время по плану не считаю фактом.' : evidence.timer.label + ' План на момент варки не подтверждён.'}</p>
             : <p className="small">{evidence.timer.label}</p>}

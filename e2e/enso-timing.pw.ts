@@ -48,8 +48,10 @@ for (const timing of ['late', 'ordinary', 'paused'] as const) test(`Enso takes a
     await page.getByLabel('Фактическая доза, г (необязательно)',{exact:true}).fill('15')
     await page.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true}).fill('225')
     await page.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+    await expect(page.getByRole('status').filter({hasText:/^Замер сохранён на устройстве\.$/})).toBeVisible()
   }
   const measurementBefore=await page.evaluate(()=>localStorage.getItem('brewmate.extraction-records.v1'))
+  if (timing==='ordinary') expect(measurementBefore).not.toBeNull()
   const decision=page.getByRole('region',{name:'Быстрая оценка'})
   await decision.getByRole('button',{name:'Да',exact:true}).click()
   await decision.getByRole('button',{name:'Меньше крепости',exact:true}).click()

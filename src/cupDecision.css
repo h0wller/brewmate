@@ -28,7 +28,7 @@
 .taste-guided { margin-top: 12px; }
 .taste-guided h3 { font-size: 15px; margin: 12px 0 6px; }
 .taste-guided .lotChips { display: flex; flex-wrap: wrap; gap: 6px; }
-.taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.taste-evidence, .taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-question legend { padding: 0 0 6px; font-weight: 600; }
 .taste-trial { margin-top: 12px; padding: 10px; border: 1px solid var(--bmux-border); border-radius: 12px; background: var(--bmux-panel); }
 .taste-trial h3 { margin-top: 0; }
