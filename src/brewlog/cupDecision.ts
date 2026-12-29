@@ -403,6 +403,31 @@ export function proposeMoccamasterTimingRepeat(plan:RepeatPlan,timing:TasteTimin
   return repeat(context+' По таймеру нельзя измерить этапы. Повтори план без изменений; фактическую воду выбери заново. Отметь конец подачи и готовность напитка.')
 }
 
+// More body is not necessarily more perceived intensity. This narrow V60
+// conflict needs an explicit preference before the existing stronger trial.
+export const bodyStrengthQuestion='Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
+export const bodyStrengthChoices=[['same','Плотнее, та же крепость'],['more','Насыщеннее'],['unknown','Не уверен']] as const
+export type BodyStrengthChoice=typeof bodyStrengthChoices[number][0]
+export function hasBodyStrengthConflict(plan:RepeatPlan,answers:TasteAnswers):boolean {
+  return plan.method==='v60'&&answers.improve==='too-weak'&&answers.liked.includes('strength')
+}
+export type BodyStrengthGate={kind:'ask'|'wait'|'allow'|'timing'}|{kind:'control';reason:string}
+export function assessBodyStrengthGate(plan:RepeatPlan,answers:TasteAnswers,timing:TasteTiming,choice:BodyStrengthChoice|undefined,
+  context:{planVerified:boolean;observationAvailable:boolean;savedDisagreement:boolean}):BodyStrengthGate|undefined {
+  if(!hasBodyStrengthConflict(plan,answers))return undefined
+  // Do not supersede established timing and flow guards.
+  if(timing.kind==='early'||timing.kind==='overrun'||answers.flow==='timer-left-running')return {kind:'timing'}
+  if(context.savedDisagreement||!context.observationAvailable)return {kind:'control',reason:'Сохранённые ответы требуют проверки. Повтори исходный план или настрой пробу вручную.'}
+  if(timing.kind!=='ordinary'||!context.planVerified||(answers.flow!==undefined&&answers.flow!=='normal'))
+    return {kind:'control',reason:'Сопоставимое выполнение не подтверждено. Повтори исходный план или настрой пробу вручную.'}
+  if(answers.flow===undefined)return {kind:'wait'}
+  if(choice===undefined)return {kind:'ask'}
+  if(choice==='more')return {kind:'allow'}
+  return {kind:'control',reason:choice==='same'
+    ?'Не могу гарантировать более плотное тело при той же крепости. Повтори исходный план для сравнения или настрой вручную.'
+    :'Не буду менять крепость без выбора. Повтори исходный план или настрой вручную.'}
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.

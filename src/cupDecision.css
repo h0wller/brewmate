@@ -30,6 +30,7 @@
 .taste-guided .lotChips { display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-evidence, .taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-question legend { padding: 0 0 6px; font-weight: 600; }
+.body-strength-choice > .chip, .body-strength-skip { min-height: 44px; }
 .taste-trial { margin-top: 12px; padding: 10px; border: 1px solid var(--bmux-border); border-radius: 12px; background: var(--bmux-panel); }
 .taste-trial h3 { margin-top: 0; }
 .taste-trial dl { display: grid; gap: 4px; margin: 0 0 8px; }

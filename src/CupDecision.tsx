@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -123,6 +123,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     storedTaste?.clarify === 'dry' && (storedTaste.improve === undefined || storedTaste.improve === 'bitter') ? 'astringent' : tasteImprovements.find(value => value === storedTaste?.improve))
   const [clarify, setClarify] = useState<TasteClarify | undefined>(() =>
     (['sharp', 'soft'] as const).find(value => value === storedTaste?.clarify))
+  const [bodyStrengthPick,setBodyStrengthPick]=useState<{witness:string;goal:'too-weak';raw:string|null|undefined;answers:BrewOperatorObservation;choice:BodyStrengthChoice}>()
   const proposalAnchor = useRef<HTMLDivElement>(null)
   const questionAnchor = useRef<HTMLDivElement>(null)
   const evidenceAnchor = useRef<HTMLDivElement>(null)
@@ -157,6 +158,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const updateObservation = (patch: Partial<BrewOperatorObservation>) => {
     if(observationSaving.current === observationWitness) return
     setObservationMessage(undefined)
+    setBodyStrengthPick(undefined)
     setObserved(previous => ({
       witness:observationWitness,raw:savedRaw,
       value:{...(previous?.witness === observationWitness && previous.raw === savedRaw ? previous.value : savedAnswers),...patch},
@@ -177,12 +179,14 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     const storageChanged = (event:StorageEvent) => {
       if(event.key === null || event.key === 'brewmate.logs.v1' || event.key === 'brewmate.deleted.v1') {
         setObserved(undefined)
+        setBodyStrengthPick(undefined)
         setObservationMessage(undefined)
         setObservationRevision(previous=>previous+1)
         setExperimentPick(undefined)
         setMeasurementPick(undefined)
         refresh()
       } else if(observationKey && event.key === observationKey) {
+        setBodyStrengthPick(undefined)
         setObservationMessage(undefined)
         setObservationRevision(previous=>previous+1)
         setExperimentPick(undefined)
@@ -219,6 +223,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   },[history,log,measurementRevision])
   const actualSource = evidenceInputs.history.filter(row=>row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
   const sourceChanged = evidenceInputs.historyReadable && (actualSource.length !== 1 || triedWitness(actualSource.map(migrateGrind)) !== observationWitness)
+  useEffect(()=>{if(sourceChanged)setBodyStrengthPick(undefined)},[sourceChanged])
   async function commitObservation(clear = false) {
     if(!canWriteObservation || savedRaw === undefined || staleObservationDraft || sourceChanged ||
       observationSaving.current === observationWitness || (clear ? storedObservation?.kind !== 'saved' : !observationDirty || !hasObservationAnswers)) return
@@ -244,6 +249,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(currentObservationWitness.current !== witness) return
     setObservationRevision(previous=>previous+1)
     if(result.kind === 'saved' || result.kind === 'cleared') {
+      setBodyStrengthPick(undefined)
       setObserved(undefined)
       if(clear) { setExperimentPick(undefined);setGuidedGrind('');setConfirmedSameGrinder(false) }
       setObservationMessage({witness,text:result.kind === 'cleared' ? 'Ответы очищены.' : 'Ответы сохранены.'})
@@ -265,6 +271,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     const fresh = readBrewObservation(log)
     const raw = fresh.kind === 'unavailable' ? undefined : fresh.raw
     if(raw === savedRaw) return true
+    setBodyStrengthPick(undefined)
     setObservationRevision(previous=>previous+1)
     setExperimentPick(undefined)
     setGuidedGrind('')
@@ -288,6 +295,22 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [moccaDelayPick,setMoccaDelayPick] = useState<{witness:string;goal:TasteImprove;phase:MoccamasterDelayPhase}>()
   const moccaPhase = moccaSlow&&moccaDelayPick?.witness===observationWitness&&moccaDelayPick?.goal===effectiveImprove?moccaDelayPick?.phase:undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
+  const bodyConflict=hasBodyStrengthConflict(plan,tasteAnswers)
+  const bodyChoice=bodyConflict&&bodyStrengthPick?.witness===observationWitness&&bodyStrengthPick.goal===effectiveImprove&&bodyStrengthPick.raw===savedRaw&&sameObservation(bodyStrengthPick.answers,observation)?bodyStrengthPick.choice:undefined
+  const bodySavedDisagreement=bodyConflict&&(analyzeBrewEvidence(log,{observation:savedAnswers}).pourCountMismatch||
+    (savedAnswers.flow!==undefined&&savedAnswers.flow!=='normal')||
+    (savedAnswers.finish!==undefined&&savedAnswers.finish!=='with-timer'))
+  const bodyGate=assessBodyStrengthGate(plan,tasteAnswers,timing,bodyChoice,{
+    planVerified:evidence.plan?.source==='recipe-snapshot',observationAvailable:storedObservation?.kind!=='unavailable'&&!staleObservationDraft,
+    savedDisagreement:bodySavedDisagreement,
+  })
+  // Refusing a guided body action invalidates the ephemeral confirmation,
+  // even if the same source/report bytes are later restored. Manual stays manual.
+  const invalidateBodyOnReject=(refreshSource=false)=>{
+    if(!bodyConflict)return
+    setBodyStrengthPick(undefined)
+    if(refreshSource)setMeasurementRevision(previous=>previous+1)
+  }
   const heading = useRef<HTMLHeadingElement>(null)
   const goalDetails = useRef<HTMLDetailsElement>(null)
   const goalSummary = useRef<HTMLElement>(null)
@@ -342,7 +365,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
   const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&timing.kind==='ordinary'
     ? {kind:'blocked'} : memoryRead
-  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict
   type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
   const memoryCandidate = memory.kind==='candidate'?memory:undefined
   const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
@@ -371,7 +394,9 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       : pourCountMismatch && effectiveImprove
         ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
             reason: 'Фактическое число вливаний отличается от плана. Не знаю, почему. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново.' }
-        : !review ? proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeMoccamasterTimingRepeat(plan,timing,effectiveImprove,flow,moccaPhase,moccaUnconfirmed) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
+        : !review ? bodyGate?.kind==='ask'||bodyGate?.kind==='wait' ? undefined
+          : bodyGate?.kind==='control' ? {kind:'none' as const,title:'Сначала повтори исходный план',repeatTiming:true,reason:bodyGate.reason}
+          : proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeMoccamasterTimingRepeat(plan,timing,effectiveImprove,flow,moccaPhase,moccaUnconfirmed) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
     : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
@@ -432,15 +457,16 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     }
     setDecision(next)
     if (guidedFirst) setWantsChange(undefined)
+    setBodyStrengthPick(undefined)
     onDecisionChange?.()
     setError('')
   }
 
   // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
-    if (preflight()) return
-    if (sourceChanged) { setError(staleTrialError); return }
-    if (override && (pourCountMismatch || !observationStillCurrent())) return
+    if (preflight()) {if(override)invalidateBodyOnReject();return}
+    if (sourceChanged) {if(override)invalidateBodyOnReject(true);setError(staleTrialError);return}
+    if (override && (pourCountMismatch || !observationStillCurrent() || (bodyConflict&&bodyGate?.kind!=='allow'))) return
     const trialField = override?.field ?? field
     const trialValue = override?.value ?? value
     if (!trialField || duplicateFor(trialField, trialValue)) return
@@ -477,6 +503,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       return
     }
     if (!canRepeatStoredPlan(log)) {
+      if(override)invalidateBodyOnReject(true)
       setError(staleTrialError)
       return
     }
@@ -488,11 +515,13 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         fresh = entries && liveCups(entries)
       } catch { /* Unreadable journal: refuse below. */ }
       if (!fresh) {
+        invalidateBodyOnReject(true)
         setError('Не удалось перечитать журнал. Проба не создана.')
         return
       }
       const freshSource = fresh.filter(cup => cup.id === log.id && cup.createdAt === log.createdAt)
       if (freshSource.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(freshSource.map(migrateGrind)) !== triedWitness([log])) {
+        invalidateBodyOnReject(true)
         setError('Исходная чашка изменилась. Обновите журнал перед новой пробой.')
         return
       }
@@ -501,6 +530,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       }
       freshJournal = fresh
       if (triedWitness(triedCups(recipe, freshSource[0], fresh)) !== override.seen) {
+        invalidateBodyOnReject(true)
         setReread(fresh)
         setError('Журнал изменился. Проба не создана: проверь настройки и реши заново.')
         return
@@ -545,11 +575,15 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     { value: 'astringent', label: 'Меньше сухости' },
     { value: 'low-sweetness', label: 'Больше сладости' },
   ]
-  const toggleLiked = (value: string) =>
+  const toggleLiked = (value: string) => {
+    setBodyStrengthPick(undefined)
+    if(value==='strength'&&effectiveImprove==='too-weak'&&plan.method==='v60')setExperimentPick(undefined)
     setLiked(items => items.includes(value) ? items.filter(item => item !== value) : [...items, value])
+  }
   const pickImprove = (value: TasteImprove) => {
     if (guidedFirst) focusGoal.current = true
     setImprove(improve === value ? undefined : value)
+    setBodyStrengthPick(undefined)
     setMoccaDelayPick(undefined)
     setExperimentPick(undefined)
     setClarify(undefined)
@@ -677,7 +711,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   </ManualFrame> : null
 
   function resumeExact(id: string, guided = false) {
-    if (preflight() || (guided && (pourCountMismatch || !observationStillCurrent()))) return
+    if(preflight()){if(guided)invalidateBodyOnReject();return}
+    if (guided && (pourCountMismatch || !observationStillCurrent() || (bodyConflict&&bodyGate?.kind!=='allow'))) return
     const current = readDecision(log)
     if (!mayResume(current)) {
       setDecision(current)
@@ -692,14 +727,16 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       const entries = readJournalForBackup().entries
       const matches = entries && liveCups(entries).filter(row => row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
       if (!matches || matches.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(matches.map(migrateGrind)) !== observationWitness) {
+        if(guided)invalidateBodyOnReject(true)
         setError('Исходная чашка изменилась. Обнови журнал перед продолжением.')
         return
       }
-    } catch { setError('Журнал недоступен. Проба не открыта.'); return }
+    } catch { if(guided)invalidateBodyOnReject(true);setError('Журнал недоступен. Проба не открыта.'); return }
     if (!resumeTrial?.open(id)) setError('Проба изменилась или уже заварена. Обновите журнал.')
   }
   const answerChange = (yes: boolean) => {
     setWantsChange(yes)
+    setBodyStrengthPick(undefined)
     setSwitchDelayPick(undefined)
     setMoccaDelayPick(undefined)
     setExperimentPick(undefined)
@@ -777,16 +814,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function repeatTimingPlan() {
-    if (preflight()) return
+    if(preflight()){invalidateBodyOnReject();return}
     if (!observationStillCurrent()) return
     if (!mayMakeTrial(readDecision(log))) { setError('Проверь текущую отметку чашки. Повтор не создан.'); return }
     try {
       const entries=readJournalForBackup().entries
       const matches=entries && liveCups(entries).filter(row=>row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
       if (!matches || matches.length !== 1 || !canRepeatStoredPlan(log) || triedWitness(matches.map(migrateGrind)) !== triedWitness([log])) {
+        invalidateBodyOnReject(true)
         setError('Исходная чашка изменилась. Обнови журнал перед повтором.'); return
       }
-    } catch { setError('Журнал недоступен. Повтор не создан.'); return }
+    } catch { invalidateBodyOnReject(true);setError('Журнал недоступен. Повтор не создан.'); return }
     onSave()
   }
   const trialProposal = tasteProposal?.kind === 'trial' ? tasteProposal : undefined
@@ -832,6 +870,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       // Recompute against current profile before acting on the displayed hypothesis.
       const fresh = proposeTasteTrial(plan, tasteAnswers, loadProfile().grinder, timing)
       if (fresh.kind !== 'trial' || fresh.field !== trialProposal.field || fresh.value !== trialProposal.value) {
+        invalidateBodyOnReject()
         setError('Предложение изменилось. Выберите цель заново.')
         return
       }
@@ -857,7 +896,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // The early baseline needs only a finish answer (including uncertainty);
   // a direct flow observation is useful but never required to repeat it.
   const unresolvedTiming = v60Evidence && ((needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))) || (reviewTimingPriority && timing.kind === 'unknown' && flow === undefined))
-  const showExperiment = memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const showExperiment = !bodyConflict && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -1119,6 +1158,12 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
         : <BitternessReview key={review.witness} before={review.source.tempC}
           after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} onRecord={(result,stillSelected)=>recordReviewedOutcome(result,review.witness,stillSelected)} />)}
+      {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='wait' && <button type="button" className="chip body-strength-skip" onClick={()=>answerChange(false)}>Не сейчас</button>}
+      {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='ask' && <fieldset className="taste-question body-strength-choice">
+        <legend>{bodyStrengthQuestion}</legend>
+        {bodyStrengthChoices.map(([choice,label])=><button key={choice} type="button" className="chip" onClick={()=>{setBodyStrengthPick({witness:observationWitness,goal:'too-weak',raw:savedRaw,answers:{...observation},choice});setError('')}}>{label}</button>)}
+        <button type="button" className="chip" onClick={()=>answerChange(false)}>Не сейчас</button>
+      </fieldset>}
       {!experiment && tasteProposal?.kind === 'question' && !(v60Evidence && timing.kind === 'ordinary' && flow === undefined) && <fieldset className="taste-question">
         <legend>{tasteProposal.question}</legend>
         {tasteProposal.options.map(option => <button key={option.value} type="button"
@@ -1259,7 +1304,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}

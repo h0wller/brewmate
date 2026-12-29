@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { proposeMoccamasterTimingRepeat, unconfirmedMoccamasterDuration, moccamasterDelayChoices, proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
+import { assessBodyStrengthGate, hasBodyStrengthConflict, proposeMoccamasterTimingRepeat, unconfirmedMoccamasterDuration, moccamasterDelayChoices, proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
 import { largestClosedPour } from './switchCapacity'
@@ -679,4 +679,32 @@ it('only an untrusted major nonzero raw duration against proven Moccamaster plan
   expect(unconfirmedMoccamasterDuration({...legacy,provenance:undefined},source)).toBeUndefined()
   expect(unconfirmedMoccamasterDuration(legacy,{...source,steps:[{duration:301,pourTo:250}]})).toBeUndefined()
   expect(unconfirmedMoccamasterDuration({...legacy,method:'v60'},source)).toBeUndefined()
+})
+
+
+it('separates preferred strength and body: only explicit willingness for more intensity can release the existing hypothesis',()=>{
+  const source=timingPlan,answers={liked:['strength'],improve:'too-weak',flow:'normal'} as const
+  const request={...answers,liked:[...answers.liked]}
+  const timing={kind:'ordinary',planS:180,timerS:180} as const
+  const context={planVerified:true,observationAvailable:true,savedDisagreement:false}
+  const before=JSON.stringify(source)
+  expect(hasBodyStrengthConflict(source,request)).toBe(true)
+  expect(assessBodyStrengthGate(source,request,timing,undefined,context)).toEqual({kind:'ask'})
+  expect(assessBodyStrengthGate(source,request,timing,'same',context)).toMatchObject({kind:'control',reason:/Не могу гарантировать/})
+  expect(assessBodyStrengthGate(source,request,timing,'unknown',context)).toMatchObject({kind:'control',reason:/Не буду менять крепость/})
+  expect(assessBodyStrengthGate(source,request,timing,'more',context)).toEqual({kind:'allow'})
+  expect(proposeTasteTrial(source,request,undefined,timing)).toMatchObject({kind:'trial',field:'doseG',value:15.8})
+  expect(assessBodyStrengthGate(source,{...request,liked:[]},timing,undefined,context)).toBeUndefined()
+  expect(assessBodyStrengthGate(source,{...request,improve:'too-strong'},timing,undefined,context)).toBeUndefined()
+  expect(assessBodyStrengthGate({...source,method:'moccamaster'},request,timing,'more',context)).toBeUndefined()
+  expect(assessBodyStrengthGate(source,{...request,flow:undefined},timing,'more',context)).toEqual({kind:'wait'})
+  for(const flow of ['unknown','slow','fast'] as const)expect(assessBodyStrengthGate(source,{...request,flow},timing,'more',context)).toMatchObject({kind:'control'})
+  for(const blocked of [{...context,planVerified:false},{...context,observationAvailable:false},{...context,savedDisagreement:true}])
+    expect(assessBodyStrengthGate(source,request,timing,'more',blocked)).toMatchObject({kind:'control'})
+  expect(assessBodyStrengthGate(source,request,{kind:'unknown'},'more',context)).toMatchObject({kind:'control'})
+  expect(assessBodyStrengthGate(source,request,{kind:'early',planS:180,timerS:30},'more',context)).toEqual({kind:'timing'})
+  expect(assessBodyStrengthGate(source,request,{kind:'overrun',planS:180,timerS:780},'more',context)).toEqual({kind:'timing'})
+  expect(assessBodyStrengthGate(source,{...request,flow:'timer-left-running'},timing,'more',context)).toEqual({kind:'timing'})
+  expect(JSON.stringify(source)).toBe(before)
+  expect(data.size).toBe(0)
 })
