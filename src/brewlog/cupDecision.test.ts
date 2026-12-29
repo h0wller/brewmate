@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
+import { proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
 import { largestClosedPour } from './switchCapacity'
@@ -618,4 +618,29 @@ it('major early timer stop withholds every next-plan proposal until a baseline c
   }
   expect(proposeTasteTrial(timingPlan,{liked:[],improve:'too-strong',flow:'normal'},undefined,assessTasteTiming(timedCup(180),timingPlan)))
     .toMatchObject({kind:'trial',field:'doseG',value:14.3})
+})
+
+
+it('separates optional Switch phase reports from timing evidence and proposes only the unchanged baseline',()=>{
+  const source=repeatPlanFromLog({...cup,method:'hario-switch',doseG:10,waterG:150,tempC:92,
+    steps:[{duration:120,pourTo:100,valve:'closed'},{duration:60,pourTo:150,valve:'open'}]})!
+  const before=JSON.stringify(source),timing={kind:'overrun',planS:180,timerS:780} as const
+  const reports={hold:/выдержку при закрытом клапане/,drain:/медленный слив после открытия/,both:/обоих этапов/,
+    unknown:/неизвестно/,timer:/Фактическое время не подтверждено/}
+  for(const [phase] of switchDelayChoices){
+    const proposal=proposeSwitchTimingRepeat(source,timing,'bitter',phase)
+    expect(proposal).toMatchObject({kind:'none',repeatTiming:true,title:'Сначала повтори исходный план',reason:reports[phase]})
+    expect(proposal).not.toHaveProperty('field');expect(proposal).not.toHaveProperty('value')
+    expect(proposal && 'reason' in proposal && proposal.reason).toContain('По таймеру нельзя измерить время каждого этапа')
+    expect(proposal && 'reason' in proposal && proposal.reason).toContain('фактическую воду выбери заново')
+  }
+  expect(proposeSwitchTimingRepeat(source,timing,'bitter')).toMatchObject({kind:'none',repeatTiming:true,reason:/неизвестно/})
+  expect(proposeSwitchTimingRepeat(source,timing,undefined,'hold')).toBeUndefined()
+  expect(proposeSwitchTimingRepeat(source,{kind:'ordinary',planS:180,timerS:180},'bitter','hold')).toBeUndefined()
+  expect(proposeSwitchTimingRepeat(source,{kind:'unknown'},'bitter','hold')).toBeUndefined()
+  expect(proposeSwitchTimingRepeat(source,{kind:'early',planS:180,timerS:30},'bitter','hold')).toBeUndefined()
+  expect(proposeSwitchTimingRepeat({...source,method:'v60'},timing,'bitter','hold')).toBeUndefined()
+  expect(proposeSwitchTimingRepeat({...source,method:'moccamaster'},timing,'bitter','hold')).toBeUndefined()
+  expect(JSON.stringify(source)).toBe(before)
+  expect(data.size).toBe(0)
 })

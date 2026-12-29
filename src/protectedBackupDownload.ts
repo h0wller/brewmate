@@ -3,7 +3,7 @@ import type { GrinderProfile } from './types'
 import { prepareFreshBackup } from './journalSnapshot'
 import { withJournalRead } from './journalMutation'
 import { downloadText } from './download'
-import { addOutcomeBackupSection, captureOutcomeSnapshot, outcomeSnapshotsMatch } from './brewlog/backupTemperatureOutcomes'
+import { addOutcomeBackupSection, captureOutcomeSnapshot, captureOutcomeRecoverySnapshot, outcomeSnapshotsMatch } from './brewlog/backupTemperatureOutcomes'
 
 /** One actual file-export entry for Settings and the storage warning.
  * A protected raw journal/section is a separate recovery file, not a full
@@ -11,18 +11,27 @@ import { addOutcomeBackupSection, captureOutcomeSnapshot, outcomeSnapshotsMatch 
 export async function downloadProtectedBackup(memory:()=>AppData,profile:GrinderProfile,memoryOnly=false){
   const captured=await withJournalRead(()=>{
     let baseline:ReturnType<typeof captureOutcomeSnapshot>|undefined
-    try{baseline=captureOutcomeSnapshot(localStorage)}catch(error){if(!memoryOnly)throw error}
+    let capture=captureOutcomeSnapshot
+    let captureError:unknown
+    try{baseline=capture(localStorage)}catch(error){captureError=error}
     const file=prepareFreshBackup(memory(),profile,memoryOnly)
-    if(baseline&&!outcomeSnapshotsMatch(baseline,captureOutcomeSnapshot(localStorage))){
+    if(!baseline){
+      // Only a genuinely incomplete core copy may use the raw recovery path.
+      // A healthy persisted backup must still fail closed on unreadable data.
+      if(!('incomplete' in file)||!file.incomplete)throw captureError
+      capture=captureOutcomeRecoverySnapshot
+      try{baseline=capture(localStorage)}catch{ /* explicit incomplete notice below */ }
+    }
+    if(baseline&&!outcomeSnapshotsMatch(baseline,capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')
     }
-    return {file,baseline}
+    return {file,baseline,capture}
   })
   const file=captured.baseline
     ?await addOutcomeBackupSection(captured.file,captured.baseline,globalThis.crypto?.subtle)
     :{...captured.file,notice:captured.file.notice+' Копия неполная: результаты сравнения Enso не удалось прочитать.'}
   await withJournalRead(()=>{
-    if(captured.baseline&&!outcomeSnapshotsMatch(captured.baseline,captureOutcomeSnapshot(localStorage))){
+    if(captured.baseline&&!outcomeSnapshotsMatch(captured.baseline,captured.capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')
     }
     downloadText(file.filename,file.text)

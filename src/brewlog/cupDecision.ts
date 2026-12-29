@@ -350,6 +350,26 @@ export function assessTasteTiming(log: BrewLog, plan: RepeatPlan, evidence = ana
   return { kind: deviationS >= boundary ? 'overrun' : deviationS <= -boundary ? 'early' : 'ordinary', planS, timerS: recordedS }
 }
 
+// Optional operator report for a delayed Switch brew. This is transient
+// guidance context, not valve telemetry or a persisted observation.
+export const switchDelayChoices = [
+  ['hold','Дольше держал клапан закрытым'], ['drain','Медленный слив после открытия'],
+  ['both','Оба этапа'], ['unknown','Не могу определить'], ['timer','Таймер остался включён'],
+] as const
+export type SwitchDelayPhase = typeof switchDelayChoices[number][0]
+
+export function proposeSwitchTimingRepeat(plan: RepeatPlan, timing: TasteTiming, goal: TasteImprove | undefined,
+  phase?: SwitchDelayPhase): TasteProposal | undefined {
+  if (plan.method !== 'hario-switch' || timing.kind !== 'overrun' || !goal) return
+  const context = phase === 'hold' ? 'Ты отметил более долгую выдержку при закрытом клапане.'
+    : phase === 'drain' ? 'Ты отметил медленный слив после открытия клапана.'
+    : phase === 'both' ? 'Ты отметил задержку обоих этапов.'
+    : phase === 'timer' ? 'Ты отметил, что таймер оставался включён. Фактическое время не подтверждено.'
+    : 'Какой этап затянулся, пока неизвестно.'
+  return { kind:'none', title:'Сначала повтори исходный план', repeatTiming:true,
+    reason:context + ' По таймеру нельзя измерить время каждого этапа. Повтори план без изменений; фактическую воду выбери заново. Отметь открытие клапана и готовность напитка.' }
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.

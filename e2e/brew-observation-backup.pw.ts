@@ -453,3 +453,47 @@ test('actual storage warning full backup includes outcome; protected raw and mem
     await page.screenshot({path:info.outputPath('warning-recovery-v3.png'),fullPage:true})
   }finally{await context.close()}
 })
+
+test('emergency unreadable journal keeps exact outcome recovery, not a complete backup',async({browser},info)=>{
+  test.setTimeout(60_000)
+  const context=await browser.newContext({viewport:{width:320,height:740},acceptDownloads:true})
+  const target=await browser.newContext({viewport:{width:320,height:740},acceptDownloads:true})
+  try{
+    const aa=await outcomeEntry(),page=await context.newPage()
+    await seedOutcome(page,[ocA,ocB],[aa])
+    const before=await allOutcomeBytes(page)
+    // Outcome unreadable on a healthy journal must refuse ordinary export.
+    let downloads=0;page.on('download',()=>{downloads++})
+    const fault=async(keys:string[])=>page.evaluate(keys=>{
+      const original=Storage.prototype.getItem
+      Storage.prototype.getItem=function(key){if(keys.includes(key))throw new DOMException('fixture unreadable key','SecurityError');return original.call(this,key)}
+      Object.assign(window,{__restoreOutcomeRead:()=>{Storage.prototype.getItem=original}})
+    },keys)
+    const restore=()=>page.evaluate(()=>(window as unknown as {__restoreOutcomeRead:()=>void}).__restoreOutcomeRead())
+    await fault([aa.key]);await backupRegion(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+    await expect(backupStatus(page)).toContainText('Полная копия не создана')
+    expect(downloads).toBe(0);await restore();expect(await allOutcomeBytes(page)).toEqual(before)
+    // Unreadable journal, readable outcome: keep original outcome bytes as V3 recovery.
+    await fault(['brewmate.logs.v1']);await context.setOffline(true)
+    const path=info.outputPath('emergency-outcome-v3.json')
+    const pending=page.waitForEvent('download');await backupRegion(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+    await (await pending).saveAs(path)
+    const file=JSON.parse(await readFile(path,'utf8'))
+    expect(file).toMatchObject({app:'brewmate-measurements-backup',version:3,data:{logs:JSON.parse(before['brewmate.logs.v1']!),temperatureOutcomes:{version:1,active:[],archived:[],recovery:[aa]}}})
+    await expect(backupStatus(page)).toContainText('полнота копии не подтверждена')
+    await expect(backupStatus(page)).toContainText('обычный импорт недоступен')
+    await page.screenshot({path:info.outputPath('emergency-outcome.png'),fullPage:true})
+    await restore();expect(await allOutcomeBytes(page)).toEqual(before)
+    const dest=await clean(target),targetBefore=await allOutcomeBytes(dest)
+    await upload(dest,path);await expect(backupStatus(dest)).toContainText('Импорт остановлен');expect(await allOutcomeBytes(dest)).toEqual(targetBefore)
+    // If even the outcome bytes cannot be read, the emergency cup is still useful,
+    // with an explicit omission warning rather than fabricated recovery data.
+    await fault(['brewmate.logs.v1',aa.key]);const omittedPending=page.waitForEvent('download')
+    await backupRegion(page).getByRole('button',{name:'Скачать копию',exact:true}).click()
+    const omitted=await omittedPending;expect(omitted.suggestedFilename()).toMatch(/brewmate-memory-.*\.json$/)
+    const omittedPath=info.outputPath('emergency-outcome-unavailable.json');await omitted.saveAs(omittedPath)
+    const memory=JSON.parse(await readFile(omittedPath,'utf8'));expect(memory.logs).toEqual(JSON.parse(before['brewmate.logs.v1']!));expect(memory).not.toHaveProperty('temperatureOutcomes')
+    await expect(backupStatus(page)).toContainText('полнота копии не подтверждена');await expect(backupStatus(page)).toContainText('результаты сравнения Enso не удалось прочитать')
+    await restore();expect(await allOutcomeBytes(page)).toEqual(before)
+  }finally{await context.close();await target.close()}
+})

@@ -131,7 +131,7 @@ export async function classifyOutcomeEntry(entry:RawEntry,snapshot:Snapshot,subt
 }
 /** Exact relevant key snapshot; no storage writes. Caller re-captures after
  * asynchronous hashing and under lock before any writes. */
-export function captureOutcomeSnapshot(store:Pick<Storage,'length'|'key'|'getItem'>):Map<string,string>{
+function captureOutcomeBytes(store:Pick<Storage,'length'|'key'|'getItem'>,recoveryOnly:boolean):Map<string,string>{
   const result=new Map<string,string>()
   const enumerate=()=>{
     const length=store.length,keys=new Set<string>()
@@ -146,7 +146,7 @@ export function captureOutcomeSnapshot(store:Pick<Storage,'length'|'key'|'getIte
   }
   const keys=enumerate()
   for(const key of keys){
-    if(!relevant(key))continue
+    if(recoveryOnly?!key.startsWith(PREFIX):!relevant(key))continue
     const raw=store.getItem(key)
     if(typeof raw!=='string')throw fail()
     result.set(key,raw)
@@ -154,8 +154,16 @@ export function captureOutcomeSnapshot(store:Pick<Storage,'length'|'key'|'getIte
   const after=enumerate()
   if(keys.size!==after.size||[...keys].some(key=>!after.has(key))||
     [...result].some(([key,raw])=>store.getItem(key)!==raw)||
-    [LOGS,DELETED,GRINDER].some(key=>store.getItem(key)!==(result.get(key)??null)))throw fail()
+    (!recoveryOnly&&[LOGS,DELETED,GRINDER].some(key=>store.getItem(key)!==(result.get(key)??null))))throw fail()
   return result
+}
+export function captureOutcomeSnapshot(store:Pick<Storage,'length'|'key'|'getItem'>):Map<string,string>{
+  return captureOutcomeBytes(store,false)
+}
+/** An emergency memory copy cannot authenticate dependencies. Preserve only
+ * raw outcome bytes for manual recovery; never use this for ordinary restore. */
+export function captureOutcomeRecoverySnapshot(store:Pick<Storage,'length'|'key'|'getItem'>):Map<string,string>{
+  return captureOutcomeBytes(store,true)
 }
 /** Overlay actual final core/sidecar plan writes, never file values which lost
  * to local raw values. Caller supplies already validated projected core and

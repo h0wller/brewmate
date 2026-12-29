@@ -3,7 +3,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -278,6 +278,9 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const pourCountMismatch = evidence.pourCountMismatch
   const experiment = !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   const timing = assessTasteTiming(log, plan, evidence.timer)
+  const [switchDelayPick,setSwitchDelayPick] = useState<{witness:string;phase:SwitchDelayPhase}>()
+  const switchDelayed = isSwitch && timing.kind === 'overrun'
+  const switchPhase = switchDelayed && switchDelayPick?.witness === observationWitness ? switchDelayPick.phase : undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
   const heading = useRef<HTMLHeadingElement>(null)
   const goalDetails = useRef<HTMLDetailsElement>(null)
@@ -322,7 +325,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       : pourCountMismatch && effectiveImprove
         ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
             reason: 'Фактическое число вливаний отличается от плана. Не знаю, почему. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново.' }
-        : !review ? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
+        : !review ? proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
     : undefined
   const source = trialSource(log, history)
   const comparison = source && compareCups(source, log)
@@ -650,6 +653,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
   const answerChange = (yes: boolean) => {
     setWantsChange(yes)
+    setSwitchDelayPick(undefined)
     setExperimentPick(undefined)
     setError('')
     if (yes && guidedFirst && improveFromTaste(recordedTaste)) focusGoal.current = true
@@ -793,7 +797,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // generic suggestion. An explicit observation (including «не знаю») ends
   // this cue; the existing proposal can then own the actor.
   const timingClarification = study && showHints(loadSkillLevel()) && guidedFirst && guidedOpen && !sourceChanged &&
-    !experiment && !preferExistingProposal && !!effectiveImprove && timing.kind !== 'ordinary' && flow === undefined
+    !experiment && !preferExistingProposal && !!effectiveImprove && timing.kind !== 'ordinary' && (switchDelayed ? switchPhase === undefined : flow === undefined)
     ? (v60Evidence && needFinish && !observation.finish ? 'finish' : 'flow')
     : undefined
   const proposalCue = guidedOpen && !sourceChanged && !experiment && !!(trialProposal || guidedGrindProposal)
@@ -990,6 +994,13 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           </>}
           {!v60Evidence && <>
             {!recordedTaste && <p className="small">Вкус в записи не подтверждён: цель — твой выбор, не вывод из таймера или EY.</p>}
+            {switchDelayed ? <>
+              {evidenceQuestion('flow','Что затянулось в Switch? Ответ необязателен.')}
+              <div className="lotChips" role="group" aria-label="Что затянулось в Switch">
+                {switchDelayChoices.map(([value,label])=><button key={value} type="button" className={'chip'+(switchPhase===value?' on':'')} aria-pressed={switchPhase===value}
+                  onClick={()=>{setSwitchDelayPick({witness:observationWitness,phase:value});setError('')}}>{label}</button>)}
+              </div>
+            </> : <>
             {evidenceQuestion('flow',plan.method === 'hario-switch'
               ? 'Слив после открытия клапана отличался от плана, или таймер остался включён? Выдержку и слив по одному таймеру не разделить.'
               : 'Цикл кофеварки действительно шёл дольше или быстрее, или таймер остался включён после готовности?')}
@@ -998,6 +1009,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
                 <button key={value} type="button" className={'chip' + (flow === value ? ' on' : '')} aria-pressed={flow === value}
                   onClick={() => { setFlow(value); setGuidedGrind(''); setConfirmedSameGrinder(false); setError('') }}>{label}</button>)}
             </div>
+            </>}
           </>}
         </div>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other' && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}

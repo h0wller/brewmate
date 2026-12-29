@@ -1090,3 +1090,115 @@ for(const scenario of outcomeScenarios)test(`Stage4a explicit V60 outcome · ${s
   await expect(page.getByRole('button',{name:'Проверить и повторить',exact:true})).toHaveCount(0)
   await page.screenshot({path:info.outputPath('historical-stale.png'),fullPage:true})
 })
+
+// A real saved Switch cup: the app timer and the planned manual valve windows
+// are evidence of different things. No physical valve or drain sensor exists.
+test('Switch phase question and unchanged repeat after 13 minute timer', async ({page},info) => {
+  await page.setViewportSize({width:320,height:844})
+  const switchPlan:Recipe={id:'switch-phase-plan',title:'Switch · фазы',method:'hario-switch',doseG:10,waterG:150,tempC:92,
+    grind:{size:'medium',grinder,setting:'24 клика'},createdAt:1,
+    steps:[{duration:120,pourTo:100,valve:'closed'},{duration:60,pourTo:150,valve:'open'}]}
+  await page.addInitScript(recipe=>{
+    if(localStorage.getItem('brewmate.recipes.v1')!==null)return
+    localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:recipe.grind?.grinder,calibration:{}}))
+  },switchPlan)
+  const snapshot=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>
+    ['brewmate.logs.v1','brewmate.recipes.v1','brewmate.deleted.v1','brewmate.grinder.v1','brewmate.extraction-records.v1','brewmate.water-profiles.v1'].includes(key)||
+    ['brewmate.observation.','brewmate.trial-source.v1.','brewmate.decision.v1.','brewmate.temperature-outcome.'].some(prefix=>key.startsWith(prefix)))
+    .sort().map(key=>[key,localStorage.getItem(key)])))
+  await page.goto('/#/recipes')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  await page.getByText(switchPlan.title,{exact:true}).click()
+  const planRegion=page.getByRole('region',{name:'План рецепта'})
+  const assertPlan=async()=>{
+    if(await notice.isVisible())await notice.click()
+    const disclosure=page.getByText('План заваривания · шагов 2',{exact:true})
+    if(!(await planRegion.isVisible())&&await disclosure.isVisible())await disclosure.click()
+    await expect(planRegion.getByRole('listitem')).toContainText([/2:00.*100 г.*закрой вручную/,/3:00.*150 г.*открой вручную/])
+    const capacity=page.getByRole('note',{name:'Вместимость Switch'})
+    await expect(capacity).toContainText('100 г воды')
+    await expect(capacity).toContainText('10 г кофе')
+    await expect(capacity).not.toContainText('150 г воды')
+    await expect(page.getByRole('combobox',{name:/Вода для этой чашки/})).toHaveValue('')
+  }
+  await assertPlan()
+  await page.clock.install()
+  await page.getByRole('button',{name:'Старт',exact:true}).click()
+  await page.clock.fastForward(780_000)
+  await page.getByRole('button',{name:'Завершить заваривание',exact:true}).click()
+  await page.getByRole('button',{name:/Записать в журнал/}).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  const before=await snapshot(),[cup]=JSON.parse(before['brewmate.logs.v1']!) as BrewLog[]
+  expect(cup).toMatchObject({method:'hario-switch',doseG:10,waterG:150,tempC:92,grind:switchPlan.grind,steps:switchPlan.steps,
+    provenance:{fields:{durationS:{kind:'timer',clock:'app_wall_clock'}}}})
+  expect(Math.abs(cup.durationS-780)).toBeLessThanOrEqual(2)
+  const decision=page.getByRole('region',{name:'Быстрая оценка'})
+  const button=(name:string)=>decision.getByRole('button',{name,exact:true})
+  const repeat=button('Повторить исходный план')
+  await button('Да').click();await button('Меньше горечи').click()
+  await expect(decision.getByText(/Таймер 13:0[0-2] · план 3:00/)).toBeVisible()
+  await expect(decision.getByText(/Время таймера не доказывает длительность контакта/)).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+  const phase=decision.getByRole('group',{name:'Что затянулось в Switch'})
+  if(!(await phase.isVisible())){
+    // RED diagnosis only. Legacy generic choices cannot distinguish a
+    // longer closed hold from a slow open drain. Do not treat fallback as
+    // acceptance; both missing controls are explicitly asserted below.
+    const legacy=decision.getByRole('group',{name:'Что было на самом деле'})
+    await legacy.getByRole('button',{name:'Медленнее',exact:true}).click()
+    await page.screenshot({path:info.outputPath('red-confirmed-delay.png'),fullPage:true})
+    console.log(JSON.stringify({cup,reason:await decision.innerText(),phaseCount:await phase.count(),repeatCount:await repeat.count()}))
+    expect(await snapshot()).toEqual(before)
+    expect.soft(await phase.count(),'one explicit operator-reported Switch phase group').toBe(1)
+    expect.soft(await repeat.count(),'unchanged baseline action after confirmed delayed process').toBe(1)
+    // The existing forgotten-timer path remains a positive control for the
+    // same real cup: it can safely repeat exact planned windows/masses.
+    await legacy.getByRole('button',{name:'Таймер не остановил',exact:true}).click()
+    await expect(repeat).toBeVisible()
+  }else{
+    await expect(phase).toHaveCount(1)
+    await expect(phase.getByRole('button')).toHaveCount(5)
+    await expect(decision.getByRole('group',{name:'Что было на самом деле'})).toHaveCount(0)
+    const choices=[['Дольше держал клапан закрытым','более долгую выдержку'],['Медленный слив после открытия','медленный слив после открытия'],['Оба этапа','задержку обоих этапов'],['Не могу определить','пока неизвестно'],['Таймер остался включён','Фактическое время не подтверждено']] as const
+    for(const [choice,report] of choices){
+      const answer=phase.getByRole('button',{name:choice,exact:true})
+      await answer.click()
+      await expect(answer).toHaveAttribute('aria-pressed','true')
+      await expect(phase.locator('[aria-pressed=true]')).toHaveCount(1)
+      await expect(decision.locator('p.small').filter({hasText:report})).toBeVisible()
+      await expect(repeat).toHaveCount(1)
+      await expect(repeat).toBeVisible()
+      await expect(button('Не сейчас')).toBeVisible()
+      await expect(button('Попробовать этот вариант')).toHaveCount(0)
+      await expect(decision.locator('.guided-values')).toHaveCount(0)
+      expect(await snapshot()).toEqual(before)
+      await page.screenshot({path:info.outputPath(choice+'.png'),fullPage:true})
+    }
+    await button('Не сейчас').click()
+    await expect(phase).toHaveCount(0)
+    await expect(repeat).toHaveCount(0)
+    expect(await snapshot()).toEqual(before)
+    await button('Да').click();await button('Меньше горечи').click()
+    await expect(phase.locator('[aria-pressed=true]')).toHaveCount(0)
+    await expect(repeat).toBeVisible()
+    await phase.getByRole('button',{name:'Таймер остался включён',exact:true}).click()
+  }
+  // The actual user may explicitly repeat; no new result is saved by an
+  // answer and no revised numbers are inferred from the timer/phase report.
+  expect(await snapshot()).toEqual(before)
+  await repeat.click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  await expect(page.getByRole('timer')).toHaveText('0:00')
+  await assertPlan()
+  await expect(page.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+  const after=await snapshot()
+  expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+  const [repeated,...retained]=JSON.parse(after['brewmate.recipes.v1']!) as Recipe[]
+  expect(JSON.stringify(retained)).toBe(before['brewmate.recipes.v1'])
+  expect(repeated.id).not.toBe(switchPlan.id)
+  expect(repeated).toMatchObject({method:switchPlan.method,doseG:switchPlan.doseG,waterG:switchPlan.waterG,tempC:switchPlan.tempC,grind:switchPlan.grind,steps:switchPlan.steps})
+  expect(Object.keys(after).filter(key=>key.startsWith('brewmate.temperature-outcome.'))).toEqual([])
+  expect(after['brewmate.extraction-records.v1']).toBe(before['brewmate.extraction-records.v1'])
+  await page.screenshot({path:info.outputPath('positive-confirmed-plan-unchanged.png'),fullPage:true})
+})
