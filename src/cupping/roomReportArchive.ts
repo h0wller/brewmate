@@ -1,5 +1,6 @@
 import type { LobbyView } from './roomViewTypes'
 import { roomResultsCoverage, roomResultsText } from './roomResultsText'
+import { normalizeParticipantName } from './participantName'
 
 // Per-room immutable reports: no read-modify-write on a shared history array.
 export const ROOM_REPORT_PREFIX = 'brewmate.room-report.v1.'
@@ -11,6 +12,56 @@ export type RoomReport = {
   report:string
 }
 export const roomReportKey = (id:string) => ROOM_REPORT_PREFIX + id
+
+// Separate local-only metadata: personal backup/restore and report exports must
+// continue to use only ROOM_REPORT_PREFIX and the original anonymous RoomReport.
+const LOCAL_NAMES_PREFIX = 'brewmate.room-names.local.v1.'
+const localNamesKey = (id:string) => LOCAL_NAMES_PREFIX + id
+type RoomReportName = {number:number;name:string;submitted:boolean}
+// Bind names to all anonymous report content, not merely the room/time. Exact
+// canonical text avoids hash collisions and keeps the existing synchronous write.
+const reportWitness = (report:RoomReport) => JSON.stringify([report.id,report.method,report.savedAt,report.lots,report.report])
+
+function validNameRow(value:unknown):value is RoomReportName {
+  if (!value || typeof value !== 'object') return false
+  const row = value as RoomReportName
+  return Number.isInteger(row.number) && row.number >= 1 && row.number <= 24 &&
+    normalizeParticipantName(row.name) === row.name && typeof row.name === 'string' &&
+    typeof row.submitted === 'boolean'
+}
+
+/** Only an existing matching local anonymous report can open its local names. */
+export function readRoomReportNames(report:RoomReport,storage:Pick<Storage,'getItem'> = localStorage):RoomReportName[] {
+  try {
+    const saved = readRoomReport(report.id,storage)
+    if (!saved || saved.savedAt !== report.savedAt || !sameRoomReport(saved,report)) return []
+    const row = JSON.parse(storage.getItem(localNamesKey(report.id)) ?? 'null')
+    if (!row || row.witness !== reportWitness(saved) || !Array.isArray(row.names) ||
+        row.names.length > 24 || !row.names.every(validNameRow) ||
+        new Set(row.names.map((name:RoomReportName) => name.number)).size !== row.names.length) return []
+    return row.names.map(({number,name,submitted}:RoomReportName) => ({number,name,submitted}))
+  } catch { return [] }
+}
+
+function saveRoomReportNames(report:RoomReport,view:LobbyView,storage:Pick<Storage,'getItem'|'setItem'>) {
+  const coverage = roomResultsCoverage(view)
+  const roster = view.revealedRoster
+  // The server exposes this roster only with an authorized revealed aggregate.
+  // Never recover missing names from drafts, credentials, progress or old reports.
+  if (!coverage || !roster) return
+  if (roster.length !== coverage.joined || roster.length > 24 ||
+      roster.some((row,index) => row.number !== index+1 || typeof row.submitted !== 'boolean' ||
+        (row.name !== null && !validNameRow(row))) ||
+      roster.filter(row => row.submitted).length !== coverage.included) throw new Error('Некорректный список участников.')
+  const names = roster.flatMap(row => row.name === null ? [] : [{number:row.number,name:row.name,submitted:row.submitted}])
+  if (!names.length) return
+  const key = localNamesKey(report.id)
+  const bytes = JSON.stringify({witness:reportWitness(report),names})
+  const previous = storage.getItem(key)
+  if (previous !== null && previous !== bytes) throw new Error('Сохранённые имена участников отличаются. Они не изменены.')
+  if (previous === null) storage.setItem(key,bytes)
+  if (storage.getItem(key) !== bytes) throw new Error('Не удалось подтвердить сохранение имён участников.')
+}
 
 export function parseRoomReport(value:unknown):RoomReport|null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -53,7 +104,8 @@ export function sameRoomReport(a:RoomReport,b:RoomReport):boolean {
 }
 
 /** The server must have revealed a complete, authorized aggregate. Never store
- * the LobbyView, participant objects, draft, or any room credential. */
+ * the LobbyView, individual cards, draft, or any room credential; names are
+ * a separate local-only record. */
 export function saveRoomReport(id:string,view:LobbyView,storage:Pick<Storage,'getItem'|'setItem'> = localStorage,now = Date.now()):RoomReport|null {
   const report = roomResultsText(view)
   if (report === null || !roomResultsCoverage(view)) return null
@@ -64,10 +116,12 @@ export function saveRoomReport(id:string,view:LobbyView,storage:Pick<Storage,'ge
   if (raw !== null) {
     const previous = readRoomReport(id,storage)
     if (!previous || !sameRoomReport(previous,next)) throw new Error('Сохранённый отчёт отличается. Он не изменён.')
+    saveRoomReportNames(previous,view,storage)
     return previous
   }
   const bytes = JSON.stringify(next)
   storage.setItem(key,bytes)
   if (storage.getItem(key) !== bytes) throw new Error('Не удалось подтвердить сохранение отчёта.')
+  saveRoomReportNames(next,view,storage)
   return next
 }

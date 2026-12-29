@@ -305,7 +305,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
           : 'Вы ведёте сессию, но не занимаете место дегустатора.'}</p>
         {hostTastes && <label>Имя или псевдоним
           <input required name="participant-name" autoComplete="off" maxLength={PARTICIPANT_NAME_MAX} pattern={String.raw`.*\S.*`} value={participantName} onChange={event => {setParticipantName(event.target.value);setError('')}} />
-          <span className="small">Имя будет видно участникам после раскрытия итогов.</span>
+          <span className="small">После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.</span>
         </label>}
       </fieldset>
       {needsCode && <fieldset disabled={creating || signing}>

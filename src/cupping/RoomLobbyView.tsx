@@ -169,7 +169,7 @@ function RoomNameForm({label,busy,onJoin}:{label:string;busy:boolean;onJoin:(nam
         aria-describedby={hint} aria-invalid={invalid || undefined}
         onChange={event=>{setName(event.target.value);setInvalid(false)}} />
     </label>
-    <p id={hint} className="small">{invalid ? 'Введите имя или псевдоним (до 80 символов).' : 'Имя будет видно участникам после раскрытия итогов.'}</p>
+    <p id={hint} className="small">{invalid ? 'Введите имя или псевдоним (до 80 символов).' : 'После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.'}</p>
     <button type="submit" className="btn" disabled={busy}>{label}</button>
   </form>
 }

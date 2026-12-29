@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import { activeHostedRooms, activeGuestRooms, markRoomEnded, type LobbyView } from './roomClient'
-import { collectRoomReports, roomReportKey, saveRoomReport } from './roomReportArchive'
+import { collectRoomReports, roomReportKey, saveRoomReport, readRoomReportNames } from './roomReportArchive'
+
+import { applyPersonalRestore, collectPersonalBackup, localPersonalState, planPersonalRestore, readPersonalBackup } from '../backupPersonal'
+import { prepareLocalBackupDownload } from '../backup'
+import { emptyData } from '../sync/merge'
+import { emptyProfile } from '../grinders/profile'
 
 const id = 'a'.repeat(32)
 const view:LobbyView = {
@@ -98,4 +103,68 @@ it('retires only the unsubmitted invitation without archiving a report or removi
     expect(rows.get('bm-room-draft:'+id)).toBe('unchanged')
     expect(collectRoomReports(storage).reports).toEqual([])
   } finally { vi.unstubAllGlobals() }
+})
+
+it('retains only the authorized revealed roster locally and keeps personal backup and report bytes anonymous', () => {
+  const {rows,storage} = fixture()
+  const names = [{number:1,name:'Ведущий тест',submitted:true},{number:2,name:'Гость тест',submitted:true}]
+  const named = {...view,revealedRoster:names}
+  expect(saveRoomReport(id,{...named,revealed:false},storage,100)).toBeNull()
+  expect(saveRoomReport(id,{...named,results:undefined},storage,100)).toBeNull()
+  expect(rows.size).toBe(0)
+  const report = saveRoomReport(id,named,storage,100)!
+  expect(readRoomReportNames(report,storage)).toEqual(names)
+  expect(report.report).not.toMatch(/Ведущий тест|Гость тест/)
+  const anonymous = fixture()
+  saveRoomReport(id,view,anonymous.storage,100)
+  expect(storage.getItem(roomReportKey(id))).toBe(anonymous.storage.getItem(roomReportKey(id)))
+  const backup = collectPersonalBackup(storage)
+  expect(backup.roomReports).toEqual([report])
+  expect(JSON.stringify(backup)).not.toMatch(/Ведущий тест|Гость тест/)
+  expect(saveRoomReport(id,named,storage,200)).toEqual(report)
+  expect(readRoomReportNames({...report,savedAt:101},storage)).toEqual([])
+  vi.stubGlobal('localStorage',storage)
+  try {
+    const file = prepareLocalBackupDownload(emptyData(),emptyProfile(),'2026-12-29T00:00:00.000Z')
+    expect(file.text).not.toMatch(/Ведущий тест|Гость тест/)
+    const personal = readPersonalBackup(JSON.parse(file.text).personal)!
+    const target = fixture()
+    const plan = planPersonalRestore(personal,localPersonalState(collectPersonalBackup(target.storage)),emptyData())
+    expect(applyPersonalRestore(plan,target.storage)).toEqual({written:[roomReportKey(id)],failed:[]})
+    expect(collectRoomReports(target.storage).reports).toEqual([report])
+    expect(readRoomReportNames(report,target.storage)).toEqual([])
+    expect(target.rows.size).toBe(1)
+  } finally { vi.unstubAllGlobals() }
+  const namesKey = [...rows.keys()].find(key => key !== roomReportKey(id))!
+  const originalNames = rows.get(namesKey)!
+  for (const malformed of [undefined,null,{},'', 'different witness']) {
+    rows.set(namesKey,JSON.stringify({...JSON.parse(originalNames),witness:malformed}))
+    expect(readRoomReportNames(report,storage)).toEqual([])
+  }
+  rows.set(namesKey,'{broken')
+  expect(readRoomReportNames(report,storage)).toEqual([])
+  rows.set(namesKey,originalNames)
+  expect(readRoomReportNames(report,storage)).toEqual(names)
+  // A replaced report with the same room ID and timestamp is still different.
+  const altered = {...report,report:report.report.replace('среднее: 85','среднее: 93')}
+  expect(altered.report).not.toBe(report.report)
+  storage.setItem(roomReportKey(id),JSON.stringify(altered))
+  expect(readRoomReportNames(altered,storage)).toEqual([])
+  storage.setItem(roomReportKey(id),JSON.stringify(report))
+  expect(readRoomReportNames(report,storage)).toEqual(names)
+  rows.delete(roomReportKey(id))
+  expect(readRoomReportNames(report,storage)).toEqual([])
+  storage.setItem(roomReportKey(id),JSON.stringify({...report,savedAt:101}))
+  expect(readRoomReportNames({...report,savedAt:101},storage)).toEqual([])
+})
+
+it('does not fabricate missing legacy names or overwrite a conflicting confirmed roster', () => {
+  const {storage} = fixture()
+  const report = saveRoomReport(id,view,storage,100)!
+  expect(readRoomReportNames(report,storage)).toEqual([])
+  const named = {...view,revealedRoster:[{number:1,name:null,submitted:true},{number:2,name:'Гость тест',submitted:true}]}
+  saveRoomReport(id,named,storage,200)
+  expect(readRoomReportNames(report,storage)).toEqual([{number:2,name:'Гость тест',submitted:true}])
+  expect(() => saveRoomReport(id,{...named,revealedRoster:[{number:1,name:null,submitted:true},{number:2,name:'Другое имя',submitted:true}]},storage,300)).toThrow()
+  expect(readRoomReportNames(report,storage)).toEqual([{number:2,name:'Гость тест',submitted:true}])
 })

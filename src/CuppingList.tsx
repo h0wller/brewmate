@@ -3,7 +3,7 @@ import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
 import { activeHostedRooms, activeGuestRooms, createRoom, roomAvailability } from './cupping/roomClient'
-import { collectRoomReports } from './cupping/roomReportArchive'
+import { collectRoomReports, readRoomReportNames } from './cupping/roomReportArchive'
 import { collectClosedRoomDrafts } from './cupping/roomDraftRecovery'
 import { SavedRoomDraftDownload } from './cupping/SavedRoomDraftDownload'
 import { downloadText } from './download'
@@ -18,7 +18,7 @@ import { uid } from './storage'
 import './cupping/cuppingList.css'
 
 function readRoomHistory() {
-  try { return collectRoomReports() } catch { return {reports:[],invalid:1} }
+  try { const history = collectRoomReports(); return {...history,reports:history.reports.map(report => ({...report,names:readRoomReportNames(report)}))} } catch { return {reports:[],invalid:1} }
 }
 
 const probeSummary = (record: CvaRecord) => {
@@ -207,6 +207,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         {history.reports.map(item => <details className="card cp-record" key={item.id}>
           <summary>{item.method === 'sca-103-2024' ? 'CVA-103' : 'CVA-104'} · {item.lots.join(', ')} · {new Date(item.savedAt).toLocaleDateString('ru-RU')}</summary>
           <pre>{item.report}</pre>
+          {item.names.length > 0 && <><p className="small">Имена участников (только на этом устройстве, без экспорта).</p>
+            <ul aria-label="Имена участников">{item.names.map(person => <li key={person.number}>Участник {person.number} · <strong>{person.name}</strong>: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}</li>)}</ul></>}
           <button type="button" className="btn secondary" onClick={() => downloadText('brewmate-cupping-results.txt',item.report,'text/plain;charset=utf-8')}>Скачать итоги</button>
         </details>)}
       </section>

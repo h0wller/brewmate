@@ -30,6 +30,7 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
     for (const [i,lot] of lots.entries()) await entry.getByRole('textbox',{name:'Лот '+(i+1),exact:true}).fill(lot)
     await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('2')
     await expect(entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'})).toBeChecked()
+    await expect(entry.getByText('После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.',{exact:true})).toBeVisible()
     if (await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).isChecked()) await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     const invite=await readInvite(host)
@@ -47,6 +48,7 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
       await join.click()
       await expect(guest).toHaveURL(invite)
     } else await guest.goto(invite)
+    await expect(guest.getByText('После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.',{exact:true})).toBeVisible()
     if(!join) {
       await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible()
       return {context,guest,invite}
@@ -99,6 +101,8 @@ async function assertReturned(host:Page,guest:Page,method:Method,pausedAt:string
 async function assertHidden(host:Page,guest:Page) {
   for (const page of [host,guest]) {
     await expect(results(page)).toHaveCount(0)
+    await expect(page.getByText('Ведущий тест',{exact:true})).toHaveCount(0)
+    await expect(page.getByText('Гость тест',{exact:true})).toHaveCount(0)
     await expect(page.getByRole('button',{name:'Скачать итоги',exact:true})).toHaveCount(0)
     await expect(page.getByRole('button',{name:'Скопировать итоги',exact:true})).toHaveCount(0)
   }
@@ -172,9 +176,11 @@ async function sendCard(page:Page) {
 
 async function resultHistory(page:Page,method:Method,count:number) {
   await expect(results(page)).toContainText('В итогах '+count+' из 2 карточек.')
+  for (const name of ['Ведущий тест','Гость тест']) await expect(results(page).getByText(name,{exact:true})).toBeVisible()
   const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
   const report=await readFile(await file.path(),'utf8')
   expect(report).toContain('В итогах '+count+' из 2 карточек.')
+  expect(report).not.toMatch(/Ведущий тест|Гость тест/)
   for(const [i,lot] of lots.entries()) expect(report).toContain('Лот '+(i+1)+': '+lot+' · карточек: '+count+' из 2')
   await page.getByRole('button',{name:'Завершить и выйти'}).click()
   const history=page.getByRole('region',{name:'История групповых каппингов'})
@@ -184,6 +190,7 @@ async function resultHistory(page:Page,method:Method,count:number) {
   try {
     await history.getByText(method.replace('SCA','CVA')+' · Кения, Руанда',{exact:false}).click()
     await expect(history).toContainText('В итогах '+count+' из 2 карточек.')
+    for (const name of ['Ведущий тест','Гость тест']) await expect(history.getByText(name,{exact:true})).toBeVisible()
     const [download]=await Promise.all([page.waitForEvent('download'),history.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
     expect(await readFile(await download.path(),'utf8')).toBe(report)
     await expect(page.getByRole('region',{name:'Незавершённые комнаты'})).toHaveCount(0)
