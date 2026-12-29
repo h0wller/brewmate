@@ -1,0 +1,126 @@
+import type { BrewLog } from '../types'
+import { migrateGrind } from '../grinders/grind'
+import { stableJson } from '../sync/merge'
+import { inspectRawJsonFidelity } from '../rawJsonInspection'
+import { captureOutcomeSnapshot, freshOutcomeComparison, outcomeSnapshotsMatch, recordFor, type Snapshot } from './backupTemperatureOutcomes'
+import { canonicalOutcomeWitness, outcomeDigest, type TemperatureOutcome } from './temperatureOutcome'
+import { outcomeAnchor } from './temperatureOutcomeStorage'
+import { readBrewObservation } from './brewObservation'
+import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewEvidence'
+import { assessTasteTiming, canOpenGuidedTrial, makeTrial, readDecision, sourceKey, trialSource, type TasteImprove } from './cupDecision'
+import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
+import { triedCups, triedWitness } from './triedTrials'
+import { sameWaterRecord } from './waterTrial'
+
+const PREFIX='brewmate.temperature-outcome.'
+const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1']
+const sameAnchor=(row:BrewLog,a:TemperatureOutcome['pair']['source'])=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt
+const samePlan=(a:RepeatPlan,b:RepeatPlan)=>stableJson({...a,title:b.title})===stableJson(b)
+const none={kind:'none'} as const, blocked={kind:'blocked'} as const, waiting={kind:'waiting'} as const
+const parse=(raw:string)=>{if(inspectRawJsonFidelity(raw)!=='ok')throw Error('Unconfirmed raw data');return JSON.parse(raw)}
+type MemoryCandidate={kind:'candidate';snapshot:Snapshot;key:string;record:TemperatureOutcome;source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
+export type TemperatureMemory=typeof none|typeof blocked|typeof waiting|MemoryCandidate
+
+/** Transient exact capture. Additional recipe/lot/profile bytes are used only
+ * for this live reaffirmation; no copies are persisted. */
+export function captureTemperatureMemory(store:Pick<Storage,'length'|'key'|'getItem'>):Map<string,string>{
+  const extra=EXTRA.map(key=>[key,store.getItem(key)] as const)
+  const snapshot=captureOutcomeSnapshot(store)
+  for(const [key,raw] of extra){if(store.getItem(key)!==raw)throw Error('Changed data');if(raw!==null)snapshot.set(key,raw)}
+  return snapshot
+}
+
+/** A single genuine repeat lineage; never search for an unrelated winner or
+ * count old outcomes as current sensory/physical evidence. */
+export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation,snapshot:Snapshot):TemperatureMemory{
+  if(log.method!=='v60'||goal!=='bitter'||!log.recipeId)return none
+  const get=(key:string)=>snapshot.get(key)??null
+  try{
+    const linkRaw=get(sourceKey(log.recipeId))
+    if(linkRaw===null)return none
+    const link=parse(linkRaw)
+    if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
+    const linkedOutcomes=[...snapshot].filter(([key])=>key.startsWith(PREFIX))
+    if(!linkedOutcomes.length)return none
+    const parsed=linkedOutcomes.map(([key,raw])=>({key,stored:recordFor({key,raw})}))
+    if(parsed.some(item=>!item.stored))return blocked
+    const matched=parsed.filter(item=>item.stored!.record.pair.source.logId===link[0]&&item.stored!.record.pair.source.createdAt===link[1])
+    if(!matched.length)return none
+    if(matched.length!==1)return blocked
+    const {key,stored}=matched[0]
+    const record=stored!.record
+    if(stored!.lifecycle!=='active'||(record.result!=='better'&&record.result!=='worse'))return blocked
+    const comparison=freshOutcomeComparison(record.pair,record.answers,snapshot)
+    const canonical=comparison&&canonicalOutcomeWitness(comparison.basis)
+    if(!canonical)return blocked
+    // The shared fresh comparison validated the complete raw parent set,
+    // tombstones and old exact plan/sidecar shape before returning its basis.
+    const rows=parse(get('brewmate.logs.v1')??'[]') as BrewLog[]
+    const deleted=parse(get('brewmate.deleted.v1')??'{}') as Record<string,number>
+    const covered=(row:BrewLog)=>Object.hasOwn(deleted,row.id)&&deleted[row.id]>=row.createdAt
+    const live=rows.filter(row=>!covered(row))
+    const find=(anchor:TemperatureOutcome['pair']['source'])=>live.find(row=>sameAnchor(row,anchor))
+    const source=find(record.pair.source),child=find(record.pair.child),current=find(outcomeAnchor(log))
+    if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>current.startedAt||record.recordedAt>current.startedAt||
+       stableJson(migrateGrind(current))!==stableJson(log)||trialSource(current,live,get)?.id!==source.id||
+       linkRaw!==JSON.stringify([source.id,source.createdAt,'repeat'])||!canOpenGuidedTrial(readDecision(current,get)))return blocked
+    const n=repeatPlanFromLog(current),s=repeatPlanFromLog(source),c=repeatPlanFromLog(child)
+    if(!n||!s||!c||!samePlan(n,s)||assessTasteTiming(current,n).kind!=='ordinary'||current.waterTrialTarget||
+       !sameWaterRecord(current.waterPlan,current.waterSnapshot))return blocked
+    // Do not infer the lot from a matching name or resurrect a deleted lot.
+    const beans=parse(get('brewmate.beans.v1')??'[]')
+    if(!Array.isArray(beans)||!n.beanId||Object.hasOwn(deleted,n.beanId))return blocked
+    const beanMatches=beans.filter(item=>item&&item.id===n.beanId)
+    if(beanMatches.length!==1||beanMatches[0].roastDate!==n.beanRoastDate)return blocked
+    const compare=(plan:RepeatPlan,row:BrewLog)=>triedCups(plan,current,live,get).some(match=>sameAnchor(match,outcomeAnchor(row)))
+    if(!compare(n,source)||!compare(c,child))return blocked
+    const proposed=makeTrial(n,child.tempC,'preview',0,'tempC',n.grind?.grinder,current.waterSnapshot)
+    const proposedPlan=proposed&&repeatPlanFromLog(proposed)
+    if(!proposedPlan||!samePlan(proposedPlan,c))return blocked
+    const saved=readBrewObservation(current,{store:{getItem:get},readLogs:()=>rows,readDeleted:()=>deleted})
+    if(saved.kind==='unavailable')return blocked
+    const actual=saved.kind==='saved'?saved.record.answers:null
+    const compatible=(answers:typeof actual)=>!answers||(!answers.flow||answers.flow==='normal')&&(!answers.finish||answers.finish==='with-timer')&&
+      (answers.pourCount===undefined||observation.pourCount===undefined||answers.pourCount===observation.pourCount)&&
+      (answers.pouringDurationS===undefined||observation.pouringDurationS===undefined||answers.pouringDurationS===observation.pouringDurationS)
+    // An unsaved blank draft is not an explicit correction or clearance of
+    // a known retained report. Test both independent evidence layers.
+    if(!compatible(actual)||analyzeBrewEvidence(current,{observation}).pourCountMismatch||
+       (actual&&analyzeBrewEvidence(current,{observation:actual}).pourCountMismatch)||
+       (observation.finish&&observation.finish!=='with-timer')||
+       (record.answers.pourCount!==null&&[observation.pourCount,actual?.pourCount].some(value=>value!==undefined&&value!==record.answers.pourCount))||
+       (record.answers.pouringDurationS!==null&&[observation.pouringDurationS,actual?.pouringDurationS].some(value=>value!==undefined&&value!==record.answers.pouringDurationS)))return blocked
+    if(observation.flow===undefined)return waiting
+    if(observation.flow!=='normal')return blocked
+    return {kind:'candidate',snapshot,key,record,source,child,current,canonical,operatorWitness:stableJson(observation),seen:triedWitness(triedCups(proposedPlan,current,live,get))}
+  }catch{return blocked}
+}
+
+export function readTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation):TemperatureMemory{
+  if(log.method!=='v60'||goal!=='bitter'||!log.recipeId)return none
+  try{const raw=localStorage.getItem(sourceKey(log.recipeId));if(raw===null)return none
+    const link=parse(raw);if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
+    return prepareTemperatureMemory(log,goal,observation,captureTemperatureMemory(localStorage))
+  }catch{return blocked}
+}
+
+/** A digest is checked outside the mutation gate. Recheck all raw bytes and
+ * actual comparator under the gate again before confirmation or action. */
+const verifiedCandidates=new WeakMap<MemoryCandidate,{canonical:string;digest:string}>()
+export async function verifyTemperatureMemory(candidate:MemoryCandidate,subtle:SubtleCrypto):Promise<boolean>{
+  const canonical=candidate.canonical,digest=candidate.record.witness.digest
+  verifiedCandidates.delete(candidate)
+  try{
+    const valid=await outcomeDigest(canonical,subtle)===digest&&candidate.canonical===canonical&&candidate.record.witness.digest===digest
+    if(valid)verifiedCandidates.set(candidate,{canonical,digest})
+    return valid
+  }catch{return false}
+}
+export function temperatureMemoryStillCurrent(candidate:MemoryCandidate,log:BrewLog,goal:TasteImprove|undefined,
+  observation:BrewOperatorObservation,snapshot:Snapshot):boolean{
+  const proof=verifiedCandidates.get(candidate)
+  if(!proof||proof.canonical!==candidate.canonical||proof.digest!==candidate.record.witness.digest||!outcomeSnapshotsMatch(candidate.snapshot,snapshot))return false
+  const current=prepareTemperatureMemory(log,goal,observation,snapshot)
+  return current.kind==='candidate'&&current.key===candidate.key&&current.canonical===candidate.canonical&&current.seen===candidate.seen&&current.operatorWitness===candidate.operatorWitness&&
+    stableJson(current.current)===stableJson(candidate.current)&&stableJson(current.record)===stableJson(candidate.record)
+}

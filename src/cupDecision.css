@@ -175,3 +175,11 @@
   [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .guided-parameter {padding-block:2px}
   [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) > .small {margin-block:3px}
 }
+
+/* Remembered comparison: one short evidence statement and action row, using
+   the same existing treatment and tap targets as other guided proposals. */
+.temperature-memory-card {display:grid;gap:6px}
+.temperature-memory-card > :is(h3,p) {margin:0;line-height:1.35}
+.temperature-memory-card > h3 {font-size:16px}
+.temperature-memory-card > .guided-proposal-actions {margin-block:2px 0}
+.temperature-memory-card .guided-proposal-actions .btn {min-block-size:48px;min-height:48px;padding:6px;line-height:1.2}

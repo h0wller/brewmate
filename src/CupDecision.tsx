@@ -18,7 +18,8 @@ import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewlog/brewEvidence'
 import { BREW_OBSERVATION_PREFIX, brewObservationKey, readBrewObservation, saveBrewObservation } from './brewlog/brewObservation'
-import { canUseJournalMutation } from './journalMutation'
+import { canUseJournalMutation, withJournalMutation } from './journalMutation'
+import { captureTemperatureMemory, readTemperatureMemory, temperatureMemoryStillCurrent, verifyTemperatureMemory, type TemperatureMemory } from './brewlog/temperatureOutcomeMemory'
 import { proposeV60PourExperiment, type PourExperimentDirection } from './brewlog/v60PourExperiment'
 import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './extraction/storedHistoryReader'
 import { EXTRACTION_HISTORY_CHANGED } from './extraction/history'
@@ -187,7 +188,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         setExperimentPick(undefined)
         setGuidedGrind('')
         setConfirmedSameGrinder(false)
-      } else if (event.key.startsWith('brewmate.temperature-outcome.') || event.key === EXTRACTION_RECORDS_KEY || (observationKey && (
+      } else if (event.key.startsWith('brewmate.temperature-outcome.') || event.key === EXTRACTION_RECORDS_KEY || ['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1'].includes(event.key) || (observationKey && (
         event.key === GRINDER_KEY || event.key.startsWith(BREW_OBSERVATION_PREFIX) ||
         event.key.startsWith('brewmate.trial-source.v1.') || event.key.startsWith('brewmate.decision.v1.')
       ))) refresh()
@@ -318,7 +319,47 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
   const currentOutcomeWitness=useRef<string|undefined>(undefined)
   currentOutcomeWitness.current=!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
-  const tasteProposal = guidedOpen && !sourceChanged
+  // New independently logged repeat only. A remembered result never restores
+  // the old confirmation or automatically chooses a temperature.
+  const memoryRead = useMemo<{revision:number;goalIntent:typeof improve;value:TemperatureMemory}>(()=>{
+    const value=(!guidedOpen||sourceChanged||review||pourCountMismatch||timing.kind!=='ordinary')?{kind:'none'} as const:readTemperatureMemory(log,effectiveImprove,observation)
+    return {revision:measurementRevision,goalIntent:improve,value:value.kind!=='none'&&(storedObservation?.kind==='unavailable'||staleObservationDraft)?{kind:'blocked'}:value}
+  },
+    [guidedOpen,sourceChanged,review,pourCountMismatch,timing.kind,storedObservation,staleObservationDraft,log,effectiveImprove,improve,observation,measurementRevision]).value
+  // A memory we already surfaced for this exact cup and goal cannot silently
+  // turn back into a generic numerical suggestion when its link/record is
+  // lost. A fresh route or explicitly changed goal starts a neutral read.
+  const memoryScope=guidedOpen&&effectiveImprove==='bitter'&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const [recognizedMemory,setRecognizedMemory]=useState<string>()
+  if(recognizedMemory!==memoryScope){
+    if(memoryRead.kind!=='none'&&memoryScope)setRecognizedMemory(memoryScope)
+    else if(recognizedMemory!==undefined)setRecognizedMemory(undefined)
+  }
+  const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&timing.kind==='ordinary'
+    ? {kind:'blocked'} : memoryRead
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'
+  type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
+  const memoryCandidate = memory.kind==='candidate'?memory:undefined
+  const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
+  const [memoryConfirmed,setMemoryConfirmed] = useState<Candidate>()
+  const [memoryBusy,setMemoryBusy] = useState(false)
+  const memoryPending=useRef(false)
+  const memoryCurrent=useRef<Candidate|undefined>(undefined)
+  const memoryReady=memoryCandidate&&memoryVerified?.candidate===memoryCandidate&&memoryVerified.eligible?memoryCandidate:undefined
+  memoryCurrent.current=memoryReady
+  useEffect(()=>()=>{memoryCurrent.current=undefined},[])
+  useEffect(()=>{
+    if(!memoryCandidate)return
+    let cancelled=false
+    void (async()=>{
+      let eligible=false
+      try{eligible=await verifyTemperatureMemory(memoryCandidate,crypto.subtle)&&
+        temperatureMemoryStillCurrent(memoryCandidate,log,effectiveImprove,observation,captureTemperatureMemory(localStorage))}catch{/* No decision from unverified storage. */}
+      if(!cancelled)setMemoryVerified({candidate:memoryCandidate,eligible})
+    })()
+    return ()=>{cancelled=true}
+  },[memoryCandidate,log,effectiveImprove,observation])
+  const tasteProposal = guidedOpen && !sourceChanged && memory.kind==='none'
     ? reviewTimingPriority
       ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
           reason: 'Выполнение текущей чашки не подтверждено как сопоставимое. Повтори её план без изменения температуры и других параметров; фактическую воду выбери заново.' }
@@ -703,6 +744,31 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     onSave(target)
   }
 
+  async function actOnTemperatureMemory(apply:boolean){
+    const candidate=memoryReady
+    if(!candidate||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
+    if(preflight()||!observationStillCurrent())return
+    memoryPending.current=true;setMemoryBusy(true)
+    let attempted=false
+    try{
+      const accepted=await withJournalMutation(()=>{
+        if(memoryCurrent.current!==candidate||!temperatureMemoryStillCurrent(candidate,log,effectiveImprove,observation,captureTemperatureMemory(localStorage)))return false
+        if(apply){
+          attempted=true
+          // Existing synchronous recipe writer rechecks N, profile, plan,
+          // duplicate and recipe list; this gate also rechecks old S/C.
+          if(candidate.record.result==='better')startTrial({field:'tempC',value:candidate.child.tempC,seen:candidate.seen})
+          else repeatTimingPlan()
+        }
+        return true
+      })
+      if(!accepted){
+        setMemoryConfirmed(undefined);setError('Сравнение изменилось. Проверь записи перед новой пробой.');setMeasurementRevision(old=>old+1)
+      }else if(!apply&&memoryCurrent.current===candidate){setMemoryConfirmed(candidate);setError('')}
+    }catch{setMemoryConfirmed(undefined);setError(attempted?'Не удалось подтвердить действие. Проверь журнал и рецепты.':'Сравнение недоступно. Проверь записи перед новой пробой.')}
+    finally{memoryPending.current=false;setMemoryBusy(false)}
+  }
+
   function repeatTimingPlan() {
     if (preflight()) return
     if (!observationStillCurrent()) return
@@ -784,7 +850,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // The early baseline needs only a finish answer (including uncertainty);
   // a direct flow observation is useful but never required to repeat it.
   const unresolvedTiming = v60Evidence && ((needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))) || (reviewTimingPriority && timing.kind === 'unknown' && flow === undefined))
-  const showExperiment = !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const showExperiment = memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -891,6 +957,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           firstTitle={source.title} secondTitle={log.title} />
       )}
     </ComparisonFrame>
+  const pendingPicker=!sourceChanged && resumeTrial && pending && mayResume(decision) && resumeTrial.recipes.length > 1 &&
+    <label>Незавершённая проба
+      <select className="select" value={pending.id} onChange={event=>{
+        setSelectedId(event.target.value)
+        if(duplicate)setDraft('')
+        if(guidedDuplicate)setGuidedGrind('')
+        setConfirmedSameGrinder(false)
+      }}>
+        {resumeTrial.recipes.map(recipe=><option key={recipe.id} value={recipe.id}>{trialLabel(recipe)}</option>)}
+      </select>
+    </label>
   return <>
     {comparisonNearTaste && comparisonPanel}
     <section className={compactTrial ? "cup-decision study-explicit-trial" : "cup-decision"} aria-label="Быстрая оценка">
@@ -915,19 +992,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     {historicalOutcome && <section aria-label="Сохранённый результат сравнения"><p><b>Меньше горечи · {bitternessChoices.find(([value])=>value===historicalOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
     {error && <p role="alert">{error}</p>}
     {sourceChanged && error !== staleTrialError && <p role="status">Исходная чашка изменилась. Обнови журнал перед пробой.</p>}
-    {!sourceChanged && resumeTrial && pending && mayResume(decision) && resumeTrial.recipes.length > 1 &&
-      <label>Незавершённая проба
-        <select className="select" value={pending.id} onChange={event => {
-          setSelectedId(event.target.value)
-          if (duplicate) setDraft('')
-          if (guidedDuplicate) setGuidedGrind('')
-          setConfirmedSameGrinder(false)
-        }}>
-          {resumeTrial.recipes.map(recipe =>
-            <option key={recipe.id} value={recipe.id}>{trialLabel(recipe)}</option>)}
-        </select>
-      </label>}
-    {!pourCountMismatch && !sourceChanged && resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={() => resumeExact(pending.id)}>Продолжить пробу · {trialLabel(pending)}</button>}
+    {!manualPendingOnly && pendingPicker}
+    {!manualPendingOnly && !sourceChanged && resumeTrial && pending && mayResume(decision) && <button type="button" className="btn secondary" onClick={()=>resumeExact(pending.id)}>Продолжить пробу · {trialLabel(pending)}</button>}
     {guidedOpen && <div className="taste-guided" aria-label="Следующая проба">
       {!selectedGoal && <h3 ref={guidedFirst ? goalHeading : undefined} tabIndex={guidedFirst ? -1 : undefined}>Что хочется улучшить?</h3>}
       <GoalFrame {...(guidedFirst ? {className: 'guided-goal-choice', ref: goalDetails, open: selectedGoal ? undefined : true} : {})}>
@@ -1012,7 +1078,28 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             </>}
           </>}
         </div>}
-      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other' && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
+      {memoryReady ? <section className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба">
+        {memoryConfirmed!==memoryReady ? <>
+          <h3>Меньше горечи · прошлый опыт</h3>
+          <p>План {memoryReady.source.tempC} → {memoryReady.child.tempC} °C. {memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше'} (твоя оценка).</p>
+          <p className="small">{improve==='bitter'?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
+          <div className="guided-proposal-actions">
+            <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(false)}>Да, сопоставимы</button>
+            {declineAction}
+          </div>
+        </> : <>
+          <h3>{memoryReady.record.result==='better'?`Проверить ${memoryReady.child.tempC} °C`:`Оставить ${log.tempC} °C`}</h3>
+          <p>В прошлой пробе (план {memoryReady.child.tempC} °C) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} горечи.</p>
+          <p className="small">{memoryReady.record.result==='better'?'Гипотеза, не гарантия.':'Контрольная чашка, не гарантия.'}</p>
+          <div className="guided-proposal-actions">
+            <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(true)}>{memoryReady.record.result==='better'?`Попробовать ${memoryReady.child.tempC} °C`:`Повторить ${log.tempC} °C`}</button>
+            {declineAction}
+          </div>
+        </>}
+      </section> : memory.kind==='candidate' ? <p role="status" className="small">{memoryVerified?.candidate===memoryCandidate?'Не могу подтвердить прошлое сравнение. Настрой пробу вручную.':'Проверяю прошлое сравнение…'}</p>
+        : memory.kind==='blocked' ? <p className="small">Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.</p>
+        : memory.kind==='waiting' ? <p className="small">Уточни фактический слив, прежде чем учесть прошлую пробу.</p> : null}
+      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other'  && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
@@ -1158,7 +1245,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && !pourCountMismatch && !review && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
       enabled={!!timingClarification || proposalCue}
@@ -1168,7 +1255,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       {showTrial && <details className="taste-manual">
         <summary>Настроить вручную</summary>
         {manualTrial}
-        {pourCountMismatch && !sourceChanged && resumeTrial && pending && mayResume(decision) &&
+        {manualPendingOnly && pendingPicker}
+        {manualPendingOnly && !sourceChanged && resumeTrial && pending && mayResume(decision) &&
           <button type="button" className="btn secondary" onClick={() => resumeExact(pending.id)}>Продолжить ранее сохранённую пробу · {trialLabel(pending)}</button>}
       </details>}
     </ActionFrame>

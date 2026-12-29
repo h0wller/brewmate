@@ -1202,3 +1202,309 @@ test('Switch phase question and unchanged repeat after 13 minute timer', async (
   expect(after['brewmate.extraction-records.v1']).toBe(before['brewmate.extraction-records.v1'])
   await page.screenshot({path:info.outputPath('positive-confirmed-plan-unchanged.png'),fullPage:true})
 })
+
+// Stage4c: historical outcome can inform a NEW independent cup only after
+// fresh confirmation. Three real UI brews; synthetic fixture inputs, no
+// physical sensory evidence or direct writes to the outcome/lineage store.
+const memoryScenarios=['better','worse','unknown','skip','stale-child','stale-new','stale-hash','saved-mismatch','pending','lost-record','lost-link'] as const
+const memoryCases=memoryScenarios.flatMap(scenario=>(scenario==='better'||scenario==='worse'?[320,390]:[320]).map(width=>({scenario,width})))
+for(const {scenario,width} of memoryCases)test(`Stage4c prior ${scenario} verdict on a newly repeated V60 baseline · ${width}px`,async({page},info)=>{
+  const previous=scenario==='worse'||scenario==='pending'?'worse':scenario==='unknown'?'unknown':'better'
+  await page.setViewportSize({width,height:844})
+  const water={name:'Профиль A',gh:60,alkalinity:30,tds:100}
+  const lot={id:'stage4c-lot',name:'Кения',origin:'Кения',roastDate:'2026-10-10',notes:'',createdAt:1}
+  await page.addInitScript(({plan,water,lot})=>{
+    if(localStorage.getItem('brewmate.recipes.v1'))return
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([lot]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'a'}]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:plan.grind?.grinder,calibration:{}}))
+    localStorage.setItem('brewmate.recipes.v1',JSON.stringify([{...plan,beanId:lot.id,beanRoastDate:lot.roastDate,waterPlan:water}]))
+  },{plan,water,lot})
+  const snapshot=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>
+    ['brewmate.logs.v1','brewmate.recipes.v1','brewmate.deleted.v1','brewmate.grinder.v1','brewmate.extraction-records.v1','brewmate.water-profiles.v1','brewmate.beans.v1'].includes(key)||
+    ['brewmate.observation.','brewmate.trial-source.v1.','brewmate.decision.v1.','brewmate.temperature-outcome.'].some(prefix=>key.startsWith(prefix)))
+    .sort().map(key=>[key,localStorage.getItem(key)!])))
+  const outcomes=(raw:Record<string,string>)=>Object.fromEntries(Object.entries(raw).filter(([key])=>key.startsWith('brewmate.temperature-outcome.')))
+  const decision=page.getByRole('region',{name:'Быстрая оценка'})
+  const button=(name:string)=>decision.getByRole('button',{name,exact:true})
+  const memory=decision.getByRole('region',{name:'Предыдущая сопоставимая проба'})
+  // User-visible measurements: actual viewport and touch/keyboard reachability.
+  const captureMemoryGeometry=async(stage:string)=>{
+    const primary=memory.getByRole('button').first(),skip=memory.getByRole('button',{name:'Не сейчас',exact:true})
+    const manual=decision.locator('details.taste-manual > summary')
+    await memory.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+    const dimensions=async(locator:typeof primary)=>locator.evaluate(el=>{
+      const r=el.getBoundingClientRect(),at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+      return {x:r.x,y:r.y,width:r.width,height:r.height,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,hit:!!at&&el.contains(at)}
+    })
+    const card=await dimensions(memory),main=await dimensions(primary),secondary=await dimensions(skip)
+    const scrollWidth=await page.evaluate(()=>document.documentElement.scrollWidth)
+    await page.screenshot({path:info.outputPath(stage+'-memory-viewport.png')})
+    await primary.focus();await page.keyboard.press('Tab')
+    const skipFocused=await skip.evaluate(el=>{const style=getComputedStyle(el);return {active:document.activeElement===el,visible:el.matches(':focus-visible'),outline:style.outlineStyle,shadow:style.boxShadow}})
+    await page.keyboard.press('Shift+Tab')
+    const primaryFocused=await primary.evaluate(el=>{const style=getComputedStyle(el);return {active:document.activeElement===el,visible:el.matches(':focus-visible'),outline:style.outlineStyle,shadow:style.boxShadow}})
+    await manual.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+    const manualBounds=await dimensions(manual)
+    // Real hit targets and keyboard focus, not a crop or forced CSS size.
+    await page.keyboard.press('Tab');await page.keyboard.press('Tab')
+    const manualFocused=await manual.evaluate(el=>{const style=getComputedStyle(el);return {active:document.activeElement===el,visible:el.matches(':focus-visible'),outline:style.outlineStyle,shadow:style.boxShadow}})
+    expect(card.height).toBeLessThanOrEqual(stage==='after-confirm'?215:240)
+    for(const bounds of [main,secondary]){expect(bounds.height).toBeGreaterThanOrEqual(44);expect(bounds.height).toBeLessThanOrEqual(52);expect(bounds.hit).toBe(true);expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth+1)}
+    expect(manualBounds.height).toBeGreaterThanOrEqual(44);expect(manualBounds.hit).toBe(true)
+    expect(scrollWidth).toBeLessThanOrEqual(width)
+    for(const state of [skipFocused,primaryFocused,manualFocused]){expect(state.active).toBe(true);expect(state.visible).toBe(true);expect(state.outline!=='none'||state.shadow!=='none').toBe(true)}
+    console.log(JSON.stringify({kind:'memory-geometry',scenario,width,stage,card,main,secondary,manual:manualBounds,scrollWidth,skipFocused,primaryFocused,manualFocused}))
+  }
+  const brew=async()=>{
+    await page.getByRole('combobox',{name:/Вода для этой чашки/}).selectOption('profile:a')
+    // The test clock stays paused: deliberate inter-cup time only, no host latency.
+    await page.clock.fastForward(1_000)
+    await page.getByRole('button',{name:'Старт',exact:true}).click()
+    await page.clock.fastForward(180_000)
+    await expect(page.getByRole('timer')).toHaveText('3:00')
+    await page.getByRole('button',{name:/Записать в журнал/}).click()
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  }
+  const goal=async(name:string)=>{
+    await button('Да').click();await button(name).click()
+    const normal=button('Равномерно');if(await normal.isVisible())await normal.click()
+  }
+  await page.goto('/#/recipes')
+  const dismiss=page.getByRole('button',{name:'Понятно',exact:true});if(await dismiss.isVisible())await dismiss.click()
+  await page.getByText(plan.title,{exact:true}).click()
+  await page.clock.install()
+  await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1_000)
+  await brew();await goal('Меньше горечи')
+  await expect(decision.locator('.guided-values')).toContainText('92 °C')
+  await button('Попробовать этот вариант').click();await brew();await goal('Меньше горечи')
+  if(scenario==='skip'){await button('Не могу подтвердить условия').click();await expect(button('Сохранить результат')).toHaveCount(0)}
+  else{
+    await button('Подтверждаю условия').click();await button(previous==='better'?'Меньше':previous==='worse'?'Больше':'Не знаю').click()
+    await button('Сохранить результат').click()
+    await expect(decision.getByRole('region',{name:'Сохранённый результат сравнения'})).toContainText('Меньше горечи')
+  }
+  const afterOutcome=await snapshot(),[c,s]=JSON.parse(afterOutcome['brewmate.logs.v1']) as BrewLog[]
+  const storedOutcome=outcomes(afterOutcome),[outcomeKey]=Object.keys(storedOutcome)
+  expect(Object.keys(storedOutcome)).toHaveLength(scenario==='skip'?0:1)
+  expect([s.tempC,c.tempC]).toEqual([93,92]);expect(s.id).not.toBe(c.id)
+  if(scenario!=='skip')expect(JSON.parse(JSON.parse(storedOutcome[outcomeKey]).recordRaw)).toMatchObject({result:previous,confirmed:true,pair:{goal:'bitter',source:{logId:s.id,createdAt:s.createdAt,startedAt:s.startedAt},child:{logId:c.id,createdAt:c.createdAt,startedAt:c.startedAt}}})
+  // Actual standard repeat of S, not another C and not a manipulated log.
+  await page.goto('/#/journal/'+s.id)
+  await button('Создать рецепт').click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  const repeated=await snapshot(),[repeatRecipe,...previousRecipes]=JSON.parse(repeated['brewmate.recipes.v1']) as Recipe[]
+  expect(previousRecipes).toEqual(JSON.parse(afterOutcome['brewmate.recipes.v1']))
+  expect(repeated['brewmate.trial-source.v1.'+repeatRecipe.id]).toBe(JSON.stringify([s.id,s.createdAt,'repeat']))
+  expect(repeatRecipe).toMatchObject({tempC:93,doseG:s.doseG,waterG:s.waterG,grind:s.grind,steps:s.steps,waterPlan:s.waterPlan,beanId:s.beanId})
+  expect(repeated['brewmate.logs.v1']).toBe(afterOutcome['brewmate.logs.v1'])
+  await brew()
+  let before=await snapshot()
+  const [n,oldC,oldS]=JSON.parse(before['brewmate.logs.v1']) as BrewLog[]
+  expect([oldC,oldS]).toEqual([c,s])
+  expect(new Set([n.id,c.id,s.id]).size).toBe(3)
+  expect(n.startedAt).toBeGreaterThanOrEqual(c.createdAt)
+  expect(n.recipeId).toBe(repeatRecipe.id)
+  expect(n).toMatchObject({tempC:93,doseG:s.doseG,waterG:s.waterG,grind:s.grind,steps:s.steps,waterSnapshot:s.waterSnapshot,beanId:s.beanId,durationS:180,provenance:{fields:{durationS:{kind:'timer',clock:'app_wall_clock'}}}})
+  expect(outcomes(before)).toEqual(storedOutcome)
+  if(scenario==='pending'){
+    // Create two real earlier pending manual trials without brewing. They
+    // must remain accessible only as explicit manual actions once memory
+    // owns the current decision, not as competing automatic resumes.
+    const pendingIds:string[]=[]
+    const original=before
+    for(const temp of [92,91]){
+      const manual=decision.locator('details.taste-manual')
+      await manual.getByText('Настроить вручную',{exact:true}).click()
+      await manual.getByRole('combobox',{name:'Что изменить'}).selectOption('tempC')
+      await manual.getByLabel('Новая температура воды, °C',{exact:true}).fill(String(temp))
+      await manual.getByRole('button',{name:'Создать пробу с новой температурой',exact:true}).click()
+      await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+      const now=await snapshot(),[recipe]=JSON.parse(now['brewmate.recipes.v1']) as Recipe[]
+      expect(recipe.tempC).toBe(temp)
+      expect(now['brewmate.trial-source.v1.'+recipe.id]).toBe(JSON.stringify([n.id,n.createdAt]))
+      expect(now['brewmate.logs.v1']).toBe(original['brewmate.logs.v1'])
+      expect(outcomes(now)).toEqual(storedOutcome)
+      pendingIds.push(recipe.id)
+      await page.goto('/#/journal/'+n.id)
+    }
+    before=await snapshot()
+    await button('Да').click();await button('Меньше горечи').click()
+    await expect(decision.getByRole('combobox',{name:'Незавершённая проба'})).toHaveCount(0)
+    await expect(decision.getByRole('button',{name:/^Продолжить пробу ·/})).toHaveCount(0)
+    await button('Равномерно').click();await expect(memory).toBeVisible()
+    await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click()
+    await expect(button('Повторить 93 °C')).toBeVisible()
+    await expect(decision.getByRole('button',{name:/^Продолжить пробу ·/})).toHaveCount(0)
+    const manual=decision.locator('details.taste-manual');await manual.getByText('Настроить вручную',{exact:true}).click()
+    const picker=manual.getByRole('combobox',{name:'Незавершённая проба'})
+    await expect(picker).toBeVisible();await expect(picker.getByRole('option')).toHaveCount(2)
+    expect(await picker.getByRole('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value).sort())).toEqual([...pendingIds].sort())
+    await picker.selectOption(pendingIds[0]);await expect(manual.getByRole('button',{name:/^Продолжить ранее сохранённую пробу ·.*92/})).toBeVisible()
+    await picker.selectOption(pendingIds[1]);await expect(manual.getByRole('button',{name:/^Продолжить ранее сохранённую пробу ·.*91/})).toBeVisible()
+    await manual.getByText('Настроить вручную',{exact:true}).click()
+    await expect(picker).toHaveCount(0);await expect(decision.getByRole('button',{name:/^Продолжить ранее сохранённую пробу/})).toHaveCount(0)
+    expect(await snapshot()).toEqual(before)
+    await page.screenshot({path:info.outputPath('pending-hidden-after-confirmation.png'),fullPage:true})
+    return
+  }
+  // Changed goal must not surface a remembered bitterness recommendation.
+  await goal('Больше сладости');await expect(memory).toHaveCount(0)
+  expect(await snapshot()).toEqual(before)
+  if(scenario==='stale-hash')await page.evaluate(()=>{
+    const original=crypto.subtle.digest.bind(crypto.subtle)
+    const gate=window as Window&{releaseMemoryHash?:()=>void}
+    crypto.subtle.digest=async(algorithm,data)=>{
+      if(new TextDecoder().decode(data).includes('brewmate.temperature-outcome-witness')){
+        crypto.subtle.digest=original
+        await new Promise<void>(resolve=>{gate.releaseMemoryHash=resolve})
+      }
+      return original(algorithm,data)
+    }
+  })
+  await decision.locator('.guided-goal-choice > summary').click();await button('Меньше горечи').click()
+  await expect(button('Слив: равномерно · изменить')).toBeVisible()
+  if(scenario==='saved-mismatch'){
+    await expect(memory).toBeVisible()
+    await decision.getByText('План, фактические вливания и история',{exact:true}).click()
+    const count=decision.getByLabel('Сколько вливаний было на деле? (необязательно)')
+    const save=decision.getByRole('group',{name:'Сохранение наблюдений'})
+    await count.fill('5');await save.getByRole('button',{name:'Сохранить ответы',exact:true}).click()
+    await expect(save.getByRole('status')).toContainText('Ответы сохранены.')
+    const savedFive=await snapshot(),key='brewmate.observation.v1.'+JSON.stringify([n.id,n.createdAt,n.startedAt])
+    expect(JSON.parse(savedFive[key]).answers.pourCount).toBe(5)
+    expect(savedFive['brewmate.logs.v1']).toBe(before['brewmate.logs.v1']);expect(savedFive['brewmate.recipes.v1']).toBe(before['brewmate.recipes.v1']);expect(outcomes(savedFive)).toEqual(storedOutcome)
+    await count.fill('')
+    await expect(memory).toHaveCount(0);await expect(decision.locator('.guided-values')).toHaveCount(0)
+    await expect(button('Всё равно повторить')).toHaveCount(0)
+    await expect(decision.getByText('Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.',{exact:true})).toBeVisible()
+    expect(await snapshot()).toEqual(savedFive)
+    await page.screenshot({path:info.outputPath('saved-five-blank-draft-blocked.png'),fullPage:true})
+    await count.fill('3');await expect(memory).toHaveCount(0);await expect(decision.locator('.guided-values')).toHaveCount(0)
+    expect(await snapshot()).toEqual(savedFive)
+    await save.getByRole('button',{name:'Сохранить ответы',exact:true}).click()
+    await expect(save.getByRole('status')).toContainText('Ответы сохранены.')
+    await expect(memory).toBeVisible();await expect(button('Попробовать 92 °C')).toHaveCount(0)
+    await expect(memory.getByRole('button',{name:'Да, сопоставимы',exact:true})).toBeVisible()
+    const corrected=await snapshot();expect(JSON.parse(corrected[key]).answers.pourCount).toBe(3)
+    expect(corrected['brewmate.logs.v1']).toBe(before['brewmate.logs.v1']);expect(corrected['brewmate.recipes.v1']).toBe(before['brewmate.recipes.v1']);expect(outcomes(corrected)).toEqual(storedOutcome)
+    return
+  }
+  if(scenario==='unknown'||scenario==='skip'){
+    await expect(memory).toHaveCount(0)
+    await expect(button('Попробовать 92 °C')).toHaveCount(0)
+    await expect(button('Повторить 93 °C')).toHaveCount(0)
+    if(scenario==='unknown'){
+      await expect(decision.getByText('Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.',{exact:true})).toBeVisible()
+      await expect(decision.locator('.guided-values')).toHaveCount(0)
+      await expect(button('Всё равно повторить')).toHaveCount(0)
+    }
+    expect(await snapshot()).toEqual(before)
+    return
+  }
+  if(scenario==='stale-hash'){
+    await expect.poll(()=>page.evaluate(()=>!!(window as Window&{releaseMemoryHash?:()=>void}).releaseMemoryHash)).toBe(true)
+    await expect(decision.getByText('Проверяю прошлое сравнение…',{exact:true})).toBeVisible()
+    await expect(memory).toHaveCount(0);await expect(decision.locator('.guided-values')).toHaveCount(0)
+    await expect(button('Всё равно повторить')).toHaveCount(0)
+    await page.evaluate(id=>{const key='brewmate.logs.v1',rows=JSON.parse(localStorage.getItem(key)!);rows.find((row:{id:string})=>row.id===id).notes='Новое свидетельство при проверке';localStorage.setItem(key,JSON.stringify(rows))},s.id)
+    const changed=await snapshot()
+    await page.evaluate(()=>(window as Window&{releaseMemoryHash?:()=>void}).releaseMemoryHash!())
+    await expect(decision.getByText('Не могу подтвердить прошлое сравнение. Настрой пробу вручную.',{exact:true})).toBeVisible()
+    await expect(memory).toHaveCount(0);await expect(decision.locator('.guided-values')).toHaveCount(0)
+    await expect(button('Всё равно повторить')).toHaveCount(0)
+    expect(await snapshot()).toEqual(changed)
+    return
+  }
+  await page.screenshot({path:info.outputPath('before-memory-confirmation.png'),fullPage:true})
+  console.log(JSON.stringify({source:{id:s.id,createdAt:s.createdAt,startedAt:s.startedAt,tempC:s.tempC},child:{id:c.id,createdAt:c.createdAt,startedAt:c.startedAt,tempC:c.tempC},newCup:{id:n.id,createdAt:n.createdAt,startedAt:n.startedAt,tempC:n.tempC},link:before['brewmate.trial-source.v1.'+n.recipeId],memoryCount:await memory.count(),guidance:await decision.innerText(),unchanged:JSON.stringify(await snapshot())===JSON.stringify(before)}))
+  expect(await snapshot()).toEqual(before)
+  const action=button(previous==='better'?'Попробовать 92 °C':'Повторить 93 °C')
+  await expect.soft(memory,'prior explicit comparative verdict must be offered as a fresh comparable context, not a generic 92 suggestion').toHaveCount(1)
+  expect.soft(await button('Попробовать этот вариант').count(),'one fresh comparison confirmation precedes a competing numeric recommendation').toBe(0)
+  expect.soft(await button('Всё равно повторить').count(),'previous duplicate-trial action must not bypass fresh outcome confirmation').toBe(0)
+  expect.soft(await decision.locator('.guided-values').count(),'no generic numerical temperature proposal before fresh confirmation').toBe(0)
+  if(!(await memory.isVisible()))return // only after explicit RED assertions above
+  await expect(memory).toContainText('Меньше горечи')
+  await expect(memory).toContainText(/93\s*→\s*92\s*°C/)
+  await expect(memory).toContainText(previous==='better'?'Горечь стала меньше':'Горечь стала больше')
+  await expect(action).toHaveCount(0)
+  if(scenario==='better'||scenario==='worse')await captureMemoryGeometry('before-confirm')
+  await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click()
+  await expect(action).toHaveCount(1);await expect(action).toBeVisible()
+  if(scenario==='better'){
+    // A changed goal and a route round-trip each invalidate an already
+    // reaffirmed comparison, even though all retained bytes are unchanged.
+    await decision.locator('.guided-goal-choice > summary').click();await button('Больше сладости').click()
+    await expect(memory).toHaveCount(0);await expect(action).toHaveCount(0)
+    await decision.locator('.guided-goal-choice > summary').click();await button('Меньше горечи').click()
+    await expect(memory).toBeVisible();await expect(action).toHaveCount(0)
+    await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click();await expect(action).toBeVisible()
+    await page.goto('/#/journal/'+s.id);await page.goto('/#/journal/'+n.id)
+    await goal('Меньше горечи');await expect(memory).toBeVisible();await expect(action).toHaveCount(0)
+    await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click();await expect(action).toBeVisible()
+  }
+  await expect(button('Попробовать этот вариант')).toHaveCount(0)
+  await expect(button('Всё равно повторить')).toHaveCount(0)
+  expect(await snapshot()).toEqual(before)
+  if(scenario==='better'||scenario==='worse'){
+    await expect(memory.getByRole('heading')).toHaveText(previous==='better'?'Проверить 92 °C':'Оставить 93 °C')
+    await expect(memory).not.toContainText('93 → 92 °C')
+    await expect(memory).toContainText(previous==='better'?'В прошлой пробе (план 92 °C) ты отметил меньше горечи.':'В прошлой пробе (план 92 °C) ты отметил больше горечи.')
+    await captureMemoryGeometry('after-confirm')
+  }
+  await page.screenshot({path:info.outputPath('personal-hypothesis.png'),fullPage:true})
+  await memory.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  await page.screenshot({path:info.outputPath('personal-hypothesis-viewport.png')})
+  if(scenario==='lost-record'||scenario==='lost-link'){
+    const lostKey=scenario==='lost-record'?outcomeKey:'brewmate.trial-source.v1.'+n.recipeId
+    const other=await page.context().newPage()
+    try{
+      await other.goto('/#/recipes');await other.evaluate(key=>localStorage.removeItem(key),lostKey)
+      await expect(memory).toHaveCount(0);await expect(action).toHaveCount(0)
+      await expect(decision.getByText('Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.',{exact:true})).toBeVisible()
+      await expect(decision.locator('.guided-values')).toHaveCount(0)
+      await expect(button('Всё равно повторить')).toHaveCount(0);await expect(button('Попробовать этот вариант')).toHaveCount(0)
+      const expected={...before};delete expected[lostKey]
+      expect(await snapshot()).toEqual(expected)
+      await page.screenshot({path:info.outputPath('lost-memory-blocked.png'),fullPage:true})
+      // A deliberately different goal then returning to bitter is a new
+      // neutral context; missing initial history must not be a sticky veto.
+      await decision.locator('.guided-goal-choice > summary').click();await button('Больше сладости').click()
+      await decision.locator('.guided-goal-choice > summary').click();await button('Меньше горечи').click()
+      await expect(memory).toHaveCount(0);await expect(action).toHaveCount(0)
+      await expect(decision.locator('.guided-values')).toContainText('92 °C')
+      expect(await snapshot()).toEqual(expected)
+    }finally{await other.close()}
+    return
+  }
+  if(scenario==='stale-child'||scenario==='stale-new'){
+    const target=scenario==='stale-child'?c.id:n.id
+    await page.evaluate(id=>{const key='brewmate.logs.v1',rows=JSON.parse(localStorage.getItem(key)!);rows.find((row:{id:string})=>row.id===id).notes='Новое свидетельство в той же вкладке';localStorage.setItem(key,JSON.stringify(rows))},target)
+    const changed=await snapshot();await action.click()
+    await expect(decision.getByRole('alert')).toContainText('Сравнение изменилось')
+    await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+    await expect(action).toHaveCount(0);await expect(decision.locator('.guided-values')).toHaveCount(0)
+    await expect(button('Всё равно повторить')).toHaveCount(0)
+    expect(await snapshot()).toEqual(changed)
+    if(scenario==='stale-child'){
+      // An observed stale token stays invalid after exact-byte reversion;
+      // only a new screen and fresh reaffirmation can offer an action.
+      await page.evaluate(raw=>localStorage.setItem('brewmate.logs.v1',raw),before['brewmate.logs.v1'])
+      await page.reload();await goal('Меньше горечи')
+      await expect(memory).toBeVisible();await expect(action).toHaveCount(0)
+      await expect(memory.getByRole('button',{name:'Да, сопоставимы',exact:true})).toBeVisible()
+      expect(await snapshot()).toEqual(before)
+    }
+    return
+  }
+  await action.click();await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  const after=await snapshot(),[newTrial,...retained]=JSON.parse(after['brewmate.recipes.v1']) as Recipe[]
+  expect(JSON.stringify(retained)).toBe(before['brewmate.recipes.v1'])
+  const expected=previous==='better'?c:n
+  expect(newTrial).toMatchObject({tempC:expected.tempC,doseG:expected.doseG,waterG:expected.waterG,grind:expected.grind,steps:expected.steps,waterPlan:expected.waterPlan,beanId:expected.beanId})
+  expect(after['brewmate.trial-source.v1.'+newTrial.id]).toBe(JSON.stringify(previous==='better'?[n.id,n.createdAt]:[n.id,n.createdAt,'repeat']))
+  expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+  expect(after['brewmate.extraction-records.v1']).toBe(before['brewmate.extraction-records.v1'])
+  expect(outcomes(after)).toEqual(storedOutcome)
+})
