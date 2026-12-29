@@ -231,10 +231,15 @@ export function analyzeBrewEvidence(raw: BrewLog, options: BrewEvidenceOptions =
     flow: answer?.flow && ['slow', 'normal', 'fast', 'unknown'].includes(answer.flow) ? answer.flow : undefined,
     pourCount: answer?.pourCount, pouringDurationS: answer?.pouringDurationS,
   }
+  const additionWindows = steps.filter(step => step.planG > 0).length
+  const comparablePourCount = log.method === 'v60' && originalPlan && additionWindows > 0 &&
+    source?.steps.at(-1)?.pourTo === source?.waterG &&
+    Number.isSafeInteger(observation.pourCount) && (observation.pourCount ?? 0) > 0
   return {
+    pourCountMismatch: comparablePourCount && observation.pourCount !== additionWindows,
     plan: source ? {
       source: originalPlan ? 'recipe-snapshot' as const : 'unverified-record' as const,
-      durationS: plannedS, additionWindows: steps.filter(step => step.planG > 0).length,
+      durationS: plannedS, additionWindows,
       doseG: source.doseG, waterG: source.waterG, temperatureC: source.tempC > 0 ? source.tempC : null,
       grind: source.grind ?? null,
       grindSource: source.grind ? (recipeWitness(log, ['grind']) ? 'recipe-snapshot' as const : 'unverified-record' as const) : null,

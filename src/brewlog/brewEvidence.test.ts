@@ -103,6 +103,16 @@ describe('V60 evidence from saved cup', () => {
     expect(analyzeBrewEvidence(log).trace.windows.map(window => window.plannedAddedG)).toEqual([40, 0, 210])
   })
 
+  it('only compares known positive reported counts with a complete original V60 plan', () => {
+    for (const [pourCount, mismatch] of [[5, true], [3, false], [undefined, false], [0, false], [1.5, false]] as const) {
+      expect(analyzeBrewEvidence(recorded(), { observation: { pourCount } }).pourCountMismatch).toBe(mismatch)
+    }
+    const legacy = { ...source, provenance: undefined }
+    expect(analyzeBrewEvidence(legacy, { observation: { pourCount: 5 } }).pourCountMismatch).toBe(false)
+    expect(analyzeBrewEvidence(recorded({ steps: [{duration: 180, pourTo: 200}] }), { observation: { pourCount: 5 } }).pourCountMismatch).toBe(false)
+    expect(analyzeBrewEvidence(recorded({ steps: [{duration: 20, pourTo: 40}, {duration: 20, pourTo: 40}, {duration: 20, pourTo: 250}] }), { observation: { pourCount: 2 } }).pourCountMismatch).toBe(false)
+  })
+
   it('reports observed net scale changes, never inferred pours/contact time, even with full coverage', () => {
     const result = analyzeBrewEvidence(recorded({ curve: samples() }))
     expect(result.trace.coveredWindows).toBe(3)

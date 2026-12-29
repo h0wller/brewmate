@@ -3,7 +3,7 @@ import { migrateGrind, sameGrinderProfile } from '../grinders/grind'
 import { loadProfile } from '../grinders/profile'
 import { stableJson } from '../sync/merge'
 import { readBrewObservation } from './brewObservation'
-import type { BrewOperatorObservation } from './brewEvidence'
+import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewEvidence'
 import { assessTasteTiming, canOpenGuidedTrial, decisionKey, isRepeatOf, readDecision, sourceKey, trialSource, type TasteImprove } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { triedCups } from './triedTrials'
@@ -46,6 +46,8 @@ export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteI
     const current = readBrewObservation(child)
     if (prior.kind === 'unavailable' || current.kind === 'unavailable') return unavailable
     const answers = prior.kind === 'saved' ? prior.record.answers : null
+    if (analyzeBrewEvidence(child, { observation }).pourCountMismatch ||
+        (answers && analyzeBrewEvidence(source, { observation: answers }).pourCountMismatch)) return unavailable
     if (observation.flow === undefined) return { kind: 'flow' } as const
     if (observation.flow !== 'normal' || (observation.finish && observation.finish !== 'with-timer') ||
         (answers?.flow && answers.flow !== 'normal') || (answers?.finish && answers.finish !== 'with-timer') ||

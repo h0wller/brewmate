@@ -1,3 +1,4 @@
+import { analyzeBrewEvidence } from './brewEvidence'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog, Recipe } from '../types'
 import { linkSource, makeTrial, proposeTasteTrial } from './cupDecision'
@@ -238,7 +239,12 @@ it('reviews only the same V60 bitterness goal and a single comparable temperatur
   expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
   localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'normal' } }))
   expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('confirm')
+  const plannedPours = analyzeBrewEvidence(base).plan!.additionWindows
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'normal', pourCount: plannedPours + 2 } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours + 2 })?.kind).toBe('unavailable')
   localStorage.removeItem(reportKey)
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours + 2 })?.kind).toBe('unavailable')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours })?.kind).toBe('confirm')
   localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]), 'Не повторять')
   expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
   localStorage.removeItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]))
