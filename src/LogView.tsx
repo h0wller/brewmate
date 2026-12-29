@@ -5,6 +5,8 @@ import { METHODS, type MethodKey } from './beans/engine'
 import { canUseJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { navigate, registerDraftExitGuard } from './useRoute'
+import { setJournalCupActivity } from './pwa/journalCupActivity'
+import { hasMeasurementDraft, subscribeMeasurementDraft } from './extraction/measurementDraftActivity'
 import { ManualCupMeasurement, type MeasurementStatus } from './extraction/ManualCupMeasurement'
 import { V60Series } from './V60Series'
 import { CupDecision, type ResumeTrial } from './CupDecision'
@@ -19,7 +21,7 @@ import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -53,6 +55,17 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const noteOwner = useRef({})
+  const notePending = notesDraft !== null
+  // Register before the next browser event; an empty failed note is still a draft.
+  useLayoutEffect(() => {
+    setJournalCupActivity(noteOwner.current, notePending ? 'note' : null)
+  }, [notePending])
+  useLayoutEffect(() => {
+    const owner = noteOwner.current
+    return () => setJournalCupActivity(owner, null)
+  }, [])
+  const measurementPending = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const deleteInFlight = useRef(false)
@@ -92,7 +105,9 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
       event.preventDefault()
       event.returnValue = true
     }
-    window.addEventListener('beforeunload', warn)
+    // Avoid a native leave listener on a clean cup. The live guard still
+    // rechecks the measurement status and synchronous deletion lock.
+    if (notePending || deleting || measurementPending || readDraft()) window.addEventListener('beforeunload', warn)
     return () => {
       unregister()
       window.removeEventListener('beforeunload', warn)
@@ -106,14 +121,24 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
     if (!window.confirm(`Удалить чашку «${name}» из журнала? Это действие нельзя отменить.`)) return
     const originHash = window.location.hash
     deleteInFlight.current = true
+    // This owner belongs to the operation, not the mounted view: deleting
+    // can remove the view before the promise and journal navigation finish.
+    const deleteOwner = {}
+    setJournalCupActivity(deleteOwner, 'deletion')
     setDeleting(true)
     setDeleteWarning(false)
     let removed = false
     try {
       removed = await onDelete(log.id)
       if (!removed) setDeleteWarning(true)
-    } finally { deleteInFlight.current = false; setDeleting(false); clearBlocked() }
-    if (removed && window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
+    } finally {
+      deleteInFlight.current = false
+      setDeleting(false)
+      clearBlocked()
+      try {
+        if (removed && window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
+      } finally { setJournalCupActivity(deleteOwner, null) }
+    }
   }
   const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()
@@ -160,7 +185,9 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
   const saveNotes = (value: string) => {
     if (deleteInFlight.current || pendingDeletion) return
     clearBlocked()
-    setNotesDraft(set({ notes: value }) ? null : value)
+    const saved = set({ notes: value })
+    if (!saved) setJournalCupActivity(noteOwner.current, 'note')
+    setNotesDraft(saved ? null : value)
   }
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []

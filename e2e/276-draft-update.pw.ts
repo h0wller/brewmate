@@ -888,3 +888,126 @@ for (const outcome of ['save', 'disconnect'] as const) test(`PWA waits for armed
   }
   expect(await page.evaluate(()=>sessionStorage.getItem('qa-r2-doc'))).toBe(String(Number(before)+1))
 })
+
+// A cup may have a failed note or a pending journal mutation without any measurement draft.
+// A real controllerchange must use the app's deferred-reload gate, not a native leave dialog.
+for (const outcome of ['retry', 'discard-empty', 'two-drafts', 'delete', 'clean'] as const) {
+  test(`PWA cup update protects journal activity · ${outcome}`, async ({ context, page, request }, info) => {
+    test.setTimeout(60_000)
+    const journal = 'brewmate.logs.v1'
+    const measurements = 'brewmate.extraction-records.v1'
+    const cup = { id: 'qa-cup-update', title: 'Чашка QA', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+      steps: [{duration: 180, pourTo: 250}], startedAt: 1, durationS: 180, createdAt: 2, notes: 'Сохранённая заметка QA' }
+    const another = { ...cup, id: 'qa-other-cup', title: 'Другая чашка QA', startedAt: 3, createdAt: 4 }
+    const original = JSON.stringify([cup, another])
+    const isNote = outcome === 'retry' || outcome === 'discard-empty' || outcome === 'two-drafts'
+    expect((await request.post('/__e2e/switch', {data: {version: 'v1'}})).ok()).toBe(true)
+    await context.addInitScript(({journal, measurements, original}) => {
+      if (localStorage.getItem(journal) === null) localStorage.setItem(journal, original)
+      if (localStorage.getItem(measurements) === null) localStorage.setItem(measurements, '[]')
+      sessionStorage.setItem('qa-cup-update-doc', String(Number(sessionStorage.getItem('qa-cup-update-doc') ?? 0) + 1))
+      navigator.serviceWorker.addEventListener('controllerchange', () => sessionStorage.setItem('qa-cup-update-sw', 'yes'))
+    }, {journal, measurements, original})
+    await page.setViewportSize({width: outcome === 'discard-empty' ? 320 : 390, height: 844})
+    await page.goto('/#/journal/qa-cup-update')
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true)
+    const notice = page.getByRole('button', {name: 'Понятно', exact: true})
+    if (await notice.isVisible()) await notice.click()
+    const note = page.locator('#log-notes')
+    if (!await note.isVisible()) await page.getByText(/Оценка и заметка|Дополнить запись/).first().click()
+    await expect(note).toHaveValue(cup.notes)
+    const other = await context.newPage()
+    await other.goto('/#/settings')
+    const otherNotice = other.getByRole('button', {name: 'Понятно', exact: true})
+    if (await otherNotice.isVisible()) await otherNotice.click()
+    await expect.poll(() => other.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true)
+    const read = () => page.evaluate(({journal, measurements}) => ({
+      docs: Number(sessionStorage.getItem('qa-cup-update-doc')), raw: localStorage.getItem(journal),
+      sidecar: localStorage.getItem(measurements), deleted: localStorage.getItem('brewmate.deleted.v1'),
+    }), {journal, measurements})
+    const before = await read()
+    await page.evaluate(() => sessionStorage.removeItem('qa-cup-update-sw'))
+    const dialogs: string[] = []
+    page.on('dialog', async dialog => {
+      dialogs.push(dialog.type())
+      if (dialog.type() === 'confirm' && outcome === 'delete') await dialog.accept()
+      else await dialog.dismiss()
+    })
+    const lock = 'brewmate:journal-mutation:v1'
+    const release = () => page.evaluate(() => window.dispatchEvent(new Event('qa-release-cup-update-lock'))).catch(() => undefined)
+    try {
+      if (isNote) {
+        await page.evaluate(key => {
+          const set = Storage.prototype.setItem
+          Storage.prototype.setItem = function(k, v) {
+            if (this === localStorage && k === key && !sessionStorage.getItem('qa-cup-note-retry')) throw new DOMException('QA quota failure', 'QuotaExceededError')
+            return set.call(this, k, v)
+          }
+        }, journal)
+        await note.fill(outcome === 'discard-empty' ? '' : 'Несохранённая заметка QA')
+        await expect(page.getByText(/Заметка не сохранена/)).toBeVisible()
+        if (outcome === 'two-drafts') {
+          const add = page.getByRole('button', {name: 'Добавить замер', exact: true})
+          if (await add.isVisible()) await add.click()
+          else await page.getByText('Измерения TDS и EY', {exact: true}).click()
+          await page.getByLabel('TDS напитка, %').fill('1.45')
+        }
+      } else if (outcome === 'delete') {
+        // Hold the real journal lock in the original document. An updating idle
+        // helper tab must not inadvertently release this queued mutation.
+        await page.evaluate(name => {
+          void navigator.locks.request(name, () => new Promise<void>(resolve => window.addEventListener('qa-release-cup-update-lock', () => resolve(), {once: true})))
+        }, lock)
+        const lockState = () => page.evaluate(name => navigator.locks.query().then(s => [s.held?.filter(x => x.name === name).length, s.pending?.filter(x => x.name === name).length]), lock)
+        await expect.poll(lockState).toEqual([1, 0])
+        await page.getByRole('button', {name: 'Удалить запись', exact: true}).click()
+        await expect.poll(lockState).toEqual([1, 1])
+      }
+      expect((await request.post('/__e2e/switch', {data: {version: 'v2'}})).ok()).toBe(true)
+      const update = other.getByRole('region', {name: 'Обновление приложения'})
+      await update.getByRole('button', {name: 'Проверить обновления'}).click()
+      await expect(update.getByRole('status')).toHaveText('BrewMate обновлён.', {timeout: 20_000})
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-cup-update-sw')).catch(() => null), {timeout: 15_000}).toBe('yes')
+      if (outcome !== 'clean') {
+        await expect(page.getByText(outcome === 'delete' ? 'Обновление ожидает удаления чашки' : 'Обновление ожидает сохранения заметки', {exact: true})).toBeVisible({timeout: 3000})
+        expect(await read()).toEqual(before)
+        expect(dialogs).toEqual(outcome === 'delete' ? ['confirm'] : [])
+        if (isNote) await expect(note).toHaveValue(outcome === 'discard-empty' ? '' : 'Несохранённая заметка QA')
+        await page.screenshot({path: info.outputPath('cup-update-deferred.png')})
+        if (outcome === 'delete') await release()
+        else if (outcome === 'retry') {
+          await page.evaluate(() => sessionStorage.setItem('qa-cup-note-retry', 'yes'))
+          await page.getByRole('button', {name: 'Повторить сохранение заметки'}).click()
+        } else {
+          await page.getByRole('button', {name: 'Сбросить черновик заметки'}).click()
+          if (outcome === 'two-drafts') {
+            await expect(page.getByText('Обновление ожидает сохранения замера')).toBeVisible()
+            expect(await read()).toEqual(before)
+            await expect(page.getByLabel('TDS напитка, %')).toHaveValue('1.45')
+            await page.getByRole('button', {name: 'Сбросить черновик замера'}).click()
+          }
+        }
+      }
+      await expect.poll(async () => (await read().catch(() => null))?.docs).toBe(before.docs + 1)
+      await page.waitForLoadState()
+      const after = await read()
+      expect(after.docs).toBe(before.docs + 1)
+      expect(dialogs).toEqual(outcome === 'delete' ? ['confirm'] : [])
+      expect(after.sidecar).toBe(before.sidecar)
+      if (outcome === 'retry') {
+        const [saved, untouched] = JSON.parse(after.raw!)
+        expect(untouched).toEqual(another)
+        const {updatedAt: _updated, provenance: _provenance, ...fields} = saved
+        expect(fields).toEqual({...cup, notes: 'Несохранённая заметка QA'})
+        expect(after.deleted).toBe(before.deleted)
+      } else if (outcome === 'delete') {
+        expect(JSON.parse(after.raw!)).toEqual([another])
+        expect(JSON.parse(after.deleted!)[cup.id]).toBeGreaterThan(cup.createdAt)
+        await expect(page).toHaveURL(/#\/journal$/)
+      } else {
+        expect(after.raw).toBe(before.raw)
+        expect(after.deleted).toBe(before.deleted)
+      }
+    } finally { if (outcome === 'delete') await release() }
+  })
+}
