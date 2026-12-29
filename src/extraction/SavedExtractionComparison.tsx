@@ -54,7 +54,8 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
   })
   const delta = (key: 'tds' | 'ey') => {
     const a = pair[0][key], b = pair[1][key]
-    if (a !== null && b !== null) return formatMeasurementDelta(b - a) + ' п. п.'
+    // A signed delta and its unit never split across lines.
+    if (a !== null && b !== null) return <span style={{ whiteSpace: 'nowrap' }}>{formatMeasurementDelta(b - a) + ' п. п.'}</span>
     return key === 'ey' && pair[0].number !== null && pair[1].number !== null
       ? 'не рассчитано' : 'нет данных'
   }
