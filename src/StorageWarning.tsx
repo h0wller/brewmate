@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GrinderProfile } from './types'
 import type { AppData } from './sync/merge'
-import { prepareFreshBackup } from './journalSnapshot'
-import { withJournalRead } from './journalMutation'
+import { downloadProtectedBackup } from './protectedBackupDownload'
 import { CKEY, CUPPING_PROTECTED, LOCAL_JOURNAL_PROTECTED, LOCAL_JOURNAL_UNREADABLE } from './storage'
 import { GRIND_CHECKS_KEY, GRIND_CHECKS_PROTECTED, PHOTO_GRIND_PROFILES_KEY, PHOTO_PROFILES_PROTECTED } from './grind/store'
 import { GRINDER_KEY, PROFILE_PROTECTED } from './grinders/profile'
@@ -39,8 +38,7 @@ export function StorageWarning({ backup, profile }: { backup: () => AppData; pro
   }
   const save = async (memoryOnly = false) => {
     try {
-      const file = await withJournalRead(() => prepareFreshBackup(backup(), profile, memoryOnly))
-      downloadText(file.filename, file.text)
+      const file = await downloadProtectedBackup(backup,profile,memoryOnly)
       if (file.recovery) setShowMemoryCopy(true)
       setExportNotice(file.notice)
     } catch { setShowMemoryCopy(true); setExportNotice('Не удалось создать полную копию. Доступна отдельная неполная копия из памяти.') }

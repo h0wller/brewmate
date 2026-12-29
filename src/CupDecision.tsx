@@ -11,6 +11,8 @@ import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
 import { temperatureReview } from './brewlog/temperatureReview'
+import { historicalTemperatureOutcome, outcomeAnchor, saveTemperatureOutcome } from './brewlog/temperatureOutcomeStorage'
+import type { TemperatureOutcome } from './brewlog/temperatureOutcome'
 import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
@@ -167,6 +169,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [measurementPick,setMeasurementPick] = useState<{witness:string;id:string}>()
   const [experimentPick,setExperimentPick] = useState<{witness:string;field:'pourSteps'|'tempC';value:PourExperimentDirection|number}>()
   const [measurementRevision,setMeasurementRevision] = useState(0)
+  const [outcomeRevision,setOutcomeRevision] = useState(0)
+  const historicalOutcome = useMemo(()=>({revision:[measurementRevision,outcomeRevision],value:log.method==='v60'?historicalTemperatureOutcome(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision]).value
   useEffect(() => {
     const refresh = () => setMeasurementRevision(previous => previous + 1)
     const storageChanged = (event:StorageEvent) => {
@@ -183,7 +187,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         setExperimentPick(undefined)
         setGuidedGrind('')
         setConfirmedSameGrinder(false)
-      } else if (event.key === EXTRACTION_RECORDS_KEY || (observationKey && (
+      } else if (event.key.startsWith('brewmate.temperature-outcome.') || event.key === EXTRACTION_RECORDS_KEY || (observationKey && (
         event.key === GRINDER_KEY || event.key.startsWith(BREW_OBSERVATION_PREFIX) ||
         event.key.startsWith('brewmate.trial-source.v1.') || event.key.startsWith('brewmate.decision.v1.')
       ))) refresh()
@@ -309,6 +313,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // A linked result cannot supersede the current cup's unresolved timing.
   // In this narrow outcome path repeat the child plan, not the older plan.
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
+  const currentOutcomeWitness=useRef<string|undefined>(undefined)
+  currentOutcomeWitness.current=!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
   const tasteProposal = guidedOpen && !sourceChanged
     ? reviewTimingPriority
       ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
@@ -657,6 +663,20 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     }
   }
 
+  async function recordReviewedOutcome(result:TemperatureOutcome['result'], confirmation:string, stillSelected:()=>boolean){
+    if(review?.kind!=='confirm'||effectiveImprove!=='bitter'||observation.flow!=='normal'||(observation.finish&&observation.finish!=='with-timer')||
+       preflight()||!observationStillCurrent()||currentOutcomeWitness.current!==confirmation){
+      setError('Сравнение изменилось. Результат не сохранён.');return false
+    }
+    const saved=await saveTemperatureOutcome({pair:{source:outcomeAnchor(review.source),child:outcomeAnchor(log),goal:'bitter'},
+      answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
+      stillCurrent:()=>stillSelected()&&currentOutcomeWitness.current===confirmation})
+    if(saved!=='saved'){
+      setError(saved==='uncertain'?'Не удалось подтвердить запись результата. Проверь сохранённую историю.':'Сравнение изменилось или результат не сохранён.');return false
+    }
+    setError('');setOutcomeRevision(old=>old+1);return true
+  }
+
   function repeatReviewedPlan(result: 'better' | 'worse', confirmation: string) {
     if (pourCountMismatch || review?.kind !== 'confirm' || confirmation !== review.witness || !effectiveImprove || preflight() ||
         storedObservation?.kind === 'unavailable' || staleObservationDraft || !observationStillCurrent()) return
@@ -888,6 +908,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       <p className="small">Выбрано «Не повторять». Чтобы открыть новую пробу, сначала измени этот выбор.</p>}
     {decision === undefined &&
       <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
+    {historicalOutcome && <section aria-label="Сохранённый результат сравнения"><p><b>Меньше горечи · {bitternessChoices.find(([value])=>value===historicalOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
     {error && <p role="alert">{error}</p>}
     {sourceChanged && error !== staleTrialError && <p role="status">Исходная чашка изменилась. Обнови журнал перед пробой.</p>}
     {!sourceChanged && resumeTrial && pending && mayResume(decision) && resumeTrial.recipes.length > 1 &&
@@ -984,7 +1005,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
         : <BitternessReview key={review.witness} before={review.source.tempC}
-          after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} />)}
+          after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} onRecord={(result,stillSelected)=>recordReviewedOutcome(result,review.witness,stillSelected)} />)}
       {!experiment && tasteProposal?.kind === 'question' && !(v60Evidence && timing.kind === 'ordinary' && flow === undefined) && <fieldset className="taste-question">
         <legend>{tasteProposal.question}</legend>
         {tasteProposal.options.map(option => <button key={option.value} type="button"
@@ -1160,14 +1181,26 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
 
 const bitternessChoices = [
-  ['better', 'Меньше'], ['same', 'Так же'], ['worse', 'Больше'], ['unknown', 'Не знаю или условия другие'],
+  ['better', 'Меньше'], ['same', 'Так же'], ['worse', 'Больше'], ['unknown', 'Не знаю'],
 ] as const
 
-function BitternessReview({ before, after, onRepeat }: {
+function BitternessReview({ before, after, onRepeat, onRecord }: {
   before: number; after: number; onRepeat: (result: 'better' | 'worse') => void
+  onRecord: (result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<boolean>
 }) {
   const [result, setResult] = useState<typeof bitternessChoices[number][0]>()
   const [confirmed, setConfirmed] = useState<boolean>()
+  const [busy,setBusy]=useState(false)
+  const [saved,setSaved]=useState(false)
+  const pending=useRef(false)
+  const mounted=useRef(false)
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
+  async function save(){
+    if(!result||confirmed!==true||pending.current)return
+    pending.current=true;setBusy(true)
+    try{if(await onRecord(result,()=>mounted.current&&pending.current))setSaved(true)}
+    finally{pending.current=false;if(mounted.current)setBusy(false)}
+  }
   const better = result === 'better'
   return <div className="taste-trial">
     {confirmed !== true ? <>
@@ -1179,18 +1212,19 @@ function BitternessReview({ before, after, onRepeat }: {
       </div>
       {confirmed === false && <p>Сравнение не подтверждено. Пока не меняй температуру дальше.</p>}
     </> : <>
-    <button type="button" className="chip" onClick={()=>{setConfirmed(undefined);setResult(undefined)}}>Условия подтверждены · Изменить</button>
+    <button type="button" className="chip" disabled={busy} onClick={()=>{setConfirmed(undefined);setResult(undefined);setSaved(false)}}>Условия подтверждены · Изменить</button>
     <h3>Как изменилась горечь?</h3>
     <p>По плану {before} → {after} °C. Оценка вкуса — твой ответ.</p>
     <div className="lotChips" role="group" aria-label="Горечь по сравнению с исходной чашкой">
       {bitternessChoices.map(([value, label]) =>
         <button type="button" className="chip" key={value} aria-pressed={result === value}
-          onClick={() => { if (value === 'unknown') { setConfirmed(false); setResult(undefined) } else setResult(value) }}>{label}</button>)}
+          disabled={busy} onClick={() => {setResult(value);setSaved(false)}}>{label}</button>)}
     </div>
+    {result && <button type="button" className="btn secondary" disabled={busy||saved} onClick={()=>void save()}>Сохранить результат</button>}
     {(better || result === 'worse') ? <>
       <p>{better ? 'Повтори удачный план и проверь, сохранится ли результат.'
         : 'Вернись к исходному плану для сравнения.'} Одна проба не объясняет причину.</p>
-      <button type="button" className="btn" onClick={() => onRepeat(result)}>
+      <button type="button" className="btn" disabled={busy} onClick={() => onRepeat(result)}>
         {better ? 'Повторить удачный план' : 'Вернуться к исходному плану'} · {better ? after : before} °C
       </button>
     </> : result && <p>Нет ясного улучшения. Пока не меняй температуру дальше.</p>}

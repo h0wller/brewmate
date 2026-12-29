@@ -392,5 +392,6 @@ export function prepareLocalBackupDownload(
     ...download,
     notice: notices.join(' ') || 'Резервная копия скачана.',
     recovery: false,
+    incomplete: fromMemory,
   }
 }

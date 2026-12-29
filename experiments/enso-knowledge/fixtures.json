@@ -1,0 +1,2257 @@
+{
+  "schemaVersion": 2,
+  "cases": [
+    {
+      "name": "soft-is-ambiguous",
+      "input": {
+        "task": "goal",
+        "method": "v60",
+        "goal": "soft_ambiguous"
+      },
+      "expect": {
+        "ruleId": "EK-G01",
+        "action": "clarify_goal",
+        "variable": null
+      }
+    },
+    {
+      "name": "pleasant-acidity",
+      "input": {
+        "task": "goal",
+        "method": "hario-switch",
+        "goal": "pleasant_acidity"
+      },
+      "expect": {
+        "ruleId": "EK-G02",
+        "action": "silence",
+        "variable": null
+      },
+      "note": "R0.2: concrete known goal/user descriptor or absent goal does not justify another card."
+    },
+    {
+      "name": "dry-not-bitter",
+      "input": {
+        "task": "goal",
+        "method": "espresso",
+        "goal": "less_dryness"
+      },
+      "expect": {
+        "ruleId": "EK-G03",
+        "action": "silence",
+        "variable": null
+      },
+      "note": "R0.2: concrete known goal/user descriptor or absent goal does not justify another card."
+    },
+    {
+      "name": "strength-not-bitterness",
+      "input": {
+        "task": "goal",
+        "method": "moccamaster",
+        "goal": "less_strength"
+      },
+      "expect": {
+        "ruleId": "EK-G03",
+        "action": "silence",
+        "variable": null
+      },
+      "note": "R0.2: concrete known goal/user descriptor or absent goal does not justify another card."
+    },
+    {
+      "name": "missing-goal",
+      "input": {
+        "task": "goal"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "silence",
+        "variable": null
+      },
+      "note": "R0.2: concrete known goal/user descriptor or absent goal does not justify another card."
+    },
+    {
+      "name": "machine-unknown",
+      "input": {
+        "task": "water",
+        "method": "moccamaster",
+        "equipment": "unknown",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W01U",
+        "action": "verify_equipment",
+        "variable": null
+      },
+      "note": "R0.2: compatibility unknown differs from known contraindication."
+    },
+    {
+      "name": "contraindicated-even-with-known-water",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "contraindicated",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W01",
+        "action": "block_candidate",
+        "variable": null
+      },
+      "note": "R0.2: known restriction explicitly says do not use candidate."
+    },
+    {
+      "name": "water-conflict",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "conflicting",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W02",
+        "action": "reconcile_water",
+        "variable": null
+      }
+    },
+    {
+      "name": "tds-only-water",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "tds_only",
+        "baselineKH": null,
+        "candidateKH": null,
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03",
+        "action": "measure_buffer",
+        "variable": null
+      }
+    },
+    {
+      "name": "ph-only-water",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "ph_only",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03",
+        "action": "measure_buffer",
+        "variable": null
+      }
+    },
+    {
+      "name": "plan-is-not-measurement",
+      "input": {
+        "task": "water",
+        "method": "moccamaster",
+        "equipment": "verified",
+        "waterEvidence": "profile_only",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03",
+        "action": "measure_buffer",
+        "variable": null
+      }
+    },
+    {
+      "name": "mass-volume-mismatch",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/kg_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W04",
+        "action": "clarify_units",
+        "variable": null
+      }
+    },
+    {
+      "name": "missing-KH",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": null,
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03M",
+        "action": "measure_buffer",
+        "variable": null
+      },
+      "note": "R0.2: measured-both assertion with missing baseline is contradictory, not a unit mismatch."
+    },
+    {
+      "name": "v60-water-test",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W05",
+        "action": "offer_water_profile_test",
+        "variable": "water_profile"
+      }
+    },
+    {
+      "name": "same-basis-mass-water-test",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/kg_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/kg_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W05",
+        "action": "offer_water_profile_test",
+        "variable": "water_profile"
+      }
+    },
+    {
+      "name": "candidate-not-higher",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "higher-buffer-not-automatic",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "pleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "switch-direct-evidence-unknown",
+      "input": {
+        "task": "water",
+        "method": "hario-switch",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "multi-variable-confounded",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "other_changes",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "future-plan-without-actual-baseline",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "unknown",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "no-consent-water-trial",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "skip",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "changed-goal",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "changed_goal",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "different-execution",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "changed_conditions",
+        "verdict": "worse",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "conflicting-comparison",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "conflicting",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "unknown-comparability",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "unknown",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "known-comparable-worse",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "worse",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C02",
+        "action": "describe_user_verdict",
+        "variable": null,
+        "reportedVerdict": "worse"
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "known-comparable-better",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C02",
+        "action": "describe_user_verdict",
+        "variable": null,
+        "reportedVerdict": "better"
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "known-comparable-same",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "same",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C02",
+        "action": "describe_user_verdict",
+        "variable": null,
+        "reportedVerdict": "same"
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "explicit-unknown",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "unknown",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C02",
+        "action": "describe_user_verdict",
+        "variable": null,
+        "reportedVerdict": "unknown"
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: added explicit matching goal, opt-in and separate synthetic adapter witness to preserve the intended comparator. Contradictions in raw context still override."
+    },
+    {
+      "name": "explicit-skip",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "skip",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C00",
+        "action": "silence",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: skip is silence, never a card/report."
+    },
+    {
+      "name": "missing-verdict",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C03",
+        "action": "ask_verdict",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "note": "R0.2: opted-in, trusted comparable same-goal pair without answer gets one optional question."
+    },
+    {
+      "name": "label-not-observation",
+      "input": {
+        "task": "descriptor",
+        "method": "v60",
+        "descriptorOrigin": "coffee_label"
+      },
+      "expect": {
+        "ruleId": "EK-S01",
+        "action": "do_not_infer_taste",
+        "variable": null
+      }
+    },
+    {
+      "name": "culinary-association-not-observation",
+      "input": {
+        "task": "descriptor",
+        "method": "v60",
+        "descriptorOrigin": "culinary_association"
+      },
+      "expect": {
+        "ruleId": "EK-S01",
+        "action": "do_not_infer_taste",
+        "variable": null
+      }
+    },
+    {
+      "name": "explicit-descriptor-no-extra-action",
+      "input": {
+        "task": "descriptor",
+        "method": "v60",
+        "descriptorOrigin": "user_report"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "silence",
+        "variable": null
+      },
+      "note": "R0.2: concrete known goal/user descriptor or absent goal does not justify another card."
+    },
+    {
+      "name": "no-established-buffer-reference",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "not_established",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "educational-tds-unknown-equipment",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "unknown",
+        "waterEvidence": "tds_only",
+        "baselineKH": null,
+        "candidateKH": null,
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "unknown",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "educational"
+      },
+      "expect": {
+        "ruleId": "EK-W03",
+        "action": "measure_buffer",
+        "variable": null
+      },
+      "note": "Measurement education independent of prospective compatibility."
+    },
+    {
+      "name": "educational-tds-known-restriction",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "contraindicated",
+        "waterEvidence": "tds_only",
+        "baselineKH": null,
+        "candidateKH": null,
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "skip",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "educational"
+      },
+      "expect": {
+        "ruleId": "EK-W03",
+        "action": "measure_buffer",
+        "variable": null
+      },
+      "note": "Educational request is not a request to use contraindicated candidate."
+    },
+    {
+      "name": "educational-context-not-water-trial",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "educational"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "candidate-kind-unknown-not-water-trial",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "unknown"
+      },
+      "expect": {
+        "ruleId": null,
+        "action": "keep_unchanged",
+        "variable": null
+      }
+    },
+    {
+      "name": "missing-known-baseline-unit",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": null,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03M",
+        "action": "measure_buffer",
+        "variable": null
+      }
+    },
+    {
+      "name": "missing-known-candidate-unit",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": null,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03M",
+        "action": "measure_buffer",
+        "variable": null
+      }
+    },
+    {
+      "name": "missing-value-and-mixed-basis",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": null,
+          "unit": "mg/kg_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expect": {
+        "ruleId": "EK-W03M",
+        "action": "measure_buffer",
+        "variable": null
+      },
+      "note": "Value absence takes precedence over unit mismatch."
+    },
+    {
+      "name": "claimed-verified-no-adapter",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      }
+    },
+    {
+      "name": "claimed-verified-method-unknown",
+      "input": {
+        "task": "compare",
+        "method": "unknown",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "claimed-verified-goal-unknown",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "unknown",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "claimed-verified-goal-ambiguous",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "soft_ambiguous",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "claimed-verified-raw-method-mismatch",
+      "input": {
+        "task": "compare",
+        "method": "hario-switch",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "claimed-verified-raw-goal-mismatch",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_strength",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "child-method-mismatch",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "hario-switch",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "source-goal-mismatch",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_dryness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "stale-adapter-witness",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "stale",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "adapter-actual-execution-conflict",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": false
+      }
+    },
+    {
+      "name": "same-source-child-anchor",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "missing-opt-in-silent",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "unknown",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C00",
+        "action": "silence",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "opt-out-silent",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "skip",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C00",
+        "action": "silence",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "skip-stale-witness-silent",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "conflicting",
+        "comparisonOptIn": "explicit",
+        "verdict": "skip",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C00",
+        "action": "silence",
+        "variable": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "stale",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      }
+    },
+    {
+      "name": "missing-verdict-untrusted-no-question",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "missing",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      }
+    },
+    {
+      "name": "missing-requested-pair",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": null
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      }
+    },
+    {
+      "name": "different-requested-pair",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-03T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      }
+    },
+    {
+      "name": "reversed-requested-pair",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "comparisonContext": "verified",
+        "verdict": "better",
+        "comparisonOptIn": "explicit",
+        "goal": "less_bitterness",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          }
+        }
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST-source",
+          "createdAt": "2026-01-01T10:00:00Z",
+          "startedAt": "2026-01-01T10:01:00Z"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "expect": {
+        "ruleId": "EK-C01",
+        "action": "abstain_comparison",
+        "variable": null
+      }
+    }
+  ],
+  "invalidCases": [
+    {
+      "name": "bad-unit",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "ppm"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expectError": "unknown unit"
+    },
+    {
+      "name": "negative-KH",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": -1,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expectError": "invalid measurement"
+    },
+    {
+      "name": "bool-KH",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": true,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expectError": "invalid measurement"
+    },
+    {
+      "name": "unknown-input-field",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "unpleasant_acidity",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "unsupportedGuess": "low",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expectError": "unknown input field"
+    },
+    {
+      "name": "invalid-goal",
+      "input": {
+        "task": "water",
+        "method": "v60",
+        "equipment": "verified",
+        "waterEvidence": "measured_both",
+        "baselineKH": {
+          "value": 20,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "candidateKH": {
+          "value": 30,
+          "unit": "mg/L_as_CaCO3"
+        },
+        "goal": "underextracted",
+        "trialContext": "planned_single_water_change",
+        "waterTrialIntent": "explicit",
+        "bufferContext": "baseline_lower_than_personal_reference",
+        "waterRequestKind": "candidate"
+      },
+      "expectError": "invalid enum goal"
+    },
+    {
+      "name": "missing-task",
+      "input": {},
+      "expectError": "task explicitly required"
+    },
+    {
+      "name": "forged-derived-comparison-label",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonGate": "verified",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expectError": "unknown input field"
+    },
+    {
+      "name": "forged-adapter-in-raw",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "trustedAdapter": {
+          "kind": "synthetic_trusted_adapter",
+          "status": "verified_current",
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          },
+          "sourceMethod": "v60",
+          "childMethod": "v60",
+          "sourceGoal": "less_bitterness",
+          "childGoal": "less_bitterness",
+          "actualComparable": true
+        },
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "expectError": "unknown input field"
+    },
+    {
+      "name": "malformed-adapter-anchor",
+      "input": {
+        "task": "compare",
+        "method": "v60",
+        "goal": "less_bitterness",
+        "comparisonContext": "verified",
+        "comparisonOptIn": "explicit",
+        "verdict": "better",
+        "comparisonPair": {
+          "sourceAnchor": {
+            "logId": "TEST-source",
+            "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:01:00Z"
+          },
+          "childAnchor": {
+            "logId": "TEST-child",
+            "createdAt": "2026-01-02T10:00:00Z",
+            "startedAt": "2026-01-02T10:01:00Z"
+          }
+        }
+      },
+      "trustedAdapter": {
+        "kind": "synthetic_trusted_adapter",
+        "status": "verified_current",
+        "sourceAnchor": {
+          "logId": "TEST"
+        },
+        "childAnchor": {
+          "logId": "TEST-child",
+          "createdAt": "2026-01-02T10:00:00Z",
+          "startedAt": "2026-01-02T10:01:00Z"
+        },
+        "sourceMethod": "v60",
+        "childMethod": "v60",
+        "sourceGoal": "less_bitterness",
+        "childGoal": "less_bitterness",
+        "actualComparable": true
+      },
+      "expectError": "unexpected/missing keys"
+    }
+  ]
+}

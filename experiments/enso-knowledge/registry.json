@@ -1,0 +1,1056 @@
+{
+  "schemaVersion": 2,
+  "registryVersion": "0.2.0-rd",
+  "base": {
+    "commit": "1f6f971c05911a58eaef1869d876d74f43e60dd9",
+    "tree": "2523e4358dbf585c0809ecbc8e0e601a7b704c94"
+  },
+  "mode": "read-only-synthetic-rd",
+  "sources": {
+    "water": {
+      "title": "Water for Coffee: Chemical Insights and Applications",
+      "authors": "Maxwell Dashwood, Christopher H. Hendon",
+      "edition": "revised 2025, ISBN 978-1-3999-8044-9"
+    },
+    "holmes": {
+      "title": "Вкус: Наука о самом малоизученном человеческом чувстве",
+      "authors": "Bob Holmes",
+      "edition": "русский перевод, Альпина Паблишер, 2017"
+    },
+    "page": {
+      "title": "Азбука вкуса",
+      "authors": "Карен Пейдж, Эндрю Дорненбург",
+      "edition": "Минск, Попурри, 2013, ISBN 978-985-15-2020-2"
+    },
+    "segnit": {
+      "title": "Тезаурус вкуса",
+      "authors": "Ники Сегнит",
+      "edition": "Москва, Э, 2017, ISBN 978-5-699-87838-3"
+    },
+    "gagne": {
+      "title": "The Physics of Espresso",
+      "authors": "Jonathan Gagné",
+      "edition": "2025, ISBN 979-8-3507-4773-7"
+    }
+  },
+  "methods": [
+    "v60",
+    "hario-switch",
+    "moccamaster",
+    "espresso",
+    "unknown"
+  ],
+  "inputs": {
+    "task": {
+      "values": [
+        "goal",
+        "water",
+        "compare",
+        "descriptor"
+      ],
+      "source": "requested operation, not inferred"
+    },
+    "method": {
+      "values": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "source": "actual method, not guessed from recipe"
+    },
+    "goal": {
+      "values": [
+        "soft_ambiguous",
+        "less_strength",
+        "less_bitterness",
+        "less_dryness",
+        "unpleasant_acidity",
+        "pleasant_acidity",
+        "unknown"
+      ],
+      "source": "explicit user intent; taste score alone is not consent"
+    },
+    "waterEvidence": {
+      "values": [
+        "measured_both",
+        "tds_only",
+        "ph_only",
+        "profile_only",
+        "missing",
+        "conflicting",
+        "unknown"
+      ],
+      "source": "measured_both means actual brew and candidate measured, source/method known; labels do not imply measured"
+    },
+    "baselineKH": {
+      "measure": "carbonate-equivalent",
+      "units": [
+        "mg/L_as_CaCO3",
+        "mg/kg_as_CaCO3",
+        "dKH"
+      ],
+      "source": "actual brew water alkalinity, not planned water or TDS"
+    },
+    "candidateKH": {
+      "measure": "carbonate-equivalent",
+      "units": [
+        "mg/L_as_CaCO3",
+        "mg/kg_as_CaCO3",
+        "dKH"
+      ],
+      "source": "measured candidate profile; absent unit = unknown"
+    },
+    "equipment": {
+      "values": [
+        "verified",
+        "contraindicated",
+        "unknown"
+      ],
+      "source": "independent actual kettle/brewer/manual and water compatibility; no inference from brand, TDS or absent scale"
+    },
+    "comparisonContext": {
+      "values": [
+        "verified",
+        "changed_goal",
+        "changed_conditions",
+        "conflicting",
+        "unknown"
+      ],
+      "source": "explicit current same pair+goal with actual execution and unchanged other factors verified, not raw plan or timer"
+    },
+    "verdict": {
+      "values": [
+        "better",
+        "worse",
+        "same",
+        "unknown",
+        "skip",
+        "missing"
+      ],
+      "source": "explicit user report on the same goal, not TDS, rating or silence",
+      "default": "missing"
+    },
+    "descriptorOrigin": {
+      "values": [
+        "user_report",
+        "coffee_label",
+        "culinary_association",
+        "unknown"
+      ],
+      "source": "provenance of descriptor"
+    },
+    "trialContext": {
+      "values": [
+        "planned_single_water_change",
+        "other_changes",
+        "unknown"
+      ],
+      "source": "actual baseline execution and current plan verified; prospective candidate changes only water profile, not proof of future execution"
+    },
+    "waterTrialIntent": {
+      "values": [
+        "explicit",
+        "skip",
+        "unknown"
+      ],
+      "source": "user explicitly consents to considering a water-profile trial, separate from consent to execute/save"
+    },
+    "bufferContext": {
+      "values": [
+        "baseline_lower_than_personal_reference",
+        "not_established",
+        "unknown"
+      ],
+      "source": "candidate is a measured personal reference previously acceptable for comparable coffee, method, and goal; no universal numeric low-KH cutoff"
+    },
+    "waterRequestKind": {
+      "values": [
+        "educational",
+        "candidate",
+        "unknown"
+      ],
+      "source": "candidate only for an explicitly prospective water-change question; educational request does not imply intent to change"
+    },
+    "comparisonOptIn": {
+      "values": [
+        "explicit",
+        "skip",
+        "unknown"
+      ],
+      "source": "explicit consent to consider comparison; skip and absent are no-card"
+    },
+    "comparisonPair": {
+      "anchorPair": true,
+      "source": "current requested ordered pair of exact logId/createdAt/startedAt; raw selection alone is not trusted proof; must match independent adapter anchors"
+    }
+  },
+  "rules": [
+    {
+      "id": "EK-C00",
+      "version": 1,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate"
+      ],
+      "priority": 5,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "not_requested"
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Skip or no explicit opt-in: no card and no record.",
+      "contraindications": [
+        "Нет намерения сравнивать или человек пропустил оценку"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "no feedback requested",
+      "benchmark": "explicit-skip"
+    },
+    {
+      "id": "EK-C01",
+      "version": 2,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338",
+          "relation": "background_not_implementation"
+        },
+        {
+          "source": "water",
+          "locator": "печатные127–128; PDF128–129,135–140",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "untrusted"
+        }
+      ],
+      "allowed": {
+        "action": "abstain_comparison",
+        "variable": null,
+        "message": "Сопоставимость этой пары и цели не подтверждена. Не делаю вывод о пробе."
+      },
+      "unknownConflict": "Raw user label «verified» is not trusted evidence; unknown/mismatched method or goal abstains.",
+      "contraindications": [
+        "Не подтверждены точные уникальные якоря, текущий witness, фактическое исполнение или одна цель"
+      ],
+      "forbiddenClaims": [
+        "План/таймер доказывают сопоставимость",
+        "Изменение двух факторов доказывает причину"
+      ],
+      "feedback": "trusted adapter must independently verify actual comparable pair/goal; no record written",
+      "benchmark": "changed-goal"
+    },
+    {
+      "id": "EK-C02",
+      "version": 2,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "verified"
+        },
+        {
+          "op": "in",
+          "field": "verdict",
+          "values": [
+            "better",
+            "worse",
+            "same",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "describe_user_verdict",
+        "variable": null,
+        "message": "Оценка пользователя по подтверждённой цели.",
+        "verdictMessages": {
+          "better": "По твоей оценке, стало лучше по этой цели.",
+          "worse": "По твоей оценке, стало хуже по этой цели.",
+          "same": "По твоей оценке, без заметного изменения по этой цели.",
+          "unknown": "Ты не смог определить результат по этой цели."
+        }
+      },
+      "unknownConflict": "Explicit unknown is not the same; absent and skip do not describe an answer.",
+      "contraindications": [
+        "Изменённая цель или неподтверждённое исполнение"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "display only exact explicit user report, no inferred change or storage",
+      "benchmark": "known-comparable-worse"
+    },
+    {
+      "id": "EK-C03",
+      "version": 1,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "verified"
+        },
+        {
+          "op": "eq",
+          "field": "verdict",
+          "value": "missing"
+        }
+      ],
+      "allowed": {
+        "action": "ask_verdict",
+        "variable": null,
+        "message": "По выбранной цели стало лучше, так же или хуже? Можно не оценивать."
+      },
+      "unknownConflict": "Ask once only when opted-in exact pair and goal verified; no repeated mandatory form.",
+      "contraindications": [
+        "Нет подтверждённой пары/цели либо explicit outcome already present"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "optional better/same/worse/unknown or skip",
+      "benchmark": "missing-verdict"
+    },
+    {
+      "id": "EK-S01",
+      "version": 1,
+      "topic": "descriptor",
+      "evidence": "culinary-association",
+      "refs": [
+        {
+          "source": "segnit",
+          "locator": "PDF25,41,48–49"
+        },
+        {
+          "source": "page",
+          "locator": "PDF13,17,148–149"
+        },
+        {
+          "source": "holmes",
+          "locator": "гл.2 TXT211–219"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "descriptorOrigin"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "in",
+          "field": "descriptorOrigin",
+          "values": [
+            "coffee_label",
+            "culinary_association",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "do_not_infer_taste",
+        "variable": null,
+        "message": "Описание зерна или вкусовая ассоциация — подсказка к дегустации, не измеренный вкус чашки."
+      },
+      "unknownConflict": "Не выводить дескриптор из страны, обработки или этикетки.",
+      "contraindications": [
+        "Нет прямого впечатления пользователя"
+      ],
+      "forbiddenClaims": [
+        "Шоколад означает сладость",
+        "Ассоциация доказывает изменение экстракции"
+      ],
+      "feedback": "optional personal descriptor, never a forced field",
+      "benchmark": "label-not-observation"
+    },
+    {
+      "id": "EK-G01",
+      "version": 1,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.2–3, TXT 211–219,252–257,296–299"
+        },
+        {
+          "source": "page",
+          "locator": "PDF13–17"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "soft_ambiguous"
+        }
+      ],
+      "allowed": {
+        "action": "clarify_goal",
+        "variable": null,
+        "message": "Помягче — менее крепко, менее горько или менее сухо? Можно пропустить."
+      },
+      "unknownConflict": "Ни одна ось не предполагается автоматически.",
+      "contraindications": [
+        "Нет явной конкретной цели"
+      ],
+      "forbiddenClaims": [
+        "Горечь равна крепости",
+        "Сухость равна горечи"
+      ],
+      "feedback": "explicit chosen goal or skip; no automatic change",
+      "benchmark": "soft-is-ambiguous"
+    },
+    {
+      "id": "EK-G02",
+      "version": 2,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.1 TXT121–125"
+        },
+        {
+          "source": "page",
+          "locator": "PDF14–15"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "pleasant_acidity"
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Предпочтение только из явного ответа.",
+      "contraindications": [
+        "Неприятная кислота — другая цель"
+      ],
+      "forbiddenClaims": [
+        "Кислое всегда недоэкстрагировано"
+      ],
+      "feedback": "explicit known goal already recorded; no extra prompt, no inferred action",
+      "benchmark": "pleasant-acidity"
+    },
+    {
+      "id": "EK-G03",
+      "version": 2,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "TXT296–299; гл.6 TXT539–547"
+        },
+        {
+          "source": "page",
+          "locator": "PDF15–17"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "in",
+          "field": "goal",
+          "values": [
+            "less_strength",
+            "less_bitterness",
+            "less_dryness",
+            "unpleasant_acidity"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Не назначать параметры из одного вкусового слова.",
+      "contraindications": [
+        "Разные цели нельзя объединять"
+      ],
+      "forbiddenClaims": [
+        "TDS или EY доказывают достигнутую вкусовую цель",
+        "Сухость автоматически означает горечь"
+      ],
+      "feedback": "explicit known goal already recorded; no extra prompt, no inferred action",
+      "benchmark": "dry-not-bitter"
+    },
+    {
+      "id": "EK-W01",
+      "version": 2,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 103–105; PDF105–107"
+        },
+        {
+          "source": "gagne",
+          "locator": "печатные 104–107; PDF117–120"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "exact equipment and candidate-water compatibility must be established separately",
+      "requiredInputs": [
+        "equipment",
+        "waterRequestKind"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        },
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "contraindicated"
+        }
+      ],
+      "allowed": {
+        "action": "block_candidate",
+        "variable": null,
+        "message": "Не используй этот вариант воды с данным оборудованием: подтверждено ограничение."
+      },
+      "unknownConflict": "Независимая проверка не заменяется предположением.",
+      "contraindications": [
+        "Известное ограничение для этого кандидата"
+      ],
+      "forbiddenClaims": [
+        "Низкий TDS безопасен для любой машины",
+        "Отсутствие накипи гарантирует отсутствие коррозии"
+      ],
+      "feedback": "candidate blocked; consider a separately verified compatible profile only on user request",
+      "benchmark": "contraindicated-even-with-known-water"
+    },
+    {
+      "id": "EK-W01U",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 103–105; PDF105–107"
+        },
+        {
+          "source": "gagne",
+          "locator": "печатные 104–107; PDF117–120"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "exact equipment and candidate-water compatibility must be established separately",
+      "requiredInputs": [
+        "equipment",
+        "waterRequestKind"
+      ],
+      "priority": 15,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        },
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "unknown"
+        }
+      ],
+      "allowed": {
+        "action": "verify_equipment",
+        "variable": null,
+        "message": "Совместимость этого варианта неизвестна. Сначала проверь воду и оборудование."
+      },
+      "unknownConflict": "Независимая проверка не заменяется предположением.",
+      "contraindications": [
+        "Неизвестны модель/состав или совместимость кандидата"
+      ],
+      "forbiddenClaims": [
+        "Низкий TDS безопасен для любой машины",
+        "Отсутствие накипи гарантирует отсутствие коррозии"
+      ],
+      "feedback": "OEM/equipment and water facts confirmed or defer",
+      "benchmark": "machine-unknown"
+    },
+    {
+      "id": "EK-W02",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 47–57,60,71–72; PDF50–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "conflicting"
+        }
+      ],
+      "allowed": {
+        "action": "reconcile_water",
+        "variable": null,
+        "message": "Измерения или записи о воде противоречат друг другу. Сначала уточни фактическую воду и единицы."
+      },
+      "unknownConflict": "Не выбирать значение по удобству; сохранять исходную запись.",
+      "contraindications": [
+        "Противоречащие данные"
+      ],
+      "forbiddenClaims": [
+        "Одинаковый ppm означает одинаковый состав"
+      ],
+      "feedback": "new verified measurement or unknown",
+      "benchmark": "water-conflict"
+    },
+    {
+      "id": "EK-W03",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 50–57,60,71–72; PDF53–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "in",
+          "field": "waterEvidence",
+          "values": [
+            "tds_only",
+            "ph_only",
+            "profile_only",
+            "missing",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "measure_buffer",
+        "variable": null,
+        "message": "По ppm, pH или названию профиля нельзя узнать буфер. Если хочешь проверить воду, измерь щёлочность (KH) с единицами."
+      },
+      "unknownConflict": "Нет измеренного KH — никакой конкретной смены рецепта.",
+      "contraindications": [
+        "Только проводимость, pH, расчётный или плановый профиль"
+      ],
+      "forbiddenClaims": [
+        "Показание IC-TDS равно GH/KH",
+        "%TDS кофе измеряет состав воды"
+      ],
+      "feedback": "measured value with units, method and date, or skip",
+      "benchmark": "tds-only-water"
+    },
+    {
+      "id": "EK-W03M",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 50–57,60,71–72; PDF53–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH"
+      ],
+      "priority": 35,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "measured_both"
+        },
+        {
+          "op": "missing_measurement",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        }
+      ],
+      "allowed": {
+        "action": "measure_buffer",
+        "variable": null,
+        "message": "Записано, что измерены оба профиля, но одного значения KH нет. Уточни измерение; сравнение пока невозможно."
+      },
+      "unknownConflict": "Измеренная пара с отсутствующим значением — противоречивое свидетельство; предложение невозможно.",
+      "contraindications": [
+        "Отсутствует фактическое значение KH, даже если его единица известна"
+      ],
+      "forbiddenClaims": [
+        "Показание IC-TDS равно GH/KH",
+        "%TDS кофе измеряет состав воды"
+      ],
+      "feedback": "both actual values measured, same verified units; otherwise abstain",
+      "benchmark": "missing-KH"
+    },
+    {
+      "id": "EK-W04",
+      "version": 2,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 61–63,71; PDF64–66,74"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH"
+      ],
+      "priority": 40,
+      "when": [
+        {
+          "op": "different_known_units",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        }
+      ],
+      "allowed": {
+        "action": "clarify_units",
+        "variable": null,
+        "message": "Значения измерены в разных единицах. Сначала приведи их к одной подтверждённой базе; mg/kg и mg/L не равны автоматически."
+      },
+      "unknownConflict": "Обе концентрации известны, но единицы различаются. Отсутствующее измерение обрабатывается отдельно.",
+      "contraindications": [
+        "Разная явно указанная база измерения"
+      ],
+      "forbiddenClaims": [
+        "1 mg/kg всегда равен 1 mg/L",
+        "ppm NaCl равен mg/L CaCO3"
+      ],
+      "feedback": "same explicit measurement basis, or abstain",
+      "benchmark": "mass-volume-mismatch"
+    },
+    {
+      "id": "EK-W05",
+      "version": 2,
+      "topic": "water",
+      "evidence": "taste-hypothesis",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 65–67,70,76,83; PDF68–70,73,79,86"
+        }
+      ],
+      "methods": [
+        "v60"
+      ],
+      "equipment": "exact candidate profile already independently verified compatible with actual equipment",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH",
+        "goal",
+        "trialContext",
+        "waterTrialIntent",
+        "bufferContext",
+        "waterRequestKind"
+      ],
+      "priority": 50,
+      "when": [
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "verified"
+        },
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "measured_both"
+        },
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "unpleasant_acidity"
+        },
+        {
+          "op": "lt_same_unit",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        },
+        {
+          "op": "eq",
+          "field": "trialContext",
+          "value": "planned_single_water_change"
+        },
+        {
+          "op": "eq",
+          "field": "waterTrialIntent",
+          "value": "explicit"
+        },
+        {
+          "op": "eq",
+          "field": "bufferContext",
+          "value": "baseline_lower_than_personal_reference"
+        },
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        }
+      ],
+      "allowed": {
+        "action": "offer_water_profile_test",
+        "variable": "water_profile",
+        "message": "Можно сравнить исходную воду с ранее удачным измеренным совместимым профилем, где буфер выше, сохранив остальной рецепт. Это проверка гипотезы, не диагноз."
+      },
+      "unknownConflict": "План будущей пробы не является доказательством её исполнения; при неизвестной воде, базе, цели, отказе или нескольких изменениях — не предлагать тест.",
+      "contraindications": [
+        "Только неприятная кислота без подтверждённых данных",
+        "Машина/профиль не подтверждены",
+        "Метод не V60 (прямой перенос не проверен)",
+        "Положительная кислотность",
+        "Не установлена ранее удачная сопоставимая личная опора по буферу",
+        "Запрос только образовательный, не запрос на пробу"
+      ],
+      "forbiddenClaims": [
+        "Меньшая щёлочность доказывает недоэкстракцию",
+        "Новый профиль гарантированно улучшает вкус",
+        "Различие профилей изолирует единственный ион"
+      ],
+      "feedback": "paired user preference on the same goal; better/same/worse/unknown; one changed water profile, no inference about individual ions",
+      "benchmark": "v60-water-test"
+    }
+  ],
+  "default": {
+    "action": "keep_unchanged",
+    "variable": null,
+    "message": "Недостаточно данных для уверенной пробы; сохрани текущий план."
+  },
+  "defaultsByTopic": {
+    "goal": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    },
+    "compare": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    },
+    "descriptor": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    }
+  },
+  "derivedInputs": {
+    "comparisonGate": {
+      "values": [
+        "not_requested",
+        "untrusted",
+        "verified"
+      ],
+      "source": "internal-only: raw current ordered pair + context + explicit opt-in + current trusted adapter pair witness + exact matching supported method/goal; cannot be provided by user raw input"
+    }
+  }
+}

@@ -1,10 +1,10 @@
-import type { BrewLog } from '../types'
+import type { BrewLog, Grind } from '../types'
 import { migrateGrind, sameGrinderProfile } from '../grinders/grind'
 import { loadProfile } from '../grinders/profile'
 import { stableJson } from '../sync/merge'
-import { readBrewObservation } from './brewObservation'
+import { readBrewObservation, type BrewObservationRead } from './brewObservation'
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewEvidence'
-import { assessTasteTiming, canOpenGuidedTrial, decisionKey, isRepeatOf, readDecision, sourceKey, trialSource, type TasteImprove } from './cupDecision'
+import { assessTasteTiming, canOpenGuidedTrial, decisionKey, readDecision, sourceKey, trialSource, type TasteImprove } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { triedCups } from './triedTrials'
 import { sameWaterRecord } from './waterTrial'
@@ -12,16 +12,18 @@ import { sameWaterRecord } from './waterTrial'
 // A two-part link records identity, not intent or a taste verdict. Only the
 // brewer can confirm the previous goal, execution and comparative result.
 // A confirmation belongs to this exact witness, not merely the route id.
+type ReviewIO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder'];observation:(log:BrewLog)=>BrewObservationRead}
 export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteImprove,
-  observation: BrewOperatorObservation, confirmedWitness?: string) {
+  observation: BrewOperatorObservation, confirmedWitness?: string,
+  io: ReviewIO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,observation:readBrewObservation}) {
   if (log.method !== 'v60' || !log.recipeId) return
   const unavailable = { kind: 'unavailable' } as const
   try {
-    const link = localStorage.getItem(sourceKey(log.recipeId))
+    const link = io.read(sourceKey(log.recipeId))
     if (link === null) return
-    const source = trialSource(log, history)
+    const source = trialSource(log, history, io.read)
     if (!source) return unavailable
-    if (isRepeatOf(log.recipeId, source) || source.tempC === log.tempC) return
+    if (io.read(sourceKey(log.recipeId)) === JSON.stringify([source.id, source.createdAt, 'repeat']) || source.tempC === log.tempC) return
     if (goal !== 'bitter') return { kind: 'other' } as const
     const children = history.filter(cup => cup.id === log.id)
     const sources = history.filter(cup => cup.id === source.id)
@@ -31,19 +33,19 @@ export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteI
         stableJson(migrateGrind(child)) !== stableJson(log)) return unavailable
     const before = repeatPlanFromLog(source)
     const after = repeatPlanFromLog(child)
-    const sourceDecision = readDecision(source), childDecision = readDecision(child)
+    const sourceDecision = readDecision(source,io.read), childDecision = readDecision(child,io.read)
     if (!before || !after || source.tempC - child.tempC !== 1 || source.createdAt > child.startedAt ||
         source.recipeId === child.recipeId || source.waterTrialTarget || child.waterTrialTarget ||
-        !sameGrinderProfile(child.grind?.grinder, loadProfile().grinder) ||
+        !sameGrinderProfile(child.grind?.grinder, io.grinder()) ||
         !sameWaterRecord(child.waterPlan, child.waterSnapshot) ||
         !canOpenGuidedTrial(sourceDecision) || !canOpenGuidedTrial(childDecision) ||
         assessTasteTiming(source, before).kind !== 'ordinary' || assessTasteTiming(child, after).kind !== 'ordinary') return unavailable
     // Restore only the temperature in memory. The existing series check
     // verifies provenance, lot, actual water, grinder and all other plan fields.
-    const matches = triedCups({ ...after, tempC: before.tempC }, child, history)
+    const matches = triedCups({ ...after, tempC: before.tempC }, child, history, io.read)
     if (!matches.some(cup => cup.id === source.id && cup.createdAt === source.createdAt && cup.startedAt === source.startedAt)) return unavailable
-    const prior = readBrewObservation(source)
-    const current = readBrewObservation(child)
+    const prior = io.observation(source)
+    const current = io.observation(child)
     if (prior.kind === 'unavailable' || current.kind === 'unavailable') return unavailable
     const answers = prior.kind === 'saved' ? prior.record.answers : null
     if (analyzeBrewEvidence(child, { observation }).pourCountMismatch ||
@@ -56,7 +58,7 @@ export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteI
     // Missing prior observations aren't evidence. A compatible stored report
     // also doesn't establish the old goal, so always require an explicit yes.
     const witness = stableJson([source, child, link, before, after, goal, prior.raw, current.raw, observation,
-      localStorage.getItem(decisionKey(source)), localStorage.getItem(decisionKey(child))])
+      io.read(decisionKey(source)), io.read(decisionKey(child))])
     return { kind: confirmedWitness === witness ? 'compare' as const : 'confirm' as const, source, witness }
   } catch { return unavailable }
 }

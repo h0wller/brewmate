@@ -11,7 +11,7 @@ import { emptyData, mergeData, sanitizeData, stableJson } from './sync/merge'
 import { CoffeeJSONError, COFFEEJSON_MEDIA_TYPE, parseCoffeeJSON, toCoffeeJSON } from './coffeejson/coffeejson'
 import { downloadText } from './download'
 import type { GrinderProfile, Recipe } from './types'
-import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, readBackupFile, profileToRestore } from './backup'
+import { assertNoLiveBeanBackupCollision, assertNoLiveCupBackupCollision, assertOpaqueCupFieldsRetained, dialInProfilesToRestore, profileToRestore } from './backup'
 import { loadDialInProfiles, sanitizeDialInProfiles } from './beans/dialInProfile'
 import { assertLocalJournalWritable, readJournalForBackup, readStoredDeleted, saveRecipes } from './storage'
 import { runStorageWrites } from './storageError'
@@ -20,10 +20,14 @@ import { applyLocalData } from './sync/applyLocal'
 import { loadWaterProfiles, mergeWaterProfiles, saveWaterProfiles, waterProfilesFrom } from './water/profiles'
 import { bottlesFrom, loadBottles, mergeBottles, saveBottles } from './water/bottles'
 import { canUseJournalMutation, withJournalMutation, withJournalRead } from './journalMutation'
-import { captureJournalSnapshot, appliedBaselineChanged, captureFreshProfile, prepareFreshBackup, strictRecipes } from './journalSnapshot'
+import { captureJournalSnapshot, appliedBaselineChanged, captureFreshProfile, strictRecipes } from './journalSnapshot'
 import { commitExtractionRestore, extractionImportRecords, planExtractionRestore } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { assertObservationRestoreUnchanged, commitObservationRestore, planObservationRestore, readObservationImport } from './brewlog/backupObservations'
+import { captureOutcomeSnapshot, commitTemperatureOutcomeRestore, hasTemperatureOutcomeBytes,
+  outcomeFileSnapshot, outcomeRestoreBeforePersonalMatches, outcomeRestoreBaselineMatches, outcomeRestoreProjectionMatches, outcomeSnapshotsMatch,
+  planTemperatureOutcomeRestore, projectOutcomeDependencies, readTemperatureOutcomeBackupFile } from './brewlog/backupTemperatureOutcomes'
+import { downloadProtectedBackup } from './protectedBackupDownload'
 import { applyPersonalRestore, collectPersonalBackup, localPersonalState, personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
 
 function backupChanges(before: SyncData, after: SyncData) {
@@ -199,8 +203,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     const task = operationOwner.begin('export', 'Подготавливаю копию…')
     if (!task) return
     try {
-      const file = await withJournalRead(() => prepareFreshBackup(local, profile, memoryOnly))
-      downloadText(file.filename, file.text)
+      const file = await downloadProtectedBackup(()=>local,profile,memoryOnly)
       if (file.recovery) task.allowMemoryCopy()
       task.message(file.notice)
     } catch (error) { task.allowMemoryCopy(); task.message('❌ Полная копия не создана: ' + (error instanceof Error ? error.message : 'не удалось прочитать данные') + ' Можно отдельно скачать неполную копию из памяти.') }
@@ -212,7 +215,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     const task = operationOwner.begin('import', 'Импорт файла…')
     if (!task) return
     try {
-      const raw = await readBackupFile(f)
+      const {core:raw,outcomes:incomingOutcomes} = await readTemperatureOutcomeBackupFile(f)
       const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
       // A malformed v1 personal section throws here, before any write; an unknown version is ignored below.
       const personal = readPersonalBackup(rawObject.personal)
@@ -234,12 +237,18 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       let personalReport: string[] = []
       let observationReport = brewObservations?.archived.length ? ' Наблюдения удалённых чашек остались в исходном файле и не применены. Сохраните файл.' : ''
       let cvaUnreadable = false
+      let outcomeReport=incomingOutcomes?.archived.length?' Архивные результаты Enso остались в исходном файле и не применены. Сохраните файл.':''
       const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
         && !incoming.photoProfiles.length && !incomingProfile && !rawProfiles.length && !personal
-      if (onlyWater && !water.length && !concentrates.length) throw new Error(brewObservations?.archived.length
+      if (onlyWater && !water.length && !concentrates.length) throw new Error(incomingOutcomes?.archived.length?'В файле только архивные результаты сравнения Enso. Они не применены; сохраните файл.':brewObservations?.archived.length
         ? 'В файле только архивные наблюдения Enso. Они не применены; сохраните исходный файл.' : 'в файле нет данных BrewMate')
-      const failed = await withJournalMutation(() => {
+      type OutcomePlan=Awaited<ReturnType<typeof planTemperatureOutcomeRestore>>
+      type Prepared={local:ReturnType<typeof captureOutcomeSnapshot>;projected:ReturnType<typeof projectOutcomeDependencies>}
+      const performImport = (outcomePlan?:OutcomePlan):string[]|Prepared => {
+        const outcomeBefore=captureOutcomeSnapshot(localStorage)
+        const protectOutcomes=!!incomingOutcomes||hasTemperatureOutcomeBytes(outcomeBefore)
+        if(outcomePlan&&!outcomeRestoreBaselineMatches(outcomePlan,outcomeBefore))throw new Error('Исходные данные сравнения Enso изменились. Повторите импорт.')
         const currentWater = water.length ? loadWaterProfiles() : []
         const mergedWater = mergeWaterProfiles(currentWater, water)
         waterAdded = mergedWater.length - currentWater.length
@@ -249,6 +258,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         // A file containing only water must not trigger writes to the journal,
         // even when an otherwise empty backup still contains deletion markers.
         if (onlyWater && !measurements?.length) {
+          if(incomingOutcomes)throw new Error('Файл результатов Enso не содержит полного журнала. Сохраните исходный файл.')
           if (waterAdded) saveWaterProfiles(currentWater, mergedWater)
           if (concentratesAdded) saveBottles(currentBottles, mergedBottles)
           return []
@@ -276,6 +286,15 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             { logs: merged.logs, recipes: merged.recipes, deleted: merged.deleted })
           : null
         journalReport = backupChanges(before, dataToApply)
+        if(protectOutcomes){
+          const projected=projectOutcomeDependencies(outcomeBefore,{
+            logs:dataToApply.logs,deleted:dataToApply.deleted,
+            grinderRaw:restored?JSON.stringify(restored):outcomeBefore.get('brewmate.grinder.v1')??null,
+          },personalPlan?{...personalPlan.decisions.write,...personalPlan.cleared.write,...personalPlan.trialSources.write}:{},observationPlan?.writes??[])
+          if(!outcomeSnapshotsMatch(outcomeBefore,captureOutcomeSnapshot(localStorage)))throw new Error('Данные сравнения Enso изменились. Повторите импорт.')
+          if(!outcomePlan)return {local:outcomeBefore,projected}
+          if(!outcomeRestoreProjectionMatches(outcomePlan,projected))throw new Error('План восстановления Enso изменился. Повторите импорт.')
+        }
         if (appliedBaselineChanged(snapshot.baseline) || (incomingProfile && localStorage.getItem('brewmate.grinder.v1') !== profileBefore)) throw new Error('Данные изменились во время импорта. Повторите действие.')
         if (observationPlan) assertObservationRestoreUnchanged(localStorage, observationPlan)
         const failures = applyLocalData(dataToApply, restored ?? undefined)
@@ -299,8 +318,21 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           }
         }
         if (failures.length) return failures
+        if(outcomePlan){
+          let confirmed=false
+          try{confirmed=outcomeRestoreBeforePersonalMatches(outcomePlan,captureOutcomeSnapshot(localStorage))}
+          catch{/* Core writes already happened; report uncertain readback, not a preflight failure. */}
+          if(!confirmed)return ['после записи журнала не удалось подтвердить исходные данные сравнения Enso; личные данные и результаты не записаны. Сохраните исходный файл и повторите импорт']
+        }
         if (personalPlan) {
-          personalReport = personalRestoreReport(personalPlan, applyPersonalRestore(personalPlan))
+          const applied=applyPersonalRestore(personalPlan)
+          personalReport = personalRestoreReport(personalPlan, applied)
+          if(outcomePlan&&applied.failed.length)return ['личные данные: не все подтверждены; результаты Enso не записаны. Сохраните исходный файл и повторите импорт']
+        }
+        if(outcomePlan){
+          const result=commitTemperatureOutcomeRestore(outcomePlan,localStorage)
+          if(!result.ok)return [`результаты сравнения Enso: подтверждено ${result.written} из ${result.total} новых записей. Сохраните исходный файл и повторите импорт`]
+          if(incomingOutcomes?.active.length) outcomeReport += ` Результаты сравнения Enso: добавлено ${result.written}, уже сохранено ${incomingOutcomes.active.length-result.written}.`
         }
 
         // These keys are already persisted. A separate water write cannot undo them.
@@ -319,7 +351,17 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
           }
         }
         return []
-      })
+      }
+      const initial=await withJournalMutation(()=>performImport())
+      let failed:string[]
+      if(Array.isArray(initial))failed=initial
+      else{
+        const incomingSource=incomingOutcomes?outcomeFileSnapshot(raw):undefined
+        const plan=await planTemperatureOutcomeRestore(initial.local,initial.projected,incomingOutcomes,globalThis.crypto?.subtle,incomingSource)
+        const result=await withJournalMutation(()=>performImport(plan))
+        if(!Array.isArray(result))throw new Error('План восстановления Enso не подтверждён.')
+        failed=result
+      }
       if (failed.length) {
         task.message('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
         return
@@ -333,7 +375,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         (concentrates.length ? ` Добавлено концентратов: ${concentratesAdded}. Уже сохранённые концентраты оставлены без изменений.` : '') +
         (personalReport.length ? `\n${personalReport.join('. ')}` : '') +
         (personalUnknown ? ' Личные данные неизвестного формата не импортированы.' : '') +
-        (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : '') + observationReport,
+        (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : '') + observationReport + outcomeReport,
       )
     } catch (e) { task.message('❌ Импорт: ' + (e as Error).message) }
     finally { task.finish() }

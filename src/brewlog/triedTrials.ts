@@ -70,7 +70,7 @@ function validCup(cup: BrewLog) {
 }
 
 /** Absent parent is distinct from invalid evidence. An orphan cannot become a root. */
-function series(log: BrewLog, journal: BrewLog[]) {
+function series(log: BrewLog, journal: BrewLog[], read: (key:string)=>string|null) {
   const index = new Map<string, BrewLog | undefined>()
   for (const row of journal) index.set(row.id, index.has(row.id) ? undefined : row)
   const parentOf = (row: BrewLog): BrewLog | null | undefined => {
@@ -78,7 +78,7 @@ function series(log: BrewLog, journal: BrewLog[]) {
       if (row.recipeId !== undefined && (typeof row.recipeId !== 'string' || !row.recipeId)) return undefined
       if (row.reference !== undefined && (!row.reference || !Number.isInteger(row.reference.sourceRating) || row.reference.sourceRating < 1 || row.reference.sourceRating > 5)) return undefined
       if (row.trial !== undefined && (!row.trial || !['grind','dose'].includes(row.trial.variable) || !['sour','bitter','weak','balanced'].includes(row.trial.baselineTaste))) return undefined
-      const raw = row.recipeId ? localStorage.getItem(sourceKey(row.recipeId)) : null
+      const raw = row.recipeId ? read(sourceKey(row.recipeId)) : null
       const linked = raw === null ? undefined : trialSource(row, index, () => raw)
       if (raw !== null && !linked) return undefined
       // A legacy ID-only reference cannot establish identity after replacement.
@@ -126,13 +126,13 @@ function samePlan(next: RepeatPlan, cup: RepeatPlan) {
 }
 
 /** Completed cups of this series with an exact known plan and actual water record. */
-export function triedCups(next: RepeatPlan & Pick<BrewLog, 'waterTrialTarget'>, source: BrewLog, journal: BrewLog[]) {
+export function triedCups(next: RepeatPlan & Pick<BrewLog, 'waterTrialTarget'>, source: BrewLog, journal: BrewLog[], read=(key:string)=>localStorage.getItem(key)) {
   const candidate = completePlan(next)
   const actual = knownWater(source.waterSnapshot)
   const target = knownWater(next.waterTrialTarget)
   if (!candidate || !actual || !validCup(source) ||
       (next.waterTrialTarget !== undefined && !target)) return []
-  return series(source, journal).filter(cup => {
+  return series(source, journal, read).filter(cup => {
     const plan = completePlan(cup)
     const water = knownWater(cup.waterSnapshot)
     return !!plan && !!water && stableJson(actual) === stableJson(water) && samePlan(candidate, plan) &&
