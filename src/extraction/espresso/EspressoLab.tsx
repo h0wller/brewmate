@@ -1,6 +1,7 @@
 import {useId,useState} from 'react'
 import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
+import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import './espresso.css'
 
 const format=(n:number,digits=1)=>n.toFixed(digits).replace('.',',')
@@ -79,5 +80,6 @@ export function EspressoLab({onBack}:{onBack:()=>void}){
         </details>}
       </>}
     </div>
+    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result}/>}
   </div>
 }
