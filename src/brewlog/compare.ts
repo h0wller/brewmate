@@ -114,6 +114,9 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     first: firstWater?.name ?? 'Не указана',
     second: secondWater?.name ?? 'Не указана',
   } : undefined
+  if (left.method === 'moccamaster' && right.method === 'moccamaster') {
+    context.push('Фактическая вода не записывается для Moccamaster; сопоставимость не подтверждена.')
+  }
   if (switchPair) {
     if (!firstWater && !secondWater) context.push('Фактическая вода не указана в обеих чашках')
     context.push('Предпочтение одной чашки не доказывает причину разницы во вкусе')

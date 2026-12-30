@@ -696,7 +696,7 @@ it('separates preferred strength and body: only explicit willingness for more in
   expect(proposeTasteTrial(source,request,undefined,timing)).toMatchObject({kind:'trial',field:'doseG',value:15.8})
   expect(assessBodyStrengthGate(source,{...request,liked:[]},timing,undefined,context)).toBeUndefined()
   expect(assessBodyStrengthGate(source,{...request,improve:'too-strong'},timing,undefined,context)).toBeUndefined()
-  expect(assessBodyStrengthGate({...source,method:'moccamaster'},request,timing,'more',context)).toBeUndefined()
+  expect(assessBodyStrengthGate({...source,method:'french'},request,timing,'more',context)).toBeUndefined()
   expect(assessBodyStrengthGate(source,{...request,flow:undefined},timing,'more',context)).toEqual({kind:'wait'})
   for(const flow of ['unknown','slow','fast'] as const)expect(assessBodyStrengthGate(source,{...request,flow},timing,'more',context)).toMatchObject({kind:'control'})
   for(const blocked of [{...context,planVerified:false},{...context,observationAvailable:false},{...context,savedDisagreement:true}])
@@ -707,6 +707,31 @@ it('separates preferred strength and body: only explicit willingness for more in
   expect(assessBodyStrengthGate(source,{...request,flow:'timer-left-running'},timing,'more',context)).toEqual({kind:'timing'})
   expect(JSON.stringify(source)).toBe(before)
   expect(data.size).toBe(0)
+})
+
+
+
+it('extends the liked-strength conflict to ordinary Switch and Moccamaster without inventing normal flow',()=>{
+  const request={liked:['strength' as const],improve:'too-weak' as const}
+  const context={planVerified:true,observationAvailable:true,savedDisagreement:false}
+  for(const method of ['hario-switch','moccamaster'] as const){
+    const source={...timingPlan,method}
+    const timing={kind:'ordinary',planS:180,timerS:180} as const
+    const before=JSON.stringify(source)
+    expect(hasBodyStrengthConflict(source,request)).toBe(true)
+    expect(assessBodyStrengthGate(source,request,timing,undefined,context)).toEqual({kind:'ask'})
+    expect(assessBodyStrengthGate(source,request,timing,'more',context)).toEqual({kind:'allow'})
+    for(const choice of ['same','unknown'] as const)expect(assessBodyStrengthGate(source,request,timing,choice,context)).toMatchObject({kind:'control'})
+    for(const flow of ['unknown','slow','fast'] as const)expect(assessBodyStrengthGate(source,{...request,flow},timing,'more',context)).toMatchObject({kind:'control'})
+    for(const blocked of [{...context,planVerified:false},{...context,observationAvailable:false},{...context,savedDisagreement:true}])expect(assessBodyStrengthGate(source,request,timing,'more',blocked)).toMatchObject({kind:'control'})
+    expect(assessBodyStrengthGate(source,request,{kind:'early',planS:180,timerS:30},'more',context)).toMatchObject({kind:'control'})
+    expect(assessBodyStrengthGate(source,request,{kind:'unknown'},'more',context)).toMatchObject({kind:'control'})
+    expect(assessBodyStrengthGate(source,request,{kind:'overrun',planS:180,timerS:780},'more',context)).toEqual({kind:'timing'})
+    expect(assessBodyStrengthGate(source,{...request,flow:'timer-left-running'},timing,'more',context)).toEqual({kind:'timing'})
+    expect(assessBodyStrengthGate(source,{...request,liked:[]},timing,undefined,context)).toBeUndefined()
+    expect(JSON.stringify(source)).toBe(before)
+  }
+  expect(assessBodyStrengthGate({...timingPlan,method:'moccamaster'},request,{kind:'unknown'},'more',{...context,methodTimingPriority:true})).toEqual({kind:'timing'})
 })
 
 
