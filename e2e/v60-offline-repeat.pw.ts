@@ -21,12 +21,12 @@ async function openManual(page: Page) {
   return field
 }
 
-test('two actual journal writes and a cold offline V60 repeat', async ({ request }) => {
+test('two actual journal writes and a cold offline V60 repeat', async ({ request, baseURL }) => {
   test.setTimeout(60_000)
   const roots = await Promise.all(['known', 'fresh'].map(s => mkdtemp(join(tmpdir(), 'bm272-' + s))))
   const launch = (dir: string, offline = false) => chromium.launchPersistentContext(dir, {
     executablePath: process.env.BREWMATE_E2E_CHROMIUM_PATH || undefined,
-    baseURL: 'http://127.0.0.1:4173', viewport: { width: 390, height: 844 }, offline,
+    baseURL, viewport: { width: 390, height: 844 }, offline,
   })
   let context = await launch(roots[0])
   try {

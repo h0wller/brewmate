@@ -19,10 +19,11 @@ const recipe = {
 }
 
 async function seedProtected(context: BrowserContext, raw = rawJournal, deleted = rawDeleted, recipes: (typeof recipe)[] = []) {
-  await context.addInitScript(({ key, raw, deletedKey, deleted, recipes }) => {
+  const origin = new URL(test.info().project.use.baseURL!).origin
+  await context.addInitScript(({ key, raw, deletedKey, deleted, recipes, origin }) => {
     // Shared origin marker: never reseed on reload or in a second tab.
     // Otherwise an overwrite bug could be hidden by the test fixture.
-    if (location.origin !== 'http://127.0.0.1:4173' ||
+    if (location.origin !== origin ||
         localStorage.getItem('__recovery_e2e_seeded') === 'yes') return
     localStorage.setItem(key, raw)
     localStorage.setItem(deletedKey, deleted)
@@ -31,7 +32,7 @@ async function seedProtected(context: BrowserContext, raw = rawJournal, deleted 
     localStorage.setItem('brewmate.sync.v1', JSON.stringify({
       url: 'https://journal-recovery.invalid', anonKey: 'synthetic-key', code: 'BM-TEST-TEST-TEST',
     }))
-  }, { key: logsKey, raw, deletedKey, deleted, recipes })
+  }, { key: logsKey, raw, deletedKey, deleted, recipes, origin })
 }
 
 const readJournal = (page: Page) => page.evaluate(key => localStorage.getItem(key), logsKey)
@@ -539,12 +540,13 @@ const beanImportCases = [
 ]
 
 for (const scenario of beanImportCases) {
-  test('backup bean identity: ' + scenario.title, async ({ page, context }) => {
-    await context.addInitScript(({ key, row }) => {
-      if (location.origin !== 'http://127.0.0.1:4173' || localStorage.getItem('__bean_overlap_seeded')) return
+  test('backup bean identity: ' + scenario.title, async ({ page, context, baseURL }) => {
+    const origin = new URL(baseURL!).origin
+    await context.addInitScript(({ key, row, origin }) => {
+      if (location.origin !== origin || localStorage.getItem('__bean_overlap_seeded')) return
       localStorage.setItem('__bean_overlap_seeded', 'yes')
       localStorage.setItem(key, JSON.stringify([row]))
-    }, { key: beansKey, row: localBean })
+    }, { key: beansKey, row: localBean, origin })
     await page.goto('/#/settings')
     await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible()
     const before = await storageSnapshot(page)

@@ -7,6 +7,10 @@ import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createOwnedMarkerFile } from './ownedMarkerFile.mjs'
 import { npmBuildInvocation } from './npmBuildInvocation.mjs'
+import { serverPwaPort, pwaOrigin } from './pwaPort.mjs'
+
+const port = serverPwaPort(process.argv.slice(2))
+const origin = pwaOrigin(port)
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const publicDir = join(root, 'public')
@@ -73,7 +77,7 @@ function readBody(req) {
 }
 
 async function handle(req, res) {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1:4173')
+  const url = new URL(req.url ?? '/', origin)
   if (url.pathname === '/__e2e/health') {
     return send(res, 200, JSON.stringify({ ok: true, version: currentVersion }))
   }
@@ -177,6 +181,11 @@ try {
 }
 
 server = createServer((req, res) => { void handle(req, res) })
-server.listen(4173, '127.0.0.1', () => {
-  process.stdout.write(`BrewMate PWA E2E server ready at http://127.0.0.1:4173 (active ${currentVersion})\n`)
+server.once('error', error => {
+  cleanupOutput()
+  console.error(error.message)
+  process.exitCode = 1
+})
+server.listen(port, '127.0.0.1', () => {
+  process.stdout.write(`BrewMate PWA E2E server ready at ${origin} (active ${currentVersion})\n`)
 })

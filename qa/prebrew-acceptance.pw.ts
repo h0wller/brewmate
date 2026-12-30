@@ -3,7 +3,9 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import type { BeanProfile, Recipe } from '../src/types'
 
-const origin = 'http://127.0.0.1:4173'
+import { nativePwaPort, pwaOrigin } from '../scripts/e2e/pwaPort.mjs'
+
+const origin = pwaOrigin(nativePwaPort(process.env.BM_E2E_PORT))
 const recipeKey = 'brewmate.recipes.v1'
 const beanKey = 'brewmate.beans.v1'
 const logKey = 'brewmate.logs.v1'

@@ -1,4 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
+import { nativePwaPort, pwaOrigin } from './scripts/e2e/pwaPort.mjs'
+
+const selectedPort = process.env.BM_E2E_PORT
+const port = nativePwaPort(selectedPort)
+const origin = pwaOrigin(port)
 
 export default defineConfig({
   testDir: './e2e',
@@ -12,7 +17,7 @@ export default defineConfig({
     ? [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]]
     : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: origin,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -25,9 +30,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node scripts/e2e/pwa-server.mjs',
-    url: 'http://127.0.0.1:4173/__e2e/health',
-    reuseExistingServer: !process.env.CI,
+    command: selectedPort === undefined ? 'node scripts/e2e/pwa-server.mjs' : `node scripts/e2e/pwa-server.mjs --port=${port}`,
+    url: `${origin}/__e2e/health`,
+    reuseExistingServer: !process.env.CI && selectedPort === undefined,
     timeout: 180_000,
   },
 })
