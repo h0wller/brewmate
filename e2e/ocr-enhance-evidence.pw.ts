@@ -4,13 +4,12 @@ const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUl
 test.use({serviceWorkers:'block'})
 
 test('enhancing the same label keeps earlier literal evidence; new photo clears it', async ({page}) => {
-  // Real crop transcript and its poorer enhanced pass, replayed deterministically.
-  // This is a UI regression test, not a Tesseract accuracy test.
-  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route => route.fulfill({
-    contentType:'application/javascript',body:`export async function readLabelOnDevice(jpeg, signal, layout, alternate, preferRussian, onChoices) {
-      const first = Boolean(alternate)
-      const raw = first ? 'Variety: GESHA:\\nRegion?\\nNARINO, COLOMBIA.\\nPlace: BUESACO.' : 'SHED VERSE\\nIGE\\nUESACO'
-      onChoices?.(raw.split('\\n')); return raw
+  // Controlled Paddle boxes: one clear country, followed by a poorer enhanced
+  // pass on the same image. This is not an optical accuracy benchmark.
+  await page.route('**/local-ocr/paddle-rd-v4/runtime.js*', route => route.fulfill({
+    contentType:'application/javascript',body:`let reads=0;export async function scan() {
+      const rows=++reads===1?['Country: Colombia','Variety: GESHA']:['SHED VERSE','IGE','UESACO'];
+      return {image:{width:500,height:500},items:rows.map((text,i)=>({text,score:.99,poly:[[30,50+i*70],[400,50+i*70],[400,74+i*70],[30,74+i*70]]}))};
     }`
   }))
   await page.goto('/#/')
@@ -22,7 +21,7 @@ test('enhancing the same label keeps earlier literal evidence; new photo clears 
   await pick('fixture.png',/^(Добавить фото пачки|Галерея)$/)
   await bag.getByRole('button',{name:'Прочитать на устройстве',exact:true}).click()
   const origin=bag.getByLabel('Страна или регион',{exact:true})
-  const choice=bag.getByRole('button',{name:/NARINO, COLOMBIA/})
+  const choice=bag.getByRole('button',{name:'Colombia',exact:true})
   await expect(choice).toBeVisible()
   await expect(origin).toHaveValue('')
   await bag.getByRole('button',{name:'Усилить мелкий текст',exact:true}).click()
@@ -31,7 +30,7 @@ test('enhancing the same label keeps earlier literal evidence; new photo clears 
   await expect(origin).toHaveValue('')
   await bag.getByText('Исходный текст распознавания',{exact:true}).click()
   const raw=bag.getByRole('region',{name:'Текст с этикетки'})
-  await expect(raw).toContainText('NARINO, COLOMBIA')
+  await expect(raw).toContainText('Country: Colombia')
   await expect(raw).toContainText('SHED VERSE')
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))).toEqual([])
   await pick('other.png',/^Галерея$/)
@@ -42,11 +41,11 @@ test('enhancing the same label keeps earlier literal evidence; new photo clears 
 })
 
 test('failed crop cannot carry earlier origin evidence into an enhanced read', async ({page}) => {
-  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route=>route.fulfill({
-    contentType:'application/javascript',body:`let reads=0;export async function readLabelOnDevice(jpeg,signal,layout,alternate,preferRussian,onChoices) {
-      reads++; if(reads===2) throw new Error('test failed selected-area read')
-      const raw=reads===1?'Region?\\nNARINO, COLOMBIA.':'SHED VERSE\\nIGE\\nUESACO'
-      onChoices?.(raw.split('\\n'));return raw
+  await page.route('**/local-ocr/paddle-rd-v4/runtime.js*', route=>route.fulfill({
+    contentType:'application/javascript',body:`let reads=0;export async function scan() {
+      reads++; if(reads===2) throw new Error('test failed selected-area read');
+      const rows=reads===1?['Country: Colombia']:['SHED VERSE','IGE','UESACO'];
+      return {image:{width:500,height:500},items:rows.map((text,i)=>({text,score:.99,poly:[[30,50+i*70],[400,50+i*70],[400,74+i*70],[30,74+i*70]]}))};
     }`
   }))
   await page.goto('/#/')
@@ -54,13 +53,13 @@ test('failed crop cannot carry earlier origin evidence into an enhanced read', a
   const [file]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:/^(Добавить фото пачки|Галерея)$/}).click()])
   await file.setFiles({name:'fixture.png',mimeType:'image/png',buffer:tinyPng})
   await bag.getByRole('button',{name:'Прочитать на устройстве',exact:true}).click()
-  const old=bag.getByRole('button',{name:/NARINO, COLOMBIA/})
+  const old=bag.getByRole('button',{name:'Colombia',exact:true})
   await expect(old).toBeVisible()
   await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
   const area=bag.getByLabel('Область обрезки фото')
   await area.press('Shift+ArrowLeft')
   await bag.getByRole('button',{name:'Прочитать выделенное'}).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   await expect(old).toHaveCount(0)
   await expect(bag.getByRole('region',{name:'Текст с этикетки'})).toHaveCount(0)
   await bag.getByRole('button',{name:'Повторить на устройстве',exact:true}).click()

@@ -23,28 +23,36 @@ async function mockLocalOcr(page: Page, outcomes: Array<string | null | { pendin
     return route.abort()
   })
   await page.route('**/api/vision', async route => { cloud++; await route.abort() })
-  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route =>
+  // Controlled post-recognition boxes. This does not claim optical accuracy.
+  await page.route('**/local-ocr/paddle-rd-v4/runtime.js*', route =>
     route.fulfill({ contentType: 'application/javascript', body: `
       const outcomes = ${JSON.stringify(outcomes)};
       let i = 0;
-      export async function readLabelOnDevice(image) {
-        (window.qaOcrReads ??= []).push(image);
-        const result = outcomes[i++];
-        if (result === null) throw new Error('Synthetic local OCR failure');
-        if (typeof result === 'object') {
-          await new Promise(resolve => { window.qaReleaseOcr = resolve; });
-          return result.pending;
-        }
-        return result ?? '';
+      const rows = text => String(text ?? '').split('\\n').filter(Boolean).map((text,index) => {
+        const y=40+70*index;
+        return {text,score:.99,poly:[[30,y],[960,y],[960,y+24],[30,y+24]]};
+      });
+      export async function scan(photo) {
+        const bytes=new Uint8Array(await photo.arrayBuffer());
+        (window.qaOcrReads ??= []).push('data:'+photo.type+';base64,'+btoa(String.fromCharCode(...bytes)));
+        let result=outcomes[i++];
+        if(result === null) throw new Error('Synthetic local OCR failure');
+        if(typeof result === 'object') { await new Promise(resolve=>{window.qaReleaseOcr=resolve;}); result=result.pending; }
+        const items=rows(result);
+        return {image:{width:1000,height:Math.max(500,100+items.length*70)},items};
       }` }))
   return () => expect(cloud).toBe(0)
+}
+async function selectSuggestions(bag:Locator,values:string[]) {
+  const choices=bag.getByRole('region',{name:'Распознанные данные'});
+  for(const value of values) await choices.getByRole('button',{name:value,exact:true}).click();
 }
 async function selectPhoto(page: Page, bag: Locator, label = 'Камера', file = image) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: label, exact: true }).click()])
   await chooser.setFiles(file)
 }
 async function openDetails(bag: Locator) {
-  const details = bag.locator('.compact-bag-details')
+  const details = bag.locator('details.compact-bag-details').filter({hasText:'Ещё о зерне (необязательно)'})
   if (!await details.evaluate(el => (el as HTMLDetailsElement).open)) await details.locator('summary').click()
 }
 async function assertOneForm(bag: Locator) {
@@ -141,6 +149,8 @@ for (const width of [320, 390]) {
     expect(await storedBeans(page)).toEqual([])
     expect(await reads(page)).toEqual([])
     await bag.getByRole('button', { name: readLocal, exact: true }).click()
+    await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+    await selectSuggestions(bag,['Руанда','Red Bourbon','washed','Altitude: 1700–1900 m','light'])
     await expect(bag.getByLabel('Название зерна')).toHaveValue('Руанда')
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
     await expect(bag.getByLabel('Разновидность')).toBeHidden()
@@ -218,7 +228,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   const photoUrl = await photo.getAttribute('src')
   expect(photoUrl).toMatch(/^blob:/)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   await expect(bag.getByRole('button', { name: retryLocal })).toBeVisible()
   await expect(photo).toHaveAttribute('src', photoUrl!)
   await expect(bag.getByLabel('Название зерна')).toHaveValue('')
@@ -227,7 +237,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   expect(await storedBeans(page)).toEqual([])
   await selectPhoto(page, bag, 'Галерея')
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   await expect(photo).toBeVisible()
   await bag.getByLabel('Название зерна').fill('Зерно без сети')
   await openDetails(bag)
@@ -279,7 +289,7 @@ test('empty scans and local failures keep the same photo and require explicit re
   const photo = bag.getByRole('img')
   const url = await photo.getAttribute('src')
   await bag.getByRole('button', { name: readLocal }).click()
-  for (const [index, reason] of [/Не нашёл надёжных данных/, /Не удалось прочитать фото/, /Не удалось прочитать фото/].entries()) {
+  for (const [index, reason] of [/Не нашёл надёжных данных/, /Распознавание недоступно/, /Распознавание недоступно/].entries()) {
     await expect(bag.getByRole('status')).toContainText(reason)
     await expect(bag.getByLabel('Название зерна')).toHaveValue('')
     await expect(photo).toHaveAttribute('src', url!)
@@ -288,6 +298,8 @@ test('empty scans and local failures keep the same photo and require explicit re
     expect(await storedBeans(page)).toEqual([])
     await bag.getByRole('button', { name: retryLocal }).click()
   }
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await selectSuggestions(bag,['Кения'])
   await expect(bag.getByLabel('Название зерна')).toHaveValue('Кения')
   const inputs = await reads(page)
   expect(inputs).toHaveLength(4)
@@ -295,7 +307,7 @@ test('empty scans and local failures keep the same photo and require explicit re
   noCloud()
 })
 
-test('camera fallback creates a local JPEG for OCR and never transmits the original', async ({ page }) => {
+test('camera scan accepts a local PNG without createImageBitmap and never transmits the original', async ({ page }) => {
   await page.addInitScript(() => {
     window.createImageBitmap = async () => { throw new DOMException('Format not supported', 'NotSupportedError') }
   })
@@ -304,8 +316,9 @@ test('camera fallback creates a local JPEG for OCR and never transmits the origi
   const bag = bagRegion(page)
   await selectPhoto(page, bag)
   await bag.getByRole('button', { name: readLocal }).click()
+  await selectSuggestions(bag,['С камеры'])
   await expect(bag.getByLabel('Название зерна')).toHaveValue('С камеры')
-  expect(await reads(page)).toEqual([expect.stringMatching(/^data:image\/jpeg;base64,/)])
+  expect(await reads(page)).toEqual(['data:image/png;base64,'+tinyPng.toString('base64')])
   noCloud()
 })
 
@@ -391,7 +404,11 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
   expect(assets).toHaveLength(0)
   await assertOneForm(bag)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveValue('Rwanda Kivu', { timeout: 60_000 })
+  await expect(bag.getByRole('status')).toContainText('Проверь предложения',{timeout:70_000})
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+  await selectSuggestions(bag,['Rwanda Kivu','Rwanda','Bourbon','washed','Altitude: 1850 m'])
+  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveValue('Rwanda Kivu')
   const raw = bag.getByRole('region', { name: 'Текст с этикетки' })
   await expect(raw).toBeHidden()
   await expect(bag.locator('.compact-bag-details summary')).toContainText(/Bourbon.*1850/)
@@ -415,7 +432,8 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
   await process.selectOption('natural')
   await elevation.fill('1700')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-  expect(assets).toContain('/local-ocr/v7/worker.min.js')
+  expect(assets).toContain('/local-ocr/paddle-rd-v4/runtime.js')
+  expect(assets.some(path=>path.includes('/local-ocr/v7/'))).toBe(false)
   expect(outbound).toEqual([])
   expect(await storedBeans(page)).toEqual([])
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
@@ -550,13 +568,15 @@ for (const width of [320, 390]) {
     const preview = bag.getByRole('img')
     const photo = await preview.getAttribute('src')
     await bag.getByRole('button', { name: readLocal }).click()
-    await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+    await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
     const retry = bag.getByRole('button', { name: retryLocal })
     await expect(retry).toBeVisible()
     await expect(preview).toHaveAttribute('src', photo!)
     await assertOneForm(bag)
     await retry.click()
     const name = bag.getByLabel('Название зерна')
+    await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+    await selectSuggestions(bag,['Руанда','washed','Red Bourbon'])
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('Руанда')
     await expect(name).toHaveValue('')
     const sent = await reads(page)
@@ -599,6 +619,8 @@ for (const width of [320, 390]) {
     await selectPhoto(page, bag)
     await bag.getByRole('button', { name: readLocal }).click()
     const name = bag.getByLabel('Название зерна')
+    await expect(name).toHaveValue('')
+    await selectSuggestions(bag,[bean.name,'light','2026-03-10','Мёд'])
     await expect(name).toHaveValue(bean.name)
     expect(await name.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await expect(bag.getByLabel('Страна или регион')).toBeVisible()
@@ -890,7 +912,7 @@ test('local failure stays beside scan and pending read cannot overwrite manual i
   const bag = bagRegion(page)
   await selectPhoto(page, bag)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   const photo = bag.getByRole('img')
   const url = await photo.getAttribute('src')
   await bag.getByRole('button', { name: retryLocal }).click()
@@ -900,7 +922,7 @@ test('local failure stays beside scan and pending read cannot overwrite manual i
     await bag.getByLabel('Название зерна').fill('QA')
     await bag.getByLabel('Страна или регион').fill('Моя страна')
     await page.evaluate(() => Reflect.get(window, 'qaReleaseOcr')())
-    await expect(bag.getByRole('status')).toContainText('Проверь заполненные поля')
+    await expect(bag.getByRole('status')).toContainText('Проверь предложения')
     await expect(bag.getByLabel('Название зерна')).toHaveValue('QA')
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('Моя страна')
     await expect(photo).toHaveAttribute('src', url!)

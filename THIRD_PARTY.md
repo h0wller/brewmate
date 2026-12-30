@@ -40,6 +40,10 @@ also used in the separate pilot, from `src/cupping/vendor/qrcode.js`.
 The accompanying `LICENSE.qrcode-generator` contains its copyright notice and license.
 
 
-## Локальное OCR — языковые модели Tessdata
+## Локальное OCR — кандидат PaddleOCR
 
-См. [точное происхождение двух gzip-файлов, SHA и исходную Apache-2.0 лицензию](docs/architecture/local-label-ocr.md#проверенная-идентичность-языковых-данных-25122026). Оригинальная лицензия [naptha/tessdata на 806cd9a](https://github.com/naptha/tessdata/blob/806cd9adc8c6e8abc11c782db1818c990576bebc/LICENSE) включена в `docs/licenses/tessdata/LICENSE.txt` и в PWA `/local-ocr/v7/tessdata-LICENSE.txt`. Оставшиеся вопросы о полном наборе сторонних notice и происхождении иных ассетов — #462, PENDING.
+В этом кандидате единственный локальный движок — PP-OCRv5 Cyrillic. Источники, версии и проверяемые хэши находятся в [инструкции сборки](experiments/paddle-runtime-v2/README.md), `models-manifest.json`, `source-blobs.json` и `src/ai/paddleRuntimeManifest.json`. Сборка включает полный подготовленный `NOTICE.txt` в `/local-ocr/paddle-rd-v4/`; отдельно содержащиеся исходные веса и WASM не коммитятся. Указанные условия распространения и полнота атрибуции требуют финальной независимой проверки перед публичным выпуском.
+
+## История локального OCR — языковые модели Tessdata (заменены в кандидате)
+
+См. [точное происхождение двух gzip-файлов, SHA и исходную Apache-2.0 лицензию](docs/architecture/local-label-ocr.md#проверенная-идентичность-языковых-данных-25122026). Оригинальная лицензия [naptha/tessdata на 806cd9a](https://github.com/naptha/tessdata/blob/806cd9adc8c6e8abc11c782db1818c990576bebc/LICENSE) включена в `docs/licenses/tessdata/LICENSE.txt` и ранее поставлялась в PWA `/local-ocr/v7/tessdata-LICENSE.txt`. Оставшиеся вопросы о полном наборе сторонних notice и происхождении иных ассетов — #462, PENDING.

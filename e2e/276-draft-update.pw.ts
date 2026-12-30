@@ -1,3 +1,4 @@
+import { acceptPaddleSuggestions, expectPaddleReview } from './paddle-fixture'
 import { installSimulatedR2 } from '../qa/fixtures/simulated-r2'
 import { openBeanPassport } from './bean-disclosures'
 import { openSoloCupping } from '../qa/fixtures/open-solo-cupping'
@@ -734,7 +735,10 @@ for (const action of ['cancel', 'save', 'photo-cancel', 'ocr-save', 'crop-cancel
       await expect(photo).toHaveJSProperty('naturalWidth', 1000)
       if (action === 'ocr-save') {
         await bag.getByRole('button', { name: 'Прочитать на устройстве', exact: true }).click()
-        await expect(name).toHaveValue('Amber Hill', { timeout: 60_000 })
+        await expectPaddleReview(bag)
+        await expect(name).toHaveValue('')
+        await acceptPaddleSuggestions(bag,['Amber Hill'])
+        await expect(name).toHaveValue('Amber Hill')
       } else if (action === 'crop-cancel') {
         await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
         const stage=bag.getByLabel('Область обрезки фото',{exact:true})

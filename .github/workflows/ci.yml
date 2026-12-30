@@ -18,6 +18,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - run: npm run lint
       - run: npm run build
       - run: npm test
@@ -31,6 +36,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - run: npm run build
       - name: Verify the PWA E2E npm.cmd build invocation
         run: node scripts/e2e/windows-build-smoke.mjs
@@ -71,6 +81,11 @@ jobs:
           git cat-file -e "$BASE_SHA^{commit}" || git fetch --no-tags --depth=1 origin "$BASE_SHA"
           npm run check:glossary -- "$BASE_SHA"
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Run browser lifecycle and PWA update tests
@@ -99,6 +114,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Run Vision Bench atomic import browser tests
@@ -110,7 +130,7 @@ jobs:
       - name: Run guided study built PWA smoke
         env:
           VITE_BM_RECIPE_STUDY: '1'
-        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts e2e/brew-observation.pw.ts e2e/brew-observation-backup.pw.ts e2e/enso-timing.pw.ts e2e/enso-liked-criteria.pw.ts e2e/enso-strength-comparison.pw.ts e2e/enso-sweetness-comparison.pw.ts e2e/moccamaster-phase.pw.ts e2e/enso-moccamaster-strength-comparison.pw.ts e2e/enso-moccamaster-strength-save.pw.ts e2e/enso-moccamaster-strength-memory.pw.ts e2e/moccamaster-water-advice.pw.ts e2e/moccamaster-actual-water.pw.ts e2e/moccamaster-repeat-lineage.pw.ts e2e/body-strength.pw.ts e2e/body-other-methods.pw.ts e2e/enso-guided-cue.pw.ts e2e/enso-linked-review-cue.pw.ts e2e/acid-slow.pw.ts e2e/enso-dryness.pw.ts e2e/enso-dryness-save.pw.ts e2e/enso-dryness-memory.pw.ts e2e/enso-outcome-v2-mixed.pw.ts e2e/enso-strength-outcome-backup.pw.ts e2e/enso-strength-save.pw.ts e2e/enso-strength-memory.pw.ts e2e/journal-rating-filter-contrast.pw.ts e2e/recipe-editor-form.pw.ts --output=study-test-results
+        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/paddle-variety.pw.ts e2e/in-cup-trial.pw.ts e2e/brew-observation.pw.ts e2e/brew-observation-backup.pw.ts e2e/enso-timing.pw.ts e2e/enso-liked-criteria.pw.ts e2e/enso-strength-comparison.pw.ts e2e/enso-sweetness-comparison.pw.ts e2e/moccamaster-phase.pw.ts e2e/enso-moccamaster-strength-comparison.pw.ts e2e/enso-moccamaster-strength-save.pw.ts e2e/enso-moccamaster-strength-memory.pw.ts e2e/moccamaster-water-advice.pw.ts e2e/moccamaster-actual-water.pw.ts e2e/moccamaster-repeat-lineage.pw.ts e2e/body-strength.pw.ts e2e/body-other-methods.pw.ts e2e/enso-guided-cue.pw.ts e2e/enso-linked-review-cue.pw.ts e2e/acid-slow.pw.ts e2e/enso-dryness.pw.ts e2e/enso-dryness-save.pw.ts e2e/enso-dryness-memory.pw.ts e2e/enso-outcome-v2-mixed.pw.ts e2e/enso-strength-outcome-backup.pw.ts e2e/enso-strength-save.pw.ts e2e/enso-strength-memory.pw.ts e2e/journal-rating-filter-contrast.pw.ts e2e/recipe-editor-form.pw.ts --output=study-test-results
       - name: Run V60 offline repeat on the study build (as deployed by Vercel)
         env:
           VITE_BM_RECIPE_STUDY: '1'

@@ -15,17 +15,14 @@
     "test:e2e": "playwright test",
     "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts",
     "test:a11y": "playwright test --config playwright.harness-a11y.config.ts",
-    "predev": "node scripts/prepare-local-ocr.mjs",
-    "prebuild": "node scripts/prepare-local-ocr.mjs"
+    "prepare:ocr": "node scripts/prepare-paddle-runtime.mjs",
+    "predev": "npm run prepare:ocr",
+    "prebuild": "npm run prepare:ocr"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
-    "@tesseract.js-data/eng": "1.0.0",
-    "@tesseract.js-data/rus": "1.0.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "tesseract.js": "7.0.0",
-    "tesseract.js-core": "7.0.0"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

@@ -51,7 +51,9 @@ function send(res, status, body, contentType = 'application/json; charset=utf-8'
 function contentType(path) {
   switch (extname(path)) {
     case '.html': return 'text/html; charset=utf-8'
-    case '.js': return 'text/javascript; charset=utf-8'
+    case '.js':
+    case '.mjs': return 'text/javascript; charset=utf-8'
+    case '.wasm': return 'application/wasm'
     case '.css': return 'text/css; charset=utf-8'
     case '.json': return 'application/json; charset=utf-8'
     case '.webmanifest': return 'application/manifest+json; charset=utf-8'
